@@ -217,7 +217,7 @@ def room_for(platform, caller, room_id):
     room = store.raw_get(store.ref("messenger_rooms", room_id))
     if not room or caller not in room["members"]:
         raise HTTPException(404, "Conversation unavailable")
-    return room
+    return feed.public_room(room)
 
 
 def ensure_store(platform):
@@ -257,7 +257,7 @@ def thread(platform, members, title=""):
     ref = store.ref("messenger_rooms", room_id)
     room = store.raw_get(ref)
     if room:
-        return room
+        return feed.public_room(room)
     users = [platform._resolve_replaced(platform._require_user(i)) for i in ids]
     if title:
         require_chat(users)

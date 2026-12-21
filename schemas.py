@@ -22,6 +22,7 @@ from game_platform.game_schemas import compile_game_schemas
 from game_platform.models import (
     MAX_PLAYERS,
     MIN_PLAYERS,
+    PHONE_IDENTIFIER,
     EndReason,
     Game,
     GameTestSeeds,
@@ -655,7 +656,15 @@ class UserNotificationOut(BaseModel):
 
     @classmethod
     def of(cls, item: UserNotification) -> "UserNotificationOut":
-        return cls(**{field: getattr(item, field) for field in cls.model_fields})
+        result = cls(**{field: getattr(item, field) for field in cls.model_fields})
+        # Old alerts also snapshot the sender. Leave actual message text alone.
+        if "#chat=" in item.url:
+            name, separator, group = item.title.partition(" · ")
+            if PHONE_IDENTIFIER.fullmatch(name):
+                result.title = "Player" + separator + group
+        elif item.match_id or item.event in ("contact_on_buildplay", "chat_invite_accepted"):
+            result.body = PHONE_IDENTIFIER.sub("Player", item.body)
+        return result
 
 
 class NotificationsOut(CursorPageOut[UserNotificationOut]):

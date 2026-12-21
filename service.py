@@ -37,6 +37,7 @@ from game_platform.avatars import user_avatar, STORE_AVATARS, computer_avatar
 from game_platform import core_rewards
 from game_platform.cosmetics import Cosmetic, display_picture, find_cosmetic, merged_cosmetics, public_appearance
 from game_platform.models import (
+    PHONE_IDENTIFIER,
     merge_sharing_consents,
     Experiment,
     ExperimentEvent,
@@ -417,7 +418,7 @@ def _normalize_identifier(*, kind: str, identifier: str) -> str:
     """Validates and canonicalizes a phone number or email address."""
     if kind == "phone":
         normalized = re.sub(r"[\s\-().]", "", identifier)
-        if not re.fullmatch(r"\+\d{7,15}", normalized):
+        if not PHONE_IDENTIFIER.fullmatch(normalized):
             raise InvalidRequestError(
                 "phone_number must be in E.164 format, e.g. +15551234567"
             )

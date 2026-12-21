@@ -6,6 +6,7 @@ writes them back to the store, so a store never shares mutable state with its ca
 
 import datetime as dt
 import hashlib
+import re
 from dataclasses import dataclass, field
 from typing import Any, Final, Literal
 
@@ -13,6 +14,7 @@ from pydantic import JsonValue
 
 MIN_PLAYERS: Final = 1
 MAX_PLAYERS: Final = 10
+PHONE_IDENTIFIER: Final = re.compile(r"\+\d{7,15}(?!\d)")
 
 MatchStatus = Literal["waiting_for_players", "ongoing", "over"]
 MatchKind = Literal["computer", "pass_and_play", "multiplayer"]

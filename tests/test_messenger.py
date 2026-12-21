@@ -229,6 +229,29 @@ def test_timestamp_page_boundaries():
     assert read(store, "inbox/player", after=latest["latest"])["items"] == []
 
 
+def test_legacy_phone_display_name_is_hidden_in_room_and_saved_chat_history():
+    from game_platform.messenger_feed import append
+    from game_platform.models import UserNotification
+    from game_platform.schemas import UserNotificationOut
+
+    store = query_store("old_room")
+    api = Api(store=store)
+    sender, reader = [api.new_user(name) for name in ("Sam", "Reader")]
+    room = api.ok("POST", "/messenger/rooms", as_user=reader, json={"members": [sender]})
+    phone = "+12125550123"
+    room["members"][sender] = phone
+    store.raw_put(store.ref("messenger_rooms", room["id"]), room)
+    event = {"id": str(uuid.uuid4()), "room": room, "sender": sender, "kind": "text", "text": "Hi"}
+    append(store, f"inbox/{reader}", event)
+    append(store, f"thread/{reader}/{room['id']}", event)
+    path = "/messenger/rooms/" + room["id"]
+    for url in (path + "/info", path, "/messenger/inbox"):
+        assert phone not in json.dumps(api.ok("GET", url, as_user=reader))
+    notice = UserNotification(id="old", event="text", url="/portal#chat=" + room["id"],
+                              title=phone + " · Group", body="Hi", created_at=api.platform.now())
+    assert UserNotificationOut.of(notice).title == "Player · Group"
+
+
 def test_contact_import_returns_only_matched_verified_identifiers():
     api = Api(store=query_store("contacts"))
     me = api.new_user("Guest")
