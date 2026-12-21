@@ -15,6 +15,7 @@ async function declineDiagnostics(page:Page){
   // Capture the prompt separately. A background error can be in the
   // viewport while the consent sheet still covers the entire retry row.
   const decline=page.getByRole('button',{name:/^Don.t send$/});
+  await expect(page.getByRole('button',{name:'Allow automatic reports',exact:true})).toBeInViewport({ratio:1});
   await expect(decline).toBeInViewport({ratio:1});
   const saved=page.waitForResponse(response=>new URL(response.url()).pathname==='/me/consents'
     &&response.request().method()==='PATCH');
@@ -210,7 +211,7 @@ for(const mode of ['Audio','Video']){
   });
 }
 
-test('call recipient limits, blocked users and retrying saved contacts',async({page,request})=>{
+test('call recipient limits, blocked users and retrying saved contacts',async({page,request},info)=>{
   await loginAs(page,await createUser(request,uniqueName('Call organizer')));
   let attempts=0,release!:()=>void;
   const loading=new Promise<void>(resolve=>{release=resolve;});
@@ -240,6 +241,7 @@ test('call recipient limits, blocked users and retrying saved contacts',async({p
   await declineDiagnostics(page);
   await expect(page.getByText('Could not load saved contacts.')).toBeInViewport({ratio:1});
   await expect(button('Retry')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('saved-contacts-retry.png')});
   await button('Retry').click();
   await expect(page.getByText('0 on BuildPlay · 51 to invite')).toBeVisible();
   for(let i=0;i<8;i++){
@@ -582,7 +584,7 @@ test('call WebView displays local and remote cameras, compact locations and depa
   await page.close();
 });
 
-test('unavailable inbox and thread recover without announcing an empty conversation',async({page,request})=>{
+test('unavailable inbox and thread recover without announcing an empty conversation',async({page,request},info)=>{
   const user=await createUser(request,'Chat viewer');
   await loginAs(page,user);
   const now=await page.evaluate(()=>new Date(2026,11,19,10,15).getTime());
@@ -601,13 +603,15 @@ test('unavailable inbox and thread recover without announcing an empty conversat
     ?route.fulfill({json:{items:[item],room,older:null}})
     :route.fulfill({status:400,json:{detail:'Conversation unavailable'}}));
 
-  await page.goto('/portal#calls');
+  await page.goto('/portal#calls').then(()=>page.getByRole('dialog',{name:'Send automatic error reports?',exact:true}).waitFor());
   await declineDiagnostics(page);
   await expect(text('Inbox unavailable')).toBeInViewport({ratio:1});
   await expect(text('No recent calls')).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('calls-unavailable.png')});
   await page.goto('/portal#chats');
   await expect(text('Inbox unavailable')).toBeInViewport({ratio:1});
   await expect(text('Your conversations will appear here.')).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('inbox-unavailable.png')});
   inboxReady=true;
   await expect(text(item.text)).toBeVisible({timeout:15000});
   await expect(text('Inbox unavailable')).toHaveCount(0);
@@ -615,6 +619,7 @@ test('unavailable inbox and thread recover without announcing an empty conversat
   await expect(text('Conversation unavailable')).toBeInViewport({ratio:1});
   await expect(page.getByText(/Send the first message/)).toHaveCount(0);
   await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('thread-unavailable.png')});
   roomReady=true;
   await expect(page.getByTestId('chat-transcript').getByText(item.text)).toBeInViewport({ratio:1,timeout:15000});
   await expect(text('Conversation unavailable')).toHaveCount(0);

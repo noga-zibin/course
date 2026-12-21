@@ -53,6 +53,25 @@ test.beforeEach(async({page})=>{
   page.setDefaultTimeout(10000);
 });
 
+// These journeys need both the real permission prompt and the error it
+// obscures. The general handler can otherwise dismiss it during an assertion.
+async function manualDiagnostics(page:Page){
+  const decline=page.getByRole('button',{name:/Don.t send/,exact:true});
+  await page.removeLocatorHandler(decline);
+  const dialog=page.getByRole('dialog',{name:'Send automatic error reports?',exact:true});
+  return {dialog,decline};
+}
+
+async function declineDiagnostics(page:Page,consent:Awaited<ReturnType<typeof manualDiagnostics>>){
+  const {dialog,decline}=consent;
+  await expect(dialog.getByRole('button',{name:'Allow automatic reports',exact:true})).toBeInViewport({ratio:1});
+  await expect(decline).toBeInViewport({ratio:1});
+  const saved=page.waitForResponse(r=>r.request().method()==='PATCH'&&new URL(r.url()).pathname==='/me/consents');
+  await decline.click();
+  expect((await saved).ok()).toBeTruthy();
+  await expect(dialog).toBeHidden();
+}
+
 for(const member of [false,true]){
   test('all main destinations and scrollable panels as '+(member?'member':'visitor'),async({page,request,baseURL},info)=>{
     test.setTimeout(180000);
@@ -143,7 +162,7 @@ for(const member of [false,true]){
   });
 }
 
-test('leaderboard details, failure, retry, rankings and friends',async({page,request})=>{
+test('leaderboard details, failure, retry, rankings and friends',async({page,request},info)=>{
   await loginAs(page,await createUser(request,uniqueName('Ranked visitor')));
   let first=true;
   await page.route('**/leaderboard?scope=*',route=>{
@@ -154,10 +173,14 @@ test('leaderboard details, failure, retry, rankings and friends',async({page,req
       {user_id:'leo',display_name:'Leo',wins:1,losses:2,draws:0,tokens_earned:15},
     ]}});
   });
-  await page.goto('/portal#leaderboard');
+  const consent=await manualDiagnostics(page);
+  await page.goto('/portal#leaderboard').then(()=>consent.dialog.waitFor());
+  await declineDiagnostics(page,consent);
   const retry=page.getByRole('button',{name:'Try again',exact:true});
   await expect(retry).toBeInViewport({ratio:1});
   await expect(page.getByText('Rankings unavailable',{exact:true})).toHaveCount(1);
+  await expect(page.getByText('Rankings unavailable',{exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('rankings-retry.png')});
   await expect(page.getByRole('button',{name:'Challenges & Rankings',exact:true})).toBeInViewport({ratio:1});
   await retry.click();
   const firstRow=page.getByTestId('leaderboard-entry-ada');
@@ -439,6 +462,7 @@ test('avatar picker loads distinct artwork, saves a choice and shows it after re
   await stubDailyChallenge(page,'not_played');
   await page.route('**/v2/games/carousels',route=>route.fulfill({json:[]}));
   const images=['ant','bat','bee','butterfly','canary'].map(name=>'/static/avatars/shop/'+name+'.png');
+  const consent=await manualDiagnostics(page);
   let chosen=images[0],attempt=0;
   let avatarLoad=Promise.resolve();
   await page.route('**/me/avatar',async route=>{
@@ -465,8 +489,13 @@ test('avatar picker loads distinct artwork, saves a choice and shows it after re
       releaseLoad();
     }
     if(i===0){
-      await picker.scrollIntoViewIfNeeded();
-      await expect(picker.getByText('Cannot load pictures')).toBeInViewport({ratio:1});
+      await declineDiagnostics(page,consent);
+      // Saving the choice inserts a settings section above the picker.
+      await expect(page.getByRole('button',{name:'Allow automatic reports',exact:true})).toBeVisible();
+      const failure=picker.getByText('Cannot load pictures');
+      await showFully(failure);
+      await expect(failure).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath('avatar-load-error.png')});
     }else{
       await expect(picker.locator('img')).toHaveCount(images.length);
       const decoded=await picker.locator('img').evaluateAll(async nodes=>{
