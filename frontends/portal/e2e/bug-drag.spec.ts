@@ -118,7 +118,7 @@ test('the web preview uses the page offset at the time capture begins',async({pa
   }
 });
 
-test('only the two full-screen controls can be dragged, and they stay together in view',async({page,request,isMobile})=>{
+test('only the two full-screen controls can be dragged, and they stay together in view',async({page,request,isMobile},info)=>{
   const owner=await createUser(request,uniqueName('Grouped control owner'));
   await loginAs(page,owner);await page.goto('/portal#local');
   await page.getByRole('button',{name:'Pass and play',exact:true}).click();
@@ -179,6 +179,9 @@ test('only the two full-screen controls can be dragged, and they stay together i
   const focusedBox=await assertPair();
   expect(focusedBox.x).toBeCloseTo(initial.x);
   expect(focusedBox.y).toBeCloseTo(initial.y);
+  // The pair is small enough that very different positions can otherwise
+  // share the same sampled board layout in the website gallery.
+  await page.screenshot({path:info.outputPath('focused-pair.png')});
   for(const control of [focus,bug]){
     const before=await assertPair();
     const {width,height}=page.viewportSize()!;
@@ -189,13 +192,17 @@ test('only the two full-screen controls can be dragged, and they stay together i
       return Math.min(after.x-before.x,after.y-before.y);
     }).toBeGreaterThan(40);
     await expect(page.getByRole('textbox',{name:'Bug or feature request',exact:true})).toHaveCount(0);
+    await page.screenshot({path:info.outputPath(control===focus?'pair-center.png':'pair-corner.png')});
   }
   for(const viewport of [{width:844,height:390},{width:320,height:480}]){
     await page.setViewportSize(viewport);
     await expect.poll(async()=>{const box=(await group.boundingBox())!;return box.x>=0&&box.y>=0&&box.x+box.width<=viewport.width&&box.y+box.height<=viewport.height;}).toBe(true);
     await assertPair();
+    await page.screenshot({path:info.outputPath(`pair-resized-${viewport.width}.png`)});
     if(isMobile)await focus.tap();else await focus.click();
     await expect(group).toHaveAttribute('data-match-controls','docked');
+    await expect(menu).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath(`header-restored-${viewport.width}.png`)});
     if(isMobile)await menu.tap();else await menu.click();
     const drawer=page.getByRole('dialog',{name:'Match menu',exact:true});
     await expect(group).toHaveCount(0);await expect(bug).toHaveCount(0);await expect(drawer).toBeVisible();await expect(page.getByTestId('drawer-items')).toBeVisible();
@@ -231,4 +238,5 @@ test('only the two full-screen controls can be dragged, and they stay together i
   await expect(preview).toBeInViewport({ratio:1});
   await expect(page.getByRole('button',{name:'Remove screenshot',exact:true})).toBeInViewport({ratio:1});
   await expect(page.getByRole('button',{name:'Send report',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('focused-report-with-preview.png')});
 });

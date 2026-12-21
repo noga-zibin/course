@@ -308,7 +308,7 @@ test('returning player checks progress, revives a streak, buys a freeze and chec
   await expect(page.getByText('No points yet this week.')).toBeVisible();
 });
 
-test('My record recovers from a failed read, shows past games and claims an earned pass tier',async({page,request})=>{
+test('My record recovers from a failed read, shows past games and claims an earned pass tier',async({page,request},info)=>{
   const user=await createUser(request,uniqueName('Record owner'));
   await loginAs(page,user);
   const game={game_id:'bundled-tictactoe',wins:2,losses:1,draws:1,matches:4};
@@ -333,10 +333,15 @@ test('My record recovers from a failed read, shows past games and claims an earn
     tiers[1].claimed=true;data.pass.claimed=2;
     return route.fulfill({json:data});
   });
-  await page.goto('/portal#record');
+  const consent=await manualDiagnostics(page);
+  await page.goto('/portal#record').then(()=>consent.dialog.waitFor());
+  await declineDiagnostics(page,consent);
   const retry=page.getByRole('button',{name:'Try again',exact:true});
   await expect(retry).toBeInViewport({ratio:1});
-  await expect(page.getByText('Record unavailable',{exact:true})).toHaveCount(1);
+  const failure=page.getByText('Record unavailable',{exact:true});
+  await expect(failure).toHaveCount(1);
+  await expect(failure).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('record-retry.png')});
   await retry.click();
   await expect(page.getByTestId('record-revive')).toHaveCount(0);
   await page.getByTestId('record-pass').scrollIntoViewIfNeeded();

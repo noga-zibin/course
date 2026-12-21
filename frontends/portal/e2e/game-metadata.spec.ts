@@ -42,7 +42,7 @@ test('player screens hide game revisions while saved matches retain their exact 
   expect([host.id,opponent.id]).toContain(active.user_id);
   await loginAs(page,active.user_id===host.id?host:opponent);
   const detailDownload=page.waitForResponse(response=>new URL(response.url()).pathname===`/games/${gameId}`&&response.status()===200);
-  await page.goto(`/portal#game=${gameId}`);
+  await page.goto(`/portal#game=${gameId}`).then(()=>page.getByTestId('play-online').waitFor());
   expect((await(await detailDownload).json()).version).toBe(1);
   await expect(page.getByTestId('play-online')).toBeVisible();
   for(const width of [390,1440]){

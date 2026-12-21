@@ -135,7 +135,7 @@ test('number controls explain an out-of-range value and accept a corrected value
   await expect.poll(()=>moves(page)).toEqual([{event:{type:'change',id:'amount',value:5}}]);
 });
 
-test('a number draft gates its adjacent action and submits the corrected value',async({page,request})=>{
+test('a number draft gates its adjacent action and submits the corrected value',async({page,request},info)=>{
   const pkg=spec(`const gameUI={reduce(message,local){
     const event=message.event;
     const amount=event?.type==='change'?event.value:local?.amount??3;
@@ -157,16 +157,23 @@ test('a number draft gates its adjacent action and submits the corrected value',
   await expect(page.getByRole('alert')).toBeVisible();
   await expect(apply).toBeDisabled();
   await expect(page.getByRole('button',{name:'Skip',exact:true})).toBeEnabled();
+  await expect(page.getByRole('alert')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('amount-above-limit.png')});
   for(const invalid of ['', '0', '4']){
     await amount.fill(invalid);
     await expect(apply).toBeDisabled();
+    await expect(amount).toHaveValue(invalid);
+    await page.screenshot({path:info.outputPath(`amount-invalid-${invalid||'empty'}.png`)});
   }
   expect(await moves(page)).toEqual([]);
   await amount.fill('7');
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(apply).toBeEnabled();
+  await expect(amount).toHaveValue('7');
+  await page.screenshot({path:info.outputPath('amount-corrected.png')});
   await apply.click();
   await expect.poll(()=>moves(page)).toEqual([{amount:7}]);
+  await page.screenshot({path:info.outputPath('amount-submitted.png')});
 });
 
 test('board controls stay above the canvas and hexes and graph targets use board-matched shapes',async({page,request})=>{
