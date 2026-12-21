@@ -113,7 +113,11 @@ concurrently within one specialist resource allowance. The host serializes rule
 execution and then runs the combined suite. Before its first successful combined
 pass, a case from an older version of the rules may need a correction. A fresh
 tester must justify any script change and preserve the seed, player count, case
-kind and mechanic. The reviewer receives both scripts and the justification.
+kind and mechanic. The host keeps the original until the replacement itself
+passes replay. The same tester can correct a failed replacement twice within
+its existing deadline. If a later case fails, the host checks that the replay
+recorded evidence for the replacement before moving on. The reviewer receives
+both scripts and the justification.
 A specialist interruption can retry the identical draft with a fresh tester.
 If the suite already passed, the next tester receives those cases to finish the audit.
 The final reviewer always runs separately at high reasoning effort. The host binds approval to the exact candidate before requesting publication.

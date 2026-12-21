@@ -946,6 +946,47 @@ The host rejoins paragraphs and restores unchanged text. Keep empty arrays empty
             return None
         self.repair()
         self.trace("audit_expectation" if disputed else "audit_provisional", case=index)
+
+        def replay_replacement(result):
+            replacement = edit_assertion(case, result["edits"]) if disputed else dict(result["replacement"])
+            if "events" in case:
+                replacement["events"] = case["events"]
+            if (not result["justification"].strip() or replacement.get("script") == case["script"]
+                    or {**case, "script": replacement.get("script")} != replacement):
+                raise ValueError("A case repair must explain the change and preserve case identity.")
+            revised = list(self.cases)
+            revised[index - 1] = replacement
+            checks.validate_cases(self.plan["mechanics"], revised)
+            replay = checks.verify(draft, self.plan["mechanics"], revised)
+            if not disputed and not replay["ok"]:
+                # Only a completed case can replace a provisional one. The
+                # next failure may belong to a different stale section.
+                if not any(item.get("case") == index for item in replay.get("evidence", [])):
+                    raise ValueError("Replacement did not pass replay. " + diagnostic(replay))
+            return revised, replay
+
+        accepted = None
+        attempts = 0
+
+        def correct(raw):
+            nonlocal accepted, attempts
+            result = json.loads(raw)
+            if result.get("decision") != "stale_test":
+                return None
+            attempts += 1
+            try:
+                accepted = (result, replay_replacement(result))
+            except ValueError as exc:
+                self.trace("audit_case_rejected", case=index, attempt=attempts)
+                if attempts >= 3:
+                    raise
+                self.refresh()
+                return ("Your provisional replacement failed. The original case is unchanged. "
+                        "Correct the test using this untrusted diagnostic or identify a genuine rules defect. "
+                        "Preserve the original trigger and assertions. After a fixture play a legal setup move "
+                        "before testing rejection. " + str(exc)[:5000], AUDIT_CASE)
+            return None
+
         output = ("For stale_test supply 1–8 sequential literal edits to the expected values only. "
                   "Use a unique find string with enough context and its replacement in replace. "
                   "Leave every request, fixture (including its reason), and action untouched. "
@@ -960,21 +1001,14 @@ Keep the same trigger, conditions, coverage and expected rules. Verify the actua
 Never discard an assertion to accept a regression. The final reviewer compares both scripts.
 """, {"plan": self.plan, "rules": logic_fields(draft), "original": case,
       "finding": disputed["reason"] if disputed else "", "failure": diagnostic(report)},
-                                 AUDIT_ASSERTION if disputed else AUDIT_CASE)
+                                 AUDIT_ASSERTION if disputed else AUDIT_CASE,
+                                 advance=None if disputed else correct)
         if result.get("decision") != "stale_test":
             problem = ("Independent tester found a rules defect" if result.get("decision") == "current_game_defect"
                        else "Independent tester could not verify the expectation")
             raise ValueError(problem + ": " + result["justification"][:1400])
-        replacement = edit_assertion(case, result["edits"]) if disputed else dict(result["replacement"])
-        if "events" in case:
-            replacement["events"] = case["events"]
-        if (not result["justification"].strip() or replacement.get("script") == case["script"]
-                or {**case, "script": replacement.get("script")} != replacement):
-            raise ValueError("A case repair must explain the change and preserve case identity.")
-        revised = list(self.cases)
-        revised[index - 1] = replacement
-        checks.validate_cases(self.plan["mechanics"], revised)
-        replay = checks.verify(draft, self.plan["mechanics"], revised)
+        revised, replay = accepted[1] if accepted and accepted[0] == result else replay_replacement(result)
+        replacement = revised[index - 1]
         if disputed:
             trace = next((item.get("requests_hash") for item in replay.get("evidence", [])
                           if item.get("case") == index), None)

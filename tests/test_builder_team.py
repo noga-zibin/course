@@ -834,6 +834,54 @@ def test_only_a_stale_provisional_case_can_be_repaired_by_an_independent_tester(
         assert build.cases == cases and not build.results and build.authorized is None
 
 
+@pytest.mark.parametrize("outcome", ["corrected", "exhausted", "defect"])
+def test_provisional_test_is_repaired_before_replacing_original(monkeypatch, outcome):
+    base = dict(mechanic=1, players=2, seed=7)
+    original = [dict(base, kind=kind, script=kind) for kind in ("positive", "negative", "edge")]
+    calls = []
+
+    def verify(inputs, mechanics, suite, **options):
+        script = suite[2]["script"]
+        calls.append(script)
+        if script == "replayed":
+            return {"ok": True}
+        return {"ok": False, "case": 3, "error": "First play a legal setup move.",
+                "evidence": [{"case": 1}, {"case": 2}]}
+
+    def respond(instructions, prompt, **options):
+        advance = options["advance"]
+        response = {"decision": "stale_test", "justification": "Keep the same boundary.",
+                    "replacement": {**original[2], "script": "invalid"}}
+        for _ in range(3 if outcome == "exhausted" else 1):
+            retry, schema = advance(json.dumps(response))
+            assert "First play a legal setup move" in retry and schema is team.AUDIT_CASE
+            assert build.cases == original and not build.prior_findings
+        if outcome == "defect":
+            response["decision"] = "current_game_defect"
+        response["replacement"]["script"] = "replayed"
+        assert advance(json.dumps(response)) is None
+        return json.dumps(response)
+
+    build = host(respond)
+    build.lock({"mechanics": ["Check the boundary"]})
+    build.cases = list(original)
+    build.provisional_sources[3] = build.rules_key({"server_code": "old"})
+    monkeypatch.setattr(team.checks, "verify", verify)
+    draft = {"server_code": "current"}
+    if outcome == "corrected":
+        assert build.validate(draft)["ok"]
+        assert calls == ["edge", "invalid", "replayed"]
+        assert build.cases[2]["script"] == "replayed"
+        assert build.prior_findings[0]["original"] == original[2]
+        assert build.prior_findings[0]["replacement"] == build.cases[2]
+    else:
+        with pytest.raises(ValueError, match="Replacement did not pass replay|found a rules defect"):
+            build.validate(draft)
+        assert calls == ["edge"] + ["invalid"] * (3 if outcome == "exhausted" else 1)
+        assert build.cases == original and not build.prior_findings and 3 in build.provisional_sources
+    assert build.count == 1 and build.authorized is None
+
+
 @pytest.mark.parametrize("mode", ["allow", "same_rules", "changed_case", "wrong_index", "no_trace", "different_moves"])
 def test_only_disputed_assertion_on_identical_requests_can_change(monkeypatch, mode):
     base = dict(mechanic=1, players=2, seed=7)
