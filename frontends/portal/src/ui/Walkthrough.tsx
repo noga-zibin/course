@@ -11,7 +11,7 @@ import {
   WalkthroughMachine, walkthroughMessage, walkthroughPlayers,
   type WalkthroughCall, type WalkthroughCurrent, type WalkthroughData,
 } from '../game/walkthrough';
-import {gameTexts, getDirection, getLocale} from '../platform/i18n';
+import {copyText, gameTexts, getDirection, getLocale} from '../platform/i18n';
 import {Button, Card, Copy, Notice, Row, Title, colors} from './components';
 import {text, useApp} from './context';
 
@@ -144,13 +144,13 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
         {current?.isLast ? <>
           <Button compact secondary testID="walkthrough-replay" disabled={busy || animating}
             onPress={() => { autoplay.current = false; void seek(0).catch(() => {}); }}>
-            {t('ui.walkthrough.replay', 'Replay walkthrough')}
+            {copyText('Replay walkthrough')}
           </Button>
           <Button compact secondary testID="walkthrough-exit-end" onPress={onExit}>
             {t('ui.walkthrough.exit', 'Exit walkthrough')}
           </Button>
           <Button compact testID="walkthrough-begin-play" onPress={onBeginPlay ?? onExit}>
-            {t('ui.walkthrough.begin_play', 'Begin play')}
+            {copyText('Begin play')}
           </Button>
         </> : <Button compact testID="walkthrough-next" disabled={busy || animating || !current}
           onPress={() => stepBy(1)}>

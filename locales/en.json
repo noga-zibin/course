@@ -256,8 +256,6 @@
   "ui.walkthrough.next": "Next →",
   "ui.walkthrough.download": "Download the latest version of this game to open its walkthrough.",
   "ui.walkthrough.exit": "Exit walkthrough",
-  "ui.walkthrough.begin_play": "Begin play",
-  "ui.walkthrough.replay": "Replay walkthrough",
   "ui.walkthrough.step": "Step {n} of {total}",
   "ui.walkthrough.no_steps": "Walkthrough has no steps",
   "ui.walkthrough.move_after_end": "Walkthrough step {step} plays a move after the game has ended",
