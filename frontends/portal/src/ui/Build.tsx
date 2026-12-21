@@ -259,7 +259,7 @@ function RequesterDetails({user}:{user:Requester}){
     {extraEmail&&<><Copy small>{copyText('Account email')}</Copy><Contact value={user.email}/></>}
     {!!user.user_code&&<Copy small selectable>{copyText('Player code')} · {user.user_code}</Copy>}
     <Copy small muted selectable>{copyText('User ID')} · {user.id}</Copy>
-    <Copy small muted>{copyText('Joined')} · {new Date(user.created_at).toLocaleDateString(p.locale)}{user.locale?' · '+user.locale:''}</Copy>
+    <Copy small muted>{copyText('Joined')} · {formatActivityTimestamp(user.created_at,p.locale)}{user.locale?' · '+user.locale:''}</Copy>
   </View>;
 }
 
