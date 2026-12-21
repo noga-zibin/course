@@ -174,7 +174,15 @@ media=media.replace('position();}',"""position();
 assert "type:'painted'" in media
 markup={}
 for mode in ('connecting','connected'):
-    stub="window.BuildPlayCall={start(o){"+("o.changed({sample:{},peer:{}});" if mode=='connected' else "")+"return {close(){},mute(){},camera(enabled){document.querySelector('video').style.background=enabled?'"+paint+"':'black';}}}};"
+    # The camera switch can be tapped before the WebView has started.
+    # Model both the initial media choice and subsequent control messages.
+    stub="""window.BuildPlayCall={start(o){
+      const camera=enabled=>{
+        if(o.video)document.querySelector('video').style.background=enabled?'%s':'black';
+      };
+      %s
+      return {close(){},mute(){},camera};
+    }};"""%(paint,"o.changed({sample:{},peer:{}});camera(o.cameraEnabled);" if mode=='connected' else "")
     markup[mode]={'html':html.replace('</body>', '<script>'+stub+media+'</script></body>')}
 (portal/'media.json').write_text(json.dumps(markup))
 path=portal/'src/ui/CallOverlay.native.tsx'

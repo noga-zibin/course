@@ -17,6 +17,9 @@ root = Path('captures')
 log = '\n'.join(p.read_text(errors='replace') for p in (root/'chat-wide').rglob('maestro.log'))
 wide_landscape = ('Set orientation LANDSCAPE_LEFT COMPLETED' in log and
     any(int(x)>1032 for x in re.findall(r'accessibilityText=Send,.*?bounds=\[(\d+),',log)))
+for proof in (root/'chat-wide').rglob('xctest-layout.log'):
+    if any(int(x)>1032 for x in re.findall(r'CHAT_LANDSCAPE_LEFT sendX=(\d+)',proof.read_text())):
+        wide_landscape = True
 for ios,android,width,height,keyboard in [
     ('iphone','pixel-phone',1179,2556,978),
     ('ipad','pixel-tablet',1640,2360,760),

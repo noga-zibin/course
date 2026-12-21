@@ -118,6 +118,8 @@ def stale_chat_frame(key, image):
 # Compare the actual frame with its pre-action view. A completed React
 # render can precede presentation by the simulator compositor.
 PRE_ACTION = {
+    'platform-edge-random': 'platform-declined',
+    'platform-edge-unlink+Unlink *': 'platform-edge-edit',
     'platform-chat-roster': 'platform-chat-inbox',
     'platform-edge-rating': 'platform-edge-stakes',
     'platform-edge-rating+game-vote-up': 'platform-edge-rating',

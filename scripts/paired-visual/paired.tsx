@@ -138,6 +138,9 @@ export default function Paired(){
         if(state==='audio'||state==='video'){
           await waitForLayout(()=>callControls&&registered('End call'),'call controls');
         }
+        if(state==='platform-edge-random'){
+          await waitForLayout(()=>registered('Play against the computer'),'random opponent waiting card');
+        }
         if(state==='platform-edge-stakes'){
           await waitForLayout(()=>rating.has('summary'),'game rating summary');
         }
@@ -184,6 +187,9 @@ export default function Paired(){
               if(Platform.OS==='ios')await delay(380);
             }
             await waitForLayout(()=>registered('Review look')&&!registered('store-apply-look'),'inline outfit preview');
+          }
+          if(command==='Unlink *'){
+            await waitForLayout(()=>registered('Unlink login')&&registered('Cancel'),'unlink confirmation');
           }
           if(command==='Review look'){
             await waitForLayout(()=>registered('store-apply-look')&&registered('Close dialog'),'outfit review controls');

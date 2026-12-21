@@ -92,8 +92,13 @@ final class ChatTests: XCTestCase {
         XCUIDevice.shared.orientation = profile == "wide" ? .landscapeLeft : .portrait
         require(message, timeout: 60)
         if profile == "wide" {
+            let sendX = require(element("chat-composer-send")).frame.minX
+            XCTAssertEqual(XCUIDevice.shared.orientation, .landscapeLeft)
             XCTAssertGreaterThan(app.frame.width, app.frame.height)
-            XCTAssertGreaterThan(require(element("chat-composer-send")).frame.minX, 1032)
+            XCTAssertGreaterThan(sendX, 1032)
+            // Like Maestro, XCUIScreen can save a portrait framebuffer.
+            // Preserve the independent device and control geometry evidence.
+            print("CHAT_LANDSCAPE_LEFT sendX=\(Int(sendX))")
         }
         history()
         inbox("Good morning")

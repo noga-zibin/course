@@ -12,7 +12,10 @@ result="$work/conversation.xcresult"
 status=0
 xcodebuild -project "$work/ChatJourney.xcodeproj" -scheme ChatJourney -configuration Release \
   -destination "platform=iOS Simulator,id=$sim" -derivedDataPath "$work/build" \
-  -parallel-testing-enabled NO -resultBundlePath "$result" test || status=$?
+  -parallel-testing-enabled NO -resultBundlePath "$result" test | tee "$work/xctest.log" || status=$?
+if [[ $DEVICE == wide ]]; then
+  grep -E 'CHAT_LANDSCAPE_LEFT sendX=[0-9]+' "$work/xctest.log" > shots/xctest-layout.log || true
+fi
 # Keep every completed checkpoint for diagnosis even on failure. Never
 # substitute an automatic failure screenshot for a missing named capture.
 xcrun xcresulttool export attachments --path "$result" --output-path "$work/proofs"
