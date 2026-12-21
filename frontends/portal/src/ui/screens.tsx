@@ -501,7 +501,9 @@ function SelectSection({matches}:{matches:Match[]}) {
   const selection=useContext(MatchSelectionContext);
   if(!selection?.selecting)return null;
   const ids=matches.map(match=>match.id).filter(id=>selection.eligibleIds.has(id));
-  if(!ids.length)return null;
+  // The toolbar already selects every eligible match. A section action
+  // is useful only when it selects a smaller group.
+  if(!ids.length||ids.length===selection.eligibleIds.size)return null;
   return <Button secondary compact onPress={()=>selection.selectMany(ids)}>{copyText('Select all')}</Button>;
 }
 

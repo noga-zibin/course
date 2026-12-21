@@ -299,7 +299,7 @@ function SavedCases({mode,p,match}){
     matchIndexReady:mode!=='local-loading',
     cursors:{myMatches:record&&more?'older':null},
     presentation:{showSearch:false},gameCategories:[],popularGames:[game],catalogRowsReady:true,
-    myMatches:mode==='leave'?[cloud]:record&&!more?[{...cloud,status:'over',bet_per_player:0,
+    myMatches:mode==='leave'||mode==='mixed'?[cloud]:record&&!more?[{...cloud,status:'over',bet_per_player:0,
       outcome:{kind:'win',winner_indices:[0]},end_reason:'finished'}]:[],
     matchDeletion:removed?{deleted:1,failures:0}:null,
     localMatches:mode==='leave'||record||removed?[]:[local],

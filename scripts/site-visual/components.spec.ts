@@ -640,6 +640,22 @@ for(const [tab,problem] of [
   });
 }
 
+test('mixed match history distinguishes section selection from all matches',async({page},info)=>{
+  await page.goto('/portal?visual-case=platform-saved-mixed');
+  const button=(name:string)=>page.getByRole('button',{name,exact:true});
+  await button('Select').click();
+  const all=button('Select all');
+  await expect(all).toHaveCount(3);
+  const section=page.getByTestId('computer-local-matches').getByRole('button',{name:'Select all'});
+  await showFully(section);
+  await section.click();
+  await showFully(button('Delete selected (1)'));
+  await page.screenshot({path:info.outputPath('computer-section-selected.png')});
+  await all.first().click();
+  await expect(button('Delete selected (2)')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('all-sections-selected.png')});
+});
+
 for(const mode of ['welcome','result','result-pending','bulk','remove','leave','record','local-loading']){
   test('guest catalog and saved matches · '+mode,async({page},info)=>{
     await page.goto('/portal?visual-case=platform-saved-'+mode);
@@ -671,7 +687,8 @@ for(const mode of ['welcome','result','result-pending','bulk','remove','leave','
     }
     if(mode==='leave'){
       await button('Select').click();
-      await button('Select all').first().click();
+      await expect(button('Select all')).toHaveCount(1);
+      await button('Select all').click();
       await button('Delete selected (1)').click();
       await expect(page.getByText('Leave this match?',{exact:true})).toBeInViewport();
       await expect(button('Confirm leaving')).toBeInViewport();
@@ -725,7 +742,8 @@ for(const mode of ['welcome','result','result-pending','bulk','remove','leave','
       await page.screenshot({path:info.outputPath('remove-failure.png')});
     }else{
       await button('Select').click();
-      await page.getByTestId('computer-local-matches').getByRole('button',{name:'Select all'}).click();
+      await expect(button('Select all')).toHaveCount(1);
+      await button('Select all').click();
       await button('Delete selected (1)').click();
       await expect(page.getByText('This deletes your match from your account and this device.')).toBeInViewport();
       await expect(page.getByText('Only the matches loaded on this screen are included.')).toHaveCount(0);
