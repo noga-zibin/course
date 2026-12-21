@@ -478,14 +478,23 @@ test('first confirmed turn handoff asks once and profile controls register and d
     expect(response.ok(),await response.text()).toBeTruthy();
   };
   await playCell('Cell 1');
-  await expect(page.getByRole('dialog',{name:'Match menu',exact:true})).toHaveCount(0);
-  await expect(page.getByRole('heading',{name:'Know when it’s your turn',exact:true})).toBeVisible();
+  const prompt=page.getByRole('heading',{name:'Know when it’s your turn',exact:true});
+  // The response can precede the dialog mount. Check the menu immediately,
+  // then let the gallery see the prompt before it waits for the fade.
+  await expect(page.getByRole('dialog',{name:'Match menu',exact:true})).toHaveCount(0).then(()=>prompt.waitFor());
+  await expect(prompt).toBeVisible();
+  const enable=page.getByRole('button',{name:'Enable notifications',exact:true});
+  const defer=page.getByRole('button',{name:'Not now',exact:true});
+  await expect(enable).toBeEnabled();
+  await expect(enable).toBeInViewport({ratio:1});
+  await expect(defer).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('first-turn-prompt.png')});
   expect(await page.evaluate(()=>(window as any).__notificationPrompts)).toBe(0);
-  await page.getByRole('button',{name:'Not now',exact:true}).click();
+  await defer.click();
   await ensureMatchMenuClosed(page);
   const moved=await request.post(`/matches/${match.id}/moves`,{headers:headers(bob),data:{move:{cell:3},expected_move_count:1}});expect(moved.ok()).toBeTruthy();
   await playCell('Cell 2');
-  await expect(page.getByRole('heading',{name:'Know when it’s your turn',exact:true})).toHaveCount(0);
+  await expect(prompt).toHaveCount(0);
   await ensureMatchMenuOpen(page);
   await selectDrawerItem(page,'account');
   const previews=page.getByRole('switch',{name:'Show message previews',exact:true});
@@ -518,7 +527,7 @@ test('first confirmed turn handoff asks once and profile controls register and d
   await expectTurnName(page,bob.display_name);
   await expect(page.getByTestId('game-stage').getByLabel('Game board. Use pieces and highlighted destinations.')).toBeVisible();
   await expect(page.getByTestId('game-stage').getByLabel('Loading game board')).toHaveCount(0);
-  await expect(page.getByRole('heading',{name:'Know when it’s your turn',exact:true})).toHaveCount(0);
+  await expect(prompt).toHaveCount(0);
   await page.screenshot({path:info.outputPath('handoff-reload.png')});
 });
 
