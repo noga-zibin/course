@@ -111,7 +111,7 @@ player data, analytics minutes, games, feedback and translation memory.
 Startup archives and caches are rebuildable. Scratch files, live call
 signaling and pending login exchanges are transient. Cloud Logging receives
 structured API errors. See [delivery queue recovery](queue-recovery.md) for
-the encrypted snapshots of the local mail and feedback workers. Operator
+the verified snapshots of the local mail and feedback workers. Operator
 worktrees, VM settings, private keys and service credentials are outside
 the application data backup. Keep separate recovery arrangements for them.
 

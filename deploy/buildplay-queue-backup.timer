@@ -1,5 +1,5 @@
 [Unit]
-Description=Refresh encrypted BuildPlay delivery queue backups every minute
+Description=Refresh BuildPlay delivery queue backups every minute
 Wants=buildplay-queue-shutdown.service
 
 [Timer]

@@ -1,12 +1,7 @@
-"""Encrypted Firestore recovery snapshots of the two private SQLite service queues.
-
-Use the service user's read-only SQLite access for backup. Provision the recovery
-key separately as a project operator. Never give the backup worker that key.
-"""
+"""Verified Firestore recovery snapshots of the two private SQLite service queues."""
 import argparse
 import fcntl
 import hashlib
-import json
 import os
 from pathlib import Path
 import sqlite3
@@ -15,40 +10,13 @@ import sys
 import time
 import zlib
 
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import padding, rsa
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from google.cloud import firestore
 
-KEY = "buildplay-recovery-queues-v1"
-PUBLIC = Path("/usr/local/lib/buildplay/queues-public.pem")
+FORMAT = "sqlite-zlib-v1"
 SOURCES = {"mail": Path("/var/lib/buildplay-mail/outbox.sqlite3"),
            "feedback": Path.home() / ".local/share/buildplay-bug-reports/feedback.sqlite3"}
 CHUNK = 512 * 1024
 MAX = 64 * 1024 * 1024
-WRAP = padding.OAEP(mgf=padding.MGF1(algorithm=hashes.SHA256()), algorithm=hashes.SHA256(), label=None)
-
-
-def provision(project, target):
-    if target.exists():
-        raise FileExistsError("Public key already installed")
-    private = rsa.generate_private_key(public_exponent=65537, key_size=3072)
-    pem = private.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
-                                serialization.NoEncryption())
-    subprocess.run(["gcloud", "secrets", "create", KEY, "--replication-policy=automatic",
-                    "--data-file=-", "--project", project, "--quiet"], input=pem, check=True)
-    saved = recovery_key(project)
-    if saved.public_key().public_numbers() != private.public_key().public_numbers():
-        raise ValueError("Recovery key verification failed")
-    with target.open("xb") as out:
-        out.write(saved.public_key().public_bytes(serialization.Encoding.PEM,
-                                                  serialization.PublicFormat.SubjectPublicKeyInfo))
-
-
-def recovery_key(project):
-    result = subprocess.run(["gcloud", "secrets", "versions", "access", "1", "--secret", KEY,
-                             "--project", project, "--quiet"], capture_output=True, check=True)
-    return serialization.load_pem_private_key(result.stdout, password=None)
 
 
 def snapshot(name, path):
@@ -75,44 +43,52 @@ def snapshot(name, path):
         db.close()
 
 
-def archive(ref, name, path, public, *, force=False):
+def archive(ref, name, path, *, force=False):
     raw = snapshot(name, path)
     previous = ref.get().to_dict() or {}
     checksum = hashlib.sha256(raw).digest()
-    if not force and previous.get("checksum") == checksum:
+    if (not force and previous.get("format") == FORMAT and previous.get("queue") == name
+            and previous.get("checksum") == checksum):
         return "unchanged"
     slot = 1 - previous.get("slot", 1)
-    key, nonce = AESGCM.generate_key(bit_length=256), os.urandom(12)
-    cipher = AESGCM(key).encrypt(nonce, zlib.compress(raw, 3), name.encode())
-    count = (len(cipher) + CHUNK - 1) // CHUNK
+    packed = zlib.compress(raw, 3)
+    count = (len(packed) + CHUNK - 1) // CHUNK
     body = ref.collection("chunks")
     sizes = dict(previous.get("sizes", {}))
     for i in range(count):
-        body.document(f"{slot}-{i}").set({"data": cipher[i * CHUNK:(i + 1) * CHUNK]})
+        body.document(f"{slot}-{i}").set({"data": packed[i * CHUNK:(i + 1) * CHUNK]})
     for i in range(count, sizes.get(str(slot), count)):
         body.document(f"{slot}-{i}").delete()
     sizes[str(slot)] = count
-    metadata = {"slot": slot, "sizes": sizes, "checksum": checksum, "nonce": nonce,
-                "wrapped": public.encrypt(key, WRAP), "updated": int(time.time())}
+    metadata = {"format": FORMAT, "queue": name, "slot": slot, "sizes": sizes,
+                "checksum": checksum, "updated": int(time.time())}
     # Never switch the active snapshot until a complete readback succeeds.
-    if recover(ref, name, metadata, key) != raw:
+    if recover(ref, name, metadata) != raw:
         raise ValueError("Queue backup verification failed")
     ref.set(metadata)
     return "verified"
 
 
-def recover(ref, name, metadata, key):
+def recover(ref, name, metadata):
+    if metadata.get("format") != FORMAT or metadata.get("queue") != name:
+        raise ValueError("Unexpected queue snapshot format or name")
     slot = metadata["slot"]
     count = metadata["sizes"][str(slot)]
     if slot not in (0, 1) or not 0 < count <= MAX // CHUNK + 1:
         raise ValueError("Invalid recovery manifest")
     body = ref.collection("chunks")
-    data = b"".join(body.document(f"{slot}-{i}").get().to_dict()["data"] for i in range(count))
-    packed = AESGCM(key).decrypt(metadata["nonce"], data, name.encode())
-    raw = zlib.decompress(packed)
-    if hashlib.sha256(raw).digest() != metadata["checksum"]:
+    decoder = zlib.decompressobj()
+    raw = bytearray()
+    for i in range(count):
+        part = body.document(f"{slot}-{i}").get().to_dict()["data"]
+        if not 0 < len(part) <= CHUNK:
+            raise ValueError("Invalid queue chunk length")
+        raw.extend(decoder.decompress(part, MAX + 1 - len(raw)))
+        if len(raw) > MAX or decoder.unused_data:
+            raise ValueError("Oversized or trailing queue data")
+    if not decoder.eof or hashlib.sha256(raw).digest() != metadata["checksum"]:
         raise ValueError("Queue checksum mismatch")
-    return raw
+    return bytes(raw)
 
 
 def check_owner(collection, machine, *, claim=False):
@@ -142,11 +118,10 @@ def backup(collection, args):
         check_owner(collection, machine, claim=args.action == "claim")
         if args.action == "claim":
             return
-        public = serialization.load_pem_public_key(args.public.read_bytes())
         failed = False
         for name, path in SOURCES.items():
             try:
-                print(name, archive(collection.document(name), name, path, public,
+                print(name, archive(collection.document(name), name, path,
                                     force=args.action == "flush"))
             except Exception as exc:
                 failed = True
@@ -160,14 +135,11 @@ def backup(collection, args):
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["provision", "backup", "flush", "claim", "verify", "restore"])
+    parser.add_argument("action", choices=["backup", "flush", "claim", "verify", "restore"])
     parser.add_argument("--project", required=True)
     parser.add_argument("--namespace", required=True)
-    parser.add_argument("--public", type=Path, default=PUBLIC)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    if args.action == "provision":
-        return provision(args.project, args.public)
     if args.action == "restore" and not args.output:
         parser.error("An empty recovery directory is required")
     try:
@@ -180,13 +152,12 @@ def main():
         subprocess.run([sys.executable, "-I", Path(__file__).with_name("report_resource.py"),
                         "queue_backup_failed", args.project], check=True)
         raise
-    private = recovery_key(args.project)
     if args.action == "restore":
         args.output.mkdir(mode=0o700)
     for name, path in SOURCES.items():
         ref = collection.document(name)
         metadata = ref.get().to_dict()
-        data = recover(ref, name, metadata, private.decrypt(metadata["wrapped"], WRAP))
+        data = recover(ref, name, metadata)
         with sqlite3.connect(":memory:") as db:
             db.deserialize(data)
             if db.execute("PRAGMA quick_check").fetchone() != ("ok",):

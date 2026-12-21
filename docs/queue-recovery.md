@@ -8,16 +8,15 @@ timer for a namespace.
 
 The backup reads consistent SQLite snapshots in memory, removes time-limited
 authentication mail and its attempts, vacuums the copy, checks integrity,
-compresses and encrypts it. The worker has a public key. Recovery uses
-version 1 of `buildplay-recovery-queues-v1` in Google Secret Manager.
-The service never requires access to that secret. Preserve the secret
-independently of the VM. Restrict access to recovery operators.
+then compresses it with zlib. Firestore handles encryption at rest. Anyone
+with read access to the snapshots or exports can recover the private
+contents. Restrict that access to trusted operators and service identities.
 
-Firestore stores two alternating sets of encrypted chunks under
-`<namespace>_queue_recovery` in the default database. Each new snapshot
-gets a fresh data key. The worker verifies every chunk by decrypting and
-comparing the full snapshot before switching the manifest. Unchanged
-snapshots are skipped during regular timer runs. The current database size ceiling is 64 MiB per
+Firestore stores two alternating sets of chunks under
+`<namespace>_queue_recovery` in the default database. The worker reads back
+the chunks, checks the SHA-256 checksum and compares the complete SQLite
+snapshot before switching the manifest. Regular runs skip unchanged snapshots
+in the current format. The database size ceiling is 64 MiB per
 queue. Check the journal for process failures and Cloud Logging for
 `resource_limit` with rule `queue_backup_failed`. Independently monitor
 the timer because a stopped VM cannot report its own failure.
@@ -52,7 +51,7 @@ a single active host and a stopped old timer during transfer.
 ## Recovering on a replacement VM
 
 Run the following from the repository as a recovery operator with Firestore
-and Secret Manager access. Set PROJECT and NAMESPACE to the same values
+read access. Set PROJECT and NAMESPACE to the same values
 as the running application. Choose a new private output directory.
 
 ```sh
@@ -66,10 +65,8 @@ messages. Install the recovered databases with mode 0600 and their original
 service owner. Preserve a separate copy of any newer local state. Request
 fresh login codes for interrupted challenges.
 
-Install `ops/backup_queues.py`, `ops/report_resource.py` and the existing
-public PEM (`queues-public.pem`) under `/usr/local/lib/buildplay/`. Recover the public key from
-the escrowed private key in a trusted environment if needed. The provision
-command is for a new deployment only. Set PROJECT and NAMESPACE in
+Install `ops/backup_queues.py` and `ops/report_resource.py` under
+`/usr/local/lib/buildplay/`. Set PROJECT and NAMESPACE in
 `/etc/buildplay/queue-backup.env`, install the four queue units from `deploy/`,
 then reload systemd. With workers still stopped, install the restored files
 without stale WAL or shared-memory files. Run the following as the queue
@@ -82,4 +79,4 @@ sudo systemctl enable --now buildplay-queue-backup.timer
 ```
 
 Resume delivery only after reconciliation. Verify recovery again after the
-first snapshot. Never provision a replacement key over the original.
+first snapshot.
