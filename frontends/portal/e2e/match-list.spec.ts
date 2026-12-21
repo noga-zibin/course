@@ -243,7 +243,9 @@ test('every multiplayer category scrolls horizontally and keeps its match state 
       expect(after).toMatchObject({status:before.status,move_count:before.move_count,turn_of_player_indices:before.turn_of_player_indices,players:before.players,state:before.state});
     }
   }
-  expect(mutations).toEqual([]);await page.screenshot({path:info.outputPath('all-match-carousels.png'),fullPage:true});
+  expect(mutations).toEqual([]);
+  await expect(page.getByRole('button',{name:'Don’t send',exact:true})).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('all-match-carousels.png'),fullPage:true});
 });
 
 test('a cold match carousel preloads its own next cards on horizontal scroll',async({page,request})=>{

@@ -78,6 +78,7 @@ test('Random opponent plays and rematches in viewable matches', async ({page, re
   await expectTurnName(page,active.user_id===first.id?first.display_name:second.display_name);
   await page.unroute(`**/matches/${next.id}`, blockRematchRead);
   expect((await request.get(`/matches/${next.id}`)).status()).toBe(200);
+  await expect(page.getByRole('button',{name:'Don’t send',exact:true})).toHaveCount(0);
 });
 
 test('practice leaves an existing random-opponent request waiting', async ({page, request}) => {

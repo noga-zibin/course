@@ -258,6 +258,7 @@ test('online matches use the shared navigation and retain their public game thro
   expect(current.state).toEqual(initial.state);
   expect(current.turn_of_player_indices).toEqual(initial.turn_of_player_indices);
   expect(current).not.toHaveProperty('private');
+  await expect(page.getByRole('button',{name:'Don’t send',exact:true})).toHaveCount(0);
 });
 
 test('single-player matches use the shared navigation and resume the played board without a duplicate return row',async({page,request,isMobile},info)=>{

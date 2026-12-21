@@ -122,7 +122,24 @@ test('unexpected errors require consent before bounded automatic reports with no
   await page.route('**/bug-reports',route=>{sent.push(route.request().postDataJSON());return route.fulfill({status:503,json:{detail:'Unavailable'}});});
   await page.route('**/client-errors',route=>{telemetry.push(route.request().postDataJSON());return route.fulfill({json:{}});});
   await page.route('**/transient-*',route=>route.fulfill({status:504}));
+  // Exercise the early web recorder before Portal claims the page. Both
+  // requests must return the refusal to their callers without asking for consent.
+  await page.route('**/fixture-busy',route=>route.fulfill({
+    status:429,headers:{'X-BuildPlay-Busy':'1','Retry-After':'1'},json:{detail:'Server busy. Please retry'},
+  }));
   await page.goto('/site-bug-fixture');
+  const refused=await page.evaluate(async()=>{
+    const response=await fetch('/fixture-busy');
+    const xhrStatus=await new Promise<number>((resolve,reject)=>{
+      const xhr=new XMLHttpRequest();
+      xhr.open('GET','/fixture-busy');
+      xhr.onload=()=>resolve(xhr.status);
+      xhr.onerror=()=>reject(new Error('Missing admission response'));
+      xhr.send();
+    });
+    return [response.status,xhrStatus];
+  });
+  expect(refused).toEqual([429,429]);
   await page.evaluate(async()=>{
     window.dispatchEvent(new ErrorEvent('error',{message:'Script error.'}));
     for(let i=0;i<6;i++)await fetch('/transient-'+i);
