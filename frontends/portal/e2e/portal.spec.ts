@@ -59,6 +59,31 @@ test('host controls and the offline starter game retain all eight languages with
       await expect(page.getByTestId('header-chats')).toBeInViewport({ratio:1});
       await page.screenshot({path:info.outputPath(`menu-${locale}-${size.width}x${size.height}.png`)});
       if(size.width===320&&(locale==='ar'||locale==='en')){
+        // The long roster pushes the sound control below the opening view.
+        // Retain both labels and the explanation together in each direction.
+        const sound=page.getByTestId('match-sound-toggle');
+        const soundRow=sound.locator('..');
+        const explanation=sound.locator('xpath=following-sibling::*[1]');
+        const preference=()=>page.evaluate(()=>localStorage.getItem('buildplay:game-sounds:v1'));
+        await showFully(soundRow);
+        await expect(explanation).toHaveText(/\S/);
+        await expect(explanation).toBeInViewport({ratio:1});
+        await expect(sound).toBeEnabled();
+        await expect(sound).toHaveAttribute('aria-pressed','false');
+        const muted=await sound.innerText();
+        expect(muted.trim()).not.toBe('');
+        await page.screenshot({path:info.outputPath(`sound-off-${locale}.png`)});
+        await sound.click();
+        await expect(sound).toHaveAttribute('aria-pressed','true');
+        await expect(sound).toHaveText(/\S/);
+        await expect(sound).not.toHaveText(muted);
+        await expect.poll(preference).toBe('on');
+        await expect(soundRow).toBeInViewport({ratio:1});
+        await page.screenshot({path:info.outputPath(`sound-on-${locale}.png`)});
+        await sound.click();
+        await expect(sound).toHaveAttribute('aria-pressed','false');
+        await expect(sound).toHaveText(muted);
+        await expect.poll(preference).toBe('off');
         for(const [index,name] of names.entries()){
           const label=page.getByText(name,{exact:true});
           await label.scrollIntoViewIfNeeded();
