@@ -7,8 +7,13 @@ import {Copy, Dialog, colors} from './components';
 import {ReactionEmote} from './ReactionEmote';
 import {useApp} from './context';
 import React, {useEffect, useRef, useState} from 'react';
-import {Pressable, StyleSheet, View} from 'react-native';
+import {Platform, Pressable, StyleSheet, View} from 'react-native';
 import Animated, {FadeIn, FadeOut} from 'react-native-reanimated';
+
+// Android can leave a newly mounted chip at zero opacity for its whole
+// lifetime when the entering animation stalls. Show it on the first frame.
+const enterReaction = Platform.OS === 'android' ? undefined : FadeIn.duration(200);
+const exitReaction = FadeOut.duration(500);
 
 export function MatchReactions({match, chat, openChat, closeChat}: {match: Match; openChat:()=>void; chat?:(actions:React.ReactNode)=>React.ReactNode; closeChat:()=>void}) {
   const {p, run} = useApp();
@@ -87,7 +92,7 @@ export function MatchReactions({match, chat, openChat, closeChat}: {match: Match
   return <><View testID="match-reactions" pointerEvents="box-none" style={styles.overlay}>
     <View pointerEvents="box-none" style={styles.chips}>
       {shown.map(reaction => (
-        <Animated.View key={reaction.id} entering={FadeIn.duration(200)} exiting={FadeOut.duration(500)} >
+        <Animated.View key={reaction.id} entering={enterReaction} exiting={exitReaction}>
           <Pressable style={styles.chip} accessibilityRole="button" accessibilityLabel={copyText('Chats')}
             disabled={!canReact} onPress={openChat}>
           {ANIMAL_EMOJI.includes(reaction.emote)?<Copy style={{fontSize:26,lineHeight:32}}>{reaction.emote}</Copy>:<ReactionEmote emote={face(reaction.emote)} size={28} />}

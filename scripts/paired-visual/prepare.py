@@ -281,7 +281,7 @@ assert 'REACTION_DISPLAY_MS = 4000;' in data
 path.write_text(data.replace('REACTION_DISPLAY_MS = 4000;', 'REACTION_DISPLAY_MS = 60000;'))
 
 # The overlay mounts empty. Observe each chip after the incoming reaction
-# effect has populated it, leaving the real enter animation in place.
+# effect has populated it, preserving the platform’s own animation behavior.
 path=portal/'src/ui/MatchReactions.tsx'
 data=path.read_text()
 chip='<ReviewPressable style={styles.chip}'
