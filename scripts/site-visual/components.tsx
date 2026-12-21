@@ -313,14 +313,18 @@ function SavedCases({mode,p,match}){
   };
   const guest=mode==='welcome';
   const game={...require('./src/core/bundled-tictactoe.json'),id:match.game_id,version:1};
+  // The guest joined a host who is still waiting for a third player.
+  // The bundled two-seat game would already have started at that point.
+  const joinedGame={id:'sample-multiplayer',version:1,name:'Sample multiplayer game',allowed_player_counts:[2,3]};
   const record=mode==='record';
-  const store={...p,game,games:[game],actions,network:online&&!guest,account:guest?null:p.account,
+  const store={...p,game,games:mode==='lobbies'?[game,joinedGame]:[game],actions,network:online&&!guest,account:guest?null:p.account,
     matchIndexReady:mode!=='local-loading',
     cursors:{myMatches:record&&more?'older':null},
     presentation:{showSearch:false},gameCategories:[],popularGames:[game],catalogRowsReady:true,
     myMatches:mode==='lobbies'?[
       {...cloud,id:'hosted',random_opponent:false,players:[match.players[0]],token_pot:5},
-      {...cloud,id:'joined',random_opponent:false,owner_user_id:'peer',target_player_count:3},
+      {...cloud,id:'joined',game_id:joinedGame.id,random_opponent:false,owner_user_id:'peer',target_player_count:3,
+        players:[{...match.players[1],player_index:0},{...match.players[0],player_index:1}]},
     ]:multiplayer||mode==='mixed'?[cloud]:record&&!more?[{...cloud,status:'over',bet_per_player:0,
       outcome:{kind:'win',winner_indices:[0]},end_reason:'finished'}]:[],
     matchDeletion:removed?{deleted:1,failures:0}:null,

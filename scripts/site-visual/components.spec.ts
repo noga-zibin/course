@@ -657,7 +657,10 @@ test('bulk confirmation distinguishes closing a hosted lobby from leaving a gues
     const row=page.getByTestId('match-card-'+id);
     const selected=row.getByRole('checkbox',{name:'Select match',exact:true});
     await showFully(row);
+    await expect(row.getByText(id==='hosted'?'Tic-tac-toe':'Sample multiplayer game against Ada',{exact:true})).toBeInViewport({ratio:1});
+    await expect(row).toContainText(id==='hosted'?'Multiplayer · 1 player · 0 moves':'Multiplayer · 2 players · 0 moves');
     await expect(selected).toBeChecked();
+    await expect(selected).toBeInViewport({ratio:1});
     await expect(row.getByRole('button',{name:'Leave',exact:true})).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath(`selected-${id}-lobby.png`)});
   }
