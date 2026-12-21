@@ -225,6 +225,19 @@ export default function Paired(){
           }
           if(state==='leaders'&&command==='Friends')await waitForLayout(
             ()=>ranks.friends.join(',')==='0,sample,3','filtered friends in ranking order');
+          if(state.startsWith('shop')&&commands[0]==='More'){
+            // UIKit may expose the choices before presenting the dialog.
+            // Tapping during presentation can strand the menu over the form.
+            if(command==='More'){
+              await waitForLayout(()=>registered('Saved looks')&&registered('Close dialog'),'store menu choices');
+              await waitForDialogs();
+            }else{
+              await waitForLayout(()=>!registered('Close dialog')&&!registered('Saved looks')&&
+                (command!=='Saved looks'||registered('Look name'))&&
+                (command!=='Owned'||registered('Back to shop')),'store section '+command);
+              if(Platform.OS==='ios')await delay(380);
+            }
+          }
           if(state==='shop'&&command==='Preview: Ant'){
             // Wide web previews inline. Other layouts open the review
             // automatically. Close it before checking the selected outfit,

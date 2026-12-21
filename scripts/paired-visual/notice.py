@@ -150,6 +150,9 @@ def stale_chat_frame(key, image):
 # render can precede presentation by the simulator compositor.
 PRE_ACTION = {
     'ready': 'error',
+    'shop+More+Saved looks': 'shop+More',
+    'shop+More+Owned': 'shop+More',
+    'shop+More+Milestone rewards': 'shop+More',
     'seed-ranked': 'platform-edge-seed',
     'platform-edge-analytics': 'platform-edge-analytics-loading',
     'platform-edge-analytics-error': 'platform-edge-analytics-loading',
