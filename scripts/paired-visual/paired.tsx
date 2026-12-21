@@ -139,6 +139,8 @@ export default function Paired(){
         if(state==='error')await waitForLayout(()=>registered('Try again'),'unavailable challenge');
         if(state==='platform-edge-analytics')await waitForLayout(
           ()=>chartReady&&registered('Zoom in'),'populated analytics graph');
+        if(state==='platform-edge-analytics-error')await waitForLayout(
+          ()=>globalThis.reviewNotice==='Could not load analytics.'&&registered('Try again'),'analytics failure and retry');
         if(state==='platform-edge-download')await waitForLayout(
           ()=>registered('game-detail-walkthrough')&&registered('Play against the computer'),'offline game controls');
         if(state==='record'){
@@ -321,7 +323,7 @@ export default function Paired(){
         // settle interval only after that render has had a frame to paint.
         if(Platform.OS!=='web'&&['ready','platform-edge-analytics','platform-edge-stakes','platform-reactions',
           'shop+Manage equipped items','platform-edge-download','shop-partial+More+Collections',
-          'seed-ranked','platform-saved-record'].includes(key)){
+          'seed-ranked','platform-saved-record','platform-edge-analytics-error'].includes(key)){
           await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
         }
         await delay(state.startsWith('reader-')?900:state==='tutorial'?1500:420);

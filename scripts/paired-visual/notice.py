@@ -131,6 +131,7 @@ PRE_ACTION = {
     'ready': 'error',
     'seed-ranked': 'platform-edge-seed',
     'platform-edge-analytics': 'platform-edge-analytics-loading',
+    'platform-edge-analytics-error': 'platform-edge-analytics-loading',
     'platform-edge-random': 'platform-declined',
     'platform-edge-unlink+Unlink *': 'platform-edge-edit',
     'platform-chat-roster': 'platform-chat-inbox',
