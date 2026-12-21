@@ -192,9 +192,12 @@ final class ChatTests: XCTestCase {
         // History can be in place while the iOS scroll indicator is fading.
         capture("09-scroll", settle: 2.2)
         tap(element("chat-emoji-closed"))
-        require(element("chat-emoji-open"))
+        let emoji = require(element("chat-emoji-open"))
         require(element("🐶"))
-        capture("10-emoji")
+        // On a busy iPad the options can appear before UIKit paints
+        // the release of the button. Capture only its resting state.
+        XCTAssertTrue(emoji.wait(for: \.isEnabled, toEqual: true, timeout: 15))
+        capture("10-emoji", settle: 2.2)
         tap(element("chat-emoji-open"))
         for _ in 0..<8 {
             if last.exists && last.frame.maxY <= transcript.frame.maxY { break }
