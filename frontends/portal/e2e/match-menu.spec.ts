@@ -36,7 +36,8 @@ async function rememberBoard(page:Page){
 for(const width of [390,1440])test(`match keeps its fitted board unchanged beneath a closable menu and floating remote at ${width}px`,async({page,request},info)=>{
   await stubEmptyInbox(page);
   const owner=await createUser(request,uniqueName('Menu owner'));
-  const gameId=await createGame(request,uniqueName('Match menu game'));
+  // Keep the long, wrapping title stable on the narrow game details screen.
+  const gameId=await createGame(request,`Match menu game for ${info.project.name} at ${width}px · ${info.repeatEachIndex}-${info.retry}`);
   const response=await request.get(`/games/${gameId}`);expect(response.ok(),await response.text()).toBeTruthy();
   const game=await response.json();
   await page.setViewportSize({width,height:width===390?667:900});await loginAs(page,owner);

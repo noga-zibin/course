@@ -1,4 +1,4 @@
-import {showFully,selectDrawerItem,checkDrawer,createGame,createUser,loginAs,uniqueName} from './helpers';
+import {expectPaintedMarks,showFully,selectDrawerItem,checkDrawer,createGame,createUser,loginAs,uniqueName} from './helpers';
 import {expect,test,type APIRequestContext,type Locator,type Page,type Request} from '@playwright/test';
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {verifiedSignInFixtures} from './auth-fixtures';
@@ -102,7 +102,7 @@ test('opening a match from its card shows immediate feedback on both open contro
   }finally{release();}
 });
 
-test('seeking match history shows immediate feedback while the frame loads',async({page,request})=>{
+test('seeking match history shows immediate feedback while the frame loads',async({page,request},info)=>{
   const {owner,match}=await createLobby(request);
   const guest=await createUser(request,uniqueName('Slow history guest'));
   const headers={'X-User-Id':guest.id,'X-User-Password':guest.password};
@@ -111,19 +111,24 @@ test('seeking match history shows immediate feedback while the frame loads',asyn
   const moved=await request.post(`/matches/${match.id}/moves`,{headers,data:{move:{cell:0},expected_move_count:0}});
   expect(moved.ok(),await moved.text()).toBeTruthy();
   await loginAs(page,owner);
-  await page.goto(`/portal#match=${match.id}`);
+  await page.goto(`/portal#match=${match.id}`).then(()=>expectPaintedMarks(page,1));
   const previous=page.getByTestId('history-previous');
   await expect(previous).toBeEnabled();
+  await page.screenshot({path:info.outputPath('history-before-seek.png')});
   const reads=await holdRequest(page,request=>path(request).endsWith(`/matches/${match.id}/history`));
   try{
     await previous.click();
     await expect(spinner(previous)).toBeVisible({timeout:1000});
     await expect(previous).toBeDisabled();
     await expect.poll(reads.count).toBe(1);
+    await expect(spinner(previous)).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('history-seek-pending.png')});
   }finally{reads.release();}
-  await expect(page.getByTestId('history-status')).toHaveText('Move 0 of 1');
+  // The turn label changes before the outgoing mark finishes fading.
+  await expect(page.getByTestId('history-status')).toHaveText('Move 0 of 1').then(()=>expectPaintedMarks(page,0));
   await expect(spinner(previous)).toHaveCount(0);
   expect(reads.count()).toBe(1);
+  await page.screenshot({path:info.outputPath('history-empty-board.png')});
 });
 
 test('toggling push notifications shows immediate feedback and restores the control',async({page,request},info)=>{

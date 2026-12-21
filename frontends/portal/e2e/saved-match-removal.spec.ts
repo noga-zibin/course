@@ -32,7 +32,10 @@ for(const source of ['list','board'])test(`an old unsynced copy can be removed f
     if(['GET','HEAD'].includes(route.request().method()))return route.continue();
     matchWrites.push(route.request().method()+' '+new URL(route.request().url()).pathname);return route.abort('blockedbyclient');
   });
-  await page.goto(source==='board'?`/portal#match=${target}`:'/portal#matches');
+  // Local cards can appear while the multiplayer section still says Loading.
+  const waitForList=()=>page.getByText('No multiplayer matches yet.',{exact:true}).waitFor();
+  if(source==='list')await page.goto('/portal#matches').then(waitForList);
+  else await page.goto(`/portal#match=${target}`);
   if(source==='board')await ensureMatchMenuOpen(page);
   const read=()=>page.evaluate(({owner,baseURL,other})=>{
     const key=`buildplay.shared.v1.${encodeURIComponent(baseURL!)}.${owner.id}`;
@@ -77,7 +80,8 @@ for(const source of ['list','board'])test(`an old unsynced copy can be removed f
   expect(after.data.local[keep]).toEqual(before.data.local[keep]);expect(after.other).toEqual(before.other);
   expect(matchWrites).toEqual([]);
   await page.screenshot({path:info.outputPath(`removed-${source}-recovery.png`),fullPage:true});
-  await page.reload();await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
+  await page.reload().then(waitForList);
+  await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
   await expect(page.getByTestId(`match-card-${target}`)).toHaveCount(0);await expect(page.getByTestId(`match-card-${keep}`)).toBeVisible();
   await showFully(retainedCard);
   if(source==='board')await expect(page.getByText('Could not load games. Try again.',{exact:true})).toHaveCount(0);
@@ -98,7 +102,7 @@ for(const source of ['list','board'])test(`an old unsynced copy can be removed f
   const removedNotice=page.getByText('This saved copy was removed from this device.',{exact:true});
   const waitForRemoval=async()=>{
     await removedNotice.waitFor();
-    await page.getByText('No multiplayer matches yet.',{exact:true}).waitFor();
+    await waitForList();
   };
   await (source==='board'?page.goBack():page.goto(`/portal#match=${target}`)).then(waitForRemoval);
   await expect(page).toHaveURL(new RegExp(`#match=${target}$`));
