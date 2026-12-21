@@ -64,7 +64,7 @@ test('creating an invite shows immediate feedback and accepts one press',async({
   expect(posts.count()).toBe(1);
 });
 
-test('opening a match from its card shows immediate feedback on both open controls',async({page,request})=>{
+test('opening a match from its card shows immediate feedback on both open controls',async({page,request},info)=>{
   const {owner,match,name}=await createLobby(request);
   await loginAs(page,owner);
   await page.goto('/portal#matches').then(()=>expect(page.getByTestId(`match-card-${match.id}`).getByRole('heading')).toContainText(name));
@@ -90,6 +90,7 @@ test('opening a match from its card shows immediate feedback on both open contro
     await expect(spinner(link)).toBeInViewport({ratio:1});
     await expect(spinner(button)).toBeInViewport({ratio:1});
     await expect(button).toBeDisabled();
+    await page.screenshot({path:info.outputPath('opening-match-card.png')});
     await button.dispatchEvent('click');
     release();
     await expect(page.getByRole('heading',{name,exact:true})).toBeInViewport({ratio:1});

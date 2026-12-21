@@ -1,9 +1,13 @@
+import {randomInt} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {expect,type APIRequestContext,type Locator,type Page} from '@playwright/test';
 // Privileged fixture calls use the standalone server directly on loopback.
 export const E2E_ADMIN_HEADERS={Accept:'application/json',Authorization:'Bearer e2e-test-master'};
-export const uniqueName=(prefix:string)=>`${prefix} ${Date.now()}-${Math.random().toString(16).slice(2)}`;
+
+// Variable-length hex suffixes moved profile actions and lobby controls by
+// a full line between runs. Keep the long names and use tabular digits.
+export const uniqueName=(prefix:string)=>`${prefix} ${Date.now()}-${String(randomInt(10 ** 13)).padStart(13,'0')}`;
 
 // Scrolling to the nearest edge can leave a fractional row clipped at
 // mobile device scales. Center the control and still require every pixel.

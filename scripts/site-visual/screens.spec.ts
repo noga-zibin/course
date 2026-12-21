@@ -54,7 +54,7 @@ test.beforeEach(async({page})=>{
 });
 
 for(const member of [false,true]){
-  test('all main destinations and scrollable panels as '+(member?'member':'visitor'),async({page,request,baseURL})=>{
+  test('all main destinations and scrollable panels as '+(member?'member':'visitor'),async({page,request,baseURL},info)=>{
     test.setTimeout(180000);
     if(!baseURL||new URL(baseURL).hostname!=='127.0.0.1')throw Error('Requires disposable server');
     if(member)await loginAs(page,await createUser(request,uniqueName('Visual visitor')));
@@ -73,6 +73,10 @@ for(const member of [false,true]){
         if(member&&(screen==='games'||screen==='daily-seed')){
           await expectDailyChallengeCover(page);
           await waitForMemberCatalog(page);
+        }
+        if(member&&screen==='store'){
+          await page.getByTestId('store-preview').locator('img').first().evaluate((image:HTMLImageElement)=>image.decode());
+          await page.locator('[data-testid^="store-item-avatar-"] img').first().waitFor({state:'attached'});
         }
         if(member&&screen==='record')await page.getByTestId('record-pass').waitFor();
         if(member&&screen==='streak'){
@@ -105,6 +109,15 @@ for(const member of [false,true]){
         for(let y=height-60;y<limit;y+=height-60){
           await panels.evaluate((els,{i,y})=>{els[i].scrollTop=y;},{i,y});
           await page.waitForTimeout(120);
+          if(member&&screen==='store'){
+            // Consecutive rows share the same geometry but contain different artwork.
+            await page.locator('[data-testid^="store-item-avatar-"] img').evaluateAll(images=>
+              Promise.all(images.filter(image=>{
+                const box=image.getBoundingClientRect();
+                return box.top<innerHeight&&box.bottom>0;
+              }).map(image=>(image as HTMLImageElement).decode())));
+            await page.screenshot({path:info.outputPath(`store-panel-${i}-${y}.png`)});
+          }
           await expect(page.locator('body')).toBeVisible();
         }
       }
