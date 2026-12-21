@@ -724,7 +724,7 @@ test('personal agent in chat retries initial load, dismisses a game and confirms
   await expect(page.getByText('Join call',{exact:true})).toBeVisible();
 });
 
-test('revoke personal agent sharing from Account and reopen chat without consent',async({page,request})=>{
+test('revoke personal agent sharing from Account and reopen chat without consent',async({page,request},info)=>{
   await page.route('**/storage/capabilities*',async route=>{
     const response=await route.fetch();
     await route.fulfill({response,json:{...await response.json(),personal_agent:true}});
@@ -754,11 +754,14 @@ test('revoke personal agent sharing from Account and reopen chat without consent
   await showFully(prompt);
   const revoke=button('Ask again next time');
   await expect(revoke).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('sharing-permitted.png')});
   await revoke.click();
   await expect(prompt).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('sharing-revoked.png')});
   await button('Close dialog').click();
   await enter.click();
   await expect(button('Allow and continue')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('sharing-ask-again.png')});
   await button('Cancel').click();
   expect(requests).toBe(1);
 });

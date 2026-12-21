@@ -547,7 +547,7 @@ test('analytics recovers from service failure and shows empty and warming states
   await expect(plot.getByText('No data in this time range.')).toBeInViewport({ratio:1,timeout:8000});
 });
 
-test('public profile badge limit, removal and replacement',async({page,request,baseURL})=>{
+test('public profile badge limit, removal and replacement',async({page,request,baseURL},info)=>{
   if(!baseURL||new URL(baseURL).hostname!=='127.0.0.1')throw Error('Requires disposable server');
   const account=await createUser(request,'Sam');
   await loginAs(page,account);
@@ -578,23 +578,28 @@ test('public profile badge limit, removal and replacement',async({page,request,b
   await open('ten-matches');
   await expect(dialog.getByText('Public profile · 3/3')).toBeVisible();
   await expect(add).toBeDisabled();
+  await page.screenshot({path:info.outputPath('badge-full.png')});
   await button('Close dialog').click();
   await open('first-win');
   await expect(remove).toBeEnabled();
+  await page.screenshot({path:info.outputPath('badge-remove.png')});
   await remove.click();
   await expect(dialog.getByText('Public profile · 2/3')).toBeVisible();
   await expect(add).toBeEnabled();
+  await page.screenshot({path:info.outputPath('badge-free-slot.png')});
   await button('Close dialog').click();
   await open('ten-matches');
   await add.click();
   await expect(remove).toBeEnabled();
   await expect(dialog.getByText('Public profile · 3/3')).toBeVisible();
+  await page.screenshot({path:info.outputPath('badge-replaced.png')});
   await button('Close dialog').click();
   expect(updates).toEqual([['first-match','five-wins'],['first-match','five-wins','ten-matches']]);
   const pinned=panel.getByText(/🎮 First match/);
   await showFully(pinned);
   await expect(panel.getByText(/🏆 First victory/)).toHaveCount(0);
   await expect(panel.getByText(/🕹️ Regular/)).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('badge-showcase.png')});
 });
 
 test('a rejected report keeps its draft and can be resent without the image',async({page,baseURL})=>{
