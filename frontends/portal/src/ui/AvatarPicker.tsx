@@ -130,5 +130,7 @@ const s = StyleSheet.create({
   grid: {flexDirection: 'row', flexWrap: 'wrap', gap: 10},
   choice: {width: 60, height: 60, borderRadius: 30, borderWidth: 3, borderColor: 'transparent', overflow: 'hidden',
     alignItems: 'center', justifyContent: 'center'},
-  picture: {width: '100%', height: '100%', backgroundColor: '#26321c'},
+  // The 54px image sits inside the selection ring. On iOS a transparent
+  // ring clips only the outer corners, leaving flat edges on the image.
+  picture: {width: '100%', height: '100%', borderRadius: 27, backgroundColor: '#26321c'},
 });
