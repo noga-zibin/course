@@ -493,6 +493,8 @@ test('older group calls, participants and muting an unread room from the inbox',
 test('mixed script group, long name and typed reply in right-to-left mode',async({page,request},info)=>{
   const user=await createUser(request,'Sam Rivera');
   await loginAs(page,user);
+  const now=await page.evaluate(()=>new Date(2026,11,19,10,15).getTime());
+  await page.clock.setFixedTime(now);
   await stubAccountCatalog(page.context());
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await selectDrawerItem(page,'account');
@@ -503,12 +505,18 @@ test('mixed script group, long name and typed reply in right-to-left mode',async
   await page.keyboard.press('Escape');
   const room={id:'e'.repeat(64),title:'أصدقاء في نيويورك — Friday afternoon conversation',
     members:{[user.id]:'Sam',peer:'آدم',third:'Noa'}};
+  const item={id:'welcome',sender:'peer',room,stamp:now-60000,kind:'text',text:'مرحباً — 8 PM?'};
   const thread='/messenger/rooms/'+room.id;
+  await page.route('**/messenger/inbox*',r=>r.fulfill({json:{items:[item],older:null}}));
   await page.route('**'+thread+'/info',r=>r.fulfill({json:room}));
   await page.route('**/messenger/acknowledge',r=>r.fulfill({json:{ok:true}}));
-  await page.route(new RegExp(thread+'(?:[?].*)?$'),r=>r.fulfill({json:{room,older:null,
-    items:[{id:'welcome',sender:'peer',room,stamp:Date.now()-60000,kind:'text',text:'مرحباً — 8 PM?'}]}}));
-  await page.goto('/portal#chat='+room.id).then(()=>expect(page.getByTestId('chat-transcript')).toContainText('8 PM'));
+  await page.route(new RegExp(thread+'(?:[?].*)?$'),r=>r.fulfill({json:{room,older:null,items:[item]}}));
+  await page.goto('/portal#chat='+room.id).then(async()=>{
+    await expect(page.getByTestId('chat-transcript')).toContainText(item.text);
+    if(page.viewportSize()!.width>=820){
+      await expect(page.getByText(room.members.peer+': '+item.text,{exact:true})).toBeInViewport({ratio:1});
+    }
+  });
   await expect(page.locator('html')).toHaveAttribute('dir','rtl');
   const input=page.getByTestId('chat-layout').getByRole('textbox').last();
   await input.fill('نعم — 8 PM');
