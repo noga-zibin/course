@@ -1,20 +1,52 @@
-"""A partial Actions rerun can carry forward a successful mobile delivery job."""
+"""Select the current mobile workflow and the attempt that delivered it."""
 import importlib.util
 from pathlib import Path
+import subprocess
 import sys
 from unittest.mock import Mock
 
 import pytest
 
 
-@pytest.mark.parametrize("upload_hour, expected", [(10, "426.1"), (11, "426.2"), (12, "426.3")])
-def test_versions_use_attempt_that_executed_job(monkeypatch, upload_hour, expected):
+@pytest.fixture
+def monitor(monkeypatch):
     path = Path(__file__).resolve().parents[1] / "scripts/check-ci-health.py"
     spec = importlib.util.spec_from_file_location("ci_health", path)
     monitor = importlib.util.module_from_spec(spec)
     # The VM uses PyJWT for store authentication, which this check never needs.
     monkeypatch.setitem(sys.modules, "jwt", Mock())
     spec.loader.exec_module(monitor)
+    return monitor
+
+
+def test_portal_run_stays_current_for_browser_only_changes(monitor, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+    def git(*args):
+        return subprocess.check_output(["git", *args], text=True).strip()
+
+    def commit(*paths):
+        for name in paths:
+            path = Path(name)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("fixture")
+        git("add", ".")
+        git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "fixture")
+        return git("rev-parse", "HEAD")
+
+    git("init", "-b", "main")
+    run = {"event": "push", "head_sha": commit("frontends/portal/App.tsx")}
+    browser = commit("frontends/portal/e2e/auth/login.spec.ts", "frontends/portal/playwright.config.ts")
+    assert monitor.latest_run([run], browser, monitor.PORTAL_INPUTS) == run
+    assert monitor.latest_run([run], browser, monitor.PLAY_INPUTS) is None
+
+    # The workflow's playwright*.ts exclusion only applies at the Portal root.
+    mixed = commit("frontends/portal/e2e/chat.spec.ts", "frontends/portal/src/playwright.ts")
+    assert monitor.latest_run([run], mixed, monitor.PORTAL_INPUTS) is None
+
+
+@pytest.mark.parametrize("upload_hour, expected", [(10, "426.1"), (11, "426.2"), (12, "426.3")])
+def test_versions_use_attempt_that_executed_job(monitor, monkeypatch, upload_hour, expected):
 
     def timestamp(hour):
         return f"2026-12-07T{hour:02d}:00:00Z"

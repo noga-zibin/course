@@ -23,6 +23,9 @@ PLAY = "https://androidpublisher.googleapis.com/androidpublisher/v3/applications
 PORTAL_INPUTS = (
     "frontends/portal", ".github/workflows/portal-apps.yml",
     "tests/fixtures/declarative/svg-grid.json", "tests/performance",
+    # Match the browser-only exclusions in portal-apps.yml for both CI and the rolling APK.
+    ":(exclude,glob)frontends/portal/e2e/**",
+    ":(exclude,glob)frontends/portal/playwright*.ts",
 )
 PLAY_INPUTS = (
     "frontends/portal", ".github/workflows/play-aab.yml",
