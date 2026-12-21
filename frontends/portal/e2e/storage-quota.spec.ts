@@ -109,14 +109,25 @@ for(const fault of ['quota','cleanup-denied'] as const)test(`${fault}: cache fai
     return game?.id===gameId&&game.version===match.game_version&&!!game.server_code&&!!game.declarative_ui;
   });
   const downloads:{path:string;status:number}[]=[];
-  page.on('response',response=>{const path=new URL(response.url()).pathname;if([matchPath,matchPackagePath,versionPath,`/games/${gameId}`].includes(path))downloads.push({path,status:response.status()});});
+  const boardReads:{status:number;sent?:string;received?:string}[]=[];
+  page.on('response',response=>{
+    const path=new URL(response.url()).pathname;
+    if(path===matchPath && response.request().method()==='GET'){
+      boardReads.push({status:response.status(),sent:response.request().headers()['x-buildplay-version'],
+        received:response.headers()['x-buildplay-version']});
+    }
+    if([matchPackagePath,versionPath,`/games/${gameId}`].includes(path))downloads.push({path,status:response.status()});
+  });
   await context.setOffline(false);
   // Fragment navigation stays in the same document, preserving the quota
   // fault and exercising the app's normal browser navigation handler.
   await page.goto(`/portal#match=${match.id}`);
   await expect(page.getByTestId('game-stage')).toBeVisible();
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
-  expect(downloads).toContainEqual({path:`/matches/${match.id}`,status:200});
+  // A successful revalidation of the in-memory board survives denied disk
+  // writes too. Only count a 204 if it confirms this exact cached version.
+  await expect.poll(()=>boardReads.some(({status,sent,received})=>
+    status===200 || (status===204 && /^[0-9a-f]{32}$/.test(sent??'') && sent===received))).toBe(true);
   // A cold match can load its pinned rules in parallel from the match's /game
   // endpoint. Previously downloaded versions also satisfy this same open.
   await expect.poll(()=>prefetchedPackage||downloads.some(item=>
