@@ -67,6 +67,8 @@ test('feedback conversation can be reopened from its notification',async({baseUR
   const answer=thread.getByText('We reproduced the small-screen issue.',{exact:true});
   await expectChatBubbles(thread.getByText('Please make the status easier to read.',{exact:true}),answer);
   await expectChatBubbles(thread.getByText('This happens on the small screen.',{exact:true}),answer);
+  await showFully(answer);
+  await page.screenshot({path:info.outputPath('reopened-feedback.png')});
   await info.attach('Build conversation',{body:await page.screenshot(),contentType:'image/png'});
   await page.getByRole('button',{name:'Delete conversation',exact:true}).click();
   const dialog=page.getByRole('dialog');
@@ -79,7 +81,7 @@ test('feedback conversation can be reopened from its notification',async({baseUR
   expect(archived.status).toBe('deleted');
 });
 
-test('feedback groups actionable conversations and keeps a long thread reply above the keyboard',async({page,request})=>{
+test('feedback groups actionable conversations and keeps a long thread reply above the keyboard',async({page,request},info)=>{
   const user=await createUser(request,uniqueName('Feedback reader'));
   const today=await page.evaluate(()=>new Date(2026,9,7,16).getTime());
   const messageTimes=await page.evaluate(()=>[
@@ -144,6 +146,7 @@ test('feedback groups actionable conversations and keeps a long thread reply abo
   await expect(pinned).toHaveText('Thursday');
   await expect(history.getByRole('heading')).toHaveText(['Yesterday','Today']);
   await expect(history.getByText('Waiting on my answer',{exact:true})).toBeInViewport();
+  await page.screenshot({path:info.outputPath('feedback-earliest-day.png')});
   events.push({...events[11],id:'later',text:'Another investigation update'});
   await expect(history.getByText('Another investigation update',{exact:true})).toHaveCount(1);
   await expect(history.getByText('Waiting on my answer',{exact:true})).toBeInViewport();
@@ -151,6 +154,7 @@ test('feedback groups actionable conversations and keeps a long thread reply abo
   const input=page.getByRole('textbox',{name:'Reply',exact:true}),send=page.getByRole('button',{name:'Send reply',exact:true});
   await input.fill('It worked.');
   await expectReplyAboveKeyboard(page,input,send);
+  await page.screenshot({path:info.outputPath('feedback-keyboard-draft.png')});
   await expect(history.getByRole('button',{name:'Delete conversation'})).toHaveCount(0);
   await expect(page.getByTestId('build-stage')).toBeInViewport();
   const saved=page.waitForRequest(r=>r.method()==='POST'&&new URL(r.url()).pathname===path+'/messages');
@@ -172,9 +176,10 @@ test('feedback groups actionable conversations and keeps a long thread reply abo
   await expect(posted).toBeInViewport({ratio:1});
   await expect(send).toBeDisabled();
   await expect(page.getByTestId('build-stage')).toHaveText('In progress');
+  await page.screenshot({path:info.outputPath('feedback-posted.png')});
 });
 
-test('trusted reviewers can decide from the approvals list or a report',async({page,request})=>{
+test('trusted reviewers can decide from the approvals list or a report',async({page,request},info)=>{
   const user=await createUser(request,uniqueName('Approval reviewer'));
   const prefix='/me/feedback-approvals';
   const timestamp='2026-12-12T18:00:00+00:00';
@@ -216,6 +221,8 @@ test('trusted reviewers can decide from the approvals list or a report',async({p
   trusted=true;
   await checkDrawer(page,async()=>{
     await expect(page.getByTestId('header-approvals').getByText('2',{exact:true})).toBeVisible();
+    await showFully(page.getByTestId('header-approvals'));
+    await page.screenshot({path:info.outputPath('review-count.png')});
   });
   await selectDrawerItem(page,'approvals');
   await expect(page.getByText('New game · Board draft')).toBeVisible();
@@ -238,6 +245,7 @@ test('trusted reviewers can decide from the approvals list or a report',async({p
   const original=page.getByText('Full report about sign-in.',{exact:true});
   await showFully(original);
   await expect(original).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('original-request.png')});
   await page.getByRole('button',{name:'Requested by · Alex'}).click();
   await expect(page.getByRole('link',{name:'alex@example.test'})).toHaveAttribute('href','mailto:alex@example.test');
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
@@ -249,6 +257,8 @@ test('trusted reviewers can decide from the approvals list or a report',async({p
   }
   await showFully(decline);
   await expect(decline).toBeInViewport({ratio:1});
+  await expect(page.getByRole('button',{name:'Approve',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('review-decision.png')});
   await decline.click();
   await expect(page.getByText('No feedback awaiting approval.')).toBeVisible();
   expect(choices).toEqual([{decision:'approved',version:timestamp},{decision:'declined',version:timestamp}]);

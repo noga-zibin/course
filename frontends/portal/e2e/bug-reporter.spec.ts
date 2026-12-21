@@ -236,7 +236,7 @@ test('an account change cancels a screenshot captured for the previous account',
   await expect(page.getByRole('img',{name:'Screenshot captured before opening this report'})).toBeVisible();
 });
 
-test('a rejected capture from a previous account cannot enter the next report diagnostics',async({page,request})=>{
+test('a rejected capture from a previous account cannot enter the next report diagnostics',async({page,request},info)=>{
   const alice=await createUser(request,uniqueName('Rejected capture Alice'));
   const bob=await createUser(request,uniqueName('Rejected capture Bob'));
   await verifiedSignInFixtures(page,[alice,bob]);
@@ -290,6 +290,11 @@ test('a rejected capture from a previous account cannot enter the next report di
   await expect(page.locator('body')).toHaveAttribute('data-report-open-at-feedback-navigation','false');
   await expect(openReport).toHaveCount(0);
   await expect(page.getByText(submitted.postDataJSON().text,{exact:true}).first()).toBeVisible();
+  const thread=page.getByTestId('conversation-history');
+  const preview=thread.getByRole('img',{name:'Submitted screenshot',exact:true});
+  await preview.locator('xpath=self::img | .//img').first().evaluate((image:HTMLImageElement)=>image.decode());
+  await showFully(preview);
+  await page.screenshot({path:info.outputPath('second-account-conversation.png')});
 });
 
 test('a late report success preserves a newer reopened draft',async({page,request},info)=>{
