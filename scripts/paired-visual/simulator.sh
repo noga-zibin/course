@@ -48,5 +48,10 @@ prepare_simulator() {
   if [[ -n $boot ]]; then wait "$boot"; fi
   xcrun simctl status_bar "$device" override --time 10:15 --batteryLevel 100
   xcrun simctl install "$device" "$app"
+  # A driver failure must still fail chat, but the installed simulator is
+  # usable for the independent inventory. Avoid booting a second device.
+  if [[ $suite == Visual ]]; then
+    echo "simulator=$device" >> "$GITHUB_OUTPUT"
+  fi
   if [[ -n $driver ]]; then wait "$driver"; fi
 }

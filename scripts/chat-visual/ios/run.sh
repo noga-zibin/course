@@ -8,13 +8,19 @@ runner=(xcodebuild -project "$work/ChatJourney.xcodeproj" -scheme ChatJourney -c
   -destination "platform=iOS Simulator,id=$sim" -derivedDataPath "$work/build"
   -parallel-testing-enabled NO)
 if [[ ${2:-} == build ]]; then
-  if ! command -v xcodegen; then
-    HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen
-  fi
+  # Use the published macOS bundle, including its adjacent setting presets.
+  # Homebrew can fail its sandbox check while CoreSimulator is migrating.
   mkdir -p "$work"
+  (
+    cd "$work"
+    curl -fsSL --retry 3 --max-time 90 -o xcodegen.zip \
+      https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+    echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip' | shasum -a 256 -c -
+    ditto -x -k xcodegen.zip .
+  )
   cp scripts/chat-visual/ios/{ChatTests.swift,project.yml} "$work/"
   printf '\nprivate let profile = "%s"\n' "$DEVICE" >> "$work/ChatTests.swift"
-  (cd "$work" && xcodegen generate)
+  (cd "$work" && ./xcodegen/bin/xcodegen generate)
   "${runner[@]}" build-for-testing
   exit 0
 fi
