@@ -1,5 +1,5 @@
 import {selectDrawerItem,checkDrawer} from './helpers';
-import {expect,type Page} from '@playwright/test';
+import {expect,test,type Page} from '@playwright/test';
 
 // Verify the initial overview before any scroll. On short Safari viewports
 // the language picker and the bottom of the profile cannot fit together.
@@ -10,6 +10,10 @@ export async function expectRestoredProfile(page:Page,name:string,status:RegExp)
   await expect(heading).toBeInViewport({ratio:1});
   await expect(profile.getByText(status)).toBeInViewport({ratio:1});
   await expect(page.getByTestId('portal-dialog-scroll').getByText('Language',{exact:true})).toBeInViewport({ratio:1});
+  const [card,viewport]=await Promise.all([profile.boundingBox(),page.getByTestId('portal-dialog-scroll').boundingBox()]);
+  if(card && viewport && card.y+card.height>viewport.y+viewport.height){
+    await test.info().attach('restored-account-overview',{body:await page.screenshot(),contentType:'image/png'});
+  }
   await profile.scrollIntoViewIfNeeded();
   await expect(profile).toBeInViewport({ratio:1});
   await expect(profile.getByRole('button',{name:'Log out',exact:true})).toBeInViewport({ratio:1});
