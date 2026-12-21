@@ -1,23 +1,32 @@
 import {expect, test} from '@playwright/test';
 import {showFully, createGame, createUser, loginAs, selectDrawerItem, uniqueName} from './helpers';
 
-test('Build clears its history error after a successful retry',async({page,request})=>{
+test('Build clears its history error after a successful retry',async({page,request},info)=>{
   const user=await createUser(request,uniqueName('Build history'));
   await loginAs(page,user);
   await page.clock.install();
   const title='Earlier conversation';
-  let requests=0;
+  // The live connection can reconcile history again as soon as it is ready.
+  // Keep the outage in effect until the player has seen the error.
+  let unavailable=true;
   await page.route('**/me/feedback?*',route=>{
-    if(++requests===1)return route.fulfill({status:503,json:{detail:'History temporarily unavailable'}});
+    if(unavailable)return route.fulfill({status:503,json:{detail:'History temporarily unavailable'}});
     const now=new Date().toISOString();
     return route.fulfill({json:{items:[{id:'a'.repeat(32),title,state:'closed',created_at:now,updated_at:now}]}});
   });
   await page.goto('/portal#build');
   const error=page.getByText('History temporarily unavailable',{exact:true});
   await expect(error).toBeVisible();
+  await expect(error).toBeInViewport({ratio:1});
+  await expect(page.getByText(title,{exact:true})).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('build-history-outage.png')});
+  unavailable=false;
   await page.clock.fastForward(30_000);
-  await expect(page.getByRole('button').filter({has:page.getByText(title,{exact:true})})).toBeVisible();
+  const conversation=page.getByRole('button').filter({has:page.getByText(title,{exact:true})});
+  await expect(conversation).toBeVisible();
+  await expect(conversation).toBeInViewport({ratio:1});
   await expect(error).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('build-history-recovered.png')});
 });
 
 test('Build keeps the draft private and retryable if sharing preferences cannot load',async({page,request},info)=>{
