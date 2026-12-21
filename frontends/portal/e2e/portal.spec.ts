@@ -986,7 +986,7 @@ test('two browser players share turns, a lost reply cannot duplicate a move, and
   await partner.close();
 });
 
-test('Daily Challenge lets players learn and practice before reserving the ranked attempt',async({page,request})=>{
+test('Daily Challenge lets players learn and practice before reserving the ranked attempt',async({page,request},info)=>{
   const created=await game(request,uniqueName('Daily practice'));
   await loginAs(page,await createUser(request,uniqueName('Learner')));
   const challenge={date:'2026-12-18',game_id:created.id,game_version:created.version,game_name:created.name,
@@ -1004,16 +1004,28 @@ test('Daily Challenge lets players learn and practice before reserving the ranke
   await button('How to play').click();
   await expect(page.getByTestId('game-instructions')).toBeVisible();
   await button('← Back').click();
-  await button('Walkthrough').click();
-  await expect(page.getByTestId('walkthrough-stage')).toBeVisible();
+  const stage=page.getByTestId('walkthrough-stage');
+  await button('Walkthrough').click().then(()=>stage.locator('svg').first().waitFor());
+  await expect(stage).toBeVisible();
+  // Wide boards extend below the dialog fold. Visit the caption and
+  // navigation before exiting so a clipped footer cannot go unnoticed.
+  const next=page.getByTestId('walkthrough-next');
+  await showFully(next);
+  await expect(page.getByTestId('walkthrough-text')).toBeInViewport({ratio:1});
+  await expect(next).toBeEnabled();
+  await next.click().then(()=>expectPaintedMarks(page,1,stage));
+  await showFully(stage.getByRole('img',{name:'X',exact:true}));
+  await showFully(page.getByTestId('walkthrough-exit'));
   await page.getByTestId('walkthrough-exit').click();
-  await button('Practice with a computer').click();
+  await button('Practice with a computer').click().then(()=>page.getByTestId('game-stage').locator('svg').first().waitFor());
+  await page.screenshot({path:info.outputPath('daily-practice.png')});
   await expect(page.getByTestId('game-stage')).toBeVisible();
   await page.goto('/portal#games');
   await page.getByTestId('daily-seed-play').click();
   await expect(page.getByTestId('daily-ranked-start')).toBeVisible();
   expect(reservations).toEqual([]);
-  await page.getByTestId('daily-ranked-start').click();
+  await page.getByTestId('daily-ranked-start').click().then(()=>page.getByTestId('game-stage').locator('svg').first().waitFor());
+  await page.screenshot({path:info.outputPath('daily-ranked.png')});
   await expect(page.getByTestId('game-stage')).toBeVisible();
   expect(reservations).toEqual([challenge.date]);
 });
