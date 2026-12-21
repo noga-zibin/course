@@ -120,14 +120,18 @@ def capture(device,stage,web):
                     # an exact match for the entire bar, including icon shapes.
                     bar=(0,image.height-42,width,image.height)
                     actual=image.crop(bar).tobytes()
-                    if actual!=expected.crop(bar).tobytes():
-                        for variant in ('dark-navigation', 'dark-navigation-2'):
-                            with Image.open(approved/variant/name) as dark:
-                                if dark.size==image.size and actual==dark.crop(bar).convert('RGB').tobytes():
-                                    expected.paste(dark.crop(bar),bar)
-                                    break
-                        else:
-                            new_navigation=True
+                    # A new chat reference can have any of the three bars.
+                    # Keep their exact pixels independent of that choice.
+                    for variant in ('light-navigation', 'dark-navigation', 'dark-navigation-2'):
+                        with Image.open(approved/variant/name) as reviewed:
+                            if reviewed.size!=image.size:
+                                continue
+                            icons=reviewed.crop(bar).convert('RGB')
+                            if actual==icons.tobytes():
+                                expected.paste(icons,bar)
+                                break
+                    else:
+                        new_navigation=True
                 diff=ImageChops.difference(expected,image)
                 # Keep the actual captures intact. The emulator varies the
                 # contrast of the system navigation icons. Quick Look shows
