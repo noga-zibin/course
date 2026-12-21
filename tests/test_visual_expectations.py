@@ -553,7 +553,20 @@ def test_ios_audio_controls_replace_the_recipient_picker():
                     assert notice.stale_chat_frame('audio', device) == (key != 'audio'), (size, key)
 
 
-@pytest.mark.parametrize("case", ["banner", "render_error", "timeout", "inbox_timeout", "build_timeout"])
+def test_consecutive_ios_reference_frames_are_distinct():
+    keys, _ = screens.inventory()
+    for size in screens.LAYOUTS:
+        previous = None
+        for key in keys:
+            path = screens.ROOT / "approved" / size / "ios" / (screens.slug(key)+".webp")
+            with Image.open(path) as image:
+                current = image.convert("RGB").tobytes()
+            assert previous != current, path
+            previous = current
+
+
+@pytest.mark.parametrize("case", ["banner", "render_error", "timeout", "inbox_timeout", "build_timeout",
+                                  "delayed_paint", "stuck_paint"])
 def test_shared_ios_tickets_survive_banner_and_app_restart(tmp_path, monkeypatch, case):
     import runpy
     import subprocess
@@ -564,6 +577,7 @@ def test_shared_ios_tickets_survive_banner_and_app_restart(tmp_path, monkeypatch
     script = tmp_path / "native.py"
     script.write_text((source / "native.py").read_text())
     timeout = case.endswith("timeout")
+    paint = case.endswith("_paint")
     keys = {
         "timeout": ["alpha", "stalled", "beta"],
         "inbox_timeout": ["alpha", "platform-chat-inbox", "platform-chat-roster", "beta"],
@@ -602,9 +616,16 @@ def test_shared_ios_tickets_survive_banner_and_app_restart(tmp_path, monkeypatch
             shots.append(request.read_text())
             # The first frame is obstructed. Its replacement is stale and
             # causes a restart after the next ticket has already been issued.
-            image = Image.new("RGB", (1179, 420), "white" if not timeout and len(shots) == 1 else "black")
-            if timeout or len(shots) > 2:
+            image = Image.new("RGB", (1179, 420), "white" if not timeout and not paint and len(shots) == 1 else "black")
+            if paint:
+                # The status bar changes before the app. A one-pixel
+                # difference in the app must still count as a new frame.
+                image.putpixel((20, 20), (len(shots), 0, 0))
                 image.putpixel((200, 220), (255, 255, 255))
+                if case == "delayed_paint" and len(shots) >= 3:
+                    image.putpixel((201, 220), (1, 0, 0))
+            elif timeout or len(shots) > 2:
+                image.putpixel((200+int(shots[-1]), 220), (255, 255, 255))
             image.save(command[-1])
         else:
             assert command[2] == "terminate"
@@ -619,6 +640,16 @@ def test_shared_ios_tickets_survive_banner_and_app_restart(tmp_path, monkeypatch
 
     monkeypatch.setattr(time, "monotonic", lambda: now)
     monkeypatch.setattr(time, "sleep", advance)
+    if case == "delayed_paint":
+        runpy.run_path(str(script), run_name="__main__")
+        assert tickets == ["0", "1"] and shots == ["0", "1", "1"]
+        return
+    if case == "stuck_paint":
+        with pytest.raises(SystemExit, match="1 failed checkpoints"):
+            runpy.run_path(str(script), run_name="__main__")
+        errors = json.loads((tmp_path / "shots/errors.json").read_text())
+        assert [(e["key"], e["failure"]) for e in errors] == [("beta", "iOS still showing previous frame")]
+        return
     if timeout:
         failures = 1 if case == "timeout" else 2
         with pytest.raises(SystemExit, match=f"{failures} failed checkpoints"):

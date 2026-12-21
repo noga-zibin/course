@@ -120,12 +120,15 @@ def restart_ios():
     wait_for('ready',True,60)
 
 
+last_preview = None
+
+
 def ios_frame(index, result):
-    from PIL import Image
+    from PIL import Image, ImageChops
+    global last_preview
     path=shots/f'{index:03}.png'
     for attempt in range(4):
         if attempt:
-            print('Waiting for iOS notification to clear',index,flush=True)
             time.sleep(3)
             screenshot(f'{index:03}')
         image=Image.open(path)
@@ -150,9 +153,28 @@ def ios_frame(index, result):
         bar=image.crop((center-360,top,center+360,bottom)).convert('L')
         if sum(bar.histogram()[120:]) >= bar.width*bar.height//2:
             if attempt < 3:
+                print('Waiting for iOS notification to clear',index,flush=True)
                 image.close()
                 continue
             result['failure']=result.get('failure') or 'iOS notification still visible'
+        # UIKit can return the previous screen even after React reports layout.
+        # Each adjacent pair in the inventory is visually distinct. A tiny
+        # sample avoids reopening the previous PNG unless it could be the
+        # same frame. Only exact equality outside the OS status bar counts.
+        top = 120 if image.width == 1179 else 40
+        box = (0, top, image.width, image.height)
+        preview = image.resize((100, 100), Image.Resampling.NEAREST, box=box).tobytes()
+        if not result.get('failure') and last_preview == (index-1, preview):
+            with Image.open(shots/f'{index-1:03}.png') as previous:
+                delta = ImageChops.difference(image.crop(box), previous.crop(box))
+                if delta.getbbox(alpha_only=False) is None:
+                    if attempt < 3:
+                        print('Waiting for iOS to replace previous frame',index,flush=True)
+                        image.close()
+                        continue
+                    result['failure']='iOS still showing previous frame'
+        if not result.get('failure'):
+            last_preview = (index, preview)
         # On shared simulators, once the frame is frozen and any
         # banner has cleared, overlap ONLY the next render with PNG encoding
         # and checks on this in-memory image. A restart clears both tickets.
