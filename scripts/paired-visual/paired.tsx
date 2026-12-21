@@ -309,7 +309,8 @@ export default function Paired(){
         // animations and store labels reach the native compositor. Start the
         // settle interval only after that render has had a frame to paint.
         if(Platform.OS!=='web'&&['ready','platform-edge-analytics','platform-edge-stakes','platform-reactions',
-          'shop+Manage equipped items','platform-edge-download','shop-partial+More+Collections'].includes(key)){
+          'shop+Manage equipped items','platform-edge-download','shop-partial+More+Collections',
+          'seed-ranked','platform-saved-record'].includes(key)){
           await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
         }
         await delay(state.startsWith('reader-')?900:state==='tutorial'?1500:420);
