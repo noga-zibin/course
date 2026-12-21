@@ -513,6 +513,11 @@ for(const mode of ['welcome','result','result-pending','bulk','remove','leave','
     const banner=page.getByTestId('daily-seed-banner');
     await banner.scrollIntoViewIfNeeded();
     await expect(banner).toContainText('practice attempt');
+    if(mode==='result'||mode==='result-pending'){
+      await expect(button('Back to games')).toBeInViewport({ratio:1});
+    }else{
+      await expect(button('Back to games')).toHaveCount(0);
+    }
     if(mode==='local-loading'){
       const saved=page.getByTestId('match-card-local');
       const open=saved.getByRole('button',{name:'Open match',exact:true});
@@ -555,3 +560,26 @@ for(const mode of ['welcome','result','result-pending','bulk','remove','leave','
     }
   });
 }
+
+test('daily challenge preparation recovers and friends retain global ranks',async({page,baseURL})=>{
+  if(!baseURL||new URL(baseURL).hostname!=='127.0.0.1')throw Error('Requires disposable server');
+  await page.goto('/portal?visual-case=ready');
+  await page.getByTestId('daily-seed-play').click();
+  const dialog=page.getByRole('dialog');
+  const button=(name:string)=>dialog.getByRole('button',{name,exact:true});
+  await expect(dialog.getByText('Loading…',{exact:true})).toBeInViewport({ratio:1});
+  await page.waitForFunction(()=>typeof (window as any).failChallenge==='function');
+  await page.evaluate(()=>(window as any).failChallenge());
+  await expect(dialog.getByText('Practice board unavailable')).toBeInViewport({ratio:1});
+  await button('Try again').click();
+  await expect(button('Practice with a computer')).toBeInViewport({ratio:1});
+  await expect(button('Start ranked match')).toBeInViewport({ratio:1});
+  await button('Close dialog').click();
+  await page.getByTestId('daily-seed-card').getByRole('button',{name:'Leaderboard',exact:true}).click();
+  await expect(dialog.getByText('Leo',{exact:true})).toBeVisible();
+  await button('Players: Friends').click();
+  await expect(dialog.getByText('You and your friends, with global ranks.')).toBeInViewport({ratio:1});
+  await expect(dialog.getByText('Leo',{exact:true})).toHaveCount(0);
+  await expect(dialog.getByText('#2',{exact:true})).toBeInViewport({ratio:1});
+  await expect(dialog.getByText('Ada',{exact:true})).toBeInViewport({ratio:1});
+});

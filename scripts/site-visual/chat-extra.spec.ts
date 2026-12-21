@@ -665,7 +665,10 @@ test('personal agent in chat retries initial load, dismisses a game and confirms
     const {context,consent,message}=route.request().postDataJSON();
     expect(consent).toBe(true);
     expect(JSON.parse(context).room).toBe('a'.repeat(64));
-    return route.fulfill({json:{history:[{role:'user',text:message}],busy:false,version:'2',
+    if(message==='Ask Ada about Friday.')return route.fulfill({json:{
+      history:[{role:'user',text:message}],busy:false,version:'2',
+      action:{kind:'send',id:'a'.repeat(64),label:'Ada',text:'Can you play on Friday?',token:'draft'}}});
+    return route.fulfill({json:{history:[{role:'user',text:message}],busy:false,version:'3',
       action:{kind:'remind',id:'game',label:'Tic-tac-toe',minutes:15,interval:60,token:'timer'}}});
   });
   const now=await page.evaluate(()=>new Date(2026,11,19,10,15).getTime());
@@ -689,13 +692,20 @@ test('personal agent in chat retries initial load, dismisses a game and confirms
   await button('Dismiss').click();
   await expect(button('Confirm')).toHaveCount(0);
   expect(decisions).toEqual([{token:'play',accept:false}]);
+  await dialog.getByPlaceholder('Ask me anything…').fill('Ask Ada about Friday.');
+  await button('Send').click();
+  await expect(dialog.getByText('Send message',{exact:true})).toBeInViewport({ratio:1});
+  await expect(dialog.getByText('Ada',{exact:true})).toBeInViewport({ratio:1});
+  await expect(dialog.getByText('Can you play on Friday?',{exact:true})).toBeInViewport({ratio:1});
+  await button('Dismiss').click();
+  await expect(button('Confirm')).toHaveCount(0);
   await dialog.getByPlaceholder('Ask me anything…').fill('Remind me about my match.');
   await button('Send').click();
   await expect(dialog.getByText('Set reminder',{exact:true})).toBeInViewport({ratio:1});
   await expect(dialog.getByText('In 15 minutes · Every 60 minutes')).toBeInViewport({ratio:1});
   await button('Confirm').click();
   await expect(dialog.getByText('Reminder set.')).toBeInViewport({ratio:1});
-  expect(decisions).toEqual([{token:'play',accept:false},{token:'timer',accept:true}]);
+  expect(decisions).toEqual([{token:'play',accept:false},{token:'draft',accept:false},{token:'timer',accept:true}]);
   await button('Close dialog').click();
   await expect(page.getByText('Join call',{exact:true})).toBeVisible();
 });

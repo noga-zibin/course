@@ -28,6 +28,20 @@ const context={
           status:'not_played',result:null,has_cover:false,participants:25,streak:{current:0,best:3},
           seed:123,prize_pool_tokens:60,prizes:[30,20,10],attempt_match_id:null};
       },
+      async dailyChallengeGame(id,version){
+        // Hold the first response until the loading state is on screen.
+        if(!challengeLoads++)return new Promise((_,reject)=>{
+          globalThis.failChallenge=()=>reject(Error('Practice board unavailable'));
+        });
+        return {id,version,name:'Tic-tac-toe',allowed_player_counts:[2],
+          game_logic_rules:'Make a line of three marks before your opponent.'};
+      },
+      async dailySeedLeaderboard(){
+        return {date:'2026-12-19',game_name:'Tic-tac-toe',entries:[
+          {user_id:'other',display_name:'Leo',rank:1,kind:'win',moves:5,margin:1},
+          {user_id:'peer',display_name:'Ada',rank:2,kind:'win',moves:7,margin:1,is_friend:true},
+        ]};
+      },
       async dailyPanel(){
         if(state==='loading')return new Promise(()=>{});
         if(state==='offline'||state==='error')throw Error('Daily progress unavailable');
@@ -60,6 +74,7 @@ const context={
     }},
   run:async task=>task(),openAccount:()=>{},notify:()=>{},navigate:()=>{},
 };
+let challengeLoads=0;
 function Unavailable(){throw Error('Simulated rendering failure');}
 
 const pieces=[
