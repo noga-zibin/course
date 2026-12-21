@@ -621,3 +621,56 @@ test('direct chat and call profiles show the same public badges, outfit and curr
   await page.getByRole('button',{name:'Profile',exact:true}).click();
   await verifyProfile();
 });
+
+test('personal agent in chat retries initial load, dismisses a game and confirms a reminder',async({page,request})=>{
+  await page.route('**/storage/capabilities*',async route=>{
+    const response=await route.fetch();
+    await route.fulfill({response,json:{...await response.json(),personal_agent:true}});
+  });
+  const decisions:{token:string;accept:boolean}[]=[];
+  let loads=0;
+  await page.route('**/personal-agent/decision',route=>{
+    decisions.push(route.request().postDataJSON());
+    return route.fulfill({json:{}});
+  });
+  await page.route('**/personal-agent',route=>{
+    if(route.request().method()==='GET'){
+      if(++loads===1)return route.fulfill({status:400,json:{detail:'Agent unavailable'}});
+      return route.fulfill({json:{history:[],busy:false,version:'1',
+        action:{kind:'computer',id:'bundled-tictactoe',label:'Tic-tac-toe',players:2,token:'play'}}});
+    }
+    const {context,consent,message}=route.request().postDataJSON();
+    expect(consent).toBe(true);
+    expect(JSON.parse(context).room).toBe('a'.repeat(64));
+    return route.fulfill({json:{history:[{role:'user',text:message}],busy:false,version:'2',
+      action:{kind:'remind',id:'game',label:'Tic-tac-toe',minutes:15,interval:60,token:'timer'}}});
+  });
+  const now=await page.evaluate(()=>new Date(2026,11,19,10,15).getTime());
+  await page.clock.setFixedTime(now);
+  await openRoom(page,await createUser(request,'Sam'),false,now);
+  const entry=page.viewportSize()!.width<820?page.getByTestId('chat-bar').getByRole('button',{name:'Personal agent'}):page.getByTestId('toolbar-agent');
+  await expect(entry).toBeInViewport({ratio:1});
+  await entry.click();
+  const dialog=page.getByRole('dialog').filter({hasText:'Personal agent'});
+  const button=(name:string)=>dialog.getByRole('button',{name,exact:true});
+  await expect(button('Allow and continue')).toBeVisible();
+  expect(loads).toBe(0);
+  await button('Allow and continue').click();
+  await expect(button('Refresh')).toBeInViewport({ratio:1});
+  expect(loads).toBe(1);
+  await button('Refresh').click();
+  await expect(dialog.getByText('Play against the computer Tic-tac-toe')).toBeInViewport({ratio:1});
+  await expect(dialog.getByText('2 players')).toBeVisible();
+  expect(loads).toBe(2);
+  await button('Dismiss').click();
+  await expect(button('Confirm')).toHaveCount(0);
+  expect(decisions).toEqual([{token:'play',accept:false}]);
+  await dialog.getByPlaceholder('Ask me anything…').fill('Remind me about my match.');
+  await button('Send').click();
+  await expect(dialog.getByText('In 15 minutes · Every 60 minutes')).toBeInViewport({ratio:1});
+  await button('Confirm').click();
+  await expect(dialog.getByText('Reminder set.')).toBeInViewport({ratio:1});
+  expect(decisions).toEqual([{token:'play',accept:false},{token:'timer',accept:true}]);
+  await button('Close dialog').click();
+  await expect(page.getByText('Join call',{exact:true})).toBeVisible();
+});

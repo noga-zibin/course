@@ -105,7 +105,9 @@ export function PersonalAgent({discovery,screen,room,close,openChat}:{
     }catch(e){fail(e);}finally{setWorking(false);}
   }
   useEffect(()=>{
-    if(!allowed||state&&!state.busy)return;
+    // After an initial GET failure state is still null. Clearing the error must
+    // restart the request, even when there is no conversation to reset.
+    if(!allowed||error||state&&!state.busy)return;
     let done=false;
     const timer=setTimeout(async()=>{
       try{
@@ -120,7 +122,7 @@ export function PersonalAgent({discovery,screen,room,close,openChat}:{
       }catch(e){if(!done)fail(e);}
     },state?1800:0);
     return ()=>{done=true;clearTimeout(timer);};
-  },[allowed,state]);
+  },[allowed,error,state]);
   async function send(){
     if(!draft.trim()||working||!state||state.busy)return;
     setWorking(true);setError('');setStatus('');
