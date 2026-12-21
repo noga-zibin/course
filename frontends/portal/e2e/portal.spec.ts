@@ -1041,6 +1041,10 @@ test('a genuinely finished local draw stays translated offline in detail and mat
   await ensureMatchMenuOpen(page);
   await expect(page.getByTestId('match-outcome')).toHaveText('Draw');
   await showFully(page.getByTestId('match-outcome'));
+  // Establish which spectator code the finished match must retain offline.
+  const code=page.getByTestId('match-code');
+  await expect(code).toHaveText(/^[a-z]+$/);
+  const onlineCode=await code.innerText();
   // Spanish has never been downloaded in this fresh browser context.
   let localeWrites=0;
   page.on('request',request=>{
@@ -1068,6 +1072,18 @@ test('a genuinely finished local draw stays translated offline in detail and mat
   await outcome.scrollIntoViewIfNeeded();
   await expect(outcome).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('offline-spanish-draw.png')});
+  // The code can wrap onto a separate row. The result alone leaves the
+  // copy, instructions and share actions below the drawer's visible area.
+  const drawer=page.getByTestId('portal-drawer');
+  const share=drawer.getByRole('button',{name:sharedCopy['Share match'].es,exact:true});
+  await showFully(share);
+  await expect(share).toBeEnabled();
+  await expect(code).toHaveText(onlineCode);
+  await expect(code).toBeInViewport({ratio:1});
+  for(const name of [sharedCopy['Copy code'].es,sharedCopy['How to play'].es]){
+    await expect(drawer.getByRole('button',{name,exact:true})).toBeInViewport({ratio:1});
+  }
+  await page.screenshot({path:info.outputPath('offline-spanish-match-actions.png')});
   await page.goto('/portal#local');
   await expect(outcome).toHaveText('Empate');
   const remove=page.getByTestId('pass-local-matches').getByRole('button',{name:'Eliminar',exact:true});
