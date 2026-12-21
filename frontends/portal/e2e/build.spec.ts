@@ -144,11 +144,17 @@ test('Build remembers approval across devices until withdrawn, separately for ea
   await page.reload();
   await selectDrawerItem(page,'account');
   const reset=page.getByRole('button',{name:'Ask again next time',exact:true});
-  await reset.scrollIntoViewIfNeeded();
+  // Center between the identity and its consent control. Scrolling directly
+  // to the control can leave the account name above the dialog viewport.
+  const identity=page.getByRole('dialog').getByText(alice.display_name,{exact:true});
+  await reset.waitFor();
+  await showFully(page.getByRole('button',{name:'Edit profile',exact:true}));
+  await expect(identity).toBeInViewport({ratio:1});
   await expect(reset).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('build-consent-active.png')});
   await reset.click().then(()=>reset.waitFor({state:'detached'}));
   await expect(reset).toHaveCount(0);
+  await expect(identity).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('build-consent-withdrawn.png')});
   await close.click();
   await draft.fill('Show the move number.');
