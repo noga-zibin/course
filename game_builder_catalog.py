@@ -27,11 +27,12 @@ def categories():
 class CatalogFile:
     """Each serial worker holds a read-only mapping of the shared file it reviewed."""
 
-    def __init__(self, directory=None):
+    def __init__(self, directory=None, *, current_games=None):
         if directory is None:
             self._temporary = TemporaryDirectory(prefix="buildplay-catalog-")
             directory = Path(self._temporary.name)
         self.path = directory / "catalog.jsonl"
+        self.current_games = current_games
         self.games = None
         self.entries = []
         self.ordered = []
@@ -78,6 +79,10 @@ class CatalogFile:
         self.ordered = ordered
         self.entries = entries
 
+    def reference(self, args):
+        from game_platform.agent_reference import lookup
+        return lookup(self, self.current_games() if self.current_games else self.games, args)
+
     def mentions(self, message):
         # Include direct mentions up front so obvious matches need no tool round trip.
         text = f" {normalized(message)} "
@@ -109,6 +114,7 @@ class CatalogFile:
 
         terms = {normalized(query) for query in queries}
         exact, partial, descriptions = [], [], []
+        current = self.current_games() if self.current_games else self.games
         # Parallel specialists must never move one another's mmap cursor.
         offset_bytes = self._reader.find(b"\n") + 1
         while offset_bytes < len(self._reader):
@@ -117,6 +123,8 @@ class CatalogFile:
                 break
             entry = json.loads(self._reader[offset_bytes:end])
             offset_bytes = end + 1
+            if self.ordered[entry["ref"] - 1].id not in current:
+                continue
             if category and entry["category"] != category:
                 continue
             names = [normalized(value) for value in (entry["name"], *entry["aliases"], *entry["hidden_aliases"])]

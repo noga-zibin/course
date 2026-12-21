@@ -976,6 +976,10 @@ The first line lists Portal categories and marks which ones a game can use.
 Each subsequent line contains a title, public and hidden aliases, a short
 description, category and popularity score. An absent score is stored as null.
 
+The [shared agent reference](docs/agent-reference.md) describes the additional
+read-only files for published games, covers, translations and live app settings,
+including direct VM access for trusted feedback agents.
+
 The reviewer gets direct name and alias matches up front. Both review and
 authoring can use `search_catalog` to look up titles or mechanics and compare
 scores within a category. Results omit hidden aliases. The agent reads pinned

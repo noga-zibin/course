@@ -25,8 +25,10 @@ sandbox cannot select the caller or run general HTTP requests.
 Build leads, specialists and the personal agent read the same public
 catalog file and bare Git mirror. Catalog headers come from the
 existing warm snapshot. Each runner pins its own mapping and commit.
-The host refreshes the mirror at startup, every 30 minutes and for
-Build requests. Only tracked text and directory listings are exposed.
+The host refreshes the mirror at startup, every minute and for
+Build requests. The [shared agent reference](agent-reference.md) also
+provides public rules, move formats, covers, translations and app settings.
+Check the game version before advising on a player's visible board.
 No game submission, validation, editing, publication or approval tool
 is registered for the companion.
 

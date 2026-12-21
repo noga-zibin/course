@@ -299,7 +299,8 @@ class QueryStore:
             max_bytes=128 * 1024 * 1024, refresh_seconds=GAME_CATALOG_REFRESH_SECONDS,
             copy_value=lambda value: value,
         )
-        self._game_catalog_lock = threading.Lock()
+        self._game_catalog_lock = threading.RLock()
+        self._builder_revision = 0
         # Seeded at startup. Builder reads never refresh weekly activity or query Firestore.
         self._builder_games = None
         self._builder_changes = {}
@@ -452,6 +453,7 @@ class QueryStore:
     def _invalidate_game_catalog(self):
         with self._game_catalog_lock:
             self._game_catalog_cache.clear()
+            self._builder_revision += 1
             self._builder_games = None
             self._builder_changes.clear()
 
@@ -478,6 +480,7 @@ class QueryStore:
         game_header = kind == "games" and path.split("/")[-2] == self.namespace + "_games"
         if game_header:
             with self._game_catalog_lock:
+                self._builder_revision += 1
                 if self._builder_games is not None:
                     self._builder_changes[path.rsplit("/", 1)[-1]] = data
         visibility_removed = game_header and (
@@ -518,14 +521,16 @@ class QueryStore:
         """Shared serialized game data whose result never depends on the caller."""
         return self._public_game_payloads.get_or_fetch(key, fetch)
 
-    def seed_game_catalog(self, catalog):
+    def seed_game_catalog(self, catalog, *, builder_games=None):
         with self._game_catalog_lock:
             self._game_catalog_cache.put("catalog", catalog)
-            self._builder_games = catalog.games
+            self._builder_revision += 1
+            self._builder_games = catalog.games if builder_games is None else builder_games
             self._builder_changes.clear()
 
     def builder_games(self):
         """Apply committed header changes to the warm snapshot, without any database reads."""
+        from game_platform.agent_reference import project_games
         from game_platform.game_catalog import GameCatalog
 
         with self._game_catalog_lock:
@@ -535,9 +540,10 @@ class QueryStore:
                 # Drop the old entry even on a hard delete, which has only a hashed key.
                 games = {id: game for id, game in self._builder_games.items()
                          if key(id) not in self._builder_changes}
-                changed = (self._decode("games", data, None, detail=False)
-                           for data in self._builder_changes.values() if data and not data.get("tombstone"))
-                games.update(GameCatalog.build(changed).games)
+                changed = [self._decode("games", data, None, detail=False)
+                           for data in self._builder_changes.values()
+                           if data and not data.get("tombstone") and data.get("published") and not data.get("deleted")]
+                games.update(project_games(changed, GameCatalog.build(changed)))
                 self._builder_games = games
                 self._builder_changes.clear()
             return self._builder_games
@@ -1908,17 +1914,26 @@ class QueryStore:
         from game_platform.game_catalog import GameCatalog
 
         def build():
+            from game_platform.agent_reference import project_games
+
+            with self._game_catalog_lock:
+                revision = self._builder_revision
             filters = [("deleted", "==", False), ("published", "==", True)]
-            catalog = GameCatalog.build(self._list_all("games", filters, detail=False, fresh=True))
+            games = self._list_all("games", filters, detail=False, fresh=True)
+            catalog = GameCatalog.build(games)
             catalog.weekly_players.update(self.list_weekly_players())
+            # Also pick up changes seen by normal background refreshes. A scan
+            # racing a commit, reseed or invalidation cannot undo that change.
+            projected = project_games(games, catalog)
+            with self._game_catalog_lock:
+                if revision == self._builder_revision and projected != self._builder_games:
+                    self._builder_games = projected
+                    self._builder_changes.clear()
             return catalog
 
         # Coalesce simultaneous first-page requests on a cold process.
         with self._game_catalog_lock:
-            catalog = self._game_catalog_cache.get_or_fetch("catalog", build)
-            if self._builder_games is None:
-                self._builder_games = catalog.games
-            return catalog
+            return self._game_catalog_cache.get_or_fetch("catalog", build)
 
     def list_all_game_versions(self):
         return self._list("game_versions")

@@ -77,7 +77,7 @@ def test_consent_private_memory_and_single_use_decision(tmp_path, monkeypatch):
         assert api.passwords_by_user_id[owner] not in prompt
         assert not options.get("web_search")
         assert {tool["name"] for tool in options["tools"]} == {
-            "list_core_directory", "read_core_file", "search_core", "search_catalog", "people", "activity", "matches",
+            "list_core_directory", "read_core_file", "search_core", "search_catalog", "read_reference", "people", "activity", "matches",
             "board", "chats", "scratch", "remember", "action"}
         assert api.ok("GET", path, as_user=other)["history"] == []
         assert store.raw_get(store.ref("personal_agents", owner))["notes"] == "Short games"

@@ -303,6 +303,34 @@ def health(platform: Platform, request: Request, response: Response) -> HealthOu
     )
 
 
+@router.get("/agent-reference", include_in_schema=False, dependencies=[Depends(_require_local)])
+def agent_reference_file(platform: Platform, response: Response, file: str = "catalog.jsonl",
+                         game_id: str | None = None, locale: str = "en", offset: int = Query(0, ge=0)):
+    """Direct VM readers get the same public projection as isolated tool calls."""
+    from game_platform import agent_reference
+    response.headers["Cache-Control"] = "no-store"
+    if file in agent_reference.APP_FILES and game_id is None:
+        result = agent_reference.read(file, locale=locale, offset=offset)
+    else:
+        store = platform._store
+        if not hasattr(store, "builder_games"):
+            raise HTTPException(404, "Reference unavailable.")
+        try:
+            games = store.builder_games()
+        except RuntimeError:
+            raise HTTPException(503, "Reference unavailable.") from None
+        if file == "catalog.jsonl" and game_id is None:
+            # Never send the internal mmap with its hidden search aliases.
+            return agent_reference.index(games, offset)
+        game = games.get(game_id)
+        if game is None:
+            raise HTTPException(404, "Reference unavailable.")
+        result = agent_reference.read(file, game=game, locale=locale, offset=offset)
+    if "error" in result:
+        raise HTTPException(404, "Reference unavailable.")
+    return result
+
+
 # Batched reads
 
 MAX_BATCH_REQUESTS: Final = 50

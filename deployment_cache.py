@@ -60,7 +60,10 @@ def prepare(config_path, revision):
         with tempfile.TemporaryDirectory(dir=path.parent) as staging:
             pending = Path(staging) / "cache.zip"
             with ZipFile(pending, "w") as archive:
-                games = list(platform.game_catalog().games.values())
+                # Keep the public text and cover from the same header scan.
+                # Restoring the deployment must not require another database read.
+                platform.game_catalog()
+                games = list(store.builder_games().values())
                 archive.writestr("catalog", _catalog_games.dump_json(games))
                 partial = []
                 render = platform.startup_bundle_renderer()
@@ -124,7 +127,8 @@ def restore(archive, platform, client, namespace):
     catalog = GameCatalog.build(games)
     # Recent play changes independently of the prepared catalog and translations.
     catalog.weekly_players.update(platform._store.list_weekly_players())
-    platform._store.seed_game_catalog(catalog)
+    from game_platform.agent_reference import project_games
+    platform._store.seed_game_catalog(catalog, builder_games=project_games(games, catalog))
     preload_legacy_catalog(platform, catalog)
     for code, payload in payloads.items():
         platform._store.seed_language_bundle(

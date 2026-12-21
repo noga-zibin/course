@@ -202,12 +202,14 @@ def test_inflight_catalog_refresh_cannot_restore_a_removed_game(action):
                 try:
                     with patch.object(store, '_run_query', wraps=store._run_query) as query:
                         remove_game(store, game.id, action)
+                        assert game.id not in store.builder_games()
                         assert api.ok('GET', path)['items'] == []
                         query.assert_not_called()
                 finally:
                     release.set()
                 refresh.result(timeout=5)
         with patch.object(store, '_run_query', wraps=store._run_query) as query:
+            assert game.id not in store.builder_games()
             assert api.ok('GET', path)['items'] == []
             query.assert_not_called()
         assert not jobs

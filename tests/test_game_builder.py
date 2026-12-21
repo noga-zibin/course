@@ -378,7 +378,7 @@ def test_review_searches_large_local_catalog_in_one_session(monkeypatch):
         assert context["latest_player_message"] == history[0]["text"]
         assert context["catalog_size"] == 251 and not context["catalog_mentions"]["items"]
         assert "Tile Game" not in prompt and "Square 1" not in prompt
-        assert [tool["name"] for tool in tools] == ["search_catalog", "propose_platform_change"]
+        assert [tool["name"] for tool in tools] == ["search_catalog", "read_reference", "propose_platform_change"]
         path = agent.catalog.path
         assert path.stat().st_mode & 0o777 == 0o400
         lines = path.read_text(encoding="utf-8").splitlines()
@@ -395,6 +395,8 @@ def test_review_searches_large_local_catalog_in_one_session(monkeypatch):
         assert page["total"] == 251 and page["next_offset"] == len(page["items"])
         last = call_tool("search_catalog", {"queries": [], "offset": 250})
         assert last["items"] == [item] and last["next_offset"] is None
+        assert "rules.txt" in instructions
+        assert "text" in call_tool("read_reference", {"file": "categories.json"})
         assert "error" in call_tool("read_scratch_file", {"filename": "catalog.jsonl"})
         assert "error" in call_tool("search_catalog", {"queries": [], "offset": -1})
         return json.dumps({"name": "", "outcome": "answered", "message": reply,
@@ -1048,7 +1050,7 @@ def test_builder_passes_scene_events_to_the_tested_submission(monkeypatch):
         assert [row["popularity_score"] for row in page["items"]] == [87, 0, None]
         assert schema is game_builder.PLAN_STAGE and callable(advance)
         names = {item["name"] for item in tools}
-        assert names >= {"test_game", "play_game", "read_scratch_file", "write_scratch_file", "search_catalog"}
+        assert names >= {"test_game", "play_game", "read_scratch_file", "write_scratch_file", "search_catalog", "read_reference"}
         assert {name for name in names if "core" in name or "catalog" in name} == {
             "list_core_directory", "read_core_file", "search_core", "search_catalog",
         }

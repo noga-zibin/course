@@ -26,7 +26,7 @@ from game_platform.build_policy import (
 from game_platform.agent_import import GameCategoryId, GameSubmission, GameUpdate, PRESENTATION_FIELDS, merge_update
 from game_platform.game_builder_catalog import MAX_QUERIES, MAX_QUERY_LENGTH, CatalogFile, categories, normalized
 from game_platform.game_builder_codex import CREATION_SECONDS, CodexError, CodexInterrupted, ReviewTurn, run_codex
-from game_platform import game_builder_diagnostics as diagnostics
+from game_platform import agent_reference, game_builder_diagnostics as diagnostics
 from game_platform.game_builder_javascript import MAX_SOURCE_BYTES
 from game_platform.game_builder_preview import review_input
 from game_platform.game_builder_source import CORE_TOOLS, CoreRepository, CoreSourceError
@@ -86,7 +86,7 @@ data collection or unrelated behavior to games. Only propose shared platform
 changes through propose_platform_change if offered. Never claim success without confirmation."""
 LEAD_CAPABILITIES = """You have read-only catalog search and, when supplied, read-only tracked core/ source.
 During authoring the host mediates scoped game validation, play and publication on
-loopback, bounded scratch files and isolated JavaScript checks."""
+loopback, bounded scratch files and isolated JavaScript checks.""" + "\n" + agent_reference.GUIDE
 REPLY_LANGUAGE = """Choose the language for your visible reply from the player's messages. Honor an
 explicit reply-language preference from the player. Otherwise match the language of the
 latest player message, using earlier player messages if it is ambiguous. Default to
@@ -805,6 +805,15 @@ CATALOG_TOOL = tool(
      "offset": {"type": "integer", "minimum": 0}}, optional=("offset", "category"),
 )
 
+REFERENCE_TOOL = tool(
+    "read_reference", "Read a page of a shared public file. For game files pass the ref from search_catalog. "
+    "Use next_offset to continue. Locale defaults to en.",
+    {"file": {"type": "string", "enum": [*agent_reference.GAME_FILES, *agent_reference.APP_FILES]},
+     "ref": {"type": "integer", "minimum": 1},
+     "locale": {"type": "string", "enum": list(LOCALE_CODES)},
+     "offset": {"type": "integer", "minimum": 0}}, optional=("ref", "locale", "offset"),
+)
+
 PROPOSE = tool("propose_platform_change", "Stop and submit a platform proposal for independent review. "
                "The complete JSON file must fit 1024 UTF-8 bytes.", PROPOSAL_FIELDS)
 
@@ -1103,11 +1112,11 @@ def read_core(core, name, args):
 
 
 class BuildAgent:
-    def __init__(self, codex_user, origin, *, cache_dir=None, namespace="default"):
+    def __init__(self, codex_user, origin, *, cache_dir=None, namespace="default", current_games=None):
         self.codex_user = codex_user
         self.origin = origin
         self.core_repository = CoreRepository(cache_dir / "core.git") if cache_dir else None
-        self.catalog = CatalogFile(cache_dir / f"catalog-{namespace}" if cache_dir else None)
+        self.catalog = CatalogFile(cache_dir / f"catalog-{namespace}" if cache_dir else None, current_games=current_games)
 
     def respond(self, instructions, prompt, **options):
         try:
@@ -1160,7 +1169,7 @@ class BuildAgent:
                                   CATALOG_GUIDANCE])
         if inputs:
             instructions += "\n\n" + ATTACHMENT_GUIDANCE
-        review_tools = [CATALOG_TOOL, PROPOSE]
+        review_tools = [CATALOG_TOOL, REFERENCE_TOOL, PROPOSE]
         core = None
         if self.core_repository:
             core = self.core_repository.refresh()
@@ -1190,6 +1199,8 @@ class BuildAgent:
                     return read_core(core, name, args)
                 except (CoreSourceError, ValueError, TypeError, KeyError):
                     return {"error": "Use a valid tracked core/ path and page."}
+            if name == "read_reference":
+                return self.catalog.reference(args)
             if name != "search_catalog":
                 return {"error": "Unavailable tool."}
             page = self.catalog.search(args)
@@ -1492,14 +1503,14 @@ changes call request_game_approval unless the host supplied approval for that ex
                 options["creation_deadline"] = creation_deadline
             return self.respond(*args, **options)
 
-        team = BuildTeam(respond, ISOLATION + "\n" + GENERAL_API, context["conversation"],
+        team = BuildTeam(respond, ISOLATION + "\n" + GENERAL_API + "\n" + agent_reference.GUIDE, context["conversation"],
                          lambda event, **kw: trace_build(row, event, **kw),
                          lambda: stage("refining" if attempts else "designing"))
 
         if not game_id:
             context["categories"] = self.read_contract("categories")
         if self.catalog.games is not None:
-            author_tools.append(CATALOG_TOOL)
+            author_tools.extend((CATALOG_TOOL, REFERENCE_TOOL))
         core = None
         if self.core_repository is not None:
             try:
@@ -1516,6 +1527,8 @@ changes call request_game_approval unless the host supplied approval for that ex
         author_tools.extend(spec for spec in lab_specs if core or spec["name"] != "search_core")
         # Specialists share only immutable inputs, never the lead's action dispatcher.
         def shared_read(name, args):
+            if name == "read_reference":
+                return self.catalog.reference(args)
             if name == "search_catalog":
                 return self.catalog.search(args)
             try:
@@ -1526,7 +1539,7 @@ changes call request_game_approval unless the host supplied approval for that ex
                 return {"error": "Use a valid tracked core/ path and page."}
 
         team.shared_reads = {spec["name"]: (spec, shared_read) for spec in author_tools
-                             if spec["name"] in CORE_TOOLS or spec["name"] in {"search_catalog", "search_core"}}
+                             if spec["name"] in CORE_TOOLS or spec["name"] in {"search_catalog", "search_core", "read_reference"}}
         scratch = TemporaryDirectory(prefix="buildplay-author-")
         scratch_root = Path(scratch.name)
         scratch_tools = {"read_scratch_file", "write_scratch_file"}
@@ -1599,8 +1612,8 @@ changes call request_game_approval unless the host supplied approval for that ex
                     return {"test": case, "requirement": team.plan["mechanics"][case["mechanic"] - 1]}
                 if name == "set_mechanic_path" and name in tool_names:
                     return team.set_path(args["case"], args["events"])
-                if name == "search_catalog" and self.catalog.games is not None:
-                    return self.catalog.search(args)
+                if name in {"search_catalog", "read_reference"} and self.catalog.games is not None:
+                    return shared_read(name, args)
                 if name == "request_game_approval" and name in tool_names:
                     if not 5 <= len(args["summary"].strip()) <= 500:
                         return {"error": "Use 5 to 500 characters."}
@@ -3116,7 +3129,7 @@ def install(app, *, codex_user="", origin=""):
     def worker():
         agent = BuildAgent(codex_user, origin,
                            cache_dir=Path.home() / ".cache" / "buildplay",
-                           namespace=platform._store.namespace)
+                           namespace=platform._store.namespace, current_games=platform._store.builder_games)
         creators_backfilled = False
         while not stopped.is_set():
             wake.clear()
