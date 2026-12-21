@@ -175,7 +175,7 @@ test('trusted drawer keeps Analytics visible when capabilities are stale and the
 });
 
 
-test('analytics series selection isolates, combines and restores lines',async({page,request,isMobile})=>{
+test('analytics series selection isolates, combines and restores lines',async({page,request,isMobile},info)=>{
   await loginAs(page,await createUser(request,uniqueName('Series')));
   await page.clock.setFixedTime(new Date('2026-12-19T12:00:00Z'));
   const ranges:number[]=[];
@@ -218,22 +218,37 @@ test('analytics series selection isolates, combines and restores lines',async({p
   await expect(web).toHaveAttribute('aria-pressed','true');
   await expect(android).toHaveAttribute('aria-pressed','false');
   await expect(chart.locator('svg text').filter({hasText:/^8$/})).toHaveCount(0);
+  // A line and its selected legend chip can disappear in a layout thumbnail.
+  await expect(plot).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('series-web.png')});
   await android.click();
   await expect(paths).toHaveCount(2);
   await expect(paths.nth(1)).toHaveAttribute('stroke',webColor!);
+  await expect(android).toHaveAttribute('aria-pressed','true');
+  await expect(web).toHaveAttribute('aria-pressed','true');
   await test.info().attach('Selected series',{body:await plot.screenshot(),contentType:'image/png'});
+  await page.screenshot({path:info.outputPath('series-web-android.png')});
   if(isMobile)await web.tap();else await web.press('Enter');
   await expect(paths).toHaveCount(1);
   await expect(android).toHaveAttribute('aria-pressed','true');
+  await expect(web).toHaveAttribute('aria-pressed','false');
+  await page.screenshot({path:info.outputPath('series-android.png')});
   expect(ranges).toHaveLength(beforeSelection);
-  await page.getByRole('button',{name:'Zoom in',exact:true}).click();
-  await expect.poll(()=>ranges.at(-1)).toBe(5040);
+  // Wait for the new buckets before scrolling. Loading the shorter range
+  // can reset the scroll offset and leave the legend below the phone fold.
+  await page.getByRole('button',{name:'Zoom in',exact:true}).click()
+    .then(()=>expect.poll(()=>ranges.at(-1)).toBe(5040))
+    .then(()=>expect(plot).toContainText('Peak live users per 28 hours'))
+    .then(()=>showFully(plot));
   await expect(android).toHaveAttribute('aria-pressed','true');
+  await expect(paths).toHaveCount(1);
+  await page.screenshot({path:info.outputPath('series-zoomed.png')});
   await page.getByRole('button',{name:'Table',exact:true}).click();
   const table=page.getByTestId('analytics-table');
   await table.scrollIntoViewIfNeeded();
   await expect(table).toBeInViewport({ratio:1});
   await expect(table.getByText('iOS',{exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('series-table.png')});
   await page.getByRole('button',{name:'Graph',exact:true}).click();
   await expect(paths).toHaveCount(1);
   await plot.scrollIntoViewIfNeeded();
@@ -242,6 +257,7 @@ test('analytics series selection isolates, combines and restores lines',async({p
   await expect(paths).toHaveCount(3);
   await expect(android).toHaveAttribute('aria-pressed','false');
   await expect(plot).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('series-restored.png')});
 });
 
 test.describe('analytics date ranges',()=>{

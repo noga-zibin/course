@@ -118,18 +118,26 @@ test('a rejected local move shows feedback without filing a game report',async({
   await expect.poll(()=>reports).toBe(0);
 });
 
-test('game details show a shared player count and align play actions',async({page})=>{
+test('game details show a shared player count and align play actions',async({page},info)=>{
   await page.setViewportSize({width:1440,height:900});
   await page.route(url=>/^\/games\/practice-seat-fixture(?:\/versions\/1)?$/.test(url.pathname),route=>route.fulfill({json:{...fixture,allowed_player_counts:[4,2]}}));
   await page.goto('/portal#game=practice-seat-fixture');
   const cards=page.locator('[data-testid="play-computer"], [data-testid="play-online"], [data-testid="play-pass"]');
   const fourPlayers=page.getByRole('button',{name:'Players: 4',exact:true});
-  await expect(page.getByRole('button',{name:'Players: 2',exact:true})).toHaveAttribute('aria-pressed','true');
+  const twoPlayers=page.getByRole('button',{name:'Players: 2',exact:true});
+  await expect(twoPlayers).toHaveAttribute('aria-pressed','true');
   await expect(page.getByRole('button',{name:/^Players: /})).toHaveText(['2','4']);
   await expect(cards).toHaveCount(3);
   expect(await fourPlayers.evaluate(button=>Boolean(button.compareDocumentPosition(document.querySelector('[data-testid="play-computer"]')!)&Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+  // Only the selected chip changes before opening the multiplayer dialog.
+  await expect(fourPlayers).toHaveAttribute('aria-pressed','false');
+  await expect(twoPlayers).toBeInViewport({ratio:1});
+  await expect(fourPlayers).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('shared-count-two.png')});
   await fourPlayers.click();
   await expect(fourPlayers).toHaveAttribute('aria-pressed','true');
+  await expect(twoPlayers).toHaveAttribute('aria-pressed','false');
+  await page.screenshot({path:info.outputPath('shared-count-four.png')});
   expect(await cards.evaluateAll(nodes=>nodes.map(node=>node.getAttribute('data-testid')))).toEqual(['play-computer','play-online','play-pass']);
   for(const [id,title] of [['play-computer','Play against the computer'],['play-online','Multiplayer'],['play-pass','Pass and play']]){
     await expect(page.getByTestId(id).getByRole('heading',{name:title,exact:true})).toBeVisible();

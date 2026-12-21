@@ -200,7 +200,8 @@ async function capture(page:Page,line:number,explicit:boolean){
         // Native switch inputs can change without changing aria-checked or their value.
         el instanceof HTMLInputElement ? el.checked : null,
         Math.round(rect.left),Math.round(rect.top),el.getAttribute('aria-checked'),el.getAttribute('aria-expanded'),
-        el.getAttribute('aria-selected'),el.getAttribute('aria-disabled'),el===document.activeElement].join('/'));
+        el.getAttribute('aria-selected'),el.getAttribute('aria-pressed'),el.getAttribute('aria-disabled'),
+        el===document.activeElement].join('/'));
     }
     // The frame art and shade are painted above the player, but deliberately
     // ignore taps. Hit test each decoration without changing the hit test for
