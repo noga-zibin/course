@@ -3,13 +3,22 @@
 The Build host locks an ordered checklist of 1–30 essential mechanics during planning. A separate specialist writes small deterministic tests against the game package. The mechanic names, tests and run evidence belong to the build. Keep them out of shared game logic, catalogs and source control.
 
 For new games the research plan includes a `match_scope` with the scoring
-boundary and the calculation in `format_and_estimate`. The host multiplies
+boundary and the calculation in `format_and_estimate`. A standalone game
+has one unit. Multiple units require an explicit series request or rounds
+that need each other for a meaningful result. The host multiplies
 `moves_per_unit` across all seats by `units_per_match`. Both must be positive
 integers. If the product exceeds 1,000, the author has to revise the plan before
 the checklist can lock. The estimate helps catch overlong series early.
 Rehearsal, server walks and review still check the actual game. Follow the
 [match format guidance](../GAME_DEVELOPMENT_GUIDE.md) and keep the requested
 decisions and scoring intact.
+
+The move budget applies to the validation walks. It does not require proving a
+bound on every possible human game. If the author proposes a platform dependency
+after planning and before saving a new draft, the host requests one isolated
+contract check within the existing specialist budget. The author verifies the
+advice and can submit a confirmed dependency for independent platform review.
+This check does not apply to bug reports or to revisions of an existing game.
 
 For longer rules, write separate paragraphs for setup, choices, scoring and
 other topics. During creation the host reuses translations within the same

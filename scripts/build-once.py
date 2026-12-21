@@ -481,6 +481,9 @@ def run(work, sock, args):
              compactions=compactions, max_context_percent=round(100*fraction, 2) if fraction else None, previews=previews, play_events=events)
         if result['stage'] != 'ready':
             # Operator-provided test fixtures only. Never run this against a real report.
+            if result['stage'] == 'proposal':
+                from game_platform.build_policy import proposal_bytes
+                note('synthetic_proposal', untrusted=json.loads(proposal_bytes(result['proposal'])))
             note('diagnostic', detail=result.get('message','')[:600])
             raise SystemExit(1)
         snapshot(args.store, db)

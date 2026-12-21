@@ -35,7 +35,8 @@ REQUEST = {"text": "Build Three Squares, a game about claiming squares."}
 
 def example_plan(moves=4, units=1):
     return {"mechanics": ["Play a move"],
-            "match_scope": {"format_and_estimate": f"Score after {units} rounds of {moves} moves.",
+            "match_scope": {"format": "requested_series" if units > 1 else "standalone",
+                            "format_and_estimate": f"Score after {units} rounds of {moves} moves.",
                             "moves_per_unit": moves, "units_per_match": units}}
 
 
@@ -1304,6 +1305,10 @@ def test_creation_replans_an_oversized_series_before_locking(monkeypatch):
     def respond(_instructions, prompt, *, advance, schema, **_):
         assert schema is game_builder.PLAN_STAGE
         assert "moves_per_unit" in json.loads(prompt)["authoring_stage"]
+        series = example_plan(5, 4)
+        series["match_scope"]["format"] = "standalone"
+        retry, schema = advance(json.dumps(series))
+        assert "one unit" in retry and schema is game_builder.PLAN_STAGE and not locked
         retry, schema = advance(json.dumps(example_plan(125, 9)))
         assert "1125 moves exceeds" in retry and schema is game_builder.PLAN_STAGE
         assert not locked
@@ -1316,6 +1321,35 @@ def test_creation_replans_an_oversized_series_before_locking(monkeypatch):
     agent.author({}, [{"role": "user", "text": "Build."}], None,
                  lambda *_: None, lambda *_: None, catalog_review={})
     assert locked == [example_plan(125, 8)]
+
+
+def test_early_creation_proposal_gets_one_isolated_contract_check(monkeypatch):
+    agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
+    proposal = {"kind": "feature", "summary": "Support a reusable action.", "major": True}
+    checks = []
+
+    def respond(instructions, prompt, **options):
+        if options["schema"] is game_builder.PLAN_STAGE:
+            assert options["advance"](json.dumps(example_plan()))[1] is game_builder.RULE_STAGE
+            call = options["call_tool"]
+            bad = {**proposal, "summary": "語" * 400}
+            assert "error" in call("propose_platform_change", bad) and not checks
+            result = call("propose_platform_change", proposal)
+            assert result["submitted"] is False and result["untrusted_advice"] == "Check the API"
+            assert "error" in call("propose_platform_change", bad)
+            call("propose_platform_change", proposal)
+            pytest.fail("A confirmed dependency must reach independent review")
+        assert not options["web_search"]
+        assert all(t["name"] not in ("publish_game", "propose_platform_change") for t in options["tools"])
+        checks.append(json.loads(prompt)["task"])
+        return '{"answer":"Check the API"}'
+
+    monkeypatch.setattr(agent, "read_contract", lambda _: [])
+    monkeypatch.setattr(agent, "respond", respond)
+    with pytest.raises(game_builder.PlatformProposal) as exc:
+        agent.author({}, [{"role": "user", "text": "Build."}], None,
+                     lambda *_: None, lambda *_: None, catalog_review={})
+    assert exc.value.proposal == proposal and len(checks) == 1 and proposal["summary"] in checks[0]
 
 
 @pytest.mark.parametrize("moves", [0, -1, True, 1.5, "10", None, 1001])
