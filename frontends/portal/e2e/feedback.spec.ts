@@ -1,6 +1,6 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {expect,test} from '@playwright/test';
-import {expectChatBubbles,showFully,checkDrawer,createUser,E2E_ADMIN_HEADERS,expectReplyAboveKeyboard,loginAs,selectDrawerItem,uniqueName} from './helpers';
+import {expectChatBubbles,showFully,checkDrawer,createUser,E2E_ADMIN_HEADERS,expectReplyAboveKeyboard,loginAs,mockLiveChange,selectDrawerItem,uniqueName} from './helpers';
 
 test('feedback conversation can be reopened from its notification',async({baseURL,page,request},info)=>{
   if(!baseURL||!['localhost','127.0.0.1'].includes(new URL(baseURL).hostname))throw new Error('Loopback fixture required.');
@@ -82,6 +82,7 @@ test('feedback conversation can be reopened from its notification',async({baseUR
 });
 
 test('feedback groups actionable conversations and keeps a long thread reply above the keyboard',async({page,request},info)=>{
+  const notify=await mockLiveChange(page,'build');
   const user=await createUser(request,uniqueName('Feedback reader'));
   const today=await page.evaluate(()=>new Date(2026,9,7,16).getTime());
   const messageTimes=await page.evaluate(()=>[
@@ -140,6 +141,7 @@ test('feedback groups actionable conversations and keeps a long thread reply abo
   await expect(pinned).toHaveText('Today');
   await expect(history.getByRole('heading',{name:'Today'})).toHaveCount(0);
   events.push({...events[11],id:'next',text:'A new investigation update'});
+  await notify();
   await expect(history.getByText('A new investigation update',{exact:true})).toBeInViewport();
   await expect.poll(atEnd).toBe(true);
   await history.evaluate(node=>{node.scrollTop=0;});
@@ -148,6 +150,7 @@ test('feedback groups actionable conversations and keeps a long thread reply abo
   await expect(history.getByText('Waiting on my answer',{exact:true})).toBeInViewport();
   await page.screenshot({path:info.outputPath('feedback-earliest-day.png')});
   events.push({...events[11],id:'later',text:'Another investigation update'});
+  await notify();
   await expect(history.getByText('Another investigation update',{exact:true})).toHaveCount(1);
   await expect(history.getByText('Waiting on my answer',{exact:true})).toBeInViewport();
   expect(await history.evaluate(node=>node.scrollTop)).toBe(0);

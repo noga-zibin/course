@@ -2,6 +2,22 @@ import {randomInt} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {expect,type APIRequestContext,type Locator,type Page} from '@playwright/test';
+
+// A change to a page.route fixture never reaches the server's write path.
+// Send its wakeup through the browser socket and let the app reread the route.
+export async function mockLiveChange(page:Page, topic:'build'|'chat') {
+  let publish:(()=>void)|undefined;
+  await page.routeWebSocket('**/v2/live',socket=>{
+    socket.onMessage(()=>{
+      socket.send('ready');
+      publish=()=>socket.send(topic);
+    });
+  });
+  return async()=>{
+    await expect.poll(()=>Boolean(publish)).toBe(true);
+    publish!();
+  };
+}
 // Privileged fixture calls use the standalone server directly on loopback.
 export const E2E_ADMIN_HEADERS={Accept:'application/json',Authorization:'Bearer e2e-test-master'};
 

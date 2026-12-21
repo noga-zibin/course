@@ -1,5 +1,5 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
-import {expectTurnName,showFully,stubEmptyInbox} from './helpers';
+import {expectTurnName,mockLiveChange,showFully,stubEmptyInbox} from './helpers';
 import {expect,test,type Page} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 import {createGame,createUser,currentMatchId,loginAs,selectDrawerItem,uniqueName} from './helpers';
@@ -1149,6 +1149,7 @@ test('the chat game picker fills with favorites first and paginates past duplica
 });
 
 test('random chat needs both players and keeps safety controls available',async({page,request})=>{
+  const notify=await mockLiveChange(page,'chat');
   const owner=await createUser(request,'Player'),peer=await createUser(request,'Opponent');
   await loginAs(page,owner);
   await page.setViewportSize({width:375,height:740});
@@ -1183,6 +1184,7 @@ test('random chat needs both players and keeps safety controls available',async(
   await expect(page.getByText('Waiting for the other player')).toBeVisible();
   await expect(composer).toHaveCount(0);
   theirs=true;
+  await notify();
   await expect(composer).toBeInViewport();
   await expect(button('Video call')).toBeInViewport();
   await expect(button('Call again')).toBeInViewport({ratio:1});
