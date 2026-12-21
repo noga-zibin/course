@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 // Use the same installed app, chat fixture, checkpoints and approved images
 // as flow.yaml. Only the driver changes.
@@ -30,6 +31,22 @@ final class ChatTests: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
     }
 
+    // A SpringBoard notification can cover the header while all of the
+    // conversation's accessibility elements remain available. Check the
+    // otherwise dark strip immediately below the Dynamic Island.
+    private func bannerCoversChat(_ shot: XCUIScreenshot, _ name: String) -> Bool {
+        guard profile == "iphone", name != "failure", !name.hasSuffix("-viewer"),
+              name != "06-video-controls", let frame = shot.image.cgImage,
+              frame.width == 1179,
+              let band = frame.cropping(to: CGRect(x: 230, y: 165, width: 720, height: 21)),
+              let gray = CGContext(data: nil, width: 32, height: 1, bitsPerComponent: 8,
+                                   bytesPerRow: 32, space: CGColorSpaceCreateDeviceGray(),
+                                   bitmapInfo: CGImageAlphaInfo.none.rawValue),
+              let bytes = gray.data?.assumingMemoryBound(to: UInt8.self) else { return false }
+        gray.draw(band, in: CGRect(x: 0, y: 0, width: 32, height: 1))
+        return (0..<32).filter { bytes[$0] >= 120 }.count >= 16
+    }
+
     // Save the full screen including the keyboard, safe areas and OS players.
     // A plain PNG attachment avoids recompression by XCTest.
     private func capture(_ name: String, settle: TimeInterval = 0.65) {
@@ -41,7 +58,13 @@ final class ChatTests: XCTestCase {
             let failures = testRun?.totalFailureCount
             let previous = continueAfterFailure
             continueAfterFailure = true
-            let image = XCUIScreen.main.screenshot()
+            var image = XCUIScreen.main.screenshot()
+            for attempt in 1...3 {
+                guard testRun?.totalFailureCount == failures, bannerCoversChat(image, name) else { break }
+                print("Waiting for iOS notification to clear at \(name), attempt \(attempt)")
+                Thread.sleep(forTimeInterval: 3)
+                image = XCUIScreen.main.screenshot()
+            }
             continueAfterFailure = previous
             guard testRun?.totalFailureCount == failures else {
                 print("Screenshot request failed for \(name)")
@@ -51,6 +74,7 @@ final class ChatTests: XCTestCase {
             proof.name = "chat-frame-" + name
             proof.lifetime = .keepAlways
             add(proof)
+            XCTAssertFalse(bannerCoversChat(image, name), "Notification still covering \(name)")
         }
     }
 

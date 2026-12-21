@@ -476,6 +476,47 @@ def test_interrupted_maestro_requires_every_blocking_frame(tmp_path, monkeypatch
     assert not interrupted_chat('iphone', tmp_path)
 
 
+@pytest.mark.parametrize("paint", ["immediate", "delayed", "missing"])
+def test_android_audio_waits_for_real_player_and_preserves_stale_evidence(tmp_path, monkeypatch, paint):
+    from io import BytesIO
+
+    spec = spec_from_file_location("audio_player", ROOT / "scripts/chat-visual/audio_player.py")
+    player = module_from_spec(spec)
+    spec.loader.exec_module(player)
+    shot = tmp_path / "07-audio-viewer.png"
+    previous = tmp_path / "before-player-paint.png"
+    frame = Image.new("RGB", (320, 240), "black")
+    frame.save(shot)
+    stale = shot.read_bytes()
+    frame.paste("lime", (100, 105, 220, 112))
+    with BytesIO() as buf:
+        frame.save(buf, format="PNG")
+        ready = buf.getvalue()
+    if paint == "immediate":
+        shot.write_bytes(ready)
+
+    calls = []
+    def capture(command, **kwargs):
+        assert command == ["adb", "exec-out", "screencap", "-p"]
+        calls.append(command)
+        return ready if paint == "delayed" and len(calls) == 2 else stale
+
+    monkeypatch.setattr(player.subprocess, "check_output", capture)
+    monkeypatch.setattr(player.time, "sleep", lambda _: None)
+    if paint == "missing":
+        with pytest.raises(SystemExit, match="never appeared"):
+            player.wait_for_player(shot)
+        assert shot.read_bytes() == stale
+    else:
+        player.wait_for_player(shot)
+        assert shot.read_bytes() == ready
+        if paint == "delayed":
+            assert previous.read_bytes() == stale
+            assert len(calls) == 2
+        else:
+            assert not calls and not previous.exists()
+
+
 def test_decoded_video_without_timeline_fails_on_every_ios_device(tmp_path, monkeypatch):
     import runpy
 

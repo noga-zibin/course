@@ -65,3 +65,8 @@ bash scripts/chat-visual/start-driver.sh "$tmp/driver/maestro/bin/maestro" --dev
     fi
     exit "$status"
   }
+if [[ $DEVICE == pixel* && ${MATCHED_SIZES:-false} == true ]]; then
+  # The external audio player is the last step. No taps or navigation
+  # after the title assertion until its seek bar reaches the framebuffer.
+  python3 scripts/chat-visual/audio_player.py "$GITHUB_WORKSPACE/shots"
+fi

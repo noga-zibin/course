@@ -6,6 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from visual_policy import advisory
 from PIL import Image
 from video_controls import has_video_timeline
+from audio_player import player_visible
 
 stages = re.findall(r'^- takeScreenshot: (\S+)$',Path(__file__).with_name('flow.yaml').read_text(),re.M)
 assert len(set(stages)) == len(stages) >= 13
@@ -64,10 +65,7 @@ for ios,android,width,height,keyboard in [
                 if stage=='07-audio-viewer' and name==android:
                     # The Android player is a dialog over the chat. Require
                     # its green seek bar in the center of the actual frame.
-                    center=image.crop((w//3,h*2//5,2*w//3,h*3//5)).convert('RGB')
-                    center.thumbnail((320,320),Image.Resampling.BOX)
-                    green=sum(g>105 and g>r*1.15 and g>b*2 for r,g,b in center.getdata())
-                    if green<150:
+                    if not player_visible(image):
                         problem(f'{name} {stage} · audio playback bar missing')
                         continue
                 if stage in ('05-photo-viewer', '06-video-viewer') or hidden_timeline:

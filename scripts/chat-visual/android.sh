@@ -20,6 +20,9 @@ prepare_emulator_packages() {
 }
 prepare_emulator_packages &
 sdk_pid=$!
+if [[ ${MATCHED_SIZES:-false} == true ]]; then
+  python3 -m pip install 'Pillow>=12,<13'
+fi
 build=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
 python3 - "$tmp" <<'PY'
 from pathlib import Path
