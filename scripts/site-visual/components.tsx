@@ -367,6 +367,7 @@ import {Analytics} from './src/ui/Analytics';
 function EdgeState({mode,p,match}){
   const pending=()=>new Promise(()=>{});
   const actions={...p.actions,
+    refreshAttentionCounts:async()=>{},
     dailySeedToday:pending,
     matchmakingBracket:async()=>({lower:1200,upper:1500}),
     createMatch:async()=>{throw Error('Not enough tokens to create a match.')},

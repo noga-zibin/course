@@ -252,6 +252,7 @@ export function Approvals({selected,onSelect,onGame}:{selected:string;onSelect:(
   const {p,openAccount}=useApp();
   const api=useMemo(()=>new PortalApi(p.baseUrl,()=>p.locale),[p.baseUrl,p.locale]);
   const [items,setItems]=useState<Proposal[]|null>(null);
+  const [listError,setListError]=useState('');
   const [error,setError]=useState(''),[busy,setBusy]=useState(false),[refresh,setRefresh]=useState(0);
   const deciding=useRef(false);
   useEffect(()=>{
@@ -260,8 +261,10 @@ export function Approvals({selected,onSelect,onGame}:{selected:string;onSelect:(
     const load=async()=>{
       try{
         const page=await api.request<{items:Proposal[]}>('GET',approvalPath,undefined,p.account);
-        if(live)setItems(page.items);
-      }catch(e){if(live){setError(problem(e));if(e instanceof ApiError&&[401,403].includes(e.status))setItems(null);}}
+        // A recovered poll clears its own warning. Keep any failed review
+        // decision visible, including the conflict that triggered a refresh.
+        if(live){setItems(page.items);setListError('');}
+      }catch(e){if(live){setListError(problem(e));if(e instanceof ApiError&&[401,403].includes(e.status))setItems(null);}}
       if(live)timer=setTimeout(load,15000);
     };
     void load();
@@ -289,7 +292,8 @@ export function Approvals({selected,onSelect,onGame}:{selected:string;onSelect:(
     back={()=>open('')} onGame={onGame} approval={{busy,error,onDecide:decide}}/>;
   return <View style={{gap:16}}>
     {!!error&&<Notice error>{error}</Notice>}
-    {!items&&!error&&<Copy muted>{copyText('Loading…')}</Copy>}
+    {!!listError&&listError!==error&&<Notice error>{listError}</Notice>}
+    {!items&&!error&&!listError&&<Copy muted>{copyText('Loading…')}</Copy>}
     {items?.length===0&&<Copy muted>{copyText('No feedback awaiting approval.')}</Copy>}
     {items?.map(item=><Card key={item.id}>
       <Title small>{item.title}</Title>

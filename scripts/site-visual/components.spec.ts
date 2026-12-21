@@ -429,6 +429,45 @@ test('paid match creation with insufficient funds',async({page})=>{
   await expect(setup.getByText('Not enough tokens to create a match.')).toBeVisible();
 });
 
+test('approvals recover from a failed poll and keep a rejected decision visible',async({page})=>{
+  const at='2026-12-18T15:00:00Z';
+  await page.clock.install({time:new Date('2026-12-19T15:00:00Z')});
+  const common={state:'pending_owner',created_at:at,updated_at:at,requested_at:at};
+  const items=[
+    {...common,id:'a'.repeat(32),title:'Sign-in help',proposal:'Explain how to link a phone.',
+      requester:{id:'sample',display_name:'Ada',created_at:at,user_code:'ABC123',locale:'en',
+        logins:[{kind:'phone',phone:'+12025550123'}],email:'ada@example.test'}},
+    {...common,id:'b'.repeat(32),title:'Menu labels',proposal:'Clarify the menu labels.',requester:null},
+  ];
+  let polls=0;
+  await page.route('**/me/feedback-approvals',route=>++polls===1
+    ?route.fulfill({status:400,json:{detail:'Review temporarily unavailable.'}})
+    :route.fulfill({json:{items}}));
+  await page.route('**/me/feedback-approvals/'+items[0].id,route=>
+    route.fulfill({status:409,json:{detail:'This proposal has changed.'}}));
+  await page.goto('/portal?visual-case=platform-edge-approvals-list');
+  const dismiss=page.getByRole('button',{name:/^Don.t send$/});
+  await dismiss.click();
+  const outage=page.getByText('Review temporarily unavailable.',{exact:true});
+  await expect(outage).toBeInViewport();
+  await page.clock.fastForward(16000);
+  const phone=page.getByRole('link',{name:'+12025550123',exact:true});
+  await expect(phone).toBeInViewport();
+  await expect(phone).toHaveAttribute('href','tel:+12025550123');
+  await expect(outage).toHaveCount(0);
+  await expect(page.getByText('Account email',{exact:true})).toBeInViewport();
+  await expect(page.getByRole('link',{name:'ada@example.test'})).toHaveAttribute('href','mailto:ada@example.test');
+  const unavailable=page.getByText('Requester unavailable',{exact:true});
+  await unavailable.scrollIntoViewIfNeeded();
+  await expect(unavailable).toBeInViewport({ratio:1});
+  const refreshed=page.waitForResponse('**/me/feedback-approvals');
+  await page.getByRole('button',{name:'Approve',exact:true}).first().click();
+  await refreshed;
+  const conflict=page.getByText('This proposal has changed.',{exact:true}).first();
+  await conflict.scrollIntoViewIfNeeded();
+  await expect(conflict).toBeInViewport();
+});
+
 for(const state of ['list','request']){
   test('review queue pending and unavailable · '+state,async({page})=>{
     let release!:()=>void;
