@@ -20,7 +20,7 @@ test('Build clears its history error after a successful retry',async({page,reque
   await expect(error).toHaveCount(0);
 });
 
-test('Build starts a game or report in one conversation and follows the selected game',async({page,request})=>{
+test('Build starts a game or report in one conversation and follows the selected game',async({page,request},info)=>{
   const user=await createUser(request,uniqueName('Build'));
   await loginAs(page,user);
   const id='a'.repeat(32),text='Improve the board contrast.',path='/me/feedback/'+id;
@@ -47,6 +47,7 @@ test('Build starts a game or report in one conversation and follows the selected
   await files.setFiles({name:notes.name,mimeType:notes.mime,buffer:Buffer.from(contents)});
   const remove=page.getByRole('button',{name:'Remove '+notes.name,exact:true});
   await expect(remove).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('build-attached-draft.png')});
   const start=page.getByRole('button',{name:'Start conversation'});
   await start.click();
   await page.getByRole('dialog').getByRole('button',{name:'Cancel'}).click();
@@ -64,6 +65,7 @@ test('Build starts a game or report in one conversation and follows the selected
   const viewer=page.getByRole('dialog',{name:notes.name,exact:true});
   await attachment.click().then(()=>expect(viewer.getByText(contents,{exact:true})).toBeInViewport({ratio:1}));
   await expect(viewer.getByRole('link',{name:'Download '+notes.name})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('build-open-attachment.png')});
   await viewer.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(viewer).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Send reply',exact:true})).toBeInViewport({ratio:1});
@@ -72,8 +74,8 @@ test('Build starts a game or report in one conversation and follows the selected
 
 test('Build remembers approval across devices until withdrawn, separately for each account',async({page,request,baseURL,browser},info)=>{
   if(!baseURL||!['localhost','127.0.0.1'].includes(new URL(baseURL).hostname))throw new Error('Loopback fixture required.');
-  const alice=await createUser(request,uniqueName('Build Alice'));
-  const bob=await createUser(request,uniqueName('Build Bob'));
+  const alice=await createUser(request,'Alice with a long Build display name');
+  const bob=await createUser(request,'Bob with a separate Build account');
   await loginAs(page,alice);
   await page.goto('/portal#build');
   const draft=page.getByRole('textbox',{name:'What game do you want to make?'});

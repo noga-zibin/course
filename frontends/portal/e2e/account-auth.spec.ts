@@ -231,11 +231,24 @@ test('the homepage requires login, orders providers first and confirms guest sig
   await expect(google).toHaveCount(1);
   await expect(google).toHaveAttribute('data-locale','zh_CN');
   await page.screenshot({path:info.outputPath('login-zh_CN.png')});
+  // The shorter login initially hides the secondary providers. Retain their
+  // translated labels and layout as well as the collapsed landing screen.
+  const captureOptions=async(locale:string,more:string,labels:string[])=>{
+    const toggle=login.getByRole('button',{name:more,exact:true});
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded','true');
+    for(const name of labels)await expect(login.getByRole('button',{name,exact:true})).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath(`login-options-${locale}.png`)});
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded','false');
+  };
+  await captureOptions('zh','更多选项',['使用 GitHub 继续','使用 Discord 继续','继续方式: 电子邮件','继续方式: 手机号码']);
   await login.getByTestId('login-language').click();
   await login.getByRole('button',{name:/Français/}).click();
   await expect(page.locator('html')).toHaveAttribute('lang','fr');
   await expect(google).toHaveAttribute('data-locale','fr');
   await page.screenshot({path:info.outputPath('login-fr.png')});
+  await captureOptions('fr','Plus d’options',['Continuer avec GitHub','Continuer avec Discord','Continuer avec: E-mail','Continuer avec: Numéro de téléphone']);
   await expect(login).toBeVisible();
   await login.getByTestId('login-language').click();
   await login.getByRole('button',{name:/English/}).click();
