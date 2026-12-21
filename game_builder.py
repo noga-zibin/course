@@ -141,6 +141,9 @@ Check a small portrait phone and landscape at the default fitted zoom. Measure s
 the host fits the board to the screen. Aim for at least 44×44 on-screen logical units for
 each primary touch target. Keep the art, suits and numbers readable and touchable. Use the
 space efficiently and wrap rows or paginate large hands when fitting would shrink the pieces.
+For paging or inspecting details when waiting, spectating, replaying or after the game ends,
+use enabled controls with local_only:true. Ordinary buttons, pieces and targets are disabled
+then. Local-only events must never emit make_move, even on the player's own turn.
 Tap the deck or discard pile to draw, and tap cards to select, play or discard them as appropriate.
 For a meld or other move involving several objects, select the visible objects one at a time,
 highlight the selection and legal next choices, and enable a single contextual submit action
@@ -2479,8 +2482,10 @@ changes call request_game_approval unless the host supplied approval for that ex
                             "frame and input.event holds the input; for other messages input is the frame. "
                             "Read frame.view or frame.state and consume its legal_moves array. In a private game, "
                             "render only the projected information. Do not recompute "
-                            "the game rules or choices inside the renderer. Offer scene actions only when "
+                            "the game rules or choices inside the renderer. Offer move actions only when "
                             "frame.status==='ongoing', frame.acting_for_player_index is an integer, and !frame.replay. "
+                            "For browsing in all views including the finish, use controls like "
+                            "{id:'next',kind:'button',label:'Next',local_only:true}. These cannot submit moves. "
                             "Every path through reduce must explicitly return a complete scene, including the "
                             "opening, waiting, replay, ignored taps and intermediate selections. Use one final "
                             "return {scene, local_state: selection} and add make_move only for a submitted move. "
@@ -2490,7 +2495,7 @@ changes call request_game_approval unless the host supplied approval for that ex
                             "For subsets such as dice to reroll, render one tappable piece per die, toggle "
                             "selected IDs locally and confirm the set with one action. "
                             "Use frame.my_player_index to position the viewer's own hand even when waiting or "
-                            "in replay. Only use frame.acting_for_player_index for interaction. The roster order "
+                            "in replay. Use frame.acting_for_player_index for moves. The roster order "
                             "matches ctx.players. When reading identities, frame.players entries use player_id. "
                             "For direct actions, use the same ID on the visible piece or control and in the "
                             "event handler. Match an offered move and return that exact object in make_move. "

@@ -167,7 +167,9 @@ from that submitted UI action through the next state change. Other paths start f
 enabled_before_each_event records control IDs and availability before each event in order.
 For local actions, views_checked records the scene after replaying the offered local_path
 for that seat, without submitting a move. visible_checked proves the listed pieces were
-visible. unavailable_tap_checked proves that the tap was not offered and a separate
+visible. Only enabled local_only controls work off-turn, for spectators or after the
+finish. Check that any paginated public information stays reachable in those views.
+unavailable_tap_checked proves that the tap was not offered and a separate
 synthetic delivery to the reducer emitted no move. Check the actual ID against the UI.
 Verify intermediate choices against the reducer and this evidence. Check whether each required
 value survives in the server projection after the action, including across phase changes. If the
@@ -868,6 +870,7 @@ The host rejoins paragraphs and restores unchanged text. Keep empty arrays empty
                     "For local-only navigation or an invalid selection use a separate view query, e.g. "
                     "yield {view_for:null,events:[{type:'tap',id:'next'}],visible:['row_2'],"
                     "unavailable_tap:'confirm'}. Use any seat index or null. Queries start fresh by default. "
+                    "Off-turn, spectating or after the finish, use only enabled local_only controls. "
                     "To prove local state persists across a server move, supply explicit events on the "
                     "first move. Immediately afterward use yield {view_for:seat,continue_ui:true} or "
                     "yield {move:m,events:path,continue_ui:true} for the same seat. This feeds the "

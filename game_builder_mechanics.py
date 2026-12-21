@@ -43,6 +43,7 @@ before the turn passes. Up to 32 view queries per case, including after the fina
 move. The UI pass independently renders each requested view and reports its visible
 pieces, scene labels and actions to the reviewer. In UI tests use
 yield {view_for:0,labels:{score:'3'}} to require exact scene label text by ID.
+Off-turn, spectator and finished views can only interact with local_only controls.
 This returns the usual server view. Queries never advance play. Each move yields the resulting
 observation. Example for a game that rotates turns:
 let r=start; const m=r.moves[0]; r=yield {move:m}; return r.seat===(start.seat+1)%r.players.length;
@@ -297,15 +298,30 @@ def _inspect_view(logic, public, ui, result, ctx, seat, seed, request, local=Non
                 record[field] = _excerpt(frame[field], 2000)
         # Local navigation starts from the requested seat's real projection.
         # No frame or local state from this check survives into actual play.
+        # Match the renderer's idle event gate on each successive scene. Keep
+        # the original scene for visibility assertions and defensive probes.
+        active = message["acting_for_player_index"] is not None and message["status"] == "ongoing"
+
+        def interactive(scene):
+            if active:
+                return scene
+            return {"controls": [c for c in scene.get("controls", []) if c.get("local_only")]}
+
         events = request.get("events", [])
         for action in events:
             event = Action.model_validate(action).model_dump(exclude_none=True)
-            check_event(frame["scene"], event)
+            try:
+                check_event(interactive(frame["scene"]), event)
+            except ValueError as exc:
+                if active:
+                    raise
+                raise ValueError(f"Event {event['id']} is not offered. Off-turn, spectator and finished "
+                                 "views require an enabled local_only control for navigation.") from exc
             if ambiguous_event(event, ambiguous_destinations(frame["scene"])):
                 raise ValueError("Overlapping destinations in local UI path.")
             frame = ui.reduce({"type": "ui_event", "event": event, "state_changed": message},
                               frame.get("local_state"))
-            if frame.get("make_move") is not None:
+            if "make_move" in frame:
                 raise ValueError("Local view events cannot submit a move. Use a real move case instead.")
         scene = frame["scene"]
         if "unavailable_tap" in request:
@@ -328,10 +344,12 @@ def _inspect_view(logic, public, ui, result, ctx, seat, seed, request, local=Non
             if request["labels"] != actual:
                 raise ValueError("Rendered scene label mismatch: " + _excerpt(actual, 800))
             record["labels_checked"] = actual
+        enabled_scene = interactive(scene)
         if events or "unavailable_tap" in request:
             record["local_path"] = _excerpt(events, 600)
             record["visible_pieces"] = _excerpt([[p["id"], p["type"], p.get("text")] for p in pieces], 1600)
-            record["offered_taps"] = _excerpt([e["id"] for e in offered_events(scene) if e["type"] == "tap"], 600)
+            record["offered_taps"] = _excerpt([e["id"] for e in offered_events(enabled_scene)
+                                               if e["type"] == "tap"], 600)
         if "visible" in request:
             by_id = {p["id"]: p for p in pieces}
             if set(request["visible"]) - by_id.keys():
@@ -339,10 +357,10 @@ def _inspect_view(logic, public, ui, result, ctx, seat, seed, request, local=Non
             record["visible_checked"] = _excerpt([by_id[key] for key in request["visible"]], 1200)
         record.update(
             acting=message["acting_for_player_index"],
-            controls=sum(not c.get("disabled") for c in scene.get("controls", [])),
-            targets=sum(not t.get("disabled") for t in scene.get("targets", [])),
-            actionable_pieces=sum(bool(p.get("actions") or p.get("move_targets")) for p in pieces),
-            drop_choices=sum(len(p.get("move_targets", [])) for p in pieces),
+            controls=sum(not c.get("disabled") for c in enabled_scene.get("controls", [])),
+            targets=sum(not t.get("disabled") for t in enabled_scene.get("targets", [])),
+            actionable_pieces=sum(bool(p.get("actions") or p.get("move_targets")) for p in pieces) if active else 0,
+            drop_choices=sum(len(p.get("move_targets", [])) for p in pieces) if active else 0,
             piece_types=_excerpt(Counter(p["type"] for p in pieces), 320),
             piece_text_counts=_excerpt(Counter(p.get("text", "") for p in pieces), 320),
         )

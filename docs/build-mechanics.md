@@ -77,6 +77,12 @@ The reviewer receives the test, the fixture label, setup excerpt and rationale. 
 
 ## UI verification and repairs
 
+The host checks each local navigation step against the current scene. Off-turn,
+spectator and finished views can use only enabled `local_only` controls. Use
+these controls for paging and inspection that must remain available to viewers.
+Even on turn, a local-only event cannot submit a move in either automatic path
+search or explicit replay.
+
 Positive and edge tests must finish with an explicit move and return boolean true. The host repeats the suite on the presentation candidate and exercises the final move through the acting player's real UI. It searches offered events for a path that emits the exact move, then replays the path. For complex interactions any submitted move can include `events`, an array of 1–32 UI events. The UI pass replays each explicit path from its own position, even during setup. A manual fixture choice outside a list of suggestions needs such a path and must pass the actual server rules. A separate case-level path is also checked for the final move.
 
 A failed case reports its index, mechanic, seed, move count and a bounded excerpt of the simulated position. A failed UI search also includes a sample of offered events. Keep this evidence inside the isolated Build process. A successful run records counts and the tested move and UI path for each case. A reviewer checks whether that evidence actually supports the requirement. Passing a test alone cannot establish that its assertion is meaningful or that every variation works.

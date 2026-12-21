@@ -452,9 +452,10 @@ def test_local_navigation_and_unavailable_tap_never_replace_a_real_move(draft, c
       const original=gameUI.reduce;
       gameUI.reduce=function(input,local){
         const result=original.call(this,input,local);
+        result.scene.controls=[{id:'inspect',kind:'button',label:'Inspect',local_only:true}];
         for(const p of result.scene.pieces){
           p.actions=['tap'];
-          if(input.event?.id===p.id){
+          if(input.event?.id===p.id || input.event?.id==='inspect'){
             p.id='detail';
             result.scene.labels=[{id:'status',text:'Detail',x:10,y:15}];
           }
@@ -466,7 +467,7 @@ def test_local_navigation_and_unavailable_tap_never_replace_a_real_move(draft, c
     cases[0]["script"] = """
         const r=yield {move:{cell:4}};
         for(const viewer of [0,1,null]){
-          const view=yield {view_for:viewer, events:[{type:'tap',id:'piece_4'}],
+          const view=yield {view_for:viewer, events:[{type:'tap',id:viewer===1?'piece_4':'inspect'}],
                             visible:['detail'], labels:{status:'Detail'}, unavailable_tap:'cell_4'};
           if(view.board[4]!==0) return false;
         }
@@ -481,8 +482,50 @@ def test_local_navigation_and_unavailable_tap_never_replace_a_real_move(draft, c
         assert record["unavailable_tap_checked"] == "cell_4"
         assert json.loads(record["visible_checked"])[0]["id"] == "detail"
         assert record["labels_checked"] == {"status": "Detail"}
+        if record["seat"] != 1:
+            assert json.loads(record["offered_taps"]) == ["inspect"]
+            assert record["actionable_pieces"] == 0
+    for viewer in ("null", "0"):
+        cases[0]["script"] = ("yield {move:{cell:4}}; yield {view_for:" + viewer +
+                              ",events:[{type:'tap',id:'piece_4'}]}; return true;")
+        assert "local_only" in verify(draft, CHECKLIST, cases, ui=True)["error"]
     cases[0]["script"] = "yield {view_for:null,unavailable_tap:'cell_4'}; return true;"
     assert "explicit" in verify(draft, CHECKLIST, cases, ui=True)["error"]
+
+
+def test_finished_navigation_checks_each_control_against_the_rendered_scene(draft, cases):
+    draft["declarative_ui"]["ui_code"] += """
+    {
+      const original=gameUI.reduce;
+      gameUI.reduce=function(input,local){
+        const result=original.call(this,input,local);
+        result.scene.controls=[{id:'next',kind:'button',label:'Next',local_only:!input.event}];
+        return result;
+      }
+    }
+    """
+    cases[2]["script"] = cases[2]["script"].replace(
+        "return r.turn", "yield {view_for:0,events:Array(2).fill({type:'tap',id:'next'})}; return r.turn")
+    report = verify(draft, CHECKLIST, cases, ui=True)
+    assert not report["ok"] and "local_only" in report["error"], report
+    draft["declarative_ui"]["ui_code"] = draft["declarative_ui"]["ui_code"].replace(
+        "local_only:!input.event", "local_only:true")
+    report = verify(draft, CHECKLIST, cases, ui=True)
+    assert report["ok"], report
+
+
+def test_local_only_control_cannot_prove_a_submission_even_on_turn():
+    from types import SimpleNamespace
+    from game_platform.game_ui_actions import replay_actions, scene_event
+
+    control = {"id": "next", "kind": "button", "local_only": True}
+    frame = {"scene": {"controls": [control]}}
+    ui = SimpleNamespace(reduce=lambda *_: {"make_move": "finish"})
+    message = {"status": "ongoing", "acting_for_player_index": 0}
+    with pytest.raises(ValueError, match="local_only"):
+        scene_event(ui, message, frame, "finish")
+    with pytest.raises(ValueError, match="local_only"):
+        replay_actions(ui, message, frame, "finish", [{"type": "tap", "id": "next"}])
 
 
 def test_explicit_path_can_continue_only_its_own_seats_previous_submission(draft):

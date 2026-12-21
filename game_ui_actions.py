@@ -156,6 +156,16 @@ def selection_difference(requested, emitted):
     return _move_tokens(before) ^ _move_tokens(after)
 
 
+def _play_event(ui, message, frame, event):
+    """The renderer rejects local-only submissions even on the actor's turn."""
+    result = ui.reduce({"type": "ui_event", "event": event, "state_changed": message},
+                       frame.get("local_state"))
+    if "make_move" in result and any(c["id"] == event["id"] and c.get("local_only")
+                                     for c in frame["scene"].get("controls", [])):
+        raise ValueError(f"local_only control {event['id']} cannot submit a move.")
+    return result
+
+
 def scene_event(ui, message, frame, move, *, budget=4000, depth=None, return_path=False,
                 diagnose=False, alternatives=None, distinct_targets=False):
     """Find an exact UI path. Only free play may offer alternate legal moves."""
@@ -233,8 +243,7 @@ def scene_event(ui, message, frame, move, *, budget=4000, depth=None, return_pat
                 break
             event, = choices
             calls += 1
-            current = ui.reduce({"type": "ui_event", "event": event,
-                                 "state_changed": message}, current.get("local_state"))
+            current = _play_event(ui, message, current, event)
             path = (*path, event)
             if current.get("make_move") is not None:
                 if canonical_json(current["make_move"]) == target:
@@ -266,8 +275,7 @@ def scene_event(ui, message, frame, move, *, budget=4000, depth=None, return_pat
             if calls >= budget:
                 break
             calls += 1
-            answer = ui.reduce({"type": "ui_event", "event": event,
-                                "state_changed": message}, current.get("local_state"))
+            answer = _play_event(ui, message, current, event)
             emitted = answer.get("make_move")
             key = canonical_json(emitted)
             if key == target:
@@ -367,8 +375,7 @@ def replay_actions(ui, message, frame, move, actions, *, distinct_targets=False,
             raise ValueError("Overlapping targets. Select a source and show distinct choices for its destinations.")
         if observe:
             observe(frame["scene"])
-        frame = ui.reduce({"type": "ui_event", "event": event, "state_changed": message},
-                          frame.get("local_state"))
+        frame = _play_event(ui, message, frame, event)
         if "make_move" in frame and frame["make_move"] is not None:
             if index == len(actions) - 1 and canonical_json(frame["make_move"]) == canonical_json(move):
                 return frame
