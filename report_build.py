@@ -37,6 +37,38 @@ class ReportBuild:
         # Keep the existing job key stable across rolling worker reloads.
         return self.store.ref("game_builds", json.dumps(["", identifier]))
 
+    def backfill_creators(self, limit=50):
+        """One resumable page of pre-attribution Build accounts per idle pass."""
+        store = self.store
+        checkpoint = store.ref("migration", "build_game_creators_v1")
+        with store.atomic():
+            state = store.raw_get(checkpoint) or {}
+            if state.get("complete"):
+                return True
+            docs = store._query("users", after=state.get("after"), limit=limit)
+            for doc in docs:
+                data = doc.to_dict()
+                if data.get("tombstone"):
+                    continue
+                user = store._decode("users", data, doc.reference)
+                ids = user.created_game_ids
+                if not ids:
+                    continue
+                # Older merges kept Build history only on the retired account.
+                creator = store.get_user(user.replaced_by_user_id) if user.replaced_by_user_id else user
+                if not creator or creator.deletion_started_at:
+                    continue
+                if creator.id != user.id:
+                    combined = tuple(dict.fromkeys((*creator.created_game_ids, *ids)))
+                    if combined != creator.created_game_ids:
+                        store.put_user(replace(creator, created_game_ids=combined,
+                                               badge_dates={**user.badge_dates, **creator.badge_dates}))
+                for game_id in ids:
+                    store.set_game_creator(game_id, creator.id, previous=user.id)
+            complete = len(docs) < limit
+            store.raw_put(checkpoint, {"complete": complete, "after": docs[-1].id if docs else None})
+            return complete
+
     def due(self):
         query = self.store.collection("game_builds").where(
             filter=FieldFilter("lease_until", "<=", time.time())).order_by("lease_until")
@@ -223,6 +255,7 @@ class ReportBuild:
                         day = core_rewards.day_ny(dt.datetime.now(dt.timezone.utc))
                         user = achievements.award(user, day, "design")
                         if publishing:
+                            self.store.set_game_creator(changes["game_id"], user.id)
                             ids = tuple(dict.fromkeys((*user.created_game_ids, changes["game_id"])))
                             user = achievements.award(replace(user, created_game_ids=ids), day, "publish")
                         self.store.put_user(user)

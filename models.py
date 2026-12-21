@@ -461,6 +461,8 @@ class Game:
     # Applies to the whole game, so it is set on every version read back from the store
     # once the game is deleted. Deleted games are kept because matches may use them.
     deleted: bool = False
+    # Private Build attribution, shared across playable versions.
+    creator_user_id: str | None = None
     # Current game-wide visibility, applied to every version read from the store.
     published: bool = True
 

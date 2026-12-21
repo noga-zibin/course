@@ -2221,6 +2221,7 @@ class GamePlatform:
                 old = replace(
                     old,
                     replaced_by_user_id=into_user_id,
+                    created_game_ids=(),
                     game_ratings={},
                     game_rated_counts={},
                     daily={},

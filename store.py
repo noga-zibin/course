@@ -508,6 +508,10 @@ class InMemoryStore:
             while len(versions) < game.version - 1:
                 versions.append(None)
             store.add_game_version(replace(game, deleted=False))
+        for user in snapshot.users:
+            if not user.replaced_by_user_id:
+                for game_id in user.created_game_ids:
+                    store._set_game_creator(game_id, user.id)
         store._deleted_game_ids.update(snapshot.deleted_game_ids)
         store._unpublished_game_ids.update(snapshot.unpublished_game_ids)
         for match in snapshot.matches:
@@ -791,6 +795,9 @@ class InMemoryStore:
         for account_key in new_accounts - old_accounts:
             self._user_ids_by_linked_account.setdefault(account_key, {})[user.id] = None
         self._users[user.id] = user
+        if not user.replaced_by_user_id and (not previous or previous.created_game_ids != user.created_game_ids):
+            for game_id in user.created_game_ids:
+                self._set_game_creator(game_id, user.id)
         if previous and (old_accounts != new_accounts or previous.replaced_by_user_id != user.replaced_by_user_id):
             if acquisition := getattr(self, "acquisition", None):
                 acquisition.changed(user)
@@ -813,6 +820,11 @@ class InMemoryStore:
         from game_platform.recruitment_history import mark_deleted
         mark_deleted(self, user_id, at=dt.datetime.now(dt.UTC))
         user = self._users.pop(user_id, None)
+        if user:
+            for game_id in user.created_game_ids:
+                game = self._latest_version(game_id)
+                if game and game.creator_user_id == user_id:
+                    self._set_game_creator(game_id, None)
         if acquisition := getattr(self, "acquisition", None):
             acquisition.deleted(user_id)
         if user and user.user_code:
@@ -829,7 +841,14 @@ class InMemoryStore:
     def add_game_version(self, game: Game) -> None:
         versions = self._game_versions.setdefault(game.id, [])
         assert game.version == len(versions) + 1, (game.id, game.version)
-        versions.append(game)
+        latest = self._latest_version(game.id)
+        versions.append(replace(game, creator_user_id=latest.creator_user_id) if latest else game)
+
+    def _set_game_creator(self, game_id, user_id):
+        versions = self._game_versions.get(game_id, [])
+        for index, game in enumerate(versions):
+            if game:
+                versions[index] = replace(game, creator_user_id=user_id)
 
     def put_game_version(self, game: Game) -> None:
         versions = self._game_versions.get(game.id)
@@ -841,7 +860,7 @@ class InMemoryStore:
             game.id,
             game.version,
         )
-        versions[game.version - 1] = game
+        versions[game.version - 1] = replace(game, creator_user_id=versions[game.version - 1].creator_user_id)
 
     def _latest_version(self, game_id: str) -> Game | None:
         versions = self._game_versions.get(game_id, [])

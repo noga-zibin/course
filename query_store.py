@@ -1173,6 +1173,13 @@ class QueryStore:
             ref = self.ref(kind, identity)
             old = self.raw_get(ref)
             if kind in ("games", "game_versions"):
+                # Attribution belongs to the current header. A stale content
+                # write must never undo a merge or restore a deleted creator.
+                if kind == "game_versions":
+                    record = replace(record, creator_user_id=None)
+                elif old and not old.get("tombstone"):
+                    _, current = self._cached_game_metadata(kind, old)
+                    record = replace(record, creator_user_id=current.creator_user_id)
                 body = json.dumps(
                     {"code": record.code, "server_code": record.server_code}
                 )
@@ -1757,12 +1764,30 @@ class QueryStore:
             user = self.get_user(user_id)
             if user and user.user_code:
                 self.raw_put(self.ref("user_codes", user.user_code), {"retired": True})
+            if user:
+                for game_id in user.created_game_ids:
+                    self.set_game_creator(game_id, None, previous=user_id)
             self._delete("users", user_id)
             if acquisition := getattr(self, "acquisition", None):
                 self._local.uow["after"].append(lambda: acquisition.deleted(user_id))
 
     def prune_user_entity_indexes(self, user_id):
         return user_entity_index.prune_one_branch(self, user_id)
+
+    def set_game_creator(self, game_id, creator_id, *, previous=None):
+        """Change only the current header, preserving code chunks and placement."""
+        with self.atomic():
+            ref = self.ref("games", game_id)
+            header = self.raw_get(ref)
+            if not header or header.get("tombstone"):
+                return
+            metadata = json.loads(header["json"])
+            current = metadata.get("creator_user_id")
+            if current == creator_id or current not in (None, previous):
+                return
+            metadata["creator_user_id"] = creator_id
+            self.raw_put(ref, {**header, "revision": header.get("revision", 0) + 1,
+                               "json": json.dumps(metadata, ensure_ascii=False, separators=(",", ":"))})
 
     def add_game_version(self, game):
         with self.atomic():
@@ -1842,6 +1867,7 @@ class QueryStore:
         _, current = self._cached_game_metadata("games", header)
         placement = header.get("carousel_placement") or {}
         return replace(game, deleted=current.deleted, published=current.published,
+                       creator_user_id=current.creator_user_id,
                        match_display=to_jsonable_python(current.match_display),
                        category=placement.get("category", current.category),
                        popularity_score=placement.get("popularity_score", current.popularity_score))

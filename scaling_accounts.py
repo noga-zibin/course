@@ -516,12 +516,17 @@ def _merge_finalize(store, job, *, today=None):
         linked_accounts=(*into.linked_accounts, *moved),
         replaced_user_ids=_dedupe((*into.replaced_user_ids, *absorbed)),
         saved_game_ids=_dedupe((*into.saved_game_ids, *source.saved_game_ids)),
+        badge_dates={**source.badge_dates, **into.badge_dates},
+        created_game_ids=_dedupe((*into.created_game_ids, *source.created_game_ids)),
+        showcased_badges=_dedupe((*into.showcased_badges, *source.showcased_badges))[:3],
         invited_by_user_id=invited_by,
         invited_via_invite_token=attribution.invited_via_invite_token,
         invite_source=attribution.invite_source,
         invited_via_match_id=attribution.invited_via_match_id,
         updated_at=_now(),
     )
+    for game_id in source.created_game_ids:
+        store.set_game_creator(game_id, into.id, previous=source.id)
     store.put_user(into)
     engagement.reindex_merged_player(store, source, into, today)
     from game_platform.recruitment_history import mark_merged
@@ -534,6 +539,7 @@ def _merge_finalize(store, job, *, today=None):
             old = replace(
                 old,
                 replaced_by_user_id=into.id,
+                created_game_ids=(),
                 linked_accounts=(),
                 replaced_user_ids=(),
                 token_balance=0,

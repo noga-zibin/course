@@ -240,6 +240,49 @@ def test_delete_stops_only_the_owned_build_and_discards_a_late_reply():
     assert jobs.claim(identifier) is None
 
 
+def test_build_creator_survives_revisions_and_merge_and_clears_on_deletion():
+    from game_platform.tests.helpers import Api
+
+    store = query_store("builder")
+    try:
+        api = Api(store=store)
+        api.client.app.state.platform = ScalablePlatform(store=store, clock=api.platform._clock)
+        store.raw_put(store.collection("meta").document("account_lookups"), {"ready": True})
+        owner = api.new_user("Builder")
+        survivor = api.new_user("Survivor")
+        game_id = api.new_game(owner=owner)
+        original = store.get_game(game_id)
+        assert original.creator_user_id is None
+        jobs = ReportBuild(store)
+        identifier = submit(api.client, credentials(store.get_user(owner)))
+        queue(jobs, identifier)
+        row = jobs.claim(identifier)
+        jobs.update(row, stage="designing", draft_name=original.name)
+        jobs.update(row, stage="ready", message="Ready", game_id=game_id, title=original.name)
+        assert store.get_user(owner).created_game_ids == (game_id,)
+        assert store.get_game_without_code(game_id).creator_user_id == owner
+        store.add_game_version(replace(original, version=2))
+        assert store.get_game(game_id).creator_user_id == owner
+        assert "creator_user_id" not in api.ok("GET", f"/games/{game_id}", as_user=owner)
+
+        # Simulate a pre-migration game and resume across account pages.
+        store.set_game_creator(game_id, None, previous=owner)
+        assert not jobs.backfill_creators(limit=1)
+        assert not jobs.backfill_creators(limit=1)
+        assert jobs.backfill_creators(limit=1)
+        assert store.get_game_version(game_id, 1).creator_user_id == owner
+        api.ok("POST", f"/users/{owner}/merge", as_user=owner,
+               json={"into_user_id": survivor, "into_password": api.passwords_by_user_id[survivor]})
+        assert store.get_user(survivor).created_game_ids == (game_id,)
+        assert "publish" in store.get_user(survivor).badge_dates
+        assert store.get_game_version(game_id, 1).creator_user_id == survivor
+        store.delete_user(survivor)
+        assert store.get_game(game_id).creator_user_id is None
+        assert store.get_game_version(game_id, 2).creator_user_id is None
+    finally:
+        store.close()
+
+
 def queued_build():
     store = query_store("builder")
     platform = ScalablePlatform(store=store)

@@ -3017,6 +3017,7 @@ def install(app, *, codex_user="", origin=""):
         agent = BuildAgent(codex_user, origin,
                            cache_dir=Path.home() / ".cache" / "buildplay",
                            namespace=platform._store.namespace)
+        creators_backfilled = False
         while not stopped.is_set():
             wake.clear()
             try:
@@ -3033,6 +3034,8 @@ def install(app, *, codex_user="", origin=""):
                     except Exception as exc:
                         logger.warning("Game builder could not update the conversation (%s)", type(exc).__name__)
                 else:
+                    if not creators_backfilled:
+                        creators_backfilled = store.backfill_creators()
                     # Recover an interrupted lease even if the user left the page.
                     wake.wait(30)
             except Exception as exc:
