@@ -33,3 +33,24 @@ def test_recovery_round_trip_and_tampering(tmp_path):
     chunk.set({"data": b"altered"})
     with pytest.raises(InvalidTag):
         backup_queues.recover(ref, "mail", manifest, key)
+    # A release must write and verify a fresh snapshot even on unchanged data.
+    assert backup_queues.archive(ref, "mail", path, private.public_key(), force=True) == "verified"
+    fresh = ref.get().to_dict()
+    assert fresh["slot"] != manifest["slot"]
+    new_key = private.decrypt(fresh["wrapped"], backup_queues.WRAP)
+    assert backup_queues.recover(ref, "mail", fresh, new_key) == data
+
+
+def test_backup_refuses_to_replace_another_vms_queues(monkeypatch, tmp_path):
+    collection = FakeClient().collection("recovery")
+    backup_queues.check_owner(collection, b"first")
+    backup_queues.check_owner(collection, b"first")
+    with pytest.raises(RuntimeError, match="Another VM"):
+        backup_queues.check_owner(collection, b"second")
+    path = tmp_path / "empty"
+    path.touch()
+    monkeypatch.setattr(backup_queues, "SOURCES", {"mail": path})
+    collection.document("mail").set({"checksum": b"previous"})
+    with pytest.raises(ValueError, match="verified snapshots"):
+        backup_queues.check_owner(collection, b"second", claim=True)
+    backup_queues.check_owner(collection, b"first")

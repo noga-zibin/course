@@ -2,8 +2,7 @@
 
 Chat and application records are served from Firestore. Two independent
 services keep SQLite state for mail delivery and feedback processing.
-The system timer `buildplay-queue-backup.timer` checks both every five
-minutes on the active queue host. A VM failure can lose work since the
+The system timer `buildplay-queue-backup.timer` checks both every minute on the active queue host. A VM failure can lose work since the
 last successful snapshot. Run only one active queue worker and backup
 timer for a namespace.
 
@@ -18,10 +17,31 @@ Firestore stores two alternating sets of encrypted chunks under
 `<namespace>_queue_recovery` in the default database. Each new snapshot
 gets a fresh data key. The worker verifies every chunk by decrypting and
 comparing the full snapshot before switching the manifest. Unchanged
-snapshots are skipped. The current database size ceiling is 64 MiB per
+snapshots are skipped during regular timer runs. The current database size ceiling is 64 MiB per
 queue. Check the journal for process failures and Cloud Logging for
 `resource_limit` with rule `queue_backup_failed`. Independently monitor
 the timer because a stopped VM cannot report its own failure.
+
+## Releases and planned VM transfers
+
+The production reload waits for `buildplay-queue-flush.service` to write
+and verify fresh copies of both queues before routing traffic. A failed
+flush aborts the switch. The release refreshes the snapshots again after
+activation to include work accepted while the old API drained. A flush
+preserves pending entries and never triggers delivery.
+
+For a planned move, stop producers and delivery workers on the retiring
+host, then run the following and require success before retiring the VM.
+
+```sh
+sudo systemctl disable --now buildplay-queue-backup.timer
+sudo systemctl start buildplay-queue-flush.service
+```
+
+Keep the old host fenced. Firestore records a hash of the queue host's
+machine ID. Use a distinct machine ID on each VM. A replacement cannot
+publish snapshots until it explicitly claims ownership. This guard assumes
+a single active host and a stopped old timer during transfer.
 
 ## Recovering on a replacement VM
 
@@ -45,6 +65,16 @@ Install `ops/backup_queues.py` and the existing public PEM as
 `/usr/local/lib/buildplay/queues-public.pem`. Recover the public key from
 the escrowed private key in a trusted environment if needed. The provision
 command is for a new deployment only. Set PROJECT and NAMESPACE in
-`/etc/buildplay/queue-backup.env`, install both units from `deploy/`,
-then reload systemd and enable the timer. Verify recovery again after the
+`/etc/buildplay/queue-backup.env`, install the three queue units from `deploy/`,
+then reload systemd. With workers still stopped, install the restored files
+without stale WAL or shared-memory files. Run the following as the queue
+backup user with access to both databases. Claim checks both installed
+files against the Firestore manifests before changing owners.
+
+```sh
+/opt/game-platform/.venv/bin/python -I ops/backup_queues.py claim --project "$PROJECT" --namespace "$NAMESPACE"
+sudo systemctl enable --now buildplay-queue-backup.timer
+```
+
+Resume delivery only after reconciliation. Verify recovery again after the
 first snapshot. Never provision a replacement key over the original.

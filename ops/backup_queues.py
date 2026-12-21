@@ -4,6 +4,7 @@ Use the service user's read-only SQLite access for backup. Provision the recover
 key separately as a project operator. Never give the backup worker that key.
 """
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -74,11 +75,11 @@ def snapshot(name, path):
         db.close()
 
 
-def archive(ref, name, path, public):
+def archive(ref, name, path, public, *, force=False):
     raw = snapshot(name, path)
     previous = ref.get().to_dict() or {}
     checksum = hashlib.sha256(raw).digest()
-    if previous.get("checksum") == checksum:
+    if not force and previous.get("checksum") == checksum:
         return "unchanged"
     slot = 1 - previous.get("slot", 1)
     key, nonce = AESGCM.generate_key(bit_length=256), os.urandom(12)
@@ -125,10 +126,52 @@ def report_failure(project):
                                         json=payload, timeout=10).raise_for_status()
 
 
+def check_owner(collection, machine, *, claim=False):
+    owner = collection.document("writer")
+    state = owner.get()
+    if not state.exists:
+        owner.create({"machine": machine})
+    elif state.to_dict()["machine"] != machine:
+        if not claim:
+            raise RuntimeError("Another VM owns these queues")
+        # Both timers and all producers/consumers must be stopped during transfer.
+        for name, path in SOURCES.items():
+            if path.is_symlink() or path.stat().st_size > MAX:
+                raise ValueError("Unsafe or oversized queue")
+            checksum = collection.document(name).get().to_dict()["checksum"]
+            if hashlib.sha256(path.read_bytes()).digest() != checksum:
+                raise ValueError("Install both verified snapshots before transferring ownership")
+        owner.update({"machine": machine}, option=firestore.LastUpdateOption(state.update_time))
+
+
+def backup(collection, args):
+    # Serialize the minute timer and release flush across both manifests.
+    lock = os.open(SOURCES["feedback"].parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        machine = hashlib.sha256(Path("/etc/machine-id").read_bytes()).hexdigest()
+        check_owner(collection, machine, claim=args.action == "claim")
+        if args.action == "claim":
+            return
+        public = serialization.load_pem_public_key(args.public.read_bytes())
+        failed = False
+        for name, path in SOURCES.items():
+            try:
+                print(name, archive(collection.document(name), name, path, public,
+                                    force=args.action == "flush"))
+            except Exception as exc:
+                failed = True
+                print(name, type(exc).__name__, file=sys.stderr)
+        if failed:
+            raise RuntimeError("Queue snapshot failed")
+    finally:
+        os.close(lock)
+
+
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["provision", "backup", "verify", "restore"])
+    parser.add_argument("action", choices=["provision", "backup", "flush", "claim", "verify", "restore"])
     parser.add_argument("--project", required=True)
     parser.add_argument("--namespace", required=True)
     parser.add_argument("--public", type=Path, default=PUBLIC)
@@ -138,21 +181,14 @@ def main():
         return provision(args.project, args.public)
     if args.action == "restore" and not args.output:
         parser.error("An empty recovery directory is required")
-    client = firestore.Client(project=args.project)
-    collection = client.collection(args.namespace + "_queue_recovery")
-    if args.action == "backup":
-        failed = False
-        for name, path in SOURCES.items():
-            try:
-                public = serialization.load_pem_public_key(args.public.read_bytes())
-                print(name, archive(collection.document(name), name, path, public))
-            except Exception as exc:
-                failed = True
-                print(name, type(exc).__name__, file=sys.stderr)
-        if failed:
-            report_failure(args.project)
-            raise SystemExit(1)
-        return
+    try:
+        client = firestore.Client(project=args.project)
+        collection = client.collection(args.namespace + "_queue_recovery")
+        if args.action in ("backup", "flush", "claim"):
+            return backup(collection, args)
+    except Exception:
+        report_failure(args.project)
+        raise
     private = recovery_key(args.project)
     if args.action == "restore":
         args.output.mkdir(mode=0o700)
