@@ -1,8 +1,16 @@
 # Shared by the app inventory and the interactive chat walkthrough.
 source scripts/paired-visual/wide.sh
 
+simulator_step() {
+  local label=$1 start=$SECONDS
+  shift
+  echo "Starting $label"
+  "$@" || return $?
+  echo "Completed $label in $((SECONDS-start))s"
+}
+
 prepare_simulator() {
-  local suite=$1 profile=$2 model runtime boot='' driver='' app
+  local suite=$1 profile=$2 model runtime device_ready driver='' app status_bar install_status=0
   # Installer and simulator use separate directories. Check both jobs
   # before starting the flow, including on a cold runner.
   if [[ ( $suite == Visual && ${DIRECT_XCTEST:-false} != true ) ||
@@ -15,7 +23,10 @@ prepare_simulator() {
   fi
   if [[ $suite == Paired && -n ${SIMULATOR:-} ]]; then
     device=$SIMULATOR
-    xcrun simctl uninstall "$device" edu.columbia.gameportal.starter
+    # The installed app is a copy. Prepare the next signed bundle and host
+    # tools while the simulator removes the previous installation and data.
+    simulator_step "Remove chat fixture" xcrun simctl uninstall "$device" edu.columbia.gameportal.starter &
+    device_ready=$!
   else
     case "$profile" in
       phone|iphone) model=com.apple.CoreSimulator.SimDeviceType.iPhone-16 ;;
@@ -30,7 +41,7 @@ prepare_simulator() {
     # Sign the fixture and prepare host tools while iOS is booting. Wait for
     # bootstatus explicitly so a failed boot cannot reach install or capture.
     xcrun simctl bootstatus "$device" -b &
-    boot=$!
+    device_ready=$!
     if [[ $suite == Visual && ${DIRECT_XCTEST:-false} == true ]]; then
       # The UI test target is independent of the installed fixture. Use the
       # same destination and derived data when running its compiled tests.
@@ -45,9 +56,14 @@ prepare_simulator() {
   if [[ $suite == Paired ]]; then
     python3 -m pip install --target "$RUNNER_TEMP/png" 'Pillow>=11,<13'
   fi
-  if [[ -n $boot ]]; then wait "$boot"; fi
-  xcrun simctl status_bar "$device" override --time 10:15 --batteryLevel 100
-  xcrun simctl install "$device" "$app"
+  wait "$device_ready"
+  # Both require a booted simulator. Neither depends on the other. Never
+  # launch the fixture until both commands have completed successfully.
+  simulator_step "$suite status bar" xcrun simctl status_bar "$device" override --time 10:15 --batteryLevel 100 &
+  status_bar=$!
+  simulator_step "$suite install" xcrun simctl install "$device" "$app" || install_status=$?
+  wait "$status_bar"
+  if (( install_status )); then return "$install_status"; fi
   # A driver failure must still fail chat, but the installed simulator is
   # usable for the independent inventory. Avoid booting a second device.
   if [[ $suite == Visual ]]; then

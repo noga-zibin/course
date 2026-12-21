@@ -539,6 +539,38 @@ exit 7
     assert len((tmp_path / "calls").read_text().splitlines()) == expected_calls
 
 
+@pytest.mark.parametrize("failure", ["", "uninstall", "install", "status_bar"])
+def test_shared_simulator_preparation_requires_each_step(tmp_path, failure):
+    import os
+    import subprocess
+    script = r"""
+set -euo pipefail
+source scripts/paired-visual/simulator.sh
+cd "$RUNNER_TEMP"
+mkdir -p bundle visual/BuildPlay.app
+echo inventory > bundle/ios.hbc
+codesign() { grep -qx inventory visual/BuildPlay.app/main.jsbundle && touch signed; }
+python3() { touch tools; }
+xcrun() {
+  [[ "$1" == simctl && "$3" == shared ]] || return 8
+  echo "$2" >> steps
+  if [[ "$2" == install ]]; then
+    [[ -f uninstall && -f signed && -f tools ]] || return 9
+  fi
+  if [[ "$2" == "$FAIL" ]]; then return 7; fi
+  touch "$2"
+}
+prepare_simulator Paired tablet
+[[ -f status_bar && -f install ]] && touch ready
+"""
+    result = subprocess.run(["bash", "-c", script], cwd=ROOT,
+                            env=dict(os.environ, RUNNER_TEMP=str(tmp_path), SIMULATOR="shared", FAIL=failure))
+    assert result.returncode == (7 if failure else 0)
+    assert (tmp_path / "ready").exists() == (not failure)
+    if failure == "uninstall":
+        assert (tmp_path / "steps").read_text().splitlines() == ["uninstall"]
+
+
 def test_ios_audio_controls_replace_the_recipient_picker():
     spec = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
     notice = module_from_spec(spec)
