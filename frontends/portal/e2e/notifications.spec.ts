@@ -399,7 +399,15 @@ test('the inbox updates automatically, keeps one named opponent update per match
 
   await move(request,bob,match.id,4,3);await move(request,alice,match.id,8,4);
   const next=(await inbox(request,bob)).items[0];expect(next.id).not.toBe(latest.id);
-  await expect(page.getByTestId(`notification-${next.id}`)).toBeVisible({timeout:15000});await expect(rows).toHaveCount(1);
+  // The board behind the inbox and the new row refresh independently.
+  // Keep the last alert with the settled five-mark board in the gallery.
+  const newTurn=page.getByTestId(`notification-${next.id}`);
+  await expect(newTurn).toBeVisible({timeout:15000})
+    .then(()=>expectPaintedMarks(page,5));
+  await expect(rows).toHaveCount(1);
+  await expect(newTurn).toBeInViewport({ratio:1});
+  await expect(newTurn).toContainText(`${alice.display_name} moved. Your turn`);
+  await page.screenshot({path:info.outputPath('notification-new-turn.png')});
 });
 
 test('a guest opens the invitation without an empty list and can play again when the host replies during the prompt',async({page,request},info)=>{
