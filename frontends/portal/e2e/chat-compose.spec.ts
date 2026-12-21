@@ -280,18 +280,41 @@ test('signing in as the sender explains the invite even after leaving the link U
   await expect.poll(()=>page.evaluate(()=>(window as any).BuildPlayStorage.getItem('game-platform.chat-invite.v1'))).toBeNull();
 });
 
-test('a shared user link adds a friend and opens their conversation', async ({page,request})=>{
+test('a shared user link adds a friend and opens their conversation', async ({page,request},info)=>{
   const owner=await createUser(request,uniqueName('Link recipient'));
   const friend=await createUser(request,uniqueName('Link sender'));
   await loginAs(page,owner);
   await stubEmptyInbox(page);
   const room={id:'test-room',title:'',members:{[owner.id]:owner.display_name,[friend.id]:friend.display_name}};
   const historyLoaded=await stubNewConversation(page,room);
-  await page.route('**/messenger/rooms',route=>route.fulfill({json:room}));
-  await page.goto('/user/'+friend.user_code);
+  // The link can open the room before the first inbox frame is captured.
+  // Hold only the room response. The real friend request still has to succeed.
+  let releaseRoom=()=>{};
+  const roomReady=new Promise<void>(resolve=>{releaseRoom=resolve;});
+  await page.route('**/messenger/rooms',async route=>{
+    await roomReady;
+    await route.fulfill({json:room});
+  });
+  try{
+    const [opening]=await Promise.all([
+      page.waitForRequest('**/messenger/rooms'),
+      page.goto('/user/'+friend.user_code),
+    ]);
+    expect(opening.method()).toBe('POST');
+    expect(opening.postDataJSON().members).toEqual([friend.id]);
+    await expect(page.getByText('Your conversations will appear here.',{exact:true})).toBeInViewport({ratio:1});
+    await expect(page.getByRole('button',{name:'New chat',exact:true})).toBeEnabled();
+    await page.screenshot({path:info.outputPath('shared-link-inbox.png')});
+  }finally{
+    releaseRoom();
+  }
   await expect.poll(historyLoaded).toBe(true);
+  const bar=page.getByTestId('chat-bar');
+  await bar.getByTestId('player-picture').locator('img').evaluate((image:HTMLImageElement)=>image.decode());
   await checkNewConversation(page);
   await expect(page.getByText(friend.display_name,{exact:true}).first()).toBeVisible();
+  await expect(bar.getByRole('button',{name:friend.display_name,exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('shared-link-conversation.png')});
   const people=await request.get('/messenger/people',{headers:{'X-User-Id':owner.id,'X-User-Password':owner.password}});
   expect(await people.json()).toEqual(expect.arrayContaining([expect.objectContaining({id:friend.id,is_friend:true})]));
 });
