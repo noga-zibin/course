@@ -196,9 +196,25 @@ for(const [mode,text] of Object.entries({
   random:'Play another game',rematch:'Waiting for rematch confirmation',pending:'Your move is saved',
   'analytics-loading':'Loading…',analytics:'Peak live users',
 })){
-  test('additional account and sharing states · '+mode,async({page})=>{
-    if(mode.startsWith('sharing'))await page.route('**/me/consents',route=>mode==='sharing'
-      ?route.fulfill({json:{build:'allow:visual'}}):route.abort('failed'));
+  test('additional account and sharing states · '+mode,async({page},info)=>{
+    const changes:unknown[]=[];
+    if(mode.startsWith('sharing')){
+      let unavailable=mode==='sharing-error';
+      const choices={build:'allow:visual',agent:'allow:separate'};
+      await page.route('**/me/consents',route=>{
+        const request=route.request();
+        if(request.method()==='PATCH'){
+          const change=request.postDataJSON();
+          changes.push(change);
+          if(change.purpose!=='build'||change.allow!==false)return route.fulfill({status:400,json:{}});
+          choices.build='deny';
+        }else if(unavailable){
+          unavailable=false;
+          return route.abort('failed');
+        }
+        return route.fulfill({json:choices});
+      });
+    }
     if(['analytics','counted','streak'].includes(mode))await page.clock.setFixedTime(new Date('2026-12-19T12:00:00Z'));
     if(mode==='visitor'){
       let release!:()=>void;
@@ -209,6 +225,8 @@ for(const [mode,text] of Object.entries({
         await expect(page.getByText('Loading…',{exact:true})).toBeInViewport({ratio:1});
       }finally{release();}
       await expect(page.getByText('No players yet. Finish a multiplayer match to qualify.')).toBeInViewport({ratio:1});
+    }else if(mode.startsWith('sharing')){
+      await page.goto('/portal?visual-case=platform-edge-'+mode).then(()=>page.getByText(text).waitFor());
     }else if(mode==='unlink'){
       // The picker above Linked logins changes the scroll extent when it loads.
       await page.goto('/portal?visual-case=platform-edge-'+mode).then(async()=>{
@@ -296,9 +314,30 @@ for(const [mode,text] of Object.entries({
       await expect(logins.last()).toBeInViewport({ratio:1});
     }
     if(mode==='records')await expect(page.getByText('Loading…')).toHaveCount(2);
-    if(mode==='sharing'){
-      await page.getByText('Ask again next time').click();
+    if(mode==='sharing-error'){
+      const retry=page.getByRole('button',{name:'Try again',exact:true});
+      await expect(retry).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath('sharing-unavailable.png')});
+      await retry.click();
       await expect(message).toBeHidden();
+      await expect(page.getByText('You allowed BuildPlay to share Build conversations')).toBeInViewport({ratio:1});
+      await expect(retry).toHaveCount(0);
+      expect(changes).toEqual([]);
+      await page.screenshot({path:info.outputPath('sharing-recovered.png')});
+    }
+    if(mode==='sharing'){
+      const revoke=page.getByRole('button',{name:'Ask again next time',exact:true});
+      const agent=page.getByText(/You allowed your personal agent to share/);
+      await expect(revoke).toHaveCount(2);
+      await expect(revoke.last()).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath('sharing-before-withdrawal.png')});
+      await revoke.first().click();
+      await expect(message).toBeHidden();
+      expect(changes).toEqual([{purpose:'build',allow:false}]);
+      await expect(agent).toBeInViewport({ratio:1});
+      await expect(revoke).toHaveCount(1);
+      await expect(revoke).toBeEnabled();
+      await page.screenshot({path:info.outputPath('sharing-after-withdrawal.png')});
     }
     if(mode==='undo'){
       await message.click();
