@@ -433,7 +433,7 @@ test('How to play opens from a catalog summary while the game package is downloa
   } finally {release();}
 });
 
-test('browser Back from a local match restores its game detail screen and play controls',async({page,request})=>{
+test('browser Back from a local match restores its game detail screen and play controls',async({page,request},info)=>{
   await stubAccountCatalog(page.context());
   const recent=page.getByTestId('recentGames');
   const showRecent=async()=>{
@@ -457,8 +457,10 @@ test('browser Back from a local match restores its game detail screen and play c
   await expect(pass).toBeEnabled();
   await page.goto('/portal').then(showRecent);
   await expect(page.getByTestId('game-stage')).toHaveCount(0);
-  await page.goto(matchUrl);
-  await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
+  const first=page.getByRole('button',{name:'Cell 1',exact:true});
+  await page.goto(matchUrl).then(()=>first.waitFor());
+  await expect(first).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('reloaded-history-board.png')});
   await page.goBack().then(showRecent);
   await expect(page).toHaveURL(/\/portal$/);
   await expect(page.getByTestId('game-stage')).toHaveCount(0);

@@ -31,7 +31,7 @@ async function createLobby(request:APIRequestContext) {
   return {name,gameId,owner,match:await response.json()};
 }
 
-test('creating an invite shows immediate feedback and accepts one press',async({page,request})=>{
+test('creating an invite shows immediate feedback and accepts one press',async({page,request},info)=>{
   const gameId=await createGame(request,uniqueName('Slow invite game'));
   await loginAs(page,await createUser(request,uniqueName('Slow invite owner')));
   await page.goto(`/portal#game=${gameId}`);
@@ -45,6 +45,7 @@ test('creating an invite shows immediate feedback and accepts one press',async({
     await create.click();
     await expect(spinner(create)).toBeVisible({timeout:1000});
     await expect(create).toBeDisabled();
+    await page.screenshot({path:info.outputPath('creating-invite.png')});
     await expect.poll(download.count).toBe(1);
     await create.dispatchEvent('click');
     download.release();
@@ -53,6 +54,7 @@ test('creating an invite shows immediate feedback and accepts one press',async({
     await expect(ready).toHaveCount(0);
     await expect(page.getByRole('button',{name:'Share link',exact:true})).toHaveCount(0);
     await showFully(page.getByText(/1 of 2 seats filled/));
+    await page.screenshot({path:info.outputPath('saving-invite.png')});
     await expect.poll(posts.count).toBe(1);
   }finally{download.release();posts.release();}
   await expect(page.getByRole('heading',{name:'Your lobby is ready'})).toBeVisible();
@@ -62,6 +64,7 @@ test('creating an invite shows immediate feedback and accepts one press',async({
   await expect(share).toBeInViewport({ratio:1});
   await expect(page.getByRole('button',{name:'Copy code',exact:true})).toBeInViewport({ratio:1});
   await showFully(ready);
+  await page.screenshot({path:info.outputPath('saved-invite.png')});
   expect(posts.count()).toBe(1);
 });
 
@@ -157,7 +160,7 @@ test('toggling push notifications shows immediate feedback and restores the cont
   expect(writes.count()).toBe(1);
 });
 
-test('retrying previous opponents keeps the button visible and prevents a second retry',async({page,request})=>{
+test('retrying previous opponents keeps the button visible and prevents a second retry',async({page,request},info)=>{
   const {owner,match}=await createLobby(request);
   let attempts=0;
   let release!:()=>void;
@@ -177,12 +180,14 @@ test('retrying previous opponents keeps the button visible and prevents a second
   await expect(error).toBeInViewport({ratio:1});
   await expect(retry).toBeInViewport({ratio:1});
   await expect(page.getByRole('button',{name:'Don’t send',exact:true})).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('opponents-error.png')});
   try{
     await retry.click();
     await expect(spinner(retry)).toBeVisible({timeout:1000});
     await expect(spinner(retry)).toBeInViewport({ratio:1});
     await expect(retry).toBeInViewport({ratio:1});
     await expect(retry).toBeDisabled();
+    await page.screenshot({path:info.outputPath('opponents-retrying.png')});
     await retry.dispatchEvent('click');
     await expect.poll(()=>attempts).toBe(2);
   }finally{release();}
@@ -191,6 +196,7 @@ test('retrying previous opponents keeps the button visible and prevents a second
   await expect(page.getByRole('button',{name:'Share link',exact:true})).toBeInViewport({ratio:1});
   await showFully(page.getByText('1 of 2 seats filled. The match starts automatically when all seats are filled.',{exact:true}));
   await expect(page.getByText('Your lobby is ready',{exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('opponents-recovered.png')});
   expect(attempts).toBe(2);
 });
 

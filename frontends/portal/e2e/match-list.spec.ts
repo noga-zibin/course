@@ -77,12 +77,19 @@ test('list Leave previews settlement before confirmation and finished Delete pre
   }finally{await opponentContext.close();}
 });
 
-test('list Leave frees a waiting guest seat while preserving the host lobby',async({page,request})=>{
+test('list Leave frees a waiting guest seat while preserving the host lobby',async({page,request},info)=>{
   const host=await createUser(request,uniqueName('List lobby host')),guest=await createUser(request,uniqueName('List lobby guest'));
   const name=uniqueName('List lobby'),gameId=await createGame(request,name,true);
   const created=await request.post('/matches',{headers:headers(host),data:{game_id:gameId}});expect(created.ok()).toBeTruthy();const match=await created.json();
   const joined=await request.post(`/matches/${match.id}/join`,{headers:headers(guest)});expect(joined.ok()).toBeTruthy();
   await loginAs(page,guest);
+  // A seated guest sees the waiting instructions. An unseated visitor
+  // instead gets Join, as covered by the attribution journeys.
+  await page.goto('/portal#match='+match.id).then(()=>page.getByText('Waiting for the host',{exact:true}).waitFor());
+  await expect(page.getByText('Waiting for the host',{exact:true})).toBeInViewport({ratio:1});
+  await expect(page.getByRole('button',{name:'Join match',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Share link',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('waiting-with-a-seat.png')});
   const row=card(page,match.id);
   await page.goto('/portal#matches').then(()=>
     expect(row.getByRole('heading',{name:`${name} against ${host.display_name}`,exact:true})).toBeVisible());
