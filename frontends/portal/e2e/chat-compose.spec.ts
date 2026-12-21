@@ -536,6 +536,13 @@ test('New chat keeps the public look on activity failure and refreshes equipped 
   for(const state of ['failed','updated','removed']){
     mode=state;
     await page.getByRole('button',{name:'Ada',exact:true}).click();
+    if(state==='failed'){
+      // The first HTTP error opens the consent dialog over the profile.
+      const decline=page.getByRole('button',{name:'Don’t send',exact:true});
+      await expect(decline).toBeInViewport({ratio:1});
+      await decline.click();
+      await expect(decline).toHaveCount(0);
+    }
     await expect(dialog.getByRole('heading',{name:'Ada',exact:true})).toBeInViewport({ratio:1});
     await expect(dialog.getByText(state==='failed'?'Activity unavailable':'Online',{exact:true})).toBeInViewport();
     if(state==='removed'){
