@@ -530,12 +530,21 @@ test('New chat keeps the public look on activity failure and refreshes equipped 
     ?route.fulfill({status:400,json:{detail:'Activity unavailable'}})
     :route.fulfill({json:{id:'ada',display_name:'Ada',online:true,blocked_by_you:false,
         ...(mode==='updated'?{...look,name_effect:'effect-sunset'}:{})}}));
+  const recipient=page.getByRole('button',{name:'Ada',exact:true});
+  const decodeLook=async (root:typeof recipient)=>{
+    await Promise.all(['player-picture','cosmetic-frame-art-tide','profile-backdrop-image'].map(id=>
+      root.getByTestId(id).locator('img').evaluate((image:HTMLImageElement)=>image.decode())));
+  };
   await page.goto('/portal#chats');
-  await page.getByRole('button',{name:'New chat',exact:true}).click();
+  await page.getByRole('button',{name:'New chat',exact:true}).click().then(()=>decodeLook(recipient));
+  // On desktop the small recipient row can be grouped with the empty inbox.
+  await expect(recipient).toBeInViewport({ratio:1});
+  await expect(recipient.locator('.bp-name.effect-aurora')).toHaveText('Ada');
+  await page.screenshot({path:info.outputPath('public-look-in-new-chat.png')});
   const dialog=page.getByRole('dialog');
   for(const state of ['failed','updated','removed']){
     mode=state;
-    await page.getByRole('button',{name:'Ada',exact:true}).click();
+    await recipient.click();
     if(state==='failed'){
       // The first HTTP error opens the consent dialog over the profile.
       const decline=page.getByRole('button',{name:'Don’t send',exact:true});
@@ -551,6 +560,7 @@ test('New chat keeps the public look on activity failure and refreshes equipped 
       await expect(dialog.getByTestId('profile-backdrop-image')).toHaveCount(0);
       await expect(dialog.locator('.bp-name')).toHaveCount(0);
     }else{
+      await decodeLook(dialog);
       const frame=dialog.getByTestId('cosmetic-frame-frame-tide');
       await expect(frame.getByTestId('player-picture').locator('img')).toHaveAttribute('src',/shop\/ant\.png/);
       await expect(dialog.getByTestId('profile-backdrop-image').locator('img')).toHaveAttribute('src',/woodland\.png/);
