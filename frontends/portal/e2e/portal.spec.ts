@@ -502,6 +502,9 @@ test('browser Back from a local match restores its game detail screen and play c
 });
 
 test('walkthrough remote autoplays silent moves and waits before the winning move',async({page,request},info)=>{
+  // This journey finishes three times with real pulses, a pause and replay.
+  // Keep the shorter per-action timeouts for detecting stuck transitions.
+  test.setTimeout(75000);
   await loginAs(page,await account(request,'Walkthrough viewer'));
   await page.setViewportSize({width:390,height:667});
   const created=await game(request,uniqueName('Walkthrough playback'));

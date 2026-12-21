@@ -66,6 +66,8 @@ export async function expectTurnName(page: Page, name: string) {
 export async function expectPaintedMarks(page:Page,count:number,stage=page.getByTestId('game-stage')){
   // Observe both conditions in one render. An exiting piece loses its
   // label before its ghost disappears, even when the new count is zero.
+  // Sample around the end of the pulse. The default backoff jumps from
+  // 850 to 1850 ms and can leave every settled move idle for most of a second.
   await expect.poll(()=>stage.evaluate(node=>({
     marks:Array.from(node.querySelectorAll('g[aria-label="X"],g[aria-label="O"]'),piece=>{
       // A pulse can keep growing after the mark has reached full opacity.
@@ -74,7 +76,8 @@ export async function expectPaintedMarks(page:Page,count:number,stage=page.getBy
       return [style.opacity,transform.a,transform.d];
     }),
     ghosts:node.querySelectorAll('[data-testid="history-ghost"]').length,
-  }))).toEqual({marks:Array.from({length:count},()=>['1',1,1]),ghosts:0});
+  })),{intervals:[100,250,300,200,200,200,300,500,1000]})
+    .toEqual({marks:Array.from({length:count},()=>['1',1,1]),ghosts:0});
   await expect(stage.getByTestId('history-ghost')).toHaveCount(0);
 }
 
