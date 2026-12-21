@@ -90,6 +90,14 @@ the player requests them or the game needs them for strategic decisions or a
 meaningful outcome. If the required format cannot fit, propose reusable platform
 support and report the limitation.
 
+For an action that commits someone to a later choice, establish the decision
+window from the rules. Record what the player knows then, what they must
+demonstrate, which replies are binding and how the rules resolve failure.
+Keep strategy advice separate from move legality. Check any claimed guarantee
+about unseen outcomes against the source. When the requested format allows it,
+prefer an established digital convention with observable prerequisites. Document
+it and preserve all decisions, including risky ones allowed by the rules.
+
 1. Write deterministic rules implementing the [server game API](docs/server-side-game-api.md).
    In a structured Portal build, supply callback bodies only. The worker gives
    `new_match` just `ctx`. The `apply_move`, `computer_move`, `random_move` and

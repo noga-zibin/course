@@ -76,6 +76,12 @@ Verify the selected ruleset against public sources. For an unspecified variant a
 documented, widely used online adjudication convention when a tabletop rule relies on a
 judge or unbounded future search. Reject ad hoc omissions, inaccurate descriptions and
 violations of the requested ruleset. Check the implementation against the stated convention.
+Check commitments against the source independently. Verify when a choice is made,
+what the acting seat can observe, which responses bind play and how failure is settled.
+Distinguish restrictions on legal choices from advice about strategy. Require guarantees
+over unseen outcomes only where the rules, requested design or published game text
+require them. Reject invented restrictions, hidden-state signals and dead ends.
+For any solver check whether pruning merges choices with different legal continuations.
 For new games check the planned match length against the actual phases and scoring.
 Unless a series was requested, accept one clearly described complete scored unit of a
 longer series, including a unit that awards progress. Verify full settlement, earned

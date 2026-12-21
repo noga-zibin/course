@@ -119,6 +119,10 @@ ruleset, choose a widely used online convention for decisions that require
 an outside judge or unbounded future search. Verify it from a public source
 before locking the rules. Document the exact decision criterion for players,
 including its limits. Never silently approximate a promised rule.
+If a tabletop procedure depends on a player's judgment about future play or
+unknown information, look for an established digital ruleset with an explicit
+decision window and directly verifiable conditions. Use that consistent ruleset
+unless it conflicts with the request. Preserve the player's strategic choices.
 Look up unfamiliar rules and choose reasonable
 defaults for presentation and minor rule conventions. Use your own implementation and
 assets. A related game with different rules is not a duplicate. Ask for clarification
@@ -433,6 +437,10 @@ PLAN_STAGE = output_object({
         "moves_per_unit": {"type": "integer", "minimum": 1},
         "units_per_match": {"type": "integer", "minimum": 1},
     }),
+    "commitments": {"type": "array", "maxItems": 12, "items": output_object({
+        "decision": TEXT_FIELD, "rule_basis": TEXT_FIELD, "timing": TEXT_FIELD,
+        "visible_preconditions": TEXT_FIELD, "resolution": TEXT_FIELD,
+    })},
     "mechanics": {**TEXT_LIST, "minItems": 1, "maxItems": 30},
     "standard_rules": TEXT_FIELD, "setup": TEXT_FIELD, "edge_cases": TEXT_LIST,
     "interaction_plan": TEXT_FIELD, "visual_direction": TEXT_FIELD,
@@ -494,6 +502,10 @@ PATCH_GUIDANCE = (
     "find only to replace an entire short field or for a necessary rewrite. "
 )
 REPAIR_GUIDANCE = (
+    "Check the published rule and the locked decision timing before extending a solver. "
+    "Distinguish a binding commitment from a strategic prediction. Never rely on hidden "
+    "values to decide whether to offer an action. If computing feasibility, retain "
+    "alternative plans when different residual resources enable different continuations. "
     "Treat each example as a counterexample to a general rule. Identify the faulty condition, "
     "enumerate the independent ways it can hold and the restrictions on each. Check their "
     "combinations, especially when a resource runs out, a choice becomes mandatory or several "
@@ -2007,6 +2019,11 @@ changes call request_game_approval unless the host supplied approval for that ex
                     phase = 0
                     return (
                         "Stage 2: Implement the complete rules for the planned match scope. "
+                        "Follow the researched commitments. Validate the actual choices at their documented "
+                        "decision point. Do not add a requirement to predict all hidden outcomes. When a "
+                        "player can demonstrate a valid plan, validate the plan directly. If a commitment "
+                        "may legally fail, implement the specified consequence. If success is mandatory, "
+                        "ensure each binding response has a legal continuation. "
                         "Verify the finish against the move estimate. Write longer rules as short, "
                         "self-contained paragraphs separated by blank lines, one topic per paragraph. "
                         "Keep unaffected paragraphs verbatim during repairs. Return the requested "
@@ -2915,9 +2932,15 @@ changes call request_game_approval unless the host supplied approval for that ex
                             "Distinguish an actual choice from an automatic reveal. Never require watching "
                             "an animation to understand the result. Preserve all relevant evidence in the "
                             "final visible scene even with motion disabled. "
-                            "For a decision depending on later actions, identify exactly what must be known "
-                            "at decision time, every route that can satisfy it, and what remains legal after "
-                            "each response. Check overlapping obligations at resource boundaries. "
+                            "In commitments cover binding declarations, permissions and promises about later "
+                            "actions. Use [] when absent. For each, identify the published rule or original "
+                            "design, the exact decision window relative to information reveals, observable "
+                            "prerequisites, legal replies and consequences including failure. Distinguish "
+                            "what players may attempt, what they must demonstrate now and what is settled "
+                            "later. A strategy recommendation is not a legality condition. Never invent a "
+                            "requirement to solve every hypothetical hidden arrangement. If several standard "
+                            "forms fit, prefer a documented form with directly checkable decisions. Cite the "
+                            "source for any stronger guarantee. Check overlapping obligations at boundaries. "
                             "When sources differ, follow one conventional published ruleset consistently. "
                             "In standard_rules identify the chosen published online convention and source for "
                             "any adjudication that would otherwise require an arbitrator or exhaustive search "

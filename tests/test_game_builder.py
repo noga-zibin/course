@@ -34,7 +34,7 @@ REQUEST = {"text": "Build Three Squares, a game about claiming squares."}
 
 
 def example_plan(moves=4, units=1):
-    return {"mechanics": ["Play a move"],
+    return {"mechanics": ["Play a move"], "commitments": [],
             "match_scope": {"format": "requested_series" if units > 1 else "standalone",
                             "format_and_estimate": f"Score after {units} rounds of {moves} moves.",
                             "moves_per_unit": moves, "units_per_match": units}}
@@ -1680,6 +1680,9 @@ def test_author_fills_missing_server_messages_before_translation():
 def test_interrupted_private_review_keeps_locked_plan_and_unrehearsed_rules(monkeypatch):
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
     plan = example_plan()
+    plan["commitments"] = [{"decision": "Declare a target", "rule_basis": "Original design",
+                            "timing": "Before the reveal", "visible_preconditions": "One open slot",
+                            "resolution": "Score after the reveal"}]
     rules = {"all_state_public": False, "helpers": "function choice() {}", "unknown": "excluded"}
     resumed = []
 
@@ -1693,6 +1696,7 @@ def test_interrupted_private_review_keeps_locked_plan_and_unrehearsed_rules(monk
                 {"patch_draft", "consult_specialist", "publish_game", "read_scratch_file"})
             return '{"answer":"checked"}'
         if schema is game_builder.PLAN_STAGE:
+            assert "commitments" in schema["required"]
             assert advance(json.dumps(plan))[1] is game_builder.RULE_STAGE
             assert advance(json.dumps(rules))[1] is game_builder.PRIVATE_RULES_REVIEW
             raise game_builder.TransientBuildError("session interrupted")
