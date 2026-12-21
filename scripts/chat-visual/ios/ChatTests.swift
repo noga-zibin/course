@@ -227,8 +227,11 @@ final class ChatTests: XCTestCase {
         let video = sendAttachment("chat-open-video", preview: "Video")
         capture("06-video")
         tap(video)
-        require(element("Close dialog"))
-        require(element("chat-video-ended"), timeout: 60)
+        // AVKit startup can stall the iPad accessibility snapshot for
+        // over 45 seconds. Give the existing combined deadline to the
+        // actual playback milestone, then check its dialog before capture.
+        require(element("chat-video-ended"), timeout: 90)
+        XCTAssertTrue(app.buttons["Close dialog"].firstMatch.isHittable)
         capture("06-video-viewer")
         point(0.50, 0.41).tap()
         capture("06-video-controls")
