@@ -30,8 +30,11 @@ export const test=base.extend<{evidence:void}>({
     // resource class and test location, never URLs or account headers.
     primary.on('response',response=>{
       if(response.status()===429&&response.headers()['x-buildplay-busy']==='1'){
+        const pathname=new URL(response.url()).pathname;
+        const kind=pathname.startsWith('/static/avatars/')?'avatar':
+          pathname.startsWith('/static/')?'static':pathname.endsWith('/cover')?'cover':'other';
         console.warn('Website request admission rejected',info.project.name,
-          path.basename(info.file),info.line,response.request().resourceType());
+          path.basename(info.file),info.line,response.request().resourceType(),kind);
       }
     });
     current={browser,primary,existing:new Set(browser.contexts())};
@@ -217,10 +220,12 @@ async function capture(page:Page,line:number,explicit:boolean){
         else el.setAttribute('style',prev);
       }
     }
-    return {sites:[...sites].sort(),elements,graphics,overflow,labels:[...controls],text:document.body.innerText,width:innerWidth,height:innerHeight,y:scrollY};
+    return {sites:[...sites].sort(),elements,graphics,overflow,labels:[...controls],text:document.body.innerText,width:innerWidth,height:innerHeight,y:scrollY,
+      documentStart:performance.timeOrigin};
   }).catch(()=>null);
   if(!shot||(!shot.text&&!shot.elements.length))return;
-  const signatureHash=createHash('sha256').update(JSON.stringify(shot));
+  const {documentStart,...layout}=shot;
+  const signatureHash=createHash('sha256').update(JSON.stringify(layout));
   if(info.file.endsWith('compat.spec.ts')){
     for(const frame of page.frames().filter(frame=>frame.url()==='about:srcdoc')){
       const state=await frame.evaluate(()=>[document.body?.innerText,...Array.from(document.querySelectorAll('input'),el=>el.value)]).catch(()=>[]);
@@ -230,7 +235,7 @@ async function capture(page:Page,line:number,explicit:boolean){
   // Separate explicit screenshots can intentionally prove that different
   // inputs paint the same result, even across a document reload.
   const baseSignature=signatureHash.digest('hex');
-  const signature=explicit?`${baseSignature}:screenshot:${line}`:baseSignature;
+  const signature=explicit?`${baseSignature}:screenshot:${documentStart}:${line}`:baseSignature;
   const seen=captured.get(page)??new Set<string>();
   if(seen.has(signature))return;
 

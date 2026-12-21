@@ -8,16 +8,24 @@ async function profile(request:APIRequestContext,user:any){
   expect(response.ok(),await response.text()).toBeTruthy();return response.json();
 }
 
-async function expectBalance(page:Page,amount:number){
+async function expectBalance(page:Page,amount:number,visit:string){
   await page.getByTestId('toolbar-account').click();
   const balance=page.getByRole('dialog').getByText(new RegExp(' · '+amount+' tokens$'));
   await expect(balance).toBeVisible();
+  // Finish loading the profile before closing it and starting another
+  // navigation. A balance alone can still be visible after an image failed.
+  const portrait=page.getByTestId('account-profile-card').locator('img').first();
+  await portrait.evaluate((image:HTMLImageElement)=>image.decode());
+  const picker=page.getByTestId('avatar-picker');
+  await expect(picker.getByRole('button').first()).toBeVisible();
+  await picker.locator('img').evaluateAll(images=>Promise.all(images.map(image=>(image as HTMLImageElement).decode())));
   await balance.scrollIntoViewIfNeeded();
   await expect(balance).toBeInViewport({ratio:1});
   const deletion=page.getByRole('button',{name:'Request account deletion',exact:true});
   await deletion.scrollIntoViewIfNeeded();
   await expect(deletion).toBeInViewport({ratio:1});
   await expect(balance).toBeInViewport({ratio:1});
+  await page.screenshot({path:test.info().outputPath('balance-'+visit+'.png')});
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
 }
 
@@ -35,10 +43,10 @@ test('a retained verified session claims a real daily reward once and retains it
   const granted=page.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname==='/auth/daily-login');
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));const response=await granted;expect(response.ok()).toBeTruthy();
   expect(await response.json()).toMatchObject({token_balance:20,free_tokens_granted:20,is_verified:true});
-  await expectBalance(page,20);
-  await page.reload().then(()=>waitForAccountCatalog(page));await expectBalance(page,20);
+  await expectBalance(page,20,'initial');
+  await page.reload().then(()=>waitForAccountCatalog(page));await expectBalance(page,20,'reload');
   await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
-  await page.reload().then(()=>waitForAccountCatalog(page));await expectBalance(page,20);
+  await page.reload().then(()=>waitForAccountCatalog(page));await expectBalance(page,20,'after-focus');
   expect(claims).toHaveLength(1);
   expect(await profile(request,user)).toMatchObject({token_balance:20,free_tokens_granted:20,last_token_grant_day:new Date().toISOString().slice(0,10)});
 });
@@ -46,9 +54,9 @@ test('a retained verified session claims a real daily reward once and retains it
 test('a retained guest session receives no daily reward or daily claim requests',async({page,request})=>{
   const user=await createUser(request,'Daily reward guest with a long display name');
   const claims:string[]=[];page.on('request',request=>{if(request.method()==='POST'&&new URL(request.url()).pathname==='/auth/daily-login')claims.push(request.url());});
-  await loginAs(page,user);await page.goto('/portal').then(()=>waitForAccountCatalog(page));await expectBalance(page,0);
-  await page.reload().then(()=>waitForAccountCatalog(page));await expectBalance(page,0);
-  await page.reload().then(()=>waitForAccountCatalog(page));await expectBalance(page,0);expect(claims).toHaveLength(0);
+  await loginAs(page,user);await page.goto('/portal').then(()=>waitForAccountCatalog(page));await expectBalance(page,0,'initial');
+  await page.reload().then(()=>waitForAccountCatalog(page));await expectBalance(page,0,'reload');
+  await page.reload().then(()=>waitForAccountCatalog(page));await expectBalance(page,0,'second-reload');expect(claims).toHaveLength(0);
   expect(await profile(request,user)).toMatchObject({token_balance:0,free_tokens_granted:0,is_verified:false});
 });
 
