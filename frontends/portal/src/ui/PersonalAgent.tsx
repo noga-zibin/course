@@ -151,7 +151,8 @@ export function PersonalAgent({discovery,screen,room,close,openChat}:{
         {(!state?.history.length||discovery&&!submitted.current)&&<Copy>{copyText(greeting)}</Copy>}
         {state?.busy&&<Copy muted accessibilityLiveRegion="polite">{copyText('Thinking…')}</Copy>}
         {suggestion&&<View style={{gap:8,borderWidth:1,borderColor:colors.purple,borderRadius:12,padding:12}}>
-          <Copy>{copyText(labels[suggestion.kind]||'Open')} {suggestion.kind==='web'?'':suggestion.label||suggestion.id}</Copy>
+          <Copy style={{fontWeight:'700'}}>{copyText(labels[suggestion.kind]||'Open')}</Copy>
+          {suggestion.kind!=='web'&&<Copy>{suggestion.label||suggestion.id}</Copy>}
           {suggestion.players&&<Copy>{playerCountLabel(suggestion.players)}</Copy>}
           {suggestion.text&&<Copy selectable>{suggestion.text}</Copy>}
           {suggestion.kind==='remind'&&<Copy>{copyText('In {v0} minutes',{v0:suggestion.minutes})}
@@ -167,6 +168,6 @@ export function PersonalAgent({discovery,screen,room,close,openChat}:{
         <Button disabled={!state||working||state.busy||!draft.trim()} onPress={send}>{copyText('Send')}</Button>
       </View>
     </View>}
-    {!!error&&<View><Notice error>{error}</Notice>{allowed&&<Button secondary onPress={()=>{setError('');update(null);}}>{copyText('Refresh')}</Button>}</View>}
+    {!!error&&<View style={{marginTop:12,gap:8}}><Notice error>{error}</Notice>{allowed&&<Button secondary onPress={()=>{setError('');update(null);}}>{copyText('Refresh')}</Button>}</View>}
   </Dialog>;
 }

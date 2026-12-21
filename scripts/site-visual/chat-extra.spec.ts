@@ -659,7 +659,8 @@ test('personal agent in chat retries initial load, dismisses a game and confirms
   await expect(button('Refresh')).toBeInViewport({ratio:1});
   expect(loads).toBe(1);
   await button('Refresh').click();
-  await expect(dialog.getByText('Play against the computer Tic-tac-toe')).toBeInViewport({ratio:1});
+  await expect(dialog.getByText('Play against the computer',{exact:true})).toBeInViewport({ratio:1});
+  await expect(dialog.getByText('Tic-tac-toe',{exact:true})).toBeInViewport({ratio:1});
   await expect(dialog.getByText('2 players')).toBeVisible();
   expect(loads).toBe(2);
   await button('Dismiss').click();
@@ -667,6 +668,7 @@ test('personal agent in chat retries initial load, dismisses a game and confirms
   expect(decisions).toEqual([{token:'play',accept:false}]);
   await dialog.getByPlaceholder('Ask me anything…').fill('Remind me about my match.');
   await button('Send').click();
+  await expect(dialog.getByText('Set reminder',{exact:true})).toBeInViewport({ratio:1});
   await expect(dialog.getByText('In 15 minutes · Every 60 minutes')).toBeInViewport({ratio:1});
   await button('Confirm').click();
   await expect(dialog.getByText('Reminder set.')).toBeInViewport({ratio:1});
