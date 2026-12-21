@@ -722,6 +722,32 @@ def test_post_release_timings_include_queue_and_distinguish_advisories(capsys):
     assert "5 of 23 jobs need review" in capsys.readouterr().out
 
 
+def test_partial_rerun_recovers_only_original_queue_timestamp(monkeypatch, capsys):
+    spec = spec_from_file_location("timing", ROOT / "scripts/visual-expect/timing.py")
+    timing = module_from_spec(spec)
+    spec.loader.exec_module(timing)
+    run = dict(id=1, created_at="2026-12-20T10:00:00Z", updated_at="2026-12-20T11:00:00Z",
+               status="completed", run_attempt=2)
+    original = dict(name="chat / device (iphone)", created_at="2026-12-20T10:01:00Z",
+                    started_at="2026-12-20T10:03:04Z", completed_at="2026-12-20T10:15:09Z",
+                    conclusion="success", steps=[])
+    copied = dict(original, created_at="2026-12-20T10:31:00Z",
+                  steps=[dict(name="Post-release visual warning", conclusion="success")])
+    fresh = dict(copied, name="chat / device (wide)", started_at="2026-12-20T10:32:00Z",
+                 completed_at="2026-12-20T10:45:00Z", steps=[])
+    attempts = {1: [original, dict(original, name=fresh["name"]), dict(original, name="chat / web")],
+                2: [copied, fresh]}
+    monkeypatch.setattr(timing.subprocess, "check_output", lambda args: json.dumps(
+        {"jobs": attempts[int(args[-1].split("/")[-2])]}))
+    jobs = timing.jobs_for("runs", run)
+    timing.summary(run, jobs, None)
+    output = capsys.readouterr().out
+    assert "chat / device (iphone) | failure | 2m 04s | 12m 05s" in output
+    assert "chat / device (wide) | success | 1m 00s | 13m 00s" in output
+    assert "chat / web | missing" in output
+    assert "Rerun. Exclude" in output
+
+
 def test_timing_sample_requires_complete_first_attempt_strictly_under_30_minutes():
     spec = spec_from_file_location("timing", ROOT / "scripts/visual-expect/timing.py")
     timing = module_from_spec(spec)

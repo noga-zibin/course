@@ -44,6 +44,8 @@ def stamp(at):
 
 
 def duration(seconds):
+    if seconds < 0:
+        return '—'
     minutes, seconds = divmod(int(seconds), 60)
     return f'{minutes}m {seconds:02d}s'
 
@@ -129,8 +131,28 @@ def sample(run, jobs):
 
 
 def jobs_for(api, run):
-    url = f"{api}/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100"
-    return json.loads(subprocess.check_output(['gh', 'api', url]))['jobs']
+    def fetch(attempt):
+        url = f"{api}/{run['id']}/attempts/{attempt}/jobs?per_page=100"
+        return json.loads(subprocess.check_output(['gh', 'api', url]))['jobs']
+
+    jobs = fetch(run['run_attempt'])
+    # A partial rerun copies the original start/end but replaces created_at.
+    # Recover only the queue timestamp for the same execution. Never inherit
+    # another attempt's outcomes, or count a missing job as present.
+    def execution(job):
+        return job['name'], job.get('started_at'), job.get('completed_at')
+
+    copied = {execution(job): job for job in jobs
+              if job.get('started_at') and stamp(job['started_at']) < stamp(job['created_at'])}
+    for attempt in range(run['run_attempt'] - 1, 0, -1):
+        if not copied:
+            break
+        for original in fetch(attempt):
+            job = copied.get(execution(original))
+            if job and stamp(original['created_at']) <= stamp(job['started_at']):
+                job['created_at'] = original['created_at']
+                del copied[execution(original)]
+    return jobs
 
 
 def recent(repo, limit):
