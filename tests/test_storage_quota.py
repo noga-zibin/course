@@ -90,3 +90,22 @@ def test_trim_private_pages_keeps_other_copy_and_old_cursors_safe(monkeypatch):
     assert not messenger_feed.read(store, "thread/a/room", before=1)["items"]
     assert [i["id"] for i in messenger_feed.read(store, "thread/a/room", after=0)["items"]] == [2]
     assert len(messenger_feed.read(store, "thread/b/room", before=1)["items"]) == 2
+
+
+def test_finished_save_compaction_preserves_state_and_revision(monkeypatch):
+    from game_platform.single_player import decode_save
+    import json
+    store = query_store()
+    monkeypatch.setattr(quota, "SOFT", 100)
+    snapshot = {"moves": [{"board": [0] * 100}] * 20}
+    original = json.dumps({"single_player_state": snapshot})
+    ref = store.ref("matches", "finished")
+    with store.atomic():
+        store.raw_put(ref, {"json": original, "status": "over", "revision": 2, "charged": len(original),
+                            "owner_user_id": "a", "match_kind": "pass_and_play"})
+        quota.adjust(store, "a", saves=len(original))
+        quota.queue_item(store, "a", "finished", {"match": "finished"})
+    saved = store.raw_get(ref)
+    assert saved["revision"] == 2 and saved["charged"] < len(original)
+    assert store.raw_get(store.ref("storage_usage", "a"))["saves"] == saved["charged"]
+    assert decode_save(json.loads(saved["json"])["single_player_state_compressed"]) == snapshot

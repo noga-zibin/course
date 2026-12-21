@@ -18,7 +18,7 @@ MAX_SAVE_BYTES = 8_000_000
 MAX_COMPRESSED_SAVE_BYTES = 600_000
 
 
-def encode_save(value):
+def encode_save(value, *, compact=False):
     """Compress portable histories without changing the HTTP/save contract.
 
     Repeated board snapshots compress well. The bounded expanded size also
@@ -27,7 +27,7 @@ def encode_save(value):
     raw = json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
     if len(raw) > MAX_SAVE_BYTES:
         raise ValueError("single-player save exceeds 8 MB")
-    if len(raw) < 32_000:
+    if not compact and len(raw) < 32_000:
         return None
     encoded = base64.b64encode(gzip.compress(raw, mtime=0)).decode("ascii")
     if len(encoded) > MAX_COMPRESSED_SAVE_BYTES:

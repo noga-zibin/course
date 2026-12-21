@@ -1275,6 +1275,10 @@ class QueryStore:
                         previous = 0
                     data["charged"] = len(payload.encode())
                     adjust(self, owner, saves=data["charged"] - previous)
+                    if (record.status == "over" and record.single_player_state is not None
+                            and (not previous or old.get("status") != "over")):
+                        from game_platform.storage_quota import queue_item
+                        queue_item(self, owner, "finished", {"match": identity})
                 data["list_rows"] = {uid: user_entity_index.match_row(record, uid) for uid in data.get("visible_to", ())}
                 date = record.updated_at if record.status == "over" and record.effective_match_kind == "multiplayer" else record.created_at
                 data["list_date"] = date.isoformat()

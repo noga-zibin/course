@@ -4,6 +4,7 @@ The ledger is updated in the same unit of work as the payload. Reclaim disk
 files only after commit. Storage counters use decimal MB, including base64
 expansion for files actually stored as strings in Firestore.
 """
+import json
 import logging
 import os
 import re
@@ -27,7 +28,11 @@ def media_lock(owner):
 
 
 def require_space(directory, maximum):
-    if shutil.disk_usage(directory).free < RESERVE + maximum:
+    # The API permits four active uploads. Leave room for the other
+    # streams to finish even when their first chunks arrive together.
+    stats = os.statvfs(directory) if hasattr(os, "statvfs") else None
+    if (shutil.disk_usage(directory).free < RESERVE + 4 * maximum
+            or (stats and stats.f_files and stats.f_favail < 50_000)):
         raise HTTPException(507, "Attachment storage is temporarily full")
 
 
@@ -108,6 +113,7 @@ def cleanup(store, owner, keep=None):
                         row["disk"] -= size
             trim_candidates(store, owner, row, "media", trim_report_media, 1)
             trim_candidates(store, owner, row, "pages", trim_page, 4)
+            trim_candidates(store, owner, row, "finished", compact_save, 4)
             if row != store.raw_get(ref):
                 store.raw_put(ref, row)
     except Exception as exc:
@@ -193,3 +199,24 @@ def trim_candidates(store, owner, row, kind, trim, limit):
             row[end] += 1
         store.raw_put(ref, None)
         row[start] = index + 1
+
+
+def compact_save(store, owner, item, row):
+    """Retain a finished solo game's exact state, revision and public link."""
+    from game_platform.single_player import encode_save
+    ref = store.ref("matches", item["match"])
+    header = store.raw_get(ref) or {}
+    if (not header.get("charged") or header.get("owner_user_id") != owner
+            or header.get("status") != "over" or header.get("match_kind") not in ("computer", "pass_and_play")):
+        return True
+    payload = json.loads(header["json"])
+    snapshot = payload.get("single_player_state")
+    if snapshot is None or payload.get("single_player_state_compressed"):
+        return True
+    payload.update(single_player_state=None, single_player_state_compressed=encode_save(snapshot, compact=True))
+    packed = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    size = len(packed.encode())
+    if size < header["charged"]:
+        row["saves"] = max(0, row["saves"] - (header["charged"] - size))
+        store.raw_put(ref, dict(header, json=packed, charged=size))
+    return True
