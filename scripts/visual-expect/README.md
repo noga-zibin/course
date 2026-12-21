@@ -88,7 +88,7 @@ The additional iOS video timeline screenshot must be present at the correct
 size and show the AVKit timeline on all three devices. Inspect
 `06-video-controls.png` in the device artifact. A decoded clip with hidden
 controls fails the check, as does a blank player. This diagnostic is separate from the
-2,538 reference comparisons.
+2,628 reference comparisons.
 
 ## When a screenshot check warns
 

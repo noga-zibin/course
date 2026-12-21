@@ -11,17 +11,6 @@ jq -e '{
   "Build and analytics":(."Build and analytics"|with_entries(select(.key=="platform-edge-analytics-loading"))),
   "Settings and recovery":."Settings and recovery",
   "Recipient profiles":."Recipient profiles",
-  "Walkthrough controls":{
-    "tutorial+step=10":"Explain the fifth move",
-    "tutorial+step=11":"Play the fifth move",
-    "tutorial+step=12":"Explain the sixth move",
-    "tutorial+step=13":"Play the sixth move",
-    "tutorial+step=14":"Explain the winning move",
-    "tutorial+step=15":"Match finished and Begin play",
-    "tutorial+step=15+walkthrough-replay":"Replay from the beginning",
-    "tutorial+step=3+walkthrough-speed-0.5":"Half speed",
-    "tutorial+step=3+walkthrough-speed-2":"Double speed",
-    "tutorial+step=3+walkthrough-skip-explanation":"Skip to the next explanation"
-  }
-} | select((.Store|length)==4 and (."Build and analytics"|length)==1 and (."Settings and recovery"|length)>0 and (."Recipient profiles"|length)==3)' "$inventory" > "$inventory.tmp"
+  "Walkthrough controls":."Walkthrough controls"
+} | select((.Store|length)==4 and (."Build and analytics"|length)==1 and (."Settings and recovery"|length)>0 and (."Recipient profiles"|length)==3 and (."Walkthrough controls"|length)==10)' "$inventory" > "$inventory.tmp"
 mv "$inventory.tmp" "$inventory"

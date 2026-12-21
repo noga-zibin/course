@@ -291,5 +291,17 @@
     "profile-unavailable+New chat+Ada": "Keep the equipped look when activity is unavailable",
     "profile-updated+New chat+Ada": "Show the refreshed look and online status",
     "profile-removed+New chat+Ada": "Remove unequipped items after a refresh"
+  },
+  "Walkthrough controls": {
+    "tutorial+step=10": "Explain the fifth move",
+    "tutorial+step=11": "Play the fifth move",
+    "tutorial+step=12": "Explain the sixth move",
+    "tutorial+step=13": "Play the sixth move",
+    "tutorial+step=14": "Explain the winning move",
+    "tutorial+step=15": "Match finished and Begin play",
+    "tutorial+step=15+walkthrough-replay": "Replay from the beginning",
+    "tutorial+step=3+walkthrough-speed-0.5": "Half speed",
+    "tutorial+step=3+walkthrough-speed-2": "Double speed",
+    "tutorial+step=3+walkthrough-skip-explanation": "Skip to the next explanation"
   }
 }
