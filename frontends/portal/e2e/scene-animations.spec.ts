@@ -233,12 +233,25 @@ test('own moves remain immediate without an explicit request and an empty list s
 });
 
 test('an animated interaction submits one move and waits for its accepted snapshot without replaying',async({page,request})=>{
+  await page.clock.install({time:new Date('2026-01-01T00:00:00Z')});
   await mount(page,request,specification());
   const submit=page.getByRole('button',{name:'Submit turn',exact:true});
-  await submit.evaluate(node=>{(node as HTMLButtonElement).click();(node as HTMLButtonElement).click();});
+  // Keep the double submission atomic and the two in-flight frames independent
+  // of the time it takes CI to encode the previous screenshot.
+  await page.clock.pauseAt(new Date('2026-01-01T00:01:00Z'));
+  await submit.evaluate(node=>{(node as HTMLButtonElement).click();(node as HTMLButtonElement).click();}).then(async()=>{
+    await page.clock.runFor(64);
+    await expect(submit).toBeDisabled();
+  });
   await expect.poll(()=>page.evaluate(()=>(window as any).__moves)).toEqual([{angle:90}]);
+  await expect.poll(async()=>{
+    await page.clock.runFor(16);
+    return angle(page,'Rotating plate');
+  },{intervals:[10]}).toBeGreaterThan(30);
+  expect(await angle(page,'Rotating plate')).toBeLessThan(82);
   await expect(submit).toBeDisabled();
   await send(page,state({move_count:1,last_move_player_index:0,view:{step:1}}));
+  await page.clock.resume();
   await painted(page,1);await settled(page,'Rotating plate',90);
   await expect(submit).toBeEnabled();
   expect(await page.evaluate(()=>(window as any).__moves)).toEqual([{angle:90}]);
