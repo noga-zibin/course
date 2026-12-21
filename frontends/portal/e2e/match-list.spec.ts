@@ -270,8 +270,10 @@ test('a cold match carousel preloads its own next cards on horizontal scroll',as
   await page.goto('/portal#matches');
   const row=page.getByTestId('multiplayer-your-turn-carousel');
   await expect(card(page,items[0].id)).toBeInViewport();
+  await expect(page.getByText('Your turn · 3+',{exact:true})).toBeVisible();
   expect(reads).toEqual([]);
   await row.evaluate(node=>{node.scrollLeft=310;});
   await expect(card(page,items[3].id)).toBeVisible();
+  await expect(page.getByText('Your turn · 8',{exact:true})).toBeVisible();
   expect(reads).toEqual(['your-turn']);
 });

@@ -521,14 +521,15 @@ function MatchCarousel({section,matches,local=false,testID,turnLabels}: {
   </View>;
 }
 
-function SelectSection({matches}:{matches:Match[]}) {
+function SelectSection({matches,section}:{matches:Match[];section:MatchRow}) {
+  const {p}=useApp();
   const selection=useContext(MatchSelectionContext);
   if(!selection?.selecting)return null;
   const ids=matches.map(match=>match.id).filter(id=>selection.eligibleIds.has(id));
   // The toolbar already selects every eligible match. A section action
   // is useful only when it selects a smaller group.
   if(!ids.length||ids.length===selection.eligibleIds.size)return null;
-  return <Button secondary compact onPress={()=>selection.selectMany(ids)}>{copyText('Select all')}</Button>;
+  return <Button secondary compact onPress={()=>selection.selectMany(ids)}>{p.matchCursors?.[section]?copyText('Select all loaded'):copyText('Select all')}</Button>;
 }
 
 function LocalMatchCarousels() {
@@ -538,7 +539,7 @@ function LocalMatchCarousels() {
   return <>{groups.map(group=>{
     const matches=saved.filter(match=>matchKind(match)===group.kind);
     return matches.length?<View key={group.id} testID={group.id} style={{gap:12}}>
-      <Row><Title small>{group.title}</Title><SelectSection matches={matches}/></Row>
+      <Row><Title small>{group.title}</Title><SelectSection matches={matches} section={group.kind}/></Row>
       <MatchCarousel section={group.kind} matches={matches} local testID={`${group.id}-carousel`}/>
     </View>:null;
   })}</>;
@@ -563,6 +564,7 @@ export function Matches({readable=false,onOpenCode}:{readable?:boolean;onOpenCod
   const identities={accountId:p.account?.id,profileId:p.profile?.id,canonicalUserId:p.account?.canonical_user_id};
   const eligible=eligibleBulkTargets(p.myMatches,p.localMatches,identities)
     .filter(({match})=>!p.deletingMatchIds?.includes(match.id));
+  const moreMatches=Object.values(p.matchCursors??{}).some(Boolean);
   const selectedTargets=eligible.filter(target=>selected.has(target.match.id));
   const toggle=(id:string)=>setSelected(previous=>{const next=new Set(previous);if(next.has(id))next.delete(id);else next.add(id);return next;});
   const selectMany=(ids:string[])=>setSelected(previous=>{const next=new Set(previous);for(const id of ids)next.add(id);return next;});
@@ -590,7 +592,7 @@ export function Matches({readable=false,onOpenCode}:{readable?:boolean;onOpenCod
   return <MatchSelectionContext.Provider value={selection}>
     {!selecting&&<MatchCodeEntry onOpen={onOpenCode}/>}
     {p.account&&(selecting||eligible.length>0||deletion?.running)&&(selecting
-      ?<Row><Button secondary compact onPress={()=>selectMany(eligible.map(target=>target.match.id))}>{copyText('Select all')}</Button><Button secondary compact disabled={!selected.size} onPress={()=>setSelected(new Set())}>{copyText('Clear')}</Button><Button secondary compact danger disabled={!selectedTargets.length||!p.network} onPress={()=>setBulkConfirm(selectedTargets)}>{copyText('Delete selected ({v0})',{v0:selectedTargets.length})}</Button><Button secondary compact onPress={exitSelecting}>{copyText('Cancel')}</Button></Row>
+      ?<Row><Button secondary compact onPress={()=>selectMany(eligible.map(target=>target.match.id))}>{moreMatches?copyText('Select all loaded'):copyText('Select all')}</Button><Button secondary compact disabled={!selected.size} onPress={()=>setSelected(new Set())}>{copyText('Clear')}</Button><Button secondary compact danger disabled={!selectedTargets.length||!p.network} onPress={()=>setBulkConfirm(selectedTargets)}>{copyText('Delete selected ({v0})',{v0:selectedTargets.length})}</Button><Button secondary compact onPress={exitSelecting}>{copyText('Cancel')}</Button></Row>
       :<Row><Button secondary compact disabled={!eligible.length||deletion?.running} onPress={()=>{p.actions.dismissMatchDeletion();setSelecting(true);}}>{copyText('Select')}</Button></Row>)}
     {deletion?.running?<Notice>{copyText('Deleting… {v0} of {v1}',{v0:deletion.done,v1:deletion.total})}</Notice>
       :deletion&&<Notice error={!!deletion.failures} onDismiss={p.actions.dismissMatchDeletion}>{deletionResult(deletion.deleted,deletion.failures)}</Notice>}
@@ -603,12 +605,12 @@ export function Matches({readable=false,onOpenCode}:{readable?:boolean;onOpenCod
       {multiplayer.length>0?sections.filter(section=>groups[section].length).map(section=>{
         const matches=groups[section];
         return <View key={section} style={{gap:12}}>
-          <Row><Title small>{sectionTitle(section)} · {matches.length}</Title>
-            <SelectSection matches={matches}/>
+          <Row><Title small>{sectionTitle(section)} · {matches.length}{p.matchCursors?.[section]?'+':''}</Title>
+            <SelectSection matches={matches} section={section}/>
           </Row>
           <MatchCarousel section={section} matches={matches} turnLabels={section==='your-turn'?turnLabels:undefined} testID={`multiplayer-${section}-carousel`}/>
         </View>;
-      }):p.account&&!p.cursors.myMatches&&!Object.values(p.matchCursors??{}).some(Boolean)&&!singlePlayerMatches(p.myMatches,p.localMatches).length?<Card>
+      }):p.account&&!p.cursors.myMatches&&!moreMatches&&!singlePlayerMatches(p.myMatches,p.localMatches).length?<Card>
         <Copy muted>{copyText('Choose a game to start your first match, or enter an invite code above.')}</Copy>
         <Row><Button compact onPress={()=>navigate('games')}>{t('ui.portal.nav_games','Games')}</Button></Row>
       </Card>:null}
