@@ -76,6 +76,11 @@ Verify the selected ruleset against public sources. For an unspecified variant a
 documented, widely used online adjudication convention when a tabletop rule relies on a
 judge or unbounded future search. Reject ad hoc omissions, inaccurate descriptions and
 violations of the requested ruleset. Check the implementation against the stated convention.
+For new games check the planned match length against the actual phases and scoring.
+Unless a series was requested, accept one clearly described complete scored unit of a
+longer series, including a unit that awards progress. Verify full settlement, earned
+progress and the correct result in the final view. Reject arbitrary cutoffs, missing
+cross-round decisions, or a unit represented as a full series victory.
 Keep in-game scores and resources separate from the platform's ctx.pot. The platform requires
 terminal payouts summing to ctx.pot, payable only to active humans. The generated adapter
 splits that separate balance among active human winners, or all active humans when there

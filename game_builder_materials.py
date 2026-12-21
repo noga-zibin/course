@@ -237,6 +237,10 @@ def _rehearse(draft, regressions, current):
             if repeated > 1:
                 progress += (f"The same state and actor recurred {repeated} times. Check the bot's "
                              "progress score, blocked goal slots and reversible move tie-breaks. ")
+            if len(turns) == MAX_MOVES_PER_MATCH:
+                progress += ("Compare actual moves per scoring unit with the plan. Check the end condition "
+                             "and progress across units. Preserve the requested rules and every choice. "
+                             "Never use an arbitrary cutoff. ")
             failures.append(f"Seed {seed}: {progress}")
             last_unfinished = (initial, turns, result)
     if best is None:

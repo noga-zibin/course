@@ -76,6 +76,20 @@ network, DOM, or game-specific globals. For example, evaluate board setup and
 starting inventories for every supported player count. Continue through the
 normal submission, server checks, and scene play tests afterward.
 
+Before locking mechanics, estimate the number of server moves in a long match
+across all seats, including setup and repeated phases. Each random walk must
+finish within 1,000 moves. Resolve automatic steps together when no decision
+intervenes. Keep every player decision and never end play on an artificial timer
+or move count to pass validation.
+
+For a series of scored units, default to a complete deal or round when it has a
+meaningful outcome. Keep all scoring, bonuses and progression, including effects
+on the next starting position. Explain the format in the description, rules and
+reply. Show the earned result on the final board. Preserve multiple rounds when
+the player requests them or the game needs them for strategic decisions or a
+meaningful outcome. If the required format cannot fit, propose reusable platform
+support and report the limitation.
+
 1. Write deterministic rules implementing the [server game API](docs/server-side-game-api.md).
    In a structured Portal build, supply callback bodies only. The worker gives
    `new_match` just `ctx`. The `apply_move`, `computer_move`, `random_move` and

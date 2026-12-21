@@ -32,7 +32,7 @@ from game_platform.game_builder_preview import review_input
 from game_platform.game_builder_source import CORE_TOOLS, CoreRepository, CoreSourceError
 from game_platform.game_builder_team import MAX_REVIEWS, MAX_SPECIALISTS, BuildTeam, digest
 from game_platform.game_builder_worker import environment as worker_environment
-from game_platform.game_traces import traces_supported
+from game_platform.game_traces import MAX_MOVES_PER_MATCH, traces_supported
 from game_platform.game_ui_actions import offered_events
 from game_platform.i18n import LOCALE_CODES
 from game_platform.match_display import MatchDisplay
@@ -381,7 +381,45 @@ TEXT_LIST = {"type": "array", "items": TEXT_FIELD}
 RULE_FIELDS = {"type": "array", "items": output_object({
     "name": TEXT_FIELD, "definition": TEXT_FIELD, "required": {"type": "boolean"},
 })}
+MATCH_SCOPE = f"""Plan a complete match within {MAX_MOVES_PER_MATCH} server moves. Count
+every seat's decisions, including setup and repeated phases. Local selections and
+automatic steps without a decision cost no extra moves. Estimate a long legal game
+with ordinary progress, including slow scoring, for the most demanding roster.
+When several scored deals or rounds form a longer series, default to one complete
+scored unit unless the player requests the series. This includes units that award
+progress toward a later goal. A rules link alone does not request the whole series.
+Keep every phase, choice, bonus and scoring consequence through settlement, including
+who would start next and how standings would change. State the match format in the
+description, rules and reply. Show the actual unit result and earned progress, never
+claim the whole series was won. Keep multiple rounds together when needed for a
+meaningful result or strategic decisions across rounds. Never cut a game short,
+force an artificial draw, bias bots, omit a requested format or special-case a seed.
+If an explicit requirement genuinely cannot fit, use the platform proposal path."""
+
+
+def check_match_scope(scope):
+    if not isinstance(scope, dict):
+        raise ValueError("Supply the match scope before locking mechanics.")
+    explanation = scope.get("format_and_estimate")
+    if not isinstance(explanation, str) or not explanation.strip():
+        raise ValueError("Explain how a match ends and show the move estimate.")
+    moves = scope.get("moves_per_unit")
+    units = scope.get("units_per_match")
+    if any(type(n) is not int or n < 1 for n in (moves, units)):
+        raise ValueError("Estimate positive whole server moves per unit and units per match.")
+    if max(moves, units) > MAX_MOVES_PER_MATCH:
+        raise ValueError("An individual estimate exceeds the match budget. " + MATCH_SCOPE)
+    if moves * units > MAX_MOVES_PER_MATCH:
+        raise ValueError(f"The estimate of {units} × {moves} = {units * moves} moves exceeds the match budget. "
+                         "Recheck the format before locking mechanics. " + MATCH_SCOPE)
+
+
 PLAN_STAGE = output_object({
+    "match_scope": output_object({
+        "format_and_estimate": {"type": "string", "minLength": 1},
+        "moves_per_unit": {"type": "integer", "minimum": 1},
+        "units_per_match": {"type": "integer", "minimum": 1},
+    }),
     "mechanics": {**TEXT_LIST, "minItems": 1, "maxItems": 30},
     "standard_rules": TEXT_FIELD, "setup": TEXT_FIELD, "edge_cases": TEXT_LIST,
     "interaction_plan": TEXT_FIELD, "visual_direction": TEXT_FIELD,
@@ -1888,13 +1926,18 @@ changes call request_game_approval unless the host supplied approval for that ex
                 payload = json.loads(raw)
                 if phase == -1:
                     try:
+                        scope = payload.get("match_scope")
+                        check_match_scope(scope)
                         team.lock(payload)
                     except (KeyError, ValueError) as exc:
                         team.repair()
-                        return ("Correct the essential mechanics checklist: " + str(exc), PLAN_STAGE)
+                        return ("Correct the match plan and checklist. " + str(exc), PLAN_STAGE)
+                    trace_build(row, "match_scope", moves_per_unit=scope["moves_per_unit"],
+                                units_per_match=scope["units_per_match"])
                     phase = 0
                     return (
-                        "Stage 2: Implement the complete original rules you just researched. Return the requested "
+                        "Stage 2: Implement the complete rules for the planned match scope. "
+                        "Verify the finish against the move estimate. Return the requested "
                         "metadata, schema fields and original JavaScript in this response. For games with "
                         "blocked turns, multi-step moves, hidden information or nontrivial scoring, call "
                         "consult_specialist with role server before drafting. Delegate the hardest pure "
@@ -2766,9 +2809,10 @@ changes call request_game_approval unless the host supplied approval for that ex
                             "before continuing. Keep the completed rules and presentation work. " + prompt)
                     elif staged:
                         input_context["authoring_stage"] = (
-                            "Define match scope before listing mechanics. For independently scored deals, "
-                            "lock exactly one deal and its full scoring. Omit cumulative series targets and "
-                            "redeals unless explicitly requested. Keep all phases needed to score a deal. "
+                            MATCH_SCOPE + " In match_scope.format_and_estimate state the match boundary, "
+                            "scoring and arithmetic before listing mechanics. For an indivisible match use "
+                            "one unit. Count server moves across all seats per unit. The host multiplies "
+                            "moves_per_unit by units_per_match before locking the plan. "
                             "The mechanics array must list essential player choices and observable effects "
                             "demonstrable with legal actions. This is a locked acceptance checklist, 1–30 "
                             "concise strings. Include every distinctive compound action, special move and "
@@ -2806,8 +2850,6 @@ changes call request_game_approval unless the host supplied approval for that ex
                             "If another seat starts there, make sure no movement restriction bars entry into "
                             "the goal once that seat has moved out. "
                             "For two-player games, verify the heads-up rules against the sources explicitly. "
-                            "For games with independently scored hands or rounds, use one complete hand or round "
-                            "per match unless the player requests a series or tournament. "
                             "Keep it concise and focus on all standard game decisions including opening, "
                             "constrained actions, blocked turns and legal outcomes. Later stages implement, "
                             "render, localize, test and publish this original game in the same session."

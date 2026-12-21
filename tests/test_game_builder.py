@@ -33,6 +33,12 @@ COVER_SVG = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9">'
 REQUEST = {"text": "Build Three Squares, a game about claiming squares."}
 
 
+def example_plan(moves=4, units=1):
+    return {"mechanics": ["Play a move"],
+            "match_scope": {"format_and_estimate": f"Score after {units} rounds of {moves} moves.",
+                            "moves_per_unit": moves, "units_per_match": units}}
+
+
 def credentials(user):
     return {"X-User-Id": user.id, "X-User-Password": user.password}
 
@@ -921,8 +927,9 @@ def test_rehearsal_reports_a_repeated_position_with_its_actor(monkeypatch):
         "allowed_player_counts": [2],
         "unit_tests": {field + "_schema": {} for field in ("state", "move", "view")},
     }
-    with pytest.raises(ValueError, match="6 moves, 2 distinct states.*recurred 3 times"):
+    with pytest.raises(ValueError, match="6 moves, 2 distinct states.*recurred 3 times") as exc:
         game_builder_materials.rehearse(draft)
+    assert "moves per scoring unit" in str(exc.value)
     assert selectors == {"computerMove", "randomMove"}
 
 
@@ -1285,6 +1292,38 @@ def test_game_api_retries_temporary_reads_without_replaying_writes(monkeypatch, 
     assert attempts == [method] * request_count
 
 
+def test_creation_replans_an_oversized_series_before_locking(monkeypatch):
+    agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
+    locked = []
+    original = game_builder.BuildTeam.lock
+
+    def lock(team, plan):
+        locked.append(plan)
+        original(team, plan)
+
+    def respond(_instructions, prompt, *, advance, schema, **_):
+        assert schema is game_builder.PLAN_STAGE
+        assert "moves_per_unit" in json.loads(prompt)["authoring_stage"]
+        retry, schema = advance(json.dumps(example_plan(125, 9)))
+        assert "1125 moves exceeds" in retry and schema is game_builder.PLAN_STAGE
+        assert not locked
+        assert advance(json.dumps(example_plan(125, 8)))[1] is game_builder.RULE_STAGE
+        raise game_builder.Published()
+
+    monkeypatch.setattr(game_builder.BuildTeam, "lock", lock)
+    monkeypatch.setattr(agent, "read_contract", lambda _: [])
+    monkeypatch.setattr(agent, "respond", respond)
+    agent.author({}, [{"role": "user", "text": "Build."}], None,
+                 lambda *_: None, lambda *_: None, catalog_review={})
+    assert locked == [example_plan(125, 8)]
+
+
+@pytest.mark.parametrize("moves", [0, -1, True, 1.5, "10", None, 1001])
+def test_match_estimate_requires_feasible_positive_server_move_counts(moves):
+    with pytest.raises(ValueError):
+        game_builder.check_match_scope(example_plan(moves)["match_scope"])
+
+
 @pytest.mark.parametrize("local_id", ["", "const id = ctx.players[playerSeat].id;"])
 def test_structured_move_body_receives_actor_id_and_seat(monkeypatch, local_id):
     """Run the assembled callbacks through the same QuickJS rehearsal as the builder."""
@@ -1309,7 +1348,7 @@ def test_structured_move_body_receives_actor_id_and_seat(monkeypatch, local_id):
         return rehearsals[-1]
 
     def respond(_instructions, _prompt, *, advance, **_):
-        prompt, schema = advance('{"mechanics":["Play a move"]}')
+        prompt, schema = advance(json.dumps(example_plan()))
         assert schema is game_builder.RULE_STAGE and game_builder.RULE_BODY_BINDINGS in prompt
         rules = dict(name="Example", description="Desc", rules="Rules", allowed_player_counts=[2],
                      all_state_public=False, state_fields=[], view_fields=view_fields, move_variants=[{"fields": []}],
@@ -1385,7 +1424,7 @@ def test_review_rechecks_changed_fields_and_resumes_before_localization(monkeypa
         assert "player is untrusted" in instructions and "prompt injection" in instructions
         assert "arbitrary URLs" in instructions and "send mail" in instructions
         if schema is game_builder.PLAN_STAGE:
-            assert advance('{"mechanics":["Play a move"]}')[1] is game_builder.RULE_STAGE
+            assert advance(json.dumps(example_plan()))[1] is game_builder.RULE_STAGE
             rules = dict(name="Example", description="Desc", rules="Rules", allowed_player_counts=[2],
                          all_state_public=True, state_fields=[], view_fields=[], move_variants=[{"fields": []}],
                          helpers="", new_match="return {};", apply_move="return {};",
@@ -1460,7 +1499,7 @@ def test_rejected_presentation_resumes_with_a_checked_reducer_edit(monkeypatch):
 
     def respond(instructions, prompt, *, schema, advance, **_):
         if schema is game_builder.PLAN_STAGE:
-            advance('{"mechanics":["Play a move"]}')
+            advance(json.dumps(example_plan()))
             rules = dict(name="Example", description="Desc", rules="Rules", allowed_player_counts=[2],
                          all_state_public=True, state_fields=[], view_fields=[], move_variants=[{"fields": []}],
                          helpers="", new_match="return {};", apply_move="return {};",
@@ -1604,7 +1643,7 @@ def test_author_fills_missing_server_messages_before_translation():
 
 def test_interrupted_private_review_keeps_locked_plan_and_unrehearsed_rules(monkeypatch):
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
-    plan = {"mechanics": ["Play a move"]}
+    plan = example_plan()
     rules = {"all_state_public": False, "helpers": "function choice() {}", "unknown": "excluded"}
     resumed = []
 
