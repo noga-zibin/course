@@ -102,7 +102,14 @@ jobs:
           case "$FOCUS" in
             chat) args=(chat-compose.spec.ts chat-extra.spec.ts) ;;
             components) args=(components.spec.ts) ;;
-            *) args=(--shard "$SHARD/6") ;;
+            *)
+              # Full-page journeys in the middle take longer than the component
+              # cases at the end. Balance elapsed time across the same six
+              # shards (50725541270 and 50727848718). Playwright still assigns
+              # every test group once, including new cases and serial groups.
+              export PWTEST_SHARD_WEIGHTS=22:9:25:12:18:36
+              args=(--shard "$SHARD/6")
+              ;;
           esac
           npx playwright test -c frontends/portal/playwright.visual.ts --timeout 90000 --reporter=line "${args[@]}"
       - uses: actions/upload-artifact@v4
