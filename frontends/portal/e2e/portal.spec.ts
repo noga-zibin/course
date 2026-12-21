@@ -529,10 +529,14 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
     // Caption first, on the pre-move position; Next plays its move.
     await expect(caption).toHaveText(text!);
     await expect.poll(()=>body.evaluate(node=>node.scrollHeight-node.clientHeight)).toBeLessThanOrEqual(1);
-    await next.click().then(()=>painted(index+1));
     if(index===2){
-      await expect(remotePlay).toHaveAccessibleName('Pause history');
-      await remotePlay.click();
+      // Pause before the gallery captures the click. Otherwise the next
+      // automatic move can start while the third mark is being recorded.
+      await next.click().then(()=>expect(remotePlay).toHaveAccessibleName('Pause history'))
+        .then(()=>remotePlay.click()).then(()=>painted(3));
+      await expect(remotePlay).toHaveAccessibleName('Play history');
+    }else{
+      await next.click().then(()=>painted(index+1));
     }
     await expect(page.getByTestId('walkthrough-move-progress')).toHaveText(`Move ${index+1} of 7`);
     await expect(page.getByTestId('walkthrough-speed-0.5')).toBeVisible();
@@ -593,9 +597,13 @@ test('full localized instructions remain available between public turns, at game
   await page.getByTestId('walkthrough-next').click()
     .then(()=>expectPaintedMarks(page,0,walkthrough));
   await expect(caption).toHaveText(created.translations.ar.tutorial_strings[steps[1].text]);
+  await showFully(caption);
+  await expect(caption).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('arabic-first-move-caption.png')});
   await page.getByTestId('walkthrough-next').click()
     .then(()=>expectPaintedMarks(page,1,walkthrough));
-  await expect(caption).toBeInViewport({ratio:1});
+  await expect(caption).toHaveCount(0);
+  await showFully(walkthrough.getByRole('img',{name:'X',exact:true}));
   await page.screenshot({path:info.outputPath('arabic-first-move.png')});
   await expect(page.getByTestId('walkthrough-stage')).toBeVisible();
   await page.getByTestId('walkthrough-exit').click();
@@ -1149,10 +1157,16 @@ test('Daily Challenge lets players learn and practice before reserving the ranke
   await showFully(next);
   await expect(page.getByTestId('walkthrough-text')).toBeInViewport({ratio:1});
   await expect(page.getByTestId('walkthrough-position')).toContainText('Step 2 of');
-  await next.click().then(()=>expectPaintedMarks(page,1,stage));
-  await showFully(page.getByTestId('history-play'));
-  await page.getByTestId('history-play').click();
   await page.screenshot({path:info.outputPath('daily-first-move-caption.png')});
+  await next.click().then(()=>expectPaintedMarks(page,1,stage));
+  // The first move ends its one-move segment. Playback is available
+  // during the later silent replies, not at this stopping point.
+  const progress=page.getByTestId('walkthrough-move-progress');
+  await showFully(progress);
+  await expect(progress).toHaveText('Move 1 of 7');
+  await expect(page.getByTestId('history-play')).toHaveCount(0);
+  await showFully(next);
+  await expect(next).toBeEnabled();
   await showFully(stage.getByRole('img',{name:'X',exact:true}));
   await page.screenshot({path:info.outputPath('daily-walkthrough-first-move.png')});
   await showFully(page.getByTestId('walkthrough-exit'));
