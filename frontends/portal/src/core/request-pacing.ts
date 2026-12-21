@@ -38,6 +38,7 @@ function eligible(row: Pending) {
 class RequestClock {
   private pending: Pending[] = [];
   private next = 0;
+  private overflow = false;
   private starting = false;
   private timer?: ReturnType<typeof setTimeout>;
   constructor(private fetcher: typeof fetch, private base: string) {}
@@ -45,6 +46,7 @@ class RequestClock {
   enqueue(path: string, options: Options, single = false): Promise<Response> {
     return new Promise((resolve, reject) => {
       if (options.signal.aborted || this.pending.length >= 100) {
+        if (!options.signal.aborted) this.overflow = true;
         reject(new TypeError('Request cancelled or queue full'));
         return;
       }
@@ -91,6 +93,12 @@ class RequestClock {
   private async dispatch(group: Pending[]) {
     const fetcher = this.fetcher;
     const first = group[0];
+    // Piggyback a single fixed marker on the next scheduled send. Reporting
+    // queue pressure must never create another request or expose its contents.
+    if (this.overflow) {
+      first.options = {...first.options, headers: {...first.options.headers, 'X-BuildPlay-Queue-Full': '1'}};
+      this.overflow = false;
+    }
     if (group.length === 1) {
       first.resolve(await fetcher(this.base + first.path, first.options));
       return;

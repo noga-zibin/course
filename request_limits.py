@@ -160,6 +160,8 @@ class RequestLimits:
             return await reject(414, "Request URL too long")
         host = network(request.client.host if request.client else "")
         headers = request.headers
+        if headers.get("x-buildplay-queue-full") == "1":
+            limit_hit("client_reported_queue_full")
         user, password = headers.get("x-user-id"), headers.get("x-user-password")
         if len(user or "") > 256 or len(password or "") > 512:
             return await reject(400, "Invalid account headers")
@@ -194,7 +196,9 @@ class RequestLimits:
         declared = headers.get("content-length", "0")
         if len(declared) > 12 or not declared.isascii() or not declared.isdigit() or int(declared) > limit:
             return await reject(413, "Request body too large")
-        kind = "batch" if path == "/batch" else "upload" if upload else "large" if large else ""
+        download = request.method == "GET" and path.startswith("/messenger/rooms/") and "/attachments/" in path
+        kind = ("batch" if path == "/batch" else "upload" if upload else "download" if download
+                else "large" if large else "")
         ticket = await self.queue.acquire(owner, not linked, kind)
         if not ticket:
             return await reject(429, "Server busy. Please retry")

@@ -8,6 +8,8 @@ import selectors
 import subprocess
 import time
 
+from game_platform.resource_events import limit_hit
+
 MAX_INPUT = 6 * 1024 * 1024
 MAX_TEXT = 64 * 1024
 MAX_IMAGE = 1024 * 1024
@@ -52,6 +54,7 @@ def command():
 def exchange(payload, maximum):
     """Do not let an untrusted program fill host RAM or a temporary output file."""
     if len(payload) > MAX_INPUT:
+        limit_hit("sandbox_input")
         raise ValueError("Use fewer scratch files. Sandbox input exceeds 6 MiB.")
     deadline = time.monotonic() + 16
     with subprocess.Popen(command(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -65,6 +68,7 @@ def exchange(payload, maximum):
                 while poll.get_map():
                     ready = poll.select(max(0, deadline - time.monotonic()))
                     if not ready or time.monotonic() >= deadline:
+                        limit_hit("sandbox_timeout")
                         raise ValueError("Sandbox deadline reached.")
                     for key, _ in ready:
                         if key.fileobj is process.stdin:
@@ -78,6 +82,7 @@ def exchange(payload, maximum):
                                 poll.unregister(key.fd)
                             output.extend(chunk)
                             if len(output) > maximum:
+                                limit_hit("sandbox_output")
                                 raise ValueError("Sandbox output limit reached. Print a smaller sample.")
             status = process.wait(timeout=max(0, deadline - time.monotonic()))
             return status, bytes(output)
@@ -92,12 +97,16 @@ def run(runtime, source, draft, files):
     image = runtime in {"svg", "image"}
     limit = 850_000 if image or runtime == "pdf" else MAX_TEXT
     if len(source.encode()) > limit:
+        limit_hit("sandbox_source")
         raise ValueError("Sandbox source is too large.")
     data = json.dumps([runtime, source, draft, files], ensure_ascii=False, allow_nan=False).encode()
     try:
         status, output = exchange(data, MAX_IMAGE if image else MAX_TEXT)
     except (OSError, subprocess.SubprocessError):
+        limit_hit("sandbox_launch_or_timeout")
         return {"error": "Isolated runtime unavailable or timed out."}
+    if status and not output:
+        limit_hit("sandbox_terminated")
     if image:
         if status or not output.startswith(b"\x89PNG\r\n\x1a\n"):
             return {"error": "Unable to render this image within limits."}
