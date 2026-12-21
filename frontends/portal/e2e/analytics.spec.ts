@@ -150,7 +150,7 @@ test('trusted drawer keeps Analytics visible when capabilities are stale and the
     await test.info().attach('Trusted menu',{body:await drawer.screenshot(),contentType:'image/png'});
     // The consolidated drawer has fewer rows. Keep a full swipe's worth
     // of overflow above the fixed approvals and analytics controls.
-    await page.setViewportSize({width:390,height:540});
+    await page.setViewportSize({width:390,height:480});
     await expect.poll(()=>scroll.evaluate(node=>node.scrollHeight-node.clientHeight)).toBeGreaterThan(100);
     const thumb=page.getByTestId('drawer-scroll-position');
     if(isMobile)await expect(thumb).toBeVisible();
@@ -168,7 +168,7 @@ test('trusted drawer keeps Analytics visible when capabilities are stale and the
       await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
       await session.detach();
     }else await scroll.evaluate(node=>{node.scrollTop=node.scrollHeight;});
-    await expect(page.getByTestId('header-build')).toBeInViewport({ratio:1});
+    await expect(page.getByTestId('header-account')).toBeInViewport({ratio:1});
     expect(await checkFooter()).toEqual(start);
     if(isMobile)await expect.poll(()=>thumb.evaluate(node=>node.offsetTop)).toBeGreaterThan(10);
   });

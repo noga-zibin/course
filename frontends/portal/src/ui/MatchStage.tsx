@@ -176,9 +176,8 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
   const showBackInDetails=singlePlayer?(!canDeletePrivate||!menuOpen):!participant&&!canLeave;
   const seatCount=targetPlayers!==null&&<Copy muted>{copyText("{joined} of {total} seats filled. The match starts automatically when all seats are filled.",{joined:activePlayers,total:targetPlayers})}</Copy>;
   const earlyStart=owner&&game?.allowed_player_counts.some(count=>count>=2&&targetPlayers!==null&&count<targetPlayers);
-  const details=<View testID="match-details" style={{gap:22}}>
-    <View style={{gap:8}}><Row><Title>{gameTitle}</Title><View style={{flex:1}}/>{over?<MatchOutcome match={match}/>:<Copy style={{color:yourTurn?colors.accent:colors.blue,fontWeight:'700'}}>{waiting?singlePlayer?privateReady:copyText("Waiting for players"):yourTurn?copyText("Your turn"):copyText("Game in progress")}</Copy>}</Row><Copy small muted>{moveCountLabel(match.move_count)}{' · '}{playerCountLabel(waiting?activePlayers:match.players.length)}{' · '}{matchKind(match)==='computer'?copyText('Against computers'):matchKind(match)==='pass_and_play'?copyText('Pass and play'):randomOpponent?copyText('Random opponent'):copyText('Multiplayer')}<TurnClock deadline={match.turn_deadline} serverTime={match.server_time}/></Copy></View>
-    {!singlePlayer&&!randomOpponent&&waiting&&!awaitingRematch&&<Card>
+  // Hosts need the link immediately. Visitors should see the terms and Join first.
+  const invitation=!singlePlayer&&!randomOpponent&&waiting&&!awaitingRematch&&<Card>
       {owner?inviteUrl&&<Title small>{copyText("Your lobby is ready")}</Title>
         :<Title small>{copyText("Waiting for the host")}</Title>}
       {seatCount}
@@ -190,7 +189,10 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
       </>}
       {earlyStart&&<Copy small muted>{copyText("You can start early when enough players have joined.")}</Copy>}
       {earlyStart&&!game?.allowed_player_counts.includes(activePlayers)&&<Copy small muted>{copyText("This game needs")} {game?.allowed_player_counts.filter(count=>count>=2&&(targetPlayers===null||count<=targetPlayers)).sort((a,b)=>a-b).join(', ')} {copyText("players.")}</Copy>}
-    </Card>}
+    </Card>;
+  const details=<View testID="match-details" style={{gap:22}}>
+    <View style={{gap:8}}><Row><Title>{gameTitle}</Title><View style={{flex:1}}/>{over?<MatchOutcome match={match}/>:<Copy style={{color:yourTurn?colors.accent:colors.blue,fontWeight:'700'}}>{waiting?singlePlayer?privateReady:copyText("Waiting for players"):yourTurn?copyText("Your turn"):copyText("Game in progress")}</Copy>}</Row><Copy small muted>{moveCountLabel(match.move_count)}{' · '}{playerCountLabel(waiting?activePlayers:match.players.length)}{' · '}{matchKind(match)==='computer'?copyText('Against computers'):matchKind(match)==='pass_and_play'?copyText('Pass and play'):randomOpponent?copyText('Random opponent'):copyText('Multiplayer')}<TurnClock deadline={match.turn_deadline} serverTime={match.server_time}/></Copy></View>
+    {participant&&invitation}
     {!singlePlayer&&match.cloud_pending&&<Notice busy={creatingMatch}>
       {creatingMatch
         ?copyText('Saving match…')
@@ -229,6 +231,7 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
         {playAgainButton}
       </Row>
     </Card>}
+    {!participant&&invitation}
     {waiting&&!singlePlayer&&!randomOpponent&&!awaitingRematch&&owner&&code&&inviteUrl&&
       <PreviousOpponents key={sharingScope} match={match}/>}
     {!waiting&&code&&inviteUrl&&<MatchCode code={code}/>}
