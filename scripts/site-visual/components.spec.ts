@@ -666,14 +666,30 @@ test('mixed match history distinguishes section selection from all matches',asyn
   await button('Select').click();
   const all=button('Select all');
   await expect(all).toHaveCount(3);
-  const section=page.getByTestId('computer-local-matches').getByRole('button',{name:'Select all'});
+  const computer=page.getByTestId('computer-local-matches');
+  const section=computer.getByRole('button',{name:'Select all'});
+  const localCheck=computer.getByRole('checkbox',{name:'Select match',exact:true});
+  const multiplayerCheck=page.getByTestId('match-card-sample').getByRole('checkbox',{name:'Select match',exact:true});
+  // The section heading wraps on the narrow phone. Keep the count above
+  // and also capture both rows without cutting off the bottom checkbox.
+  async function showSelections(count:number){
+    await showFully(localCheck);
+    await expect(localCheck).toBeChecked();
+    await expect(multiplayerCheck).toBeChecked({checked:count===2});
+    await expect(multiplayerCheck).toBeInViewport({ratio:1});
+    await expect(computer.getByRole('button',{name:'Delete',exact:true})).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath(`selected-rows-${count}.png`)});
+  }
   await showFully(section);
   await section.click();
   await showFully(button('Delete selected (1)'));
   await page.screenshot({path:info.outputPath('computer-section-selected.png')});
+  await showSelections(1);
+  await showFully(all.first());
   await all.first().click();
   await expect(button('Delete selected (2)')).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('all-sections-selected.png')});
+  await showSelections(2);
   await button('Delete selected (2)').click();
   await expect(page.getByText('Single-player matches are deleted from your account and this device.',{exact:true})).toBeInViewport();
   await expect(page.getByText('You’ll give up your seat in each ongoing multiplayer match.',{exact:true})).toBeInViewport();
