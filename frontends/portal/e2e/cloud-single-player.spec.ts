@@ -25,7 +25,8 @@ for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline t
   await expect(savedLabel).toBeVisible();
   await showFully(savedLabel);
   await expect(savedLabel).toBeInViewport({ratio:1});
-  const share=page.getByRole('button',{name:'Share match',exact:true});
+  // The finished board also offers Share behind the open drawer.
+  const share=page.getByTestId('portal-drawer').getByRole('button',{name:'Share match',exact:true});
   await showFully(share);
   await expect(share).toBeEnabled();
   await expect(page.getByRole('button',{name:'Join match',exact:true})).toHaveCount(0);
@@ -110,7 +111,7 @@ for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline t
     const finished=await request.get(`/matches/${id}`,{headers:headers(owner)});
     expect(await finished.json()).toMatchObject({status:'over',move_count:5,single_player_state:{move_count:5}});
     await second.screenshot({path:info.outputPath('cloud-save-another-device.png')});
-    const secondShare=second.getByRole('button',{name:'Share match',exact:true});
+    const secondShare=second.getByTestId('portal-drawer').getByRole('button',{name:'Share match',exact:true});
     await showFully(share);
     await showFully(secondShare);
     await expect(share).toBeEnabled();
