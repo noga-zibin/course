@@ -393,7 +393,7 @@ test('pinching cancels a held piece, zooms the board and leaves the move queue u
   expect(await moves(page)).toEqual([]);
 });
 
-test('stored historical HTML hosts load the shared renderer through opaque frames without static CORS',async({page})=>{
+test('stored historical HTML hosts load the shared renderer through opaque frames without static CORS',async({page},info)=>{
   await page.route('**/static/**',async route=>{
     const response=await route.fetch(),headers={...response.headers()};
     delete headers['access-control-allow-origin'];delete headers['access-control-allow-credentials'];
@@ -408,20 +408,32 @@ test('stored historical HTML hosts load the shared renderer through opaque frame
   const sendLegacy=(value:Record<string,unknown>)=>page.evaluate(value=>(document.getElementById('legacy') as HTMLIFrameElement).contentWindow!.postMessage(value,'*'),value);
   await sendLegacy(state());
   const historicalFrame=page.frameLocator('#legacy'),shared=historicalFrame.frameLocator('#declarative-game > iframe');
-  await expect(shared.getByRole('button',{name:'Roll dice',exact:true})).toBeEnabled();
+  const roll=shared.getByRole('button',{name:'Roll dice',exact:true});
+  await expect(roll).toBeEnabled();
+  await expect(historicalFrame.locator('body')).toHaveCSS('background-color','rgb(16, 20, 31)');
+  await expect(shared.getByText('Your turn',{exact:true})).toBeVisible();
+  // The outer page stays identical while the nested renderer changes.
+  await page.screenshot({path:info.outputPath('historical-ready.png')});
   // A sibling/parent message cannot impersonate the shared renderer's frame.
   const outer=page.frames().find(frame=>frame.parentFrame()===page.mainFrame())!;
   await outer.evaluate(()=>window.postMessage({type:'make_move',move:{forged:true}},'*'));
   expect(await page.evaluate(()=>(window as any).legacyMoves)).toEqual([]);
-  await shared.getByRole('button',{name:'Roll dice',exact:true}).click();
+  await roll.click();
   await expect.poll(()=>page.evaluate(()=>(window as any).legacyMoves)).toEqual([{event:{type:'tap',id:'roll'}}]);
+  await expect(roll).toBeDisabled();
+  await expect(shared.getByText('Sending move…',{exact:true})).toBeVisible();
+  await page.screenshot({path:info.outputPath('historical-sending.png')});
   // An explicitly resent authoritative snapshot must permit a retry even when
   // its state and move count are identical after a rejected parent-side call.
-  await sendLegacy(state());await expect(shared.getByRole('button',{name:'Roll dice',exact:true})).toBeEnabled();
-  await shared.getByRole('button',{name:'Roll dice',exact:true}).click();
+  await sendLegacy(state());await expect(roll).toBeEnabled();
+  await expect(shared.getByText('Your turn',{exact:true})).toBeVisible();
+  await page.screenshot({path:info.outputPath('historical-rearmed.png')});
+  await roll.click();
   await expect.poll(()=>page.evaluate(()=>(window as any).legacyMoves)).toHaveLength(2);
   await sendLegacy(state({move_count:2,replay:{index:0}}));
-  await expect(shared.getByRole('button',{name:'Roll dice',exact:true})).toBeDisabled();
+  await expect(shared.getByText('Reviewing match',{exact:true})).toBeVisible();
+  await expect(roll).toBeDisabled();
+  await page.screenshot({path:info.outputPath('historical-replay.png')});
 });
 
 for(const outline of ['rect','none'])test(`a draggable tappable piece preserves stationary clicks, focus, keyboard activation and real drops with ${outline} outline`,async({page,request,isMobile})=>{
