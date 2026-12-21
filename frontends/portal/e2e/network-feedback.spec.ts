@@ -34,8 +34,10 @@ async function createLobby(request:APIRequestContext) {
 test('creating an invite shows immediate feedback and accepts one press',async({page,request},info)=>{
   const gameId=await createGame(request,uniqueName('Slow invite game'));
   await loginAs(page,await createUser(request,uniqueName('Slow invite owner')));
-  await page.goto(`/portal#game=${gameId}`);
-  await page.getByTestId('play-online').getByRole('button',{name:'Invite your friends to play'}).click();
+  const invite=page.getByTestId('play-online').getByRole('button',{name:'Invite your friends to play'});
+  // Keep the pre-dialog checkpoint on the choices even on a cold game load.
+  await page.goto(`/portal#game=${gameId}`).then(()=>expect(invite).toBeEnabled());
+  await invite.click();
   const create=page.getByRole('dialog',{name:'Multiplayer'}).getByRole('button',{name:'Create invite'});
   const posts=await holdRequest(page,request=>request.method()==='POST'&&path(request)==='/matches');
   const download=await holdRequest(page,request=>request.method()==='GET'&&path(request)===`/games/${gameId}`);

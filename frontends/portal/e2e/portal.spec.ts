@@ -210,13 +210,14 @@ test('empty fitted board space does not scroll or pan and retains real piece tap
 
 test('the address bar shares a multiplayer lobby and keeps the same link after play starts',async({page,request,browser,baseURL},info)=>{
   const user=await account(request,'Reload player'),created=await game(request,uniqueName('Reload game'));
-  await loginAs(page,user);await page.goto(`/portal#game=${created.id}`);
+  await loginAs(page,user);
+  const invite=page.getByTestId('play-online').getByRole('button',{name:'Invite your friends to play',exact:true});
+  await page.goto(`/portal#game=${created.id}`).then(()=>expect(invite).toBeEnabled());
   await expect(page.getByText('Computer opponents',{exact:true})).toHaveCount(0);
   await expect(page.getByText('Who can join?',{exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Find an open match',exact:true})).toHaveCount(0);
   await expect(page.getByTestId('play-computer').getByRole('button',{name:'Play against the computer',exact:true})).toBeVisible();
   const creation=page.waitForRequest(request=>request.method()==='POST'&&new URL(request.url()).pathname==='/matches');
-  const invite=page.getByTestId('play-online').getByRole('button',{name:'Invite your friends to play',exact:true});
   await invite.scrollIntoViewIfNeeded();
   await expect(invite).toBeInViewport({ratio:1});
   await invite.click();
@@ -1066,15 +1067,25 @@ test('short invitation starts the match after guest sign-in and lets the guest m
   await page.screenshot({path:info.outputPath('restored-opening-move.png')});
 });
 
-test('a signed-in player opening a started match watches without taking a seat',async({page,request})=>{
+test('a signed-in player opening a started match watches without taking a seat',async({page,request},info)=>{
   const host=await account(request,'Full invite host'),opponent=await account(request,'Full invite opponent'),viewer=await account(request,'Full invite spectator'),created=await game(request,uniqueName('Full invite'));
   const headers={'X-User-Id':host.id,'X-User-Password':host.password};
   const response=await request.post('/matches',{headers,data:{game_id:created.id}});expect(response.ok()).toBeTruthy();const match=await response.json();
   expect((await request.post(`/matches/${match.id}/join`,{headers:{'X-User-Id':opponent.id,'X-User-Password':opponent.password}})).ok()).toBeTruthy();
   expect((await request.get(`/invites/${match.invite_code}`)).ok()).toBeTruthy();
-  await loginAs(page,viewer);await page.goto(`/match/${match.invite_code}`);
-  await expect(page).toHaveURL(new RegExp(`/match/${match.invite_code}$`));await expect(page.getByTestId('game-stage')).toBeVisible();
+  await loginAs(page,viewer);
+  const board=page.getByTestId('game-stage');
+  // The first SVG can be sized for the loading indicator above the board.
+  const spectatorReady=async()=>{
+    await expectTurnName(page,'Waiting for Full invite opponent');
+    await expect(board.locator('svg').first()).toBeInViewport({ratio:1});
+    await expect(board.getByLabel('Loading game board')).toHaveCount(0);
+  };
+  await page.goto(`/match/${match.invite_code}`).then(spectatorReady);
+  await expect(page).toHaveURL(new RegExp(`/match/${match.invite_code}$`));await expect(board).toBeVisible();
+  await expect(board.locator('[role="button"][aria-disabled="false"]')).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Join match',exact:true})).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('started-match-spectator.png')});
   const detail=await(await request.get(`/matches/${match.id}`,{headers})).json();expect(detail.players).toHaveLength(2);expect(detail.players.some((player:any)=>player.user_id===viewer.id)).toBe(false);
 });
 
