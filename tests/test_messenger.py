@@ -241,6 +241,30 @@ def test_contact_import_returns_only_matched_verified_identifiers():
     assert {r["id"] for r in rows} == {friend.id}
 
 
+@pytest.mark.parametrize("kind,identifier", [("phone", "+12125550123"), ("google", "sam@example.test")])
+def test_one_sided_contact_match_allows_messages_without_exposing_login(kind, identifier):
+    api = Api(store=query_store("contact_chat"))
+    owner, peer = [api.new_user(name) for name in ("Owner", "Sam")]
+    api.platform.login_with_linked_account(
+        kind=kind, identifier="sam-subject" if kind == "google" else identifier,
+        email=identifier if kind == "google" else "", display_name="Sam", as_user_id=peer,
+    )
+    contact = {"name": "Saved nickname", "identifiers": [identifier]}
+    api.ok("PUT", "/messenger/contacts", as_user=owner, json={"contacts": [contact]})
+    hits = api.ok("POST", "/messenger/contacts/refresh", as_user=owner)["matches"]
+    assert [hit["id"] for hit in hits] == [peer]
+    room = api.ok("POST", "/messenger/rooms", as_user=owner, json={"members": [peer]})
+    assert identifier not in json.dumps(api.ok("GET", "/users/" + peer, as_user=owner))
+    path = "/messenger/rooms/" + room["id"]
+    for sender, recipient in ((owner, peer), (peer, owner)):
+        text = {"kind": "text", "text": "Hello", "nonce": str(uuid.uuid4())}
+        api.ok("POST", path, as_user=sender, json=text)
+        page = api.ok("GET", path, as_user=recipient)
+        assert page["communication"] == {"allowed": True, "peers": {}}
+        assert any(item["id"] == text["nonce"] for item in page["items"])
+        assert identifier not in json.dumps(page)
+
+
 def test_saved_contacts_are_private_and_notify_once_when_a_contact_joins():
     api = Api(store=query_store("saved_contacts"))
     owner, other = [api.new_user(name) for name in ("Owner", "Other")]

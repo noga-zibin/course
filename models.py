@@ -369,6 +369,14 @@ class User:
     created_at: dt.datetime
     updated_at: dt.datetime
 
+    def __post_init__(self) -> None:
+        # Older phone logins could copy the verified number into the public
+        # name. Protect those profiles on load, even before their next login.
+        if self.display_name.startswith("+") and any(
+            link.kind == "phone" and link.identifier == self.display_name for link in self.linked_accounts
+        ):
+            object.__setattr__(self, "display_name", "Player")
+
     def needs_chat_consent(self, other: "User") -> bool:
         def met_randomly(owner, peer):
             ids = (peer.id, *peer.replaced_user_ids)

@@ -907,7 +907,7 @@ class ScalablePlatform(GamePlatform):
             else:
                 result = self.login_with_linked_account(
                     kind="phone", identifier=record["identifier"],
-                    display_name=display_name or record["identifier"],
+                    display_name=display_name or "",
                     as_user_id=as_user_id, invite_user_code=invite_user_code, invite_match_id=invite_match_id,
                     invite_token=invite_token, campaign_code=campaign_code, visitor_id=visitor_id,
                 )
@@ -949,7 +949,7 @@ class ScalablePlatform(GamePlatform):
                 result = self.login_with_linked_account(
                     kind=record["kind"],
                     identifier=record["identifier"],
-                    display_name=display_name or record["identifier"].split("@")[0],
+                    display_name=display_name or "",
                     as_user_id=as_user_id,
                     invite_user_code=invite_user_code,
                     invite_match_id=invite_match_id,

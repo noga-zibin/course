@@ -79,6 +79,29 @@ def test_guest_gets_bonus_only_after_correct_verification(platform, kind, identi
     assert upgraded.verified_login_bonus_granted
 
 
+@pytest.mark.parametrize("external", [False, True])
+def test_phone_login_never_defaults_to_a_public_number(platform, external):
+    phone = "+12125550123"
+
+    def verify(name=None):
+        challenge, code, _ = platform.start_verification(kind="phone", identifier=phone)
+        if external:
+            return platform.finish_external_phone(challenge, approved=True, display_name=name)[0]
+        return platform.verify_code(verification_id=challenge, code=code, display_name=name)[0]
+
+    user = verify()
+    assert user.display_name == "Player"
+    assert user.linked_accounts[0].identifier == phone
+    # Loading a legacy document must protect the number even without a new login.
+    adapter = TypeAdapter(User)
+    old = adapter.dump_python(user, mode="json")
+    old["display_name"] = phone
+    assert adapter.validate_python(old).display_name == "Player"
+    platform.update_user(caller_id=user.id, user_id=user.id, display_name="Sam")
+    assert verify().display_name == "Sam"
+    assert verify("Player").display_name == "Sam"
+
+
 def test_external_phone_denial_does_not_credit_guest(platform):
     guest = platform.create_user(display_name="Guest")
     verification_id, _, _ = platform.start_verification(kind="phone", identifier="+15551234567")

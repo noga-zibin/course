@@ -1615,7 +1615,7 @@ class GamePlatform:
             return self.login_with_linked_account(
                 kind="phone",
                 identifier=entry.identifier,
-                display_name=display_name or entry.identifier,
+                display_name=display_name or "",
                 as_user_id=as_user_id,
                 invite_user_code=invite_user_code,
                 invite_match_id=invite_match_id,
@@ -1655,19 +1655,10 @@ class GamePlatform:
                 verification.attempts += 1
                 raise InvalidRequestError("wrong code")
             del self._verifications[verification_id]
-            name = (
-                display_name
-                if display_name
-                else (
-                    verification.identifier.split("@")[0]
-                    if verification.kind == "email"
-                    else verification.identifier
-                )
-            )
             return self.login_with_linked_account(
                 kind=verification.kind,
                 identifier=verification.identifier,
-                display_name=name,
+                display_name=display_name or "",
                 as_user_id=as_user_id,
                 invite_user_code=invite_user_code,
                 invite_match_id=invite_match_id,
@@ -1734,6 +1725,10 @@ class GamePlatform:
         social = kind in ("apple", "google", "github", "discord")
         profile = dict(provider_fields or {}) if social else {}
         supplied_name = _clean_display_name(display_name)
+        # A phone number is a private login credential. An absent name leaves
+        # existing names alone and falls back to Player on account creation.
+        if kind == "email" and not supplied_name:
+            supplied_name = _clean_display_name(identifier.split("@")[0])
         if social:
             if supplied_name:
                 profile["display_name"] = supplied_name
@@ -1811,6 +1806,9 @@ class GamePlatform:
                 # Refresh names that still follow this provider. Linking a new
                 # identity and editing a name must both survive the next login.
                 refresh_name = supplied_name
+                if kind == "phone" and supplied_name == "Player":
+                    # Older clients send the placeholder even on repeat login.
+                    refresh_name = ""
                 if social and user.display_name != "Player":
                     previous = next(link.provider_profile for link in user.linked_accounts
                                     if link.kind == kind and link.identifier == identifier)
