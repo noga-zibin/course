@@ -49,7 +49,7 @@ final class ChatTests: XCTestCase {
     }
 
     private func history() {
-        let yesterday = require(element("Yesterday")).frame
+        let yesterday = require(element("Yesterday", in: element("chat-pinned-day"))).frame
         let first = require(element("Hi from yesterday", in: transcript)).frame
         let today = require(element("Today")).frame
         let morning = require(element("Good morning", in: transcript)).frame
@@ -158,11 +158,13 @@ final class ChatTests: XCTestCase {
         tap(element("Menu"))
         let last = require(element("Scroll message 30", in: transcript))
         inbox("Scroll message 30")
+        // The accessibility tree includes the new rows before scrollToEnd
+        // runs. The inline Today heading also exists before the scroll.
+        require(element("Today", in: element("chat-pinned-day")))
         XCTAssertLessThanOrEqual(last.frame.maxY, message.frame.minY)
         XCTAssertGreaterThan(last.frame.minY, transcript.frame.minY)
         let first = element("Hi from yesterday", in: transcript)
         XCTAssertFalse(first.exists && first.frame.intersects(transcript.frame))
-        require(element("Today"))
         capture("08-long")
         for _ in 0..<8 {
             if first.exists && first.frame.minY >= transcript.frame.minY { break }
