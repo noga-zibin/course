@@ -118,7 +118,7 @@ test('the web preview uses the page offset at the time capture begins',async({pa
   }
 });
 
-test('the docked match remote frees the board in focus mode and its compact controls stay in view',async({page,request,isMobile})=>{
+test('only the two full-screen controls can be dragged, and they stay together in view',async({page,request,isMobile})=>{
   const owner=await createUser(request,uniqueName('Grouped control owner'));
   await loginAs(page,owner);await page.goto('/portal#local');
   await page.getByRole('button',{name:'Pass and play',exact:true}).click();
@@ -155,9 +155,7 @@ test('the docked match remote frees the board in focus mode and its compact cont
   expect(Math.abs(bugBox.x+bugBox.width-bellBox.x)).toBeLessThan(1);
   const initialBoard=(await board.boundingBox())!;
   expect(initial.y+initial.height).toBeLessThanOrEqual(initialBoard.y+1);
-  if(isMobile){
-    await drag(page,menu,180,220,true);
-  }else{
+  if(!isMobile){
     const menuBox=(await menu.boundingBox())!;
     // Movement beyond the floating drag threshold can still end inside Menu.
     await drag(page,menu,menuBox.x+menuBox.width/2+7,menuBox.y+menuBox.height/2,false);
@@ -165,7 +163,8 @@ test('the docked match remote frees the board in focus mode and its compact cont
     await expect(menuDialog).toBeVisible();
     await menuDialog.getByRole('button',{name:'Close dialog',exact:true}).click();
   }
-  for(const control of [bug,focus]){
+  expect(await group.evaluate(node=>Array.from(node.querySelectorAll('*')).some(child=>child instanceof HTMLElement&&child.draggable))).toBe(false);
+  for(const control of [menu,group.getByTestId('history-hint'),group.getByTestId('history-status'),bug,focus]){
     await drag(page,control,180,220,isMobile);
     await expect(group).toHaveAttribute('data-match-controls','docked');
     expect(await group.boundingBox()).toEqual(initial);
@@ -181,9 +180,14 @@ test('the docked match remote frees the board in focus mode and its compact cont
   expect(focusedBox.x).toBeCloseTo(initial.x);
   expect(focusedBox.y).toBeCloseTo(initial.y);
   for(const control of [focus,bug]){
-    await drag(page,control,page.viewportSize()!.width-1,page.viewportSize()!.height-1,isMobile);
+    const before=await assertPair();
+    const {width,height}=page.viewportSize()!;
+    await drag(page,control,control===focus?width/2:width-1,control===focus?height/2:height-1,isMobile);
     await expect(focus).toHaveAccessibleName('Exit full screen');
-    expect(await group.boundingBox()).toEqual(focusedBox);
+    await expect.poll(async()=>{
+      const after=await assertPair();
+      return Math.min(after.x-before.x,after.y-before.y);
+    }).toBeGreaterThan(40);
     await expect(page.getByRole('textbox',{name:'Bug or feature request',exact:true})).toHaveCount(0);
   }
   for(const viewport of [{width:844,height:390},{width:320,height:480}]){
