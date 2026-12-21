@@ -27,13 +27,19 @@ load test. Enforcement starts when the corresponding server revision is active.
    data retention. Never remove a shared match to satisfy a single participant's
    budget. A quota refusal must leave a pending device save recoverable.
 4. **Protect the network edge and separate privileges.** The API runs as root
-   and the service had no explicit MemoryMax or CPUQuota at inspection. Move
-   privileged agent launch and rollout work behind a narrowly scoped broker
-   before dropping privileges. Measure peak startup and handoff memory before
-   imposing service-wide caps. Configure upstream connection, slow-client,
+   and now has per-worker CPU and memory limits. Move privileged agent launch
+   and rollout work behind a narrowly scoped broker before dropping privileges.
+   Configure upstream connection, slow-client,
    bandwidth and request limits. The application gate runs after HTTP parsing
    and cannot defend a saturated network. Keep direct VM automation off the
    public proxy. Track queue age alongside the resource limit counts.
+
+5. **Treat database and backup readers as privileged.** The application stores
+   profile emails, linked phone numbers and reusable server-issued credentials
+   in user JSON. Google-managed encryption at rest transparently decrypts reads
+   by authorized identities. Restrict export and backup access. Plan a migration
+   to revocable session credentials with server-side digests and a recovery path
+   for existing guest sessions before retiring the existing credentials.
 
 ## Controls and limitations
 
@@ -46,6 +52,7 @@ load test. Enforcement starts when the corresponding server revision is active.
 | Batch | Up to 50 GETs, charged individually, two active subrequests per batch, four concurrent batches and 4 MiB aggregate raw response budget per batch. Oversized reads can be requested separately. Batch dispatch cannot inherit VM automation privileges. |
 | Bodies | 2 MiB general limit, 9 MiB for save and feedback routes, 32 MiB chat uploads in bounded RAM buffers. Smaller endpoint limits still apply. JSON upload deadline 15 s, media 60 s. Validation responses omit raw inputs and include up to 32 errors. |
 | Media | A sender has at most 4,096 unique content files. A new upload needs 5 GiB of free space plus headroom for four uploads and 50,000 available inodes on filesystems reporting inode capacity. There are four upload and four download slots. Files use generated names, private recipient checks, attachment disposition, MIME restrictions, sandboxing and nosniff. |
+| Production rollout | The active worker and its children share 90% CPU and memory ceilings. Memory pressure starts at 80%. Cache preparation, slot copying and the standby run sequentially with separate 9% caps. Insufficient available memory blocks staging. See [configuration changes](../README.md#production-configuration-changes). |
 | Working memory | The evictable RAM write-back cache defaults to 1 GiB with a 64 MiB pending write budget. Each read cache can refresh 256 keys at once. Resident catalog data, lookup indexes, Python allocations and in-flight responses still need monitoring. Signaling allows 128 calls, three per account, 512 KiB of data per peer and 32 MiB across peers. |
 | Agents | Host scratch allows 16 files and 6 MiB per Build or 512 KiB per personal turn, counting UTF-8 bytes and replacements. Runner workspaces use size-limited tmpfs. Draft execution has 32 MiB temporary space with 512 inodes, a private network and CPU, memory, output and runtime caps. These limits do not apply to independent operator worktrees. |
 
