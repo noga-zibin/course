@@ -35,7 +35,11 @@ def wait_for(field, value, seconds):
         if result.get(field)==value:
             return result
         time.sleep(.15 if android else .05)
-    raise RuntimeError(f'No device response for {field} {value}. Last result {read_result()}')
+    # A suspended host can resume after the deadline with a complete reply.
+    result = read_result()
+    if result.get(field)==value:
+        return result
+    raise TimeoutError(f'No device response for {field} {value}. Last result {result}')
 
 
 def dismiss_launcher_error():
@@ -187,6 +191,7 @@ def incomplete_ios(index, result):
 
 
 errors = []
+recovered_timeout = False
 try:
     wait_for('ready', True, 120)
     for index,key in enumerate(keys):
@@ -195,7 +200,23 @@ try:
                 subprocess.run(['adb','shell',f'echo -n {index} > {folder}/request.txt; chmod 644 {folder}/request.txt'],check=True)
             else:
                 request_ios(index)
-            result = wait_for('ticket',str(index),45)
+            try:
+                result = wait_for('ticket',str(index),45 if android else 90)
+            except TimeoutError as exc:
+                if android or recovered_timeout:
+                    raise
+                # Preserve the failure. Never label a stale screen with the
+                # requested name or lose every following independent case.
+                recovered_timeout = True
+                print(f'::error::{key}: {exc}', flush=True)
+                errors.append(dict(ticket=str(index),key=key,failure=str(exc)))
+                result = None
+                (shots/f'{index:03}.png').unlink(missing_ok=True)
+                (shots/'diagnostics').mkdir(exist_ok=True)
+                screenshot(f'diagnostics/timeout-{index:03}')
+                if index+1 < len(keys):
+                    restart_ios()
+                break
             if android:
                 check_android_focus()
             screenshot(f'{index:03}')
@@ -218,6 +239,8 @@ try:
                 break
             print('Retry in fresh app',index,result['failure'],flush=True)
             restart_ios()
+        if result is None:
+            continue
         print(index,key,result.get('failure') or 'OK',flush=True)
         if result['key']!=key:
             raise RuntimeError('Unexpected checkpoint for '+key)
