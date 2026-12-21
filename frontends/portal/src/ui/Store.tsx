@@ -12,6 +12,7 @@ import {reportClientIssue} from '../core/reporting';
 import type {PassData} from '../core/feature-bundle';
 import {readShopFavorites,shopFavoritesKey,toggleShopFavorite,readShopLooks,shopLooksKey,saveShopLook,removeShopLook,type SavedLook} from '../platform/shop-preferences';
 import {SHOP_COLLECTIONS} from './shop-collections';
+import {useNearViewport} from './PagedScrollView';
 
 function priceLabel(price: number) {
   return price === 1 ? copyText('1 token') : copyText('{price} tokens', {price});
@@ -42,6 +43,18 @@ function PreviewAvatar({uri,label,size}:{uri:string;label:string;size:number}) {
   if(uri&&uri!==failed)return <Image source={{uri}} accessibilityLabel={label} style={s.avatarImage} onError={()=>setFailed(uri)}/>;
   return <View testID="store-avatar-initial" style={{flex:1,backgroundColor:'#bacbff',alignItems:'center',justifyContent:'center'}}>
     <Text style={{color:'#192438',fontWeight:'800',fontSize:Math.max(12,size*.4)}}>{Array.from(label.trim())[0]?.toUpperCase()}</Text>
+  </View>;
+}
+
+// The full avatar grid can exhaust the shared asset budget before the
+// preview arrives. Keep every card and action mounted at its final size.
+function StoreAvatar({uri,label,size,eager}:{uri:string;label:string;size:number;eager:boolean}) {
+  const [loaded,setLoaded]=useState(false);
+  const immediate=eager||loaded||Platform.OS!=='web'||typeof IntersectionObserver==='undefined';
+  const {near,anchor}=useNearViewport(immediate);
+  useEffect(()=>{if(near)setLoaded(true);},[near]);
+  return <View {...anchor} testID="store-avatar-art" style={{width:size,height:size}}>
+    {(immediate||near)&&<Image source={{uri}} accessibilityLabel={label} style={[s.picture,{width:size,height:size,borderRadius:size/2}]}/>}
   </View>;
 }
 
@@ -247,7 +260,7 @@ export function Store() {
     if (!wide || Platform.OS !== 'web') setReviewOpen(true);
   };
 
-  const renderItem = (item: Cosmetic) => {
+  const renderItem = (item: Cosmetic,index:number) => {
     const isOwned = owned.has(item.id), isWorn = worn.has(item.id), isPreview = tryOn[item.kind]?.id === item.id;
     const canAfford = balance !== undefined && balance >= item.price;
     const tint = TINTS[item.rarity || ''] || colors.muted;
@@ -259,7 +272,7 @@ export function Store() {
         </View>
       </View>
       <Pressable accessibilityRole="button" accessibilityLabel={`${copyText('View details')}: ${item.name}`} onPress={()=>setDetail(item)} style={[s.sample,{height:small?92:124}]}>
-        {item.kind === 'background'?<Image source={{uri:absolute(item.picture,p.baseUrl)}} accessibilityLabel={item.name} resizeMode="cover" style={{width:'100%',height:small?80:108,borderRadius:10}}/>:item.kind === 'avatar' ? <Image source={{uri: absolute(item.picture, p.baseUrl)}} accessibilityLabel={item.name} style={[s.picture,{width:sampleSize,height:sampleSize,borderRadius:sampleSize/2}]}/>
+        {item.kind === 'background'?<Image source={{uri:absolute(item.picture,p.baseUrl)}} accessibilityLabel={item.name} resizeMode="cover" style={{width:'100%',height:small?80:108,borderRadius:10}}/>:item.kind === 'avatar' ? <StoreAvatar uri={absolute(item.picture,p.baseUrl)} label={item.name} size={sampleSize} eager={index<10||isWorn}/>
           : item.kind === 'frame' ? <CosmeticFrame shopPreview id={item.id} size={sampleSize}><PreviewAvatar uri={picture} label={item.name} size={sampleSize}/></CosmeticFrame>
           : <CosmeticName effect={item.kind === 'name_effect' ? item.id : undefined} color={item.kind === 'name_color' ? item.color : nameColor} style={s.nameSample}>{copyText('Player')}</CosmeticName>}
       </Pressable>

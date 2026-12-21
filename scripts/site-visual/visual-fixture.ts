@@ -26,6 +26,14 @@ function accumulate(report:any){
 export const test=base.extend<{evidence:void}>({
   evidence:[async({page,browser},use,info)=>{
     const primary=page.context();
+    // Admission happens before API request logging. Record only the
+    // resource class and test location, never URLs or account headers.
+    primary.on('response',response=>{
+      if(response.status()===429&&response.headers()['x-buildplay-busy']==='1'){
+        console.warn('Website request admission rejected',info.project.name,
+          path.basename(info.file),info.line,response.request().resourceType());
+      }
+    });
     current={browser,primary,existing:new Set(browser.contexts())};
     captured=new WeakMap();number=0;
     fs.mkdirSync(directory,{recursive:true});

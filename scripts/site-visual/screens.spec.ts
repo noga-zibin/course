@@ -130,11 +130,17 @@ for(const member of [false,true]){
           await page.waitForTimeout(120);
           if(member&&screen==='store'){
             // Consecutive rows share the same geometry but contain different artwork.
-            await page.locator('[data-testid^="store-item-avatar-"] img').evaluateAll(images=>
-              Promise.all(images.filter(image=>{
-                const box=image.getBoundingClientRect();
-                return box.top<innerHeight&&box.bottom>0;
-              }).map(image=>(image as HTMLImageElement).decode())));
+            const artwork=page.getByTestId('store-avatar-art');
+            await expect.poll(()=>artwork.evaluateAll(slots=>slots.every(slot=>{
+              const box=slot.getBoundingClientRect();
+              if(box.top>=innerHeight||box.bottom<=0)return true;
+              const image=slot.querySelector('img');
+              return !!image?.complete&&image.naturalWidth>0;
+            }))).toBe(true);
+            await artwork.locator('img').evaluateAll(images=>Promise.all(images.filter(image=>{
+              const box=image.getBoundingClientRect();
+              return box.top<innerHeight&&box.bottom>0;
+            }).map(image=>(image as HTMLImageElement).decode())));
             await page.screenshot({path:info.outputPath(`store-panel-${i}-${y}.png`)});
           }
           await expect(page.locator('body')).toBeVisible();
