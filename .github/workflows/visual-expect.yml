@@ -32,6 +32,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.revision || github.sha }}
+          # Keep both inventories, the review scripts and all expectations for this size.
+          sparse-checkout: |
+            scripts/chat-visual
+            scripts/paired-visual
+            scripts/visual-expect/approved/${{ matrix.size }}
+            scripts/visual-expect/ios-predictions/${{ matrix.size }}
       - run: pip install 'Pillow>=12,<13'
       - name: Download the scenario order from the paired bundle
         if: inputs.revision != ''

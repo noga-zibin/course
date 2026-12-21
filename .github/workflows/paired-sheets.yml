@@ -22,6 +22,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.revision || github.sha }}
+          # Validate the original captures with their scenario order and shared policy.
+          sparse-checkout: |
+            scripts/paired-visual
       - if: inputs.recovery_only
         run: bash scripts/paired-visual/recovery.sh
       - uses: actions/download-artifact@v4
