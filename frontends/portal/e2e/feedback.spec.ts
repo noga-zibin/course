@@ -291,7 +291,8 @@ test('Build fetches another page only as the reader approaches the last conversa
   expect(cursors.filter(cursor=>cursor==='next')).toHaveLength(1);
 });
 
-test('long feedback opens on the latest page and keeps the reading position when prepending',async({page,request})=>{
+for(const retry of [false,true])test(retry?'feedback history clears a failed prefetch after a manual retry':
+  'long feedback opens on the latest page and keeps the reading position when prepending',async({page,request},info)=>{
   await loginAs(page,await createUser(request,uniqueName('Thread reader')));
   await page.setViewportSize({width:390,height:720});
   const id='b'.repeat(32),path='/me/feedback/'+id;
@@ -300,19 +301,41 @@ test('long feedback opens on the latest page and keeps the reading position when
   await page.route('**'+path,route=>route.fulfill({json:{id,text:'First request',created_at:at,
     state,milestones:[],turn_count:events.length}}));
   const reads:number[]=[];
+  const failure='Earlier replies unavailable.';
   await page.route('**'+path+'/events?*',route=>{
     const after=Number(new URL(route.request().url()).searchParams.get('after'));
     reads.push(after);
+    if(retry&&after===0&&reads.filter(value=>value===0).length===1){
+      return route.fulfill({status:503,json:{detail:failure}});
+    }
     return route.fulfill({json:{items:events.slice(after,after+16),total:events.length,state}});
   });
   await page.goto('/portal#feedback='+id);
   const history=page.getByTestId('conversation-history');
   const reply=(i:number)=>history.getByText('Reply '+i,{exact:true});
-  await expect(reply(31)).toBeInViewport();
+  await expect(reply(31)).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('feedback-latest.png')});
   expect(reads[0]).toBe(16);
   expect(reads).not.toContain(0);
-  await history.evaluate(node=>{node.scrollTop=80;});
+  const earlier=history.getByRole('button',{name:'Earlier messages',exact:true});
+  const notice=history.getByText(failure,{exact:true});
+  if(retry){
+    await history.evaluate(node=>{node.scrollTop=0;});
+    await showFully(notice);
+    await expect(earlier).toBeInViewport({ratio:1});
+    await expect(reply(16)).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('feedback-retry.png')});
+    await earlier.click();
+  }else{
+    await history.evaluate(node=>{node.scrollTop=80;});
+  }
   await expect(reply(15)).toHaveCount(1);
+  await expect(notice).toHaveCount(0);
+  await expect(earlier).toHaveCount(0);
   await expect(reply(18)).toBeInViewport();
-  expect(reads.filter(after=>after===0)).toHaveLength(1);
+  await page.screenshot({path:info.outputPath('feedback-prepended.png')});
+  await showFully(reply(15));
+  await expect(reply(16)).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('feedback-boundary.png')});
+  expect(reads.filter(after=>after===0)).toHaveLength(retry?2:1);
 });

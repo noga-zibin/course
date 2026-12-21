@@ -370,6 +370,7 @@ function Thread({id,api,back,readable,onRemoved,approval,onGame,onNew}:{
   const attachments=useAgentAttachments();
   const attempt=useRef({key:'',id:''}),sending=useRef(false),offset=useRef(0);
   const [start,setStart]=useState(0);
+  const [earlierError,setEarlierError]=useState('');
   const earlierBusy=useRef(false);
   const earlier=async()=>{
     if(earlierBusy.current||!start)return;
@@ -377,9 +378,10 @@ function Thread({id,api,back,readable,onRemoved,approval,onGame,onNew}:{
     try{
       const after=Math.max(0,start-16);
       const page=await api.request<{items:Turn[]}>('GET',path+'/events?after='+after,undefined,p.account);
+      setEarlierError('');
       setEvents(previous=>[...page.items.slice(0,start-after),...previous]);
       setStart(after);
-    }catch(e){setError(problem(e));}
+    }catch(e){setEarlierError(problem(e));}
     finally{earlierBusy.current=false;}
   };
   const reviewing=Boolean(approval);
@@ -487,6 +489,7 @@ function Thread({id,api,back,readable,onRemoved,approval,onGame,onNew}:{
   </Row>}>
     {!!(error||approval?.error)&&<Notice error>{error||approval?.error}</Notice>}
     {detail?<>
+      {!!earlierError&&<Notice error>{earlierError}</Notice>}
       {start>0&&!!events.length&&<Button compact secondary onPress={earlier}>{copyText('Earlier messages')}</Button>}
       {days.content}
       {approval&&detail.proposal&&detail.requested_at&&<Card>
