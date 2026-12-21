@@ -191,7 +191,10 @@ def test_changes_are_blocking_and_references_are_read_only(tmp_path, monkeypatch
     assert not ref.exists()
     ref.write_bytes((tmp_path / "new/current/web" / ref.name).read_bytes())
     original = ref.read_bytes()
-    assert compare("same") == 0
+    with monkeypatch.context() as patch:
+        patch.setattr(screens, "compare", lambda *_: pytest.fail("Redundant pixel comparison"))
+        assert compare("same") == 0
+    assert (tmp_path / "same/current/web" / ref.name).read_bytes() == original
     image.paste("white", (900, 1200, 903, 1203))
     image.save(raw)
     assert compare("changed") == 1

@@ -71,7 +71,8 @@ def normalize(path, platform, size, name):
         tolerance = int(platform == 'ios' and name.startswith('chat-'))
         if abs(raw.width-width*scale)>tolerance or abs(raw.height-height*scale)>tolerance:
             raise ValueError(f'{path}: unexpected dimensions {raw.size}')
-        image = raw.convert('RGB').resize((width, height), Image.Resampling.BOX)
+        rgb = raw if raw.mode == 'RGB' else raw.convert('RGB')
+        image = rgb.resize((width, height), Image.Resampling.BOX)
     # The OS clock and radios change independently of app code.
     if platform != 'web':
         top = 24 if platform == 'android' else 40 if size == 'phone' else 20
@@ -115,7 +116,7 @@ def compare(before, after, platform):
         # The iPad prints the system date beside the overridden time.
         # Its glyphs extend two rows below the rest of the status icons.
         ImageDraw.Draw(diff).rectangle((72, 20, 176, 21), fill='black')
-    # In a clean run none of the 2,511 images needs a highlight mask.
+    # In a clean run none of the images needs a highlight mask.
     # Scan every channel once, with the same threshold used for the mask.
     threshold = 8
     if all(high <= threshold for _, high in diff.getextrema()):
@@ -202,6 +203,11 @@ def run(size, folder, expected, output):
         reference = expected/item
         if not reference.exists():
             return item, 'added'
+        # The current lossless WebP was just encoded from this run's PNG.
+        # Byte equality proves the pixels match without decoding the
+        # approved WebP. Any other encoding still needs the full comparison.
+        if target.read_bytes() == reference.read_bytes():
+            return item, None
         with Image.open(reference) as raw:
             before = raw.convert('RGB')
         if item == 'ios/chat-02-keyboard.webp' and before.size == image.size:
