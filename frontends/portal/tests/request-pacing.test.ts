@@ -23,3 +23,29 @@ test('sends first immediately, batches compatible reads, separates accounts and 
   assert.deepEqual(await Promise.all(responses.map(r => r.json())), [3, 1, 2, 3, 3]);
   assert.equal(responses[2].status, 404);
 });
+
+test('synchronous transport work does not shorten the next request interval', async t => {
+  t.mock.timers.enable({apis: ['Date', 'setTimeout']});
+  t.mock.method(performance, 'now', () => Date.now());
+  const calls: string[] = [];
+  const base = 'https://local.test';
+  let second!: Promise<Response>;
+  const fetcher: typeof fetch = async input => {
+    calls.push(String(input));
+    if (calls.length === 1) {
+      second = read('/users/me');
+      t.mock.timers.tick(12);
+    }
+    return new Response('ok');
+  };
+  const read = (path: string) => pacedFetch(fetcher, base, path, {
+    method: 'GET', headers: {}, signal: new AbortController().signal,
+  });
+  enablePacing(fetcher, base);
+  const first = read('/games');
+  t.mock.timers.tick(99);
+  assert.deepEqual(calls, [base + '/games']);
+  t.mock.timers.tick(1);
+  assert.deepEqual(calls, [base + '/games', base + '/users/me']);
+  await Promise.all([first, second]);
+});

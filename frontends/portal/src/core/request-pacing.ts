@@ -38,6 +38,7 @@ function eligible(row: Pending) {
 class RequestClock {
   private pending: Pending[] = [];
   private next = 0;
+  private starting = false;
   private timer?: ReturnType<typeof setTimeout>;
   constructor(private fetcher: typeof fetch, private base: string) {}
 
@@ -53,7 +54,7 @@ class RequestClock {
   }
 
   private schedule() {
-    if (this.timer !== undefined || !this.pending.length) return;
+    if (this.starting || this.timer !== undefined || !this.pending.length) return;
     const wait = this.next - performance.now();
     if (wait > 0) {
       this.timer = setTimeout(() => { this.timer = undefined; this.schedule(); }, Math.ceil(wait));
@@ -77,8 +78,13 @@ class RequestClock {
         group.push(this.pending.shift()!);
       }
     }
-    this.next = performance.now() + 100;
+    // Preparing a batch and starting the transport can take measurable time.
+    // Start the gap after fetch has been called, without waiting for a reply.
+    // A synchronous enqueue from the transport must respect that gap too.
+    this.starting = true;
     void this.dispatch(group).catch(error => group.forEach(item => item.reject(error)));
+    this.next = performance.now() + 100;
+    this.starting = false;
     this.schedule();
   }
 
