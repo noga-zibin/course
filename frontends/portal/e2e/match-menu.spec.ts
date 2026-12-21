@@ -46,28 +46,12 @@ for(const width of [390,1440])test(`match keeps its fitted board unchanged benea
   const title=page.getByRole('heading',{name:game.name,exact:true});
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
   for(const destination of ['games','matches'])await expect(page.getByTestId('header-'+destination)).toHaveCount(0);
-  await expect(group).toHaveCount(1);await expect(group.getByRole('button')).toHaveCount(9);
+  await expect(group).toHaveCount(1);await expect(group.getByRole('button')).toHaveCount(8);
   await expect(group.getByTestId('toolbar-back')).toHaveAccessibleName('Back');
   await expect(group.getByTestId('toolbar-agent')).toHaveCount(0);
-  await expect(group.getByTestId('toolbar-match-chat')).toHaveAccessibleName('Chats');
+  await expect(group.getByTestId('toolbar-match-chat')).toHaveCount(0);
   await expect(group.getByTestId('toolbar-store')).toHaveCount(0);
-  await rememberBoard(page);
   await expect(page).toHaveURL(/\/match\/[a-z]+$/);
-  const chatMatchUrl=page.url();
-  await group.getByTestId('toolbar-match-chat').click();
-  const chat=page.getByRole('dialog',{name:'Chats',exact:true});
-  await expect(chat.getByTestId('reaction-picker').getByRole('button')).toHaveCount(6);
-  await expect(chat.getByRole('heading',{name:'Chats',exact:true})).toHaveCount(0);
-  await expect(page.getByTestId('match-menu-button')).toHaveCount(0);
-  const bar=chat.getByTestId('chat-bar');
-  await expect(bar).toBeVisible();
-  expect(await bar.boundingBox()).toMatchObject({x:0,y:0,width});
-  expect(await chat.evaluate(element=>[[1,1],[innerWidth-2,innerHeight-2],[innerWidth/2,innerHeight/2]]
-    .every(([x,y])=>element.contains(document.elementFromPoint(x,y))))).toBe(true);
-  await bar.getByRole('button',{name:'Close',exact:true}).click();
-  await expect(chat).toHaveCount(0);
-  await assertBoardUnchanged(page);
-  expect(page.url()).toBe(chatMatchUrl);
   if (width === 1440) {
     for (const id of ['toolbar-brand','history-status']) {
       const box = await group.getByTestId(id).boundingBox();
@@ -135,17 +119,19 @@ for(const width of [390,1440])test(`match keeps its fitted board unchanged benea
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeVisible();
   if(width===1440){
-    for(const remoteWidth of [390,650,768]){
+    for(const remoteWidth of [280,390,650,768]){
       await page.setViewportSize({width:remoteWidth,height:900});
       await expect(page.getByTestId('header-games')).toHaveCount(0);
       const brand=group.getByTestId('toolbar-brand');
-      await expect(brand).toBeInViewport({ratio:1});
+      if(remoteWidth===280)await expect(brand).toHaveCount(0);
+      else await expect(brand).toBeInViewport({ratio:1});
+      await expect(group.getByTestId('toolbar-account')).toBeInViewport({ratio:1});
       await expect(brand.getByText('BuildPlay',{exact:true})).toHaveCount(0);
       await expect.poll(async()=>{
         const menuBox=await menu.boundingBox(),remote=await page.getByTestId('history-start').boundingBox();
         if(!menuBox||!remote)return null;
         return remote.y>=menuBox.y+menuBox.height;
-      }).toBe(remoteWidth===390);
+      }).toBe(remoteWidth<640);
     }
     await menu.click();await page.getByTestId('header-matches').click();
     await menu.click();
@@ -436,12 +422,22 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
     await page.route(new RegExp(thread+'(?:[?].*)?$'),route=>route.fulfill({json:{
       room,older:null,items:new URL(route.request().url()).searchParams.has('after')?[]:messages,
     }}));
-    await page.setViewportSize({width:390,height:667});
     const matchUrl=page.url();
+    await page.setViewportSize({width:260,height:667});
+    await expect(page.getByTestId('toolbar-brand')).toHaveCount(0);
+    await expect(page.getByTestId('toolbar-match-chat')).toHaveCount(0);
+    await expect(page.getByTestId('toolbar-account')).toBeInViewport({ratio:1});
+    await page.setViewportSize({width:390,height:667});
+    await expect(page.getByTestId('toolbar-match-chat')).toHaveAccessibleName('Chats');
+    await rememberBoard(page);
     await page.getByTestId('toolbar-match-chat').click();
     const chat=page.getByRole('dialog',{name:'Chats',exact:true});
     const bar=chat.getByTestId('chat-bar');
     await expect(bar.getByRole('button',{name:guest.display_name,exact:true})).toBeVisible();
+    await expect(page.getByTestId('match-menu-button')).toHaveCount(0);
+    expect(await bar.boundingBox()).toMatchObject({x:0,y:0,width:390});
+    expect(await chat.evaluate(element=>[[1,1],[innerWidth-2,innerHeight-2],[innerWidth/2,innerHeight/2]]
+      .every(([x,y])=>element.contains(document.elementFromPoint(x,y))))).toBe(true);
     await expect(bar.getByRole('button',{name:'Menu',exact:true})).toHaveCount(0);
     await expect(chat.getByRole('heading',{name:'Chats',exact:true})).toHaveCount(0);
     await expect(chat.getByText('Match message 23',{exact:true})).toBeInViewport({ratio:1});
@@ -451,6 +447,7 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
     await bar.getByRole('button',{name:'Close',exact:true}).click();
     await expect(chat).toHaveCount(0);
     await expect(page.getByTestId('game-stage')).toBeVisible();
+    await assertBoardUnchanged(page);
     expect(page.url()).toBe(matchUrl);
     await page.getByTestId('match-menu-button').click();await expect(matchMenu(page)).toBeVisible();
     const details=matchMenu(page).getByTestId('match-details');

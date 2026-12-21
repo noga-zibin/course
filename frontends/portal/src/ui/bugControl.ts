@@ -3,7 +3,7 @@ import {copyText} from '../platform/i18n';
 import {setBugPosition} from './bugPosition';
 import type {MatchHistoryControls} from './matchHistory';
 export type BugButtonProps={
-  toolbarLinks:(reportControls:ReactNode)=>ReactNode;
+  toolbarLinks:(reportControls:ReactNode,safeWidth:number)=>ReactNode;
   menuLabel?:string;
   menuCount?:number;
   onMenuPress?:()=>void;

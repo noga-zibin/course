@@ -920,11 +920,11 @@ export default function App() {
   // Embedded previews and the offline native UI fixtures run without a player session.
   const loginRequired=!embedded&&!localOnly&&!p.account;
   const EmbeddedGameHost=embedded?(require('./game/EmbeddedGameHost') as typeof import('./game/EmbeddedGameHost')).EmbeddedGameHost:null;
-  const toolbar=(navigation:PageNavigation)=>!embedded&&!loginRequired&&!threadHeader&&!matchChatOpen&&!dialogCount&&<BugButton toolbarLinks={reportControls=><ToolbarLinks account={p.account} baseUrl={p.baseUrl} ready={p.ready} unread={p.unreadNotifications}
+  const toolbar=(navigation:PageNavigation)=>!embedded&&!loginRequired&&!threadHeader&&!matchChatOpen&&!dialogCount&&<BugButton toolbarLinks={(reportControls,safeWidth)=><ToolbarLinks safeWidth={safeWidth} inMatch={boardVisible} account={p.account} baseUrl={p.baseUrl} ready={p.ready} unread={p.unreadNotifications}
         centered={centerToolbar} turnStatus={centerToolbar?matchStatus:undefined} clock={centerToolbar?turnClock:undefined}
         reportControls={reportControls}
         onAgent={p.personalAgent&&p.account?()=>headerNavigation.current?.agent():undefined}
-        onMatchChat={boardVisible?openMatchChat:undefined}
+        onMatchChat={boardVisible&&match&&!isSinglePlayerMatch(match)?openMatchChat:undefined}
         navigation={navigation} onGames={()=>headerNavigation.current?.games()}
         onAccount={()=>headerNavigation.current?.account()} onNotifications={()=>headerNavigation.current?.notifications()} onStore={()=>headerNavigation.current?.store()}/>} menuLabel={copyText(boardVisible?'Match menu':'Menu')} onMenuPress={p.ready?toggleMatchMenu:undefined} menuExpanded={matchMenuOpen} menuCount={menuBadgeCount(p)}
         focused={matchFocused} matchStatus={boardVisible&&!centerToolbar?matchStatus:undefined}

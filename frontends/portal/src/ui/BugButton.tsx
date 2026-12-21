@@ -155,7 +155,7 @@ export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuCount=0,menuEx
       {matchStatus&&<Text testID="history-status" accessibilityLabel={matchStatus} accessibilityLiveRegion="polite" numberOfLines={timedRow?2:matchClock?1:threeLines?3:2} adjustsFontSizeToFit={timedRow} minimumFontScale={0.9} style={[styles.historyStatus,threeLines&&{fontSize:12,lineHeight:14},timedRow&&{fontSize:12,lineHeight:13}]}>{statusText}</Text>}
       {matchClock}
     </View>}
-    {docked?toolbarLinks(reportControls):reportControls}
+    {docked?toolbarLinks(reportControls,width-insets.left-insets.right):reportControls}
   </Animated.View></GestureDetector>;
 }
 const styles=StyleSheet.create({position:{position:'absolute',flexDirection:'row',direction:'ltr',backgroundColor:'#171c2a',borderWidth:1,borderColor:'#3b4760',borderRadius:8,zIndex:2147483647,elevation:100},

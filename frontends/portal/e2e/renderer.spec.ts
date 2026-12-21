@@ -124,6 +124,7 @@ test('a tap-only payment selection keeps the offered placement target clickable'
 test('number controls explain an out-of-range value and accept a corrected value',async({page,request})=>{
   await mount(page,request);
   const amount=page.getByRole('textbox',{name:'Amount',exact:true});
+  await expect(amount).toHaveCSS('font-size','16px');
   await amount.fill('6');
   await amount.press('Enter');
   await expect(page.getByRole('alert')).toHaveText('Enter a number from 1 to 5.');

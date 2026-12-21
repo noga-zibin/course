@@ -112,6 +112,6 @@ export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuCount=0,menuEx
       {matchStatus&&<span data-testid="history-status" aria-live="polite" title={matchStatus} aria-label={matchStatus} dir="auto" style={{fontSize:timedRow||threeLines?12:14,fontWeight:600,lineHeight:timedRow?'13px':threeLines?'14px':'18px',wordBreak:timedRow?'break-all':'normal',color:'#d7e0ed',display:'-webkit-box',WebkitLineClamp:timedRow?2:matchClock?1:threeLines?3:2,WebkitBoxOrient:'vertical',overflow:'hidden',overflowWrap:'anywhere'}}>{statusText}</span>}
       {matchClock}
     </div>}
-    {docked?toolbarLinks(reportControls):reportControls}
+    {docked?toolbarLinks(reportControls,screen.width-insets.left-insets.right):reportControls}
   </div>;
 }

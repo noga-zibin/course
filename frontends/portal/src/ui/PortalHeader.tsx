@@ -3,8 +3,7 @@ import {drawerItemCount,drawerItems,type DrawerItemId} from '../core/presentatio
 import {badgeColor,CountBadge} from './CountBadge';
 import {PresenceDot} from './Presence';
 import React,{useId,useState} from 'react';
-import {Image,Platform,Pressable,StyleSheet,Text,View,useWindowDimensions} from 'react-native';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {Image,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
 import type {Account,AttentionCounts} from '../core/types';
 import {recordDiagnosticEvent} from '../core/diagnostics';
 import {copyText,unreadMessageLabel} from '../platform/i18n';
@@ -37,33 +36,33 @@ function AccountActions({account,baseUrl,unread,ready,onAccount,onNotifications,
     </Pressable>;
   })}</>;
 }
-export function ToolbarLinks({onAgent,onMatchChat,onGames,navigation,centered,turnStatus,clock,reportControls,...actions}:Actions&{
-  onAgent?:()=>void;onMatchChat?:()=>void;onGames:()=>void;navigation:PageNavigation;centered:boolean;turnStatus?:string;clock?:React.ReactNode;reportControls:React.ReactNode;
+export function ToolbarLinks({safeWidth,inMatch,onAgent,onMatchChat,onGames,navigation,centered,turnStatus,clock,reportControls,...actions}:Actions&{
+  safeWidth:number;inMatch:boolean;onAgent?:()=>void;onMatchChat?:()=>void;onGames:()=>void;navigation:PageNavigation;centered:boolean;turnStatus?:string;clock?:React.ReactNode;reportControls:React.ReactNode;
 }){
-  const {width}=useWindowDimensions(),insets=useSafeAreaInsets();
   const {onBack,canGoBack,onForward}=navigation;
-  const safeWidth=width-insets.left-insets.right;
   const tight=safeWidth<(onAgent?380:336);
-  const tiny=!!onAgent&&!!onMatchChat&&safeWidth<360;
-  const markSize=centered||tiny?18:28;
-  const defaultButtonWidth=tiny?28:tight?s.tightButton.width:s.iconButton.width;
-  const buttonCount=3+Number(!!onAgent)+Number(!!onMatchChat)+Number(!!onForward);
-  const reportWidth=(onMatchChat?2:1)*DOCKED_REPORT_BUTTON_WIDTH;
-  const brandWidth=markSize+2*s.brand.paddingHorizontal;
-  // The dock uses 10px of side margins, a 2px border, and a 44px menu
-  // slot. The five game replay buttons share the row in wide layouts.
-  const dockWidth=12+44*(onMatchChat&&!splitMatchRemote(safeWidth)?6:1);
-  const buttonWidth=onForward&&!centered
-    ? Math.max(24,Math.min(defaultButtonWidth,Math.floor((safeWidth-dockWidth-reportWidth-brandWidth)/buttonCount)))
+  const defaultButtonWidth=tight?s.tightButton.width:s.iconButton.width;
+  const sharedRow=inMatch&&!centered&&!splitMatchRemote(safeWidth);
+  // Reserve the dock margins and border, menu, replay buttons and status margins.
+  const dockWidth=12+44+(sharedRow?5*44+16:0);
+  const reportWidth=(inMatch?2:1)*DOCKED_REPORT_BUTTON_WIDTH;
+  const available=safeWidth-dockWidth-reportWidth;
+  const requiredButtons=3+Number(!!onAgent)+Number(!!onForward);
+  // Drop the games shortcut first, then chat, before shrinking the remaining targets.
+  const showChat=!!onMatchChat&&available>=(requiredButtons+1)*defaultButtonWidth;
+  const buttonCount=requiredButtons+Number(showChat);
+  const markSize=centered?18:28;
+  const logoWidth=markSize+2*s.brand.paddingHorizontal;
+  const showBrand=!inMatch||centered||available>=buttonCount*s.iconButton.width+logoWidth;
+  const brandWidth=showBrand?logoWidth:0;
+  const buttonWidth=(inMatch||onForward)&&!centered
+    ? Math.max(24,Math.min(defaultButtonWidth,Math.floor((available-brandWidth)/buttonCount)))
     : defaultButtonWidth;
-  const actionWidth=buttonCount*buttonWidth+reportWidth+(tiny&&!onForward?16:0);
-  // The turn summary and links share the remaining row equally. Reserve
-  // the full wordmark on the links side only if the summary still has
-  // 160px plus its two 8px margins with all five replay buttons present.
-  const sharedRow=onMatchChat&&!centered&&!splitMatchRemote(safeWidth);
+  const actionWidth=buttonCount*buttonWidth+reportWidth;
   const wordmarkWidth=88;
-  const short=safeWidth<(onMatchChat?480:390)||Boolean(sharedRow&&safeWidth-dockWidth-actionWidth-brandWidth-wordmarkWidth<176)||
-    Boolean(onForward&&!centered&&safeWidth-dockWidth-actionWidth-brandWidth<88);
+  const remaining=safeWidth-dockWidth-actionWidth-brandWidth;
+  const short=safeWidth<(inMatch?480:390)||(sharedRow&&remaining-wordmarkWidth<160)||
+    Boolean(onForward&&!centered&&remaining<wordmarkWidth);
   const historyButton=(kind:'back'|'forward',onPress:()=>void,disabled:boolean)=><Pressable
     testID={`toolbar-${kind}`} accessibilityRole="button" accessibilityLabel={pageLabels[kind]()} disabled={disabled}
     onPress={onPress} style={({pressed})=>[s.iconButton,{width:buttonWidth},pressed&&s.pressed,disabled&&s.disabled]}>
@@ -73,7 +72,7 @@ export function ToolbarLinks({onAgent,onMatchChat,onGames,navigation,centered,tu
     {historyButton('back',onBack,!actions.ready||!canGoBack)}
     {onForward&&historyButton('forward',onForward,!actions.ready)}
   </>;
-  const brand=<Pressable accessibilityRole="button" accessibilityLabel="BuildPlay" accessibilityHint={copyText('Back to games')}
+  const brand=showBrand&&<Pressable accessibilityRole="button" accessibilityLabel="BuildPlay" accessibilityHint={copyText('Back to games')}
     testID="toolbar-brand" onPress={onGames} style={({pressed})=>[s.brand,centered&&s.centerBrand,pressed&&s.pressed]}>
     <Image accessible={false} source={require('../../assets/home-mark.png')} style={{width:markSize,height:markSize}}/>{!short&&<Text numberOfLines={1} style={s.wordmark}>BuildPlay</Text>}
     {centered&&<Text testID="toolbar-return-label" numberOfLines={1} style={s.brandReturn}>{copyText('Back to games')}</Text>}
@@ -92,10 +91,10 @@ export function ToolbarLinks({onAgent,onMatchChat,onGames,navigation,centered,tu
     </View>:<>{historyButtons}{brand}{agent}</>}
     {centered?clock:<View style={{flex:1}}/>}
     {centered&&agent}
-    {onMatchChat&&<Pressable testID="toolbar-match-chat" accessibilityRole="button" accessibilityLabel={copyText('Chats')}
+    {showChat&&<Pressable testID="toolbar-match-chat" accessibilityRole="button" accessibilityLabel={copyText('Chats')}
       style={[s.iconButton,{width:buttonWidth}]} onPress={onMatchChat}><NavigationGlyph kind="chats"/></Pressable>}
     {reportControls}
-    <AccountActions {...actions} compact tight={tight} buttonWidth={onForward?buttonWidth:undefined}/>
+    <AccountActions {...actions} compact tight={tight} buttonWidth={buttonWidth}/>
   </View>;
 }
 type Destination='games'|'matches'|'chats'|'calls'|'store'|'daily-seed'|'streak'|'leaderboard'|'record'|'build'|'feedback'|'approvals'|'analytics';
