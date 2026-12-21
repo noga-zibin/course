@@ -17,7 +17,7 @@ from game_platform import messenger_feed as feed, messenger_inbox as previews, p
 from game_platform.cosmetics import public_appearance
 from game_platform.models import UserNotification
 from game_platform.push import PushMessage, private_chat_alert
-from game_platform.query_store import retry_transaction
+from game_platform.query_store import key, retry_transaction
 from game_platform.schemas import CurrentMatchOut
 
 
@@ -172,6 +172,15 @@ def contact_matches(platform, owner, identifiers):
     return list(found.values())
 
 
+def contact_receipt(store, owner_id, peer_id):
+    return store.ref("contact_notices", json.dumps([owner_id, peer_id]))
+
+
+def contact_key(owner_id, identifier):
+    # Compare a current verified login without copying the address into the receipt.
+    return key(json.dumps([owner_id, identifier.strip().lower()]))
+
+
 def check_address_book_page(platform, caller_id, after):
     store = ensure_store(platform)
     with platform._lock:
@@ -180,11 +189,20 @@ def check_address_book_page(platform, caller_id, after):
         contacts = [{key: doc.to_dict()[key] for key in ("name", "identifiers")} for doc in docs[:25]]
         hits = contact_matches(platform, owner, (i for row in contacts for i in row["identifiers"]))
         notifications = []
+        matched = {}
+        for hit in hits:
+            matched.setdefault(hit["id"], set()).add(contact_key(owner.id, hit["identifier"]))
         for friend in {hit["id"]: hit for hit in hits}.values():
-            receipt = store.ref("contact_notices", json.dumps([owner.id, friend["id"]]))
-            if store.raw_get(receipt):
+            receipt = contact_receipt(store, owner.id, friend["id"])
+            previous = store.raw_get(receipt)
+            # A contact can match several logins across separate pages. The
+            # existing clear-contacts path deletes these records with the book.
+            keys = matched[friend["id"]] | set((previous or {}).get("matches", ()))
+            updated = {"owner": owner.id, "matches": sorted(keys)}
+            if previous != updated:
+                store.raw_put(receipt, updated)
+            if previous:
                 continue
-            store.raw_put(receipt, {"owner": owner.id})
             notifications.append(UserNotification(
                 id=platform._new_notification_id(), event="contact_on_buildplay",
                 title="A contact is on BuildPlay", body=friend["name"],
@@ -230,12 +248,48 @@ def participants(platform, room):
     return [user for uid in room["members"] if (user := platform._opponent_account(uid)) is not None]
 
 
-def chat_allowed(users):
-    return all(a.can_chat_with(b) for a, b in combinations(users, 2))
+def saved_contact_matches(store, owner, peer, receipt):
+    if not receipt or receipt["owner"] != owner.id:
+        return False
+    matches = receipt.get("matches", ())
+    for link in peer.linked_accounts:
+        if link.kind in ("email", "phone"):
+            value = link.identifier
+        elif link.kind == "google":
+            # Only the verified Google discovery email is eligible. A profile
+            # email may be unverified or may have changed since the import.
+            verified = store.raw_get(store.ref("messenger_discovery", "subject/" + link.identifier))
+            value = verified and verified.get("email")
+        else:
+            continue
+        if value and contact_key(owner.id, value) in matches:
+            return True
+    return False
 
 
-def require_chat(users):
-    if not chat_allowed(users):
+def restricted_pairs(platform, users):
+    """Only random pairs without a verified match in either saved book need consent."""
+    pairs = [(a, b) for a, b in combinations(users, 2) if a.has_random_history(b)]
+    directions = [(owner, peer) for a, b in pairs for owner, peer in ((a, b), (b, a))
+                  if not owner.has_block_with(peer) and any(
+                      link.kind in ("phone", "email", "google") for link in peer.linked_accounts)]
+    if not directions:
+        return pairs
+    store = ensure_store(platform)
+    # One bounded batch for the room, independent of address book size.
+    with store.atomic():
+        receipts = store._get_all([contact_receipt(store, a.id, b.id) for a, b in directions])
+        connected = {frozenset((a.id, b.id)) for (a, b), receipt in zip(directions, receipts)
+                     if saved_contact_matches(store, a, b, receipt)}
+    return [(a, b) for a, b in pairs if frozenset((a.id, b.id)) not in connected]
+
+
+def chat_allowed(pairs):
+    return all(a.has_mutual_chat_consent(b) for a, b in pairs)
+
+
+def require_chat(platform, users):
+    if not chat_allowed(restricted_pairs(platform, users)):
         raise HTTPException(403, "Conversation unavailable")
 
 
@@ -244,10 +298,14 @@ def chat_permissions(platform, room, caller):
     viewer = next((user for user in users if user.id == caller), None)
     if not viewer:
         raise HTTPException(403, "Conversation unavailable")
+    pairs = restricted_pairs(platform, users)
     # Only disclose the caller's own choices, never another pair's choices.
-    return {"allowed": chat_allowed(users), "peers": {
-        peer.id: peer.id in viewer.chat_consent_ids for peer in users if viewer.needs_chat_consent(peer)
-    }}
+    peers = {}
+    for a, b in pairs:
+        if caller in (a.id, b.id):
+            peer = b if a.id == caller else a
+            peers[peer.id] = peer.id in viewer.chat_consent_ids
+    return {"allowed": chat_allowed(pairs), "peers": peers}
 
 
 def thread(platform, members, title=""):
@@ -260,7 +318,7 @@ def thread(platform, members, title=""):
         return feed.public_room(room)
     users = [platform._resolve_replaced(platform._require_user(i)) for i in ids]
     if title:
-        require_chat(users)
+        require_chat(platform, users)
     room = {"id": room_id, "title": title, "members": {u.id: u.display_name for u in users}}
     store.raw_put(ref, room)
     return room
@@ -278,7 +336,7 @@ def deliver(platform, room, sender, kind, text, nonce, *, notify=True, attachmen
     # Only server-generated match cards and validated in-match reactions
     # can pass while consent is pending. Client-supplied text never can.
     if match is None and not preset_reaction:
-        require_chat([platform._resolve_replaced(u) for u in users])
+        require_chat(platform, [platform._resolve_replaced(u) for u in users])
     event = {"id": str(nonce), "room": room, "sender": sender, "kind": kind, "text": text}
     if match is not None:
         game = store.get_game_version_without_code(match.game_id, match.game_version)
@@ -458,7 +516,7 @@ def install(app):
             room = room_for(platform, caller_id, room_id)
             user = platform._require_user(caller_id)
             target = next((u for u in participants(platform, room) if u.id == body.peer), None)
-            if not target or not user.needs_chat_consent(target) or (body.allowed and user.has_block_with(target)):
+            if not target or not restricted_pairs(platform, (user, target)) or (body.allowed and user.has_block_with(target)):
                 raise HTTPException(403, "Conversation unavailable")
             ids = user.chat_consent_ids - {target.id, *target.replaced_user_ids}
             if body.allowed:
@@ -485,7 +543,7 @@ def install(app):
             room = room_for(platform, caller_id, room_id)
             if len(room["members"]) < 3:
                 raise HTTPException(400, "Only group chats can be renamed")
-            require_chat(participants(platform, room))
+            require_chat(platform, participants(platform, room))
             if room.get("title") == title:
                 return previews.public(previews.load(store, caller_id, room_id))
             store.raw_put(store.ref("messenger_rooms", room_id), dict(room, title=title))

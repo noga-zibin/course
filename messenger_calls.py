@@ -91,7 +91,7 @@ def ice_servers(user):
 
 def install(app):
     from game_platform.api import Platform, CallerId, _match_out
-    from game_platform.messenger import deliver, ensure_store, room_for, thread
+    from game_platform.messenger import chat_allowed, deliver, ensure_store, restricted_pairs, room_for, thread
     from game_platform.query_store import retry_transaction
     lock = threading.RLock()
     calls = {}
@@ -129,8 +129,8 @@ def install(app):
         if not peers:
             calls.pop(key, None)
 
-    def unavailable(user, other):
-        return user.has_block_with(other) or not user.can_chat_with(other)
+    def unavailable(platform, user, other):
+        return user.has_block_with(other) or not chat_allowed(restricted_pairs(platform, (user, other)))
 
     def accept(platform, room_id, call_id, caller, members):
         store = platform._store
@@ -142,7 +142,7 @@ def install(app):
                 raise HTTPException(410, "Call ended")
             user = platform._require_user(caller)
             participants = members | {invite["sender"]}
-            if any(unavailable(user, platform._resolve_replaced(platform._require_user(i))) for i in participants):
+            if any(unavailable(platform, user, platform._resolve_replaced(platform._require_user(i))) for i in participants):
                 raise HTTPException(403, "Call unavailable")
             if "answered_by" in invite:
                 update = {}
@@ -174,7 +174,7 @@ def install(app):
         if caller not in peers:
             raise HTTPException(410, "Call ended")
         user = platform._require_user(caller)
-        if any(unavailable(user, platform._resolve_replaced(platform._require_user(i))) for i in peers):
+        if any(unavailable(platform, user, platform._resolve_replaced(platform._require_user(i))) for i in peers):
             if len(peers) == 2:
                 finish_interval(platform, *key, time.time_ns() // 1_000_000)
             del peers[caller]
@@ -231,7 +231,7 @@ def install(app):
                            and caller_id not in invite.get("declined", ())
                            and caller_id not in calls.get((room_id, call_id), {}))
             if ringing:
-                ringing = not unavailable(platform._require_user(caller_id), platform._require_user(invite["sender"]))
+                ringing = not unavailable(platform, platform._require_user(caller_id), platform._require_user(invite["sender"]))
             return {"ringing": ringing, "members": room["members"]}
 
     @app.post(prefix + "/decline")

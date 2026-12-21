@@ -1,5 +1,6 @@
 """Messenger delivery, incremental reads, contact discovery and blocking."""
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 import uuid
 
@@ -270,21 +271,37 @@ def test_contact_import_returns_only_matched_verified_identifiers():
     assert {r["id"] for r in rows} == {friend.id}
 
 
-@pytest.mark.parametrize("kind,identifier", [("phone", "+12125550123"), ("google", "sam@example.test")])
-def test_one_sided_contact_match_allows_messages_without_exposing_login(kind, identifier):
+@pytest.mark.parametrize("kind,identifier", [
+    ("phone", "+12125550123"), ("google", "sam@example.test"), ("email", "sam@example.test"),
+])
+@pytest.mark.parametrize("random_first", [True, False])
+def test_one_sided_contact_match_allows_messages_without_exposing_login(kind, identifier, random_first):
     api = Api(store=query_store("contact_chat"))
     owner, peer = [api.new_user(name) for name in ("Owner", "Sam")]
     api.platform.login_with_linked_account(
         kind=kind, identifier="sam-subject" if kind == "google" else identifier,
         email=identifier if kind == "google" else "", display_name="Sam", as_user_id=peer,
     )
+    room = api.ok("POST", "/messenger/rooms", as_user=owner, json={"members": [peer]})
+    path = "/messenger/rooms/" + room["id"]
+
+    def record_random_match():
+        for player, other in ((owner, peer), (peer, owner)):
+            user = api.platform.get_user(player)
+            api.platform._store.put_user(replace(user, previous_opponent_ids=frozenset({other})))
+
+    if random_first:
+        record_random_match()
+        # A transient lookup alone does not establish a saved connection.
+        api.ok("POST", "/messenger/contacts", as_user=owner, json={"identifiers": [identifier]})
+        assert not api.ok("GET", path, as_user=owner)["communication"]["allowed"]
     contact = {"name": "Saved nickname", "identifiers": [identifier]}
     api.ok("PUT", "/messenger/contacts", as_user=owner, json={"contacts": [contact]})
     hits = api.ok("POST", "/messenger/contacts/refresh", as_user=owner)["matches"]
     assert [hit["id"] for hit in hits] == [peer]
-    room = api.ok("POST", "/messenger/rooms", as_user=owner, json={"members": [peer]})
+    if not random_first:
+        record_random_match()
     assert identifier not in json.dumps(api.ok("GET", "/users/" + peer, as_user=owner))
-    path = "/messenger/rooms/" + room["id"]
     for sender, recipient in ((owner, peer), (peer, owner)):
         text = {"kind": "text", "text": "Hello", "nonce": str(uuid.uuid4())}
         api.ok("POST", path, as_user=sender, json=text)
@@ -292,6 +309,18 @@ def test_one_sided_contact_match_allows_messages_without_exposing_login(kind, id
         assert page["communication"] == {"allowed": True, "peers": {}}
         assert any(item["id"] == text["nonce"] for item in page["items"])
         assert identifier not in json.dumps(page)
+    api.ok("PUT", "/messenger/blocks/" + owner, as_user=peer)
+    blocked = {"kind": "text", "text": "Hello", "nonce": str(uuid.uuid4())}
+    assert api.request("POST", path, as_user=owner, json=blocked).status_code == 403
+    api.ok("PUT", "/messenger/blocks/" + owner + "?blocked=false", as_user=peer)
+    assert api.ok("GET", path, as_user=peer)["communication"]["allowed"]
+    if random_first:
+        api.ok("DELETE", "/messenger/contacts", as_user=owner)
+    else:
+        api.platform.unlink_login(caller_id=peer, kind=kind,
+                                  identifier="sam-subject" if kind == "google" else identifier)
+    assert not api.ok("GET", path, as_user=owner)["communication"]["allowed"]
+    assert api.request("POST", path, as_user=peer, json=blocked).status_code == 403
 
 
 def test_saved_contacts_are_private_and_notify_once_when_a_contact_joins():

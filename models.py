@@ -379,7 +379,7 @@ class User:
         ):
             object.__setattr__(self, "display_name", "Player")
 
-    def needs_chat_consent(self, other: "User") -> bool:
+    def has_random_history(self, other: "User") -> bool:
         def met_randomly(owner, peer):
             ids = (peer.id, *peer.replaced_user_ids)
             return (not owner.previous_opponent_ids.isdisjoint(ids)
@@ -387,10 +387,8 @@ class User:
 
         return self.id != other.id and (met_randomly(self, other) or met_randomly(other, self))
 
-    def can_chat_with(self, other: "User") -> bool:
-        return not self.needs_chat_consent(other) or (
-            other.id in self.chat_consent_ids and self.id in other.chat_consent_ids
-        )
+    def has_mutual_chat_consent(self, other: "User") -> bool:
+        return other.id in self.chat_consent_ids and self.id in other.chat_consent_ids
 
     def has_individual_block(self, other: "User") -> bool:
         return bool(self.blocked_user_ids.intersection((other.id, *other.replaced_user_ids)))

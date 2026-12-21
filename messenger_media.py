@@ -36,7 +36,7 @@ def install(app):
                      caller_id: CallerId, filename: str = Query(min_length=1, max_length=200)):
         store = ensure_store(platform)
         def check_room():
-            require_chat(participants(platform, room_for(platform, caller_id, room_id)))
+            require_chat(platform, participants(platform, room_for(platform, caller_id, room_id)))
         await run_in_threadpool(check_room)
         directory = owner_directory(store, caller_id)
         if re.search(r"[\\/\x00-\x1f\x7f]", filename) or filename.strip() in ("", ".", ".."):
