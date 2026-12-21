@@ -451,7 +451,7 @@ function EdgeState({mode,p,match}){
       mode==='counted'||mode==='streak'?<DailyBadge onBalanceChanged={()=>{}}/>:
       mode==='entry'?<PageContent page="matches"><Matches onOpenCode={async()=>{}}/></PageContent>:
       mode==='rating'?<GameVoteCard gameTitle="Tic-tac-toe" match={{...match,status:'over',end_reason:'finished'}}/>:
-      mode.startsWith('sharing')?<SharingState mode={mode} base={p.baseUrl} id={p.account.id}/>:
+      mode.startsWith('sharing')?<BuildSharingSettings base={p.baseUrl} account={p.account}/>:
       mode==='permissions'?<NotificationPreferences/>:
       mode==='inbox'?<NotificationInbox visible onClose={()=>{}} onOpen={async()=>{}}/>:
       mode.startsWith('analytics')?<PageContent page="analytics"><Analytics/></PageContent>:
@@ -480,25 +480,4 @@ function Looks({page}){
       </PlayerIdentity>;
     })}
   </View>;
-}
-
-
-function SharingState({mode,base,id}){
-  const [ready,setReady]=React.useState(false);
-  React.useEffect(()=>{
-    const storage=window.BuildPlayStorage;
-    const key='buildplay.ai.build.openai.v1.'+JSON.stringify([base,id]);
-    const read=storage.getItem;
-    if(mode==='sharing'){
-      void storage.setItem(key,'allowed').then(()=>setReady(true));
-    }else{
-      storage.getItem=async name=>{
-        if(name===key)throw Error('Storage unavailable');
-        return read(name);
-      };
-      setReady(true);
-    }
-    return ()=>{storage.getItem=read;};
-  },[mode,base,id]);
-  return ready?<BuildSharingSettings base={base} id={id}/>:null;
 }

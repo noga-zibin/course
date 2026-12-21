@@ -197,6 +197,8 @@ for(const [mode,text] of Object.entries({
   'analytics-loading':'Loading…',analytics:'Peak live users',
 })){
   test('additional account and sharing states · '+mode,async({page})=>{
+    if(mode.startsWith('sharing'))await page.route('**/me/consents',route=>mode==='sharing'
+      ?route.fulfill({json:{build:'allow:visual'}}):route.abort('failed'));
     if(['analytics','counted','streak'].includes(mode))await page.clock.setFixedTime(new Date('2026-12-19T12:00:00Z'));
     if(mode==='visitor'){
       let release!:()=>void;
