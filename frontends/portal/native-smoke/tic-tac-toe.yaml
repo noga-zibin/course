@@ -8,7 +8,15 @@ name: Play one offline Tic-tac-toe turn
     when:
       platform: iOS
     commands:
+      - extendedWaitUntil:
+          visible: '^Match menu$'
+          timeout: 60000
       - openLink: ${LOCAL_ROUTE}
+      # Wait for iOS to present the prompt or deliver the link before
+      # evaluating the one-time confirmation condition below.
+      - extendedWaitUntil:
+          visible: '^(Open in [“"]BuildPlay[”"]\?|Single-player matches)$'
+          timeout: 60000
 # A fresh iOS simulator can ask for confirmation before delivering the deep link.
 - runFlow:
     when:
@@ -35,8 +43,9 @@ name: Play one offline Tic-tac-toe turn
     timeout: 15000
 - assertVisible: '^Cell 6$'
 - tapOn: '^Match menu$'
+# A busy simulator can spend over ten seconds on one scroll and hierarchy read.
 - scrollUntilVisible:
     element: '^1 move .*Pass and play$'
     direction: DOWN
-    timeout: 20000
+    timeout: 60000
 - takeScreenshot: tic-tac-toe-turn
