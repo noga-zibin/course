@@ -103,7 +103,7 @@ for name in ['components','Daily','Badges','ContactSelection','AccountDialog','S
     if name=='screens':
         # A resting horizontal match row can still flash its Android thumb
         # during deletion updates, independently of the outer scroll view.
-        carousel='<ScrollView testID={testID} horizontal '
+        carousel='testID={testID} horizontal '
         assert data.count(carousel)==1
         data=data.replace(carousel,carousel+"showsHorizontalScrollIndicator={Platform.OS!=='android'} ")
     if name=='Badges':
@@ -120,7 +120,7 @@ for name in ['components','Daily','Badges','ContactSelection','AccountDialog','S
         data=data.replace(account_scroll,'scrollRef={globalThis.reviewDialog=loginScroll}')
     if name=='components':
         # Capture the resting dialog without Android's fading scroll indicator.
-        dialog_scroll='<ScrollView ref={scrollRef}'
+        dialog_scroll="ref={scrollRef} testID={web?'portal-dialog-scroll':undefined}"
         assert data.count(dialog_scroll)==1
         data=data.replace(dialog_scroll,dialog_scroll+" showsVerticalScrollIndicator={Platform.OS!=='android'}")
         data=data.replace('<Modal visible=', '<ReviewModal visible=').replace('</Modal>', '</ReviewModal>')

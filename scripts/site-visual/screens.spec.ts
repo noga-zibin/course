@@ -433,9 +433,9 @@ test('Build history, game link, delete confirmation, detailed response and attac
   const item={id,title,state:'closed',game_id:'tictactoe',game_name:'Tic-tac-toe',created_at:at,updated_at:at};
   let releaseHistory=()=>{};
   const historyReady=new Promise<void>(resolve=>{releaseHistory=resolve;});
-  await page.route('**/me/feedback',async route=>{
+  await page.route('**/me/feedback?limit=8',async route=>{
     await historyReady;
-    await route.fulfill({json:{items:[item]}});
+    await route.fulfill({json:{items:[item],next_cursor:null}});
   });
   await page.route('**/me/feedback/'+id,route=>route.fulfill({json:{...item,text:'Show the last move',
     attachments:[{name:'notes.txt',mime:'text/plain'}]}}));

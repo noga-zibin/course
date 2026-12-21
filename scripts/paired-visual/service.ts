@@ -103,11 +103,10 @@ export function services(state){
         if(state==='safety-error')throw Error('Failed');
         return {};
       }
-      if(path==='/me/feedback'){
+      if(path==='/me/feedback?limit=8'){
         if(state==='build-loading')return new Promise(()=>{});
-        if(state==='build-empty')return {items:[]};
         if(state==='build-error')throw Error('History unavailable');
-        return {items:[summary]};
+        return {items:state==='build-empty'?[]:[summary],next_cursor:null};
       }
       if(path==='/me/feedback-approvals'){
         if(state==='approvals-error')throw Error('Approvals unavailable');
