@@ -441,9 +441,16 @@ test('a guest opens the invitation without an empty list and can play again when
   const first=page.getByRole('button',{name:'Cell 1',exact:true});
   await submit.click().then(()=>expect(first).toBeEnabled({timeout:15000}));
   expect(await page.locator('html').getAttribute('data-empty-matches')).toBeNull();
-  await first.click();
   const prompt=page.getByRole('heading',{name:'Know when it’s your turn',exact:true});
+  // The prompt mounts after the server confirms the move. Let the gallery
+  // observe the dialog's fade from its start, even on a slow confirmation.
+  await first.click().then(()=>prompt.waitFor());
   await expect(prompt).toBeVisible();
+  const enable=page.getByRole('button',{name:'Enable notifications',exact:true});
+  await expect(enable).toBeEnabled();
+  await expect(enable).toBeInViewport({ratio:1});
+  await expect(page.getByRole('button',{name:'Not now',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('guest-invite-turn-prompt.png')});
   await move(request,host,match.id,3,1);
   const second=page.getByRole('button',{name:'Cell 2',exact:true});
   await expect(prompt).toHaveCount(0,{timeout:15000}).then(()=>expect(second).toBeEnabled());

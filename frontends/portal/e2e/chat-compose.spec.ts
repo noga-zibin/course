@@ -371,7 +371,7 @@ test('a cached conversation resumes both cursors and applies a read receipt with
   expect(requested.every(query=>query.includes('after=123'))).toBe(true);
 });
 
-test('day headings stay pinned while scrolling messages and an existing multiplayer match',async({page,request})=>{
+test('day headings stay pinned while scrolling messages and an existing multiplayer match',async({page,request},info)=>{
   await page.setViewportSize({width:390,height:844});
   const owner=await createUser(request,uniqueName('Host')),peer=await createUser(request,uniqueName('Friend'));
   const gameName=uniqueName('Chat Tic-tac-toe'),gameId=await createGame(request,gameName);
@@ -400,27 +400,33 @@ test('day headings stay pinned while scrolling messages and an existing multipla
   await page.route(new RegExp(thread+'(?:[?].*)?$'),r=>r.fulfill({json:{
     items:new URL(r.request().url()).searchParams.has('after')?[]:items,older:null,room,
   }}));
-  await page.goto('/portal#chat='+room.id);
+  const transcript=page.getByTestId('chat-transcript');
+  const outgoing=transcript.getByText('Today message 19',{exact:true});
+  const atBottom=()=>transcript.evaluate(node=>node.scrollTop>0&&node.scrollHeight-node.clientHeight-node.scrollTop<=2);
+  // The pinned day can appear before the last bubble clears the composer.
+  // Check the app's own scroll position before capturing the opened room.
+  await page.goto('/portal#chat='+room.id)
+    .then(()=>outgoing.waitFor())
+    .then(()=>expect.poll(atBottom).toBe(true));
   const headings=page.getByRole('heading').filter({hasText:/^(Friday|Yesterday|Today)$/});
   await expect(page.getByTestId('chat-pinned-day').getByRole('heading')).toHaveText('Today');
-  const transcript=page.getByTestId('chat-transcript');
   await expect(transcript.getByText('12:00 PM',{exact:true})).toHaveCount(0);
   await expect(transcript.getByText('11:55 PM',{exact:true})).toHaveCount(0);
   await expect(transcript.getByText('12:05 AM',{exact:true}).last()).toBeVisible();
-  const outgoing=transcript.getByText('Today message 19',{exact:true});
   const incoming=transcript.getByText('מה שלומך?',{exact:true});
-  await expect(outgoing).toBeInViewport();
-  await expect(incoming).toBeInViewport();
+  await expect(outgoing).toBeInViewport({ratio:1});
+  await expect(incoming).toBeInViewport({ratio:1});
   await expect(incoming).toHaveCSS('direction','rtl');
   const incomingBox=(await incoming.boundingBox())!;
   expect(incomingBox.x+incomingBox.width).toBeLessThan((await outgoing.boundingBox())!.x);
   const chatBar=page.getByTestId('chat-bar');
   await expect(chatBar.getByRole('button',{name:'Audio call',exact:true})).toBeVisible();
   await expect(chatBar.getByRole('button',{name:'Video call',exact:true})).toBeVisible();
+  await page.screenshot({path:info.outputPath('pinned-today-at-bottom.png')});
   await chatBar.getByRole('button',{name:'Menu',exact:true}).click();
   await expect(page.getByTestId('portal-drawer')).toBeVisible();
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
-  await expect.poll(()=>transcript.evaluate(node=>node.scrollTop>0&&node.scrollHeight-node.clientHeight-node.scrollTop<=2)).toBe(true);
+  await expect.poll(atBottom).toBe(true);
   const composer=page.getByRole('textbox',{name:'Message',exact:true});
   const send=page.getByRole('button',{name:'Send',exact:true});
   await expect(composer).toBeInViewport({ratio:1});
