@@ -207,8 +207,14 @@ data=path.read_text().replace('source={{uri}}',
     "source={{html:require('../../reader.json')[page.id.slice(1)]}} onLoad={()=>{globalThis.reviewPageLoaded=page.id;}}")
 assert 'globalThis.reviewPageLoaded' in data
 path.write_text(data.replace('if(url===uri)', "if(url==='about:blank'||url===uri)"))
+# Bind this signal to the sized plot, which only mounts after data and
+# the graph's measured width are available. The loading card has no plot.
 path=portal/'src/ui/Analytics.tsx'
-path.write_text(path.read_text().replace('function AcquisitionTables(', 'export function AcquisitionTables('))
+data=path.read_text().replace('function AcquisitionTables(', 'export function AcquisitionTables(')
+chart='{width>0&&<View pointerEvents="none"><Svg width={width} height={240}>'
+assert data.count(chart)==1
+path.write_text(data.replace(chart,chart.replace('<View ', '<View onLayout={globalThis.reviewChart} ')))
+
 path=portal/'src/ui/AIConsent.tsx'
 path.write_text(path.read_text().replace('void getItem(key).then(value',
     "void (id==='sharing'?Promise.resolve('allowed'):id==='sharing-error'?Promise.reject(Error('Unavailable')):getItem(key)).then(value"))

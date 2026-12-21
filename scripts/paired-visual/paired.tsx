@@ -97,6 +97,8 @@ export default function Paired(){
         };
         let claimed=false;
         globalThis.reviewClaimed=({nativeEvent:{layout}})=>{claimed=layout.height>0;};
+        let chartReady=false;
+        globalThis.reviewChart=({nativeEvent:{layout}})=>{chartReady=layout.width>0&&layout.height>0;};
         let standings='';
         globalThis.reviewStandings=date=>({nativeEvent:{layout}})=>{
           if(layout.width>0&&layout.height>0)standings=date;
@@ -135,6 +137,8 @@ export default function Paired(){
             registered('Claim')===(state==='ready')&&claimed===(state==='claimed'),'daily missions, milestone and challenge controls');
         }
         if(state==='error')await waitForLayout(()=>registered('Try again'),'unavailable challenge');
+        if(state==='platform-edge-analytics')await waitForLayout(
+          ()=>chartReady&&registered('Zoom in'),'populated analytics graph');
         if(state==='record'){
           await waitForLayout(()=>['first-match','first-win','five-wins'].every(id=>
             badges.has(id)&&registered('pass-tier-'+id)),'earned, claimable and locked badges');
@@ -299,7 +303,7 @@ export default function Paired(){
         // These layouts can arrive before their rating text, reaction
         // animations and store labels reach the native compositor. Start the
         // settle interval only after that render has had a frame to paint.
-        if(Platform.OS!=='web'&&['platform-edge-stakes','platform-reactions','shop+Manage equipped items'].includes(key)){
+        if(Platform.OS!=='web'&&['ready','platform-edge-analytics','platform-edge-stakes','platform-reactions','shop+Manage equipped items'].includes(key)){
           await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
         }
         await delay(state.startsWith('reader-')?900:state==='tutorial'?1500:420);
