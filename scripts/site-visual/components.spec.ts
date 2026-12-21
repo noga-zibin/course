@@ -429,7 +429,7 @@ test('paid match creation with insufficient funds',async({page})=>{
   await expect(setup.getByText('Not enough tokens to create a match.')).toBeVisible();
 });
 
-test('approvals recover from a failed poll and keep a rejected decision visible',async({page})=>{
+test('approvals recover from a failed poll and keep a rejected decision visible',async({page},info)=>{
   const at='2026-12-18T15:00:00Z';
   await page.clock.install({time:new Date('2026-12-19T15:00:00Z')});
   const common={state:'pending_owner',created_at:at,updated_at:at,requested_at:at};
@@ -443,13 +443,17 @@ test('approvals recover from a failed poll and keep a rejected decision visible'
   await page.route('**/me/feedback-approvals',route=>++polls===1
     ?route.fulfill({status:400,json:{detail:'Review temporarily unavailable.'}})
     :route.fulfill({json:{items}}));
-  await page.route('**/me/feedback-approvals/'+items[0].id,route=>
-    route.fulfill({status:409,json:{detail:'This proposal has changed.'}}));
+  const revised='Explain how to verify a phone.';
+  await page.route('**/me/feedback-approvals/'+items[0].id,route=>{
+    items[0].proposal=revised;
+    return route.fulfill({status:409,json:{detail:'This proposal has changed.'}});
+  });
   await page.goto('/portal?visual-case=platform-edge-approvals-list');
   const dismiss=page.getByRole('button',{name:/^Don.t send$/});
   await dismiss.click();
   const outage=page.getByText('Review temporarily unavailable.',{exact:true});
-  await expect(outage).toBeInViewport();
+  await expect(outage).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('approvals-outage.png')});
   await page.clock.fastForward(16000);
   const phone=page.getByRole('link',{name:'+12025550123',exact:true});
   await expect(phone).toBeInViewport();
@@ -457,15 +461,25 @@ test('approvals recover from a failed poll and keep a rejected decision visible'
   await expect(outage).toHaveCount(0);
   await expect(page.getByText('Account email',{exact:true})).toBeInViewport();
   await expect(page.getByRole('link',{name:'ada@example.test'})).toHaveAttribute('href','mailto:ada@example.test');
+  await page.screenshot({path:info.outputPath('approvals-recovered.png')});
   const unavailable=page.getByText('Requester unavailable',{exact:true});
   await unavailable.scrollIntoViewIfNeeded();
+  // The requester label fits on phones before the rest of the card does.
+  const reports=page.getByRole('link',{name:'View report',exact:true});
+  await expect(reports).toHaveCount(2);
+  await reports.last().evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));
+  await expect(reports.last()).toBeInViewport({ratio:1});
   await expect(unavailable).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('approvals-missing-requester.png')});
   const refreshed=page.waitForResponse('**/me/feedback-approvals');
-  await page.getByRole('button',{name:'Approve',exact:true}).first().click();
-  await refreshed;
+  await page.getByRole('button',{name:'Approve',exact:true}).first().click()
+    .then(()=>refreshed)
+    .then(()=>expect(page.getByText(revised,{exact:true})).toBeVisible());
   const conflict=page.getByText('This proposal has changed.',{exact:true}).first();
-  await conflict.scrollIntoViewIfNeeded();
-  await expect(conflict).toBeInViewport();
+  await conflict.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));
+  await expect(conflict).toBeInViewport({ratio:1});
+  await expect(page.getByText(revised,{exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('approvals-conflict-after-refresh.png')});
 });
 
 for(const state of ['list','request']){
