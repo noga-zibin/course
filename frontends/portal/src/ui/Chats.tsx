@@ -1,6 +1,6 @@
 import {AgentMark} from './AgentMark';
 import {pageLabels} from './pageLabels';
-import {CHAT_BAR_HEIGHT,CHAT_DAY_HEIGHT,CHAT_INBOX_WIDTH,CHAT_SPLIT_WIDTH} from './ChatViewport';
+import {CHAT_BAR_HEIGHT,CHAT_INBOX_WIDTH,CHAT_SPLIT_WIDTH} from './ChatViewport';
 import {PageContent} from './PageLayout';
 import {portalDimensions} from '../core/api';
 import {SafetyReport} from './SafetyReport';
@@ -36,7 +36,8 @@ import type {ChatDraft,InAppNotification,Match} from '../core/types';
 import {matchGameName} from './match-game';
 import {isSinglePlayerMatch} from './match-kind';
 import {useReadNotifications} from './useReadNotifications';
-import {calendarDay,formatActivityTimestamp} from './activity-timestamp';
+import {formatActivityTimestamp} from './activity-timestamp';
+import {chatBubble,useChatDays,useToday} from './ChatTranscript';
 
 type Room={id:string;title:string;members:Record<string,string>};
 type Item={id:string;stamp:number;room:Room;sender:string;kind:'text'|'match'|'audio'|'video'|'photo'|'movie'|'file';text:string;match_event?:'joined'|'invited'|'rematch';match_id?:string;game_name?:string;pageIndex?:number;status?:'delivered'|'read'|'pending'|'sent'};
@@ -45,23 +46,6 @@ type Page={summaries?:Record<string,ListSummary>;items:Item[];older:number|null;
 // Older join records use the server's deterministic UUIDv5. Client invites used UUIDv4.
 const joinedMatch=(i:Item)=>i.kind==='match'&&(i.match_event?i.match_event==='joined':i.id[14]==='5');
 const summary=(i:Item)=>i.kind==='text'?i.text:i.kind==='photo'?'Photo':i.kind==='movie'?'Video':i.kind==='file'?i.text:i.match_event==='rematch'?'Rematch':joinedMatch(i)?'Joined the game':i.kind==='match'?'Game invitation':i.kind==='video'?'Video call':'Audio call';
-function useToday(){
-  const [today,setToday]=useState(()=>calendarDay(new Date()));
-  useEffect(()=>{
-    let timer:ReturnType<typeof setTimeout>;
-    function refresh(){
-      clearTimeout(timer);
-      const now=new Date(),next=new Date(now);
-      setToday(calendarDay(now));
-      next.setHours(24,0,0,0);
-      timer=setTimeout(refresh,next.getTime()-now.getTime());
-    }
-    refresh();
-    const subscription=AppState.addEventListener('change',state=>{if(state==='active')refresh();});
-    return ()=>{clearTimeout(timer);subscription.remove();};
-  },[]);
-  return today;
-}
 function Checks({status}:{status?:Item['status']}){
   if(status==='pending')return null;
   const double=status==='delivered'||status==='read';
@@ -453,7 +437,6 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
     }
   }
   timeline.sort((a,b)=>a.stamp-b.stamp);
-  const today=useToday();
   const profileFor=usePlayerProfiles(Object.keys(room.members),true);
   const direct=peer(room,me),profile=profileFor(direct);
   const heading=profile?.display_name||name(room,me);
@@ -482,7 +465,7 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
   };
   const renderRow=(row:TranscriptRow,showTime:boolean)=>{
     const time=showTime?formatActivityTimestamp(row.stamp,p.locale,{style:'time'}):'';
-    if(row.kind==='match')return <View style={[s.bubble,s.theirs]}>
+    if(row.kind==='match')return <View style={chatBubble(false)}>
       {!!time&&<Copy small muted>{time}</Copy>}
       <Button compact secondary onPress={()=>run(()=>openMatch(row.match.id))}>
         {matchGameName(row.match,p)||copyText('Multiplayer game')} · {copyText('Open match')}
@@ -490,7 +473,7 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
     </View>;
     if(row.kind==='draft'){
       const item=row.draft;
-      return <View style={[s.bubble,s.mine]} onLayout={item.id===followAttachment.current?()=>revealAttachment(item.id):undefined}>
+      return <View style={chatBubble(true)} onLayout={item.id===followAttachment.current?()=>revealAttachment(item.id):undefined}>
         <Copy selectable>{item.text}</Copy>
         <Copy small muted>{item.error||copyText(p.network?'Sending…':'Saved locally · waiting to sync')}</Copy>
         {!!item.error&&<Button compact secondary onPress={()=>run(()=>p.actions.removeChatDraft(item.id))}>{copyText('Remove')}</Button>}
@@ -502,7 +485,7 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
       ? <Text accessibilityRole="link" key={index} onPress={()=>run(()=>Platform.OS!=='web'&&openPlayerUrl?openPlayerUrl(part):Linking.openURL(part))} style={{textDecorationLine:'underline'}}>{part}</Text>
       : part);
     return <View collapsable={false} onLayout={own&&i.id===followAttachment.current?()=>revealAttachment(i.id):undefined}
-      ref={view=>{if(view)bubbles.current.set(messageKey(i),view);else bubbles.current.delete(messageKey(i));}} style={[s.bubble,own?s.mine:s.theirs]}>
+      ref={view=>{if(view)bubbles.current.set(messageKey(i),view);else bubbles.current.delete(messageKey(i));}} style={chatBubble(own)}>
         {group&&!own&&<PlayerName singleLine profile={sender} label={sender?.display_name||room.members[i.sender]}
           style={{fontSize:13,...(!sender?.name_color&&!sender?.name_effect&&{color:colors.blue})}}/>}
         {['photo','movie','file'].includes(i.kind)?<ChatAttachment name={i.text} kind={i.kind} url={p.baseUrl+path+'/attachments/'+encodeURIComponent(i.sender)+'/'+i.id}/>:
@@ -519,56 +502,7 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
       </View>;
   };
 
-  const days=new Map<number,TranscriptRow[]>();
-  for(const row of timeline){
-    const day=calendarDay(new Date(row.stamp));
-    const rows=days.get(day);
-    if(rows)rows.push(row);
-    else days.set(day,[row]);
-  }
-  // Keep the floating pill outside the scroll content. Native sticky wrappers
-  // otherwise participate in the bottom-aligned flex layout of short threads.
-  const dayOffsets=useRef(new Map<number,number>());
-  const [readingDay,setReadingDay]=useState<number|null>(null);
-  // Following the bottom controls autoscroll only. Even at the end,
-  // several days may be visible, so pin the day at the top of the viewport.
-  const firstDay=days.keys().next().value;
-  const pinned=readingDay!==null&&days.has(readingDay)?readingDay:firstDay;
-  const updateDay=()=>{
-    let next=firstDay;
-    for(const day of days.keys()){
-      if(day===firstDay)continue;
-      if((dayOffsets.current.get(day)??Infinity)>scroll.current.y)break;
-      next=day;
-    }
-    setReadingDay(next??null);
-  };
-  const datePill=(day:number)=><View style={s.datePill}>
-    <Copy small accessibilityRole="header" style={{fontWeight:'700'}}>
-      {formatActivityTimestamp(days.get(day)![0].stamp,p.locale,{today,style:day<today?'activity':'day-heading'})}
-    </Copy>
-  </View>;
-  const children:React.ReactElement[]=[];
-  if(feed.page.older!==null)children.push(
-    <Button key="older" compact secondary onPress={()=>run(feed.older)}>{copyText('Earlier messages')}</Button>
-  );
-  if(!feed.error&&!timeline.length)children.push(<Copy key="empty" muted>{copyText('Send the first message or invite the group to a game.')}</Copy>);
-  for(const [day,rows] of days){
-    children.push(<View key={day} style={s.dayRows} onLayout={event=>{
-      dayOffsets.current.set(day,event.nativeEvent.layout.y);
-      updateDay();
-    }}>
-      {/* The first day starts in the pinned header. Later dates remain between
-          their messages until they reach the top. Keep their measured height
-          during the handoff, including with large accessibility fonts. */}
-      {day!==firstDay&&<View pointerEvents="none" aria-hidden={day===pinned}
-        style={[s.dateHeader,day===pinned&&{opacity:0}]}>
-        {datePill(day)}
-      </View>}
-      {rows.map(row=><React.Fragment key={row.key}>{renderRow(row,day===today)}</React.Fragment>)}
-    </View>);
-  }
-
+  const days=useChatDays(timeline,p.locale,renderRow);
   const gameOptions=<View style={s.section}><Row>
         <View style={{flex:1,minWidth:0}}><Field label={copyText('Find a game')} value={query} onChangeText={setQuery}/></View>
         <Button compact secondary onPress={()=>setGames(false)}>{copyText('Done')}</Button>
@@ -643,7 +577,7 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
     </Dialog>
     {games&&(fill?<ScrollView style={s.threadOptions} contentContainerStyle={s.optionsContent} keyboardShouldPersistTaps="handled">{gameOptions}</ScrollView>:gameOptions)}
     {feed.error&&<Notice error>{feed.error}</Notice>}
-    {pinned!==undefined&&<View testID="chat-pinned-day" pointerEvents="none" style={s.dateHeader}>{datePill(pinned)}</View>}
+    {days.header}
     <View ref={viewport} collapsable={false} style={fill?s.fill:{maxHeight:Math.max(120,Math.floor(windowHeight*0.40))}}>
     <ScrollView ref={transcript} testID="chat-transcript" style={fill?s.fill:undefined} contentContainerStyle={[s.timeline,fill&&s.fullTimeline]}
       nestedScrollEnabled keyboardShouldPersistTaps="handled" scrollEventThrottle={16}
@@ -652,7 +586,7 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
       onScroll={({nativeEvent:{contentOffset,contentSize,layoutMeasurement}})=>{
         scroll.current.y=contentOffset.y;
         scroll.current.nearBottom=contentOffset.y+layoutMeasurement.height>=contentSize.height-32;
-        updateDay();
+        days.onScroll(contentOffset.y);
       }} onContentSizeChange={(_width,height)=>{
         const previous=scroll.current,first=timeline[0]?.key;
         if(previous.nearBottom)transcript.current?.scrollToEnd({animated:false});
@@ -661,7 +595,9 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
         }
         previous.height=height;previous.first=first||'';
       }}>
-      {children}
+      {feed.page.older!==null&&<Button compact secondary onPress={()=>run(feed.older)}>{copyText('Earlier messages')}</Button>}
+      {!feed.error&&!timeline.length&&<Copy muted>{copyText('Send the first message or invite the group to a game.')}</Copy>}
+      {days.content}
     </ScrollView></View>
     {fill?!!queued.length&&<ScrollView style={s.threadOptions} contentContainerStyle={s.section} keyboardShouldPersistTaps="handled">{attachmentDrafts}</ScrollView>:attachmentDrafts}
     {animalsOpen&&<Row>{ANIMAL_EMOJI.map(emoji=><Button compact secondary key={emoji} disabled={sendingText||reactionBlocked} onPress={()=>chooseAnimal(emoji)}>{emoji}</Button>)}</Row>}
@@ -1072,14 +1008,8 @@ const s=StyleSheet.create({
   optionsContent:{padding:12},
   thread:{flexDirection:'row',alignItems:'center',padding:10,gap:12,borderRadius:12},active:{backgroundColor:colors.raised},
   empty:{alignItems:'center',justifyContent:'center',minHeight:320},
-  dateHeader:{alignItems:'center',justifyContent:'center',minHeight:CHAT_DAY_HEIGHT,paddingVertical:4},
-  datePill:{borderRadius:16,paddingHorizontal:12,paddingVertical:4,backgroundColor:colors.raised},
-  dayRows:{gap:6,flexShrink:0},
   timeline:{direction:'ltr',minHeight:140,gap:8,paddingHorizontal:12,paddingVertical:8},
   fullTimeline:{flexGrow:1,justifyContent:'flex-end'},
-  bubble:{minWidth:60,maxWidth:'86%',borderRadius:14,paddingHorizontal:11,paddingVertical:6,gap:2},
-  mine:{alignSelf:'flex-end',backgroundColor:'#294244',borderBottomRightRadius:4},
-  theirs:{alignSelf:'flex-start',backgroundColor:colors.raised,borderBottomLeftRadius:4},
   messageMeta:{alignSelf:'flex-end',minHeight:18,flexDirection:'row',alignItems:'center',gap:3},
   messageTime:{fontSize:11},
   composerBar:{flexWrap:'nowrap',gap:6,padding:8,borderTopWidth:StyleSheet.hairlineWidth},

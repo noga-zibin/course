@@ -21,6 +21,19 @@ export async function showFully(control: Locator) {
   }).toPass({timeout: 5000});
 }
 
+export async function expectChatBubbles(question:Locator,reply:Locator) {
+  const bubble=(text:Locator)=>text.locator('..').evaluate(node=>{
+    const box=node.getBoundingClientRect(),row=node.parentElement!.getBoundingClientRect();
+    return {left:box.left-row.left,right:row.right-box.right,color:getComputedStyle(node).backgroundColor};
+  });
+  const mine=await bubble(question),theirs=await bubble(reply);
+  expect(mine.right).toBeLessThan(1);
+  expect(mine.left).toBeGreaterThan(10);
+  expect(theirs.left).toBeLessThan(1);
+  expect(theirs.right).toBeGreaterThan(10);
+  expect(mine.color).not.toBe(theirs.color);
+}
+
 // A clamped turn label can be fully inside the viewport while hiding the name.
 export async function expectTurnName(page: Page, name: string) {
   const turn = page.getByTestId('history-status');

@@ -1,6 +1,6 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {expect,test} from '@playwright/test';
-import {showFully,checkDrawer,createUser,E2E_ADMIN_HEADERS,expectReplyAboveKeyboard,loginAs,selectDrawerItem,uniqueName} from './helpers';
+import {expectChatBubbles,showFully,checkDrawer,createUser,E2E_ADMIN_HEADERS,expectReplyAboveKeyboard,loginAs,selectDrawerItem,uniqueName} from './helpers';
 
 test('feedback conversation can be reopened from its notification',async({baseURL,page,request},info)=>{
   if(!baseURL||!['localhost','127.0.0.1'].includes(new URL(baseURL).hostname))throw new Error('Loopback fixture required.');
@@ -59,6 +59,11 @@ test('feedback conversation can be reopened from its notification',async({baseUR
   await expect(page).toHaveURL(new RegExp('feedback='+id+'$'));
   await expect(page.getByText('We reproduced the small-screen issue.',{exact:true})).toBeVisible();
   await expect(page.getByText('Private review',{exact:true})).toHaveCount(0);
+  const thread=page.getByTestId('conversation-history');
+  const answer=thread.getByText('We reproduced the small-screen issue.',{exact:true});
+  await expectChatBubbles(thread.getByText('Please make the status easier to read.',{exact:true}),answer);
+  await expectChatBubbles(thread.getByText('This happens on the small screen.',{exact:true}),answer);
+  await info.attach('Build conversation',{body:await page.screenshot(),contentType:'image/png'});
   await page.getByRole('button',{name:'Delete conversation',exact:true}).click();
   const dialog=page.getByRole('dialog');
   await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
@@ -87,7 +92,7 @@ test('feedback groups actionable conversations and keeps a long thread reply abo
   ];
   const selected=rows[2],path='/me/feedback/'+selected.id;
   const events=Array.from({length:12},(_,i)=>({id:String(i),role:'agent',at:messageTimes[i<10?0:i-9],
-    state:'pending',text:'Investigation update '+i+' '+('Checked the reported behavior. '.repeat(10))}));
+    state:'pending',text:'Investigation update '+i+' '+('Checked the reported behavior. '.repeat(i===11?24:10))}));
   await page.route('**/me/feedback',route=>route.fulfill({json:{trusted:false,owner:false,items:rows}}));
   await page.route('**'+path,route=>route.fulfill({json:{...selected,text:selected.title,milestones:[],screenshot:null}}));
   await page.route('**'+path+'/events?*',route=>route.fulfill({json:{items:events.slice(Number(new URL(route.request().url()).searchParams.get('after'))),total:events.length,state:selected.state}}));
@@ -121,16 +126,19 @@ test('feedback groups actionable conversations and keeps a long thread reply abo
   expect(Math.abs(bugBox.y-bellBox.y)).toBeLessThan(1);
   expect(Math.abs(bugBox.x+bugBox.width-bellBox.x)).toBeLessThan(1);
   const history=page.getByTestId('conversation-history');
-  await expect(history.getByText('BuildPlay · Thursday',{exact:true})).toHaveCount(10);
-  await expect(history.getByText('BuildPlay · Yesterday',{exact:true})).toBeVisible();
+  const pinned=page.getByTestId('build-pinned-day').getByRole('heading');
   await expect(history.getByText('BuildPlay · 12:34 PM',{exact:true})).toBeVisible();
   const atEnd=()=>history.evaluate(node=>node.scrollTop>0&&node.scrollHeight-node.clientHeight-node.scrollTop<=2);
   await expect(history.getByText(/^Investigation update 11 /)).toBeInViewport();
   await expect.poll(atEnd).toBe(true);
+  await expect(pinned).toHaveText('Today');
+  await expect(history.getByRole('heading',{name:'Today'})).toHaveCount(0);
   events.push({...events[11],id:'next',text:'A new investigation update'});
   await expect(history.getByText('A new investigation update',{exact:true})).toBeInViewport();
   await expect.poll(atEnd).toBe(true);
   await history.evaluate(node=>{node.scrollTop=0;});
+  await expect(pinned).toHaveText('Thursday');
+  await expect(history.getByRole('heading')).toHaveText(['Yesterday','Today']);
   await expect(history.getByText('Waiting on my answer',{exact:true})).toBeInViewport();
   events.push({...events[11],id:'later',text:'Another investigation update'});
   await expect(history.getByText('Another investigation update',{exact:true})).toHaveCount(1);

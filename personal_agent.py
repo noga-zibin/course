@@ -270,7 +270,8 @@ class Companion:
         favorites = self.context.get("favorites")
         if not isinstance(favorites, list) or not all(isinstance(i, str) for i in favorites):
             favorites = []
-        prompt = {"player": self.owner, "preferences": self.notes, "history": row["history"][:-1],
+        history = [{"role": item["role"], "text": item["text"]} for item in row["history"][:-1]]
+        prompt = {"player": self.owner, "preferences": self.notes, "history": history,
                   "recent": titles(user.recent_game_ids), "favorites": titles(favorites or user.saved_game_ids),
                   "reminders": self.reminders, "categories": categories(), "pages": PAGES,
                   "compact": len(row["history"]) >= 15, "screen": self.context,
@@ -407,7 +408,7 @@ def install(app, runner):
                 current = store.raw_get(ref)
                 if not current or current.get("version") != row["version"]:
                     return
-                current["history"].append({"role": "assistant", "text": reply})
+                current["history"].append({"role": "assistant", "text": reply, "stamp": int(time.time() * 1000)})
                 current["until"] = 0
                 if agent:
                     current["notes"] = agent.notes
@@ -453,7 +454,7 @@ def install(app, runner):
             recent = [stamp for stamp in row.get("starts", []) if stamp > now - 3600]
             if len(recent) >= 40:
                 raise HTTPException(429, "Please try again later.")
-            row.update(history=row["history"][-16:] + [{"role": "user", "text": body.message}],
+            row.update(history=row["history"][-16:] + [{"role": "user", "text": body.message, "stamp": int(now * 1000)}],
                        version=secrets.token_hex(16), action=None, starts=recent + [now], until=now + 210)
             store.raw_put(ref, row)
             return row

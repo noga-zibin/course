@@ -17,8 +17,9 @@ type ThreadReply = {
 };
 
 /** Let the history scroll independently while keeping the header and composer in view. */
-export function ThreadLayout({children, renderHeader, reply, overlay, footer}: {
+export function ThreadLayout({children, renderHeader, reply, overlay, footer, days}: {
   children: React.ReactNode;
+  days: {header: React.ReactNode; onScroll: (y: number) => void};
   renderHeader?: (compact: boolean) => React.ReactNode;
   reply?: ThreadReply;
   overlay?: React.ReactNode;
@@ -84,7 +85,11 @@ export function ThreadLayout({children, renderHeader, reply, overlay, footer}: {
     {/* The browser can pan as well as shrink the visible viewport. Keep the reply at its lower edge. */}
     <View style={{flex:1,minHeight:0,marginTop:keyboardFrame?.top,maxHeight:keyboardHeight,gap:10}}>
       {renderHeader?.(compact)}
-      <ScrollView {...historyScroll} testID="conversation-history" style={{flex:1,minHeight:0}} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:14,paddingBottom:4}}>
+      {!compact && days.header}
+      <ScrollView {...historyScroll} onScroll={event=>{
+        historyScroll.onScroll(event);
+        days.onScroll(event.nativeEvent.contentOffset.y);
+      }} testID="conversation-history" style={{flex:1,minHeight:0}} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:8,paddingBottom:4}}>
         {children}
         {!compact && footer}
       </ScrollView>

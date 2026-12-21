@@ -1,6 +1,6 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {test,expect} from '@playwright/test';
-import {expectTurnName,createUser,loginAs,uniqueName} from './helpers';
+import {expectChatBubbles,expectTurnName,createUser,loginAs,uniqueName} from './helpers';
 
 test('personal agent asks first, opens from Games and closes over the same board',async({page,request},info)=>{
   const player=await createUser(request,uniqueName('Agent player'));
@@ -12,18 +12,23 @@ test('personal agent asks first, opens from Games and closes over the same board
   let sends=0,board:any;
   const releases:Array<()=>void>=[];
   const replies=[1,2].map(()=>new Promise<void>(resolve=>{releases.push(resolve);}));
-  const history:{role:string;text:string}[]=[];
+  const history:{role:string;text:string;stamp:number}[]=[];
+  const stamps=await page.evaluate(()=>[1,0].map(daysAgo=>{
+    const date=new Date();
+    date.setDate(date.getDate()-daysAgo);
+    return date.setHours(12,0,0,0);
+  }));
   await page.route('**/personal-agent',async route=>{
     if(route.request().method()==='POST'){
       expect(route.request().postDataJSON().consent).toBe(true);
       board=JSON.parse(route.request().postDataJSON().context).board;
       sends++;
-      history.push({role:'user',text:route.request().postDataJSON().message});
+      history.push({role:'user',stamp:stamps[sends-1],text:route.request().postDataJSON().message});
       return route.fulfill({json:{history,busy:true,version:String(sends),action:null}});
     }
     if(history.at(-1)?.role==='user'){
       await replies[sends-1];
-      history.push({role:'assistant',text:sends===1?'Try a short game.':'Try the center.'});
+      history.push({role:'assistant',stamp:stamps[sends-1],text:sends===1?'Try a short game.':'Try the center.'});
     }
     await route.fulfill({json:{history,busy:false,version:sends?String(sends):null,action:null}});
   });
@@ -41,6 +46,8 @@ test('personal agent asks first, opens from Games and closes over the same board
     await expect(page.getByText('Thinking…',{exact:true})).toBeInViewport({ratio:1});
   }finally{releases[0]();}
   await expect(page.getByText('Try a short game.')).toBeVisible();
+  await expect(page.getByTestId('agent-pinned-day')).toHaveText('Yesterday');
+  await expectChatBubbles(page.getByText('What should I play?',{exact:true}),page.getByText('Try a short game.'));
   await page.getByRole('button',{name:'Close dialog'}).click();
   await page.goto('/portal#local');
   await page.getByRole('button',{name:'Pass and play',exact:true}).click();
@@ -62,6 +69,8 @@ test('personal agent asks first, opens from Games and closes over the same board
     await expect(page.getByText('Thinking…',{exact:true})).toBeInViewport({ratio:1});
   }finally{releases[1]();}
   await expect(page.getByText('Try the center.',{exact:true})).toBeInViewport({ratio:1});
+  await expect(page.getByTestId('agent-history').getByRole('heading')).toHaveText(['Today']);
+  await info.attach('Personal agent conversation',{body:await page.screenshot(),contentType:'image/png'});
   await expect.poll(()=>board?.move_count).toBe(0);
   expect(board).not.toHaveProperty('logicState');
   expect(board).not.toHaveProperty('single_player_state');

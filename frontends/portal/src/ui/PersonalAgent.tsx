@@ -5,11 +5,13 @@ import {portal} from '../core';
 import {accountConsents,reportScope} from '../core/bug-report-outbox';
 import {copyText,playerCountLabel} from '../platform/i18n';
 import {AgentMark} from './AgentMark';
+import {chatBubble,useChatDays} from './ChatTranscript';
+import {formatActivityTimestamp} from './activity-timestamp';
 import {Button,Copy,Dialog,Field,Notice,Row,colors} from './components';
 import {useApp,type Portal,type Screen} from './context';
 
 type Suggestion={kind:string;id:string;token:string;text?:string;label?:string;count?:number;players?:number;minutes?:number;interval?:number};
-type Conversation={history:{role:string;text:string}[];busy:boolean;version:string|null;action:Suggestion|null};
+type Conversation={history:{role:string;text:string;stamp?:number}[];busy:boolean;version:string|null;action:Suggestion|null};
 const navigation=['page','game','match','chat'];
 const labels:Record<string,string>={direct:'Send message',computer:'Play against the computer',pass:'Pass and play',multiplayer:'Multiplayer',web:'Search the web',send:'Send message',move:'Play move',save:'Add to favorites',unsave:'Remove from favorites',remind:'Set reminder',cancel:'Stop reminder'};
 
@@ -134,6 +136,13 @@ export function PersonalAgent({discovery,screen,room,close,openChat}:{
       submitted.current=result.version;update(result);setDraft('');
     }catch(e){fail(e);}finally{setWorking(false);}
   }
+  const days=useChatDays((state?.history??[]).map((item,index)=>({...item,key:String(index)})),p.locale,
+    (item,showTime)=><View style={chatBubble(item.role==='user')}>
+      <Copy selectable>{item.text}</Copy>
+      {showTime&&<Copy muted style={{alignSelf:'flex-end',fontSize:11,lineHeight:18}}>
+        {formatActivityTimestamp(item.stamp,p.locale,{style:'time'})}
+      </Copy>}
+    </View>,'agent-pinned-day');
   const suggestion=state?.action;
   const greeting=discovery?'Want help finding a game? Tell me what you like, or who you’re playing with.':
     screen==='match'?'Want a hint, a rules explanation, or help choosing your next move?':'What would you like to do? I can find a game, check on friends, or help with a match.';
@@ -144,14 +153,14 @@ export function PersonalAgent({discovery,screen,room,close,openChat}:{
       <Row><Button secondary onPress={close}>{copyText('Cancel')}</Button>
         <Button onPress={async()=>{try{await client.change('agent',true);if(!current())return;setAllowed(true);setError('');}catch(e){fail(e);}}}>{copyText('Allow and continue')}</Button></Row>
     </View>:allowed&&<View style={{height:Math.min(520,height*.62),flexShrink:1,gap:12}}>
-      <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:10,paddingEnd:6}}
+      {days.header}
+      <ScrollView ref={scroll} testID="agent-history" keyboardShouldPersistTaps="handled" contentContainerStyle={{direction:'ltr',gap:8,paddingEnd:6}}
+        scrollEventThrottle={16} onScroll={event=>days.onScroll(event.nativeEvent.contentOffset.y)}
         onContentSizeChange={()=>scroll.current?.scrollToEnd({animated:false})}>
-        {state?.history.map((item,index)=><View key={index} style={{maxWidth:'92%',padding:12,borderRadius:15,
-          alignSelf:item.role==='user'?'flex-end':'flex-start',backgroundColor:item.role==='user'?colors.selectedBackground:colors.raised}}>
-          <Copy selectable>{item.text}</Copy></View>)}
-        {(!state?.history.length||discovery&&!submitted.current)&&<Copy>{copyText(greeting)}</Copy>}
-        {state?.busy&&<Copy muted accessibilityLiveRegion="polite">{copyText('Thinking…')}</Copy>}
-        {suggestion&&<View style={{gap:8,borderWidth:1,borderColor:colors.purple,borderRadius:12,padding:12}}>
+        {days.content}
+        {(!state?.history.length||discovery&&!submitted.current)&&<View style={chatBubble(false)}><Copy>{copyText(greeting)}</Copy></View>}
+        {state?.busy&&<View style={chatBubble(false)}><Copy muted accessibilityLiveRegion="polite">{copyText('Thinking…')}</Copy></View>}
+        {suggestion&&<View style={[chatBubble(false),{gap:8,borderWidth:1,borderColor:colors.purple,padding:12}]}>
           <Copy style={{fontWeight:'700'}}>{copyText(labels[suggestion.kind]||'Open')}</Copy>
           {suggestion.kind!=='web'&&<Copy>{suggestion.label||suggestion.id}</Copy>}
           {suggestion.players&&<Copy>{playerCountLabel(suggestion.players)}</Copy>}

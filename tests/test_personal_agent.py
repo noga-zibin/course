@@ -71,8 +71,12 @@ def test_consent_private_memory_and_single_use_decision(tmp_path, monkeypatch):
         body = {"message": "Show my games", "consent": False}
         assert api.request("POST", path, json=body, as_user=owner).status_code == 400
         assert calls == []
-        api.ok("POST", path, json=dict(body, consent=True), as_user=owner)
+        before = int(time.time() * 1000)
+        sent = api.ok("POST", path, json=dict(body, consent=True), as_user=owner)
         result = read()
+        question, reply = result["history"]
+        assert question == sent["history"][0]
+        assert before <= question["stamp"] <= reply["stamp"] <= int(time.time() * 1000)
         prompt, options = calls[0]
         assert api.passwords_by_user_id[owner] not in prompt
         assert not options.get("web_search")

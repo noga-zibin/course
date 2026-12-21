@@ -2,6 +2,7 @@ import {SafetyReport} from './SafetyReport';
 import {useBuildConsent} from './AIConsent';
 import {AgentAttachmentButton,AgentAttachmentDrafts,AgentAttachmentHistory,useAgentAttachments,type AttachmentInfo} from './AgentAttachments';
 import {ThreadLayout} from './ThreadLayout';
+import {chatBubble,useChatDays} from './ChatTranscript';
 import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {AppState,Image,Linking,Platform,Pressable,Text,View} from 'react-native';
 import {ApiError,PortalApi} from '../core/api';
@@ -386,6 +387,25 @@ function Thread({id,api,back,readable,onRemoved,approval,onGame,onNew}:{
     }catch(e){setError(problem(e));}finally{sending.current=false;setBusy(false);}
   };
   const history=[...(detail?.milestones||[]),...events].sort((a,b)=>Date.parse(a.at)-Date.parse(b.at));
+  const turns:Turn[]=detail?[{role:'reporter',at:detail.created_at,text:detail.text,state:'open',attachments:detail.attachments},...history]:[];
+  const days=useChatDays(turns.map((item,i)=>({
+    item,stamp:Date.parse(item.at),key:i===0?'initial':item.id||'history-'+i,initial:i===0,
+  })),p.locale,({item,stamp,initial},showTime)=>{
+    const reporter=item.role==='reporter';
+    const author=reporter?copyText(approval?'Reporter':'You'):copyText('BuildPlay');
+    const attachmentId=initial?'initial':item.id;
+    return <View style={[chatBubble(reporter),initial&&detail?.screenshot?{width:'86%'}:null]}>
+      <Row style={{columnGap:8,rowGap:0,justifyContent:'space-between'}}>
+        <Copy small muted>{author}{showTime?' · '+formatActivityTimestamp(stamp,p.locale,{style:'time'}):''}</Copy>
+        <Copy small style={{fontWeight:'700'}}>{label(item.state)}{item.reproduced?' · '+copyText('Reproduced'):''}</Copy>
+      </Row>
+      {!!item.analysis&&<Copy selectable>{item.analysis}</Copy>}
+      {!!item.text&&<Copy selectable>{item.text}</Copy>}
+      {onGame&&item.links?.map(game=><PlayLink key={game.id} game={game} onGame={onGame}/>)}
+      {!!attachmentId&&<AgentAttachmentHistory baseUrl={p.baseUrl} path={path+'/attachments/'+encodeURIComponent(attachmentId)} files={item.attachments}/>}
+      {initial&&detail?.screenshot&&<Image source={{uri:detail.screenshot}} accessibilityLabel={copyText('Submitted screenshot')} resizeMode="contain" style={{width:'100%',height:240}}/>}
+    </View>;
+  },'build-pinned-day');
   const deleteThread=async()=>{
     if(sending.current)return;
     sending.current=true;setBusy(true);setError('');
@@ -398,7 +418,7 @@ function Thread({id,api,back,readable,onRemoved,approval,onGame,onNew}:{
   };
   const gameId=progress.game_id||detail?.game_id;
   const ended=progress.too_long||detail?.too_long;
-  return <ThreadLayout renderHeader={compact=><View style={{gap:6}}>
+  return <ThreadLayout days={days} renderHeader={compact=><View style={{gap:6}}>
     {!compact&&<Row><Button secondary compact onPress={back}>{copyText(approval?'Approvals':'Back to Build')}</Button>
       {detail&&!approval&&<SafetyReport reference={id}/>}</Row>}
     {approval&&detail&&onGame&&<ApprovalContext item={detail} onGame={onGame} compact/>}
@@ -416,18 +436,7 @@ function Thread({id,api,back,readable,onRemoved,approval,onGame,onNew}:{
   </Row>}>
     {!!(error||approval?.error)&&<Notice error>{error||approval?.error}</Notice>}
     {detail?<>
-      <Card><Copy small muted>{copyText(approval?'Reporter':'You')} · {formatActivityTimestamp(detail.created_at,p.locale)} · {label('open')}</Copy>
-      <Copy selectable>{detail.text}</Copy>
-      <AgentAttachmentHistory baseUrl={p.baseUrl} path={path+'/attachments/initial'} files={detail.attachments}/>
-      {detail.screenshot&&<Image source={{uri:detail.screenshot}} accessibilityLabel={copyText('Submitted screenshot')} resizeMode="contain" style={{width:'100%',height:240}}/>}</Card>
-      {history.map((item,i)=><Card key={item.id||'history-'+i} style={{borderLeftColor:item.role==='reporter'?colors.border:colors.accent,borderLeftWidth:3}}>
-        <Copy small muted>{item.role==='reporter'?copyText(approval?'Reporter':'You'):copyText('BuildPlay')} · {formatActivityTimestamp(item.at,p.locale)}</Copy>
-        <Copy style={{fontWeight:'700'}}>{label(item.state)}{item.reproduced?' · '+copyText('Reproduced'):''}</Copy>
-        {!!item.analysis&&<Copy selectable>{item.analysis}</Copy>}
-        {!!item.text&&<Copy selectable>{item.text}</Copy>}
-        {onGame&&item.links?.map(game=><PlayLink key={game.id} game={game} onGame={onGame}/>)}
-        {!!item.id&&<AgentAttachmentHistory baseUrl={p.baseUrl} path={path+'/attachments/'+encodeURIComponent(item.id)} files={item.attachments}/>}
-      </Card>)}
+      {days.content}
       {approval&&detail.proposal&&detail.requested_at&&<Card>
         <ApprovalActions proposal={{...detail,proposal:detail.proposal,requested_at:detail.requested_at}} busy={approval.busy} onDecide={approval.onDecide}/>
       </Card>}
