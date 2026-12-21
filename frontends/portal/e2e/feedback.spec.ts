@@ -279,11 +279,15 @@ test('Build fetches another page only as the reader approaches the last conversa
     });
     return route.fulfill({json:{items,next_cursor:cursor?null:'next'}});
   });
-  await page.goto('/portal#build');
+  await page.goto('/portal#build').then(()=>page.getByText('Request 0',{exact:true}).waitFor());
   await expect(page.getByText('Request 0',{exact:true})).toBeVisible();
   expect(cursors).not.toContain('next');
+  await page.screenshot({path:test.info().outputPath('initial-conversations.png')});
   await page.getByText('Request 7',{exact:true}).scrollIntoViewIfNeeded();
   await expect(page.getByText('Request 8',{exact:true})).toBeVisible();
+  await showFully(page.getByText('Request 8',{exact:true}));
+  await expect(page.getByText('Request 7',{exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:test.info().outputPath('conversation-page-boundary.png')});
   expect(cursors.filter(cursor=>cursor==='next')).toHaveLength(1);
 });
 

@@ -970,8 +970,11 @@ test('profile storage cleanup keeps login and cookie recovery survives local sto
   const usage=page.getByTestId('local-storage-usage');
   await expect(usage).toContainText('Using');
   const clear=page.getByRole('button',{name:'Clear downloads',exact:true});
-  await clear.scrollIntoViewIfNeeded();
-  await clear.click();
+  await showFully(clear);
+  await expect(usage).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('profile-storage-before.png')});
+  await clear.click().then(()=>showFully(page.getByText(/^Freed /)));
+  await expect(usage).toBeInViewport({ratio:1});
   await expect(page.getByText(/^Freed /)).toBeVisible();
   expect(await page.evaluate(key=>localStorage.getItem(key),key)).toBeNull();
   expect(await page.evaluate(()=>localStorage.getItem('game-platform.current-account.v1'))).toBe(user.id);
@@ -1005,7 +1008,8 @@ test('profile storage cleanup keeps login and cookie recovery survives local sto
   expect(await restarted.evaluate(()=>localStorage.getItem('game-platform.current-account.v1'))).toBe(user.id);
   expect(await restarted.evaluate(key=>JSON.parse(localStorage.getItem(key)!).accountStorage,snapshot)).toBe('indexeddb');
   await selectDrawerItem(restarted,'account');
-  await expect(restarted.getByRole('heading',{name:user.display_name,exact:true})).toBeVisible();
+  await expectRestoredProfile(restarted,user.display_name,/Guest account · 0 tokens/);
+  await restarted.screenshot({path:info.outputPath('profile-cookie-recovery.png')});
   const forgotten=restarted.waitForResponse('**/auth/browser-session/forget');
   await restarted.getByRole('button',{name:'Log out',exact:true}).click();
   await expect(restarted.getByRole('dialog',{name:'Log in',exact:true})).toBeVisible();
