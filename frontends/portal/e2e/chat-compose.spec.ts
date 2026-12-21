@@ -211,7 +211,11 @@ test('Google contact import retries an interrupted upload and shows matched cont
   await clear.click();
   await expect(first).not.toBeChecked();
   await expect(second).not.toBeChecked();
-  await expect(page.getByRole('button',{name:'Import selected (0)',exact:true})).toBeDisabled();
+  const emptySelection=page.getByRole('button',{name:'Import selected (0)',exact:true});
+  await expect(emptySelection).toBeDisabled();
+  await expect(emptySelection).toBeInViewport({ratio:1});
+  await expect(second).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('contact-selection-cleared.png')});
   await first.click();
   await expect(first).toBeChecked();
   await expect(second).not.toBeChecked();

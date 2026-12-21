@@ -257,7 +257,10 @@ test('a cold match carousel preloads its own next cards on horizontal scroll',as
   await page.route('**/messenger/match-changes*',route=>route.fulfill({json:{latest:1}}));
   const items=Array.from({length:8},(_,index)=>({
     id:'history-'+index,game_id:'bundled-tictactoe',game_version:1,match_kind:'multiplayer',
-    status:'ongoing',turn_of_player_indices:[0],players:[{player_index:0,user_id:owner.id,kind:'human'}],
+    status:'ongoing',turn_of_player_indices:[0],players:[
+      {player_index:0,user_id:owner.id,kind:'human'},
+      {player_index:1,user_id:'peer-'+index,kind:'human',name:'Rival '+(index+1)},
+    ],
     owner_user_id:owner.id,move_count:0,created_at:new Date(2026,10,20-index).toISOString(),
   }));
   const reads:string[]=[];
@@ -274,6 +277,7 @@ test('a cold match carousel preloads its own next cards on horizontal scroll',as
   const row=page.getByTestId('multiplayer-your-turn-carousel');
   await page.goto('/portal#matches').then(()=>expect(card(page,items[0].id)).toBeInViewport({ratio:1}));
   await expect(card(page,items[0].id)).toBeInViewport();
+  await expect(card(page,items[0].id).getByRole('heading',{name:/against Rival 1$/})).toBeInViewport({ratio:1});
   await expect(page.getByText('Your turn · 3+',{exact:true})).toBeVisible();
   expect(reads).toEqual([]);
   await page.screenshot({path:test.info().outputPath('partial-turn-count.png')});
@@ -281,6 +285,7 @@ test('a cold match carousel preloads its own next cards on horizontal scroll',as
   await expect(card(page,items[3].id)).toBeVisible();
   await expect(page.getByText('Your turn · 8',{exact:true})).toBeVisible();
   await frameCard(card(page,items[3].id));
+  await expect(card(page,items[3].id).getByRole('heading',{name:/against Rival 4$/})).toBeInViewport({ratio:1});
   await page.screenshot({path:test.info().outputPath('loaded-turn-count.png')});
   expect(reads).toEqual(['your-turn']);
 });
