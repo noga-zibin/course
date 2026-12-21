@@ -30,11 +30,17 @@ flush aborts the switch. The release refreshes the snapshots again after
 activation to include work accepted while the old API drained. A flush
 preserves pending entries and never triggers delivery.
 
+The timer also arms `buildplay-queue-shutdown.service`. On orderly shutdown
+it runs a final flush after the API, mail worker and feedback user manager
+stop, before networking stops. A shutdown timeout, network loss or sudden
+VM failure can still leave a gap.
+
 For a planned move, stop producers and delivery workers on the retiring
 host, then run the following and require success before retiring the VM.
 
 ```sh
 sudo systemctl disable --now buildplay-queue-backup.timer
+sudo systemctl stop buildplay-queue-shutdown.service
 sudo systemctl start buildplay-queue-flush.service
 ```
 
@@ -64,7 +70,7 @@ Install `ops/backup_queues.py`, `ops/report_resource.py` and the existing
 public PEM (`queues-public.pem`) under `/usr/local/lib/buildplay/`. Recover the public key from
 the escrowed private key in a trusted environment if needed. The provision
 command is for a new deployment only. Set PROJECT and NAMESPACE in
-`/etc/buildplay/queue-backup.env`, install the three queue units from `deploy/`,
+`/etc/buildplay/queue-backup.env`, install the four queue units from `deploy/`,
 then reload systemd. With workers still stopped, install the restored files
 without stale WAL or shared-memory files. Run the following as the queue
 backup user with access to both databases. Claim checks both installed
