@@ -640,6 +640,9 @@ def test_compaction_events_do_not_interrupt_direct_reviews(worker, tmp_path, mon
     from unittest.mock import MagicMock
 
     agent = worker.agent
+    content = importlib.import_module("agent_content")
+    monkeypatch.setattr(content, "REFERENCE", tmp_path / "reference")
+    monkeypatch.setattr(content, "_files", None)
     monkeypatch.setattr(agent.subprocess, "Popen", MagicMock())
     monkeypatch.setattr(agent.subprocess, "run", Mock())
     session = Mock()
@@ -655,6 +658,10 @@ def test_compaction_events_do_not_interrupt_direct_reviews(worker, tmp_path, mon
         {"method": "turn/completed", "params": {"turn": {"status": "completed"}}},
     ]
     contract = agent.schema({"answer": agent.STRING})
+    with pytest.raises(RuntimeError, match="requires the VM Firebase reference"):
+        agent.invoke(tmp_path, "review", contract)
+    agent.subprocess.Popen.assert_not_called()
+    content.install({"prompts/shared/platform.txt": "fixture"})
     session.read.side_effect = events
     assert agent.invoke(tmp_path, "review", contract) == {"answer": "ok"}
     session.read.side_effect = events[:1] + events[4:]
