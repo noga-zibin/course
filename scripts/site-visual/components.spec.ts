@@ -646,6 +646,15 @@ test('bulk confirmation distinguishes closing a hosted lobby from leaving a gues
   await button('Select').click();
   await expect(button('Select all')).toHaveCount(1);
   await button('Select all').click();
+  // On phones the second lobby starts outside the horizontal carousel.
+  for(const id of ['hosted','joined']){
+    const row=page.getByTestId('match-card-'+id);
+    const selected=row.getByRole('checkbox',{name:'Select match',exact:true});
+    await showFully(row);
+    await expect(selected).toBeChecked();
+    await expect(row.getByRole('button',{name:'Leave',exact:true})).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath(`selected-${id}-lobby.png`)});
+  }
   const dialog=page.getByRole('dialog',{name:'Delete matches?',exact:true});
   await button('Delete selected (2)').click().then(()=>dialog.waitFor());
   await expect(dialog.getByText('Waiting lobbies you own close for everyone and refund any tokens.',{exact:true})).toBeInViewport({ratio:1});

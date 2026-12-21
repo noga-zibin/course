@@ -12,8 +12,8 @@ test('the host can add a previous opponent and immediately play the first move',
   expect(joined.ok(), await joined.text()).toBeTruthy();
 
   await loginAs(page, host);
-  await page.goto(`/portal#game=${gameId}`);
   const invite=page.getByTestId('play-online').getByRole('button', {name: 'Invite your friends to play'});
+  await page.goto(`/portal#game=${gameId}`).then(()=>invite.waitFor());
   await showFully(invite);
   await invite.click();
   await page.getByRole('dialog', {name: 'Multiplayer', exact: true})

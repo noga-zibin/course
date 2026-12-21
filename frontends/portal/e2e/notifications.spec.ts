@@ -231,7 +231,7 @@ test('visiting a match clears its updates, including a later turn on the open bo
   await page.screenshot({path:info.outputPath('quiet-reload.png')});
 });
 
-test('the Matches page acknowledges only visible turns and leaves both games playable',async({page,request})=>{
+test('the Matches page acknowledges only visible turns and leaves both games playable',async({page,request},info)=>{
   const player=await createUser(request,uniqueName('Turn list')),opponent=await createUser(request,uniqueName('Opponent'));
   const game=await createGame(request,uniqueName('Turn list game'));
   for(let i=0;i<2;i++){
@@ -250,16 +250,19 @@ test('the Matches page acknowledges only visible turns and leaves both games pla
   await expect.poll(unread).toEqual([second]);
   await expect(page.getByTestId('match-menu-button').getByText('2',{exact:true})).toBeVisible();
   await expect(cards.first().getByRole('button',{name:'Open match',exact:true})).toBeEnabled();
+  await page.screenshot({path:info.outputPath('first-visible-turn.png')});
   await cards.last().scrollIntoViewIfNeeded();
   await expect.poll(unread).toEqual([]);
   await expect(page.getByTestId('match-menu-button')).toHaveText('');
   const openSecond=cards.last().getByRole('button',{name:'Open match',exact:true});
   await expect(openSecond).toBeEnabled();
   await expect(openSecond).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('second-turn-acknowledged.png')});
   expect(await unreadTurns(request,player)).toBe(0);
-  await page.reload();
-  await expect(cards).toHaveCount(2);
+  await page.reload().then(()=>expect(cards).toHaveCount(2));
   await expect(page.getByTestId('toolbar-notifications')).not.toContainText('Unread notifications:');
+  await expect(page.getByTestId('match-menu-button')).toHaveText('');
+  await page.screenshot({path:info.outputPath('both-turns-after-reload.png')});
 });
 
 test('a free rematch starts with both players and the opponent can open it from the inbox',async({page,request})=>{

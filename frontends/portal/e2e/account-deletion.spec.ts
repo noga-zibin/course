@@ -78,8 +78,12 @@ test('confirmation dismissals do not mutate and a confirmed request survives rel
   await expect(dialog.getByTestId('account-deletion-confirmation')).toHaveCount(0);
   await showAccountAction(dialog,user.display_name,dialog.getByRole('button',{name:'Request account deletion',exact:true}));
   await context.setOffline(true);
-  await expect(dialog.getByRole('button',{name:'Request account deletion',exact:true})).toBeDisabled();
-  await context.setOffline(false);
+  try{
+    const requestDeletion=dialog.getByRole('button',{name:'Request account deletion',exact:true});
+    await expect(requestDeletion).toBeDisabled();
+    await expect(requestDeletion).toBeInViewport({ratio:1});
+    await page.screenshot({path:test.info().outputPath('deletion-request-offline.png')});
+  }finally{await context.setOffline(false);}
   await expect(dialog.getByRole('button',{name:'Request account deletion',exact:true})).toBeEnabled({timeout:15000});
   await showConfirmation(dialog,user.display_name);
   const scheduled=deletionResponse(page,'POST');
