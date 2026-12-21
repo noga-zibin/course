@@ -155,6 +155,17 @@ test('the docked match remote frees the board in focus mode and its compact cont
   expect(Math.abs(bugBox.x+bugBox.width-bellBox.x)).toBeLessThan(1);
   const initialBoard=(await board.boundingBox())!;
   expect(initial.y+initial.height).toBeLessThanOrEqual(initialBoard.y+1);
+  if(isMobile){
+    await drag(page,menu,180,220,true);
+  }else{
+    const menuBox=(await menu.boundingBox())!;
+    // Movement beyond the floating drag threshold can still end inside Menu.
+    await drag(page,menu,menuBox.x+menuBox.width/2+7,menuBox.y+menuBox.height/2,false);
+    const menuDialog=page.getByRole('dialog',{name:'Match menu',exact:true});
+    await expect(menuDialog).toBeVisible();
+    await menuDialog.getByRole('button',{name:'Close dialog',exact:true}).click();
+  }
+  await expect(group).toHaveAttribute('data-match-controls','docked');
   await drag(page,bug,180,220,isMobile);
   await expect(group).toHaveAttribute('data-match-controls','focused');
   await expect(group.getByRole('button')).toHaveCount(2);

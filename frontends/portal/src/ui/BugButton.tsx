@@ -35,6 +35,7 @@ export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuCount=0,menuEx
   const buttons=docked&&history?historyButtons(history):[];
   const reportSlots=grouped?2:1;
   const fixedSlots=docked?Number(Boolean(onMenuPress)):reportSlots;
+  const hasDockedMenu=docked&&Boolean(onMenuPress);
   const slots=fixedSlots+buttons.length;
   const slotWidth=split?44:docked?matchDockButtonWidth(controlWidth-reportSlots*DOCKED_REPORT_BUTTON_WIDTH,slots):(controlWidth-2)/slots;
   const buttonHeight=split?44:controlHeight-2;
@@ -100,11 +101,16 @@ export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuCount=0,menuEx
   // layout-less detector host gives Android accessibility a zero-height parent.
   const pan=useMemo(()=>Gesture.Pan().enabled(grouped).minDistance(5).maxPointers(1)
     .runOnJS(false).cancelsTouchesInView(true)
-    .onTouchesDown(event=>{
+    .onTouchesDown((event,manager)=>{
       'worklet';
       const touch=event.changedTouches[0];if(!touch)return;
       const x=touch.x>=0&&touch.x<=controlWidth?touch.x:touch.absoluteX-translation.value.x;
       const y=touch.y>=0&&touch.y<=controlHeight?touch.y:touch.absoluteY-translation.value.y;
+      // Leave the menu press to its Pressable, even if the finger shifts.
+      if(hasDockedMenu&&x>=1&&x<=1+slotWidth&&y>=1&&y<=1+buttonHeight){
+        manager.fail();
+        return;
+      }
       const slot=Math.min(slots-1,Math.max(0,Math.floor((x-1)/slotWidth)));
       pressedSlot.value=slot;
       pressedOpacity.value=!split&&x>=0 && x<slots*slotWidth && y>=0 && y<=buttonHeight && !(disabledSlots&(1<<slot))?1:0;
@@ -136,7 +142,7 @@ export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuCount=0,menuEx
       else if(docked)translation.value=origin.value;
       dragging.value=false;
       scheduleOnRN(commitDrag,translation.value,limits.value,timing.value,Date.now(),!success,{x:event.absoluteX,y:event.absoluteY});
-    }),[split,buttonHeight,commitDrag,controlHeight,controlWidth,disabledSlots,docked,dragging,grouped,limits,move,origin,pressedOpacity,pressedSlot,slots,slotWidth,timing,translation]);
+    }),[split,buttonHeight,commitDrag,controlHeight,controlWidth,disabledSlots,docked,dragging,grouped,hasDockedMenu,limits,move,origin,pressedOpacity,pressedSlot,slots,slotWidth,timing,translation]);
   const buttonStyle=({pressed,focused}:any)=>[styles.button,{height:buttonHeight},docked&&{flex:0,width:slotWidth},pressed&&{backgroundColor:'#465572'},focused&&{outlineColor:'#70d5ff',outlineStyle:'solid',outlineWidth:2}];
   const reportButtonStyle=(state:Parameters<typeof buttonStyle>[0])=>[buttonStyle(state),docked&&{width:DOCKED_REPORT_BUTTON_WIDTH}];
   const reportControls=<>
