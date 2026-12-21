@@ -380,6 +380,12 @@ class QueryStore:
                 self._local.uow = None
         for callback in uow["after"]:
             callback()
+        # A nested cleanup transaction may replace pages and counters written
+        # above. Publish every original cache update before starting that work.
+        if uow.get("storage_cleanup"):
+            from game_platform.storage_quota import cleanup
+            for owner, keep in uow["storage_cleanup"].items():
+                cleanup(self, owner, keep)
 
     def _time_firestore(self):
         if getattr(self.client, "ram_first", False):

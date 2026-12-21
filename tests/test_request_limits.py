@@ -60,3 +60,15 @@ def test_signup_has_separate_budget():
             assert client.post("/users", content=b"{").status_code == 422
         assert client.post("/users", content=b"{").status_code == 429
         assert client.get("/storage/capabilities").status_code == 200
+
+
+def test_visitor_bursts_still_share_a_network_cap(monkeypatch):
+    monkeypatch.setattr(limits, "time", type("Clock", (), {"monotonic": lambda: 0.}))
+    # An oversized envelope consumes admission budget without dispatching any work.
+    with TestClient(create_app(resource_limits=True)) as client:
+        def send(visitor):
+            return client.post("/matches", headers={"X-Visitor-Id": visitor, "Content-Length": "3000000"}).status_code
+        assert all(send("a") == 413 for _ in range(50))
+        assert send("a") == 429
+        assert all(send("b") == 413 for _ in range(30))
+        assert send("c") == 429

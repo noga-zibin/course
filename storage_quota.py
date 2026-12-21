@@ -87,8 +87,6 @@ def adjust(store, owner, *, disk=None, reports=0, saves=0, chat=0, keep=None):
     if total(row) >= SOFT:
         work = store._local.uow
         scheduled = work.setdefault("storage_cleanup", {})
-        if owner not in scheduled:
-            work["after"].append(lambda: cleanup(store, owner, scheduled[owner]))
         scheduled[owner] = keep or scheduled.get(owner)
 
 

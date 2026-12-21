@@ -147,7 +147,12 @@ class RequestLimits:
         expires, identity, linked = self.verified.get(key, (0, None, False))
         if expires <= time.monotonic():
             identity, linked = None, False
-        owner = ("user", identity) if identity else ("client", host)
+        # Visitors sharing a NAT need separate burst and concurrency budgets.
+        # This untrusted ID never confers priority or removes either guest cap.
+        visitor = headers.get("x-visitor-id", "")
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", visitor):
+            visitor = ""
+        owner = ("user", identity) if identity else ("client", host, visitor)
         asset = request.method in ("GET", "HEAD") and (path.startswith("/static/") or COVER.fullmatch(path))
         take = self.buckets.take
 
