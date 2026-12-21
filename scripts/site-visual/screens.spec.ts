@@ -675,12 +675,19 @@ test('Store retries milestone and collection rewards independently',async({page,
     await page.getByTestId('store-primary-tabs').getByRole('button',{name:'More',exact:true}).click();
     await page.getByTestId('store-more-menu').getByRole('button',{name,exact:true}).click();
   };
-  // The failed milestone request triggers consent. Wait for both layers
-  // before the next interaction invokes the suite's dismissal handler.
+  // This journey checks the consent layer itself. Otherwise the shared
+  // handler can dismiss it while Playwright is locating the avatar.
+  const decline=page.getByRole('button',{name:/Don.t send/,exact:true});
+  await page.removeLocatorHandler(decline);
+  const consent=page.getByRole('dialog',{name:'Send automatic error reports?',exact:true});
   await page.goto('/portal#store').then(async()=>{
     await page.locator('[data-testid^="store-item-avatar-"] img').first().evaluate((img:HTMLImageElement)=>img.decode());
-    await page.getByRole('dialog',{name:'Send automatic error reports?',exact:true}).waitFor();
+    await consent.waitFor();
   });
+  await expect(consent.getByRole('button',{name:'Allow automatic reports',exact:true})).toBeInViewport({ratio:1});
+  await expect(decline).toBeInViewport({ratio:1});
+  await decline.click();
+  await expect(consent).toBeHidden();
   await more('Milestone rewards');
   const retry=page.getByRole('button',{name:'Try again',exact:true});
   const error=page.getByText('Could not load rewards.',{exact:true});
