@@ -380,6 +380,7 @@ def main() -> None:
             host=host,
             port=port,
             timeout_keep_alive=config.server.keep_alive_timeout_seconds,
+            ws_max_size=1024, ws_max_queue=2,
             log_level=config.log_level.lower(),
             # Use the logging set up above, so uvicorn's lines are JSON too.
             log_config=None,

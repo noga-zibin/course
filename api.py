@@ -3762,6 +3762,8 @@ def create_app(
     app.state.auth_config = auth_config if auth_config is not None else AuthConfig()
     app.state.platform._apple_oauth_config = app.state.auth_config.oauth.get("apple")
     app.state.bug_report_config = bug_report_config if bug_report_config is not None else BugReportConfig()
+    from game_platform import live_updates
+    live_updates.install(app)
     app.state.push_config = push_config if push_config is not None else PushConfig()
     app.state.sms_sender = sms_sender if sms_sender is not None else LogSender()
     app.state.voice_sender = voice_sender if voice_sender is not None else LogSender()

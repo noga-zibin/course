@@ -95,6 +95,13 @@ def install(app):
     from game_platform.api import Platform, CallerId, _match_out
     from game_platform.messenger import chat_allowed, deliver, ensure_store, restricted_pairs, room_for, thread
     from game_platform.query_store import retry_transaction
+    from game_platform import live_updates
+
+    def update_invitation(store, ref, invite):
+        store.raw_put(ref, invite)
+        for uid in (invite["sender"], *invite.get("recipients", [])):
+            live_updates.changed(store, ("user", uid), "calls")
+
     lock = threading.RLock()
     calls = {}
 
@@ -116,7 +123,7 @@ def install(app):
         def record():
             ref, invite = invitation_for(platform, room_id, call_id)
             if invite and invite.get("connected_at_ms") is not None:
-                store.raw_put(ref, close_interval(invite, end_ms))
+                update_invitation(store, ref, close_interval(invite, end_ms))
 
         retry_transaction(store, record)
 
@@ -154,7 +161,7 @@ def install(app):
                 if len(members) == 1 and caller not in members:
                     update["connected_at_ms"] = time.time_ns() // 1_000_000
                 if update:
-                    store.raw_put(ref, dict(invite, **update))
+                    update_invitation(store, ref, dict(invite, **update))
 
         retry_transaction(store, record)
 
@@ -251,7 +258,7 @@ def install(app):
                 ended = set(room["members"]) <= declined | {invite["sender"]}
                 if ended:
                     invite = close_interval(invite, time.time_ns() // 1_000_000)
-                store.raw_put(ref, dict(invite, declined=sorted(declined), ended=ended or invite.get("ended", False),
+                update_invitation(store, ref, dict(invite, declined=sorted(declined), ended=ended or invite.get("ended", False),
                                         pending_for=without_recipient(invite, caller_id)))
                 return ended
 
@@ -341,7 +348,7 @@ def install(app):
                 def mark_ended():
                     ref, invite = invitation_for(platform, room_id, call_id)
                     if invite and caller_id == invite["sender"] and not invite.get("ended"):
-                        store.raw_put(ref, dict(invite, ended=True))
+                        update_invitation(store, ref, dict(invite, ended=True))
 
                 retry_transaction(store, mark_ended)
             peers.pop(caller_id, None)

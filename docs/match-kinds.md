@@ -176,3 +176,28 @@ several eligible players in `turn`. Each eligible account can submit its
 own move. Clients send `expected_move_count` to reject a submission from a
 board that has already advanced. Computer and pass-and-play authoring
 scenarios continue to require one eligible seat at a time.
+
+## Live updates and recovery
+
+When the server advertises `live_updates`, the foreground Portal requests a
+single-use ticket with its normal HTTP credentials and optional public
+`match_id` at `POST /v2/live-ticket`. The ticket expires after 30 seconds and
+is sent as the first text frame on `/v2/live`. Credentials stay out of URLs.
+A `ready` frame confirms that listeners are registered. Subsequent frames
+contain only comma-separated change categories. Clients refetch through the
+same API that enforces player and spectator views. Move submission, local
+journaling and idempotency are unchanged.
+
+The VM publishes changes after a successful transaction and cache updates.
+Deadline jobs continue to use the existing VM wake timer and durable job
+queue, including after a restart. A timeout wakes viewers like any other
+committed board change. Read-time enforcement remains a second safeguard.
+
+Subscriptions are local to one serving process. A deployment, network change
+or backgrounded application may interrupt delivery. Clients reconcile when
+the subscription becomes ready, refresh active views after ten quiet seconds,
+and use their original polling intervals while disconnected. After twelve
+seconds without a frame (including five-second idle heartbeats) they close
+and reconnect with backoff. An old server without the capability keeps its
+normal HTTP behavior. If serving from multiple independent processes, add a
+shared change feed for immediate cross-process delivery.

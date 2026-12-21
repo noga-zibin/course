@@ -1,3 +1,5 @@
+import {live} from './core/live';
+import {foreground, useLiveUpdates} from './ui/useLiveUpdates';
 import {PageLayout} from './ui/PageLayout';
 import {randomUUID} from 'expo-crypto';
 import {matchPlayerLabel} from './core/player-label';
@@ -258,19 +260,16 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     const message=chatReceipt(url,p.baseUrl);
     if(!message)return;
     const video=new URLSearchParams(new URL(url,p.baseUrl).hash.slice(1)).get('call')==='video';
-    let stopped=false,timer:ReturnType<typeof setTimeout>;
+    let stopped=false;
     const clear=()=>{setIncomingCall(null);setCallInvite(null);};
     const expires=setTimeout(clear,180_000);
-    const check=async()=>{
-      try{
-        const status=await p.actions.messengerRequest('GET',`/messenger/rooms/${message.room}/calls/${message.id}/invitation`);
-        if(stopped)return;
-        if(!status.ringing){clear();return;}
-        setIncomingCall({room:message.room,id:message.id,video,members:status.members,caller:status.members[message.sender],owner:chatScope,url,notificationId});
-      }finally{if(!stopped)timer=setTimeout(()=>void check().catch(()=>{}),3000);}
-    };
-    void check().catch(()=>{});
-    return ()=>{stopped=true;clearTimeout(timer);clearTimeout(expires);};
+    const stop=live.poll(['calls'],async()=>{
+      const status=await p.actions.messengerRequest('GET',`/messenger/rooms/${message.room}/calls/${message.id}/invitation`);
+      if(stopped)return;
+      if(!status.ringing){clear();return;}
+      setIncomingCall({room:message.room,id:message.id,video,members:status.members,caller:status.members[message.sender],owner:chatScope,url,notificationId});
+    },3000);
+    return ()=>{stopped=true;stop();clearTimeout(expires);};
   },[callInvite,chatScope,call]);
   useEffect(()=>{
     if(incomingCall?.owner===chatScope&&!call)return playAlertSound('ring');
@@ -413,31 +412,27 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     setInbox(false); setNotificationBanner(null);setCallInvite(null);
     observedNotifications.current = {scope:JSON.stringify([p.baseUrl,p.account?.id]),ids:new Set(),initialized:false};
   }, [p.baseUrl,p.account?.id]);
+  useLiveUpdates(p, localOnly);
   useEffect(() => {
     if (!p.ready || !p.account || localOnly) return;
-    let stopped = false, timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      try {if (AppState.currentState === 'active' && (Platform.OS !== 'web' || !document.hidden)) await p.actions.refreshNotifications();}
-      catch { /* Keep the last inbox available during a lost connection. */ }
-      finally {if (!stopped) timer = setTimeout(poll,inbox?2000:8000);}
-    };
-    void poll(); return () => {stopped = true; clearTimeout(timer);};
-  }, [p.ready,p.baseUrl,p.account?.id,inbox]);
+    return live.poll(['notifications'], async () => {
+      if (foreground()) await p.actions.refreshNotifications();
+    }, inbox ? 2000 : 8000);
+  }, [p.ready,p.baseUrl,p.account?.id,p.accountGeneration,inbox,localOnly,p.actions]);
   useEffect(() => {
-    // The closed menu shows the same counts as the drawer.
     if (!p.ready || !p.account || !p.network || localOnly) return;
-    let stopped = false, timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      try {
-        if (AppState.currentState !== 'background' && (Platform.OS !== 'web' || !document.hidden)) {
-          await p.actions.refreshAttentionCounts();
-        }
-      } catch { /* Keep the last counts available during a lost connection. */ }
-      finally { if (!stopped) timer = setTimeout(poll, 15000); }
-    };
-    void poll();
-    return () => { stopped = true; clearTimeout(timer); };
-  }, [matchMenuOpen,p.ready,p.network,p.baseUrl,p.account?.id,p.account?.password,localOnly,p.actions]);
+    return live.poll(['notifications','matches','chat','calls','build','approvals'], async () => {
+      if (foreground()) await p.actions.refreshAttentionCounts();
+    }, 15000);
+  }, [matchMenuOpen,p.ready,p.network,p.baseUrl,p.account?.id,p.accountGeneration,localOnly,p.actions]);
+  useEffect(() => {
+    // The offline downloader still handles ordinary background sync. While
+    // looking at Matches also follow the account's incremental change feed.
+    if (screen !== 'matches' || p.selectedMatch || !p.account || !p.matchIndexReady || !p.liveUpdates || localOnly) return;
+    return live.poll(['matches'], async () => {
+      if (foreground()) await p.actions.refreshMatchList();
+    }, Infinity);
+  }, [screen,p.selectedMatch?.id,p.matchIndexReady,p.account?.id,p.accountGeneration,p.liveUpdates,p.actions,localOnly]);
   useEffect(() => {
     const observed = observedNotifications.current;
     const fresh = p.notifications.filter(item => !item.read_at && !observed.ids.has(item.id));
@@ -560,14 +555,14 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
   },[p.ready,p.selectedMatch?.id,p.selectedMatch?.match_kind,p.selectedMatch?.cloud_pending,p.selectedMatch?.invite_code,p.selectedMatch?.random_opponent]);
   useEffect(()=>{
     if(!p.ready)return;
-    let stopped=false,timer:ReturnType<typeof setTimeout>;
-    // The device applies private moves immediately. Poll for cloud changes at
-    // the catalog cadence, including on web where storage events update peers.
-    const localGame=Boolean(p.selectedMatch?.localMode);
-    const interval=localGame?5000:p.selectedMatch?.status==='ongoing'?400:p.selectedMatch?2000:5000;
-    const poll=async()=>{try{if(AppState.currentState==='active'&&(Platform.OS!=='web'||!document.hidden)){if(p.selectedMatch)await p.actions.refreshMatch();else await p.actions.refresh();}}catch{/* Store exposes connection status and preserves the last board. */}finally{if(!stopped)timer=setTimeout(poll,interval);}};
-    timer=setTimeout(poll,localGame?interval:1000);return()=>{stopped=true;clearTimeout(timer);};
-  },[p.ready,p.selectedMatch?.id,p.selectedMatch?.status,p.selectedMatch?.localMode,p.account?.id]);
+    const match = p.selectedMatch;
+    const interval = !match || match.localMode ? 5000 : match.status === 'ongoing' ? 400 : 2000;
+    return live.poll(match && !match.localMode ? ['board'] : [], async () => {
+      if (!foreground()) return;
+      if (match) await p.actions.refreshMatch();
+      else await p.actions.refresh();
+    }, interval, match?.localMode ? interval : 1000);
+  },[p.ready,p.selectedMatch?.id,p.selectedMatch?.status,p.selectedMatch?.localMode,p.account?.id,p.accountGeneration,p.actions]);
   const restorePage=(path:string)=>void run(()=>receiveLink(path,false,'restore'));
   const goBack=()=>pageHistory.step(-1,restorePage);
   const goForward=pageHistory.canGoForward?()=>pageHistory.step(1,restorePage):undefined;

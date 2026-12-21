@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, urlsplit
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
-from game_platform import messenger_feed as feed, messenger_inbox as previews, portal_analytics
+from game_platform import live_updates, messenger_feed as feed, messenger_inbox as previews, portal_analytics
 from game_platform.cosmetics import public_appearance
 from game_platform.models import UserNotification
 from game_platform.push import PushMessage, private_chat_alert
@@ -500,11 +500,23 @@ def install(app):
                 if match_id:
                     entry["match_id"] = match_id
                 store.raw_put(refs[0], entry)
+                if seen <= now - portal_analytics.LIVE_SECONDS or match_id != previous.get("match_id"):
+                    watchers = store.live_updates.presence_viewers(caller_id)
+                    if watchers:
+                        # Check blocks at delivery, including changes since the last heartbeat.
+                        store._get_all([store.ref("users", uid) for uid in [caller_id, *watchers]])
+                        player = platform._opponent_account(caller_id)
+                        for uid in watchers:
+                            viewer = platform._opponent_account(uid)
+                            if player and viewer and viewer.id == uid and not viewer.has_block_with(player):
+                                live_updates.changed(store, ("user", uid), "presence")
                 seen = now
             portal_analytics.after_commit(store, "live", seen=seen)
             return {"online": online}
 
-        return retry_transaction(store, heartbeat)
+        result = retry_transaction(store, heartbeat)
+        store.live_updates.watch_presence(caller_id, ids[1:])
+        return result
 
     @app.post("/messenger/push-delivered")
     def push_delivered(body: PushAcknowledgement, platform: Platform):

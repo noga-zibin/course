@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
+from game_platform import live_updates
 from game_platform.models import (
     Experiment,
     ExperimentAssignment,
@@ -795,6 +796,8 @@ class InMemoryStore:
         for account_key in new_accounts - old_accounts:
             self._user_ids_by_linked_account.setdefault(account_key, {})[user.id] = None
         self._users[user.id] = user
+        if previous and previous.notifications != user.notifications:
+            live_updates.changed(self, ("user", user.id), "notifications")
         if not user.replaced_by_user_id and (not previous or previous.created_game_ids != user.created_game_ids):
             for game_id in user.created_game_ids:
                 self._set_game_creator(game_id, user.id)
@@ -951,6 +954,9 @@ class InMemoryStore:
             self._match_order[match.id] = self._next_match_order
             self._next_match_order += 1
         self._matches[match.id] = match
+        live_updates.changed(self, ("match", match.id), "board")
+        for uid in previous_users | current_users:
+            live_updates.changed(self, ("user", uid), "matches")
 
     @staticmethod
     def _users_in_match(match: Match) -> set[str]:
@@ -998,6 +1004,9 @@ class InMemoryStore:
             if not match_ids:
                 del self._match_ids_by_user[user_id]
         del self._match_order[match_id]
+        live_updates.changed(self, ("match", match_id), "board")
+        for uid in self._users_in_match(match):
+            live_updates.changed(self, ("user", uid), "matches")
 
     def list_all_game_versions(self) -> list[Game]:
         return [
@@ -1027,6 +1036,7 @@ class InMemoryStore:
                 return False
             self._bug_reports[row["id"]] = copy.deepcopy(row)
             self._bug_report_limits.update(updates)
+            live_updates.feedback_changed(self, row)
             return True
 
     def get_bug_report(self, report_id):
@@ -1097,6 +1107,7 @@ class InMemoryStore:
                     updated["reply_media"] = {**row.get("reply_media", {}), key: change["attachments"]}
                 if not change.get("timeline", {}).get("historical"):
                     notify_feedback(self, updated, event, now)
+            live_updates.feedback_changed(self, updated, row)
             row = updated
             self._bug_reports[report_id] = row
             return copy.deepcopy(report_summary(row))

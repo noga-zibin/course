@@ -1,3 +1,5 @@
+import {live} from '../core/live';
+import {foreground} from './useLiveUpdates';
 import {PagedScrollView,PageBoundary,Progressive} from './PagedScrollView';
 import {AgentMark} from './AgentMark';
 import {pageLabels} from './pageLabels';
@@ -70,7 +72,7 @@ function useFeed(path:string,scope:string,inbox=false,selectedRoom?:string){
   const [page,setPage]=useState<Page>({items:[],older:null}),[error,setError]=useState('');
   const refresh=useRef<()=>Promise<void>>(async()=>{}), history=useRef<()=>Promise<void>>(async()=>{});
   useEffect(()=>{
-    let alive=true,timer:ReturnType<typeof setTimeout>,busy:Promise<void>|undefined,cursor=0,statusCursor=0,summaryCursor=-1;
+    let alive=true,busy:Promise<void>|undefined,cursor=0,statusCursor=0,summaryCursor=-1;
     const cache='buildplay.chat.'+JSON.stringify([scope,path]);
     let state:Page={items:[],older:null},initialized=false;
     setPage(state);setError('');
@@ -154,9 +156,12 @@ function useFeed(path:string,scope:string,inbox=false,selectedRoom?:string){
         older:previous.older,items:merge([...pageItems(previous),...state.items])};
       setPage(state);void persist();
     })().finally(()=>{loadingOlder=undefined;}));
-    async function poll(){if(AppState.currentState==='active'&&(Platform.OS!=='web'||!document.hidden))await sync();if(alive)timer=setTimeout(()=>void poll(),inbox?4000:2000);}
-    void restored.then(()=>{if(alive)void poll();});
-    return ()=>{alive=false;clearTimeout(timer);};
+    const stop = live.poll(['chat'], async () => {
+      if (!foreground()) return;
+      if (busy) await busy;
+      if (alive) await sync();
+    }, inbox ? 4000 : 2000);
+    return () => {alive=false;stop();};
   },[path,scope,p.actions,inbox]);
   return {page,error,acceptSummary:(value:ListSummary)=>acceptSummary.current(value),refresh:()=>refresh.current(),older:()=>history.current()};
 }
@@ -707,7 +712,7 @@ function useCallRecords(calls:Item[],selected:Item|null,readable:boolean){
   const selectedKey=selected?messageKey(selected):null;
   useEffect(()=>{
     if(!readable)return;
-    let alive=true,timer:ReturnType<typeof setTimeout>;
+    let alive=true;
     async function refresh(){
       const pending=calls.filter(item=>{
         const key=messageKey(item),record=known.current.get(key);
@@ -733,10 +738,9 @@ function useCallRecords(calls:Item[],selected:Item|null,readable:boolean){
           }
         }catch{ /* Call history remains available while outcomes are retried. */ }
       }
-      if(alive)timer=setTimeout(()=>void refresh(),5000);
     }
-    void refresh();
-    return()=>{alive=false;clearTimeout(timer);};
+    const stop=live.poll(['calls'],refresh,5000);
+    return()=>{alive=false;stop();};
   },[api,calls,selectedKey,readable,p.actions,p.attentionCounts?.calls]);
   return records;
 }

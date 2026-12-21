@@ -25,6 +25,7 @@ from google.cloud.firestore_v1.base_query import FieldFilter
 from pydantic import TypeAdapter
 from pydantic_core import to_jsonable_python
 
+from game_platform import live_updates
 from game_platform.models import (
     Experiment,
     ExperimentAssignment,
@@ -380,6 +381,8 @@ class QueryStore:
                 self._local.uow = None
         for callback in uow["after"]:
             callback()
+        if uow.get("live_changes"):
+            self.live_updates.publish(uow["live_changes"])
         # A nested cleanup transaction may replace pages and counters written
         # above. Publish every original cache update before starting that work.
         if uow.get("storage_cleanup"):
@@ -1504,6 +1507,7 @@ class QueryStore:
 
     def _journal_match(self, match_id, previous, current):
         from game_platform.messenger_feed import append
+        live_updates.changed(self, ("match", match_id), "board")
         visible = set((current or {}).get("visible_to", []))
         for user_id in visible | set((previous or {}).get("visible_to", [])):
             append(self, f"matches/{user_id}", {"id": match_id, "removed": user_id not in visible})
@@ -1651,6 +1655,8 @@ class QueryStore:
             self.assert_account_write_allowed([user.id])
             previous = self.raw_get(self.ref("users", user.id))
             old_user = ADAPTERS["users"].validate_json(previous["json"]) if previous and not previous.get("tombstone") else None
+            if old_user and old_user.notifications != user.notifications:
+                live_updates.changed(self, ("user", user.id), "notifications")
             if user.user_code and (not old_user or not old_user.user_code):
                 self.raw_put(self.ref("user_codes", user.user_code), {"user_id": user.id})
             # Profile/lifecycle/inbox writes must not re-write hundreds of
@@ -2180,6 +2186,7 @@ class QueryStore:
                 from game_platform.agent_attachments import put_media
                 put_media(self, ref.collection("body"), "initial", row["initial_media"])
             self.raw_put(ref, report_summary(row))
+            live_updates.feedback_changed(self, row)
             for key, data in updates.items():
                 self.raw_put(limit_refs[key], data)
             return True
@@ -2294,6 +2301,7 @@ class QueryStore:
                 updated = {**updated, "turn_count": count + 1}
                 if not change.get("timeline", {}).get("historical"):
                     notify_feedback(self, updated, event, now)
+            live_updates.feedback_changed(self, updated, row)
             row = updated
             self.raw_put(ref, row)
         return row

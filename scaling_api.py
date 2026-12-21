@@ -44,6 +44,7 @@ def install(app):
             "portal": app_content.portal.settings(),
             "pagination": enabled,
             "paced_requests": enabled,
+            "live_updates": True,
             "messenger_delta": enabled,
             "match_rows": enabled,
             "personal_agent": app.state.personal_agent,

@@ -1,3 +1,4 @@
+import {live} from '../core/live';
 import React, {createContext, useCallback, useContext, useEffect, useRef, useState} from 'react';
 import {AppState, Platform, View} from 'react-native';
 import type {Portal} from './context';
@@ -44,15 +45,15 @@ export function PresenceProvider({children,enabled,p,matchId}:{children:React.Re
         }
         if(active&&generation===revision.current)setOnline(next);
       }catch{if(active)setOnline(new Set());}
-      finally{busy=false;if(active)schedule(again?100:25000);again=false;}
+      finally{busy=false;if(active&&again)schedule(100);again=false;}
     }
     wake.current=()=>{
       if(busy)again=true;
       else schedule(100);
     };
     const resume=AppState.addEventListener('change',wake.current);
-    schedule(100);
-    return()=>{active=false;clearTimeout(timer);resume.remove();wake.current=()=>{};};
+    const stop = live.poll(['presence'],poll,25000,100);
+    return()=>{stop();active=false;clearTimeout(timer);resume.remove();wake.current=()=>{};};
   },[enabled,p.account?.id,p.baseUrl,p.network,p.actions]);
   return <Presence.Provider value={{online,watch,refresh}}>{children}</Presence.Provider>;
 }

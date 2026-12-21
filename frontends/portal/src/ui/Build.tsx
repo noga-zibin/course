@@ -1,3 +1,4 @@
+import {live as updates} from '../core/live';
 import {PageBoundary,Progressive} from './PagedScrollView';
 import {SafetyReport} from './SafetyReport';
 import {useBuildConsent} from './AIConsent';
@@ -125,7 +126,7 @@ export function Build({selected,onSelect,readable,onGame}:{onGame:(id:string)=>v
   useEffect(()=>{active.current=true;return ()=>{active.current=false;};},[]);
   useEffect(()=>{
     if(!p.account||selected)return;
-    let live=true,timer:ReturnType<typeof setTimeout>;
+    let live=true;
     let watchOpen=false,fetching=false;
     const path='/me/feedback?limit=8';
     loadNext.current=async()=>{
@@ -146,11 +147,8 @@ export function Build({selected,onSelect,readable,onGame}:{onGame:(id:string)=>v
       }catch(e){if(live)setHistoryError(problem(e));}
       finally{fetching=false;}
     };
-    const load=async(initial=false)=>{
-      if(!initial&&AppState.currentState==='background'){
-        timer=setTimeout(load,10000);
-        return;
-      }
+    const load=async()=>{
+      if(AppState.currentState==='background')return;
       try{
         const data=await api.request<Index>('GET',path,undefined,p.account);
         if(!live)return;
@@ -162,9 +160,9 @@ export function Build({selected,onSelect,readable,onGame}:{onGame:(id:string)=>v
         setHistoryError('');
         watchOpen=data.items.some(item=>item.state==='open'||item.state==='investigating');
       }catch(e){if(live)setHistoryError(problem(e));}
-      if(live)timer=setTimeout(load,watchOpen?10000:30000);
     };
-    void load(true);return ()=>{live=false;clearTimeout(timer);};
+    const stop=updates.poll(['build'],load,()=>watchOpen?10000:30000);
+    return ()=>{live=false;stop();};
   },[api,p.account?.id,refresh,selected,feedbackSnapshot]);
   const submit=async(approved=false)=>{
     if(submitting.current)return;
@@ -292,7 +290,7 @@ export function Approvals({selected,onSelect,onGame}:{selected:string;onSelect:(
   const deciding=useRef(false);
   useEffect(()=>{
     if(!p.account||selected)return;
-    let live=true,timer:ReturnType<typeof setTimeout>;
+    let live=true;
     const load=async()=>{
       try{
         const page=await api.request<{items:Proposal[]}>('GET',approvalPath,undefined,p.account);
@@ -300,10 +298,9 @@ export function Approvals({selected,onSelect,onGame}:{selected:string;onSelect:(
         // decision visible, including the conflict that triggered a refresh.
         if(live){setItems(page.items);setListError('');}
       }catch(e){if(live){setListError(problem(e));if(e instanceof ApiError&&[401,403].includes(e.status))setItems(null);}}
-      if(live)timer=setTimeout(load,15000);
     };
-    void load();
-    return ()=>{live=false;clearTimeout(timer);};
+    const stop=updates.poll(['approvals'],load,15000);
+    return ()=>{live=false;stop();};
   },[api,p.account?.id,p.account?.password,selected,refresh]);
   const open=(id:string)=>{setFailure(null);onSelect(id);};
   const decide=async(item:Proposal,decision:Decision)=>{
@@ -399,7 +396,7 @@ function Thread({id,api,back,readable,onRemoved,approval,onGame,onNew}:{
   },[api,path,p.account?.id]);
   useEffect(()=>{
     if(!detail)return;
-    let live=true,timer:ReturnType<typeof setTimeout>;
+    let live=true;
     const load=async()=>{
       try{
         do{
@@ -416,9 +413,9 @@ function Thread({id,api,back,readable,onRemoved,approval,onGame,onNew}:{
         if(e instanceof ApiError&&(e.status===404||(reviewing&&[401,403].includes(e.status)))){removed.current();return;}
         setError(problem(e));
       }
-      if(live)timer=setTimeout(load,3000);
     };
-    void load();return ()=>{live=false;clearTimeout(timer);};
+    const stop=updates.poll([reviewing?'approvals':'build'],load,3000);
+    return ()=>{live=false;stop();};
   },[api,path,p.account?.id,detail,refresh,reviewing]);
   const reply=async(approved=false)=>{
     if(sending.current)return;

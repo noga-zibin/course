@@ -32,7 +32,7 @@ from game_platform.paging import Page, decode_cursor, encode_cursor, page_size
 import logging
 
 from game_platform import daily_seed, game_messages, game_text, i18n, observability
-from game_platform import avatars, portal_analytics
+from game_platform import avatars, live_updates, portal_analytics
 from game_platform.avatars import user_avatar, STORE_AVATARS, computer_avatar
 from game_platform import core_rewards
 from game_platform.cosmetics import Cosmetic, display_picture, find_cosmetic, merged_cosmetics, public_appearance
@@ -3373,6 +3373,7 @@ class GamePlatform:
                 self._prune_match_reactions(match_id, now)
                 self._match_reactions.setdefault(match_id, []).append(reaction)
                 self._match_reaction_sent_at[(match_id, caller_id)] = now
+                live_updates.changed(self._store, ("match", match_id), "board")
 
             if emote in ANIMAL_REACTIONS:
                 from game_platform.messenger import deliver, ensure_store, thread

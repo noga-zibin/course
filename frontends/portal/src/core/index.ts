@@ -628,6 +628,15 @@ export class PortalStore {
     this.patch({myMatches:items.map(match => this.decorate(match)!),cursors:{...this.state.cursors,myMatches:null}});
     await this.cache('/matches',this.matchSummaries(items));
   }
+  private async refreshMatchList() {
+    if (!this.messengerDelta) return this.list('myMatches');
+    const guard = this.capture();
+    // Don't let an older sync swallow a change received while it was in flight.
+    if (this.offlineDownloadPromise) await this.offlineDownloadPromise;
+    guard();
+    this.offlineDownloadAfter = 0;
+    await this.startOfflineDownloads();
+  }
   /** Downloads use the same account-scoped cache and pending-action guards as
    * opening a match, without changing the selected screen or blocking it. */
   private startOfflineDownloads() {
@@ -916,6 +925,7 @@ export class PortalStore {
         this.categoryCarousels=result.catalog_carousels===true;
         this.patch({
           presentation:presentation(result.portal), analyticsAvailable:result.portal_analytics===true,
+          liveUpdates:result.live_updates===true,
           messengerAvailable:this.messengerDelta, personalAgent:result.personal_agent===true, supportsSavedContacts:result.saved_contacts===true,
           ...(!this.categoryCarousels && {gameCategories: [], categoryGames: {}}),
         });
@@ -2683,6 +2693,7 @@ export class PortalStore {
     readNotification: (id: string, errorDisplay: 'global' | 'inline' = 'global') =>
       this.perform(() => this.readNotification(id), false, errorDisplay),
     snoozeNotificationReminder: () => this.snoozeNotificationReminder(), claimNotificationPrompt: (subscribed = false) => this.claimNotificationPrompt(subscribed), dismissNotificationPrompt: () => this.patch({notificationPrompt: false, notificationPromptReady: false, creationReminder: false}),
+    refreshMatchList: () => this.refreshMatchList(),
     bootstrap: (baseUrl?: string, localOnly = false,initialUrl?:string) => this.bootstrap(baseUrl, localOnly,initialUrl), refresh: () => this.refresh(), refreshProfile: () => this.refreshProfile(), refreshMatch: () => this.refreshMatch(),
     refreshLocalMatchFromStorage: (key?:string|null) => this.refreshLocalMatchFromStorage(key),
     rememberAttribution:(url:string)=>this.rememberAttribution(url),

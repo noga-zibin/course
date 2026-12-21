@@ -2,7 +2,7 @@
 import json
 import time
 
-from game_platform import storage_quota
+from game_platform import live_updates, storage_quota
 from game_platform.models import PHONE_IDENTIFIER
 
 PAGE = 24
@@ -52,6 +52,10 @@ def append(store, stream, item):
     if "first" in head:
         current["first"] = head["first"]
     store.raw_put(ref(store, stream), current)
+    if stream.startswith("matches/"):
+        live_updates.changed(store, ("user", owner), "matches")
+    elif stream.startswith(("inbox/", "thread/", "status/", "summary-changes/")):
+        live_updates.changed(store, ("user", owner), "chat")
     return number
 
 
