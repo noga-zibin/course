@@ -72,6 +72,14 @@ const keys=Object.values(require('./cases.json')).flatMap(x=>Object.keys(x));
               await expect(page.getByTestId(id)).toBeInViewport({ratio:1});
             }
           }
+          if(key==='platform-edge-edit'){
+            // WebKit can finish laying out the account panel before the
+            // modal transfers focus. Observe both focus and its visible ring.
+            const close=page.getByRole('button',{name:'Close dialog',exact:true});
+            await expect(close).toBeFocused();
+            await expect(close).toHaveCSS('outline-style','solid');
+            await expect(close).toHaveCSS('outline-width','2px');
+          }
           if(key.endsWith('+Request account deletion')){
             const card=page.getByTestId('account-profile-card');
             const panel=card.getByTestId('account-deletion-confirmation');
