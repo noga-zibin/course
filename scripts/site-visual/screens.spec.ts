@@ -540,7 +540,17 @@ test('avatar picker loads distinct artwork, saves a choice and shows it after re
         const rules=page.getByRole('button',{name:'Community rules',exact:true});
         // Storage now follows the links. Centering the last link scrolls
         // the restored grid offscreen. Keep both ends of the view in shot.
-        await rules.evaluate(node=>node.scrollIntoView({block:'end',behavior:'instant'}));
+        await rules.evaluate(node=>{
+          node.scrollIntoView({block:'end',behavior:'instant'});
+          // Chromium rounds scroll positions to whole pixels. Leave a
+          // gutter so even a fractional last row stays inside the dialog.
+          for(let pane=node.parentElement;pane;pane=pane.parentElement){
+            if(pane.scrollHeight>pane.clientHeight&&/auto|scroll/.test(getComputedStyle(pane).overflowY)){
+              pane.scrollBy({top:8,behavior:'instant'});
+              break;
+            }
+          }
+        });
         await expect(rules).toBeInViewport({ratio:1});
         await expect(picker).toBeInViewport({ratio:1});
         await page.screenshot({path:info.outputPath('avatar-restored-with-links.png')});
