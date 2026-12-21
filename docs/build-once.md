@@ -93,6 +93,9 @@ ordinary elapsed-time budget. A walk must still finish within 1,000 moves.
 Two specialists marked `paired=true` can draft tests or translate disjoint
 sets of languages within one specialist resource budget. Check
 `translations_reused` for unchanged and pending entry counts after repairs.
+For a small translation update, `paired_repair` means one translator and the
+supplemental tester shared that same resource budget. The host waits for both,
+keeps the tests mandatory and discards translations if the source changes.
 Require both rules and UI mechanic checks, an affirmative
 independent decision and the explicit publish call against the local listener.
 For a new game with 12 or more mechanics or guided scenarios, the reviewer can reject the

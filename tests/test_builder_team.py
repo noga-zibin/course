@@ -48,6 +48,55 @@ def test_long_translation_splits_exact_locales_without_exposing_tools_or_spendin
     assert build.translate(source, "en", "Title", schema) is None
 
 
+@pytest.mark.parametrize("mode", ["complete", "new_keys", "translation_error", "test_error", "reserved"])
+def test_repair_translation_and_evidence_share_a_budget_and_join_before_review(monkeypatch, mode):
+    from threading import Barrier
+
+    barrier = Barrier(2, timeout=10)
+    source = {"metadata": ["One changed paragraph"], "client": [], "captions": []}
+    schema = team.record(es=team.TEXT)
+    done = []
+
+    def respond(instructions, prompt, **options):
+        assert options["paired_specialist"] and not options["security_review"]
+        barrier.wait()
+        if options["schema"] == schema:
+            assert json.loads(prompt)["text"] == source
+            done.append("translation")
+            return '{}' if mode == "translation_error" else '{"es":"translated"}'
+        assert options["schema"] is team.SUITE
+        if mode == "test_error":
+            options["advance"]('{"defect":"wrong rule"}')
+        assert options["advance"]('{"cases":[{"script":"added"}],"defect":""}') is None
+        done.append("tests")
+        return "{}"
+
+    build = host(respond)
+    build.lock({"mechanics": ["Check result"]})
+    build.cases = [{"script": "original"}]
+    build.pending_tests = "Verify the repaired result"
+    draft = {"declarative_ui": {"ui_code": "render"}}
+    args = (source, "en", "Title", schema)
+    monkeypatch.setattr(team.checks, "verify", lambda *a, **kw: {"ok": True})
+    if mode == "reserved":
+        build.count = team.MAX_SPECIALISTS - team.MAX_REVIEWS - 2
+        build.prepare_repair(draft, *args, batch_key="key")
+        assert not done and build.pending_tests
+        return
+    if mode == "test_error":
+        with pytest.raises(ValueError, match="wrong rule"):
+            build.prepare_repair(draft, *args, batch_key="key")
+        assert done == ["translation"] and build.pending_tests and build.repair_translation is None
+        return
+    build.prepare_repair(draft, *args, batch_key="key")
+    assert sorted(done) == ["tests", "translation"]
+    assert not build.pending_tests and build.authorized is None and build.count == 2
+    assert build.cases[-1]["script"] == "added" and build.validate(draft, ui=True)["ok"]
+    result = build.translate(*args, batch_key="changed" if mode == "new_keys" else "key")
+    assert result == ({"es": "translated"} if mode == "complete" else None)
+    assert build.translate(*args, batch_key="key") is None
+
+
 def test_specialists_cannot_delegate_or_consume_the_review_reserve():
     calls = []
 

@@ -1484,6 +1484,7 @@ changes call request_game_approval unless the host supplied approval for that ex
         guided_restarts = {}
         accepted_play_events = 0
         draft = {}
+        saved_batch = None
         last_error = ""
         rehearsal = None
         snapshots = {}
@@ -1739,12 +1740,16 @@ changes call request_game_approval unless the host supplied approval for that ex
                                                      captions=args["captions"], cover_svg=args["cover_svg"],
                                                      action_paths=args.get("action_paths"))
                     snapshots = additions.pop("_review_scenes")
+                    updated = {**draft, **additions}
+                    self.check_candidate_fields(updated)
                     if not game_id:
+                        if saved_batch and team.pending_tests:
+                            delta = TranslationBatch(updated, saved_batch)
+                            team.prepare_repair(draft, delta.pending, delta.language, updated["name"],
+                                                localization_stage(updated, delta.pending), batch_key=delta.key)
                         team.validate(draft, ui=True)
                     visual_key = digest(package["declarative_ui"])
                     team.frames = None
-                    updated = {**draft, **additions}
-                    self.check_candidate_fields(updated)
                     tested = None
                     draft = updated
                     return {"saved": sorted(additions), "tutorial_strings": args["captions"],
@@ -1907,7 +1912,7 @@ changes call request_game_approval unless the host supplied approval for that ex
             phase = -1
             corrections = 0
             missed_batches = 0
-            batch = saved_batch = saved_locales = None
+            batch = saved_locales = None
             private_reviewed = False
             reviewing = None
             revisions = 0
@@ -1954,7 +1959,7 @@ changes call request_game_approval unless the host supplied approval for that ex
                 if not pending:
                     return advance(json.dumps({locale: batch.pending for locale in batch.locales}))
                 schema = localization_stage(draft, batch.pending)
-                translated = team.translate(batch.pending, batch.language, draft["name"], schema)
+                translated = team.translate(batch.pending, batch.language, draft["name"], schema, batch_key=batch.key)
                 if translated is not None:
                     return advance(json.dumps(translated, ensure_ascii=False))
                 return (
