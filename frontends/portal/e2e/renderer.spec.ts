@@ -402,14 +402,22 @@ test('stored historical HTML hosts load the shared renderer through opaque frame
   const json=JSON.stringify(spec()).replace(/</g,'\\u003c');
   // The exact v19 platform wrapper remains in stored version-pinned packages.
   const historical=`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/static/declarative-ui.css?v=19"><div id="declarative-game"></div><script type="application/json" id="i18n-strings">{}</script><script type="application/json" id="declarative-spec">${json}</script><script src="/static/declarative-ui.js?v=19"></script><script>const host=DeclarativeUI.mount(document.getElementById('declarative-game'),JSON.parse(document.getElementById('declarative-spec').textContent),{onMove:move=>parent.postMessage({type:'make_move',move},'*'),onReady:()=>parent.postMessage({type:'game_ready'},'*')});addEventListener('message',event=>{if(event.source===parent&&event.data?.type==='state_changed')host.send(event.data)});</script>`;
-  const harness=`<!doctype html><style>html,body{margin:0;height:100%}iframe{height:100%;width:100%;border:0}</style><iframe id="legacy" title="Historical game host" sandbox="allow-scripts"></iframe><script>window.legacyReady=false;window.legacyMoves=[];const frame=document.getElementById('legacy');addEventListener('message',event=>{if(event.source!==frame.contentWindow)return;if(event.data?.type==='game_ready')window.legacyReady=true;if(event.data?.type==='make_move')window.legacyMoves.push(event.data.move)});frame.srcdoc=${JSON.stringify(historical).replace(/</g,'\\u003c')};</script>`;
+  // The outer document controls mobile scaling even when the stored wrapper
+  // already has a device-width viewport.
+  const harness=`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;height:100%}iframe{display:block;height:100%;width:100%;border:0}</style><iframe id="legacy" title="Historical game host" sandbox="allow-scripts"></iframe><script>window.legacyReady=false;window.legacyMoves=[];const frame=document.getElementById('legacy');addEventListener('message',event=>{if(event.source!==frame.contentWindow)return;if(event.data?.type==='game_ready')window.legacyReady=true;if(event.data?.type==='make_move')window.legacyMoves.push(event.data.move)});frame.srcdoc=${JSON.stringify(historical).replace(/</g,'\\u003c')};</script>`;
   await page.route('**/historical-host',route=>route.fulfill({contentType:'text/html',body:harness}));
-  await page.goto('/historical-host');await page.waitForFunction(()=>(window as any).legacyReady);
   const sendLegacy=(value:Record<string,unknown>)=>page.evaluate(value=>(document.getElementById('legacy') as HTMLIFrameElement).contentWindow!.postMessage(value,'*'),value);
-  await sendLegacy(state());
   const historicalFrame=page.frameLocator('#legacy'),shared=historicalFrame.frameLocator('#declarative-game > iframe');
   const roll=shared.getByRole('button',{name:'Roll dice',exact:true});
-  await expect(roll).toBeEnabled();
+  await page.goto('/historical-host')
+    .then(()=>page.waitForFunction(()=>(window as any).legacyReady))
+    .then(()=>sendLegacy(state()))
+    .then(()=>expect(roll).toBeEnabled());
+  expect(await page.evaluate(()=>({width:innerWidth,height:innerHeight}))).toEqual(page.viewportSize());
+  await expect(page.locator('#legacy')).toBeInViewport({ratio:1});
+  await expect(roll).toBeInViewport({ratio:1});
+  await expect(shared.getByRole('textbox',{name:'Amount',exact:true})).toBeInViewport({ratio:1});
+  await expect(shared.getByText('Right',{exact:true})).toBeInViewport({ratio:1});
   await expect(historicalFrame.locator('body')).toHaveCSS('background-color','rgb(16, 20, 31)');
   await expect(shared.getByText('Your turn',{exact:true})).toBeVisible();
   // The outer page stays identical while the nested renderer changes.
