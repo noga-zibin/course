@@ -560,10 +560,11 @@ test('verified link asks before merging and lets the player stay or switch witho
   expect(actions).toEqual(['keep','switch']);
   await expect.poll(()=>page.evaluate(()=>localStorage.getItem('game-platform.current-account.v1'))).toBe(bob.id);
   const accountDialog=page.getByRole('dialog',{name:'Account menu',exact:true});
-  if(!await accountDialog.isVisible()){
-    await expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveAccessibleDescription(bob.display_name);
-    await selectDrawerItem(page,'account');
-  }
+  // saveLogin publishes the new account before the merge flow calls onClose.
+  // Wait for that close before reopening the new profile for inspection.
+  await expect(accountDialog).toBeHidden();
+  await expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveAccessibleDescription(bob.display_name);
+  await selectDrawerItem(page,'account');
   const switched=accountDialog.getByRole('heading',{name:bob.display_name,exact:true});
   await showFully(switched);
   await expect(accountDialog.getByText('Verified account · 17 tokens',{exact:true})).toBeInViewport({ratio:1});
