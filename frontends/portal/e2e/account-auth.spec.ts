@@ -146,7 +146,7 @@ test('choosing a login method on a phone brings its fields and actions into view
   }
 });
 
-test('a wrong code shows the correction beside the phone-sized login form',async({page})=>{
+test('a wrong code shows the correction beside the phone-sized login form',async({page},info)=>{
   await page.setViewportSize({width:375,height:740});
   await verifiedSignInFixtures(page,[]);
   await page.route('**/auth/email/start',route=>route.fulfill({json:{verification_id:'fixture-code'}}));
@@ -163,11 +163,12 @@ test('a wrong code shows the correction beside the phone-sized login form',async
   await expect(error).toBeInViewport({ratio:1});
   await expect(code).toBeInViewport({ratio:1});
   await expect(page.getByRole('dialog',{name:'Send automatic error reports?'})).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('wrong-code-inline.png')});
   await code.fill('222222');
   await expect(error).toHaveCount(0);
 });
 
-test('a sign-in link confirmation belongs only to the address that requested it',async({page})=>{
+test('a sign-in link confirmation belongs only to the address that requested it',async({page},info)=>{
   await verifiedSignInFixtures(page,[]);
   const recipients:string[]=[];
   let finish:()=>void;
@@ -190,14 +191,20 @@ test('a sign-in link confirmation belongs only to the address that requested it'
   await expect(send).toBeEnabled();
   await expect(sent).toHaveCount(0);
   await send.click();
+  // The confirmation and the restored action occupy nearly the same space.
   await expect(sent).toBeVisible();
+  await expect(sent).toBeInViewport({ratio:1});
+  await expect(email).toHaveValue('corrected@example.test');
+  await page.screenshot({path:info.outputPath('link-confirmed.png')});
   expect(recipients).toEqual(['first@example.test','corrected@example.test']);
   await email.fill('another@example.test');
   await expect(sent).toHaveCount(0);
   await expect(send).toBeEnabled();
+  await expect(send).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('link-address-changed.png')});
 });
 
-test('the homepage requires login, orders providers first and confirms guest signup',async({page,request})=>{
+test('the homepage requires login, orders providers first and confirms guest signup',async({page,request},info)=>{
   await verifiedSignInFixtures(page,[]);
   await page.route('**/auth/config',route=>route.fulfill({
     json:{google_client_id:'fixture-google-client',oauth_providers:['discord','github'],email_login_enabled:true,phone_login_enabled:true},
@@ -217,9 +224,11 @@ test('the homepage requires login, orders providers first and confirms guest sig
   await expect(page.locator('html')).toHaveAttribute('lang','zh');
   await expect(google).toHaveCount(1);
   await expect(google).toHaveAttribute('data-locale','zh_CN');
+  await page.screenshot({path:info.outputPath('login-zh_CN.png')});
   await login.getByRole('button',{name:/Français/}).click();
   await expect(page.locator('html')).toHaveAttribute('lang','fr');
   await expect(google).toHaveAttribute('data-locale','fr');
+  await page.screenshot({path:info.outputPath('login-fr.png')});
   await expect(login).toBeVisible();
   await login.getByRole('button',{name:/English/}).click();
   await expect(page.locator('html')).toHaveAttribute('lang','en');
@@ -235,6 +244,7 @@ test('the homepage requires login, orders providers first and confirms guest sig
   await cancelGuest.scrollIntoViewIfNeeded();
   await expect(continueGuest).toBeInViewport({ratio:1});
   await expect(cancelGuest).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('guest-confirmation.png')});
   await cancelGuest.click();
   await expect(confirmation).toHaveCount(0);
   await expect(login).toBeVisible();
@@ -244,6 +254,7 @@ test('the homepage requires login, orders providers first and confirms guest sig
   await continueGuest.scrollIntoViewIfNeeded();
   await expect(continueGuest).toBeEnabled();
   await expect(continueGuest).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('guest-ready.png')});
   await continueGuest.click().then(()=>waitForAccountCatalog(page));
   const user=await(await created).json();
   await expect(page.getByRole('combobox',{name:'Search games',exact:true})).toBeInViewport({ratio:1});
