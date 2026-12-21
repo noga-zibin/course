@@ -211,7 +211,10 @@ try:
                 break
             if incomplete_ios(index,result):
                 result['failure']=result.get('failure') or 'Empty or stale client area'
-            if not result.get('failure') or attempt==2:
+            # A React exception is evidence of a broken screen. Keep the
+            # original stack and image. A fresh app can only help a stale
+            # capture or readiness failure, not a rendering exception.
+            if result.get('renderFailed') or not result.get('failure') or attempt==2:
                 break
             print('Retry in fresh app',index,result['failure'],flush=True)
             restart_ios()

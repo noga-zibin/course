@@ -13,15 +13,16 @@ import {WELCOME_BACK_SHOWN_KEY} from './src/core/daily';
 
 const keys=Object.values(groups).flatMap(section=>Object.keys(section));
 const special=['guest','loading','error','offline','ready','claimed','boundary','graphics','boards','invalid','visitors','ranked','unranked'];
-let failure='';
+let renderError='';
 class Catch extends React.Component{
   state={failed:false};
   static getDerivedStateFromError(){return {failed:true};}
-  componentDidCatch(error){failure=String(error)+' '+String(error.stack).slice(0,300);}
+  componentDidCatch(error){renderError=String(error)+' '+String(error.stack).slice(0,300);}
   render(){return this.state.failed?null:this.props.children;}
 }
 async function waitForLayout(ready,description){
   for(let tries=0;tries<80;tries++){
+    if(renderError)throw Error(renderError);
     if(ready())return;
     await delay(100);
   }
@@ -67,6 +68,8 @@ export default function Paired(){
     }
     connect(async index=>{
       const key=keys[index];
+      let failure='';
+      renderError='';
       try{
         const [state,...commands]=key.split('+');
         const dismissing=hasDialog();
@@ -74,7 +77,6 @@ export default function Paired(){
         // UIKit can keep presenting a dismissed window past the root layout.
         if(dismissing)await delay(380);
         if(['platform-edge-streak','platform-edge-counted'].includes(state))await removeItem(WELCOME_BACK_SHOWN_KEY);
-        failure='';
         const Page=special.includes(state)||state.startsWith('platform-')||state.startsWith('seed-')?
           createCases(state):Extra;
         // Bind each callback to its own capture so a late event cannot
@@ -281,7 +283,7 @@ export default function Paired(){
           commands.includes('game-vote-down')||commands.includes('Select all')?1250:200);
       }catch(error){failure=String(error);}
       const {width,height}=Dimensions.get('window');
-      return {key,failure,width,height};
+      return {key,failure:renderError||failure,renderFailed:!!renderError,width,height};
     });
   },[]);
   return <GestureHandlerRootView style={{flex:1}}>

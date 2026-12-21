@@ -46,7 +46,7 @@ def test_xctest_benchmark_preserves_the_complete_chat_journey():
     flow = (chat / "flow.yaml").read_text()
     swift = (chat / "ios/ChatTests.swift").read_text()
     # The teardown diagnostic precedes the journey in source and runs only on failure.
-    assert re.search(r'if testRun\?\.hasSucceeded == false \{\s*capture\("failure", settle: 0\)', swift)
+    assert re.search(r'if let run = testRun, run\.totalFailureCount > 0 \{\s*capture\("failure", settle: 0\)', swift)
     stages = re.findall(r'^\s*- takeScreenshot: (\S+)$', flow, re.M)
     assert re.findall(r'^\s*capture\("([^"]+)"', swift, re.M) == ["failure", *stages]
     assert "keyboard.frame.minY" in swift and "app.frame.contains(control.frame)" in swift
@@ -482,7 +482,8 @@ def test_ios_audio_controls_replace_the_recipient_picker():
                     assert notice.stale_chat_frame('audio', device) == (key != 'audio'), (size, key)
 
 
-def test_shared_ios_tickets_survive_banner_and_app_restart(tmp_path, monkeypatch):
+@pytest.mark.parametrize("render_error", [False, True])
+def test_shared_ios_tickets_survive_banner_and_app_restart(tmp_path, monkeypatch, render_error):
     import runpy
     import subprocess
     import sys
@@ -509,7 +510,10 @@ def test_shared_ios_tickets_survive_banner_and_app_restart(tmp_path, monkeypatch
         if target == request:
             ticket = request.read_text()
             tickets.append(ticket)
-            reply.write_text(json.dumps(dict(ticket=ticket, key=keys[int(ticket)])))
+            result = dict(ticket=ticket, key=keys[int(ticket)])
+            if render_error and ticket == "0":
+                result.update(renderFailed=True, failure="React exception")
+            reply.write_text(json.dumps(result))
         return replaced
 
     def simulator(command, **kwargs):
@@ -530,6 +534,13 @@ def test_shared_ios_tickets_survive_banner_and_app_restart(tmp_path, monkeypatch
     monkeypatch.setattr(Path, "replace", respond)
     monkeypatch.setattr(subprocess, "run", simulator)
     monkeypatch.setattr(time, "sleep", lambda _: None)
+    if render_error:
+        with pytest.raises(SystemExit, match="1 failed checkpoints"):
+            runpy.run_path(str(script), run_name="__main__")
+        assert tickets == ["0", "1"] and shots == ["0", "0", "1"]
+        errors = json.loads((tmp_path / "shots/errors.json").read_text())
+        assert [(e["key"], e["failure"]) for e in errors] == [("alpha", "React exception")]
+        return
     runpy.run_path(str(script), run_name="__main__")
     assert shots == ["0", "0", "0", "1"]
     assert tickets == ["0", "1", "0", "1"]

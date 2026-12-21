@@ -82,7 +82,8 @@ final class ChatTests: XCTestCase {
     func testConversation() {
         continueAfterFailure = false
         addTeardownBlock { [self] in
-            if testRun?.hasSucceeded == false {
+            // hasSucceeded is still false until XCTest finishes teardown.
+            if let run = testRun, run.totalFailureCount > 0 {
                 capture("failure", settle: 0)
                 print(app.debugDescription)
             }
