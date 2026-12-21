@@ -364,8 +364,10 @@ for(const locale of ['en','ar'])test(`menu header keeps controls readable with l
   await page.goto('/portal#local');await page.getByRole('button',{name:'Pass and play',exact:true}).click();
   await expect(page.getByTestId('match-menu-button').getByText('99+',{exact:true})).toBeVisible();
   await page.getByTestId('match-menu-button').click();
+  const portrait=page.getByTestId('account-portrait-fallback').locator('svg');
   if(locale==='ar'){
-    await page.getByTestId('header-account').click();await page.getByRole('button',{name:/Language:.*العربية/}).click();
+    await page.getByTestId('header-account').click().then(()=>portrait.waitFor());
+    await page.getByRole('button',{name:/Language:.*العربية/}).click();
     await closeTopDialog(page,translated('Close dialog','ar'));await openMatchMenu(page);
     await expect.poll(()=>page.evaluate(()=>document.documentElement.dir)).toBe('rtl');
   }
@@ -390,13 +392,15 @@ for(const locale of ['en','ar'])test(`menu header keeps controls readable with l
       if(width===320&&balance===hugeBalance)await page.screenshot({path:info.outputPath(`compact-header-${locale}.png`)});
     }
     await page.setViewportSize({width:320,height:844});
-    await page.getByTestId('header-account').click();
+    await page.getByTestId('header-account').click().then(()=>portrait.waitFor());
     const profile=page.getByRole('dialog').getByTestId('profile-backdrop').first();
     const exactBalance=profile.getByText(new RegExp(`(?:^|\\D)${nextBalance}(?:\\D|$)`));
     await expect(exactBalance).toBeVisible();
     await profile.evaluate(element=>element.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
     await expect(exactBalance).toBeInViewport({ratio:1});
     await expect(profile.getByRole('heading',{name:user.display_name,exact:true})).toBeInViewport({ratio:1});
+    await expect(portrait).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath(`account-fallback-${locale}-${nextBalance}.png`)});
     const deletion=page.getByRole('dialog').getByRole('button',{name:translated('Request account deletion',locale),exact:true});
     await deletion.evaluate(element=>element.scrollIntoView({block:'center',behavior:'instant'}));
     await expect(deletion).toBeInViewport({ratio:1});

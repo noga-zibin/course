@@ -14,6 +14,7 @@ import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {Image, Linking, Platform, Pressable, Text, View, useWindowDimensions} from 'react-native';
 import {Button, Card, Choices, Copy, Dialog, Field, Notice, Row, Title, colors} from './components';
 import {BugGlyph} from './BugGlyph';
+import {NavigationGlyph} from './NavigationGlyph';
 import {bugButtonLabel,openBugReport} from './bugControl';
 import {THEME_OPTIONS} from './theme';
 import Svg,{Path} from 'react-native-svg';
@@ -86,6 +87,16 @@ function PhoneCountryPicker({country, locale, onSelect}: {
         compact secondary onPress={()=>{onSelect(option.country);setOpen(false);}}>{option.label}</Button>)}</Row>
         : <Copy muted small>{copyText('No matching countries or regions.')}</Copy>}
     </>}
+  </View>;
+}
+
+function AccountPortrait({picture,baseUrl}:{picture:string;baseUrl:string}) {
+  const [failed,setFailed]=useState(false);
+  let uri='';
+  try{uri=new URL(picture,baseUrl).href;}catch{}
+  if(uri&&!failed)return <Image source={{uri}} accessible={false} onError={()=>setFailed(true)} style={{width:'100%',height:'100%'}}/>;
+  return <View testID="account-portrait-fallback" style={{flex:1,alignItems:'center',justifyContent:'center'}}>
+    <NavigationGlyph kind="account" size={28} color="#192438"/>
   </View>;
 }
 
@@ -301,7 +312,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
           <Row>
             <PresenceDot id={p.account.canonical_user_id||p.account.id}/>
             {p.account.picture_url&&<CosmeticFrame id={p.profile?.frame} size={52}>
-              <Image source={{uri:new URL(p.account.picture_url,p.baseUrl).href}} style={{width:'100%',height:'100%'}}/>
+              <AccountPortrait key={JSON.stringify([p.baseUrl,p.account.id,p.account.picture_url])} picture={p.account.picture_url} baseUrl={p.baseUrl}/>
             </CosmeticFrame>}
           </Row>
           <View style={{flex:narrowProfile?undefined:1,gap:4,minWidth:0}}>
