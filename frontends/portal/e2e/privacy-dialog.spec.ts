@@ -1,4 +1,4 @@
-import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
+import {expectPickerPictures,stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {showFully,selectDrawerItem,createUser,loginAs} from './helpers';
 import {test,expect} from '@playwright/test';
 import copy from '../src/platform/ui-copy.json';
@@ -68,6 +68,7 @@ test('players can read Privacy offline from the translated account dialog',async
   expect((await saved).ok()).toBeTruthy();
   await expect(page.locator('html')).toHaveAttribute('lang','fr');
   const picker=page.getByTestId('avatar-picker');
+  await expectPickerPictures(page);
   await expect(picker.getByRole('button').first()).toBeVisible();
   await showFully(picker);
   await context.setOffline(true);

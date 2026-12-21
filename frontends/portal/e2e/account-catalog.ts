@@ -38,3 +38,15 @@ export async function waitForAccountCatalog(page:Page){
     await expect(art).toBeInViewport();
   }
 }
+
+export async function expectPickerPictures(page:Page){
+  const choices=page.getByTestId('avatar-picker').getByRole('button');
+  await expect(choices.first()).toBeVisible();
+  // The grid reserves its full height before all the images have started.
+  // Checking just the currently mounted images misses failed or queued slots.
+  await Promise.all((await choices.all()).map(async choice=>{
+    await expect(choice).toBeEnabled();
+    await expect(choice).not.toHaveAccessibleName('Retry');
+    await choice.locator('img').evaluate((image:HTMLImageElement)=>image.decode());
+  }));
+}

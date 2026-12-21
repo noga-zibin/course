@@ -1,5 +1,5 @@
 import {showFully,selectDrawerItem,checkDrawer,createUser} from './helpers';
-import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
+import {expectPickerPictures,stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {createHash, randomBytes} from 'node:crypto';
 import {test,expect,type Page} from '@playwright/test';
 import {expectRestoredProfile,seedAccounts,verifiedSignInFixtures} from './auth-fixtures';
@@ -294,6 +294,7 @@ async function openLinkConfirmation(page:Page){
   const confirmation=page.getByTestId('confirm-login-link');
   // The avatar grid expands above Linked logins when its request finishes.
   // Let it take up space before scrolling to the link action.
+  await expectPickerPictures(page);
   await expect(page.getByTestId('avatar-picker').getByRole('button').first()).toBeVisible();
   const link=page.getByRole('button',{name:'Link a verified login',exact:true});
   await showFully(link);
@@ -483,16 +484,10 @@ test('linked logins omit unused providers and unlink only the selected identity'
   const confirm=page.getByRole('button',{name:'Unlink login',exact:true});
   // Cancelling and confirming both remount the picker above Linked logins.
   // Wait for its final height before positioning the provider rows.
-  const waitForPictures=async()=>{
-    const choices=page.getByTestId('avatar-picker').getByRole('button');
-    await choices.first().waitFor();
-    await Promise.all((await choices.all()).map(choice=>
-      choice.locator('img').first().evaluate((image:HTMLImageElement)=>image.decode())));
-  };
   await page.getByRole('button',{name:'Cancel',exact:true}).click().then(async()=>{
     // The closing dialog restores focus and can undo an earlier scroll.
     await confirm.waitFor({state:'detached'});
-    await waitForPictures();
+    await expectPickerPictures(page);
     await showFully(remove);
   });
   await expect(page.getByText('Google (2)',{exact:true})).toBeInViewport({ratio:1});
@@ -505,7 +500,7 @@ test('linked logins omit unused providers and unlink only the selected identity'
   await confirm.click().then(async()=>{
     const success=page.getByText('Login unlinked.',{exact:true});
     await success.waitFor();
-    await waitForPictures();
+    await expectPickerPictures(page);
     await showFully(success);
   });
   await expect(page.getByText('Google (1)',{exact:true})).toBeVisible();
@@ -703,6 +698,7 @@ test('GitHub linking completes in a fresh tab with the original account',async({
     await challenge.locator('img').first().evaluate((image:HTMLImageElement)=>image.decode());
   });
   const picker=callbackTab.getByTestId('avatar-picker');
+  await expectPickerPictures(callbackTab);
   await expect(picker.getByRole('button').first()).toBeVisible();
   await expect(picker.getByText('Account changed',{exact:true})).toHaveCount(0);
   const github=callbackTab.getByText('GitHub (1)',{exact:true});
@@ -713,6 +709,9 @@ test('GitHub linking completes in a fresh tab with the original account',async({
   await expect(callbackTab).toHaveURL(/\/portal$/);
   await expect(challenge.getByTestId('daily-seed-play')).toBeVisible();
   await expect(callbackTab.getByText('Account changed',{exact:true})).toHaveCount(0);
+  await page.close();
+  await showFully(picker);
+  await callbackTab.screenshot({path:test.info().outputPath('github-linked-pictures.png')});
 });
 
 test('an emailed account link returns to the requesting player',async({page,request})=>{
@@ -741,6 +740,7 @@ test('an emailed account link returns to the requesting player',async({page,requ
   await page.goto('about:blank');
   await page.goto('/portal#link-email=email-proof');
   const email=page.getByText('linked@example.test',{exact:true});
+  await expectPickerPictures(page);
   await expect(page.getByTestId('avatar-picker').getByRole('button').first()).toBeVisible();
   await showFully(email);
   await expect(email).toBeInViewport({ratio:1});

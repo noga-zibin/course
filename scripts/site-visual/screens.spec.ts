@@ -499,6 +499,10 @@ test('avatar picker loads distinct artwork, saves a choice and shows it after re
     avatarLoad=new Promise<void>(resolve=>{releaseLoad=resolve;});
     try{
       if(i>0)await page.reload().then(()=>expectDailyChallengeCover(page));
+      if(i===1){
+        // A single rejected image must leave the rest of the grid usable.
+        await page.route('**'+images[1],route=>route.fulfill({status:429}),{times:1});
+      }
       await selectDrawerItem(page,'account');
       await picker.scrollIntoViewIfNeeded();
       await expect(picker.getByText('Loading…')).toBeInViewport({ratio:1});
@@ -514,6 +518,16 @@ test('avatar picker loads distinct artwork, saves a choice and shows it after re
       await expect(failure).toBeInViewport({ratio:1});
       await page.screenshot({path:info.outputPath('avatar-load-error.png')});
     }else{
+      if(i===1){
+        await expect(choice(1)).toHaveAccessibleName('Retry');
+        await expect(picker.locator('img')).toHaveCount(images.length-1);
+        await picker.locator('img').evaluateAll(nodes=>Promise.all(nodes.map(node=>(node as HTMLImageElement).decode())));
+        await showFully(picker);
+        await expect(choice(1)).toBeInViewport({ratio:1});
+        await page.screenshot({path:info.outputPath('avatar-image-retry.png')});
+        await choice(1).click();
+        await expect(choice(0)).toHaveAccessibleName('Current picture');
+      }
       await expect(picker.locator('img')).toHaveCount(images.length);
       const decoded=await picker.locator('img').evaluateAll(async nodes=>{
         const images=nodes as HTMLImageElement[];
