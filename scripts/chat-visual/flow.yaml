@@ -312,10 +312,14 @@ appId: ${APP_ID}
 - extendedWaitUntil:
     visible:
       id: 'chat-emoji-open'
+      enabled: true
     timeout: 20000
 - extendedWaitUntil:
     visible: '🐶'
     timeout: 20000
+# The tray can be visible while Android still paints the pressed toggle.
+# Wait for release without tapping again or changing the comparison.
+- waitForAnimationToEnd
 - takeScreenshot: 10-emoji
 
 # Audio uses the OS viewer or chooser. Exercise it after all in-app checks.
