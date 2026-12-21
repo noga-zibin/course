@@ -168,6 +168,37 @@ def test_reordered_captures_cannot_be_relabelled(tmp_path):
         list(screens.captures("phone", tmp_path))
 
 
+def test_failed_paired_export_still_reports_chat_and_all_missing_frames(tmp_path, monkeypatch):
+    workflow = (ROOT / ".github/workflows/paired-visual.yml").read_text()
+    bundle = workflow.split("\n  capture:\n")[0]
+    assert "uses: actions/checkout@v4\n        id: checkout" in bundle
+    upload = bundle.split("name: paired-inventory")[0].rsplit("uses: actions/upload-artifact@v4", 1)[1]
+    assert "!cancelled() && inputs.revision != '' && steps.checkout.outcome == 'success'" in upload
+
+    monkeypatch.setattr(screens, "inventory", lambda: (["thread"], ["01-history"]))
+    manifest = tmp_path / "comparison-sheets/cases.json"
+    manifest.parent.mkdir()
+    manifest.write_text('{"chat":{"thread":"Thread"}}')
+    expected = tmp_path / "expected"
+    image = Image.new("RGB", (12, 20), "navy")
+    monkeypatch.setattr(screens, "normalize", lambda path, *_: Image.open(path).convert("RGB"))
+    for folder in ("chat-web/web-iphone", "chat-iphone", "chat-pixel-phone"):
+        path = tmp_path / folder / "01-history.png"
+        path.parent.mkdir(parents=True)
+        image.save(path)
+    for platform in screens.PLATFORMS:
+        path = expected / platform / "chat-01-history.webp"
+        path.parent.mkdir(parents=True)
+        image.save(path, lossless=True)
+    report = tmp_path / "report"
+    assert screens.run("phone", tmp_path, expected, report) == 1
+    assert json.loads((report / "changes.json").read_text()) == {
+        f"{platform}/thread.webp": "missing capture" for platform in screens.PLATFORMS
+    }
+    for platform in screens.PLATFORMS:
+        assert (report / "current" / platform / "chat-01-history.webp").is_file()
+
+
 def test_stopped_emulator_preserves_other_devices_without_using_debug_frame(tmp_path, monkeypatch):
     manifest = tmp_path / "comparison-sheets/cases.json"
     manifest.parent.mkdir()
