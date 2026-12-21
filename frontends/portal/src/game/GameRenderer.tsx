@@ -1134,15 +1134,28 @@ function renderControls(controls:Control[],active:boolean,localActive:boolean,di
   return items;
 }
 
+function numberInputError({min,max,step}:Control) {
+  // A range alone suggests that intermediate, off-step values are valid.
+  if(min!==undefined&&max!==undefined&&step!==undefined&&step>1&&
+      Number.isSafeInteger(min)&&Number.isSafeInteger(max)&&Number.isSafeInteger(step)){
+    const count=Math.floor((max-min)/step)+1;
+    if(count>0&&count<=8){
+      const choices=Array.from({length:count},(_,index)=>min+index*step);
+      return copyText('Enter a valid number.')+' ('+choices.join(', ')+')';
+    }
+  }
+  return min!==undefined&&max!==undefined
+    ? copyText('Enter a number from {min} to {max}.',{min,max})
+    : copyText('Enter a valid number.');
+}
+
 function SceneControl({control,enabled,action,dispatch,fontFamily}:{control:Control;enabled:boolean;action?:Control;dispatch:(event:UIEvent)=>void;fontFamily?:string}) {
   const [edit,setEdit]=useState<string>(),last=useRef<unknown>(control.value);
   const draft=edit??String(control.value??'');
   const value=control.kind==='number'?Number(draft):draft;
   const invalid=control.kind==='number'&&(!draft.trim()||!validNumber(control,value));
   const showError=enabled&&edit!==undefined&&invalid;
-  const invalidLabel=control.min!==undefined&&control.max!==undefined
-    ? copyText('Enter a number from {min} to {max}.',{min:control.min,max:control.max})
-    : copyText('Enter a valid number.');
+  const invalidLabel=showError?numberInputError(control):'';
   useEffect(()=>{if(showError)recordDiagnosticLog('warn','visible_game_input_error',control.id);},[showError,control.id]);
   useEffect(()=>{setEdit(undefined);last.current=control.value;},[control.value,enabled]);
   const submit=()=>{

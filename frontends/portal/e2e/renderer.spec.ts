@@ -163,6 +163,8 @@ test('a number draft gates its adjacent action and submits the corrected value',
     await amount.fill(invalid);
     await expect(apply).toBeDisabled();
     await expect(amount).toHaveValue(invalid);
+    await expect(page.getByRole('alert')).toContainText('1, 3, 5, 7');
+    await expect(page.getByRole('button',{name:'Skip',exact:true})).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath(`amount-invalid-${invalid||'empty'}.png`)});
   }
   expect(await moves(page)).toEqual([]);
