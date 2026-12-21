@@ -4,7 +4,7 @@ import type {PublicAppearance} from '../core/types';
 import {CosmeticFrame} from './CosmeticFrame';
 import {CosmeticName} from './CosmeticName';
 import {PresenceDot} from './Presence';
-import {usePlayerInteractions} from './PlayerInteractions';
+import {usePlayerInteractions} from './player-interaction-context';
 import {ProfileBackdrop} from './ProfileBackdrop';
 import {Copy} from './components';
 import {useApp} from './context';
@@ -36,7 +36,7 @@ export function PlayerIdentity({profile, label, presence, size = 40, index = 0, 
   const interactions = usePlayerInteractions();
   const me = [p.account?.id, p.account?.canonical_user_id, p.profile?.id];
   const open = profilePress && presence && p.network && p.messengerAvailable && interactions && !me.includes(presence)
-    ? () => interactions.open(presence, label) : undefined;
+    ? () => interactions.open({id: presence, name: label, appearance: profile, index}) : undefined;
   const [failed, setFailed] = useState<string>();
   const picture = imageUrl(profile?.picture_url, p.baseUrl);
   const background = imageUrl(profile?.background, p.baseUrl);

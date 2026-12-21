@@ -513,6 +513,50 @@ test('a single friend code previews the player before opening a direct chat',asy
   expect(await people()).toEqual(expect.arrayContaining([expect.objectContaining({id:friend.id,is_friend:true})]));
 });
 
+test('New chat keeps the public look on activity failure and refreshes equipped and removed items',async({page,request},info)=>{
+  await stubEmptyInbox(page);
+  await loginAs(page,await createUser(request,'Profile viewer'));
+  await page.route('**/storage/capabilities',async route=>{
+    const response=await route.fetch();
+    await route.fulfill({response,json:{...await response.json(),messenger_delta:true}});
+  });
+  const look={picture_url:'/static/avatars/shop/ant.png',frame:'frame-tide',
+    background:'/static/backgrounds/woodland.png',name_effect:'effect-aurora',name_color:'#4fd1c5'};
+  const person={id:'ada',name:'Ada',is_friend:true,...look};
+  await page.route('**/messenger/people',route=>route.fulfill({json:[person]}));
+  await page.route('**/messenger/presence',route=>route.fulfill({json:{online:['ada']}}));
+  let mode='failed';
+  await page.route('**/users/ada?activity=true',route=>mode==='failed'
+    ?route.fulfill({status:400,json:{detail:'Activity unavailable'}})
+    :route.fulfill({json:{id:'ada',display_name:'Ada',online:true,blocked_by_you:false,
+        ...(mode==='updated'?{...look,name_effect:'effect-sunset'}:{})}}));
+  await page.goto('/portal#chats');
+  await page.getByRole('button',{name:'New chat',exact:true}).click();
+  const dialog=page.getByRole('dialog');
+  for(const state of ['failed','updated','removed']){
+    mode=state;
+    await page.getByRole('button',{name:'Ada',exact:true}).click();
+    await expect(dialog.getByRole('heading',{name:'Ada',exact:true})).toBeInViewport({ratio:1});
+    await expect(dialog.getByText(state==='failed'?'Activity unavailable':'Online',{exact:true})).toBeInViewport();
+    if(state==='removed'){
+      await expect(dialog.getByTestId('player-picture')).toHaveCount(0);
+      await expect(dialog.getByTestId('cosmetic-frame-frame-tide')).toHaveCount(0);
+      await expect(dialog.getByTestId('profile-backdrop-image')).toHaveCount(0);
+      await expect(dialog.locator('.bp-name')).toHaveCount(0);
+    }else{
+      const frame=dialog.getByTestId('cosmetic-frame-frame-tide');
+      await expect(frame.getByTestId('player-picture').locator('img')).toHaveAttribute('src',/shop\/ant\.png/);
+      await expect(dialog.getByTestId('profile-backdrop-image').locator('img')).toHaveAttribute('src',/woodland\.png/);
+      const name=dialog.locator(state==='failed'?'.bp-name.effect-aurora':'.bp-name.effect-sunset');
+      await expect(name).toHaveText('Ada');
+      await expect(name).toHaveCSS('background-image',/linear-gradient/);
+    }
+    await page.screenshot({path:info.outputPath('profile-'+state+'.png')});
+    await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
+    await expect(dialog).toHaveCount(0);
+  }
+});
+
 test('people can watch an active player and manage guest blocking from Account',async({page,request},info)=>{
   await stubEmptyInbox(page);
   const viewer=await createUser(request,uniqueName('Viewer'));

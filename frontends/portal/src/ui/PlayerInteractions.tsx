@@ -1,33 +1,27 @@
 import {Showcase} from './Badges';
-import React, {createContext, useContext, useEffect, useState} from 'react';
-import {AppState, Platform} from 'react-native';
+import React, {useEffect, useState} from 'react';
+import {AppState, Platform, View} from 'react-native';
 import {visibleErrorMessage} from '../core/account-scope';
 import {copyText} from '../platform/i18n';
 import {Button, Copy, Dialog, Notice, Row, usePendingAction} from './components';
 import {useApp} from './context';
 import {usePresenceRefresh} from './Presence';
+import type {PublicAppearance} from '../core/types';
+import {PlayerIdentity} from './PlayerIdentity';
+import {PlayerInteractionContext, type PlayerSummary} from './player-interaction-context';
+export {usePlayerInteractions} from './player-interaction-context';
 
-type Activity = {
-  showcased_badges?: string[];
+type Activity = PublicAppearance & {
+  display_name?: string;
   online?: boolean | null;
   blocked_by_you?: boolean | null;
   current_match?: {id: string; game_name: string} | null;
 };
 
-type Interactions = {
-  open: (id: string, name: string) => void;
-  block: (id: string) => Promise<void>;
-};
-const Context = createContext<Interactions | null>(null);
-
-export function usePlayerInteractions() {
-  return useContext(Context);
-}
-
 export function PlayerInteractions({children}: {children: React.ReactNode}) {
   const {p, run} = useApp();
   const refreshPresence = usePresenceRefresh();
-  const [player, setPlayer] = useState<{id: string; name: string} | null>(null);
+  const [player, setPlayer] = useState<PlayerSummary | null>(null);
   const [offer, setOffer] = useState(false);
   const setting = usePendingAction();
   const block = async (id: string, blocked = true) => {
@@ -37,10 +31,10 @@ export function PlayerInteractions({children}: {children: React.ReactNode}) {
     if (result.offer_guest_block) setOffer(true);
   };
   const close = () => setPlayer(null);
-  return <Context.Provider value={{open: (id, name) => setPlayer({id, name}), block}}>
+  return <PlayerInteractionContext.Provider value={{open: setPlayer, block}}>
     {children}
-    {player && <Dialog instant visible title={player.name} onClose={close}>
-      <PlayerMatchActivity key={player.id} id={player.id} showOnline onOpen={close}
+    {player && <Dialog instant visible title={copyText('Profile')} onClose={close}>
+      <PlayerMatchActivity key={player.id} id={player.id} player={player} onOpen={close}
         onBlock={async blocked => {close(); await block(player.id, blocked);}}/>
     </Dialog>}
     {offer && <Dialog instant visible title={copyText('Block all guests?')} onClose={setting.pending ? undefined : () => setOffer(false)}>
@@ -54,14 +48,15 @@ export function PlayerInteractions({children}: {children: React.ReactNode}) {
         <Button compact secondary disabled={setting.pending} onPress={() => setOffer(false)}>{copyText('Keep allowing guests')}</Button>
       </Row>
     </Dialog>}
-  </Context.Provider>;
+  </PlayerInteractionContext.Provider>;
 }
 
-export function PlayerMatchActivity({id, onOpen, showOnline = false, onBlock}: {
-  id: string; onOpen: () => void; showOnline?: boolean; onBlock?: (blocked: boolean) => Promise<void>;
+export function PlayerMatchActivity({id, onOpen, player, onBlock}: {
+  id: string; onOpen: () => void; player?: PlayerSummary; onBlock?: (blocked: boolean) => Promise<void>;
 }) {
   const {p, run, openMatch} = useApp();
   const [activity, setActivity] = useState<Activity>();
+  const [profile, setProfile] = useState<PublicAppearance & {display_name:string}>();
   const [error, setError] = useState('');
   const api = p.actions.messengerRequest;
   useEffect(() => {
@@ -74,7 +69,11 @@ export function PlayerMatchActivity({id, onOpen, showOnline = false, onBlock}: {
       busy = true;
       try {
         const result = await api('GET', '/users/' + encodeURIComponent(id) + '?activity=true');
-        if (active) {setActivity(result); setError('');}
+        if (active) {
+          setActivity(result);
+          if (player && result.display_name) setProfile(result);
+          setError('');
+        }
       } catch (error) {
         if (active) {setActivity(undefined); setError(visibleErrorMessage(error) ?? '');}
       } finally {busy = false;}
@@ -83,12 +82,20 @@ export function PlayerMatchActivity({id, onOpen, showOnline = false, onBlock}: {
     const timer = setInterval(refresh, 15000);
     const resume = AppState.addEventListener('change', state => {if (state === 'active') void refresh();});
     return () => {active = false; clearInterval(timer); resume.remove();};
-  }, [api, id, p.network, p.messengerAvailable]);
+  }, [api, id, player, p.network, p.messengerAvailable]);
   const match = activity?.current_match;
+  // Keep the tapped row's look while loading or offline. A refreshed
+  // public profile replaces it entirely, including unequipped items.
+  const appearance = profile ?? player?.appearance;
+  const name = profile?.display_name || player?.name || '';
   return <>
-    <Showcase ids={activity?.showcased_badges}/>
-    {error && showOnline && <Notice error>{error}</Notice>}
-    {showOnline && activity?.online != null && <Copy muted>{copyText(activity.online ? 'Online' : 'Offline')}</Copy>}
+    {player && <View accessible accessibilityRole="header" accessibilityLabel={name}>
+      <PlayerIdentity stacked profile={appearance} label={name} index={player.index}
+        size={72} nameStyle={{fontSize:21}} profilePress={false}/>
+    </View>}
+    <Showcase ids={activity?.showcased_badges ?? appearance?.showcased_badges}/>
+    {error && player && <Notice error>{error}</Notice>}
+    {player && activity?.online != null && <Copy muted>{copyText(activity.online ? 'Online' : 'Offline')}</Copy>}
     {match && <Button compact secondary disabled={!p.network} onPress={() => run(async () => {
       onOpen();
       await openMatch(match.id);
