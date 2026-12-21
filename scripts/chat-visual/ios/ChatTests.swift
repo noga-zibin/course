@@ -352,8 +352,18 @@ final class ChatTests: XCTestCase {
         capture("09-scroll", settle: 2.2)
     }
 
+    private func toggleEmoji(_ identifier: String) {
+        let button = require(element(identifier))
+        XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: 15))
+        XCTAssertTrue(button.isHittable)
+        // On a busy landscape iPad a synthesized tap completed without
+        // opening the tray. Hold once at the center, as for the audio file.
+        // Repeating the gesture could immediately reverse the transition.
+        button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.35)
+    }
+
     private func showEmoji() {
-        tap(element("chat-emoji-closed"))
+        toggleEmoji("chat-emoji-closed")
         let emoji = require(element("chat-emoji-open"))
         require(element("🐶"))
         // On a busy iPad the options can appear before UIKit paints
@@ -363,7 +373,8 @@ final class ChatTests: XCTestCase {
     }
 
     private func openAudio() {
-        tap(element("chat-emoji-open"))
+        toggleEmoji("chat-emoji-open")
+        require(element("chat-emoji-closed"))
         // Send from history and let the app reveal the new message.
         // A swipe here could mask a missing scroll after Send.
         require(element("Yesterday", in: element("chat-pinned-day")))
