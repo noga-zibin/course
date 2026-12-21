@@ -1332,6 +1332,7 @@ test('Daily Challenge lets players learn and practice before reserving the ranke
     &&new URL(response.url()).pathname==='/matches/single-player-sync'&&response.ok());
   await button('Practice with a computer').click().then(()=>page.getByTestId('game-stage').locator('svg').first().waitFor());
   await (await saved).finished();
+  await expect(page.getByTestId('history-hint')).toBeEnabled();
   await page.screenshot({path:info.outputPath('daily-practice.png')});
   await expect(page.getByTestId('game-stage')).toBeVisible();
   await openGames('recentGames');
@@ -1341,5 +1342,6 @@ test('Daily Challenge lets players learn and practice before reserving the ranke
   await page.getByTestId('daily-ranked-start').click().then(()=>page.getByTestId('game-stage').locator('svg').first().waitFor());
   await page.screenshot({path:info.outputPath('daily-ranked.png')});
   await expect(page.getByTestId('game-stage')).toBeVisible();
+  await expect(page.getByTestId('history-hint')).toHaveCount(0);
   expect(reservations).toEqual([challenge.date]);
 });

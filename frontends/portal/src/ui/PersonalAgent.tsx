@@ -15,12 +15,13 @@ type Conversation={history:{role:string;text:string;stamp?:number}[];busy:boolea
 const navigation=['page','game','match','chat'];
 const labels:Record<string,string>={direct:'Send message',computer:'Play against the computer',pass:'Pass and play',multiplayer:'Multiplayer',web:'Search the web',send:'Send message',move:'Play move',save:'Add to favorites',unsave:'Remove from favorites',remind:'Set reminder',cancel:'Stop reminder'};
 
-function context(p:Portal,screen:string,room:string){
+function context(p:Portal,screen:string,room:string,rankedDailyChallenge:boolean){
   const m=screen==='match'&&!p.selectedMatch?.awaitingHandoff&&p.replayIndex===null?p.selectedMatch:null,g=p.game;
   const board=m?{id:m.id,game_id:m.game_id,move_count:m.move_count,status:m.status,
     turn:m.turn_of_player_indices,players:m.players.map(({user_id,player_index})=>({user_id,player_index})),
     state:m.state,move_schema:g?.game_schemas?.move}:undefined;
   const data={screen,room:room||undefined,locale:p.locale,game:p.selectedGameId,
+    ranked_daily_challenge:rankedDailyChallenge||undefined,
     favorites:p.savedGames.slice(0,20).map(game=>game.id),
     title:g?.name,description:g?.description?.slice(0,2000),board};
   if(JSON.stringify(data).length>32000&&board)board.move_schema=undefined;
@@ -45,6 +46,7 @@ export function PersonalAgent({discovery,screen,room,close,openChat}:{
   discovery:boolean;screen:string;room:string;close:()=>void;openChat:(id:string)=>void;
 }){
   const {p,navigate,openGame,openMatch,showSelectedMatch}=useApp();
+  const rankedDailyChallenge=screen==='match'&&!!p.selectedMatch?.dailySeed?.ranked;
   const key=reportScope(p.baseUrl,p.account!.id);
   const client=accountConsents(p.baseUrl,p.account)!;
   const permitted=async()=>!!(await client.read()).agent?.startsWith('allow:');
@@ -132,7 +134,7 @@ export function PersonalAgent({discovery,screen,room,close,openChat}:{
     try{
       if(!await permitted()){setAllowed(false);return;}
       if(!current())return;
-      const result:Conversation=await request('POST','/personal-agent',{message:draft.trim(),context:context(p,screen,room),consent:true});
+      const result:Conversation=await request('POST','/personal-agent',{message:draft.trim(),context:context(p,screen,room,rankedDailyChallenge),consent:true});
       submitted.current=result.version;update(result);setDraft('');
     }catch(e){fail(e);}finally{setWorking(false);}
   }
@@ -143,9 +145,9 @@ export function PersonalAgent({discovery,screen,room,close,openChat}:{
         {formatActivityTimestamp(item.stamp,p.locale,{style:'time'})}
       </Copy>}
     </View>,'agent-pinned-day');
-  const suggestion=state?.action;
+  const suggestion=rankedDailyChallenge&&state?.action?.kind==='move'?null:state?.action;
   const greeting=discovery?'Want help finding a game? Tell me what you like, or who you’re playing with.':
-    screen==='match'?'Want a hint, a rules explanation, or help choosing your next move?':'What would you like to do? I can find a game, check on friends, or help with a match.';
+    screen==='match'&&!rankedDailyChallenge?'Want a hint, a rules explanation, or help choosing your next move?':'What would you like to do? I can find a game, check on friends, or help with a match.';
   return <Dialog visible title={copyText('Personal agent')} onClose={close} headerAction={<AgentMark/>} fixedBody={allowed===true}>
     {allowed===false?<View style={{gap:16}}>
       <Copy>{copyText('Allow BuildPlay to share your requests, conversation, saved notes, game activity and relevant chats, friends and match views with OpenAI? The agent can search the web for public information.')}</Copy>

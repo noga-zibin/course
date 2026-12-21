@@ -2324,6 +2324,7 @@ export class PortalStore {
     const guard=this.capture(),selection=this.selection;
     const selected=this.state.selectedMatch,game=this.state.game;
     const original=selected && this.data.local[selected.id];
+    if(original?.dailySeed?.ranked)throw new Error('Move hints are unavailable in a ranked Daily Challenge.');
     const message=this.presentationMessage(),actor=message?.acting_for_player_index;
     if(!original || !game?.server_code || game.id!==original.game_id || game.version!==original.game_version ||
        !['pass','computer'].includes(original.localMode) || actor==null || original.players[actor]?.kind!=='human')

@@ -876,6 +876,18 @@ test('a suggestion previews one human move without saving or advancing the compu
     }finally{restore();}
   }
 });
+test('ranked Daily Challenge blocks hints while the computer still replies to player moves', async () => {
+  browserStorage(true);const restore=mockedFetch();
+  try {
+    const store=new PortalStore(testRuntime());
+    await store.bootstrap('https://local.test');
+    await store.actions.startPractice('bundled-tictactoe',{dailySeed:{date:'2026-12-18',ranked:true}});
+    await assert.rejects(store.actions.suggestPracticeMove(),/ranked Daily Challenge/);
+    await store.actions.submitMove({cell:4});
+    assert.equal(store.getSnapshot().selectedMatch!.move_count,2);
+    await assert.rejects(store.actions.suggestPracticeMove(),/ranked Daily Challenge/);
+  }finally{restore();}
+});
 test('real bundled computer turns advance using the same shared offline engine', async () => {
   browserStorage(true); const restore = mockedFetch();
   try {
