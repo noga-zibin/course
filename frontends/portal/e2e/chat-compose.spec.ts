@@ -900,28 +900,40 @@ test('a chat message sent offline survives navigation and is delivered once on r
       await route.fulfill({json:{room,items:delivered.filter(item=>item.stamp>after),older:null}});
     }
   });
-  await page.goto('/portal#chat='+room.id);
+  // Hold an unrelated startup request past reconnect. The catalog refresh
+  // can still be in progress after its first outbox check has finished.
+  let release!:()=>void,waiting=false;
+  const held=new Promise<void>(resolve=>{release=resolve;});
+  await page.route('**/auth/config',async route=>{
+    waiting=true;
+    await held;
+    await route.fulfill({json:{}});
+  },{times:1});
   const input=page.getByLabel('Message',{exact:true});
-  await input.fill('Saved for Ada');
-  await context.setOffline(true);
-  await input.dispatchEvent('keydown',{key:'Enter',isComposing:true});
-  await expect(input).toHaveValue('Saved for Ada');
-  await input.press('Enter');
-  await expect(input).toHaveValue('');
-  await expect(page.getByText('Saved locally · waiting to sync',{exact:true})).toBeVisible();
-  expect(nonces).toEqual([]);
-  await page.getByTestId('chat-bar').getByRole('button',{name:'Ada',exact:true}).click();
-  const options=page.getByRole('dialog');
-  await expect(options.getByRole('heading',{name:'Participants',exact:true})).toBeInViewport({ratio:1});
-  if(page.viewportSize()!.width>=820){
-    // Wide conversations return through the chat bar instead of the dialog.
-    await options.getByRole('button',{name:'Close dialog',exact:true}).click();
-    await expect(options).toHaveCount(0);
-  }
-  await page.getByRole('button',{name:'Chats',exact:true}).click();
-  await expect(page.getByTestId('toolbar-brand')).toBeVisible();
-  await context.setOffline(false);
-  await expect.poll(()=>nonces.length).toBe(1);
+  try{
+    await page.goto('/portal#chat='+room.id);
+    await expect.poll(()=>waiting).toBe(true);
+    await input.fill('Saved for Ada');
+    await context.setOffline(true);
+    await input.dispatchEvent('keydown',{key:'Enter',isComposing:true});
+    await expect(input).toHaveValue('Saved for Ada');
+    await input.press('Enter');
+    await expect(input).toHaveValue('');
+    await expect(page.getByText('Saved locally · waiting to sync',{exact:true})).toBeVisible();
+    expect(nonces).toEqual([]);
+    await page.getByTestId('chat-bar').getByRole('button',{name:'Ada',exact:true}).click();
+    const options=page.getByRole('dialog');
+    await expect(options.getByRole('heading',{name:'Participants',exact:true})).toBeInViewport({ratio:1});
+    if(page.viewportSize()!.width>=820){
+      // Wide conversations return through the chat bar instead of the dialog.
+      await options.getByRole('button',{name:'Close dialog',exact:true}).click();
+      await expect(options).toHaveCount(0);
+    }
+    await page.getByRole('button',{name:'Chats',exact:true}).click();
+    await expect(page.getByTestId('toolbar-brand')).toBeVisible();
+    await context.setOffline(false);
+    await expect.poll(()=>nonces.length).toBe(1);
+  }finally{release();}
   // Leaving the conversation now records the inbox in browser history.
   await expect(page).toHaveURL(/#chats$/);
   await page.reload();

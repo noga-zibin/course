@@ -889,6 +889,10 @@ export class PortalStore {
           this.patch({network:online});
           if(reconnected){
             this.retryAfter=0;
+            // refresh() joins an existing refresh, which may already have
+            // checked the outbox before this message was queued. Delivery
+            // locks the account and rereads its drafts before sending.
+            if(this.refreshPromise)void this.flushChat().catch(()=>{});
             const capabilities=receivedCapabilities?undefined:refreshCapabilities().catch(()=>{});
             void this.refresh(capabilities).catch(()=>{});
           }
