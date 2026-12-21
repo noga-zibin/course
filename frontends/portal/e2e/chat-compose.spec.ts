@@ -748,7 +748,8 @@ test('chat media opens full screen and a report screenshot retains a photo',asyn
   await loginAs(page,me);
   const room={id:'e'.repeat(64),members:{[me.id]:me.display_name,peer:'Ada'},title:''};
   const thread='/messenger/rooms/'+room.id;
-  const now=Date.now();
+  const now=await page.evaluate(()=>new Date(2026,11,19,10,15).getTime());
+  await page.clock.setFixedTime(now);
   const items=[
     {id:'document',kind:'file',text:'notes.pdf',room,sender:me.id,stamp:now-2},
     {id:'clip',kind:'movie',text:'sample.webm',room,sender:me.id,stamp:now-1},
@@ -773,7 +774,12 @@ test('chat media opens full screen and a report screenshot retains a photo',asyn
     stream.getTracks().forEach(track=>track.stop());
     return {photo:canvas.toDataURL('image/png').split(',')[1],video:bytes};
   });
-  await page.route('**/messenger/inbox*',route=>route.fulfill({json:{items:[],older:null}}));
+  // The split inbox and the report preview should show the same latest
+  // attachment as the thread, including after a background refresh.
+  await page.route('**/messenger/inbox*',route=>{
+    const after=Number(new URL(route.request().url()).searchParams.get('after'));
+    return route.fulfill({json:{items:items.filter(item=>item.stamp>after),older:null}});
+  });
   await page.route('**'+thread+'/info',route=>route.fulfill({json:room}));
   await page.route(new RegExp(thread+'(?:[?].*)?$'),route=>route.fulfill({
     json:{items:new URL(route.request().url()).searchParams.has('after')?[]:items,older:null,room},
@@ -785,9 +791,15 @@ test('chat media opens full screen and a report screenshot retains a photo',asyn
     return id==='photo'?route.fulfill({contentType:'image/png',body:Buffer.from(media.photo,'base64')}):
       route.fulfill({contentType:'video/webm',body:Buffer.from(media.video)});
   });
-  await page.goto('/portal#chat='+room.id);
   const thumbnail=page.getByRole('button',{name:'Open photo',exact:true});
   const photo=thumbnail.getByAltText('sample.png');
+  await page.goto('/portal#chat='+room.id).then(async()=>{
+    await photo.evaluate((image:HTMLImageElement)=>image.decode());
+    if(page.viewportSize()!.width>=820){
+      const preview=page.getByRole('button').filter({hasText:'Ada'}).filter({has:page.getByText('Photo',{exact:true})});
+      await expect(preview).toBeInViewport({ratio:1});
+    }
+  });
   await expect(photo).toBeVisible();
   await expect.poll(()=>photo.evaluate(node=>(node as HTMLImageElement).naturalWidth)).toBe(64);
   // The transcript can clip a thumbnail while its image is already loaded.
@@ -828,6 +840,7 @@ test('chat media opens full screen and a report screenshot retains a photo',asyn
   expect(red).toBeGreaterThan(200);
   expect(green).toBeLessThan(40);
   expect(blue).toBeGreaterThan(150);
+  await page.screenshot({path:info.outputPath('report-with-chat-photo.png')});
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
 
   await thumbnail.click();
@@ -895,6 +908,7 @@ test('chat media opens full screen and a report screenshot retains a photo',asyn
     return Array.from(new Uint8Array(await response.arrayBuffer()));
   });
   expect(Buffer.from(bytes).equals(notes)).toBe(true);
+  await page.screenshot({path:info.outputPath('chat-document.png')});
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeVisible();
 });
