@@ -618,11 +618,17 @@ test('unavailable inbox and thread recover without announcing an empty conversat
   await text(item.text).click();
   await expect(text('Conversation unavailable')).toBeInViewport({ratio:1});
   await expect(page.getByText(/Send the first message/)).toHaveCount(0);
-  await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeInViewport({ratio:1});
+  const composer=page.getByRole('textbox',{name:'Message',exact:true});
+  await expect(composer).toBeInViewport({ratio:1});
+  await expect(composer).not.toBeEditable();
+  await expect(page.getByRole('button',{name:'Send',exact:true})).toHaveCount(0);
   await page.screenshot({path:info.outputPath('thread-unavailable.png')});
   roomReady=true;
   await expect(page.getByTestId('chat-transcript').getByText(item.text)).toBeInViewport({ratio:1,timeout:15000});
   await expect(text('Conversation unavailable')).toHaveCount(0);
+  await expect(composer).toBeEditable();
+  await expect(composer).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('thread-recovered.png')});
 });
 
 test('direct chat and call profiles show the same public badges, outfit and current match',async({page,request})=>{

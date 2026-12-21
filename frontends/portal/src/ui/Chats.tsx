@@ -506,8 +506,8 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
         </Copy>:i.kind==='match'?renderMatchEvent(i):
         <View style={{gap:4}}><Row><NavigationGlyph kind={i.kind==='video'?'video':'calls'} size={18}/>
           <Copy>{copyText(i.sender===me?'Outgoing':'Incoming')} · {copyText(summary(i))}</Copy></Row>
-          {canChat&&Date.now()-i.stamp<180000&&!endedCalls?.has(room.id+'/'+i.id)?<Button compact secondary onPress={()=>onCall({room:room.id,id:i.id,video:i.kind==='video',members:room.members})}>{copyText('Join call')}</Button>:
-            <Button compact secondary onPress={()=>run(()=>send(i.kind))}>{copyText('Call again')}</Button>}</View>}
+          {canChat&&(Date.now()-i.stamp<180000&&!endedCalls?.has(room.id+'/'+i.id)?<Button compact secondary onPress={()=>onCall({room:room.id,id:i.id,video:i.kind==='video',members:room.members})}>{copyText('Join call')}</Button>:
+            <Button compact secondary onPress={()=>run(()=>send(i.kind))}>{copyText('Call again')}</Button>)}</View>}
         {(time||(own&&i.status!=='pending'))&&<View style={s.messageMeta}>
           {!!time&&<Copy muted style={s.messageTime}>{time}</Copy>}{own&&<Checks status={i.status}/>}
         </View>}
@@ -630,6 +630,12 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
     </View>}
     {canChat&&(fill?!!queued.length&&<ScrollView style={s.threadOptions} contentContainerStyle={s.section} keyboardShouldPersistTaps="handled">{attachmentDrafts}</ScrollView>:attachmentDrafts)}
     {(canChat||!!matchReactionId)&&animalsOpen&&<Row>{ANIMAL_EMOJI.map(emoji=><Button compact secondary key={emoji} disabled={sendingText||reactionBlocked} onPress={()=>chooseAnimal(emoji)}>{emoji}</Button>)}</Row>}
+    {/* A failed first read leaves permission unknown. Keep the draft visible
+        without mounting any send, attachment or paste actions until recovery. */}
+    {!communication&&!!feed.error&&<Row style={[s.composerBar,{backgroundColor:colors.surface,borderColor:colors.border}]}>
+      <TextInput accessibilityLabel={copyText('Message')} placeholder={copyText('Message')} placeholderTextColor={colors.muted}
+        style={s.composer} value={draft} editable={false} accessibilityState={{disabled:true}}/>
+    </Row>}
     {canChat&&<Row style={[s.composerBar,{backgroundColor:colors.surface,borderColor:colors.border}]}>
       <AttachmentPicker onPick={sendAttachments} action={mediaAction}/>
       <PhotoPaste onError={()=>notify('Could not paste this photo. Choose a photo of 32 MB or less.')}

@@ -1053,7 +1053,11 @@ test('random chat needs both players and keeps safety controls available',async(
     mine=body.allowed;
     return r.fulfill({json:communication()});
   });
-  await page.route(new RegExp(thread+'(?:[?].*)?$'),r=>r.fulfill({json:{items:[],older:null,room,communication:communication()}}));
+  // The last call stays in the transcript when either player revokes chat.
+  const previousCall={id:'past-call',sender:owner.id,room,kind:'audio',text:'',stamp:Date.now()-300000};
+  await page.route(new RegExp(thread+'(?:[?].*)?$'),r=>r.fulfill({json:{
+    items:mine&&theirs?[previousCall]:[],older:null,room,communication:communication(),
+  }}));
   await page.goto('/portal#chat='+room.id);
   const button=(name:string)=>page.getByRole('button',{name,exact:true});
   const composer=page.getByRole('textbox',{name:'Message'});
@@ -1070,9 +1074,16 @@ test('random chat needs both players and keeps safety controls available',async(
   theirs=true;
   await expect(composer).toBeInViewport();
   await expect(button('Video call')).toBeInViewport();
+  await expect(button('Call again')).toBeInViewport({ratio:1});
+  await page.screenshot({path:test.info().outputPath('mutual-chat-call-history.png')});
   await button('Conversation options').click();
   await button('Turn off chat').click();
   await expect(page.getByRole('dialog').getByRole('button',{name:'Allow chat'})).toBeVisible();
   await button('Close dialog').click();
   await expect(composer).toHaveCount(0);
+  await expect(page.getByText('Outgoing · Audio call',{exact:true})).toBeInViewport({ratio:1});
+  await expect(button('Call again')).toHaveCount(0);
+  await expect(button('Join call')).toHaveCount(0);
+  await expect(button('Allow chat')).toBeInViewport({ratio:1});
+  await page.screenshot({path:test.info().outputPath('revoked-chat-call-history.png')});
 });
