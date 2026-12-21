@@ -56,6 +56,8 @@ test('host controls and the offline starter game retain all eight languages with
     for(const size of [{width:320,height:480},{width:480,height:320},{width:820,height:1180},{width:1180,height:820}]){
       await page.setViewportSize(size);
       for(const name of names){const label=page.getByText(name,{exact:true});await expect(label).toHaveText(name);await expect.poll(async()=>{const box=(await label.boundingBox())!;return box.x>=-1&&box.x+box.width<=size.width+1;}).toBe(true);}
+      // Different languages can have nearly identical drawer geometry.
+      await page.screenshot({path:info.outputPath(`menu-${locale}-${size.width}x${size.height}.png`)});
       if(size.width===320&&(locale==='ar'||locale==='en')){
         for(const name of names){
           const label=page.getByText(name,{exact:true});
@@ -489,8 +491,9 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
 });
 
 test('full localized instructions remain available between public turns, at game end and read-only replay',async({page,request},info)=>{
-  const created=await game(request,uniqueName('Instruction game'));await page.goto(`/portal#game=${created.id}`);
+  const created=await game(request,uniqueName('Instruction game'));
   const detailRules=page.getByTestId('game-detail-rules');
+  await page.goto(`/portal#game=${created.id}`).then(()=>detailRules.waitFor());
   await expect(detailRules).toHaveAttribute('aria-expanded','false');
   await expect(page.getByTestId('game-instructions')).toHaveCount(0);
   await detailRules.click();
@@ -549,6 +552,7 @@ test('full localized instructions remain available between public turns, at game
   await page.screenshot({path:info.outputPath('instructions-finished-result.png')});
   const svg=await page.getByTestId('game-stage').locator('svg').first().elementHandle();
   await page.getByRole('button',{name:'How to play',exact:true}).click();await expect(page.getByTestId('game-instructions')).toContainText(created.game_ui_rules);
+  await page.screenshot({path:info.outputPath('instructions-finished-help.png')});
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();expect(await svg!.evaluate(node=>node===document.querySelector('[data-testid="game-stage"] svg'))).toBe(true);
   await ensureMatchMenuClosed(page);await page.getByRole('button',{name:'Previous move',exact:true}).click().then(()=>expectPaintedMarks(page,4));await expect(page.getByTestId('history-status')).toHaveText('Move 4 of 5');
   // The replay differs from the finished board by one mark and the history bar.
@@ -557,6 +561,7 @@ test('full localized instructions remain available between public turns, at game
   await ensureMatchMenuOpen(page);
   await page.getByRole('button',{name:'How to play',exact:true}).click();await expect(page.getByTestId('game-instructions')).toContainText(created.game_logic_rules);
   await expect(page.getByTestId('game-stage').locator('[role="button"][aria-disabled="false"]')).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('instructions-replay-help.png')});
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(outcome).toHaveText('Player 1 won');
   await showFully(outcome);

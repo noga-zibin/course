@@ -374,7 +374,7 @@ test('older group calls, participants and muting an unread room from the inbox',
 });
 
 test('mixed script group, long name and typed reply in right-to-left mode',async({page,request},info)=>{
-  const user=await createUser(request,uniqueName('Bilingual'));
+  const user=await createUser(request,'Sam Rivera');
   await loginAs(page,user);
   await stubAccountCatalog(page.context());
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));

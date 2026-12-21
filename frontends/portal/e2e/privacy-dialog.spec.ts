@@ -1,5 +1,5 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
-import {showFully,selectDrawerItem,createUser,loginAs,uniqueName} from './helpers';
+import {showFully,selectDrawerItem,createUser,loginAs} from './helpers';
 import {test,expect} from '@playwright/test';
 import copy from '../src/platform/ui-copy.json';
 import policy from '../src/platform/privacy-policy.json';
@@ -57,7 +57,7 @@ test('Privacy opens from the bottom of the profile and preserves the profile dra
 
 test('players can read Privacy offline from the translated account dialog',async({page,context,request})=>{
   await stubAccountCatalog(context);
-  const player=await createUser(request,uniqueName('Translated privacy player'));
+  const player=await createUser(request,'Camille Martin');
   await loginAs(page,player);
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await expect(page.getByRole('button',{name:'Privacy',exact:true})).toHaveCount(0);
