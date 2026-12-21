@@ -17,13 +17,12 @@ export function enablePacing(fetcher: typeof fetch, base: string) {
 
 export async function pacedFetch(fetcher: typeof fetch, base: string, path: string, options: Options) {
   const clock = clocks.get(fetcher)?.get(base);
-  if (!clock) return fetcher(base + path, options);
-  let response = await clock.enqueue(path, options);
+  const response = await (clock ? clock.enqueue(path, options) : fetcher(base + path, options));
   // Only retry a rejected admission (before the endpoint ran), never an
   // ambiguous write failure or an endpoint's own application rate limit.
-  if (response.status === 429 && response.headers.get('X-BuildPlay-Busy') === '1') {
+  if ((clock || options.method === 'GET') && response.status === 429 && response.headers.get('X-BuildPlay-Busy') === '1') {
     await retryDelay();
-    response = await clock.enqueue(path, options, true);
+    return clock ? clock.enqueue(path, options, true) : fetcher(base + path, options);
   }
   return response;
 }

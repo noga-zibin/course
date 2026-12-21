@@ -50,6 +50,28 @@ test('synchronous transport work does not shorten the next request interval', as
   await Promise.all([first, second]);
 });
 
+test('without pacing, only a refused read gets one retry', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  let attempts=0;
+  const fetcher:typeof fetch=async input=>{
+    attempts++;
+    const headers:Record<string,string>=String(input).endsWith('/limited')?{}:{'X-BuildPlay-Busy':'1'};
+    return new Response(null,{status:429,headers});
+  };
+  const send=(path:string,method='GET')=>pacedFetch(fetcher,'https://example.test',path,{
+    method,headers:{},signal:new AbortController().signal,
+  });
+  const pending=send('/matches/sample/previous-opponents');
+  await Promise.resolve();
+  assert.equal(attempts,1);
+  t.mock.timers.tick(1250);
+  assert.equal((await pending).status,429);
+  assert.equal(attempts,2);
+  await send('/limited');
+  await send('/matches','POST');
+  assert.equal(attempts,4);
+});
+
 test('reports local queue overflow on the next send without another request', async () => {
   const calls: Headers[] = [];
   const fetcher: typeof fetch = async (_input, options) => {

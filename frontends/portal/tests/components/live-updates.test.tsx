@@ -37,6 +37,30 @@ test('native subscription catches up, backs off to 10 seconds, and restores fast
   } finally {stop();disconnect();jest.useRealTimers();}
 });
 
+test('switching boards reconciles Matches once without a second catalog load',async()=>{
+  jest.useFakeTimers();
+  const channel=new LiveChannel();
+  const socket={close:jest.fn()} as unknown as WebSocket;
+  const disconnect=channel.connect('https://example.test',async()=>({token:'ticket'}),()=>socket);
+  const catalog=jest.fn(async()=>{}), matches=jest.fn(async()=>{});
+  const stopCatalog=channel.poll([],catalog,5000,1000);
+  const stopMatches=channel.poll(['matches'],matches,Infinity,500);
+  try {
+    await jest.advanceTimersByTimeAsync(50);
+    socket.onmessage!({data:'ready'} as MessageEvent);
+    await jest.advanceTimersByTimeAsync(949);
+    expect(matches).toHaveBeenCalledTimes(1);
+    expect(catalog).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(1);
+    expect(catalog).toHaveBeenCalledTimes(1);
+    disconnect();
+    await jest.advanceTimersByTimeAsync(4999);
+    expect(catalog).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(catalog).toHaveBeenCalledTimes(2);
+  } finally {stopCatalog();stopMatches();disconnect();jest.useRealTimers();}
+});
+
 test('notification bursts use a fixed window without delaying the board',async()=>{
   jest.useFakeTimers();
   const channel=new LiveChannel();

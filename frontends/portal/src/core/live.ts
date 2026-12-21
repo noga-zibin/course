@@ -68,11 +68,14 @@ export class LiveChannel {
   // or discard a change just because an older request was already running.
   poll(topics:Topic[], read:()=>Promise<unknown>, fallback:number|(()=>number), initial = 0, batchMs = 0) {
     let stopped = false, busy = false, again = false, queued = false, timer:Timer;
+    let initialPending = initial > 0;
+    const fallbackDelay = () => typeof fallback === 'function' ? fallback() : fallback;
     const schedule = (ms:number) => {
       clearTimeout(timer);
       if (Number.isFinite(ms)) timer = setTimeout(run, ms);
     };
     const run = async () => {
+      initialPending = false;
       queued = false;
       if (stopped) return;
       if (busy) { again = true; return; }
@@ -81,9 +84,8 @@ export class LiveChannel {
       finally {
         busy = false;
         if (!stopped) {
-          const delay = typeof fallback === 'function' ? fallback() : fallback;
           if (again) queueWake();
-          else schedule(this.connected ? SAFETY_MS : delay);
+          else schedule(this.connected ? SAFETY_MS : fallbackDelay());
           again = false;
         }
       }
@@ -97,6 +99,12 @@ export class LiveChannel {
       schedule(batchMs);
     };
     const wake:Listener = changes => {
+      // The catalog and local boards have no live topics. Changing which
+      // board the socket watches shouldn't reload the whole home screen.
+      if (!topics.length) {
+        if (!changes && !this.connected && !busy && !initialPending) schedule(fallbackDelay());
+        return;
+      }
       if (changes && !topics.some(topic=>changes.has(topic))) return;
       if (busy) again = true;
       else queueWake();

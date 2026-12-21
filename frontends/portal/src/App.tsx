@@ -431,7 +431,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     if (screen !== 'matches' || p.selectedMatch || !p.account || !p.matchIndexReady || !p.liveUpdates || localOnly) return;
     return live.poll(['matches'], async () => {
       if (foreground()) await p.actions.refreshMatchList();
-    }, Infinity);
+    }, Infinity, 500);
   }, [screen,p.selectedMatch?.id,p.matchIndexReady,p.account?.id,p.accountGeneration,p.liveUpdates,p.actions,localOnly]);
   useEffect(() => {
     const observed = observedNotifications.current;
