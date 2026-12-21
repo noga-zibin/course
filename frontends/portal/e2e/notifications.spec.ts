@@ -251,9 +251,11 @@ test('the Matches page acknowledges only visible turns and leaves both games pla
   await expect(page.getByTestId('match-menu-button').getByText('2',{exact:true})).toBeVisible();
   await expect(cards.first().getByRole('button',{name:'Open match',exact:true})).toBeEnabled();
   await page.screenshot({path:info.outputPath('first-visible-turn.png')});
-  await cards.last().scrollIntoViewIfNeeded();
-  await expect.poll(unread).toEqual([]);
-  await expect(page.getByTestId('match-menu-button')).toHaveText('');
+  // Let the scroll checkpoint see both the server acknowledgement and the cleared badge.
+  await cards.last().scrollIntoViewIfNeeded().then(async()=>{
+    await expect.poll(unread).toEqual([]);
+    await expect(page.getByTestId('match-menu-button')).toHaveText('');
+  });
   const openSecond=cards.last().getByRole('button',{name:'Open match',exact:true});
   await expect(openSecond).toBeEnabled();
   await expect(openSecond).toBeInViewport({ratio:1});

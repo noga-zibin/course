@@ -166,6 +166,10 @@ test('local carousels are newest first, show opponent labels and disappear indep
   await expect(computers).toHaveCount(0);await expect(passes).toBeVisible();
   await frameCard(card(page,newPass));
   await card(page,newPass).getByRole('button',{name:'Delete',exact:true}).click();await page.getByRole('button',{name:'Delete',exact:true}).last().click();await expect(card(page,newPass)).toHaveCount(0);await expect(card(page,oldPass)).toBeVisible();
+  // Keep the single card distinct from a row with a partially visible neighbor.
+  await frameCard(card(page,oldPass));
+  await expect(card(page,oldPass).getByRole('button',{name:'Delete',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('last-pass-and-play.png')});
   await card(page,oldPass).getByRole('button',{name:'Delete',exact:true}).click();await page.getByRole('button',{name:'Delete',exact:true}).last().click();await expect(passes).toHaveCount(0);
   await page.reload().then(()=>expect(page.getByText('Choose a game to start your first match, or enter an invite code above.',{exact:true})).toBeInViewport());
   await expect(page.getByText('Choose a game to start your first match, or enter an invite code above.',{exact:true})).toBeInViewport();

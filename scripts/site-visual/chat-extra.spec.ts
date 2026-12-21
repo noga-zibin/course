@@ -322,12 +322,17 @@ test('call recipient limits, blocked users and retrying saved contacts',async({p
   await page.screenshot({path:info.outputPath('blocked-recipient.png')});
   // First let the real observer extend the list, then exercise the button
   // on the next page before its observer can move the action again.
-  await page.getByText('Invitee 12',{exact:true}).scrollIntoViewIfNeeded();
-  await expect(page.getByText('Invitee 13',{exact:true})).toBeVisible();
+  const nextInvitee=page.getByText('Invitee 13',{exact:true});
+  const boundary=page.getByText('Invitee 12',{exact:true});
+  await boundary.scrollIntoViewIfNeeded().then(()=>showFully(nextInvitee));
+  await expect(nextInvitee).toBeVisible();
+  await expect(boundary).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('automatic-contact-page.png')});
   await button('More contacts').scrollIntoViewIfNeeded();
   await page.waitForFunction(()=>(window as any).contactBoundary==='More contacts');
   await expect(button('More contacts')).toBeInViewport({ratio:1});
   await expect(page.getByText('Invitee 51',{exact:true})).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('manual-contact-page.png')});
   await button('More contacts').click();
   const lastContact=page.getByText('Invitee 51',{exact:true});
   await expect(lastContact).toBeVisible();
