@@ -72,6 +72,14 @@ test('host controls and the offline starter game retain all eight languages with
         await showFully(page.getByRole('button',{name:copy('Copy code',locale),exact:true}));
         await expect(page.getByTestId('match-code')).toBeInViewport({ratio:1});
         await page.screenshot({path:info.outputPath(`match-code-${locale}-${size.width}.png`)});
+        // In short landscape the instructions row pushes Share below
+        // the fold even when the full match code is already visible.
+        if(size.height===320){
+          const share=page.getByRole('button',{name:copy('Share match',locale),exact:true});
+          await showFully(share);
+          await expect(share).toBeEnabled();
+          await page.screenshot({path:info.outputPath(`share-match-${locale}-landscape.png`)});
+        }
         // Resizing preserves the drawer scroll offset. Return to navigation
         // so the next size doesn't start halfway through a player's name.
         await showFully(page.getByTestId('header-chats'));
@@ -79,6 +87,15 @@ test('host controls and the offline starter game retain all eight languages with
     }
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
   }
+  // Switching back to English must retain the starter's instructions.
+  const help=page.getByRole('button',{name:'How to play',exact:true});
+  await showFully(help);
+  await help.click();
+  const instructions=page.getByTestId('game-instructions');
+  await expect(instructions).toContainText(fixture.rules);
+  await expect(instructions).toContainText(fixture.ui_instructions);
+  await expect(instructions).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('starter-english-instructions.png')});
   expect(await saves()).toEqual(original);
 });
 
