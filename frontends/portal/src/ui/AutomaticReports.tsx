@@ -1,7 +1,7 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {View} from 'react-native';
 import type {Account} from '../core/types';
-import {accountConsents,automaticChoice,changeAutomaticChoice,observeAutomaticChoice,reportScope} from '../core/bug-report-outbox';
+import {accountConsents,automaticChoice,changeAutomaticChoice,observeAutomaticChoice,reportScope,type Choices} from '../core/bug-report-outbox';
 import {copyText} from '../platform/i18n';
 import {Button,Copy,Dialog,Notice,Row,Title} from './components';
 
@@ -35,10 +35,14 @@ export function useAutomaticPrompt(scope:string,signedIn=false){
   return {askForReports,reportPrompt};
 }
 
-export function AutomaticSettings({base,account}:{base:string;account:Account|null}){
+export function AutomaticSettings({base,account,shared}:{base:string;account:Account|null;shared?:Choices}){
   const id=account?.id,client=accountConsents(base,account);
   const scope=reportScope(base,id);
-  const [choice,setChoice]=useState<{scope:string;allowed:boolean}|null>(null);
+  // Account already reads all preferences together. A change made while
+  // that request is in flight takes precedence over its snapshot.
+  const [local,setChoice]=useState<{scope:string;allowed:boolean}|null>(null);
+  const choice=local?.scope===scope?local:shared?.automatic?{scope,allowed:shared.automatic.startsWith('allow:')}:null;
+  const standalone=shared===undefined;
   const [failed,setFailed]=useState(false);
   useEffect(()=>{
     let active=true;
@@ -47,12 +51,12 @@ export function AutomaticSettings({base,account}:{base:string;account:Account|nu
       active=false; // Ignore an older storage read that is still pending.
       setChoice({scope,allowed});
     });
-    void automaticChoice(scope,client).then(allowed=>{
+    if(standalone)void automaticChoice(scope,client).then(allowed=>{
       if(active&&allowed!==null)setChoice({scope,allowed});
     }).catch(()=>{if(active)setFailed(true);});
     return ()=>{active=false;unsubscribe();};
-  },[scope]);
-  if(!choice||choice.scope!==scope)return failed?<Notice error>{copyText('Could not access AI preferences. Please try again.')}</Notice>:null;
+  },[scope,standalone]);
+  if(!choice)return failed?<Notice error>{copyText('Could not access AI preferences. Please try again.')}</Notice>:null;
   return <View style={{gap:8}}>
     <Title small>{copyText('Automatic error reports')}</Title>
     <Copy small>{copyText('Share technical errors with OpenAI for debugging. Turning this off also clears queued automatic reports.')}</Copy>

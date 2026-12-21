@@ -3,6 +3,7 @@ import {View} from 'react-native';
 import {accountConsents,reportScope,type Choices} from '../core/bug-report-outbox';
 import type {Account} from '../core/types';
 import {isOnline} from '../platform/connectivity';
+import {AutomaticSettings} from './AutomaticReports';
 import {copyText} from '../platform/i18n';
 import {Button,Copy,Dialog,Notice,Row} from './components';
 
@@ -47,19 +48,21 @@ export function BuildSharingSettings({base,account}:{base:string;account:Account
     return ()=>{current=false;};
   },[base,account.id,retry]);
   const granted=(Object.keys(sharingCopy) as (keyof typeof sharingCopy)[]).filter(k=>choices[k]?.startsWith('allow:'));
-  if(!granted.length&&!failed)return null;
-  return <View style={{gap:8}}>
-    {failed&&<><Notice error>{copyText('Could not access AI preferences. Please try again.')}</Notice>
-      <Button compact secondary onPress={()=>setRetry(n=>n+1)}>{copyText('Try again')}</Button></>}
-    {granted.map(purpose=><View key={purpose} style={{gap:8}}>
-      <Copy small>{copyText(sharingCopy[purpose])}</Copy>
-      <Button compact secondary disabled={busy} onPress={async()=>{
-        setBusy(true);
-        try{setChoices(await client.change(purpose,false));setFailed(false);}
-        catch{setFailed(true);}finally{setBusy(false);}
-      }}>{copyText('Ask again next time')}</Button>
-    </View>)}
-  </View>;
+  return <>
+    {(granted.length>0||failed)&&<View style={{gap:8}}>
+      {failed&&<><Notice error>{copyText('Could not access AI preferences. Please try again.')}</Notice>
+        <Button compact secondary onPress={()=>setRetry(n=>n+1)}>{copyText('Try again')}</Button></>}
+      {granted.map(purpose=><View key={purpose} style={{gap:8}}>
+        <Copy small>{copyText(sharingCopy[purpose])}</Copy>
+        <Button compact secondary disabled={busy} onPress={async()=>{
+          setBusy(true);
+          try{setChoices(await client.change(purpose,false));setFailed(false);}
+          catch{setFailed(true);}finally{setBusy(false);}
+        }}>{copyText('Ask again next time')}</Button>
+      </View>)}
+    </View>}
+    <AutomaticSettings base={base} account={account} shared={choices}/>
+  </>;
 }
 
 export function AIConfirmation({inline=false,remember=true,cancel,confirm,busy}:{

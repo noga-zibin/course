@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+import {showFully} from './helpers';
 
 test.beforeEach(({page})=>{
   page.setDefaultTimeout(8000);
@@ -198,9 +199,13 @@ for(const [mode,text] of Object.entries({
 })){
   test('additional account and sharing states · '+mode,async({page},info)=>{
     const changes:unknown[]=[];
+    if(mode==='edit'||mode==='unlink'){
+      // The isolated Sam account has no credentials on the loopback server.
+      await page.route('**/me/consents',route=>route.fulfill({json:{}}));
+    }
     if(mode.startsWith('sharing')){
       let unavailable=mode==='sharing-error';
-      const choices={build:'allow:visual',agent:'allow:separate'};
+      const choices={build:'allow:visual',agent:'allow:separate',automatic:'deny'};
       await page.route('**/me/consents',route=>{
         const request=route.request();
         if(request.method()==='PATCH'){
@@ -289,7 +294,15 @@ for(const [mode,text] of Object.entries({
       await field.fill('Samantha');
       await expect(field).toHaveValue('Samantha');
       await page.getByRole('button',{name:'Save',exact:true}).click();
-      await expect(page.getByText('Could not update this profile.')).toBeVisible();
+      const failure=page.getByText('Could not update this profile.',{exact:true});
+      await expect(failure).toBeVisible();
+      await expect(failure).toBeInViewport({ratio:1});
+      await expect(field).toHaveValue('Samantha');
+      await showFully(field);
+      await expect(failure).toBeInViewport({ratio:1});
+      await expect(page.getByRole('button',{name:'Save',exact:true})).toBeInViewport({ratio:1});
+      await expect(page.getByText(/Could not access AI preferences/)).toHaveCount(0);
+      await page.screenshot({path:info.outputPath('profile-save-failed.png')});
     }
     if(mode==='unavailable'){
       await expect(message).toBeInViewport();
@@ -317,12 +330,14 @@ for(const [mode,text] of Object.entries({
     if(mode==='sharing-error'){
       const retry=page.getByRole('button',{name:'Try again',exact:true});
       await expect(retry).toBeInViewport({ratio:1});
+      await expect(page.getByText(/Could not access AI preferences/)).toHaveCount(1);
       await page.screenshot({path:info.outputPath('sharing-unavailable.png')});
       await retry.click();
       await expect(message).toBeHidden();
       await expect(page.getByText('You allowed BuildPlay to share Build conversations')).toBeInViewport({ratio:1});
       await expect(retry).toHaveCount(0);
       expect(changes).toEqual([]);
+      await expect(page.getByRole('button',{name:'Allow automatic reports',exact:true})).toBeInViewport({ratio:1});
       await page.screenshot({path:info.outputPath('sharing-recovered.png')});
     }
     if(mode==='sharing'){

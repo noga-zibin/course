@@ -106,6 +106,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
   const [method,setMethod]=useState(''),[name,setName]=useState(''),[identifier,setIdentifier]=useState(''),[code,setCode]=useState(''),[verification,setVerification]=useState('');
   const loginScroll=useRef<React.ComponentRef<typeof ScrollView>>(null);
   const revealMethod=useRef('');
+  const [profileError,setProfileError]=useState('');
   const [codeRequestError,setCodeRequestError]=useState('');
   const [editing,setEditing]=useState(false),[error,setError]=useState(''),[confirmLink,setConfirmLink]=useState<number|null>(null),[approvedLink,setApprovedLink]=useState<number|null>(null);
   const [unlink,setUnlink]=useState<{epoch:number;kind:string;identifier:string;description:string}|null>(null);
@@ -124,7 +125,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
   const savedLinks=p.account?.linked??p.account?.linked_accounts;
   const [fresh,setFresh]=useState<{epoch:number;source:unknown;links:LinkedLogin[]}|null>(null);
   useEffect(()=>{
-    setSuccess('');
+    setSuccess('');setProfileError('');setEditing(false);
   },[visible,scope]);
   useEffect(()=>{
     if(!visible||!p.account||!p.network)return;
@@ -333,7 +334,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
           </View>
         </Row>
       </ProfileBackdrop>
-      <Row><Button compact secondary onPress={()=>setEditing(!editing)}>{t('ui.auth.edit_name','Edit profile')}</Button><Button compact secondary onPress={()=>act(async()=>{await p.actions.logout();onClose();})}>{t('ui.auth.log_out','Log out')}</Button></Row>
+      <Row><Button compact secondary onPress={()=>{setProfileError('');setEditing(!editing);}}>{t('ui.auth.edit_name','Edit profile')}</Button><Button compact secondary onPress={()=>act(async()=>{await p.actions.logout();onClose();})}>{t('ui.auth.log_out','Log out')}</Button></Row>
       {sharedReview?<Copy small>{copyText('Shared review account. Use test data only.')}</Copy>:deletion.pending?<AccountDeletionStatus onUndo={()=>act(()=>p.actions.cancelAccountDeletion())}/>:confirmDeletion?<View testID="account-deletion-confirmation" style={{gap:14}}>
         <Title small>{copyText('Delete this account?')}</Title>
         <Copy>{copyText('Deleting this account is permanent.')}</Copy>
@@ -343,10 +344,16 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
         <Button danger disabled={!p.network||p.deletionUpdating} onPress={()=>act(async()=>{await p.actions.requestAccountDeletion();if(current.current.scope===scope)setConfirmDeletion(false);})}>{copyText('Confirm account deletion')}</Button>
         <Button secondary disabled={p.deletionUpdating} onPress={()=>setConfirmDeletion(false)}>{copyText('Keep my account')}</Button>
       </View>:<Button compact secondary danger disabled={!p.network||p.deletionUpdating} onPress={()=>setConfirmDeletion(true)}>{copyText('Request account deletion')}</Button>}
-      {editing&&<><Field label={t('ui.auth.display_name','Display name')} value={name} onChangeText={setName} maxLength={200}/><Button disabled={!name.trim()} onPress={()=>act(async()=>{await p.actions.updateProfile({display_name:name.trim()});setEditing(false);})}>{t('ui.action.save','Save')}</Button></>}
+      {editing&&<>
+        {profileError&&<Notice error>{profileError}</Notice>}
+        <Field label={t('ui.auth.display_name','Display name')} value={name} onChangeText={value=>{setName(value);setProfileError('');}} maxLength={200}/>
+        <Button disabled={!name.trim()} onPress={()=>act(async()=>{
+          await p.actions.updateProfile({display_name:name.trim()});setEditing(false);
+        },setProfileError)}>{t('ui.action.save','Save')}</Button>
+      </>}
     </Card>}
-    {visible&&p.account&&<BuildSharingSettings key={scope} base={p.baseUrl} account={p.account}/>}
-    {visible&&<AutomaticSettings key={scope+'automatic'} base={p.baseUrl} account={p.account}/>}
+    {visible&&(p.account?<BuildSharingSettings key={scope} base={p.baseUrl} account={p.account}/>
+      :<AutomaticSettings key={scope} base={p.baseUrl} account={null}/>)}
     {p.account&&<NotificationPreferences/>}
     {p.account&&<AvatarPicker key={p.account.id}/>}
 
