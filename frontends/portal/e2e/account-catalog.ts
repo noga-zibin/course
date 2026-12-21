@@ -8,6 +8,10 @@ const starter=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../src/core/bun
 const cover=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../../games/declarative/tictactoe.json'),'utf8')).images[0].svg;
 export async function stubAccountCatalog(context:BrowserContext){
   await stubDailyChallenge(context,'not_played');
+  await stubCatalogRows(context);
+}
+
+export async function stubCatalogRows(context:BrowserContext){
   const {id,name,version,description,allowed_player_counts,renderer_type}=starter;
   const cover_url=`/games/${id}/versions/${version}/cover`;
   const card={id,name,version,description,allowed_player_counts,renderer_type,cover_url};

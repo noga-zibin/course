@@ -1,5 +1,5 @@
 import {stubDailyChallenge} from './daily-challenge';
-import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
+import {stubAccountCatalog,stubCatalogRows,waitForAccountCatalog} from './account-catalog';
 import {expectTurnName,expectPaintedMarks,showFully,selectDrawerItem,checkDrawer,currentMatchId,ensureMatchMenuOpen,ensureMatchMenuClosed,createGame,createUser,loginAs,E2E_ADMIN_HEADERS,uniqueName} from './helpers';
 import {test,expect,Page,APIRequestContext} from '@playwright/test';
 import {readFileSync} from 'node:fs';
@@ -1016,6 +1016,7 @@ test('two browser players share turns, a lost reply cannot duplicate a move, and
 test('Daily Challenge lets players learn and practice before reserving the ranked attempt',async({page,request},info)=>{
   const created=await game(request,uniqueName('Daily practice'));
   await loginAs(page,await createUser(request,uniqueName('Learner')));
+  await stubCatalogRows(page.context());
   const challenge={date:'2026-12-18',game_id:created.id,game_version:created.version,game_name:created.name,
     seed:42,status:'not_played',has_cover:false,streak:{current:0,best:0}};
   await page.context().route('**/daily-seed/today',route=>route.fulfill({json:challenge}));
@@ -1026,7 +1027,18 @@ test('Daily Challenge lets players learn and practice before reserving the ranke
     return route.fulfill({json:{...challenge,match_id:crypto.randomUUID(),ranked:true}});
   });
   const button=(name:string)=>page.getByRole('button',{name,exact:true});
-  await page.goto('/portal#games');
+  // The challenge loads independently of the row below it. Capture both
+  // the initial catalog and the return from practice with the cover painted.
+  const openGames=async(row:string)=>{
+    await page.goto('/portal#games').then(async()=>{
+      await page.getByTestId('daily-seed-play').waitFor();
+      const art=page.getByTestId(row).getByRole('img',{name:row==='recentGames'?created.name:'Tic-tac-toe',exact:true});
+      await art.locator('xpath=self::img | .//img').first().evaluate((img:HTMLImageElement)=>img.decode());
+    });
+    await expect(page.getByTestId('daily-seed-play')).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath(`daily-${row}.png`)});
+  };
+  await openGames('category-new');
   await page.getByTestId('daily-seed-play').click();
   await button('How to play').click();
   await expect(page.getByTestId('game-instructions')).toBeVisible();
@@ -1051,10 +1063,14 @@ test('Daily Challenge lets players learn and practice before reserving the ranke
   await showFully(page.getByTestId('walkthrough-exit'));
   await page.screenshot({path:info.outputPath('daily-walkthrough-exit.png')});
   await page.getByTestId('walkthrough-exit').click();
+  // Recently played is read from the server after the navigation.
+  const saved=page.waitForResponse(response=>response.request().method()==='POST'
+    &&new URL(response.url()).pathname==='/matches/single-player-sync'&&response.ok());
   await button('Practice with a computer').click().then(()=>page.getByTestId('game-stage').locator('svg').first().waitFor());
+  await (await saved).finished();
   await page.screenshot({path:info.outputPath('daily-practice.png')});
   await expect(page.getByTestId('game-stage')).toBeVisible();
-  await page.goto('/portal#games');
+  await openGames('recentGames');
   await page.getByTestId('daily-seed-play').click();
   await expect(page.getByTestId('daily-ranked-start')).toBeVisible();
   expect(reservations).toEqual([]);

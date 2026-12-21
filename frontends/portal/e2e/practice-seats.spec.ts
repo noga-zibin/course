@@ -356,10 +356,17 @@ test('pass-and-play replay keeps each private hand attributed to its frame viewe
       await page.getByRole('button',{name:'I’m ready',exact:true}).click();
     }
     await expect(page.getByText(`Your seat ${seat+1}`,{exact:true})).toBeVisible();
-    await page.getByRole('button',{name:'Advance',exact:true}).click();
+    await page.screenshot({path:info.outputPath(`private-seat-${seat+1}.png`)});
+    // The vote prompt follows the final paint and cloud acknowledgement.
+    // On reload the match is already over and the prompt should stay closed.
+    await page.getByRole('button',{name:'Advance',exact:true}).click().then(()=>seat===3
+      ? expect(page.getByTestId('game-vote-card')).toBeInViewport({ratio:1})
+      : expect(ready).toBeInViewport({ratio:1}));
   }
+  await page.screenshot({path:info.outputPath('private-finish.png')});
   await ensureMatchMenuOpen(page);
   await expect(page.getByTestId('match-outcome')).toHaveText('Player 4 won');await reloadMatch(page,id,4);
+  await expect(page.getByTestId('game-vote-card')).toHaveCount(0);
   for(let frame=3;frame>=0;frame--){
     const previous=page.getByRole('button',{name:'Previous move',exact:true});
     if(isMobile)await previous.tap();else await previous.click();
@@ -367,6 +374,7 @@ test('pass-and-play replay keeps each private hand attributed to its frame viewe
     await expect(page.getByText(`Your seat ${frame+1}`,{exact:true})).toBeVisible();
     await expect(page.getByText(`Hand belongs to local-player-${frame}`,{exact:true})).toBeVisible();
     await expect(page.getByRole('button',{name:'Advance',exact:true})).toHaveCount(0);
+    await page.screenshot({path:info.outputPath(`private-replay-${frame}.png`)});
   }
   expect((await savedMatch(page,id)).move_count).toBe(4);
   await page.getByRole('button',{name:'Go to end',exact:true}).click();
