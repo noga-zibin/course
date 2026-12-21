@@ -84,8 +84,17 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version: '22'}
       - run: sudo apt-get update -qq && sudo apt-get install -y ffmpeg
+      # Metro checks each module's content and transform options on lookup.
+      # Keep the two suites separate and always export all platforms afresh.
+      - name: Reuse Metro transforms for the chat fixture
+        if: inputs.bundle_only
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/visual-metro
+          key: visual-metro-chat-v1-${{ runner.arch }}-${{ hashFiles('frontends/portal/package*.json', 'frontends/portal/metro.config.*', 'frontends/portal/babel.config.*', 'frontends/portal/patches/**') }}
       - run: bash scripts/chat-visual/bundle.sh
         env:
+          EXPO_METRO_CACHE_OUTPUT_DIR: ${{ runner.temp }}/visual-metro
           MATCHED_SIZES: ${{ inputs.matched_sizes }}
       - uses: actions/upload-artifact@v4
         with:

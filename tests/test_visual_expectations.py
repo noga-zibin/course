@@ -48,6 +48,20 @@ def test_both_vm_workflows_queue_nonblocking_screenshots_after_deployment():
         assert "Post-release visual warning" in child
 
 
+@pytest.mark.parametrize("suite", ["paired", "chat"])
+def test_fixture_cache_excludes_exports_and_captures(suite):
+    workflow = (ROOT / f".github/workflows/{suite}-visual.yml").read_text()
+    cache = workflow.split("- name: Reuse Metro transforms")[1].split("\n      - ")[0]
+    assert "if: inputs.bundle_only" in cache
+    path = "${{ runner.temp }}/visual-metro"
+    assert f"path: {path}\n" in cache
+    assert f"EXPO_METRO_CACHE_OUTPUT_DIR: {path}\n" in workflow
+    assert f"key: visual-metro-{suite}-" in cache
+    assert "package*.json" in cache and "metro.config.*" in cache
+    assert "restore-keys" not in cache
+    assert "cache-hit" not in workflow
+
+
 def test_xctest_preserves_the_complete_chat_journey():
     chat = ROOT / "scripts/chat-visual"
     flow = (chat / "flow.yaml").read_text()

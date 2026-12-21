@@ -22,7 +22,10 @@ Xcode test products are cached. Each job installs a fresh app, runs the complete
 chat walkthrough including keyboard geometry and AVKit checks, archives
 the evidence, then uninstalls the app. The paired screens run in a clean
 install using the same compatible native build. Both JS exports run in
-parallel. The landscape iPad verifies its orientation before reuse.
+parallel. The two fixture jobs have separate Metro module caches, keyed
+by dependency and transform configuration. Metro checks source content
+and transform options on lookup. Every job exports fresh bundles and assets.
+The landscape iPad verifies its orientation before reuse.
 The three iOS inventory rows show time inside the device jobs. A missing
 capture or upload still requires review.
 
