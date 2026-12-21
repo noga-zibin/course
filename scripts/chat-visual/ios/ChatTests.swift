@@ -34,11 +34,24 @@ final class ChatTests: XCTestCase {
     // A plain PNG attachment avoids recompression by XCTest.
     private func capture(_ name: String, settle: TimeInterval = 0.65) {
         Thread.sleep(forTimeInterval: settle)
-        let image = XCUIScreen.main.screenshot()
-        let proof = XCTAttachment(data: image.pngRepresentation, uniformTypeIdentifier: "public.png")
-        proof.name = "chat-frame-" + name
-        proof.lifetime = .keepAlways
-        add(proof)
+        // Release the full-resolution framebuffer before the next action.
+        // A screenshot service timeout must fail the test and leave this
+        // checkpoint missing, but it needn't discard the rest of the journey.
+        autoreleasepool {
+            let failures = testRun?.totalFailureCount
+            let previous = continueAfterFailure
+            continueAfterFailure = true
+            let image = XCUIScreen.main.screenshot()
+            continueAfterFailure = previous
+            guard testRun?.totalFailureCount == failures else {
+                print("Screenshot request failed for \(name)")
+                return
+            }
+            let proof = XCTAttachment(data: image.pngRepresentation, uniformTypeIdentifier: "public.png")
+            proof.name = "chat-frame-" + name
+            proof.lifetime = .keepAlways
+            add(proof)
+        }
     }
 
     private func inbox(_ preview: String) {
@@ -226,10 +239,17 @@ final class ChatTests: XCTestCase {
         }
         let visible = files.allElementsBoundByIndex.filter { $0.isHittable }
         XCTAssertEqual(visible.count, 1)
-        XCTAssertGreaterThanOrEqual(visible[0].frame.minY, last.frame.maxY)
-        XCTAssertLessThanOrEqual(visible[0].frame.maxY, message.frame.minY)
-        tap(visible[0])
-        XCTAssertTrue(element("chat-composer-send").waitForNonExistence(timeout: 30))
+        let attachment = visible[0]
+        XCTAssertTrue(attachment.wait(for: \.isEnabled, toEqual: true, timeout: 15))
+        XCTAssertEqual(attachment.label, "tone.wav")
+        XCTAssertGreaterThanOrEqual(attachment.frame.minY, last.frame.maxY)
+        XCTAssertLessThanOrEqual(attachment.frame.maxY, message.frame.minY)
+        // Give the scroll view time to deliver touch-down to the button
+        // before lifting the finger. Open the file exactly once.
+        XCTAssertTrue(attachment.isHittable)
+        attachment.press(forDuration: 0.2)
+        XCTAssertTrue(element("chat-composer-send").waitForNonExistence(timeout: 90),
+                      "Quick Look did not cover the conversation after opening the new audio message")
         let title = app.descendants(matching: .any).matching(
             NSPredicate(format: "label CONTAINS[c] %@", "a8888f08")).firstMatch
         require(title, timeout: 90)
