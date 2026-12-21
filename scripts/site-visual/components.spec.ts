@@ -600,7 +600,7 @@ test('approvals recover from a failed poll and keep a rejected decision visible'
 });
 
 for(const state of ['list','request']){
-  test('review queue pending and unavailable · '+state,async({page})=>{
+  test('review queue pending and unavailable · '+state,async({page},info)=>{
     let release!:()=>void;
     const gate=new Promise<void>(resolve=>{release=resolve;});
     await page.route('**/me/feedback-approvals**',async route=>{
@@ -609,15 +609,21 @@ for(const state of ['list','request']){
     });
     try{
       await page.goto('/portal?visual-case=platform-edge-approvals-'+state);
-      await expect(page.getByText('Loading…').first()).toBeVisible();
+      const loading=page.getByText('Loading…').first();
+      await expect(loading).toBeVisible();
+      await expect(loading).toBeInViewport({ratio:1});
     }finally{release();}
     const notice=page.getByText('Review temporarily unavailable.').first();
     await expect(notice).toBeVisible();
     // Capture both the real diagnostic consent and the underlying failure.
     const decline=page.getByRole('button',{name:/^Don.t send$/});
+    await expect(decline).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath(`approvals-${state}-diagnostics.png`)});
     await decline.click();
     await expect(decline).toBeHidden();
-    await expect(notice).toBeInViewport();
+    await expect(notice).toBeInViewport({ratio:1});
+    // At wide sizes the short inline error can compare close to Loading.
+    await page.screenshot({path:info.outputPath(`approvals-${state}-unavailable.png`)});
   });
 }
 
