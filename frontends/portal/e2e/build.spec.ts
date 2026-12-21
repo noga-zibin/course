@@ -20,6 +20,36 @@ test('Build clears its history error after a successful retry',async({page,reque
   await expect(error).toHaveCount(0);
 });
 
+test('Build keeps the draft private and retryable if sharing preferences cannot load',async({page,request},info)=>{
+  await loginAs(page,await createUser(request,uniqueName('Build draft')));
+  const text='Add a two-player practice board.';
+  const sent:string[]=[];
+  await page.route('**/bug-reports',route=>{
+    sent.push(route.request().postDataJSON().text);
+    return route.fulfill({status:201,json:{id:'a'.repeat(32),status:'open'}});
+  });
+  await page.goto('/portal#build');
+  const input=page.getByRole('textbox',{name:'What game do you want to make?'});
+  await input.fill(text);
+  const start=page.getByRole('button',{name:'Start conversation',exact:true});
+  const problem='Sharing preferences unavailable.';
+  await page.route('**/me/consents',route=>route.fulfill({status:503,json:{detail:problem}}));
+  await start.click();
+  const notice=page.getByText(problem,{exact:true});
+  await expect(notice).toBeVisible();
+  await expect(input).toHaveValue(text);
+  await expect(start).toBeEnabled();
+  await showFully(notice);
+  await page.screenshot({path:info.outputPath('build-preferences-failed.png')});
+  await page.unroute('**/me/consents');
+  await start.click();
+  await expect(page.getByRole('button',{name:'Allow and send',exact:true})).toBeInViewport({ratio:1});
+  await expect(notice).toHaveCount(0);
+  await page.getByRole('dialog').getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect(input).toHaveValue(text);
+  expect(sent).not.toContain(text);
+});
+
 test('Build identifies a queued message and clears the notice for the next draft',async({page,request},info)=>{
   await loginAs(page,await createUser(request,uniqueName('Build queue')));
   const text='Add a practice board.';

@@ -48,7 +48,21 @@ test('confirmation dismissals do not mutate and a confirmed request survives rel
   await showConfirmation(dialog);
   await expect(dialog.getByRole('heading',{name:'Delete this account?',exact:true})).toBeVisible();
   await page.screenshot({path:test.info().outputPath('deletion-confirmation.png')});
-  await dialog.getByRole('button',{name:'Keep my account',exact:true}).click();
+  // Losing connectivity after opening confirmation must not leave the
+  // destructive action enabled, or prevent the user from backing out.
+  const confirm=dialog.getByRole('button',{name:'Confirm account deletion',exact:true});
+  const keep=dialog.getByRole('button',{name:'Keep my account',exact:true});
+  await context.setOffline(true);
+  try{
+    await expect(confirm).toBeDisabled();
+    await centerPanel(dialog.getByTestId('account-deletion-confirmation'));
+    await expect(dialog.getByText('Connect to the internet to update account deletion.',{exact:true})).toBeInViewport({ratio:1});
+    await expect(keep).toBeEnabled();
+    await page.screenshot({path:test.info().outputPath('deletion-confirmation-offline.png')});
+    await keep.click();
+    await expect(confirm).toHaveCount(0);
+  }finally{await context.setOffline(false);}
+  await expect(dialog.getByRole('button',{name:'Request account deletion',exact:true})).toBeEnabled({timeout:15000});
   expect(mutations).toEqual([]);expect((await profile(request,user)).deletion_scheduled_at).toBeNull();
   await showConfirmation(dialog);
   await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
