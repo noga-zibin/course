@@ -61,16 +61,19 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
   const singlePlayer=isSinglePlayerMatch(match),randomOpponent=Boolean(match.random_opponent);
   const sendingMove=!singlePlayer&&p.sendingMoveIds.includes(match.id);
   const creatingMatch=p.creatingMatchIds.includes(match.id);
+  const {state:hint,cancel,proceed}=history.hint;
+  const preview=hint?.suggestion;
+  const locked=sendingMove||!!hint;
   const boardInput=useCallback((view:React.ComponentRef<typeof View>|null)=>{
-    if(Platform.OS==='web'&&view) (view as unknown as HTMLElement).inert=sendingMove;
-  },[sendingMove]);
+    if(Platform.OS==='web'&&view) (view as unknown as HTMLElement).inert=locked;
+  },[locked]);
   const owner=Boolean(p.account&&[p.account.id,p.account.canonical_user_id,p.profile?.id].includes(match.owner_user_id)),local=Boolean(match.localMode),seat=match.players.find(player=>player.active!==false&&(match.localMode==='computer'?player.kind==='human':player.user_id===p.account?.id)),participant=local||Boolean(seat),waiting=match.status==='waiting_for_players',over=match.status==='over';
   const voteMatchScope=JSON.stringify([p.baseUrl,p.account?.id,match.id]);
   const [paintedFinal,setPaintedFinal]=useState('');
   const onBoardScene=useCallback<MatchHistoryController['onScene']>((scene,applied)=>{
     history.onScene(scene,applied);
-    if(!applied.replay)setPaintedFinal(applied.status==='over'?`${voteMatchScope}:${applied.move_count}`:'');
-  },[history.onScene,voteMatchScope]);
+    if(!preview&&!applied.replay)setPaintedFinal(applied.status==='over'?`${voteMatchScope}:${applied.move_count}`:'');
+  },[history.onScene,voteMatchScope,preview]);
   const playedWhileOpen=useRef('');
   useEffect(()=>{
     if(match.status==='ongoing')playedWhileOpen.current=voteMatchScope;
@@ -95,7 +98,7 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
   const turns=match.turn_of_player_indices||[],yourTurn=participant&&Boolean(seat&&turns.includes(seat.player_index));
   const conflict=p.conflicts[match.id],pending=match.pending||0;
   const leaveDisabled=sendingMove||!canLeave||!p.network||Boolean(match.cloud_pending||pending||match.conflict||conflict);
-  const message=p.actions.presentationMessage();
+  const message=preview?.message??p.actions.presentationMessage();
   const feedbackText = p.actions.localTurnFeedback();
   const handoffNotice=match.awaitingHandoff&&p.replayIndex===null&&message
     ?matchHandoffNotice(message.view?.handoff_notice,{...game?.declarative_ui?.strings,...message.strings},message.players)
@@ -228,6 +231,16 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
   const showBoardOutcome=match.end_reason!=='timed_out'||Boolean(match.outcome);
   return <View testID={over?'finished-match':undefined} style={fittedBoard?{flex:1,minHeight:0,minWidth:0}:{gap:22,minWidth:0}}>
     {waiting&&details}
+    {hint&&<Row style={{paddingHorizontal:12,paddingVertical:6,backgroundColor:colors.surface}}>
+      <View style={{flex:1,minWidth:100}} accessibilityLiveRegion="polite">
+        <Copy>{hint.phase==='ask'?copyText('See what the computer would play?'):
+          hint.phase==='confirm'?copyText('Play this move?'):hint.phase==='animating'?copyText('Preview'):copyText('Loading…')}</Copy>
+      </View>
+      {hint.phase!=='saving'&&<Button compact secondary onPress={cancel}>{copyText('Cancel')}</Button>}
+      {(hint.phase==='ask'||hint.phase==='confirm')&&<Button compact testID="hint-proceed" onPress={proceed}>
+        {hint.phase==='ask'?copyText('Preview'):copyText('Play')}
+      </Button>}
+    </Row>}
     {showingFinalBoard&&
       <Row style={{paddingHorizontal:14,paddingVertical:6,justifyContent:'space-between',backgroundColor:colors.surface}}>
         {!singlePlayer&&showBoardOutcome&&<MatchOutcome match={match} testID="finished-board-outcome"/>}
@@ -255,9 +268,9 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
       </Card>
       :match.awaitingHandoff?<Card style={{alignItems:'center',padding:40}}><Title small>{copyText("Pass the device")}</Title>{handoffNotice&&<Copy>{handoffNotice}</Copy>}<Copy muted>{copyText("The next player’s board stays hidden until they are ready.")}</Copy><Button onPress={()=>run(()=>p.actions.revealLocal())}>{copyText("I’m ready")}</Button></Card>
       :(game?.declarative_ui&&message||sendingMove)?<View testID={game?.declarative_ui&&message?'game-stage':undefined} style={[{backgroundColor:colors.surface,width:'100%',minWidth:0},fittedBoard&&{flex:1,minHeight:0}]} onLayout={event=>{if(fittedBoard){const {width,height}=event.nativeEvent.layout;setFrame({width,height});}}}>
-        <View ref={boardInput} pointerEvents={sendingMove?'none':'auto'} accessibilityElementsHidden={sendingMove}
-          importantForAccessibility={sendingMove?'no-hide-descendants':'auto'} style={!game?.declarative_ui||!message?undefined:boardFrame?{...boardFrame,alignSelf:'center',marginVertical:'auto'}:fittedBoard?{flex:1,minHeight:0}:undefined}>
-          {game?.declarative_ui&&message?<GameRenderer identity={game} spec={game.declarative_ui} movePulse={game.match_display?.move_pulse} message={message} showToolbar={false} showDestinationsAfterSelection={showDestinations} publicView={game.all_state_public===true} omitPieceId={hasInstructions?display?.instructions_piece:undefined} boardPresentation={boardPresentation} frameHeight={fittedBoard?(boardFrame?.height??frame?.height):undefined} fillFrame={Boolean(boardFrame)} fullscreen={focused} soundEnabled={Platform.OS==='web'&&soundEnabled} presentationHistory={p.actions.presentationHistory()} contextKey={`${p.account?.id||'visitor'}:${match.id}:${game.version}`} onMove={submit} onAnimationStateChange={history.onAnimationStateChange} onScene={onBoardScene} onError={error=>{history.stopPlayback();setRendererError(error.message);reportClientIssue('game_error',error);}}/>
+        <View ref={boardInput} pointerEvents={locked?'none':'auto'} accessibilityElementsHidden={locked}
+          importantForAccessibility={locked?'no-hide-descendants':'auto'} style={!game?.declarative_ui||!message?undefined:boardFrame?{...boardFrame,alignSelf:'center',marginVertical:'auto'}:fittedBoard?{flex:1,minHeight:0}:undefined}>
+          {game?.declarative_ui&&message?<GameRenderer movePreview={!!preview} suppressAutoAdvance={!!hint} identity={game} spec={game.declarative_ui} movePulse={game.match_display?.move_pulse} message={message} showToolbar={false} showDestinationsAfterSelection={showDestinations} publicView={game.all_state_public===true} omitPieceId={hasInstructions?display?.instructions_piece:undefined} boardPresentation={boardPresentation} frameHeight={fittedBoard?(boardFrame?.height??frame?.height):undefined} fillFrame={Boolean(boardFrame)} fullscreen={focused} soundEnabled={Platform.OS==='web'&&soundEnabled} presentationHistory={p.actions.presentationHistory()} contextKey={`${p.account?.id||'visitor'}:${match.id}:${game.version}`} onMove={submit} onAnimationStateChange={history.onAnimationStateChange} onScene={onBoardScene} onError={error=>{if(hint)cancel();history.stopPlayback();setRendererError(error.message);reportClientIssue('game_error',error);}}/>
             :<Empty>{copyText("Loading the match’s saved game version…")}</Empty>}
         </View>
         {sendingMove&&<View testID="sending-move" style={[styles.moveOverlay,Boolean(game?.declarative_ui&&message)&&StyleSheet.absoluteFill]} accessible accessibilityRole="progressbar"

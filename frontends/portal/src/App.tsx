@@ -877,10 +877,10 @@ export default function App() {
   const [paintedTurn,setPaintedTurn]=useState<{key:string; seats:number[]|null}|null>(null);
   const onScene=useCallback<MatchHistoryController['onScene']>((scene,applied)=>{
     history.onScene(scene,applied);
-    if(applied.replay)return;
+    if(applied.replay||history.hint.state?.suggestion)return;
     const seats=applied.turn_of_player_indices??null;
     setPaintedTurn(previous=>previous?.key===matchKey&&String(previous.seats)===String(seats)?previous:{key:matchKey,seats});
-  },[history.onScene,matchKey]);
+  },[history.onScene,matchKey,history.hint.state]);
   const matchFocused=boardVisible&&focusedMatch===matchKey;
   useEffect(()=>setFocusedMatch(null),[matchKey]);
   const openMatchChat=()=>{history.stopPlayback();setMatchMenuOpen(false);setChatMatch(matchKey);};
@@ -926,7 +926,7 @@ export default function App() {
         compactTurnNames={showTurn?turnNames:undefined}
         matchClock={centerToolbar?undefined:turnClock}
         onToggleFocus={boardVisible?toggleMatchFocus:undefined}
-        history={boardVisible?{...history.controls,disabled:history.controls.disabled||matchMenuOpen}:undefined}/>;
+        history={boardVisible?{...history.controls,onHint:matchMenuOpen?undefined:history.controls.onHint,disabled:history.controls.disabled||matchMenuOpen}:undefined}/>;
   return <NativeGestureRoot>
     <SafeAreaProvider><PresenceProvider p={p} enabled={!!p.messengerAvailable&&!localOnly} matchId={playingMatch}>
       <ErrorBoundary>

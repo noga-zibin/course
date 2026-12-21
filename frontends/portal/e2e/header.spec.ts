@@ -444,7 +444,7 @@ test('match menu opens inbox and account while the bug form opens from the heade
     await expect(firstCell).toHaveCount(0);
   });
   await expect(mark).toBeInViewport({ratio:1});
-  await expect(page.getByTestId('history-play')).toBeEnabled();
+  await expect(page.getByTestId('history-previous')).toBeEnabled();
   await page.getByTestId('match-menu-button').click();
   await expect(page.getByRole('dialog',{name:'Match menu',exact:true})).toBeVisible();
   const account=page.getByRole('button',{name:'Account menu',exact:true});
@@ -481,7 +481,7 @@ test('match menu opens inbox and account while the bug form opens from the heade
   await page.getByRole('dialog',{name:'Report a bug or feature request',exact:true}).getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(preview).toBeHidden();
   await expect(mark).toBeInViewport({ratio:1});
-  await expect(page.getByTestId('history-play')).toBeEnabled();
+  await expect(page.getByTestId('history-previous')).toBeEnabled();
   await openMatchMenu(page);
   const closeMenu=page.getByTestId('portal-drawer').getByRole('button',{name:'Close dialog',exact:true});
   await closeMenu.focus();await page.keyboard.press('Space');

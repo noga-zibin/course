@@ -2089,13 +2089,13 @@ export class PortalStore {
     guard(); await this.reloadData();
   }
   private async callGame(game: Game, name: string, args: any[], match: LocalMatch): Promise<any> { if (!game.server_code) throw new Error('Download the game rules before playing locally'); return this.rulesExecutor({ server_code: game.server_code, game_schemas: game.game_schemas }, name, args, { players: match.players.map(p => ({ id: p.id, kind: p.kind, active: p.active !== false, display_name: p.name || `Player ${p.player_index + 1}`, picture_url: '', max_loss: 0 })), pot: 0, move_count: match.move_count }, (match.practiceSeed + match.move_count) >>> 0, Date.parse(match.created_at)); }
-  private async practiceResult(game: Game, match: LocalMatch, result: any, record = true, actor: number | null = null) {
+  private async practiceResult(game: Game, match: LocalMatch, result: any, record = true, actor: number | null = null, viewer?: number) {
     const ids = match.players.map(p => p.id);
     if (!result || !Object.hasOwn(result, 'state') || !(result.turn === null || Array.isArray(result.turn) && result.turn.length && new Set(result.turn).size === result.turn.length && result.turn.every((id: string) => ids.includes(id)))) throw new Error('Local game returned an invalid state or turn');
     match.outcome = resolveRulesOutcome(result.outcome, result.turn, match.players);
     match.logicState = result.state; match.turn_of_player_indices = result.turn === null ? null : result.turn.map((id: string) => ids.indexOf(id)); match.status = result.turn === null ? 'over' : 'ongoing'; match.end_reason = result.turn === null ? 'finished' : null;
     if (record) { match.move_count++; match.last_move_player_index = actor; }
-    const seat = match.localMode === 'pass' ? match.turn_of_player_indices?.find(i => match.players[i].kind === 'human') ?? localHumanSeat(match) : localHumanSeat(match);
+    const seat = viewer ?? (match.localMode === 'pass' ? match.turn_of_player_indices?.find(i => match.players[i].kind === 'human') ?? localHumanSeat(match) : localHumanSeat(match));
     match.state = usesPublicRulesState(game) ? match.logicState :
       await this.callGame(game, 'viewFor', [match.logicState, ids[seat]], match);
     if (record) match.moves = [...(match.moves || []), { move_number: match.move_count, player_index: actor, new_state: match.state, next_turn_player_indices: match.turn_of_player_indices }];
@@ -2214,6 +2214,38 @@ export class PortalStore {
     if (!this.currentLocalTurnFeedback()) return;
     this.localTurnFeedback = null;
     this.patch({});
+  }
+  async suggestPracticeMove() {
+    const guard=this.capture(),selection=this.selection;
+    const selected=this.state.selectedMatch,game=this.state.game;
+    const original=selected && this.data.local[selected.id];
+    const message=this.presentationMessage(),actor=message?.acting_for_player_index;
+    if(!original || !game?.server_code || game.id!==original.game_id || game.version!==original.game_version ||
+       !['pass','computer'].includes(original.localMode) || actor==null || original.players[actor]?.kind!=='human')
+      throw new Error('It is not your turn');
+    const check=()=>{
+      guard();
+      const current=this.data.local[original.id];
+      if(selection!==this.selection || this.state.selectedMatch?.id!==original.id || !current ||
+         current.move_count!==original.move_count || localRevision(current)!==localRevision(original) ||
+         this.presentationMessage()?.acting_for_player_index!==actor)
+        throw new Error('Local match changed. Refresh before moving.');
+    };
+    const id=original.players[actor].id;
+    const move=await this.callGame(game,'computerMove',[original.logicState,id],original);
+    check();
+    const next={...original};
+    const result=await this.callGame(game,'applyMove',[original.logicState,id,move],original);
+    // Keep the acting player's projection even when the next hand is private.
+    await this.practiceResult(game,next,result,true,actor,actor);
+    check();
+    const turns=next.turn_of_player_indices;
+    return {
+      message:{...message,view:next.state,state:next.state,move_count:next.move_count,
+        status:next.status,end_reason:next.end_reason,turn_of_player_indices:turns,
+        turn_of_player_index:turns?.[0]??null,last_move_player_index:actor,acting_for_player_index:null},
+      accept:()=>{check();return this.practiceMove(move,{waitForSave:false});},
+    };
   }
   private async applyPracticeTurn(original:LocalMatch,game:Game,move:any) {
     // The game runtime returns fresh state. Only new frames are appended so a
@@ -2633,6 +2665,7 @@ export class PortalStore {
     deleteSelectedMatches: (targets: BulkTarget[]) => this.perform(() => this.deleteSelectedMatches(targets), false),
     dismissMatchDeletion: () => {if (!this.state.matchDeletion?.running) this.patch({matchDeletion:null});},
     leaveMatch: (id?: string) => this.perform(() => this.leaveMatch(id)), archiveMatch: (id: string) => this.perform(() => this.archiveMatch(id)), purgeMissingMatch: (id: string) => this.perform(() => this.purgeMissingMatch(id)), submitMove: (move: any) => this.perform(() => this.submitMove(move), false), resolveConflict: (id: string) => this.perform(() => this.resolveConflict(id)), sendMatchReaction: (matchId: string, emote: string) => this.perform(() => this.sendMatchReaction(matchId, emote), false),
+    suggestPracticeMove: () => this.suggestPracticeMove(),
     startPractice: (id: string, options?: PracticeOptions) => this.perform(() => this.startPractice(id, options)), practiceMove: (move:any,options?:{waitForSave?:boolean}) => this.perform(() => this.practiceMove(move,options),false), localTurnFeedback: () => this.currentLocalTurnFeedback(), dismissLocalTurnFeedback: () => this.dismissLocalTurnFeedback(),
     revealLocal: () => this.perform(() => this.revealLocal()), resignPractice: (id: string) => this.perform(() => this.resignPractice(id)), deleteLocal: (id: string) => this.perform(() => this.deleteSinglePlayer(id)), removeSavedMatch: (id: string, expected: Match) => this.perform(() => this.removeSavedMatch(id,expected)),
     loadHistory: () => this.perform(() => this.loadHistory()), replay: (index: number | null) => this.perform(() => this.replay(index), false), presentationMessage: () => this.presentationMessage(), presentationHistory: () => this.presentationHistory(),

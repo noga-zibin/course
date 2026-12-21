@@ -37,6 +37,7 @@ export type GameRendererProps = {
   deliveryKey?: number;
   onAnimationStateChange?: (busy:boolean)=>void;
   onScene?: (scene:Scene,message:StateMessage)=>void;
+  movePreview?: boolean;
   showToolbar?: boolean;
   showDestinationsAfterSelection?: boolean;
   publicView?: boolean;
@@ -98,7 +99,7 @@ type Gesture = {
 };
 type Display = {scene: Scene; previous: Scene; animate: boolean; feedback?:boolean; serial: number; replay:boolean;ghosts:Piece[];inferGroups?:boolean;moves?:Map<string,MoveTrack>;tracks?:Map<string,SceneTrack>;started?:number};
 
-function Renderer({spec, identity, message, presentationHistory, onMove, onError, deliveryKey,onAnimationStateChange,onScene,showToolbar=true,showDestinationsAfterSelection=false,publicView=false,omitPieceId,boardPresentation,movePulse,frameHeight,fillFrame=false,fullscreen=false,soundEnabled=false,suppressAutoAdvance=false}: GameRendererProps & {spec: GameSpec}) {
+function Renderer({spec, identity, message, presentationHistory, onMove, onError, deliveryKey,onAnimationStateChange,onScene,movePreview=false,showToolbar=true,showDestinationsAfterSelection=false,publicView=false,omitPieceId,boardPresentation,movePulse,frameHeight,fillFrame=false,fullscreen=false,soundEnabled=false,suppressAutoAdvance=false}: GameRendererProps & {spec: GameSpec}) {
   const [display, setDisplay] = useState<Display>({scene: {}, previous: {}, animate: false, serial: 0,replay:false,ghosts:[]});
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
@@ -304,7 +305,7 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
     let explicit=authored.animations!==undefined;
     let tracks=reverse ? undefined : incomingTracks;
     let timeline=authored.timeline;
-    const animateOwnPaths=boardPresentation?.animateOwnPaths;
+    const animateOwnPaths=movePreview||boardPresentation?.animateOwnPaths;
     if (!timeline && authored.animations && (groupScene || historyStep)) {
       timeline={key:'transforms',steps:[historyStep ? authored.animations : authored.animations.filter(a=>tracks?.has(a.piece_id))]};
     } else if (!timeline && !authored.animations && authored.last_move_animations && (groupScene || historyStep)) {
@@ -409,7 +410,7 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
         } else report(reason);
       }
     }
-  },[spec,report,omitPieceId,boardPresentation,movePulse,publicView,autoAdvance,stateContext,suppressAutoAdvance]);
+  },[spec,report,omitPieceId,boardPresentation,movePulse,movePreview,publicView,autoAdvance,stateContext,suppressAutoAdvance]);
 
   const messageJSON = useMemo(()=>JSON.stringify(message),[message]);
   const historyJSON = useMemo(()=>JSON.stringify(presentationHistory??null),[presentationHistory]);

@@ -1,3 +1,4 @@
+import {useMoveHint} from './useMoveHint';
 import {AccountScopeChangedError} from '../core/account-scope';
 import {OfflineReadError} from '../core/api';
 import {useCallback,useEffect,useRef,useState} from 'react';
@@ -8,6 +9,7 @@ import {reportClientIssue} from '../core/reporting';
 type HistoryAction = 'start'|'previous'|'play'|'next'|'end';
 
 export type MatchHistoryControls={
+  onHint?:()=>void;
   pendingAction:HistoryAction|null;
   atStart:boolean;atEnd:boolean;playing:boolean;disabled:boolean;endDisabled:boolean;
   onStart:()=>void;onPrevious:()=>void;onPlayPause:()=>void;onNext:()=>void;onEnd:()=>void;
@@ -137,9 +139,16 @@ export function useMatchHistory(p:ReturnType<typeof usePortal>){
   if(!controller.current)controller.current=createMatchHistoryController({snapshot:()=>snapshot.current,onChange:()=>render(value=>value+1),onError:reason=>reportClientIssue('game_error',reason)});
   const history=controller.current;
   useEffect(()=>{history.mount();return()=>history.dispose();},[history]);
-  const onAnimationStateChange=useCallback((busy:boolean)=>history.onAnimationStateChange(scope,busy),[history,scope]);
-  const onScene=useCallback((_scene:unknown,applied:any)=>history.onScene(scope,_scene,applied),[history,scope]);
   const controls=historyControls(history);
-  return {controls,onAnimationStateChange,onScene,stopPlayback:history.stopPlayback,error:history.error()};
+  const hint=useMoveHint(p,scope,snapshot.current.ready&&controls.atEnd&&!controls.playing&&!controls.pendingAction);
+  const onAnimationStateChange=useCallback((busy:boolean)=>{
+    history.onAnimationStateChange(scope,busy);hint.onMotion(busy);
+  },[history,scope,hint.onMotion]);
+  const onScene=useCallback((scene:unknown,applied:any)=>{
+    history.onScene(scope,scene,applied);hint.onScene(applied.move_count);
+  },[history,scope,hint.onScene]);
+  controls.onHint=hint.open;
+  if(hint.state)controls.disabled=true;
+  return {controls,hint,onAnimationStateChange,onScene,stopPlayback:history.stopPlayback,error:hint.error||history.error()};
 }
 export type MatchHistoryController=ReturnType<typeof useMatchHistory>;

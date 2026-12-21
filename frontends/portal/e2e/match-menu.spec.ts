@@ -46,7 +46,7 @@ for(const width of [390,1440])test(`match keeps its fitted board unchanged benea
   const title=page.getByRole('heading',{name:game.name,exact:true});
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
   for(const destination of ['games','matches'])await expect(page.getByTestId('header-'+destination)).toHaveCount(0);
-  await expect(group).toHaveCount(1);await expect(group.getByRole('button')).toHaveCount(13);
+  await expect(group).toHaveCount(1);await expect(group.getByRole('button')).toHaveCount(9);
   await expect(group.getByTestId('toolbar-back')).toHaveAccessibleName('Back');
   await expect(group.getByTestId('toolbar-agent')).toHaveCount(0);
   await expect(group.getByTestId('toolbar-match-chat')).toHaveAccessibleName('Chats');
@@ -88,7 +88,7 @@ for(const width of [390,1440])test(`match keeps its fitted board unchanged benea
   await page.getByRole('button',{name:'Cell 1',exact:true}).click().then(()=>expectPaintedMarks(page,1));
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeVisible();
-  await expect(page.getByTestId('history-play')).toBeEnabled();
+  await expect(page.getByTestId('history-previous')).toBeEnabled();
   await rememberBoard(page);const matchUrl=page.url();
   await menu.focus();await page.keyboard.press('Enter');
   await expect(group).toHaveCount(0);await expect(matchMenu(page)).toBeVisible();
@@ -121,7 +121,7 @@ for(const width of [390,1440])test(`match keeps its fitted board unchanged benea
   await matchMenu(page).getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(matchMenu(page)).toHaveCount(0);await expect(menu).toHaveAttribute('aria-expanded','false');
   await expect(title).toHaveCount(0);await expect(page.getByTestId('drawer-items')).toHaveCount(0);
-  await assertBoardUnchanged(page);await expect(page.getByTestId('history-play')).toBeEnabled();
+  await assertBoardUnchanged(page);await expect(page.getByTestId('history-previous')).toBeEnabled();
   await menu.click();await expect(matchMenu(page)).toBeVisible();
   await matchMenu(page).getByRole('button',{name:'Close dialog',exact:true}).focus();await page.keyboard.press('Space');
   await expect(matchMenu(page)).toHaveCount(0);await assertBoardUnchanged(page);
@@ -315,15 +315,22 @@ test('a multiplayer move blocks board input while the remote can review and leav
   }finally{release();}
 });
 
-test('floating history remote disables empty history, seeks frames and returns to live after playback',async({page,request})=>{
+test('floating history remote hides unavailable actions, seeks frames and returns to live after playback',async({page,request})=>{
   await loginAs(page,await createUser(request,uniqueName('Remote history owner')));
   await page.goto('/portal#local');await page.getByRole('button',{name:'Pass and play',exact:true}).click();
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
-  const labels=['Go to start','Previous move','Play history','Next move','Go to end'];
-  for(const [index,id] of historyIds.entries()){
-    const control=page.getByTestId(id);await expect(control).toHaveAccessibleName(labels[index]);await expect(control).toBeDisabled();
-    await control.evaluate(node=>(node as HTMLButtonElement).click());
-  }
+  for(const id of historyIds)await expect(page.getByTestId(id)).toHaveCount(0);
+  const hint=page.getByTestId('history-hint'),proceed=page.getByTestId('hint-proceed');
+  await expect(hint).toHaveAccessibleName('Suggest a move');
+  await hint.click();
+  await expect(page.getByText('See what the computer would play?')).toBeVisible();
+  await expectPaintedMarks(page,0);
+  await proceed.click();
+  await expect(page.getByText('Play this move?')).toBeVisible();
+  await expectPaintedMarks(page,1);
+  await page.getByRole('button',{name:'Cancel',exact:true}).click();
+  await expectPaintedMarks(page,0);
+  await expect(page.getByTestId('history-previous')).toHaveCount(0);
   await expect(page.getByTestId('history-status')).toHaveText(/^Current turn|Finished$/);
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
   for(const [index,cell] of [1,4,2].entries()){
@@ -331,11 +338,12 @@ test('floating history remote disables empty history, seeks frames and returns t
     await expect(page.getByTestId('sending-move')).toHaveCount(0);
   }
   await expect(page.getByTestId('history-start')).toBeEnabled();await expect(page.getByTestId('history-previous')).toBeEnabled();
-  await expect(page.getByTestId('history-next')).toBeDisabled();await expect(page.getByTestId('history-end')).toBeDisabled();
+  await expect(page.getByTestId('history-next')).toHaveCount(0);await expect(page.getByTestId('history-end')).toHaveCount(0);
   // The remote updates its counter before the board finishes the seek.
   await page.getByTestId('history-start').click().then(()=>expectPaintedMarks(page,0));
+  await expect(hint).toHaveCount(0);
   await expect(page.getByText('Move 0 of 3',{exact:true})).toBeVisible();
-  await expect(page.getByTestId('history-start')).toBeDisabled();await expect(page.getByTestId('history-previous')).toBeDisabled();
+  await expect(page.getByTestId('history-start')).toHaveCount(0);await expect(page.getByTestId('history-previous')).toHaveCount(0);
   await expect(page.getByTestId('game-stage').getByRole('img',{name:'X',exact:true})).toHaveCount(0);
   await page.getByTestId('history-next').click().then(()=>expectPaintedMarks(page,1));
   await expect(page.getByText('Move 1 of 3',{exact:true})).toBeVisible();
@@ -346,17 +354,19 @@ test('floating history remote disables empty history, seeks frames and returns t
   await expect(page.getByText('Move 1 of 3',{exact:true})).toBeVisible();
   await page.getByTestId('history-end').click().then(()=>expectPaintedMarks(page,3));
   await expect(page.getByTestId('history-status')).toHaveText(/^Current turn|Finished$/);
-  await expect(page.getByTestId('history-end')).toBeDisabled();await expect(page.getByRole('button',{name:'Cell 3',exact:true})).toBeVisible();
+  await expect(page.getByTestId('history-end')).toHaveCount(0);await expect(page.getByRole('button',{name:'Cell 3',exact:true})).toBeVisible();
   const nextMove=page.getByRole('button',{name:'Cell 3',exact:true});
   await nextMove.click().then(()=>expectPaintedMarks(page,4));await expect(nextMove).toHaveCount(0);
+  await expect(page.getByTestId('history-play')).toHaveCount(0);
+  await page.getByTestId('history-start').click().then(()=>expectPaintedMarks(page,0));
   await page.getByTestId('history-play').click();await expect(page.getByTestId('history-play')).toHaveAccessibleName('Pause history');
   await page.getByTestId('history-play').click();await expect(page.getByTestId('history-play')).toHaveAccessibleName('Play history');
   await page.getByTestId('history-play').click();
   await expect(page.getByTestId('history-play')).toHaveAccessibleName('Pause history');
   await expect(page.getByTestId('history-status')).toHaveText(/^Current turn|Finished$/,{timeout:15000});
   await expectPaintedMarks(page,4);
-  await expect(page.getByTestId('history-play')).toHaveAccessibleName('Play history');
-  await expect(page.getByTestId('history-end')).toBeDisabled();await expect(page.getByRole('button',{name:'Cell 5',exact:true})).toBeVisible();
+  await expect(page.getByTestId('history-play')).toHaveCount(0);
+  await expect(page.getByTestId('history-end')).toHaveCount(0);await expect(page.getByRole('button',{name:'Cell 5',exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:/^(?:← Previous|Next →|Live board)$/})).toHaveCount(0);
 });
 

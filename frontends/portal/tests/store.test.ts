@@ -852,6 +852,30 @@ test('public bundled rules support continuous pass-and-play, win, restart and re
     await assert.rejects(restarted.actions.submitMove({ cell: 8 }), /live board/);
   } finally { restore(); }
 });
+test('a suggestion previews one human move without saving or advancing the computer', async () => {
+  for(const computers of [0,1]){
+    browserStorage(true);const restore=mockedFetch();
+    try {
+      const store=new PortalStore(testRuntime());
+      await store.bootstrap('https://local.test');
+      await store.actions.startPractice('bundled-tictactoe',{humans:2-computers,computers});
+      const before=JSON.stringify(store.getSnapshot().selectedMatch);
+      const preview=await store.actions.suggestPracticeMove();
+      assert.equal(JSON.stringify(store.getSnapshot().selectedMatch),before);
+      assert.equal(preview.message.move_count,1);
+      assert.equal(preview.message.acting_for_player_index,null);
+      const cell=preview.message.view.board.indexOf(0);
+      assert.ok(cell>=0);
+      await preview.accept();
+      const match=store.getSnapshot().selectedMatch!;
+      assert.equal(match.move_count,1+computers);
+      assert.equal(match.state.board[cell],0);
+      await assert.rejects(async()=>preview.accept(),/changed/);
+      await store.actions.replay(0);
+      await assert.rejects(store.actions.suggestPracticeMove(),/turn/);
+    }finally{restore();}
+  }
+});
 test('real bundled computer turns advance using the same shared offline engine', async () => {
   browserStorage(true); const restore = mockedFetch();
   try {

@@ -37,7 +37,7 @@ test('host controls and the offline starter game retain all eight languages with
     const language=page.getByRole('button').filter({hasText:endonym});await language.last().click();
     await expect(page.locator('html')).toHaveAttribute('lang',locale);await expect(page.locator('html')).toHaveAttribute('dir',locale==='ar'?'rtl':'ltr');
     await page.getByRole('button',{name:copy('Close dialog',locale),exact:true}).click();
-    await expect(page.getByRole('button',{name:copy('Play history',locale),exact:true})).toBeVisible();
+    await expect(page.getByRole('button',{name:copy('Suggest a move',locale),exact:true})).toBeVisible();
     if(page.viewportSize()!.width>=1160){
       const brand=page.getByTestId('toolbar-brand');
       const label=brand.getByTestId('toolbar-return-label');
@@ -741,7 +741,7 @@ test('bundled public-state game is playable offline without handoffs, persists, 
   await context.setOffline(true);
   await page.getByRole('button',{name:'Cell 1',exact:true}).click().then(()=>expectPaintedMarks(page,1));await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'I’m ready'})).toHaveCount(0);
-  await expect(page.getByRole('button',{name:'Play history',exact:true})).toBeEnabled();
+  await expect(page.getByRole('button',{name:'Play history',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Previous move',exact:true})).toBeEnabled();
   await page.reload().then(()=>expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeEnabled());
   await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeVisible();
@@ -763,8 +763,8 @@ test('bundled public-state game is playable offline without handoffs, persists, 
   await outcome.scrollIntoViewIfNeeded();
   await expect(outcome).toBeInViewport({ratio:1});
   await ensureMatchMenuClosed(page);await page.getByRole('button',{name:'Previous move',exact:true}).click().then(()=>expectPaintedMarks(page,4));await expect(page.getByTestId('history-status')).toHaveText('Move 4 of 5');
-  await page.getByRole('button',{name:'Play history',exact:true}).click().then(()=>expectPaintedMarks(page,5));await expect(page.getByTestId('history-status')).toHaveCount(0);await ensureMatchMenuOpen(page);await expect(outcome).toHaveText('Player 1 won');await ensureMatchMenuClosed(page);await expect(page.getByRole('button',{name:'Play history',exact:true})).toBeVisible();
-  await expect(page.getByRole('button',{name:'Go to end',exact:true})).toBeDisabled();
+  await page.getByRole('button',{name:'Play history',exact:true}).click().then(()=>expectPaintedMarks(page,5));await expect(page.getByTestId('history-status')).toHaveCount(0);await ensureMatchMenuOpen(page);await expect(outcome).toHaveText('Player 1 won');await ensureMatchMenuClosed(page);await expect(page.getByRole('button',{name:'Play history',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Go to end',exact:true})).toHaveCount(0);
   await context.setOffline(false);
   const saved=page.getByTestId('pass-local-matches');
   await page.goto('/portal#local').then(()=>expect(saved.getByText('Saved in the cloud',{exact:true})).toBeVisible());
