@@ -77,15 +77,19 @@ test('Build remembers approval across devices until withdrawn, separately for ea
   await loginAs(page,alice);
   await page.goto('/portal#build');
   const draft=page.getByRole('textbox',{name:'What would you like to do?'});
-  const start=async(text:string)=>{
-    await draft.fill(text);
-    await page.getByRole('button',{name:'Start conversation',exact:true}).click();
-  };
   const allow=page.getByRole('button',{name:'Allow and send',exact:true});
+  const requestApproval=async()=>{
+    // Wait for the account lookup before measuring the dialog fade.
+    await page.getByRole('button',{name:'Start conversation',exact:true}).click().then(()=>allow.waitFor());
+    await expect(allow).toBeInViewport({ratio:1});
+    await expect(page.getByRole('button',{name:'Cancel',exact:true})).toBeInViewport({ratio:1});
+  };
   const close=page.getByRole('button',{name:'Close dialog',exact:true});
-  await start('Show shorter move descriptions.');
+  await draft.fill('Show shorter move descriptions.');
+  await requestApproval();
   await expect(page.getByText(/this and future Build conversations/)).toBeVisible();
-  await allow.click();
+  await page.screenshot({path:info.outputPath('build-initial-consent.png')});
+  await allow.click().then(()=>page.getByTestId('conversation-history').getByText('Show shorter move descriptions.',{exact:true}).waitFor());
   const back=page.getByRole('button',{name:'Back to Build',exact:true});
   await back.click();
   const second=await browser.newContext({baseURL,viewport:page.viewportSize()!});
@@ -93,8 +97,12 @@ test('Build remembers approval across devices until withdrawn, separately for ea
   await loginAs(fresh,alice);
   await fresh.goto('/portal#build');
   await fresh.getByRole('textbox',{name:'What would you like to do?'}).fill('Use larger text on the board.');
-  await fresh.getByRole('button',{name:'Start conversation',exact:true}).click();
-  await expect(fresh.getByTestId('conversation-history')).toContainText('Use larger text on the board.');
+  const history=fresh.getByTestId('conversation-history');
+  await fresh.getByRole('button',{name:'Start conversation',exact:true}).click()
+    .then(()=>history.getByText('Use larger text on the board.',{exact:true}).waitFor());
+  await expect(history).toContainText('Use larger text on the board.');
+  await expect(history.getByText('Use larger text on the board.',{exact:true})).toBeInViewport({ratio:1});
+  await fresh.screenshot({path:info.outputPath('build-approved-on-second-device.png')});
   await second.close();
 
   // A second account uses the same browser storage.
@@ -102,7 +110,8 @@ test('Build remembers approval across devices until withdrawn, separately for ea
   await loginAs(other,bob);
   await other.goto('/portal#build');
   await other.getByRole('textbox',{name:'What would you like to do?'}).fill('Please improve the contrast.');
-  await other.getByRole('button',{name:'Start conversation',exact:true}).click();
+  await other.getByRole('button',{name:'Start conversation',exact:true}).click()
+    .then(()=>other.getByRole('button',{name:'Allow and send',exact:true}).waitFor());
   await showFully(other.getByRole('button',{name:'Allow and send',exact:true}));
   await expect(other.getByRole('button',{name:'Cancel',exact:true})).toBeInViewport({ratio:1});
   await other.screenshot({path:info.outputPath('build-other-account-consent.png')});
@@ -113,13 +122,16 @@ test('Build remembers approval across devices until withdrawn, separately for ea
   const reset=page.getByRole('button',{name:'Ask again next time',exact:true});
   await reset.scrollIntoViewIfNeeded();
   await expect(reset).toBeInViewport({ratio:1});
-  await reset.click();
+  await page.screenshot({path:info.outputPath('build-consent-active.png')});
+  await reset.click().then(()=>reset.waitFor({state:'detached'}));
   await expect(reset).toHaveCount(0);
   await page.screenshot({path:info.outputPath('build-consent-withdrawn.png')});
   await close.click();
-  await start('Show the move number.');
+  await draft.fill('Show the move number.');
+  await requestApproval();
   await allow.scrollIntoViewIfNeeded();
   await expect(allow).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('build-renewed-consent.png')});
   await close.click();
   await expect(allow).toBeHidden();
   await draft.scrollIntoViewIfNeeded();
@@ -131,6 +143,6 @@ test('Build remembers approval across devices until withdrawn, separately for ea
     await showFully(page.getByRole('button',{name:'Delete conversation: '+text,exact:true}));
     await expect(previous).toBeInViewport({ratio:1});
   }
-  await page.getByRole('button',{name:'Start conversation',exact:true}).click();
+  await requestApproval();
   await expect(allow).toBeVisible();
 });
