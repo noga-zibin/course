@@ -87,6 +87,7 @@ for(const width of [390,1440])test(`match keeps its fitted board unchanged benea
   const moveCount=matchMenu(page).getByText('1 move · 2 players · Pass and play',{exact:true});
   await moveCount.scrollIntoViewIfNeeded();
   await expect(moveCount).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath(`menu-move-count-${width}.png`)});
   const currentTurn=matchMenu(page).getByText('Current turn',{exact:true});
   await currentTurn.scrollIntoViewIfNeeded();
   await expect(currentTurn).toBeInViewport({ratio:1});

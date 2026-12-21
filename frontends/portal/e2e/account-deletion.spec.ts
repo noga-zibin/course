@@ -88,7 +88,7 @@ test('confirmation dismissals do not mutate and a confirmed request survives rel
   expect(mutations).toEqual(['POST','DELETE']);
 });
 
-test('a saved request and its confirmation remain isolated to the selected account',async({page,request})=>{
+test('a saved request and its confirmation remain isolated to the selected account',async({page,request},info)=>{
   const alice=await createUser(request,uniqueName('Deletion Alice')),bob=await createUser(request,uniqueName('Deletion Bob'));
   await verifiedSignInFixtures(page,[alice,bob]);
   await page.addInitScript(({alice,bob})=>{localStorage.setItem('game-platform.accounts.v1',JSON.stringify([alice,bob]));localStorage.setItem('game-platform.current-account.v1',alice.id);},{alice,bob});
@@ -114,6 +114,7 @@ test('a saved request and its confirmation remain isolated to the selected accou
   const undone=deletionResponse(page,'DELETE');await dialog.getByRole('button',{name:'Undo account deletion',exact:true}).click();expect((await undone).status()).toBe(200);
   await expect(dialog.getByTestId('account-deletion-status')).toHaveCount(0);
   await expect(dialog.getByRole('button',{name:'Request account deletion',exact:true})).toBeEnabled();
+  await page.screenshot({path:info.outputPath('deletion-undone.png')});
   await centerPanel(aliceName);
   await expect(dialog.getByRole('button',{name:'Request account deletion',exact:true})).toBeInViewport({ratio:1});
   expect((await profile(request,alice)).deletion_scheduled_at).toBeNull();

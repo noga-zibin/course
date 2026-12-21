@@ -499,7 +499,7 @@ test('match menu opens inbox and account while the bug form opens from the heade
   await showCatalogPlay(page);
 });
 
-test('game details and browsing share the left drawer without a full-screen button',async({page,request})=>{
+test('game details and browsing share the left drawer without a full-screen button',async({page,request},info)=>{
   await stubEmptyInbox(page);
   const name=uniqueName('Navigation game'),id=await createGame(request,name);
   const player=await createUser(request,uniqueName('Navigation player'));
@@ -542,6 +542,7 @@ test('game details and browsing share the left drawer without a full-screen butt
     await page.getByTestId('toolbar-brand').click().then(()=>waitForAccountCatalog(page));await expect(page.getByRole('combobox',{name:'Search games',exact:true})).toBeVisible();
     await expect(focus).toHaveCount(0);
     await showCatalogPlay(page);
+    await page.screenshot({path:info.outputPath(`drawer-return-to-play-${width}.png`)});
     await showFully(page.getByTestId('page-title'));
   }
 });

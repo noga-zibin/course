@@ -471,7 +471,7 @@ for(const [tab,problem] of [
 }
 
 for(const mode of ['welcome','result','result-pending','bulk','remove','leave','record','local-loading']){
-  test('guest catalog and saved matches · '+mode,async({page})=>{
+  test('guest catalog and saved matches · '+mode,async({page},info)=>{
     await page.goto('/portal?visual-case=platform-saved-'+mode);
     const button=(name:string)=>page.getByRole('button',{name,exact:true});
     if(mode==='record'){
@@ -490,6 +490,7 @@ for(const mode of ['welcome','result','result-pending','bulk','remove','leave','
       await expect(match).toContainText('You won');
       await expect(page.getByText('Recent form',{exact:true})).toBeVisible();
       await expect(more).toBeHidden();
+      await page.screenshot({path:info.outputPath('loaded-match-history.png')});
       return;
     }
     if(mode==='welcome'){

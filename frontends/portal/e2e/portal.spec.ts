@@ -179,8 +179,11 @@ test('the address bar shares a multiplayer lobby and keeps the same link after p
   expect(state.invite_code).toMatch(/^[a-z]{4}$/);
   await expect(page).toHaveURL(new RegExp(`/match/${state.invite_code}$`));
   const resumed=page.waitForResponse(response=>new URL(response.url()).pathname===`/invites/${state.invite_code}`);
-  await page.reload().then(()=>showFully(share));
-  await resumed;
+  // A cached invitation can appear before the restored game details.
+  // Center Share after the player requirement has taken its final space.
+  await page.reload().then(()=>resumed)
+    .then(()=>page.getByText('This game needs 2 players.',{exact:true}).waitFor())
+    .then(()=>showFully(share));
   await page.screenshot({path:info.outputPath('restored-lobby.png')});
   await expect(page.getByRole('button',{name:'Share link',exact:true})).toBeVisible();
   await page.getByTestId('match-code').scrollIntoViewIfNeeded();

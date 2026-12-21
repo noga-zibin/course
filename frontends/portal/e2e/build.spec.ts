@@ -70,7 +70,7 @@ test('Build starts a game or report in one conversation and follows the selected
   expect(requests).not.toContain('/me/game-builds');
 });
 
-test('Build remembers approval across conversations on this device until withdrawn, separately for each account',async({page,request,baseURL})=>{
+test('Build remembers approval across conversations on this device until withdrawn, separately for each account',async({page,request,baseURL},info)=>{
   if(!baseURL||!['localhost','127.0.0.1'].includes(new URL(baseURL).hostname))throw new Error('Loopback fixture required.');
   const alice=await createUser(request,uniqueName('Build Alice'));
   const bob=await createUser(request,uniqueName('Build Bob'));
@@ -110,6 +110,7 @@ test('Build remembers approval across conversations on this device until withdra
   await expect(reset).toBeInViewport({ratio:1});
   await reset.click();
   await expect(reset).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('build-consent-withdrawn.png')});
   await close.click();
   await start('Show the move number.');
   await allow.scrollIntoViewIfNeeded();
