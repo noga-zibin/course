@@ -27,7 +27,21 @@ case "$platform" in
 esac
 
 export MAESTRO_CLI_NO_ANALYTICS=1 MAESTRO_DRIVER_STARTUP_TIMEOUT=360000
-"$maestro" --device "$device" test -e "APP_ID=$app_id" -e "LOCAL_ROUTE=$route" \
-  --format junit --output "$output/junit.xml" \
-  --debug-output "$output" --test-output-dir "$output" \
-  "$scripts_dir/../native-smoke/tic-tac-toe.yaml"
+play_turn() {
+  local results=$1 resume=$2
+  mkdir -p "$results"
+  "$maestro" --device "$device" test -e "APP_ID=$app_id" -e "LOCAL_ROUTE=$route" -e "RESUME_LINK=$resume" \
+    --format junit --output "$results/junit.xml" \
+    --debug-output "$results" --test-output-dir "$results" \
+    "$scripts_dir/../native-smoke/tic-tac-toe.yaml"
+}
+
+play_turn "$output" no || {
+  status=$?
+  if [[ $platform != ios ]] || ! python3 "$scripts_dir/ios-link-handoff.py" "$output"; then
+    exit "$status"
+  fi
+  echo "::warning::XCTest disconnected during link confirmation. Reconnecting once to the same simulator."
+  xcrun simctl io "$device" screenshot "$output/interrupted.png" || true
+  play_turn "$output/resumed" yes
+}

@@ -7,11 +7,18 @@ name: Play one offline Tic-tac-toe turn
 - runFlow:
     when:
       platform: iOS
+      true: ${RESUME_LINK != 'yes'}
     commands:
       - extendedWaitUntil:
           visible: '^Match menu$'
           timeout: 60000
       - openLink: ${LOCAL_ROUTE}
+# Resume only on the same simulator, after the previous driver confirmed
+# the board and delivered the link. Never repeat the URL or a move.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
       # A single accessibility snapshot took 53s during the handoff to
       # SpringBoard in 50753995046. Give XCTest time to read the system
       # prompt. On direct delivery the wait still ends immediately.
