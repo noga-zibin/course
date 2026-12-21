@@ -5,7 +5,7 @@ import {createUser,loginAs,uniqueName,stubEmptyInbox,selectDrawerItem,showFully}
 // Other shards create and withdraw games while this journey scrolls. Use
 // fixed rows with enough cards to keep horizontal paging on large screens.
 async function stubMemberCatalog(page:Page){
-  const rows=[{id:'new',title:'New Games'},{id:'popular',title:'Popular Games'},
+  const rows=[{id:'popular',title:'Popular Games'},{id:'new',title:'New Games'},
     {id:'board',title:'Classical Board Games'},{id:'miscellaneous',title:'Miscellaneous'}];
   const items=Array.from({length:6},(_,i)=>({
     id:'visual-board-'+i,version:1,name:`Tic-tac-toe practice board ${i+1}`,
@@ -19,16 +19,16 @@ async function stubMemberCatalog(page:Page){
 }
 
 async function waitForMemberCatalog(page:Page){
-  const row=page.getByTestId('category-new');
+  const row=page.getByTestId('category-popular');
   const first=row.getByRole('img',{name:'Tic-tac-toe practice board 1',exact:true});
   await first.locator('xpath=self::img | .//img').first().evaluate((node:HTMLImageElement)=>node.decode());
-  // The challenge above New Games can move the first cover below the fold.
+  // The challenge above Popular Games can move the first cover below the fold.
   // Keep the overview as well as a complete first catalog action.
   await first.scrollIntoViewIfNeeded();
   await expect(first).toBeInViewport();
   await showFully(row.getByRole('button',{name:'Play',exact:true}).first());
   await page.getByTestId('page-title').scrollIntoViewIfNeeded();
-  await expect(page.getByTestId('catalog-next-category-new')).toBeEnabled();
+  await expect(page.getByTestId('catalog-next-category-popular')).toBeEnabled();
 }
 
 async function expectDailyChallengeCover(page:Page){
