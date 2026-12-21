@@ -276,11 +276,15 @@ test('shop backgrounds preview safely and saved looks survive reload before expl
     const settings=await response.json();
     await route.fulfill({response,json:{...settings,portal:{...settings.portal,newStoreItems:['background-woodland']}}});
   });
-  const user=await createUser(request,'Background review');await loginAs(page,user);
+  // Keep the same free avatar in the initial preview and the restored look.
+  // A random guest portrait fills much of the phone review dialog.
+  const picture='/static/avatars/users/cat/cat-natural-party-hat-happy.png';
+  const user=await createUser(request,'Background review');
+  await loginAs(page,{...user,picture_url:picture});
   let wallet={token_balance:500,owned_cosmetic_ids:[] as string[],equipped_cosmetic_ids:[] as string[]};
   let applied=0;
   const profile=(await (await request.get(`/users/${user.id}`)).json());
-  await page.route(`**/users/${user.id}`,route=>route.fulfill({json:{...profile,token_balance:wallet.token_balance,background:applied?'/static/backgrounds/woodland.png':''}}));
+  await page.route(`**/users/${user.id}`,route=>route.fulfill({json:{...profile,picture_url:picture,original_picture_url:picture,token_balance:wallet.token_balance,background:applied?'/static/backgrounds/woodland.png':''}}));
   await page.route('**/users/me/store',route=>route.fulfill({json:wallet}));
   await page.route('**/users/me/store/look',route=>{
     expect(route.request().postDataJSON()).toEqual({cosmetic_ids:['background-woodland'],buy_missing:true,replace_equipped:true});
@@ -315,6 +319,9 @@ test('shop backgrounds preview safely and saved looks survive reload before expl
   const review=page.getByTestId('store-look-review');
   const background=review.getByTestId('profile-backdrop-image').locator('img');
   await loadLook.click().then(()=>background.evaluate((image:HTMLImageElement)=>image.decode()));
+  const portrait=review.locator('img[src$="'+picture+'"]');
+  await expect(portrait).toHaveCount(1);
+  await portrait.evaluate((image:HTMLImageElement)=>image.decode());
   await expect(review).toContainText('75 tokens');
   await expect(background).toHaveAttribute('src',/woodland\.png/);
   const applyLook=page.getByTestId('store-apply-look');
