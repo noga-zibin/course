@@ -96,9 +96,9 @@ test('rate a game after a match, edit the vote and see the public rating on its 
   expect((await mine()).my_vote).toBe('up');
 
   // Change the vote on the game's details page: 👎 with a comment.
-  await page.goto(`/portal#game=${gameId}`);
   const rating = page.getByTestId('game-rating');
-  await expect(rating).toContainText('You rated this 👍');
+  // Wait for this player's saved vote before capturing the returned detail.
+  await page.goto(`/portal#game=${gameId}`).then(() => expect(rating).toContainText('You rated this 👍'));
   await shot(page, 'details-change', info.project.name);
   await rating.getByTestId('game-vote-change').click();
   await rating.getByTestId('game-vote-down').click();
