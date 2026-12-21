@@ -136,23 +136,23 @@ test('an accepted own move animates only the pieces explicitly named by the resp
   await noMoves(page);
 });
 
-test('rapid local inputs cannot replace an animation before its controls lock',async({page,request})=>{
+test('rapid local inputs cannot replace an animation before its controls lock',async({page,request},info)=>{
   await page.clock.install({time:new Date('2026-01-01T00:00:00Z')});
   await mount(page,request,specification());
   const rotate=page.getByRole('button',{name:'Rotate plate',exact:true});
   await watch(page,['Rotating plate']);
-  // The control can lock before the first animation frame. Advance by
-  // individual frames to capture the same visible tilt on both turns.
+  // The control can lock while the reducer is still running. Wait for the
+  // new scene before advancing time, or the two turns start at different
+  // offsets. At 208 ms the 900 ms cubic ease-out has turned about 49°.
   const captureRotation=async(from:number)=>{
-    // React can commit the disabled button after runFor returns. Keep the
-    // clock frozen at 208 ms until the lock is reflected in the DOM.
+    const marker=page.getByLabel('Unanimated marker',{exact:true});
+    const x=from===0?260:280;
+    await expect.poll(()=>marker.getAttribute('transform')).toMatch(new RegExp(`translate\\(${x}[, ]`));
     await page.clock.runFor(208).then(()=>expect(rotate).toBeDisabled());
-    await expect.poll(async()=>{
-      await page.clock.runFor(16);
-      return angle(page,'Rotating plate');
-    },{intervals:[10]}).toBeGreaterThan(from+30);
-    expect(await angle(page,'Rotating plate')).toBeLessThan(from+82);
+    await expect.poll(()=>angle(page,'Rotating plate')).toBeGreaterThan(from+45);
+    expect(await angle(page,'Rotating plate')).toBeLessThan(from+52);
     await expect(rotate).toBeDisabled();
+    await page.screenshot({path:info.outputPath(`locked-turn-${from}.png`)});
   };
   await page.clock.pauseAt(new Date('2026-01-01T00:01:00Z'));
   await rotate.evaluate(node=>{(node as HTMLButtonElement).click();(node as HTMLButtonElement).click();}).then(()=>captureRotation(0));
@@ -210,11 +210,18 @@ test('own moves remain immediate without an explicit request and an empty list s
   // immediate-angle assertion and before capturing the result.
   const normalSize=async()=>{
     const pieces=page.locator('g[aria-label="Rotating plate"],g[aria-label="Riding marble"],g[aria-label="Unanimated marker"]');
-    await expect.poll(()=>pieces.evaluateAll(nodes=>nodes.map(node=>{
-      const matrix=new DOMMatrixReadOnly(getComputedStyle(node).transform);
-      return Math.abs(Math.hypot(matrix.a,matrix.b)-1)<0.00001 &&
-        Math.abs(Math.hypot(matrix.c,matrix.d)-1)<0.00001;
-    }))).toEqual([true,true,true]);
+    // The rising edge of the pulse also passes through scale 1. Require
+    // normal size on consecutive polls so that crossing cannot end the wait.
+    let consecutive=0;
+    await expect.poll(async()=>{
+      const scales=await pieces.evaluateAll(nodes=>nodes.map(node=>{
+        const matrix=new DOMMatrixReadOnly(getComputedStyle(node).transform);
+        return Math.abs(Math.hypot(matrix.a,matrix.b)-1)<0.00001 &&
+          Math.abs(Math.hypot(matrix.c,matrix.d)-1)<0.00001;
+      }));
+      consecutive=scales.length===3&&scales.every(Boolean)?consecutive+1:0;
+      return consecutive;
+    }).toBe(2);
   };
   await mount(page,request,specification(false));
   await expect(page.getByLabel('Rotating plate',{exact:true})).toBeInViewport({ratio:1});
