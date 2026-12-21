@@ -317,9 +317,13 @@ export default function Paired(){
     });
   },[]);
   return <GestureHandlerRootView style={{flex:1}}>
-    <SafeAreaProvider><SafeAreaView style={{flex:1,backgroundColor:colors.background}}>
-      <StatusBar barStyle="light-content"/>
-      {screen}
-    </SafeAreaView></SafeAreaProvider>
+    <SafeAreaProvider>
+      {/* PageLayout insets the board itself. Its floating toolbar uses
+          window coordinates and must not inherit another safe area. */}
+      <SafeAreaView edges={screen?.key==='toolbar'?[]:undefined} style={{flex:1,backgroundColor:colors.background}}>
+        <StatusBar barStyle="light-content"/>
+        {screen}
+      </SafeAreaView>
+    </SafeAreaProvider>
   </GestureHandlerRootView>;
 }

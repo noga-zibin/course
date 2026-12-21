@@ -1,6 +1,6 @@
 import React from 'react';
 import {Platform,ScrollView,View,useWindowDimensions} from 'react-native';
-import {PageContent} from './src/ui/PageLayout';
+import {PageContent,PageLayout} from './src/ui/PageLayout';
 import {Context} from './src/ui/context';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {BugButton} from './src/ui/BugButton';
@@ -68,22 +68,22 @@ const items=['Your turn','Invitation to play','New message'].map((title,i)=>({id
 
 // Match the board-visible toolbar branch in App, including its width
 // breakpoints, reserved space, history controls and report controls.
-function GameToolbar({account,baseUrl}){
+function GameToolbar({account,baseUrl,viewport}){
   const {width}=useWindowDimensions();
   const insets=useSafeAreaInsets();
   const centered=width>=1160;
   const Board=React.useMemo(()=>createCases('platform-saved-result'),[]);
-  return <>
-    <View style={{flex:1,paddingTop:matchDockSize(width,insets,true).height+4}}>
-      <Board/>
-    </View>
-    <BugButton toolbarLinks={(reportControls,safeWidth)=><ToolbarLinks safeWidth={safeWidth} inMatch account={account}
+  const scrollRef=React.useRef(null);
+  const toolbar=<BugButton toolbarLinks={(reportControls,safeWidth)=><ToolbarLinks safeWidth={safeWidth} inMatch account={account}
         baseUrl={baseUrl} ready unread={3} navigation={{onBack:()=>false,canGoBack:false}} centered={centered} reportControls={reportControls}
         turnStatus={centered?'You won':undefined}
         onGames={noop} onAccount={noop} onNotifications={noop} onStore={noop}/>}
       menuLabel="Match menu" onMenuPress={noop} onToggleFocus={noop} matchStatus={centered?undefined:'You won'}
-      history={{total:5,atEnd:true,endDisabled:true,onStart:noop,onPrevious:noop,onPlayPause:noop,onNext:noop,onEnd:noop}}/>
-  </>;
+      history={{total:5,atEnd:true,endDisabled:true,onStart:noop,onPrevious:noop,onPlayPause:noop,onNext:noop,onEnd:noop}}/>;
+  return <PageLayout page={null} toolbar={toolbar} headerHeight={matchDockSize(width,insets,true).height+4}
+    callHeight={0} scrollRef={scrollRef} catalog={viewport} overlays={null}>
+    <View style={{flex:1}}><Board/></View>
+  </PageLayout>;
 }
 
 export function Extra({state}){
@@ -118,7 +118,7 @@ export function Extra({state}){
     recentGames:[game],popularGames:[game],profiles:{},gameCategories:[],cursors:{},presentation:{}};
   const value={p,notificationDelivery:{busy:false,status:{permission:'granted',enabled:true}},run:async task=>task(),openAccount:noop,notify:noop,navigate:noop,openGame:noop};
   return <Context.Provider value={value}>
-    {state==='toolbar'?<GameToolbar account={account} baseUrl={p.baseUrl}/>:
+    {state==='toolbar'?<GameToolbar account={account} baseUrl={p.baseUrl} viewport={viewport}/>:
      state==='audio'||state==='video'?<CallOverlay call={{room:'test',id:'connection',video:state==='video',members:{sample:'Sam',peer:'Old name'}}}
        readyToPlay onParticipants={noop} hangup={noop} play={noop} onControlsHeight={globalThis.reviewCallControls} headerClearance={54}/>:
      state.startsWith('calls')?<Calls readable onCall={noop} onMessage={noop}/>:
