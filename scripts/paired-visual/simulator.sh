@@ -5,12 +5,8 @@ prepare_simulator() {
   local suite=$1 profile=$2 model runtime boot='' driver='' app
   # Installer and simulator use separate directories. Check both jobs
   # before starting the flow, including on a cold runner.
-  if [[ $suite == Visual && ${DIRECT_XCTEST:-false} == true ]]; then
-    if ! command -v xcodegen; then
-      HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen &
-      driver=$!
-    fi
-  elif [[ $suite == Visual || ( $profile == laptop && -z ${SIMULATOR:-} ) ]]; then
+  if [[ ( $suite == Visual && ${DIRECT_XCTEST:-false} != true ) ||
+        ( $profile == laptop && -z ${SIMULATOR:-} ) ]]; then
     export MAESTRO_CLI_NO_ANALYTICS=1 MAESTRO_DRIVER_STARTUP_TIMEOUT=360000
     if [[ ! -x "$RUNNER_TEMP/driver/maestro/bin/maestro" ]]; then
       bash frontends/portal/scripts/install-maestro.sh "$RUNNER_TEMP/driver" &
@@ -35,6 +31,12 @@ prepare_simulator() {
     # bootstatus explicitly so a failed boot cannot reach install or capture.
     xcrun simctl bootstatus "$device" -b &
     boot=$!
+    if [[ $suite == Visual && ${DIRECT_XCTEST:-false} == true ]]; then
+      # The UI test target is independent of the installed fixture. Use the
+      # same destination and derived data when running its compiled tests.
+      bash scripts/chat-visual/ios/run.sh "$device" build &
+      driver=$!
+    fi
     ditto -x -k release/BuildPlay-simulator.zip "$RUNNER_TEMP/visual"
   fi
   app="$RUNNER_TEMP/visual/BuildPlay.app"

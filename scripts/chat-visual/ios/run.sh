@@ -4,12 +4,22 @@ set -euo pipefail
 sim=$1
 case "$DEVICE" in iphone|ipad|wide) ;; *) exit 2 ;; esac
 work="$RUNNER_TEMP/chat-test"
-mkdir -p "$work"
-cp scripts/chat-visual/ios/{ChatTests.swift,project.yml} "$work/"
-printf '\nprivate let profile = "%s"\n' "$DEVICE" >> "$work/ChatTests.swift"
-(cd "$work" && xcodegen generate)
+runner=(xcodebuild -project "$work/ChatJourney.xcodeproj" -scheme ChatJourney -configuration Release
+  -destination "platform=iOS Simulator,id=$sim" -derivedDataPath "$work/build"
+  -parallel-testing-enabled NO)
+if [[ ${2:-} == build ]]; then
+  if ! command -v xcodegen; then
+    HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen
+  fi
+  mkdir -p "$work"
+  cp scripts/chat-visual/ios/{ChatTests.swift,project.yml} "$work/"
+  printf '\nprivate let profile = "%s"\n' "$DEVICE" >> "$work/ChatTests.swift"
+  (cd "$work" && xcodegen generate)
+  "${runner[@]}" build-for-testing
+  exit 0
+fi
 result="$work/conversation.xcresult"
-# Start the freshly installed fixture once while the test runner builds.
+# Start the freshly installed fixture once before attaching the test runner.
 # On cold iPads XCTest can time out launching it before the first assertion.
 if ! xcrun simctl launch "$sim" edu.columbia.gameportal.starter; then
   echo "Simulator failed to launch the chat fixture before XCTest" > shots/xctest-errors.log
@@ -17,9 +27,7 @@ if ! xcrun simctl launch "$sim" edu.columbia.gameportal.starter; then
   exit 1
 fi
 status=0
-xcodebuild -project "$work/ChatJourney.xcodeproj" -scheme ChatJourney -configuration Release \
-  -destination "platform=iOS Simulator,id=$sim" -derivedDataPath "$work/build" \
-  -parallel-testing-enabled NO -resultBundlePath "$result" test 2>&1 | tee "$work/xctest.log" || status=$?
+"${runner[@]}" -resultBundlePath "$result" test-without-building 2>&1 | tee "$work/xctest.log" || status=$?
 if (( status != 0 )); then
   # The job log stays unavailable while the paired inventory runs. Ship
   # just the test errors with the frames, even if attachment export fails.
