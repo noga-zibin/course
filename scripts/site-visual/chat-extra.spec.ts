@@ -648,7 +648,7 @@ test('direct chat and call profiles show the same public badges, outfit and curr
   await verifyProfile();
 });
 
-test('personal agent in chat retries initial load, dismisses a game and confirms a reminder',async({page,request})=>{
+test('personal agent in chat retries initial load, dismisses a game and confirms a reminder',async({page,request},info)=>{
   await page.route('**/storage/capabilities*',async route=>{
     const response=await route.fetch();
     await route.fulfill({response,json:{...await response.json(),personal_agent:true}});
@@ -686,11 +686,15 @@ test('personal agent in chat retries initial load, dismisses a game and confirms
   expect(loads).toBe(0);
   await button('Allow and continue').click();
   await expect(button('Refresh')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('agent-retry.png')});
   expect(loads).toBe(1);
   await button('Refresh').click();
   await expect(dialog.getByText('Play against the computer',{exact:true})).toBeInViewport({ratio:1});
   await expect(dialog.getByText('Tic-tac-toe',{exact:true})).toBeInViewport({ratio:1});
   await expect(dialog.getByText('2 players')).toBeVisible();
+  await expect(button('Confirm')).toBeInViewport({ratio:1});
+  await expect(button('Dismiss')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('agent-game.png')});
   expect(loads).toBe(2);
   await button('Dismiss').click();
   await expect(button('Confirm')).toHaveCount(0);
@@ -700,14 +704,21 @@ test('personal agent in chat retries initial load, dismisses a game and confirms
   await expect(dialog.getByText('Send message',{exact:true})).toBeInViewport({ratio:1});
   await expect(dialog.getByText('Ada',{exact:true})).toBeInViewport({ratio:1});
   await expect(dialog.getByText('Can you play on Friday?',{exact:true})).toBeInViewport({ratio:1});
+  await expect(button('Confirm')).toBeInViewport({ratio:1});
+  await expect(button('Dismiss')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('agent-message.png')});
   await button('Dismiss').click();
   await expect(button('Confirm')).toHaveCount(0);
   await dialog.getByPlaceholder('Ask me anything…').fill('Remind me about my match.');
   await button('Send').click();
   await expect(dialog.getByText('Set reminder',{exact:true})).toBeInViewport({ratio:1});
   await expect(dialog.getByText('In 15 minutes · Every 60 minutes')).toBeInViewport({ratio:1});
+  await expect(button('Confirm')).toBeInViewport({ratio:1});
+  await expect(button('Dismiss')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('agent-reminder.png')});
   await button('Confirm').click();
   await expect(dialog.getByText('Reminder set.')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('agent-confirmed.png')});
   expect(decisions).toEqual([{token:'play',accept:false},{token:'draft',accept:false},{token:'timer',accept:true}]);
   await button('Close dialog').click();
   await expect(page.getByText('Join call',{exact:true})).toBeVisible();
