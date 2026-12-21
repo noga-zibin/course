@@ -89,6 +89,11 @@ test('short screens refit the complete board after rotation and resizing without
     await expect.poll(()=>cell.evaluate(node=>{const r=node.getBoundingClientRect();return r.x>=0&&r.y>=0&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1&&node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})).toBe(true);
     expect(await board.evaluate(node=>{for(let p:HTMLElement|null=node as HTMLElement;p;p=p.parentElement)if(p.scrollHeight>p.clientHeight+1||p.scrollWidth>p.clientWidth+1)return false;return true;})).toBe(true);
     expect(await original!.evaluate(node=>node.isConnected)).toBe(true);expect(page.url()).toBe(route);
+    if(viewport.width>=844){
+      const wordmark=page.getByTestId('toolbar-brand').getByText('BuildPlay',{exact:true});
+      await expect(wordmark).toBeInViewport({ratio:1});
+      expect(await wordmark.evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
+    }
     await page.screenshot({path:info.outputPath(`fitted-board-${viewport.width}x${viewport.height}.png`)});
     // The very first physical pointer gesture after resize and keyboard zoom
     // must play the intended square in this same saved match.

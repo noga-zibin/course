@@ -57,7 +57,12 @@ export function ToolbarLinks({onAgent,onMatchChat,onGames,navigation,centered,tu
     ? Math.max(24,Math.min(defaultButtonWidth,Math.floor((safeWidth-dockWidth-reportWidth-brandWidth)/buttonCount)))
     : defaultButtonWidth;
   const actionWidth=buttonCount*buttonWidth+reportWidth+(tiny&&!onForward?16:0);
-  const short=safeWidth<(onMatchChat?480:390)||Boolean(onMatchChat&&safeWidth>=640&&safeWidth<760)||
+  // The turn summary and links share the remaining row equally. Reserve
+  // the full wordmark on the links side only if the summary still has
+  // 160px plus its two 8px margins with all five replay buttons present.
+  const sharedRow=onMatchChat&&!centered&&!splitMatchRemote(safeWidth);
+  const wordmarkWidth=88;
+  const short=safeWidth<(onMatchChat?480:390)||Boolean(sharedRow&&safeWidth-dockWidth-actionWidth-brandWidth-wordmarkWidth<176)||
     Boolean(onForward&&!centered&&safeWidth-dockWidth-actionWidth-brandWidth<88);
   const historyButton=(kind:'back'|'forward',onPress:()=>void,disabled:boolean)=><Pressable
     testID={`toolbar-${kind}`} accessibilityRole="button" accessibilityLabel={pageLabels[kind]()} disabled={disabled}
@@ -75,7 +80,8 @@ export function ToolbarLinks({onAgent,onMatchChat,onGames,navigation,centered,tu
   </Pressable>;
   const agent=onAgent&&<Pressable testID="toolbar-agent" accessibilityRole="button" accessibilityLabel={copyText('Personal agent')}
     style={({pressed})=>[s.iconButton,{width:buttonWidth},pressed&&s.pressed]} onPress={onAgent}><AgentMark/></Pressable>;
-  return <View pointerEvents="box-none" style={[s.toolbar,centered?s.wideToolbar:{minWidth:actionWidth+brandWidth}]}>
+  const minWidth=actionWidth+brandWidth+(sharedRow&&!short?wordmarkWidth:0);
+  return <View pointerEvents="box-none" style={[s.toolbar,centered?s.wideToolbar:{minWidth}]}>
     {centered&&<View pointerEvents="box-none" style={s.centerNavigation}>{historyButtons}</View>}
     {centered?<View pointerEvents="box-none" style={s.toolbarCenter}>
       {brand}
