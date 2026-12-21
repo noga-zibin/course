@@ -168,6 +168,8 @@ test('short screens refit the complete board after rotation and resizing without
     await cell.click().then(()=>expectPaintedMarks(page,index+1));
     await expect(cell).toHaveCount(0);await expect.poll(savedMoves).toBe(index+1);
     await expect(page.getByRole('button',{name:'I’m ready'})).toHaveCount(0);
+    // On short screens a single mark can merge with the pre-tap layout.
+    await page.screenshot({path:info.outputPath(`fitted-move-${viewport.width}x${viewport.height}.png`)});
   }
   // Force the modal to overflow independently of the fitted board.
   await page.setViewportSize({width:390,height:480});
@@ -194,7 +196,7 @@ test('short screens refit the complete board after rotation and resizing without
   await expect.poll(savedMoves).toBe(7);expect(page.url()).toBe(route);
 });
 
-test('empty fitted board space does not scroll or pan and retains real piece taps',async({page,isMobile})=>{
+test('empty fitted board space does not scroll or pan and retains real piece taps',async({page,isMobile},info)=>{
   test.skip(!isMobile,'Uses the mobile project’s native touch input');
   await page.setViewportSize({width:480,height:180});await page.goto('/portal#local');
   const start=page.getByRole('button',{name:'Pass and play',exact:true});
@@ -217,8 +219,11 @@ test('empty fitted board space does not scroll or pan and retains real piece tap
   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   expect(await board.evaluate(node=>{const values=[];for(let p:HTMLElement|null=node as HTMLElement;p;p=p.parentElement)values.push(p.scrollTop);return values;})).toEqual(before);
   await expect(board.locator('svg').first()).toHaveAttribute('viewBox','0 0 600 560');await expect(cell).toBeVisible();
+  await expect(cell).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('fitted-after-swipe.png')});
   await cell.tap().then(()=>expectPaintedMarks(page,1));await expect(cell).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeAttached();await expect(page.getByRole('button',{name:'I’m ready'})).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('fitted-after-tap.png')});
 });
 
 test('the address bar shares a multiplayer lobby and keeps the same link after play starts',async({page,request,browser,baseURL},info)=>{
