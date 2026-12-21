@@ -34,17 +34,14 @@ export function bulkIdentity(local: boolean, ids: BulkIdentities): string {
   return (local ? ids.accountId : ids.profileId || ids.canonicalUserId || ids.accountId) || 'visitor';
 }
 
-// Exactly the card's predicate: its Delete/Leave button is actionable when
-// (status is over || the user holds an active seat) and the match is not
-// pending. Pending covers cloud_pending / pending / conflict — the card
-// hides the button for pending local matches and disables it for pending
-// cloud matches, and the store actions refuse pending matches anyway.
-// Offline state disables the card's button, so callers gate on the network
-// separately, the same way.
+// Paid matches require an individual payout preview. The bulk action
+// refuses them even after refetching, so never include them in Select all.
+// Waiting lobbies and finished games don't use the payout flow.
 export function matchBulkEligible(match: Match, local: boolean, identity: string): boolean {
   if (match.cloud_pending || match.pending || match.conflict) return false;
   if (local) return true;
   if (match.status === 'over') return true;
+  if (match.status === 'ongoing' && match.token_pot > 0) return false;
   const seat = match.players.find(player => player.user_id === identity);
   return Boolean(seat && seat.active !== false);
 }

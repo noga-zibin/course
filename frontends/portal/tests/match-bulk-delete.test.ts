@@ -42,6 +42,16 @@ test('a finished cloud match is eligible even without a seat', () => {
   assert.equal(matchBulkEligible(match('m', {status: 'over', players: [seat('bob')]}), false, 'alice'), true);
 });
 
+test('only ongoing paid matches require an individual payout preview', () => {
+  const paid = match('paid', {players:[seat('alice')], token_pot:10});
+  const free = {...paid, id:'free', token_pot:0};
+  const lobby = {...paid, id:'lobby', status:'waiting_for_players'};
+  const finished = {...paid, id:'finished', status:'over'};
+  assert.equal(matchBulkEligible(paid, false, 'alice'), false);
+  const targets = eligibleBulkTargets([paid,free,lobby,finished], [], {accountId:'alice'});
+  assert.deepEqual(targets.map(({match})=>match.id).sort(), ['finished','free','lobby']);
+});
+
 test('an unfinished cloud match needs an active seat', () => {
   assert.equal(matchBulkEligible(match('m', {players: [seat('alice')]}), false, 'alice'), true);
   assert.equal(matchBulkEligible(match('m', {status: 'waiting_for_players', players: [seat('alice', true)]}), false, 'alice'), true);

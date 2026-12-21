@@ -1,3 +1,4 @@
+import {removalExplanation} from './match-removal';
 import {usePlayerProfiles} from './usePlayerProfiles';
 import {PlayerIdentity} from './PlayerIdentity';
 import {NavigationGlyph} from './NavigationGlyph';
@@ -303,7 +304,7 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
       <Copy>{copyText('This deletes your match from your account and this device.')}</Copy>
       <Button icon={<NavigationGlyph kind="trash"/>} danger disabled={deleteDisabled} onPress={deletePrivateMatch}>{t('ui.action.delete','Delete')}</Button>
       </>:confirm?<>
-      <Copy>{confirm==='resolve'?copyText("Your pending branch will be kept in an archive before loading the server board."):over?copyText("This removes the match from your list. Other players can still see it."):waiting&&randomOpponent?copyText("Your seat will become available to another player."):waiting&&owner?copyText("Leaving closes this lobby for everyone and refunds any tokens."):copyText("Your seat will leave the match. The server calculates any token settlement.")}</Copy>
+      <Copy>{confirm==='resolve'?copyText("Your pending branch will be kept in an archive before loading the server board."):removalExplanation(match,false,owner)}</Copy>
       {confirm==='leave'&&!waiting&&!over&&match.pending_leave_payout!==null&&match.pending_leave_payout!==undefined&&<Copy>{copyText("Your payout:")} {tokenCountLabel(match.pending_leave_payout)}</Copy>}
       <Button icon={<NavigationGlyph kind={confirm==='resolve'?'earlier':'leave'}/>} danger disabled={confirm==='resolve'?sendingMove:leaveDisabled} onPress={()=>run(async()=>{if(confirm==='resolve')await p.actions.resolveConflict(match.id);else if(waiting||over){await p.actions.leaveMatch();navigate('matches');}else if(match.pending_leave_player_id)await p.actions.leaveMatch();else{await p.actions.matchAction('maybeLeave');return;}setConfirm('');})}>{confirm==='resolve'?copyText("Use server version"):!waiting&&!over&&!match.pending_leave_player_id?copyText("Preview leaving"):copyText("Confirm leaving")}</Button>
       </>:help&&game?<GameInstructions game={game} summaryFirst/>:<>{menuHeader}{menuExtras}{privateMatchActions}{Platform.OS==='web'&&<View style={{gap:6}}><Button icon={<NavigationGlyph kind={soundEnabled?'sound':'muted'}/>} testID="match-sound-toggle" compact secondary selected={soundEnabled} disabled={!soundPreferenceLoaded} onPress={toggleGameSounds}>{soundEnabled?copyText('Sound on'):copyText('Sound off')}</Button><Copy small muted>{copyText('Sound effects are quiet and only play for new moves.')}</Copy></View>}{details}{shareButton}</>}

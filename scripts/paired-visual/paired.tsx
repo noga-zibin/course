@@ -77,8 +77,11 @@ export default function Paired(){
         // UIKit can keep presenting a dismissed window past the root layout.
         if(dismissing)await delay(380);
         if(['platform-edge-streak','platform-edge-counted'].includes(state))await removeItem(WELCOME_BACK_SHOWN_KEY);
+        // Selection can leave a free match. Staked matches use the
+        // individual Leave action and must always preview the payout.
+        const fixture=state==='platform-saved-leave'&&commands.includes('Select')?'platform-saved-free':state;
         const Page=special.includes(state)||state.startsWith('platform-')||state.startsWith('seed-')?
-          createCases(state):Extra;
+          createCases(fixture):Extra;
         // Bind each callback to its own capture so a late event cannot
         // satisfy the next screen's readiness check.
         const avatars=new Set();

@@ -654,9 +654,20 @@ test('mixed match history distinguishes section selection from all matches',asyn
   await all.first().click();
   await expect(button('Delete selected (2)')).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('all-sections-selected.png')});
+  await button('Delete selected (2)').click();
+  await expect(page.getByText('Single-player matches are deleted from your account and this device.',{exact:true})).toBeInViewport();
+  await expect(page.getByText('You’ll give up your seat in each ongoing multiplayer match.',{exact:true})).toBeInViewport();
+  await page.screenshot({path:info.outputPath('mixed-confirmation.png')});
+  await page.context().setOffline(true);
+  try{
+    await expect(button('Delete 2 matches')).toBeDisabled();
+    await expect(page.getByText('Offline',{exact:true})).toBeInViewport();
+    await page.screenshot({path:info.outputPath('mixed-confirmation-offline.png')});
+  }finally{await page.context().setOffline(false);}
+  await expect(button('Delete 2 matches')).toBeEnabled();
 });
 
-for(const mode of ['welcome','result','result-pending','bulk','remove','leave','record','local-loading']){
+for(const mode of ['welcome','result','result-pending','bulk','remove','free','random-lobby','leave','record','local-loading']){
   test('guest catalog and saved matches · '+mode,async({page},info)=>{
     await page.goto('/portal?visual-case=platform-saved-'+mode);
     const button=(name:string)=>page.getByRole('button',{name,exact:true});
@@ -685,7 +696,15 @@ for(const mode of ['welcome','result','result-pending','bulk','remove','leave','
       await button('Build a game').scrollIntoViewIfNeeded();
       return;
     }
-    if(mode==='leave'){
+    if(mode==='random-lobby'){
+      await button('Leave').click();
+      await expect(page.getByText('Your seat will become available to another player.',{exact:true})).toBeInViewport();
+      await expect(page.getByText(/Leaving closes this lobby/)).toHaveCount(0);
+      await expect(button('Confirm leaving')).toBeEnabled();
+      await page.screenshot({path:info.outputPath('leave-random-lobby.png')});
+      return;
+    }
+    if(mode==='free'){
       await button('Select').click();
       await expect(button('Select all')).toHaveCount(1);
       await button('Select all').click();
@@ -695,10 +714,22 @@ for(const mode of ['welcome','result','result-pending','bulk','remove','leave','
       await page.screenshot({path:info.outputPath('selection-confirm-leave.png')});
       await button('Close dialog').click();
       await button('Cancel').click();
+      return;
+    }
+    if(mode==='leave'){
+      await expect(button('Leave')).toBeEnabled();
+      await expect(button('Select')).toHaveCount(0);
       await button('Leave').click();
       await button('Preview leaving').click();
       await expect(page.getByText(/Your payout:.*3/)).toBeInViewport();
       await page.screenshot({path:info.outputPath('preview-payout.png')});
+      await page.context().setOffline(true);
+      try{
+        await expect(button('Confirm leaving')).toBeDisabled();
+        await expect(page.getByText('Offline',{exact:true})).toBeInViewport();
+        await page.screenshot({path:info.outputPath('preview-payout-offline.png')});
+      }finally{await page.context().setOffline(false);}
+      await expect(button('Confirm leaving')).toBeEnabled();
       await button('Confirm leaving').click();
       await expect(page.getByText('Unable to leave this match.')).toBeInViewport();
       await page.screenshot({path:info.outputPath('leave-failure.png')});

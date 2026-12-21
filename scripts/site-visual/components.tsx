@@ -271,7 +271,23 @@ function SavedCases({mode,p,match}){
     status:'over',end_reason:'finished',outcome:{kind:'win',winner_indices:[0]},
     dailySeed:{ranked:false,date:'2026-12-18'},cloud_pending:mode==='remove'||mode==='result-pending',
     invite_code:mode==='result'?'abcd':null};
-  const cloud={...match,move_count:3,bet_per_player:5,token_pot:10};
+  const [online,setOnline]=React.useState(true);
+  React.useEffect(()=>{
+    if(typeof document==='undefined'||typeof window.addEventListener!=='function')return;
+    const update=()=>setOnline(navigator.onLine);
+    window.addEventListener('offline',update);
+    window.addEventListener('online',update);
+    return ()=>{
+      window.removeEventListener('offline',update);
+      window.removeEventListener('online',update);
+    };
+  },[]);
+  const free=mode==='free'||mode==='mixed';
+  const lobby=mode==='random-lobby';
+  const multiplayer=mode==='leave'||mode==='free'||lobby;
+  const cloud={...match,move_count:lobby?0:3,bet_per_player:free?0:5,token_pot:free?0:10,
+    ...(lobby?{status:'waiting_for_players',random_opponent:true}:{}),
+  };
   const actions={...p.actions,
     presentationHistory:()=>[],
     presentationMessage:()=>({type:'state_changed',status:'over',move_count:5,my_player_index:0,
@@ -295,14 +311,14 @@ function SavedCases({mode,p,match}){
   const guest=mode==='welcome';
   const game={...require('./src/core/bundled-tictactoe.json'),id:match.game_id,version:1};
   const record=mode==='record';
-  const store={...p,game,games:[game],actions,network:!guest,account:guest?null:p.account,
+  const store={...p,game,games:[game],actions,network:online&&!guest,account:guest?null:p.account,
     matchIndexReady:mode!=='local-loading',
     cursors:{myMatches:record&&more?'older':null},
     presentation:{showSearch:false},gameCategories:[],popularGames:[game],catalogRowsReady:true,
-    myMatches:mode==='leave'||mode==='mixed'?[cloud]:record&&!more?[{...cloud,status:'over',bet_per_player:0,
+    myMatches:multiplayer||mode==='mixed'?[cloud]:record&&!more?[{...cloud,status:'over',bet_per_player:0,
       outcome:{kind:'win',winner_indices:[0]},end_reason:'finished'}]:[],
     matchDeletion:removed?{deleted:1,failures:0}:null,
-    localMatches:mode==='leave'||record||removed?[]:[local],
+    localMatches:multiplayer||record||removed?[]:[local],
     selectedMatch:local};
   // The confirmation dialogs display the failure inline. Consume only
   // the two simulated rejections, as the app's global task runner would.
