@@ -290,14 +290,20 @@ def test_ios_header_alone_cannot_confirm_loaded_cards(key):
             assert notice.stale_chat_frame(key, full), path
 
 
-def test_ios_achievements_requires_painted_progress():
+@pytest.mark.parametrize('screen', ['record', 'platform-saved-record'])
+def test_ios_achievements_requires_painted_progress(screen):
     module = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
     notice = module_from_spec(module)
     module.loader.exec_module(notice)
     for size in screens.LAYOUTS:
-        for key in ("record", "platform-edge-records", "record-failed"):
+        for key in (screen, "platform-edge-records", "record-failed"):
             with Image.open(screens.ROOT / "approved" / size / "ios" / (key+'.webp')) as image:
-                assert notice.stale_chat_frame("record", image) == (key != "record"), (size, key)
+                assert notice.stale_chat_frame(screen, image) == (key != screen), (size, key)
+                if key == 'platform-edge-records':
+                    # The saved record can show only the loading header,
+                    # without the leaderboard of the preceding screen.
+                    image.paste('#10141f', (0, 250, image.width, image.height))
+                    assert notice.stale_chat_frame(screen, image), size
 
 
 def test_ios_catalog_requires_the_first_game_card():

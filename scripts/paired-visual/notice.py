@@ -104,12 +104,14 @@ def stale_chat_frame(key, image):
             return any((x+dx,y+dy) in blue for dx in range(-3,4) for dy in range(-3,4))
         return not any(near(x+38,y) and near(x+19,y-19) and near(x+19,y+19)
                        for x,y in blue)
-    if key == 'record':
+    if key in ('record', 'platform-saved-record'):
         # A slow iPad can still display Loading after React registers the
-        # badges. Require the long lime progress bar below the earned count.
+        # controls. The player record's bar sits below the stats grid,
+        # which wraps onto a second row on the phone.
         scale = 3 if image.width == 1179 else 2 if image.width in (1640, 2752) else 1
-        area = image.crop((0, 70*scale, image.width, 340*scale)).convert('RGB')
-        area = area.resize((image.width // scale, 270), Image.Resampling.BOX)
+        top, bottom = (70, 340) if key == 'record' else (350, 550)
+        area = image.crop((0, top*scale, image.width, bottom*scale)).convert('RGB')
+        area = area.resize((image.width // scale, bottom-top), Image.Resampling.BOX)
         return not any(sum(g>140 and g>r and r>2*b for r,g,b in
                            area.crop((0,y,area.width,y+1)).getdata()) >= area.width//3
                        for y in range(area.height))
@@ -127,6 +129,7 @@ def stale_chat_frame(key, image):
 # render can precede presentation by the simulator compositor.
 PRE_ACTION = {
     'ready': 'error',
+    'seed-ranked': 'platform-edge-seed',
     'platform-edge-analytics': 'platform-edge-analytics-loading',
     'platform-edge-random': 'platform-declined',
     'platform-edge-unlink+Unlink *': 'platform-edge-edit',
@@ -161,8 +164,8 @@ def action_visible(key, previous, image):
             scale = 3 if w==1179 else 2 if w in (1640,2752) else 1
             return frame.crop((0, 60*scale, w, 290*scale)).convert('RGB').resize(
                 (480, 200), Image.Resampling.BOX)
-        if key == 'platform-edge-rating+game-vote-up':
-            # The confirmation occupies only the very top on large devices.
+        if key in ('platform-edge-rating+game-vote-up', 'seed-ranked'):
+            # The confirmation and daily results occupy only the very top on large devices.
             return frame.crop((0, 0, w, round(h*.25))).convert('RGB').resize(
                 (480, 180), Image.Resampling.BOX)
         right = w
