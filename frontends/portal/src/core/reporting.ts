@@ -93,13 +93,13 @@ export function expectedActionRejection(method:string,path:string,status:number)
   }
 }
 
-export function reportHttpError(method:string,url:string,status:number,response?:{detail?:unknown;code?:unknown}) {
+export function reportHttpError(method:string,url:string,status:number,response?:{detail?:unknown;code?:unknown;busy?:boolean}) {
   if(!Number.isInteger(status)||status<400||status===404||status>=600)return;
   const path=diagnosticPath(url);
   if(/^\/(?:bug-reports|client-errors|me\/consents)\/?$/.test(path))return;
   const verb=method.toUpperCase();
   const message=`HTTP ${status} ${verb} ${path}`;
-  if(transientStatus(status)){
+  if(transientStatus(status)||(status===429&&response?.busy)){
     recordDiagnosticLog('warn',message);
     return;
   }

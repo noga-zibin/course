@@ -93,6 +93,9 @@ or service failures (408, 502, 503 and 504), common fetch connection failures,
 and script errors with no usable source position stay local. They do not
 prompt for consent, send telemetry or use a report slot. A positive browser
 line number can supply a location when the exception lacks a stack.
+An HTTP 429 with `X-BuildPlay-Busy: 1` also stays local. The server rejected
+the request before it reached the endpoint. Other 429 responses still go
+through the usual endpoint checks.
 
 When a Portal startup script fails, the page checks the live entry manifest
 before reporting. A replaced script triggers at most one reload and no consent

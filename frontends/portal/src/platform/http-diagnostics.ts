@@ -63,7 +63,8 @@ export function observeHttpResponses(transport:typeof fetch,retryGatewayTimeout=
             });
           }
         }
-        if(response.status>=400&&response.status<600)reportHttpError(method,url,response.status);
+        if(response.status>=400&&response.status<600)reportHttpError(method,url,response.status,
+          response.status===429&&response.headers.get('X-BuildPlay-Busy')==='1'?{busy:true}:undefined);
       }
     }catch{/* Diagnostics must not change the outcome of the request. */}
     return response;
@@ -92,7 +93,8 @@ export function installNativeHttpDiagnostics(retryGatewayTimeout=false) {
     const request=requests.get(this);
     if(!request||startingFetch)return send.apply(this,args);
     const completed=()=>{
-      try {reportHttpError(request.method,request.url,this.status);}
+      try {reportHttpError(request.method,request.url,this.status,
+        this.status===429&&this.getResponseHeader('X-BuildPlay-Busy')==='1'?{busy:true}:undefined);}
       catch {/* Diagnostics must not interrupt app callbacks. */}
     };
     this.addEventListener('loadend',completed,{once:true});

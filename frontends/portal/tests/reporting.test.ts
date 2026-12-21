@@ -200,6 +200,25 @@ test('call game launch reports unexpected conflicts and keeps the waiting respon
   }finally{configureReporter(()=>{});}
 });
 
+test('admission refusal stays local while unmarked HTTP 429 still reports', async () => {
+  const reports:string[]=[];
+  configureReporter((kind,error)=>{if(kind==='http_error')reports.push(String(error));});
+  try {
+    for(const path of ['/users/me/notifications','/matches/sample/reactions']){
+      const method=path.endsWith('/reactions')?'POST':'GET';
+      const observed=observeHttpResponses(async()=>Response.json({detail:'Busy'},{
+        status:429,headers:{'X-BuildPlay-Busy':'1'},
+      }));
+      const api=new PortalApi('https://example.test',()=> 'en',observed);
+      await assert.rejects(api.request(method,path),error=>error instanceof ApiError&&error.status===429);
+    }
+    assert.deepEqual(reports,[]);
+    const limited=observeHttpResponses(async()=>new Response(null,{status:429}));
+    assert.equal((await limited('https://example.test/users/me/notifications')).status,429);
+    assert.deepEqual(reports,['HTTP 429 GET /users/me/notifications']);
+  } finally {configureReporter(()=>{});}
+});
+
 test('only a confirmed match reaction cooldown is excluded from automatic reports', async () => {
   const reports: string[] = [];
   configureReporter((kind, error) => { if (kind === 'http_error') reports.push(String(error)); });

@@ -78,7 +78,8 @@ export class PortalApi {
         if(expectedActionRejection(method,path,response.status)||
            isCallGameConflict(method,path,response.status)||isFriendCodeBadRequest(method,path,response.status)||
            isMatchReactionRateLimit(method,path,response.status)||isApprovalsAccessDenied(method,path,response.status)){
-          reportHttpError(method,path,response.status,{detail:value?.detail,code:value?.code});
+          reportHttpError(method,path,response.status,{detail:value?.detail,code:value?.code,
+            busy:response.status===429&&response.headers.get('X-BuildPlay-Busy')==='1'});
         }
       }
       if (!response.ok) { const detail = value?.detail; throw new ApiError(response.status, typeof detail === 'string' ? detail : detail?.message || response.statusText || 'Request failed', detail, typeof value?.code==='string' ? value.code : undefined); }

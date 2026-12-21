@@ -182,8 +182,11 @@
     void outbox.flush(reportScope => senders.get(reportScope), immediate, () => !claimed && scope === activeScope).catch(() => {});
   }
   function ownEndpoint(url) {return /^\/(?:bug-reports|client-errors|me\/consents)\/?$/.test(path(url));}
-  function reportHttpError(method, url, status) {
+  function reportHttpError(method, url, status, busy = false) {
     if (!Number.isInteger(status) || status < 400 || status === 404 || status >= 600 || ownEndpoint(url)) return;
+    // An admission refusal is already recorded in apiCalls. Do not open a
+    // consent dialog over the action while the client is handling backoff.
+    if (status === 429 && busy) return;
     const safePath = path(url);
     if (claimed) portalHttpError?.(method, safePath, status);
     else reportIssue("http_error", {message: `HTTP ${status} ${method} ${safePath}`, url: safePath});
@@ -288,7 +291,8 @@
     append(apiCalls, entry, 70); const start = Date.now();
     return nativeFetch(input, options).then(response => {
       Object.assign(entry, {status: response.status, durationMs: Date.now() - start, state: "complete"});
-      if (!observedByWorker) reportHttpError(entry.method, entry.path, response.status);
+      if (!observedByWorker) reportHttpError(entry.method, entry.path, response.status,
+        response.status === 429 && response.headers.get("X-BuildPlay-Busy") === "1");
       return response;
     }, error => {Object.assign(entry, {status: null, durationMs: Date.now() - start, state: "failed"}); recordLog("error", error); throw error;});
   };
@@ -306,7 +310,8 @@
         syncScope(); entry.at = stamp(); entry.state = "pending"; const start = Date.now(); append(apiCalls, entry, 70);
         this.addEventListener("loadend", () => {
           Object.assign(entry, {status: this.status || null, durationMs: Date.now() - start, state: this.status ? "complete" : "failed"});
-          if (!observedByWorker) reportHttpError(method, path, this.status);
+          if (!observedByWorker) reportHttpError(method, path, this.status,
+            this.status === 429 && this.getResponseHeader("X-BuildPlay-Busy") === "1");
         }, {once: true});
       }
       return originalSend.apply(this, args);
