@@ -297,7 +297,7 @@ export function DailySeedLeaderboardDialog({visible, onClose}: {visible: boolean
 // The end-of-match line for a Daily Challenge match: shown under the usual
 // outcome on the match screen. A ranked result appears here once the
 // finished match has synced and the server has verified the play.
-export function DailySeedBanner({match}: {match: Match}) {
+export function DailySeedBanner({match, showReturn}: {match: Match; showReturn?: boolean}) {
   const {p,navigate} = useApp();
   const marker = (match as LocalMatch).dailySeed;
   const [today, setToday] = useState<DailySeedToday | null>(null);
@@ -313,8 +313,11 @@ export function DailySeedBanner({match}: {match: Match}) {
 
   if (!marker || match.status !== 'over') return null;
   if (!marker.ranked) {
+    // Saved matches share the outcome label, but only the board needs an exit.
+    const label = <Copy testID="daily-seed-banner" small muted>{copyText('Daily Challenge · practice attempt')}</Copy>;
+    if (!showReturn) return label;
     return <Row>
-      <Copy testID="daily-seed-banner" small muted>{copyText('Daily Challenge · practice attempt')}</Copy>
+      {label}
       <Button compact secondary onPress={()=>navigate('games')}>{copyText('Back to games')}</Button>
     </Row>;
   }

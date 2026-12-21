@@ -376,7 +376,7 @@ export function Store() {
         {wide ? <>
         <Card testID="store-preview" style={[s.preview,previewing?s.trying:{}]}>
           <View style={s.previewHeader}>
-            <Copy small muted>{t('ui.store.your_look', {}, 'Your look')}</Copy>
+            <Copy small muted style={{flex:1}}>{t('ui.store.your_look', {}, 'Your look')}</Copy>
             <Text style={[s.lookStatus,{color:previewing?colors.blue:colors.accent}]}>{copyText(previewing?'Preview':'Wearing')}</Text>
           </View>
           <ProfileBackdrop picture={background} style={s.previewStage}>
