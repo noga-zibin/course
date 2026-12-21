@@ -1050,7 +1050,9 @@ test('two browser players share turns, a lost reply cannot duplicate a move, and
 });
 
 test('Daily Challenge lets players learn and practice before reserving the ranked attempt',async({page,request},info)=>{
-  const created=await game(request,uniqueName('Daily practice'));
+  // A timestamp in the heading alternated between two and three lines on
+  // phones, moving the whole dialog, including the walkthrough controls.
+  const created=await game(request,`Daily practice for the ranked challenge · ${info.project.name} ${info.repeatEachIndex}-${info.retry}`);
   await loginAs(page,await createUser(request,uniqueName('Learner')));
   await stubCatalogRows(page.context());
   const challenge={date:'2026-12-18',game_id:created.id,game_version:created.version,game_name:created.name,

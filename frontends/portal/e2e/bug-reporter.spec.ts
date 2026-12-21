@@ -98,7 +98,7 @@ test.describe('HTTP error reporting with an active service worker',()=>{
 });
 
 test('Portal waits for consent, remembers it and removes queued reports on withdrawal',async({page,request},info)=>{
-  const user=await createUser(request,uniqueName('Automatic report account'));
+  const user=await createUser(request,'Automatic report account with a long display name');
   await loginAs(page,user);
   const sent:any[]=[];
   await page.route('**/bug-reports',route=>{
@@ -138,6 +138,7 @@ test('Portal waits for consent, remembers it and removes queued reports on withd
   const withdraw=page.getByRole('button',{name:'Turn off automatic reports',exact:true});
   await selectDrawerItem(page,'account');
   await showFully(withdraw);
+  await expect(page.getByText('Automatic error reports',{exact:true})).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('automatic-reports-enabled.png')});
   await withdraw.click().then(()=>showFully(allow));
   await expect(withdraw).toHaveCount(0);

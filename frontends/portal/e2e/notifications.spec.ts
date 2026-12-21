@@ -110,7 +110,8 @@ test('a current account still sees a failed notification enrollment',async({page
 
 test('a rejected enrollment from the previous account stays out of the next account and report',async({page,request},info)=>{
   await stubAccountCatalog(page.context());
-  const alice=await createUser(request,uniqueName('Enrollment Alice')),bob=await createUser(request,uniqueName('Enrollment Bob'));
+  const alice=await createUser(request,'Enrollment Alice with a long display name');
+  const bob=await createUser(request,'Enrollment Bob with a long display name');
   const marker='private-alice-enrollment-failure';
   await fakeWebPush(page);await verifiedSignInFixtures(page,[alice,bob]);await seedAccounts(page,[alice,bob]);
   let release!:()=>void,entered!:()=>void;
@@ -140,17 +141,25 @@ test('a rejected enrollment from the previous account stays out of the next acco
   const enabled=page.getByText('Enabled on this device',{exact:true});
   await expect(enabled).toBeVisible();
   await showFully(enabled);
+  await page.screenshot({path:info.outputPath('second-account-enrolled.png')});
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(page.getByText(marker,{exact:false})).toHaveCount(0);
   let report:any;
   await page.route('**/bug-reports',async route=>{report=route.request().postDataJSON();return route.fulfill({status:201,json:{id:'notification-privacy-fixture'}});});
   await page.getByRole('button',{name:'Report a bug or request a feature',exact:true}).click()
-    .then(()=>page.getByRole('button',{name:'Remove screenshot',exact:true}).waitFor());
+    .then(async()=>{
+      await page.getByRole('button',{name:'Remove screenshot',exact:true}).waitFor();
+      const preview=page.getByRole('img',{name:'Screenshot captured before opening this report',exact:true});
+      await preview.evaluate((image:HTMLImageElement)=>image.decode());
+      await expect(preview).toBeInViewport({ratio:1});
+    });
   await expect(page.getByRole('button',{name:'Send report',exact:true})).toBeDisabled();
   await page.screenshot({path:info.outputPath('second-account-empty-report.png')});
   await page.getByRole('textbox',{name:'Bug or feature request',exact:true}).fill('Bob reports a separate issue after changing accounts.');
   await page.getByRole('button',{name:'Send report',exact:true}).click();
   const conversation=page.getByRole('button',{name:'View conversation',exact:true});
+  await expect(page.getByRole('button',{name:'Allow and send',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('second-account-sharing.png')});
   await page.getByRole('button',{name:'Allow and send',exact:true}).click()
     .then(()=>expect(conversation).toBeInViewport({ratio:1}));
   await expect.poll(()=>report).toBeTruthy();
