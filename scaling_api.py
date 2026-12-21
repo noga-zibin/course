@@ -44,6 +44,7 @@ def install(app):
             "portal": app_content.portal.settings(),
             "pagination": enabled,
             "messenger_delta": enabled,
+            "match_rows": enabled,
             "personal_agent": app.state.personal_agent,
             "portal_analytics": True,
             "saved_contacts": enabled,
@@ -278,6 +279,29 @@ def install(app):
         store_of(platform)
         platform.set_saved_game(caller_id=caller_id, game_id=game_id, saved=False)
         return Response(status_code=204)
+
+    @app.get("/v2/match-rows")
+    def match_rows(platform: Platform, caller_id: CallerId, section: str | None = None,
+                   cursor: str | None = None, limit: int = Query(4, ge=1, le=12)):
+        from game_platform.api import _match_summary_out
+        if section not in (None, "computer", "pass_and_play", "your-turn", "opponent-turn", "waiting", "finished") or (cursor and not section):
+            raise HTTPException(400, "invalid match section")
+        store = store_of(platform)
+        try:
+            pages = store.match_rows(caller_id, section, cursor, limit)
+        except ValueError as exc:
+            raise HTTPException(400, "invalid match cursor") from exc
+        rows = {}
+        for group, result in pages.items():
+            items = []
+            for match in result.items:
+                if match.effective_match_kind != "multiplayer" and match.owner_user_id != caller_id:
+                    continue
+                game = store.get_game_version_without_code(match.game_id, match.game_version)
+                if game and game.is_declarative:
+                    items.append(dict(_match_summary_out(platform, match).model_dump(), game_name=game.name))
+            rows[group] = {"items": items, "next_cursor": result.next_cursor}
+        return rows
 
     @app.get("/v2/matches", response_model=CursorPageOut[MatchOut])
     def matches(

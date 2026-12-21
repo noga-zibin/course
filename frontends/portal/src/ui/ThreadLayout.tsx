@@ -1,3 +1,4 @@
+import {PagedScrollView} from './PagedScrollView';
 import {AgentAttachmentButton,AgentAttachmentDrafts,type AttachmentDraft} from './AgentAttachments';
 import React, {useEffect, useRef, useState} from 'react';
 import {Keyboard, Platform, ScrollView, View} from 'react-native';
@@ -17,7 +18,8 @@ type ThreadReply = {
 };
 
 /** Let the history scroll independently while keeping the header and composer in view. */
-export function ThreadLayout({children, renderHeader, reply, overlay, footer, days}: {
+export function ThreadLayout({historyStart,children, renderHeader, reply, overlay, footer, days}: {
+  historyStart?:number;
   children: React.ReactNode;
   days: {header: React.ReactNode; onScroll: (y: number) => void};
   renderHeader?: (compact: boolean) => React.ReactNode;
@@ -26,7 +28,7 @@ export function ThreadLayout({children, renderHeader, reply, overlay, footer, da
   footer?: React.ReactNode;
 }) {
   const viewport = useRef<React.ComponentRef<typeof View>>(null);
-  const historyScroll = useScrollAtEnd();
+  const historyScroll = useScrollAtEnd(historyStart);
   const [keyboardFrame, setKeyboardFrame] = useState<{top: number; height: number} | null>(null);
   const webHeightBeforeFocus = useRef(0);
 
@@ -86,13 +88,13 @@ export function ThreadLayout({children, renderHeader, reply, overlay, footer, da
     <View style={{flex:1,minHeight:0,marginTop:keyboardFrame?.top,maxHeight:keyboardHeight,gap:10}}>
       {renderHeader?.(compact)}
       {!compact && days.header}
-      <ScrollView {...historyScroll} onScroll={event=>{
+      <PagedScrollView {...historyScroll} onScroll={event=>{
         historyScroll.onScroll(event);
         days.onScroll(event.nativeEvent.contentOffset.y);
       }} testID="conversation-history" style={{flex:1,minHeight:0}} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:8,paddingBottom:4}}>
         {children}
         {!compact && footer}
-      </ScrollView>
+      </PagedScrollView>
       {reply&&<View style={{gap:8,flexShrink:0}}>
         <Field label={reply.label} multiline value={reply.value} maxLength={reply.maxLength}
           editable={!replyDisabled} onChangeText={reply.onChangeText} onFocus={onFocus}

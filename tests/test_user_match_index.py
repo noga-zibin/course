@@ -83,3 +83,29 @@ def test_saved_games_created_invites_and_referred_users_use_point_reads():
             assert store.page("users", filters=filters, scope=owner).items == []
     finally:
         store.close()
+
+
+def test_match_rows_are_independent_scoped_and_compact(monkeypatch):
+    monkeypatch.setattr(user_entity_index, "LEAF_SIZE", 2)
+    store = query_store("indexed_rows")
+    api = Api(store=store)
+    try:
+        owner, other = api.new_user("Owner"), api.new_user("Other")
+        game = api.new_game(owner=owner, allowed_player_counts=(2,))
+        waiting = {api.new_match(owner=owner, game_id=game) for _ in range(4)}
+        started = api.new_match(owner=owner, game_id=game, joiners=[other])
+        path = "/v2/match-rows"
+        first = api.ok("GET", path, as_user=owner, params={"limit": "2"})
+        assert first["opponent-turn"]["items"][0]["id"] == started
+        assert api.ok("GET", path, as_user=other)["your-turn"]["items"][0]["id"] == started
+        params = {"limit": "2", "section": "waiting", "cursor": first["waiting"]["next_cursor"]}
+        second = api.ok("GET", path, as_user=owner, params=params)
+        assert list(second) == ["waiting"]
+        assert second["waiting"]["next_cursor"] is None
+        shown = first["waiting"]["items"] + second["waiting"]["items"]
+        assert len(shown) == 4 and {m["id"] for m in shown} == waiting
+        assert all(not {"state", "moves", "single_player_state"} & m.keys() for m in shown)
+        assert api.request("GET", path, as_user=other, params=params).status_code == 400
+        assert api.request("GET", path, as_user=owner, params={**params, "section": "finished"}).status_code == 400
+    finally:
+        store.close()

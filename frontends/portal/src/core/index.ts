@@ -38,12 +38,12 @@ import bundledPublic from './bundled-tictactoe-public.json';
 import { browserLogin } from '../platform/browser-login';
 import { rememberUrlAttribution, newAccountAttribution, appLoginAttribution, forgetMatchAttribution, purgePersonalAttribution,type MatchAttribution } from './attribution';
 import type {PhoneContact} from '../platform/contact-book';
-import type { Account, AccountData, CategoryCarousel, Game, GameCarousel, GameCategory, Match, LocalMatch, ListKind, PortalState, PracticeOptions, InAppNotification } from './types';
+import type { Account, AccountData, CategoryCarousel, Game, GameCarousel, GameCategory, Match, LocalMatch, MatchRow, MatchCursors, ListKind, PortalState, PracticeOptions, InAppNotification } from './types';
 export * from './types';
 export { t } from '../platform/i18n';
 
 const queuedMoveMessage = 'Action saved on this device. It will sync after reconnecting.';
-const initial = (): PortalState => ({ pendingLink: null, attentionCounts: null, chatDrafts:[], savedAddressBook: undefined, sendingMoveIds: [], blockedReactionMatchIds: [], creatingMatchIds: [], deletingMatchIds: [], matchDeletion: null, ready: false, baseUrl: '', account: null, accounts: [], profile: null, deletionUpdating: false, profiles: {}, authConfig: {}, games: [], popularGames: [], recentGames: [], gameCategories: [], categoryGames: {}, myMatches: [], matchGames: {}, savedGames: [], savedGamesReady: false, recentGamesReady: false, catalogRowsReady: false, matchIndexReady: false, notificationsReady: false, notifications: [], notificationCursor: null, unreadNotifications: 0, notificationPrompt: false, creationReminder: false, notificationPromptReady: false, localMatches: [], selectedMatch: null, matchLinkLoading: false, selected: null, selectedGame: null, game: null, selectedGameId: null, selectedGameLoading: false, history: null, replayIndex: null, pending: 0, conflicts: {}, network: isOnline(), loading: false, statusMessage: '', error: null, storageError: null, locale: 'en', query: '', cursors: {} });
+const initial = (): PortalState => ({ pendingLink: null, attentionCounts: null, chatDrafts:[], savedAddressBook: undefined, sendingMoveIds: [], blockedReactionMatchIds: [], creatingMatchIds: [], deletingMatchIds: [], matchDeletion: null, ready: false, baseUrl: '', account: null, accounts: [], profile: null, deletionUpdating: false, profiles: {}, authConfig: {}, games: [], popularGames: [], recentGames: [], gameCategories: [], categoryGames: {}, myMatches: [], matchGames: {}, savedGames: [], savedGamesReady: false, recentGamesReady: false, catalogRowsReady: false, matchIndexReady: false, matchCursors:undefined, notificationsReady: false, notifications: [], notificationCursor: null, unreadNotifications: 0, notificationPrompt: false, creationReminder: false, notificationPromptReady: false, localMatches: [], selectedMatch: null, matchLinkLoading: false, selected: null, selectedGame: null, game: null, selectedGameId: null, selectedGameLoading: false, history: null, replayIndex: null, pending: 0, conflicts: {}, network: isOnline(), loading: false, statusMessage: '', error: null, storageError: null, locale: 'en', query: '', cursors: {} });
 const listPaths: Record<ListKind, string> = { games: '/games', myMatches: '/matches', savedGames: '/users/me/saved-games' };
 type ListFormat = 'paged' | 'array';
 function sameTurn(previous: Match | null, current: Match | null | undefined) {
@@ -130,6 +130,15 @@ export class PortalStore {
   private accountSelectionWrites: Promise<void> = Promise.resolve();
   private paginated = false;
   private messengerDelta = false;
+  private matchRows = false;
+  private rowRequests = new Map<string, Promise<void>>();
+  private membershipQueue:Promise<unknown> = Promise.resolve();
+  private serializeMembership<T>(read:()=>Promise<T>):Promise<T>{
+    const guard=this.capture();
+    const result=this.membershipQueue.then(()=>{guard();return read();});
+    this.membershipQueue=result.catch(()=>{});
+    return result;
+  }
   private addressBookRevision = 0;
   private paginatedCarousels = false;
   private categoryCarousels = false;
@@ -601,7 +610,7 @@ export class PortalStore {
     return gameSuggestions(games,query);
   }
   private matchSummaries(matches: Match[]) {
-    return matches.map(({state: _state, pending: _pending, conflict: _conflict, ...summary}) => summary);
+    return matches.map(({state: _state, single_player_state: _snapshot, pending: _pending, conflict: _conflict, ...summary}) => summary);
   }
   private async saveMatchIndex(matches: Match[]) {
     const hidden = hiddenMatchIds(this.data);
@@ -632,11 +641,12 @@ export class PortalStore {
       guardAccount();
       if (matchIndexRevision !== this.matchIndexRevision) throw new Error('Match membership changed during download');
     };
-    const membership = this.syncMatchIndex(guard);
+    const membership = this.serializeMembership(()=>this.syncMatchIndex(guard));
     this.matchIndexSync = membership.catch(() => []).then(() => {
       if (generation === this.generation) this.patch({matchIndexReady:true});
     });
-    const pending = membership.then(matches => this.downloadOwnMatches(matches,guard)).catch(() => {
+    const pending = membership.then(matches => this.downloadOwnMatches(
+      this.matchRows ? matches.filter(match=>!!this.data.responses[`/matches/${encodeURIComponent(match.id)}`]) : matches,guard)).catch(() => {
       // Optional downloads never turn a working online view into an error.
       if (scope === this.offlineDownloadScope) this.offlineDownloadAfter = Date.now()+15000;
     }).finally(() => {if (this.offlineDownloadPromise === pending) this.offlineDownloadPromise = null;});
@@ -647,7 +657,8 @@ export class PortalStore {
     if (this.messengerDelta) {
       const saved = this.data.responses['/messenger/match-index'];
       const baseline = this.data.responses['/matches'];
-      if (saved && Array.isArray(baseline)) {
+      if (saved && Array.isArray(baseline) && !!saved.rows===this.matchRows) {
+        this.patch({matchCursors:saved.rows});
         let cursor = saved.stamp;
         const all = new Map<string, Match>(baseline.map((m: Match) => [m.id, m]));
         const removed = new Set<string>();
@@ -672,13 +683,17 @@ export class PortalStore {
         await this.reloadData();guard();
         await this.saveMatchIndex([...all.values()]);guard();
         const older = this.data.responses['/messenger/match-index']?.older ?? null;
-        await this.cache('/messenger/match-index',{stamp:cursor,older});guard();
+        await this.cache('/messenger/match-index',{stamp:cursor,older,rows:saved.rows});guard();
         this.patch({cursors:{...this.state.cursors,myMatches:older}});
         return [...changed.values()];
       }
       const checkpoint = await this.request('GET','/messenger/match-changes');guard();
       const owner=this.identity(),ids=[...cachedMatchIds(this.data)];
-      const page=await this.request('GET','/v2/matches?limit=50');guard();
+      const rows:Record<string,{items:Match[];next_cursor:string|null}>|undefined=this.matchRows
+        ? await this.request('GET','/v2/match-rows?limit=3') : undefined;
+      const page=rows?{items:Object.values(rows).flatMap(row=>row.items),next_cursor:null}
+        :await this.request('GET','/v2/matches?limit=50');guard();
+      const matchCursors=rows&&Object.fromEntries(Object.entries(rows).map(([key,row])=>[key,row.next_cursor]));
       const all=new Map<string,Match>((Array.isArray(baseline)?baseline:[]).map((m:Match)=>[m.id,m]));
       const changed=new Map<string,Match>(),removed=new Set<string>();
       for(const match of page.items){all.set(match.id,match);changed.set(match.id,match);}
@@ -694,11 +709,40 @@ export class PortalStore {
         await this.reloadData();guard();
       }
       await this.saveMatchIndex([...all.values()]);guard();
-      await this.cache('/messenger/match-index',{stamp:checkpoint.latest,older:page.next_cursor});guard();
-      this.patch({cursors:{...this.state.cursors,myMatches:page.next_cursor}});
+      await this.cache('/messenger/match-index',{stamp:checkpoint.latest,older:page.next_cursor,rows:matchCursors});guard();
+      this.patch({matchCursors,cursors:{...this.state.cursors,myMatches:page.next_cursor}});
       return [...changed.values()];
     }
     return this.fullMatchIndex(guard);
+  }
+  private loadMatchRow(section:MatchRow) {
+    const cursor=this.state.matchCursors?.[section];
+    if(!this.state.network||!this.state.matchIndexReady||!cursor)return Promise.resolve();
+    const key=JSON.stringify([this.generation,section,cursor]);
+    const existing=this.rowRequests.get(key);
+    if(existing)return existing;
+    const guard=this.capture();
+    const load=this.serializeMembership(async()=>{
+      if(this.state.matchCursors?.[section]!==cursor)return;
+      const revision=this.matchIndexRevision;
+      const query=new URLSearchParams({section,cursor,limit:'5'});
+      const rows=await this.request('GET','/v2/match-rows?'+query);guard();
+      if(revision!==this.matchIndexRevision)return;
+      const page=rows[section];
+      if(!Array.isArray(page?.items)||cursor===page.next_cursor)throw new Error('Invalid match page');
+      const matchCursors:MatchCursors={...this.state.matchCursors,[section]:page.next_cursor||null};
+      const checkpoint=this.data.responses['/messenger/match-index'];
+      // Keep newer journal changes and pending actions when a page overlaps.
+      const known=new Set(this.state.myMatches.map(m=>m.id));
+      const added:Match[]=page.items.filter((match:Match)=>!known.has(match.id));
+      await this.saveMatchIndex([...this.state.myMatches,...added]);guard();
+      if(revision!==this.matchIndexRevision)return;
+      if(checkpoint)await this.cache('/messenger/match-index',{...checkpoint,rows:matchCursors});
+      guard();
+      this.patch({matchCursors});
+    }).finally(()=>this.rowRequests.delete(key));
+    this.rowRequests.set(key,load);
+    return load;
   }
   private async fullMatchIndex(guard: () => void) {
     const candidates = cachedMatchIds(this.data);
@@ -744,6 +788,27 @@ export class PortalStore {
     await this.saveMatchIndex([...all.values()]);guard();
     await this.repository.clearLegacyMatchStorage(owner);guard();
     return [...all.values()].sort((a,b) => matchRetentionPriority(b,this.turnIdentity())-matchRetentionPriority(a,this.turnIdentity()));
+  }
+  private preparingMatches=new Set<string>();
+  private preparation=Promise.resolve();
+  private prepareMatches(matches:Match[]){
+    const guard=this.capture(),revision=this.matchIndexRevision;
+    for(const match of matches){
+      const key=JSON.stringify([this.generation,match.id,match.updated_at,match.move_count]);
+      if(this.preparingMatches.has(key))continue;
+      const saved=this.data.responses[`/matches/${encodeURIComponent(match.id)}`];
+      if(saved&&saved.updated_at===match.updated_at&&isValidDownloadedGame(
+          this.exactPackage(match.game_id,match.game_version),match.game_id,match.game_version))continue;
+      this.preparingMatches.add(key);
+      this.preparation=this.preparation.then(async()=>{
+        const check=()=>{
+          guard();
+          if(revision!==this.matchIndexRevision)throw new Error('Match membership changed during download');
+        };
+        check();
+        await this.downloadOwnMatches([match],check);
+      }).catch(()=>{}).finally(()=>this.preparingMatches.delete(key));
+    }
   }
   private async downloadOwnMatches(matches: Match[], guard: () => void) {
     let failed = false;
@@ -846,6 +911,7 @@ export class PortalStore {
       const applyCapabilities=(result:Record<string,unknown>)=>{
         this.paginated=result.pagination===true;
         this.messengerDelta=result.messenger_delta===true;
+        this.matchRows=this.messengerDelta&&result.match_rows===true;
         this.paginatedCarousels=result.game_carousels===true;
         this.categoryCarousels=result.catalog_carousels===true;
         this.patch({
@@ -2666,6 +2732,8 @@ export class PortalStore {
       void this.refreshCarousel(kind).catch(()=>{});
       return () => { this.visibleCarousels.delete(kind); };
     },
+    prepareMatches:(matches:Match[])=>this.prepareMatches(matches),
+    loadMatchRow: (section:MatchRow)=>this.loadMatchRow(section),
     loadMoreGames: (kind: GameCarousel) => this.loadCarousel(kind, true),
     loadMore: (kind: ListKind) => kind === 'savedGames'
       ? this.list(kind, true)

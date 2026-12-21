@@ -1,3 +1,4 @@
+import {PagedScrollView} from './PagedScrollView';
 import React, {type ReactNode} from 'react';
 import {Platform, ScrollView, StatusBar, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
@@ -38,12 +39,12 @@ export function PageLayout({toolbar,headerHeight,page,children,overlays,callHeig
           <View style={[styles.list,styles.column]}>{children}</View>
         </ChatViewport> : page === 'calls' ?
           <View style={[styles.list,{marginBottom:Platform.OS==='web'?callHeight:0}]}>{children}</View>
-        : page ? <ScrollView key={page} ref={scrollRef} style={styles.scroll}
+        : page ? <PagedScrollView key={page} ref={scrollRef} style={styles.scroll}
           keyboardShouldPersistTaps="handled" scrollEventThrottle={32}
           onLayout={games ? event=>catalog.resize(event.nativeEvent.layout.height) : undefined}
           onScroll={games ? ({nativeEvent})=>catalog.update(nativeEvent.contentOffset.y,nativeEvent.layoutMeasurement.height) : undefined}>
           <PageContent page={page}>{children}</PageContent>
-        </ScrollView> : children}
+        </PagedScrollView> : children}
       </View>
       {overlays}
     </SafeAreaView>

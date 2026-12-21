@@ -7,7 +7,7 @@ test('Build clears its history error after a successful retry',async({page,reque
   await page.clock.install();
   const title='Earlier conversation';
   let requests=0;
-  await page.route('**/me/feedback',route=>{
+  await page.route('**/me/feedback?*',route=>{
     if(++requests===1)return route.fulfill({status:503,json:{detail:'History temporarily unavailable'}});
     const now=new Date().toISOString();
     return route.fulfill({json:{items:[{id:'a'.repeat(32),title,state:'closed',created_at:now,updated_at:now}]}});

@@ -1,3 +1,4 @@
+import {PageBoundary,Progressive} from './PagedScrollView';
 import {SafetyReport} from './SafetyReport';
 import {useBuildConsent} from './AIConsent';
 import {AgentAttachmentButton,AgentAttachmentDrafts,AgentAttachmentHistory,useAgentAttachments,type AttachmentInfo} from './AgentAttachments';
@@ -53,8 +54,8 @@ function PlayLink({game, onGame}: {game: GameLink; onGame: (id:string)=>void}) {
 type Progress={game_id?:string;game_name?:string;build_stage?:string;too_long?:boolean};
 type Summary=Progress&{id:string;title:string;created_at:string;updated_at:string;state:string;verification_requested?:boolean};
 type Turn={links?:{id:string;name:string}[];id?:string;at:string;role:string;state:string;text:string;attachments?:AttachmentInfo[];analysis?:string;reproduced?:boolean};
-type Detail=Summary&{text:string;screenshot:string|null;attachments?:AttachmentInfo[];milestones:Turn[]};
-type Index={items:Summary[]};
+type Detail=Summary&{turn_count?:number;text:string;screenshot:string|null;attachments?:AttachmentInfo[];milestones:Turn[]};
+type Index={items:Summary[];next_cursor?:string|null;expanded?:boolean};
 type Login={kind:string;display_name?:string;username?:string;login?:string;phone?:string;emails?:string[]};
 type Requester={id:string;display_name:string;user_code:string;locale:string;created_at:string;email:string;logins:Login[]};
 type Proposal=Summary&{proposal:string;requested_at:string;requester?:Requester|null;draft_name?:string|null};
@@ -92,6 +93,9 @@ export function Build({selected,onSelect,readable,onGame}:{onGame:(id:string)=>v
   const api=useMemo(()=>new PortalApi(p.baseUrl,()=>p.locale),[p.baseUrl,p.locale]);
   const [index,setIndex]=useState<Index|null>(null);
   const [historyError,setHistoryError]=useState('');
+  const loadNext=useRef<()=>Promise<void>>(async()=>{});
+  const cursor=index?.next_cursor;
+  const currentIndex=useRef(index);currentIndex.current=index;
   const [draft,setDraft]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const [refresh,setRefresh]=useState(0);
   const [deleting,setDeleting]=useState<Summary|null>(null);
@@ -122,16 +126,39 @@ export function Build({selected,onSelect,readable,onGame}:{onGame:(id:string)=>v
   useEffect(()=>{
     if(!p.account||selected)return;
     let live=true,timer:ReturnType<typeof setTimeout>;
-    let watchOpen=false;
+    let watchOpen=false,fetching=false;
+    const path='/me/feedback?limit=8';
+    loadNext.current=async()=>{
+      const cursor=currentIndex.current?.next_cursor;
+      if(!live||fetching||!cursor)return;
+      fetching=true;
+      try{
+        const data=await api.request<Index>('GET',path+'&cursor='+encodeURIComponent(cursor),undefined,p.account);
+        if(!live)return;
+        if(data.next_cursor===cursor)throw new Error('Invalid feedback cursor');
+        setIndex(current=>{
+          if(current?.next_cursor!==cursor)return current;
+          const items=new Map(current.items.map(row=>[row.id,row]));
+          for(const row of data.items)items.set(row.id,row);
+          return {...data,items:[...items.values()],expanded:true};
+        });
+        setHistoryError('');
+      }catch(e){if(live)setHistoryError(problem(e));}
+      finally{fetching=false;}
+    };
     const load=async(initial=false)=>{
       if(!initial&&AppState.currentState==='background'){
         timer=setTimeout(load,10000);
         return;
       }
       try{
-        const data=await api.request<Index>('GET','/me/feedback',undefined,p.account);
+        const data=await api.request<Index>('GET',path,undefined,p.account);
         if(!live)return;
-        setIndex(data);
+        setIndex(current=>{
+          if(!current?.expanded||!data.next_cursor)return data;
+          const head=new Set(data.items.map(row=>row.id));
+          return {...current,items:[...data.items,...current.items.filter(row=>!head.has(row.id))]};
+        });
         setHistoryError('');
         watchOpen=data.items.some(item=>item.state==='open'||item.state==='investigating');
       }catch(e){if(live)setHistoryError(problem(e));}
@@ -188,6 +215,9 @@ export function Build({selected,onSelect,readable,onGame}:{onGame:(id:string)=>v
             <Row><Button secondary compact label={copyText('Delete conversation: {v0}',{v0:item.title})} onPress={()=>setDeleting(item)}>{copyText('Delete conversation')}</Button></Row>
           </Card>)}
         </View>)}
+    {cursor&&<PageBoundary key={cursor} load={()=>loadNext.current()}>
+      {!!historyError&&<Button secondary onPress={()=>loadNext.current()}>{copyText('Try again')}</Button>}
+    </PageBoundary>}
     {deleting&&<Dialog visible title={copyText('Delete conversation?')} onClose={()=>{if(!busy)setDeleting(null);}}>
       <Copy>{deleting.title}</Copy><Copy>{copyText('Any game already published from this conversation will stay available.')}</Copy>
       <Row><Button secondary disabled={busy} onPress={()=>setDeleting(null)}>{copyText('Cancel')}</Button>
@@ -301,7 +331,7 @@ export function Approvals({selected,onSelect,onGame}:{selected:string;onSelect:(
     {!!listError&&listError!==error&&<Notice error>{listError}</Notice>}
     {!items&&!error&&!listError&&<Copy muted>{copyText('Loading…')}</Copy>}
     {items?.length===0&&<Copy muted>{copyText('No feedback awaiting approval.')}</Copy>}
-    {items?.map(item=><Card key={item.id}>
+    {items&&<Progressive items={items} size={5} render={item=><Card key={item.id}>
       <Title small>{item.title}</Title>
       <Copy small muted>{formatActivityTimestamp(item.requested_at,p.locale)}</Copy>
       <ApprovalContext item={item} onGame={onGame}/>
@@ -314,7 +344,7 @@ export function Approvals({selected,onSelect,onGame}:{selected:string;onSelect:(
         : <Pressable accessibilityRole="link" onPress={()=>open(item.id)}>
             <Copy style={{color:colors.blue}}>{copyText('View report')}</Copy>
           </Pressable>}
-    </Card>)}
+    </Card>}/>}
   </View>;
 }
 
@@ -339,11 +369,30 @@ function Thread({id,api,back,readable,onRemoved,approval,onGame,onNew}:{
   useReadNotifications(p,readable&&detail&&state?threadNotification:null);
   const attachments=useAgentAttachments();
   const attempt=useRef({key:'',id:''}),sending=useRef(false),offset=useRef(0);
+  const [start,setStart]=useState(0);
+  const earlierBusy=useRef(false);
+  const earlier=async()=>{
+    if(earlierBusy.current||!start)return;
+    earlierBusy.current=true;
+    try{
+      const after=Math.max(0,start-16);
+      const page=await api.request<{items:Turn[]}>('GET',path+'/events?after='+after,undefined,p.account);
+      setEvents(previous=>[...page.items.slice(0,start-after),...previous]);
+      setStart(after);
+    }catch(e){setError(problem(e));}
+    finally{earlierBusy.current=false;}
+  };
   const reviewing=Boolean(approval);
   const path=(reviewing?approvalPath:'/me/feedback')+'/'+encodeURIComponent(id);
   useEffect(()=>{
     let live=true;
-    api.request<Detail&Partial<Proposal>>('GET',path,undefined,p.account).then(data=>{if(live)setDetail(data);}).catch(e=>{if(live)setError(problem(e));});
+    api.request<Detail&Partial<Proposal>>('GET',path,undefined,p.account).then(data=>{
+      if(!live)return;
+      // The events endpoint reads one 16-turn storage page at a time.
+      offset.current=Math.max(0,Math.floor(((data.turn_count??0)-1)/16)*16);
+      setStart(offset.current);
+      setDetail(data);
+    }).catch(e=>{if(live)setError(problem(e));});
     return ()=>{live=false;};
   },[api,path,p.account?.id]);
   useEffect(()=>{
@@ -389,9 +438,9 @@ function Thread({id,api,back,readable,onRemoved,approval,onGame,onNew}:{
     }catch(e){setError(problem(e));}finally{sending.current=false;setBusy(false);}
   };
   const history=[...(detail?.milestones||[]),...events].sort((a,b)=>Date.parse(a.at)-Date.parse(b.at));
-  const turns:Turn[]=detail?[{role:'reporter',at:detail.created_at,text:detail.text,state:'open',attachments:detail.attachments},...history]:[];
+  const turns:Turn[]=start?events:detail?[{role:'reporter',at:detail.created_at,text:detail.text,state:'open',attachments:detail.attachments},...history]:[];
   const days=useChatDays(turns.map((item,i)=>({
-    item,stamp:Date.parse(item.at),key:i===0?'initial':item.id||'history-'+i,initial:i===0,
+    item,stamp:Date.parse(item.at),key:!start&&i===0?'initial':item.id||'history-'+(start+i),initial:!start&&i===0,
   })),p.locale,({item,stamp,initial},showTime)=>{
     const reporter=item.role==='reporter';
     const author=reporter?copyText(approval?'Reporter':'You'):copyText('BuildPlay');
@@ -420,7 +469,7 @@ function Thread({id,api,back,readable,onRemoved,approval,onGame,onNew}:{
   };
   const gameId=progress.game_id||detail?.game_id;
   const ended=progress.too_long||detail?.too_long;
-  return <ThreadLayout days={days} renderHeader={compact=><View style={{gap:6}}>
+  return <ThreadLayout historyStart={start} days={days} renderHeader={compact=><View style={{gap:6}}>
     {!compact&&<Row><Button secondary compact onPress={back}>{copyText(approval?'Approvals':'Back to Build')}</Button>
       {detail&&!approval&&<SafetyReport reference={id}/>}</Row>}
     {approval&&detail&&onGame&&<ApprovalContext item={detail} onGame={onGame} compact/>}
@@ -438,6 +487,9 @@ function Thread({id,api,back,readable,onRemoved,approval,onGame,onNew}:{
   </Row>}>
     {!!(error||approval?.error)&&<Notice error>{error||approval?.error}</Notice>}
     {detail?<>
+      {start>0&&!!events.length&&<PageBoundary key={start} load={earlier}>
+        <Button compact secondary onPress={earlier}>{copyText('Earlier messages')}</Button>
+      </PageBoundary>}
       {days.content}
       {approval&&detail.proposal&&detail.requested_at&&<Card>
         <ApprovalActions proposal={{...detail,proposal:detail.proposal,requested_at:detail.requested_at}} busy={approval.busy} onDecide={approval.onDecide}/>

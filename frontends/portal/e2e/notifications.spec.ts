@@ -678,7 +678,7 @@ test('opening feedback and chat clears only notifications for the loaded destina
     items=items.filter(entry=>entry.id!==id);
     return route.fulfill({json:[id]});
   });
-  await page.route('**/me/feedback',route=>route.fulfill({json:{trusted:true,owner:false,items:[
+  await page.route('**/me/feedback?*',route=>route.fulfill({json:{trusted:true,owner:false,items:[
     {id:report,title:'Feedback fixture',created_at,updated_at:created_at,state:'verified'},
   ]}}));
   await page.route('**/messenger/rooms/'+room+'/info',route=>route.fulfill({json:{

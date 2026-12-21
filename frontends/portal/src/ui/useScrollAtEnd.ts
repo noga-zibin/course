@@ -11,7 +11,7 @@ export function followsEnd(event: NativeScrollEvent, lastOffset: number, followi
 }
 
 /** Open at the end and keep it visible until the reader scrolls away. */
-export function useScrollAtEnd() {
+export function useScrollAtEnd(historyStart=0) {
   const ref = useRef<ComponentRef<typeof ScrollView>>(null);
   const atEnd = useRef(true);
   const lastOffset = useRef(0);
@@ -23,5 +23,14 @@ export function useScrollAtEnd() {
     lastOffset.current = nativeEvent.contentOffset.y;
   }, []);
 
-  return {ref, onLayout: alignEnd, onContentSizeChange: alignEnd, onScroll, scrollEventThrottle: 16};
+  const previous=useRef({height:0,historyStart});
+  const resized=useCallback((_:number,height:number)=>{
+    if(atEnd.current)alignEnd();
+    else if(historyStart<previous.current.historyStart){
+      lastOffset.current+=height-previous.current.height;
+      ref.current?.scrollTo({y:lastOffset.current,animated:false});
+    }
+    previous.current={height,historyStart};
+  },[alignEnd,historyStart]);
+  return {ref, onLayout: alignEnd, onContentSizeChange: resized, onScroll, scrollEventThrottle: 16};
 }

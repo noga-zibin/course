@@ -1,3 +1,4 @@
+import {PageBoundary,Progressive} from './PagedScrollView';
 import {PlayerIdentity} from './PlayerIdentity';
 import {usePresenceRefresh} from './Presence';
 import type {PublicAppearance} from '../core/types';
@@ -26,7 +27,7 @@ export function RecipientPicker({actions}: {
   const [contactsRevision, retryContacts] = useState(0);
   const [selected, setSelected] = useState<Person[]>([]);
   const [search, setSearch] = useState('');
-  const [limit, setLimit] = useState(50);
+  const [limit, setLimit] = useState(12);
   useEffect(() => {
     let active = true;
     api('GET', '/messenger/people').then(rows => {
@@ -73,7 +74,7 @@ export function RecipientPicker({actions}: {
       : 'sms:'+destination+(Platform.OS==='ios'?'&':'?')+'body='+body);
   };
   return <View style={{gap: 12}}>
-    <Field label={copyText('Search people')} value={search} onChangeText={value => {setSearch(value); setLimit(50);}}/>
+    <Field label={copyText('Search people')} value={search} onChangeText={value => {setSearch(value); setLimit(12);}}/>
     {!!selected.length && <Copy>Selected · {selected.map(person => person.name).join(', ')}</Copy>}
     {count > 7 && <Notice error>{copyText('Choose up to seven other players.')}</Notice>}
     {actions(recipients, disabled)}
@@ -84,7 +85,7 @@ export function RecipientPicker({actions}: {
       const visible = rows.filter(person => matches(person.name));
       return visible.length > 0 && <View key={label} style={{gap: 6}}>
         <Title small>{copyText(label)}</Title>
-        {visible.map(person => <Row key={person.id}>
+        <Progressive items={visible} render={person => <Row key={person.id}>
           <PlayerIdentity profile={person} label={person.name} presence={person.id} size={32} style={{flex:1,minWidth:110}}/>
           {person.blocked ? <Button compact secondary onPress={() => run(async () => {
             await api('PUT','/messenger/blocks/'+encodeURIComponent(person.id)+'?blocked=false');
@@ -93,7 +94,7 @@ export function RecipientPicker({actions}: {
           })}>{copyText('Unblock')}</Button> : <Button compact secondary onPress={() => toggle(person)}>
             {selected.some(item => item.id === person.id) ? copyText('Remove') : copyText('Select')}
           </Button>}
-        </Row>)}
+        </Row>}/>
       </View>;
     })}
     {(found.length > 0 || phones.length > 0) && <Copy muted>{found.length} on BuildPlay · {phones.length} to invite</Copy>}
@@ -102,6 +103,6 @@ export function RecipientPicker({actions}: {
       <Copy>{contact.name}</Copy><Button compact secondary disabled={!inviteUrl}
         onPress={() => run(() => invite(contact.identifiers[0]))}>{copyText('Invite')}</Button>
     </Row>)}
-    {invitations.length > limit && <Button compact secondary onPress={() => setLimit(n => n+50)}>{copyText('More contacts')}</Button>}
+    {invitations.length > limit && <PageBoundary key={limit} load={()=>setLimit(limit+12)}><Button compact secondary onPress={() => setLimit(n => n+50)}>{copyText('More contacts')}</Button></PageBoundary>}
   </View>;
 }

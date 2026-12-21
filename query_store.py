@@ -136,6 +136,9 @@ GAME_CATALOG_REFRESH_SECONDS = 180
 
 def _read_refresh_seconds(cache_key):
     kind = cache_key[0]
+    if kind == "legacy-match":
+        # An updated match moves to the current membership format.
+        return float("inf")
     if kind == "doc":
         parts = cache_key[1].split("/")
         if parts[-2].endswith("_game_versions") or (
@@ -1259,6 +1262,9 @@ class QueryStore:
                     elif index.field in old:
                         data[index.field] = old[index.field]
             if kind == "matches":
+                data["list_rows"] = {uid: user_entity_index.match_row(record, uid) for uid in data.get("visible_to", ())}
+                date = record.updated_at if record.status == "over" and record.effective_match_kind == "multiplayer" else record.created_at
+                data["list_date"] = date.isoformat()
                 self._journal_match(identity, old, data)
             self._update_counts(kind, identity, old, data)
             self.raw_put(ref, data)
@@ -1508,6 +1514,60 @@ class QueryStore:
                 and (game_id is None or row.get("game_id") == game_id)
             )
         return docs
+
+    def match_rows(self, user_id, section, cursor, limit):
+        """Page each carousel independently. Only hydrate this page's match IDs."""
+        index = user_entity_index.INDEXES["matches"]
+        user, root = user_entity_index.load(self, "matches", user_id)
+        rows = {}
+        legacy = []
+        for doc_id, entry in user_entity_index.metadata(self, user, index, root):
+            if len(entry) == 3:
+                legacy.append(self.collection("matches").document(doc_id))
+            else:
+                identity, _, _, group, date = entry
+                if not section or group == section:
+                    rows.setdefault(group, []).append((date, identity))
+        # Older memberships lack a kind and turn. Read those in batches without
+        # expanding portable saves. A normal match write upgrades its entry.
+        def legacy_rows(keys):
+            refs = [self.collection("matches").document(k[-1]) for k in keys]
+            headers = self._prefetch_refs(refs)
+            result = dict.fromkeys(keys)
+            for k, ref in zip(keys, refs):
+                data = headers.get(("doc", ref.path))
+                if user_id not in user_entity_index.owners(index, data):
+                    continue
+                match = ADAPTERS["matches"].validate_json(data["json"])
+                group = user_entity_index.match_row(match, user_id)
+                date = match.updated_at if group == "finished" else match.created_at
+                result[k] = (group, date.isoformat(), match.id)
+            return result
+
+        for start in range(0, len(legacy), 50):
+            keys = [("legacy-match", user_id, ref.id) for ref in legacy[start:start + 50]]
+            for entry in self._cache.get_or_fetch_many(keys, legacy_rows).values():
+                if entry:
+                    group, date, mid = entry
+                    rows.setdefault(group, []).append((date, mid))
+        pages = {}
+        for group in ([section] if section else rows):
+            scope = [self.namespace, "match-rows", user_id, group]
+            after = decode_cursor(scope, cursor)
+            keys = sorted(((date + "|" + mid, mid) for date, mid in rows.get(group, ())), reverse=True)
+            window = list(islice((entry for entry in keys if not after or entry[0] < after), limit + 1))
+            refs = [self.ref("matches", mid) for _, mid in window[:limit]]
+            fetched = self._prefetch_refs(refs)
+            items = []
+            for ref in refs:
+                data = fetched.get(("doc", ref.path))
+                if user_id not in user_entity_index.owners(index, data):
+                    continue
+                match = self._decode("matches", data, ref, detail=False)
+                if match and user_entity_index.match_row(match, user_id) == group:
+                    items.append(match)
+            pages[group] = Page(items, encode_cursor(scope, window[limit-1][0]) if len(window) > limit else None)
+        return pages
 
     def list_visible_matches_involving(self, user_id):
         docs = self._user_indexed_docs("matches", user_id)
@@ -2105,6 +2165,32 @@ class QueryStore:
         if payload is None:
             raise ValueError("bug report evidence is incomplete")
         return {**header, **json.loads(payload["json"])}
+
+    def feedback_metadata(self, user_id):
+        index = user_entity_index.INDEXES["bug_reports"]
+        user = self.ref("users", user_id)
+        root = (self.raw_get(user) or {}).get(index.field, {})
+        if not root.get("ready"):
+            # Pre-index accounts have reports outside this tree. Project only
+            # ordering and badge fields, never titles, evidence or messages.
+            def legacy():
+                from game_platform.bug_reports import feedback_group
+                fields = ["id", "status", "automatic", "feedback_state", "commit", "created_at", "tombstone"]
+                query = self.collection("bug_reports").select(fields).where(
+                    filter=FieldFilter("reporter_user_id", "==", user_id))
+                return [(row["id"], feedback_group(row), row["created_at"]) for doc in query.stream()
+                        if (row := doc.to_dict()) and not row.get("tombstone") and not row.get("automatic")
+                        and row.get("status") != "deleted"]
+            return self._cache.get_or_fetch(("query", "bug_reports", "metadata", user_id), legacy)
+        return [entry for _, entry in user_entity_index.metadata(self, user, index, root)]
+
+    def feedback_summaries(self, user_id, identifiers):
+        from game_platform.bug_reports import public_summary
+        refs = [self.ref("bug_reports", identifier) for identifier in identifiers]
+        values = self._prefetch_refs(refs)
+        return [public_summary(row) for ref in refs if (row := values.get(("doc", ref.path)))
+                and row.get("reporter_user_id") == user_id and not row.get("automatic")
+                and not row.get("tombstone") and row.get("status") != "deleted"]
 
     def user_feedback(self, user_id):
         from game_platform.bug_reports import public_summary

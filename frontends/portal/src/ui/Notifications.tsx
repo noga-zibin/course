@@ -1,3 +1,4 @@
+import {PageBoundary,Progressive} from './PagedScrollView';
 import {pageLabels} from './pageLabels';
 import {visibleErrorMessage} from '../core/account-scope';
 import {chatReceipt} from '../core/notifications';
@@ -43,8 +44,8 @@ export function NotificationInbox({visible, onClose, onOpen}: {visible:boolean; 
     {p.notifications.length > 0 && <Button secondary disabled={!p.network}
       onPress={() => run(p.actions.clearNotifications)}>{copyText('Clear all')}</Button>}
     {!p.notifications.length && <Empty>{copyText('No notifications yet.')}</Empty>}
-    {p.notifications.map(item => <NotificationItem key={item.id} item={item} onOpen={onOpen}/>)}
-    {p.notificationCursor && <Button secondary onPress={() => run(() => p.actions.refreshNotifications(true))}>{copyText('Load more notifications')}</Button>}
+    <Progressive items={p.notifications} size={8} render={item => <NotificationItem key={item.id} item={item} onOpen={onOpen}/>}/>
+    {visible && p.notificationCursor && <PageBoundary key={p.notificationCursor} load={()=>run(()=>p.actions.refreshNotifications(true))}><Button secondary onPress={() => run(() => p.actions.refreshNotifications(true))}>{copyText('Load more notifications')}</Button></PageBoundary>}
   </Dialog>;
 }
 

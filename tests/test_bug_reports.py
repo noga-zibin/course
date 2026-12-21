@@ -545,3 +545,19 @@ def test_report_arrivals_and_guarded_feedback_outcome():
     api.ok("POST", f"/me/feedback/{report['id']}/messages", as_user=reporter,
            json={"id": str(uuid.uuid4()), "text": "The first move froze."})
     assert api.ok("GET", attention, as_user=reporter)["feedback"] == 0
+
+
+def test_personal_feedback_pages_keep_group_order_and_scope(api, store):
+    owner, other = api.new_user("Writer"), api.new_user("Reader")
+    for name, state in [("a", "closed"), ("b", "pending_user"), ("c", "open"), ("d", "open")]:
+        assert store.create_bug_report(row(name, reporter_user_id=owner, feedback_state=state), rate_keys=[])
+    path = "/me/feedback"
+    first = api.ok("GET", path, as_user=owner, params={"limit": "2"})
+    assert [r["id"] for r in first["items"]] == ["b", "d"]
+    assert all("screenshot" not in r and "diagnostics" not in r for r in first["items"])
+    params = {"limit": "2", "cursor": first["next_cursor"]}
+    assert api.request("GET", path, as_user=other, params=params).status_code == 400
+    second = api.ok("GET", path, as_user=owner, params=params)
+    assert [r["id"] for r in second["items"]] == ["c", "a"]
+    assert second["next_cursor"] is None
+    assert len(api.ok("GET", path, as_user=owner)["items"]) == 4

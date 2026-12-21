@@ -1,3 +1,4 @@
+import {useNearViewport,PageBoundary} from './PagedScrollView';
 import {removalExplanation} from './match-removal';
 import {DailySeedCard} from './DailySeed';
 import {useReadVisibleTurns,type TurnLabels} from './useReadNotifications';
@@ -8,9 +9,9 @@ import {visibleErrorMessage} from '../core/account-scope';
 import {ApiError, OfflineReadError} from '../core/api';
 import {copyText,getDirection,moveCountLabel,playerCountLabel,playerText,tokenCountLabel} from '../platform/i18n';
 import React, {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState} from 'react';
-import {FlatList, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
+import {FlatList, Platform, Pressable, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {categoryKey, CAROUSEL_PAGE_SIZE} from '../core';
-import type {Game, GameCarousel, Match} from '../core/types';
+import type {Game, GameCarousel, Match, MatchRow} from '../core/types';
 import {Button, Card, Choices, Copy, Dialog, Empty, LoadingSpinner, Notice, Row, Title, colors, usePendingAction} from './components';
 import {text, useApp} from './context';
 import {MatchCodeEntry} from './MatchCode';
@@ -486,8 +487,37 @@ function MatchCard({match,local=false,carousel=false,turnLabels}: {match: Match;
   </Card>;
 }
 
-function MatchCarousel({matches,local=false,testID,turnLabels}: {matches: Match[];local?: boolean;testID: string;turnLabels?:TurnLabels}) {
-  return <ScrollView testID={testID} horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:14,paddingBottom:6}}>{matches.map(match=><MatchCard key={match.id} match={match} local={local} carousel turnLabels={turnLabels}/>)}</ScrollView>;
+const matchLayout=(_:ArrayLike<Match>|null|undefined,index:number)=>({index,length:300,offset:index*314});
+const matchGap=()=> <View style={{width:14}}/>;
+
+function MatchCarousel({section,matches,local=false,testID,turnLabels}: {
+  section:MatchRow;matches: Match[];local?: boolean;testID: string;turnLabels?:TurnLabels;
+}) {
+  const {p}=useApp();
+  const {anchor,near}=useNearViewport();
+  const [width,setWidth]=useState(0),[offset,setOffset]=useState(0);
+  const [failure,setFailure]=useState('');
+  const cursor=p.matchCursors?.[section];
+  const first=Math.floor(offset/314);
+  const end=Math.ceil((offset+width)/314);
+  const load=()=>p.actions.loadMatchRow(section).catch(()=>setFailure(cursor||''));
+  useEffect(()=>{
+    if(near&&width&&p.network&&p.matchIndexReady&&cursor&&end+2>=matches.length)void load();
+  },[near,width,end,p.network,p.matchIndexReady,cursor,matches.length]);
+  const nearby=matches.slice(first,end+1);
+  const versions=JSON.stringify(nearby.map(m=>[m.id,m.updated_at,m.move_count]));
+  useEffect(()=>{
+    if(near&&width&&p.network&&p.matchCursors&&p.matchIndexReady)p.actions.prepareMatches(nearby);
+  },[near,width,versions,p.network,p.matchIndexReady,p.account?.id,!!p.matchCursors]);
+  return <View {...anchor}>
+    <FlatList testID={testID} horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={{paddingBottom:6}}
+      data={matches} keyExtractor={match=>match.id} initialNumToRender={5} windowSize={3} maxToRenderPerBatch={4}
+      getItemLayout={matchLayout} ItemSeparatorComponent={matchGap}
+      onLayout={event=>setWidth(event.nativeEvent.layout.width)} scrollEventThrottle={32}
+      onScroll={event=>setOffset(Math.abs(event.nativeEvent.contentOffset.x))}
+      renderItem={({item})=><MatchCard match={item} local={local} carousel turnLabels={turnLabels}/>}/>
+    {cursor&&failure===cursor&&<Button secondary onPress={load}>{copyText("Load more matches")}</Button>}
+  </View>;
 }
 
 function SelectSection({matches}:{matches:Match[]}) {
@@ -503,12 +533,12 @@ function SelectSection({matches}:{matches:Match[]}) {
 function LocalMatchCarousels() {
   const {p}=useApp();
   const saved=singlePlayerMatches(p.myMatches,p.localMatches);
-  const groups=[{id:'computer-local-matches',title:copyText('Play against the computer'),kind:'computer'},{id:'pass-local-matches',title:copyText('Pass and play'),kind:'pass_and_play'}];
+  const groups=[{id:'computer-local-matches',title:copyText('Play against the computer'),kind:'computer'},{id:'pass-local-matches',title:copyText('Pass and play'),kind:'pass_and_play'}] as const;
   return <>{groups.map(group=>{
     const matches=saved.filter(match=>matchKind(match)===group.kind);
     return matches.length?<View key={group.id} testID={group.id} style={{gap:12}}>
       <Row><Title small>{group.title}</Title><SelectSection matches={matches}/></Row>
-      <MatchCarousel matches={matches} local testID={`${group.id}-carousel`}/>
+      <MatchCarousel section={group.kind} matches={matches} local testID={`${group.id}-carousel`}/>
     </View>:null;
   })}</>;
 }
@@ -575,14 +605,20 @@ export function Matches({readable=false,onOpenCode}:{readable?:boolean;onOpenCod
           <Row><Title small>{sectionTitle(section)} · {matches.length}</Title>
             <SelectSection matches={matches}/>
           </Row>
-          <MatchCarousel matches={matches} turnLabels={section==='your-turn'?turnLabels:undefined} testID={`multiplayer-${section}-carousel`}/>
+          <MatchCarousel section={section} matches={matches} turnLabels={section==='your-turn'?turnLabels:undefined} testID={`multiplayer-${section}-carousel`}/>
         </View>;
-      }):p.account&&!p.cursors.myMatches&&!singlePlayerMatches(p.myMatches,p.localMatches).length?<Card>
+      }):p.account&&!p.cursors.myMatches&&!Object.values(p.matchCursors??{}).some(Boolean)&&!singlePlayerMatches(p.myMatches,p.localMatches).length?<Card>
         <Copy muted>{copyText('Choose a game to start your first match, or enter an invite code above.')}</Copy>
         <Row><Button compact onPress={()=>navigate('games')}>{t('ui.portal.nav_games','Games')}</Button></Row>
       </Card>:null}
     </>}
     <LocalMatchCarousels/>
+    {!loadingMatches&&p.network&&(Object.keys(p.matchCursors??{}) as MatchRow[]).map(section=>{
+      const empty=section==='computer'||section==='pass_and_play'
+        ? !singlePlayerMatches(p.myMatches,p.localMatches).some(match=>matchKind(match)===section)
+        : !groups[section].length;
+      return empty&&p.matchCursors?.[section]&&<PageBoundary key={section+p.matchCursors[section]} load={()=>run(()=>p.actions.loadMatchRow(section))}/>;
+    })}
     {!loadingMatches&&p.cursors.myMatches&&<Button secondary onPress={()=>run(()=>p.actions.loadMore('myMatches'))}>{copyText("Load more matches")}</Button>}
     <Dialog visible={!!bulkConfirm} onClose={()=>setBulkConfirm(null)}
       title={leaving?copyText('Leave this match?'):single?copyText('Delete this match?'):copyText('Delete matches?')}>

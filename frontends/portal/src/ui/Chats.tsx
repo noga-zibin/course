@@ -1,3 +1,4 @@
+import {PagedScrollView,PageBoundary,Progressive} from './PagedScrollView';
 import {AgentMark} from './AgentMark';
 import {pageLabels} from './pageLabels';
 import {CHAT_BAR_HEIGHT,CHAT_INBOX_WIDTH,CHAT_SPLIT_WIDTH} from './ChatViewport';
@@ -141,13 +142,15 @@ function useFeed(path:string,scope:string,inbox=false,selectedRoom?:string){
     })();
     const sync=()=>busy??(busy=restored.then(()=>alive?update():undefined).catch(e=>{if(alive)setError(isOnline()?e.message:'');}).finally(()=>{busy=undefined;}));
     refresh.current=sync;
-    history.current=async()=>{
-      await sync();
+    let loadingOlder:Promise<void>|undefined;
+    history.current=()=>loadingOlder??(loadingOlder=(async()=>{
       if(!alive||!state.older)return;
       const previous=await api('GET',path+'?before='+state.older+(inbox?'&summary_after='+summaryCursor:''));
-      if(alive)await delivered(previous.items);
+      if(!alive)return;
+      if(previous.older!==null&&previous.older>=state.older)throw new Error('Invalid history cursor');
+      await delivered(previous.items);
       if(alive){state={...state,summaries:{...state.summaries,...previous.summaries?.rooms},older:previous.older,items:merge([...pageItems(previous),...state.items])};setPage(state);await persist();}
-    };
+    })().finally(()=>{loadingOlder=undefined;}));
     async function poll(){if(AppState.currentState==='active'&&(Platform.OS!=='web'||!document.hidden))await sync();if(alive)timer=setTimeout(()=>void poll(),inbox?4000:2000);}
     void restored.then(()=>{if(alive)void poll();});
     return ()=>{alive=false;clearTimeout(timer);};
@@ -597,7 +600,7 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
     {feed.error&&<Notice error>{feed.error}</Notice>}
     {days.header}
     <View ref={viewport} collapsable={false} style={fill?s.fill:{maxHeight:Math.max(120,Math.floor(windowHeight*0.40))}}>
-    <ScrollView ref={transcript} testID="chat-transcript" style={fill?s.fill:undefined} contentContainerStyle={[s.timeline,fill&&s.fullTimeline]}
+    <PagedScrollView ref={transcript} testID="chat-transcript" style={fill?s.fill:undefined} contentContainerStyle={[s.timeline,fill&&s.fullTimeline]}
       nestedScrollEnabled keyboardShouldPersistTaps="handled" scrollEventThrottle={16}
       onScrollBeginDrag={()=>{followAttachment.current=null;}}
       onLayout={()=>{if(scroll.current.nearBottom)transcript.current?.scrollToEnd({animated:false});}}
@@ -613,10 +616,12 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
         }
         previous.height=height;previous.first=first||'';
       }}>
-      {feed.page.older!==null&&<Button compact secondary onPress={()=>run(feed.older)}>{copyText('Earlier messages')}</Button>}
+      {!!feed.page.older&&<PageBoundary key={feed.page.older} load={()=>run(feed.older)}>
+        <Button compact secondary onPress={()=>run(feed.older)}>{copyText('Earlier messages')}</Button>
+      </PageBoundary>}
       {canChat&&!feed.error&&!timeline.length&&<Copy muted>{copyText('Send the first message or invite the group to a game.')}</Copy>}
       {days.content}
-    </ScrollView></View>
+    </PagedScrollView></View>
     {communication&&!canChat&&<View style={[s.section,s.consentBar]}>
       <Copy small muted>{copyText('Random opponents must both agree to messages, attachments and calls.')}</Copy>
       <Row>
@@ -806,7 +811,7 @@ function CallList({onCall,onMessage,readable}:Parameters<typeof Calls>[0]){
       close={()=>setSelected(null)} message={()=>onMessage(selected.room.id)}
       start={video=>perform(()=>run(()=>start(video,selected.room)))} pending={pending}/>
   </View>;
-  return <ScrollView style={s.fill} keyboardShouldPersistTaps="handled">
+  return <PagedScrollView style={s.fill} keyboardShouldPersistTaps="handled">
     <PageContent page="calls">
       <Row>
         <Button compact secondary expanded={compose} icon={<NavigationGlyph kind={compose?'close':'plus'}/>}
@@ -820,7 +825,7 @@ function CallList({onCall,onMessage,readable}:Parameters<typeof Calls>[0]){
         </Row>}/>}
         {feed.error&&<Notice error>{feed.error}</Notice>}
         {!feed.error&&!calls.length&&<Copy muted>{copyText('No recent calls')}</Copy>}
-        {calls.map((item,index)=>{
+        <Progressive items={calls} render={(item,index)=>{
           const id=peer(item.room,me),profile=profileFor(id);
           const label=profile?.display_name||name(item.room,me),outgoing=item.sender===me;
           const video=item.kind==='video',glyph=video?'video':'calls';
@@ -846,11 +851,11 @@ function CallList({onCall,onMessage,readable}:Parameters<typeof Calls>[0]){
               </Pressable>
             </View>
           </View>;
-        })}
-        {!!feed.page.older&&<Button compact secondary icon={<NavigationGlyph kind="earlier"/>} onPress={()=>run(feed.older)}>{copyText('Earlier activity')}</Button>}
+        }}/>
+        {!!feed.page.older&&<PageBoundary key={feed.page.older} load={()=>run(feed.older)}><Button compact secondary icon={<NavigationGlyph kind="earlier"/>} onPress={()=>run(feed.older)}>{copyText('Earlier activity')}</Button></PageBoundary>}
       </View>
     </PageContent>
-  </ScrollView>;
+  </PagedScrollView>;
 }
 function Inbox({onRoomChange,onPageBack,matchReactionId,initialMembers,shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable=true,pickGame=0,fill=false,menu,matchNavigation}:Parameters<typeof Chats>[0]){
   const {p,run,navigate}=useApp(),scope=JSON.stringify([p.baseUrl,p.account!.id]);
@@ -957,7 +962,7 @@ function Inbox({onRoomChange,onPageBack,matchReactionId,initialMembers,shared,re
       </>}/>:<>
         {inbox.error&&<Notice error>{inbox.error}</Notice>}
         {!inbox.error&&!existing.length&&!inbox.page.items.length&&<Copy muted>{copyText('Your conversations will appear here.')}</Copy>}
-        {[...inbox.page.items].reverse().map((i,j)=>{
+        <Progressive items={[...inbox.page.items].reverse()} render={(i,j)=>{
           const info=inbox.page.summaries?.[i.room.id],unread=info?.unread??0;
           const checks=info?.latest===i.id&&info.sender===me?info.status:i.status;
           const id=peer(i.room,me),profile=profileFor(id);
@@ -978,22 +983,25 @@ function Inbox({onRoomChange,onPageBack,matchReactionId,initialMembers,shared,re
               </View>
             </PlayerIdentity>
           </Pressable>;
-        })}
-        {existing.map((r,j)=>{
+        }}/>
+        {!!inbox.page.older&&<PageBoundary key={inbox.page.older} load={()=>run(inbox.older)}>
+          <Button compact secondary onPress={()=>run(inbox.older)}>{copyText('Earlier conversations')}</Button>
+        </PageBoundary>}
+        <Progressive items={existing} render={(r,j)=>{
           const id=r.ids.length===1?r.ids[0]:undefined,profile=profileFor(id);
           return <Pressable key={r.id} accessibilityRole="button" onPress={()=>void run(()=>open(r.ids))} style={s.thread}>
             <PlayerIdentity presence={id} profilePress={false} profile={profile} label={profile?.display_name||r.title} index={j} style={{flex:1}}>
               <Copy muted small>{r.game}</Copy>
             </PlayerIdentity>
           </Pressable>;
-        })}
-        {!!inbox.page.older&&<Button compact secondary onPress={()=>run(inbox.older)}>{copyText('Earlier conversations')}</Button>}</>}
+        }}/>
+      </>}
   </View>;
   const list=matchNavigation ? conversationList : <PageContent page="chats">{conversationList}</PageContent>;
   return <View testID="chat-layout" style={[s.layout,fill&&s.fill,wide&&s.split]}>
     {matchNavigation&&!activeRoom&&<MatchChatBar navigation={matchNavigation}/>}
     {(wide||!room||compose)&&<View style={[fill&&s.fill,matchNavigation&&{padding:16},wide&&{flexBasis:CHAT_INBOX_WIDTH,flexGrow:0,flexShrink:0}]}>
-      {fill?<ScrollView style={s.fill} keyboardShouldPersistTaps="handled">{list}</ScrollView>:list}
+      {fill?<PagedScrollView style={s.fill} keyboardShouldPersistTaps="handled">{list}</PagedScrollView>:list}
     </View>}
     {contacts&&<ContactSelection rows={contacts} busy={importing} close={()=>setContacts(null)}
       save={book=>run(async()=>{

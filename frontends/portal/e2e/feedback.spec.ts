@@ -99,7 +99,7 @@ test('feedback groups actionable conversations and keeps a long thread reply abo
   const selected=rows[2],path='/me/feedback/'+selected.id;
   const events=Array.from({length:12},(_,i)=>({id:String(i),role:'agent',at:messageTimes[i<10?0:i-9],
     state:'pending',text:'Investigation update '+i+' '+('Checked the reported behavior. '.repeat(i===11?24:10))}));
-  await page.route('**/me/feedback',route=>route.fulfill({json:{trusted:false,owner:false,items:rows}}));
+  await page.route('**/me/feedback?*',route=>route.fulfill({json:{trusted:false,owner:false,items:rows}}));
   await page.route('**'+path,route=>route.fulfill({json:{...selected,text:selected.title,milestones:[],screenshot:null}}));
   await page.route('**'+path+'/events?*',route=>route.fulfill({json:{items:events.slice(Number(new URL(route.request().url()).searchParams.get('after'))),total:events.length,state:selected.state}}));
   await page.route('**'+path+'/messages',route=>{
@@ -262,4 +262,27 @@ test('trusted reviewers can decide from the approvals list or a report',async({p
   await decline.click();
   await expect(page.getByText('No feedback awaiting approval.')).toBeVisible();
   expect(choices).toEqual([{decision:'approved',version:timestamp},{decision:'declined',version:timestamp}]);
+});
+
+test('Build fetches another page only as the reader approaches the last conversation',async({page,request})=>{
+  await loginAs(page,await createUser(request,uniqueName('History reader')));
+  await page.setViewportSize({width:390,height:680});
+  const cursors:string[]=[];
+  await page.route('**/me/feedback?*',route=>{
+    const params=new URL(route.request().url()).searchParams;
+    const cursor=params.get('cursor')||'';
+    cursors.push(cursor);
+    const items=Array.from({length:Number(params.get('limit'))},(_,i)=>{
+      const index=i+(cursor?8:0);
+      return {id:String(index).padStart(32,'0'),title:'Request '+index,state:'closed',
+        created_at:new Date(2026,10,20-index).toISOString()};
+    });
+    return route.fulfill({json:{items,next_cursor:cursor?null:'next'}});
+  });
+  await page.goto('/portal#build');
+  await expect(page.getByText('Request 0',{exact:true})).toBeVisible();
+  expect(cursors).not.toContain('next');
+  await page.getByText('Request 7',{exact:true}).scrollIntoViewIfNeeded();
+  await expect(page.getByText('Request 8',{exact:true})).toBeVisible();
+  expect(cursors.filter(cursor=>cursor==='next')).toHaveLength(1);
 });

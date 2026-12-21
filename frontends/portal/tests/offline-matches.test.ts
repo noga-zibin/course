@@ -237,3 +237,24 @@ for (const complete of [true,false]) test(`server match cleanup requires every p
     }
   } finally {await downloaded(f.store);f.restore();}
 });
+
+test('cold match rows use summaries and coalesce concurrent requests for one section',async()=>{
+  const mine=match('mine'),another=match('another'),finished=match('done','over');
+  const f=fixture({matches:{alice:[mine,another,finished]},respond:({url})=>{
+    if(url.pathname==='/storage/capabilities')return {pagination:true,messenger_delta:true,match_rows:true};
+    if(url.pathname==='/messenger/match-changes')return {latest:123};
+    if(url.pathname==='/v2/match-rows')return url.searchParams.has('cursor')
+      ? {'your-turn':{items:[summary(mine),summary(another)],next_cursor:null}}
+      : {'your-turn':{items:[summary(mine)],next_cursor:'continue'},finished:{items:[summary(finished)],next_cursor:'later'}};
+  }});
+  try{
+    await f.store.bootstrap(base);await downloaded(f.store);
+    assert.deepEqual(f.store.getSnapshot().myMatches.map(m=>m.id),['mine','done']);
+    assert.ok(!f.requests.some(({url})=>url.pathname.startsWith('/matches/')||url.pathname==='/v2/matches'));
+    await Promise.all([f.store.actions.loadMatchRow('your-turn'),f.store.actions.loadMatchRow('your-turn')]);
+    assert.deepEqual(f.store.getSnapshot().myMatches.map(m=>m.id),['mine','another','done']);
+    assert.equal(f.requests.filter(({url})=>url.searchParams.get('cursor')==='continue').length,1);
+    assert.deepEqual(f.store.getSnapshot().matchCursors,{'your-turn':null,finished:'later'});
+    assert.equal((await f.repo.read('alice')).responses['/messenger/match-index'].rows.finished,'later');
+  }finally{f.restore();}
+});

@@ -1,3 +1,4 @@
+import {PageBoundary,Progressive} from './PagedScrollView';
 import {PlayerIdentity} from './PlayerIdentity';
 import React, {useEffect, useState} from 'react';
 import {StyleSheet, View} from 'react-native';
@@ -42,7 +43,9 @@ export function Record() {
   const identity = p.profile?.id || p.account?.canonical_user_id || p.account?.id || 'visitor';
   const finished = finishedRecordMatches(p.myMatches);
   // The record totals cover all pages. The first page can contain only active matches.
-  const emptyHistory = data?.matches_played === 0 && finished.length === 0 && !p.cursors.myMatches;
+  const cursor=p.matchCursors?.finished??p.cursors.myMatches;
+  const more=()=>run(()=>p.matchCursors?p.actions.loadMatchRow('finished'):p.actions.loadMore('myMatches'));
+  const emptyHistory = data?.matches_played === 0 && finished.length === 0 && !cursor;
   const names = recordGameNames(p);
   for (const match of finished) {
     if (names.has(match.game_id)) continue;
@@ -145,11 +148,11 @@ export function Record() {
                 ? <Copy small muted>{copyText('No finished matches yet.')}</Copy>
                 : <Row>{form.map(renderFormMark)}</Row>}
             </Card>}
-            {(finished.length > 0 || emptyHistory || !!p.cursors.myMatches) && <Title small>{copyText('Finished matches')}</Title>}
+            {(finished.length > 0 || emptyHistory || !!cursor) && <Title small>{copyText('Finished matches')}</Title>}
             {emptyHistory
               ? <Copy muted>{copyText('No finished multiplayer matches yet. Play a match to start your record.')}</Copy>
-              : finished.map(renderFinished)}
-            {p.cursors.myMatches && <Button secondary onPress={() => run(() => p.actions.loadMore('myMatches'))}>{copyText('Load more matches')}</Button>}
+              : <Progressive items={finished} render={renderFinished} size={6}/>}
+            {cursor && <PageBoundary key={cursor} load={more}><Button secondary onPress={more}>{copyText('Load more matches')}</Button></PageBoundary>}
           </>}
     {p.account && data && <Card style={s.note}>
       <Copy small muted>{copyText('Only multiplayer matches count toward your record. Single-player practice never does.')}</Copy>

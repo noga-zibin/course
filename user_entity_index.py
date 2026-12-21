@@ -17,6 +17,7 @@ class Index:
 
 
 INDEXES = {
+    "bug_reports": Index("report_ids", "reporter_user_id", "id"),
     "matches": Index("match_ids", "visible_to", "id", "array_contains"),
     "libraries": Index("library_game_ids", "user_id", "game_id"),
     "invites": Index("invite_ids", "created_by_user_id", "token"),
@@ -79,7 +80,25 @@ def _edit(store, user, index, node, prefix, doc_key, entry):
             "children": sorted(groups)}
 
 
-def _value(kind, index, data):
+def match_row(match, user_id):
+    if match.effective_match_kind != "multiplayer":
+        return match.effective_match_kind
+    if match.status == "over":
+        return "finished"
+    if match.status == "waiting_for_players":
+        return "waiting"
+    seat = match.seat_of(user_id)
+    return ("your-turn" if seat and seat.active and seat.player_index in (match.turn_of_player_indices or ())
+            else "opponent-turn")
+
+
+def _value(kind, index, data, user_id):
+    if kind == "bug_reports":
+        from game_platform.bug_reports import feedback_group
+        if data.get("automatic") or data.get("status") == "deleted":
+            return None
+        return [data["id"], feedback_group(data), data["created_at"]]
+
     identity = data.get(index.identity_field)
     if not identity:
         identity = json.loads(data.get("json", "{}")).get(index.identity_field)
@@ -87,7 +106,10 @@ def _value(kind, index, data):
         return None
     if kind == "matches" and (not data.get("status") or not data.get("game_id")):
         return None
-    return [identity, data.get("status"), data.get("game_id")]
+    entry = [identity, data.get("status"), data.get("game_id")]
+    if kind == "matches" and user_id in data.get("list_rows", {}):
+        entry.extend([data["list_rows"][user_id], data["list_date"]])
+    return entry
 
 
 def owners(index, data):
@@ -103,18 +125,19 @@ def update(store, kind, doc_key, before, after):
     index = INDEXES[kind]
     old_users, new_users = owners(index, before), owners(index, after)
     if old_users == new_users and (
-        kind != "matches" or not new_users or
-        all(before.get(field) == after.get(field) for field in ("status", "game_id"))
+        kind not in ("matches", "bug_reports") or not new_users or
+        kind == "matches" and
+        all(before.get(field) == after.get(field) for field in ("status", "game_id", "list_rows", "list_date"))
     ):
         return
-    entry = _value(kind, index, after) if new_users else None
     for user_id in sorted(old_users | new_users):
         user = store.ref("users", user_id)
         data = store.raw_get(user)
         if not data or data.get("tombstone"):
             continue
         root = data.get(index.field) or {"ready": False, "entries": {}}
-        updated = _edit(store, user, index, root, "", doc_key, entry if user_id in new_users else None)
+        entry = _value(kind, index, after, user_id) if user_id in new_users else None
+        updated = _edit(store, user, index, root, "", doc_key, entry)
         if updated is not root:
             store.raw_put(user, {**data, index.field: updated})
 
@@ -133,14 +156,18 @@ def load(store, kind, user_id):
     return user, root
 
 
-def entries(store, user, index, node, *, after=None, status=None, game_id=None):
+def metadata(store, user, index, node, *, after=None):
     for prefix in node.get("children", ()):
         if after and prefix < after[:len(prefix)]:
             continue
         child = store.raw_get(_child(user, index, prefix))
         if child:
-            yield from entries(store, user, index, child, after=after, status=status, game_id=game_id)
-    for key, (_, match_status, match_game) in sorted(node.get("entries", {}).items()):
+            yield from metadata(store, user, index, child, after=after)
+    yield from sorted(node.get("entries", {}).items())
+
+
+def entries(store, user, index, node, *, after=None, status=None, game_id=None):
+    for key, (_, match_status, match_game, *_) in metadata(store, user, index, node, after=after):
         if (not after or key > after) and (status is None or match_status == status) and (
             game_id is None or match_game == game_id
         ):

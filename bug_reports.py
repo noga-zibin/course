@@ -319,6 +319,40 @@ def build_view(row):
     return fields
 
 
+def feedback_group(row):
+    state = row.get("feedback_state") or row.get("state") or row["status"]
+    if state == "pending_verification" or row.get("verification_requested") or feedback_verification_requested(row):
+        return 1
+    if state == "pending_user":
+        return 3
+    if state in ("verified", "handled", "closed", "acknowledged", "declined"):
+        return 0
+    return 2
+
+
+def feedback_page(store, user_id, limit, cursor):
+    from game_platform.paging import decode_cursor, encode_cursor
+
+    scope = ["feedback", user_id]
+    try:
+        after = decode_cursor(scope, cursor)
+    except ValueError as error:
+        raise HTTPException(400, "invalid feedback cursor") from error
+    metadata = store.feedback_metadata(user_id) if getattr(store, "scalable", False) else None
+    if metadata is None:
+        summaries = {item["id"]: item for item in store.user_feedback(user_id)}
+        metadata = [(item["id"], feedback_group(item), item["created_at"]) for item in summaries.values()]
+        read = lambda ids: [summaries[identifier] for identifier in ids]
+    else:
+        read = lambda ids: store.feedback_summaries(user_id, ids)
+    # Group priority, newest first, with stable ties across inserts and deletes.
+    keys = sorted(((f"{group}|{date}|{identifier}", identifier)
+                   for identifier, group, date in metadata), reverse=True)
+    window = [entry for entry in keys if after is None or entry[0] < after][:limit + 1]
+    return read([identifier for _, identifier in window[:limit]]), (
+        encode_cursor(scope, window[limit - 1][0]) if len(window) > limit else None)
+
+
 def public_summary(row):
     state = row.get("feedback_state") or row["status"]
     return {**build_view(row), "id": row["id"], "title": row["text"][:160], "created_at": row["created_at"],
@@ -353,7 +387,7 @@ def can_review_feedback(user, settings):
 
 
 def feedback_view(row):
-    return {**public_summary(row), "text": row["text"], "screenshot": row.get("screenshot"),
+    return {**public_summary(row), "turn_count": row.get("turn_count", 0), "text": row["text"], "screenshot": row.get("screenshot"),
             "milestones": legacy_milestones(row), "attachments": row.get("attachments", [])}
 
 
@@ -772,11 +806,16 @@ def make_router(platform_dependency, automation_dependency, caller_dependency):
         return item
 
     @router.get("/me/feedback")
-    def feedback_list(request: Request, platform=Depends(platform_dependency), caller=Depends(caller_dependency)):
+    def feedback_list(request: Request, platform=Depends(platform_dependency), caller=Depends(caller_dependency),
+                      limit: int | None = Query(None, ge=1, le=50), cursor: str | None = None):
         user = identity(platform, caller)
         settings = request.app.state.bug_report_config
         owner = is_feedback_owner(user, settings)
         trusted = can_review_feedback(user, settings)
+        if limit is not None or cursor:
+            items, next_cursor = feedback_page(platform._store, user.id, limit or 10, cursor)
+            return {"trusted": trusted, "owner": owner, "next_cursor": next_cursor,
+                    "items": [reporter_view(item) for item in items]}
         return {"trusted": trusted, "owner": owner,
                 "items": [reporter_view(item) for item in platform._store.user_feedback(user.id)]}
 

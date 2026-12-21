@@ -1,3 +1,4 @@
+import {PagedScrollView} from './PagedScrollView';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {getDirection} from '../platform/i18n';
 import {NativeGestureRoot} from './NativeGestureRoot';
@@ -172,11 +173,11 @@ export function DialogContent({title,children,onClose,wide,avoidKeyboard,bottomC
       {!hideHeader&&<Row style={{justifyContent:'space-between',flexWrap:'nowrap'}}><Title small initialFocus={!!headerAction}>{title}</Title>{headerAction}{onClose&&<Button compact secondary label={copyText('Close dialog')} onPress={onClose}>×</Button>}</Row>}
       {scrollBody&&drawer?<DrawerBody footer={drawerFooter}>{children}</DrawerBody>:scrollBody
         // Extend the web scroll viewport around focus outlines without moving the controls.
-        ? <ScrollView ref={scrollRef} testID={web?'portal-dialog-scroll':undefined} keyboardShouldPersistTaps="handled"
+        ? <PagedScrollView ref={scrollRef} testID={web?'portal-dialog-scroll':undefined} keyboardShouldPersistTaps="handled"
             style={web?{marginStart:-4}:undefined}
             contentContainerStyle={{gap:18,paddingBottom:10,paddingStart:web?4:undefined,paddingEnd:web?8:undefined}}>
             {children}
-          </ScrollView>
+          </PagedScrollView>
         : <View style={fullScreen?{flex:1,minHeight:0}:{flexShrink:1}}>{children}</View>}
     </View>
   </>;

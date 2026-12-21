@@ -520,7 +520,7 @@ class WriteBackFirestore:
         ):
             return self._query_remote(query)
         filters = tuple((f.field_path, _operator(f), _key(f.value)) for f in spec.filters)
-        key = (collection_path, filters, spec.orders, spec.limit, spec.after)
+        key = (collection_path, filters, spec.orders, spec.limit, spec.after, spec.projection)
         if key not in self._portal_queries:
             self._portal_queries[key] = self._query_remote(query)
             if len(self._portal_queries) > 4096:
@@ -540,8 +540,10 @@ class WriteBackFirestore:
         with timed_external("firestore"):
             rows = [_Snapshot(_Document(self, row.reference), row.to_dict())
                     for row in native.stream(**self._stream_rpc) if row.reference.path not in pending]
-        for row in rows:
-            self._remember(row.reference.path, row.value)
+        # A field projection must never replace a complete cached document.
+        if not spec.projection:
+            for row in rows:
+                self._remember(row.reference.path, row.value)
         if not pending:
             return rows
         for ref, value in pending.values():
@@ -745,6 +747,7 @@ class _QuerySpec:
     orders: tuple = ()
     limit: int | None = None
     after: tuple = ()
+    projection: tuple = ()
 
     def normalized_orders(self):
         direction = self.orders[-1][1] if self.orders else "ASCENDING"
@@ -784,6 +787,9 @@ class _Query:
 
     def _with(self, native, **changes):
         return _Query(self.cache, native, self.collection_path, replace(self.spec, **changes))
+
+    def select(self, fields):
+        return self._with(self.native.select(fields), projection=tuple(fields))
 
     def where(self, *, filter):
         return self._with(self.native.where(filter=filter), filters=(*self.spec.filters, filter))
