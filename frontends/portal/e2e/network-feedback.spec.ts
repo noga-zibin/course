@@ -37,6 +37,10 @@ test('creating an invite shows immediate feedback and accepts one press',async({
   const invite=page.getByTestId('play-online').getByRole('button',{name:'Invite your friends to play'});
   // Keep the pre-dialog checkpoint on the choices even on a cold game load.
   await page.goto(`/portal#game=${gameId}`).then(()=>expect(invite).toBeEnabled());
+  // A wrapped game name can put the bottom of Invite below the fold.
+  await showFully(page.getByTestId('play-online'));
+  await expect(invite).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('invite-choice.png')});
   await invite.click();
   const create=page.getByRole('dialog',{name:'Multiplayer'}).getByRole('button',{name:'Create invite'});
   const posts=await holdRequest(page,request=>request.method()==='POST'&&path(request)==='/matches');

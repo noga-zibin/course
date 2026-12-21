@@ -219,8 +219,9 @@ test('the address bar shares a multiplayer lobby and keeps the same link after p
   await expect(page.getByRole('button',{name:'Find an open match',exact:true})).toHaveCount(0);
   await expect(page.getByTestId('play-computer').getByRole('button',{name:'Play against the computer',exact:true})).toBeVisible();
   const creation=page.waitForRequest(request=>request.method()==='POST'&&new URL(request.url()).pathname==='/matches');
-  await invite.scrollIntoViewIfNeeded();
+  await showFully(page.getByTestId('play-online'));
   await expect(invite).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('shared-lobby-invite-choice.png')});
   await invite.click();
   const share=page.getByRole('button',{name:'Share link',exact:true});
   // The pending save has its own held-request journey in network-feedback.
