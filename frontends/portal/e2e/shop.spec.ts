@@ -46,7 +46,7 @@ test('shop collection filters, safe previews and mobile layout', async ({page,re
   await expect(page.getByRole('heading',{name:'Profile pictures',exact:true})).toHaveCount(0);
   // Retain the overview as well as the complete first product row. At
   // laptop height the Buy buttons straddle the bottom of the viewport.
-  const showFirstProduct = async () => {
+  const showFirstProduct = async (rarity?:string) => {
     const first = page.locator('[data-testid^="store-item-"]').first();
     await first.locator('img').evaluateAll(images=>Promise.all(images.map(img=>(img as HTMLImageElement).decode())));
     await showFully(first);
@@ -54,6 +54,9 @@ test('shop collection filters, safe previews and mobile layout', async ({page,re
     const buy = first.getByRole('button',{name:'Buy',exact:true});
     await expect(buy).toBeDisabled();
     await expect(buy).toBeInViewport({ratio:1});
+    if(rarity){
+      await page.screenshot({path:info.outputPath(`products-${rarity}.png`)});
+    }
     await showFully(page.getByRole('heading',{name:'Store',exact:true}));
   };
   const fivePerRow = async () => {
@@ -81,10 +84,10 @@ test('shop collection filters, safe previews and mobile layout', async ({page,re
   await showFirstProduct();
   await page.getByRole('button',{name:'Legendary (10)',exact:true}).click();
   await expect(page.locator('[data-testid^="store-item-avatar-"]')).toHaveCount(10);
-  await showFirstProduct();
+  await showFirstProduct('legendary');
   await page.getByRole('button',{name:'Rare (20)',exact:true}).click();
   await expect(page.locator('[data-testid^="store-item-avatar-"]')).toHaveCount(20);
-  await showFirstProduct();
+  await showFirstProduct('rare');
   expect(Math.abs((await page.locator('[data-testid^="store-item-avatar-"]').first().boundingBox())!.height-firstCardHeight)).toBeLessThan(2);
   await page.getByRole('textbox',{name:'Search the shop'}).fill('narwhal');
   const narwhal = page.getByTestId('store-item-avatar-animal-narwhal');

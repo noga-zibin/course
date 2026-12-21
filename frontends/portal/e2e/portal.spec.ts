@@ -759,7 +759,7 @@ test('guest identity survives reload, shared navigation stays responsive, and bu
   expect(errors).toEqual([]);
 });
 
-test('bundled public-state game is playable offline without handoffs, persists, and replays',async({page,context})=>{
+test('bundled public-state game is playable offline without handoffs, persists, and replays',async({page,context},info)=>{
   await page.goto('/portal#local');
   await page.getByRole('button',{name:'Pass and play',exact:true}).click();
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
@@ -786,6 +786,7 @@ test('bundled public-state game is playable offline without handoffs, persists, 
       else await expect(page.getByTestId('game-stage').getByRole('img',{name:'X',exact:true})).toHaveCount(3);
     });
     await expect(target).toHaveCount(0);
+    await page.screenshot({path:info.outputPath(`offline-move-${index+2}.png`)});
   }
   await ensureMatchMenuOpen(page);
   const outcome=page.getByTestId('match-outcome');
