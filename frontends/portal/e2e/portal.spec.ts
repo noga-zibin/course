@@ -5,6 +5,7 @@ import {test,expect,Page,APIRequestContext} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import sharedCopy from '../src/platform/ui-copy.json';
+import messages from '../src/platform/ui-messages.json';
 
 test.use({serviceWorkers:'allow'});
 
@@ -655,9 +656,34 @@ test('full localized instructions remain available between public turns, at game
   await expect(progress).toHaveText(sharedCopy['Move {v0} of {v1}'].ar
     .replace('{v0}','1').replace('{v1}',String(moveCount)));
   await expect(progress).toBeInViewport({ratio:1});
-  await expect(page.getByTestId('walkthrough-skip-explanation')).toBeInViewport({ratio:1});
+  const skip=page.getByTestId('walkthrough-skip-explanation');
+  await expect(skip).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('arabic-first-move.png')});
   await expect(page.getByTestId('walkthrough-stage')).toBeVisible();
+  // Follow the remaining explanations in RTL. The winning caption belongs
+  // to the six-mark board, before the final move replaces the remote.
+  const next=page.getByTestId('walkthrough-next');
+  await skip.click();
+  for(const index of [2,3]){
+    await expect(caption).toHaveText(created.translations.ar.tutorial_strings[steps[index].text]);
+    await expect(caption).toBeInViewport({ratio:1});
+    await next.click().then(()=>skip.click())
+      .then(()=>expectPaintedMarks(page,index===2?2:moveCount-1,walkthrough));
+  }
+  await expect(caption).toHaveText(created.translations.ar.tutorial_strings[steps.at(-1).text]);
+  await expect(caption).toBeInViewport({ratio:1});
+  await expect(next).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('arabic-winning-caption.png')});
+  await next.click().then(()=>expectPaintedMarks(page,moveCount,walkthrough));
+  await expect(caption).toHaveText(messages.ar['ui.match.finished']);
+  await expect(caption).toBeInViewport({ratio:1});
+  await expect(page.getByTestId('walkthrough-exit-end')).toHaveText(messages.ar['ui.walkthrough.exit']);
+  for(const id of ['walkthrough-replay','walkthrough-exit-end','walkthrough-begin-play']){
+    const action=page.getByTestId(id);
+    await expect(action).toBeEnabled();
+    await expect(action).toBeInViewport({ratio:1});
+  }
+  await page.screenshot({path:info.outputPath('arabic-walkthrough-end.png')});
   await page.getByTestId('walkthrough-exit').click();
   await selectDrawerItem(page,'account');await page.getByRole('button').filter({hasText:'English'}).last().click();
   await expect(page.locator('html')).toHaveAttribute('lang','en');await page.getByRole('button',{name:'Close dialog',exact:true}).click();
