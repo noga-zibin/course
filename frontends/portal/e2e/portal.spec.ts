@@ -838,7 +838,7 @@ test('a full legacy browser cache is evicted automatically while durable saves a
   await expect(page.getByText(/Could not save downloaded data|Saved data needs attention/)).toHaveCount(0);
 });
 
-test('guest identity survives reload, shared navigation stays responsive, and bug reporting works',async({page})=>{
+test('guest identity survives reload, shared navigation stays responsive, and bug reporting works',async({page},info)=>{
   const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
   await stubAccountCatalog(page.context());
   await page.goto('/portal');
@@ -849,9 +849,20 @@ test('guest identity survives reload, shared navigation stays responsive, and bu
   await page.reload().then(()=>waitForAccountCatalog(page));await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu'})).toHaveAccessibleDescription('Shared guest'));
   await showFully(page.getByTestId('daily-seed-play'));
   await showFully(page.getByTestId('category-new').getByRole('button',{name:'Play',exact:true}));
-  await page.getByRole('button',{name:'Report a bug or request a feature',exact:true}).click();
-  await page.getByRole('textbox',{name:'Bug or feature request'}).fill('The shared portal feedback acceptance check.');
-  await page.getByRole('button',{name:'Send report',exact:true}).click();
+  // Opening the report captures the catalog asynchronously. Wait for the
+  // preview before the gallery records the empty form.
+  const preview=page.getByRole('img',{name:'Screenshot captured before opening this report'});
+  const request=page.getByRole('textbox',{name:'Bug or feature request'});
+  const send=page.getByRole('button',{name:'Send report',exact:true});
+  await page.getByRole('button',{name:'Report a bug or request a feature',exact:true}).click()
+    .then(()=>expect(preview).toBeInViewport({ratio:1}));
+  await expect(page.getByRole('button',{name:'Remove screenshot'})).toBeInViewport({ratio:1});
+  await expect(request).toHaveValue('');
+  await expect(send).toBeDisabled();
+  await page.screenshot({path:info.outputPath('guest-empty-report.png')});
+  await request.fill('The shared portal feedback acceptance check.');
+  await expect(send).toBeEnabled();
+  await send.click();
   await page.getByRole('button',{name:'Allow and send',exact:true}).click();await expect(page.getByText('Thanks! Your report was sent.')).toBeVisible();
   await page.getByRole('button',{name:'Close',exact:true}).click();
   await selectDrawerItem(page,'matches');
