@@ -124,7 +124,7 @@ test('seeking match history shows immediate feedback while the frame loads',asyn
   expect(reads.count()).toBe(1);
 });
 
-test('toggling push notifications shows immediate feedback and restores the control',async({page,request})=>{
+test('toggling push notifications shows immediate feedback and restores the control',async({page,request},info)=>{
   const owner=await createUser(request,uniqueName('Slow notification settings owner'));
   await loginAs(page,owner);
   await stubAccountCatalog(page.context());
@@ -139,12 +139,14 @@ test('toggling push notifications shows immediate feedback and restores the cont
     await expect(pending).toBeVisible({timeout:1000});
     await expect(toggle).toBeDisabled();
     await expect(pending).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('push-pending.png')});
     await expect.poll(writes.count).toBe(1);
   }finally{writes.release();}
   await expect(toggle).not.toBeChecked();
   await expect(toggle).toBeEnabled();
   await expect(pending).toHaveCount(0);
   await expect(toggle).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('push-updated.png')});
   expect(writes.count()).toBe(1);
 });
 

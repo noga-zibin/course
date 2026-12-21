@@ -408,7 +408,7 @@ test('mixed script group, long name and typed reply in right-to-left mode',async
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width+1);
 });
 
-test('recover from unavailable contact import, failed recipient list and unknown friend code',async({page,request})=>{
+test('recover from unavailable contact import, failed recipient list and unknown friend code',async({page,request},info)=>{
   await loginAs(page,await createUser(request,uniqueName('Contact recovery')));
   await page.route('**/auth/config',route=>route.fulfill({json:{google_client_id:'fixture-client'}}));
   await page.route('https://accounts.google.com/**',route=>route.abort());
@@ -431,10 +431,13 @@ test('recover from unavailable contact import, failed recipient list and unknown
   retry=true;
   await button('Retry').click();
   await expect(page.getByText('Sam Example')).toBeVisible();
+  await page.screenshot({path:info.outputPath('retry-people.png')});
   await page.getByLabel('Friend’s user code').fill('unknown');
   await expect(page.getByText('Unknown friend code')).toBeVisible();
+  await page.screenshot({path:info.outputPath('unknown-code.png')});
   await page.getByLabel('Friend’s user code').fill('');
   await expect(page.getByText('Unknown friend code')).toBeHidden();
+  await page.screenshot({path:info.outputPath('cleared-code.png')});
 });
 
 for(const event of ['audio','video']){

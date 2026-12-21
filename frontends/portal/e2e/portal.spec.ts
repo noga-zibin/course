@@ -1015,7 +1015,9 @@ test('Daily Challenge lets players learn and practice before reserving the ranke
   await expect(next).toBeEnabled();
   await next.click().then(()=>expectPaintedMarks(page,1,stage));
   await showFully(stage.getByRole('img',{name:'X',exact:true}));
+  await page.screenshot({path:info.outputPath('daily-walkthrough-first-move.png')});
   await showFully(page.getByTestId('walkthrough-exit'));
+  await page.screenshot({path:info.outputPath('daily-walkthrough-exit.png')});
   await page.getByTestId('walkthrough-exit').click();
   await button('Practice with a computer').click().then(()=>page.getByTestId('game-stage').locator('svg').first().waitFor());
   await page.screenshot({path:info.outputPath('daily-practice.png')});

@@ -561,7 +561,7 @@ for(const mode of ['welcome','result','result-pending','bulk','remove','leave','
   });
 }
 
-test('daily challenge preparation recovers and friends retain global ranks',async({page,baseURL})=>{
+test('daily challenge preparation recovers and friends retain global ranks',async({page,baseURL},info)=>{
   if(!baseURL||new URL(baseURL).hostname!=='127.0.0.1')throw Error('Requires disposable server');
   await page.goto('/portal?visual-case=ready');
   await page.getByTestId('daily-seed-play').click();
@@ -571,15 +571,18 @@ test('daily challenge preparation recovers and friends retain global ranks',asyn
   await page.waitForFunction(()=>typeof (window as any).failChallenge==='function');
   await page.evaluate(()=>(window as any).failChallenge());
   await expect(dialog.getByText('Practice board unavailable')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('daily-preparation-error.png')});
   await button('Try again').click();
   await expect(button('Practice with a computer')).toBeInViewport({ratio:1});
   await expect(button('Start ranked match')).toBeInViewport({ratio:1});
   await button('Close dialog').click();
   await page.getByTestId('daily-seed-card').getByRole('button',{name:'Leaderboard',exact:true}).click();
   await expect(dialog.getByText('Leo',{exact:true})).toBeVisible();
+  await page.screenshot({path:info.outputPath('daily-everyone.png')});
   await button('Players: Friends').click();
   await expect(dialog.getByText('You and your friends, with global ranks.')).toBeInViewport({ratio:1});
   await expect(dialog.getByText('Leo',{exact:true})).toHaveCount(0);
   await expect(dialog.getByText('#2',{exact:true})).toBeInViewport({ratio:1});
   await expect(dialog.getByText('Ada',{exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('daily-friends.png')});
 });

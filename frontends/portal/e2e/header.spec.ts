@@ -85,7 +85,7 @@ test('the Store shows the exact wallet balance and updates it when a purchase su
   await centerStoreCheckpoint(balance);
 });
 
-test('the Store reconciles purchase conflicts with the server wallet and disables unaffordable items', async ({page,request})=>{
+test('the Store reconciles purchase conflicts with the server wallet and disables unaffordable items', async ({page,request},info)=>{
   const user=await createUser(request,'Store purchase conflict fixture');
   await loginAs(page,user);
   let wallet={token_balance:100,owned_cosmetic_ids:[] as string[],equipped_cosmetic_ids:[] as string[]};
@@ -122,6 +122,7 @@ test('the Store reconciles purchase conflicts with the server wallet and disable
   await expect(silver.getByRole('button',{name:/Buy/})).toBeDisabled();
   await centerStoreCheckpoint(silver);
   await centerStoreCheckpoint(balance);
+  await page.screenshot({path:info.outputPath('reconciled-wallet.png')});
   expect(purchases).toEqual(['frame-bronze','frame-silver']);
 });
 

@@ -2,7 +2,7 @@ import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {expect,test} from '@playwright/test';
 import {showFully,checkDrawer,createUser,E2E_ADMIN_HEADERS,expectReplyAboveKeyboard,loginAs,selectDrawerItem,uniqueName} from './helpers';
 
-test('feedback conversation can be reopened from its notification',async({baseURL,page,request})=>{
+test('feedback conversation can be reopened from its notification',async({baseURL,page,request},info)=>{
   if(!baseURL||!['localhost','127.0.0.1'].includes(new URL(baseURL).hostname))throw new Error('Loopback fixture required.');
   const user=await createUser(request,uniqueName('Feedback'));
   await stubAccountCatalog(page.context());
@@ -16,6 +16,7 @@ test('feedback conversation can be reopened from its notification',async({baseUR
   const {id}=await (await sent).json();
   await expect(page.getByText('Please make the status easier to read.',{exact:true})).toBeVisible();
   await page.getByRole('textbox',{name:'Reply',exact:true}).fill('This happens on the small screen.');
+  await page.screenshot({path:info.outputPath('reply-draft.png')});
   const screenshot=await page.getByText('Please make the status easier to read.',{exact:true}).screenshot();
   const [photos]=await Promise.all([
     page.waitForEvent('filechooser'),page.getByRole('button',{name:'Add attachment'}).click(),
