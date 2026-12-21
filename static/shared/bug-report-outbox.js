@@ -104,10 +104,20 @@
       const pending = (async () => {
         const entry = await read(key);
         if (!entry || !isCurrent() || !isOnline()) return null;
+        // Discard noise and expired local grants even without a signed-in sender.
+        if (entry.body.automatic && (ignoreAutomaticError(entry.body.diagnostics.automatic_error) ||
+            !entry.grant?.startsWith("allow:") ||
+            (!entry.accountGrant && entry.grant !== await decision(entry.scope)))) {
+          await exclusive(() => storage.removeItem(key));
+          return null;
+        }
+        if (!isCurrent()) return null;
         const send = senderFor(entry.scope);
         if (!send) return null;
-        if (entry.body.automatic && (ignoreAutomaticError(entry.body.diagnostics.automatic_error) ||
-            !entry.grant?.startsWith("allow:") || entry.grant !== await decision(entry.scope, send.consents))) {
+        // Device-only grants never authorize account-wide reporting. Recheck
+        // remote grants on every attempt, including retries from other tabs.
+        if (entry.body.automatic && (Boolean(entry.accountGrant) !== Boolean(send.consents) ||
+            (entry.accountGrant && entry.grant !== await decision(entry.scope, send.consents)))) {
           await exclusive(() => storage.removeItem(key));
           return null;
         }
@@ -158,7 +168,7 @@
         const keys = (await storage.keys()).filter(item => item.startsWith(prefix));
         if (keys.length >= 5) return "queue";
         try {
-          await storage.setItem(key, JSON.stringify({id, scope, body, grant}));
+          await storage.setItem(key, JSON.stringify({id, scope, body, grant, accountGrant: grant && !!send.consents}));
           return "saved";
         } catch (error) {
           if (!storageIsFull(error)) throw error;
