@@ -66,13 +66,14 @@ export class LiveChannel {
 
   // An event during a read requests one trailing read. Never overlap refreshes
   // or discard a change just because an older request was already running.
-  poll(topics:Topic[], read:()=>Promise<unknown>, fallback:number|(()=>number), initial = 0) {
-    let stopped = false, busy = false, again = false, timer:Timer;
+  poll(topics:Topic[], read:()=>Promise<unknown>, fallback:number|(()=>number), initial = 0, batchMs = 0) {
+    let stopped = false, busy = false, again = false, queued = false, timer:Timer;
     const schedule = (ms:number) => {
       clearTimeout(timer);
       if (Number.isFinite(ms)) timer = setTimeout(run, ms);
     };
     const run = async () => {
+      queued = false;
       if (stopped) return;
       if (busy) { again = true; return; }
       busy = true;
@@ -81,15 +82,24 @@ export class LiveChannel {
         busy = false;
         if (!stopped) {
           const delay = typeof fallback === 'function' ? fallback() : fallback;
-          schedule(again ? 0 : this.connected ? SAFETY_MS : delay);
+          if (again) queueWake();
+          else schedule(this.connected ? SAFETY_MS : delay);
           again = false;
         }
       }
     };
+    // A burst of turns can change the inbox and several badge counts.
+    // Keep a fixed deadline from the first hint so later hints cannot
+    // postpone the refresh indefinitely. Board subscribers remain immediate.
+    const queueWake = () => {
+      if (queued) return;
+      queued = true;
+      schedule(batchMs);
+    };
     const wake:Listener = changes => {
       if (changes && !topics.some(topic=>changes.has(topic))) return;
       if (busy) again = true;
-      else schedule(0);
+      else queueWake();
     };
     this.listeners.add(wake);
     if (initial) schedule(initial);

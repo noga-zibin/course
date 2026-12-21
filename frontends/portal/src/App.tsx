@@ -417,13 +417,13 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     if (!p.ready || !p.account || localOnly) return;
     return live.poll(['notifications'], async () => {
       if (foreground()) await p.actions.refreshNotifications();
-    }, inbox ? 2000 : 8000);
+    }, inbox ? 2000 : 8000, 0, 250);
   }, [p.ready,p.baseUrl,p.account?.id,p.accountGeneration,inbox,localOnly,p.actions]);
   useEffect(() => {
     if (!p.ready || !p.account || !p.network || localOnly) return;
     return live.poll(['notifications','matches','chat','calls','build','approvals'], async () => {
       if (foreground()) await p.actions.refreshAttentionCounts();
-    }, 15000);
+    }, 15000, 0, 400);
   }, [matchMenuOpen,p.ready,p.network,p.baseUrl,p.account?.id,p.accountGeneration,localOnly,p.actions]);
   useEffect(() => {
     // The offline downloader still handles ordinary background sync. While

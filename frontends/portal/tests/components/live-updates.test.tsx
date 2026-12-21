@@ -37,6 +37,33 @@ test('native subscription catches up, backs off to 10 seconds, and restores fast
   } finally {stop();disconnect();jest.useRealTimers();}
 });
 
+test('notification bursts use a fixed window without delaying the board',async()=>{
+  jest.useFakeTimers();
+  const channel=new LiveChannel();
+  const socket={close:jest.fn()} as unknown as WebSocket;
+  const disconnect=channel.connect('http://localhost',async()=>({token:'ticket'}),()=>socket);
+  const notifications=jest.fn(async()=>{}), board=jest.fn(async()=>{});
+  const stop=channel.poll(['notifications'],notifications,8000,0,250);
+  const stopBoard=channel.poll(['board'],board,400);
+  try {
+    await jest.advanceTimersByTimeAsync(0);
+    socket.onmessage!({data:'ready'} as MessageEvent);
+    for(let i=0;i<5;i++){
+      await jest.advanceTimersByTimeAsync(49);
+      socket.onmessage!({data:'board,notifications'} as MessageEvent);
+    }
+    await jest.advanceTimersByTimeAsync(1);
+    expect(board).toHaveBeenCalledTimes(7);
+    expect(notifications).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(4);
+    expect(notifications).toHaveBeenCalledTimes(2);
+    socket.onmessage!({data:'notifications'} as MessageEvent);
+    stop();
+    await jest.advanceTimersByTimeAsync(1000);
+    expect(notifications).toHaveBeenCalledTimes(2);
+  } finally {stop();stopBoard();disconnect();jest.useRealTimers();}
+});
+
 test('a burst during an in-flight read queues just one follow-up and cleanup ignores old frames',async()=>{
   jest.useFakeTimers();
   const channel=new LiveChannel();
