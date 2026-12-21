@@ -1,0 +1,191 @@
+import XCTest
+
+// Use the same installed app, chat fixture, checkpoints and approved images
+// as flow.yaml. Only the driver changes in this benchmark.
+final class ChatTests: XCTestCase {
+    private let app = XCUIApplication(bundleIdentifier: "edu.columbia.gameportal.starter")
+    private var split: Bool { profile != "iphone" }
+    private var transcript: XCUIElement { element("chat-transcript") }
+    private var message: XCUIElement { app.textFields["Message"].firstMatch }
+
+    private func element(_ name: String, in root: XCUIElement? = nil) -> XCUIElement {
+        let match = NSPredicate(format: "identifier == %@ OR label == %@", name, name)
+        return (root ?? app).descendants(matching: .any).matching(match).firstMatch
+    }
+
+    @discardableResult
+    private func require(_ item: XCUIElement, timeout: TimeInterval = 30,
+                         file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        XCTAssertTrue(item.waitForExistence(timeout: timeout), "Missing \(item)", file: file, line: line)
+        return item
+    }
+
+    private func tap(_ item: XCUIElement) {
+        require(item)
+        XCTAssertTrue(item.isHittable, "Covered or offscreen \(item)")
+        item.tap()
+    }
+
+    private func point(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+        app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+    }
+
+    // Save the full screen including the keyboard, safe areas and OS players.
+    // A plain PNG attachment avoids recompression by XCTest.
+    private func capture(_ name: String, settle: TimeInterval = 0.65) {
+        Thread.sleep(forTimeInterval: settle)
+        let image = XCUIScreen.main.screenshot()
+        let proof = XCTAttachment(data: image.pngRepresentation, uniformTypeIdentifier: "public.png")
+        proof.name = "chat-frame-" + name
+        proof.lifetime = .keepAlways
+        add(proof)
+    }
+
+    private func inbox(_ preview: String) {
+        guard split else { return }
+        let match = NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Ada", preview)
+        let row = require(app.buttons.matching(match).firstMatch)
+        XCTAssertLessThanOrEqual(row.frame.maxX, message.frame.minX)
+    }
+
+    private func history() {
+        let yesterday = require(element("Yesterday")).frame
+        let first = require(element("Hi from yesterday", in: transcript)).frame
+        let today = require(element("Today")).frame
+        let morning = require(element("Good morning", in: transcript)).frame
+        XCTAssertGreaterThanOrEqual(first.minY, yesterday.maxY)
+        XCTAssertGreaterThanOrEqual(today.minY, first.maxY)
+        XCTAssertGreaterThanOrEqual(morning.minY, today.maxY)
+        XCTAssertLessThanOrEqual(morning.maxY, message.frame.minY)
+    }
+
+    private func stage() {
+        XCTAssertTrue(element("Close dialog").waitForNonExistence(timeout: 30))
+        tap(element("Menu"))
+        let button = require(element("chat-send-attachment"), timeout: 60)
+        XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: 15))
+        XCTAssertEqual(button.label, "Send to Ada")
+    }
+
+    @discardableResult
+    private func sendAttachment(_ control: String, preview: String) -> XCUIElement {
+        let button = element("chat-send-attachment")
+        tap(button)
+        XCTAssertTrue(button.waitForNonExistence(timeout: 15))
+        let sent = require(element(control, in: transcript))
+        inbox(preview)
+        XCTAssertTrue(sent.isHittable)
+        XCTAssertLessThanOrEqual(sent.frame.maxY, message.frame.minY)
+        return sent
+    }
+
+    func testConversation() {
+        continueAfterFailure = false
+        app.launch()
+        XCUIDevice.shared.orientation = profile == "wide" ? .landscapeLeft : .portrait
+        require(message, timeout: 60)
+        if profile == "wide" {
+            XCTAssertGreaterThan(app.frame.width, app.frame.height)
+            XCTAssertGreaterThan(require(element("Send")).frame.minX, 1032)
+        }
+        history()
+        inbox("Good morning")
+        capture("01-history")
+
+        tap(message)
+        require(element("chat-keyboard-open"))
+        let keyboard = require(app.keyboards.firstMatch)
+        message.typeText("T")
+        Thread.sleep(forTimeInterval: 0.6)
+        message.typeText("yping a reply")
+        XCTAssertEqual(message.value as? String, "Typing a reply")
+        let send = require(element("Send"))
+        for control in [message, send] {
+            XCTAssertTrue(control.isHittable)
+            XCTAssertTrue(app.frame.contains(control.frame))
+            XCTAssertLessThanOrEqual(control.frame.maxY, keyboard.frame.minY + 1)
+        }
+        capture("02-keyboard")
+        tap(send)
+        point(split ? 0.60 : 0.25, 0.30).tap()
+        require(element("chat-keyboard-closed"))
+        let reply = require(element("Typing a reply", in: transcript))
+        XCTAssertGreaterThan(reply.frame.minY, element("Good morning", in: transcript).frame.maxY)
+        XCTAssertLessThanOrEqual(reply.frame.maxY, message.frame.minY)
+        inbox("Typing a reply")
+        capture("03-sent")
+
+        stage()
+        capture("04-preview")
+        let photo = sendAttachment("Open photo", preview: "Photo")
+        capture("05-photo")
+        tap(photo)
+        require(element("Close dialog"))
+        require(element("chat-photo-ready"))
+        capture("05-photo-viewer")
+        tap(element("Close dialog"))
+
+        stage()
+        let video = sendAttachment("chat-open-video", preview: "Video")
+        capture("06-video")
+        tap(video)
+        require(element("Close dialog"))
+        require(element("chat-video-ended"), timeout: 60)
+        capture("06-video-viewer")
+        point(0.50, 0.41).tap()
+        capture("06-video-controls")
+        tap(element("Close dialog"))
+
+        stage()
+        let audio = sendAttachment("chat-open-file", preview: "tone.wav")
+        XCTAssertEqual(audio.label, "tone.wav")
+        capture("07-audio")
+
+        tap(element("Menu"))
+        let last = require(element("Scroll message 30", in: transcript))
+        inbox("Scroll message 30")
+        XCTAssertLessThanOrEqual(last.frame.maxY, message.frame.minY)
+        XCTAssertGreaterThan(last.frame.minY, transcript.frame.minY)
+        let first = element("Hi from yesterday", in: transcript)
+        XCTAssertFalse(first.exists && first.frame.intersects(transcript.frame))
+        require(element("Today"))
+        capture("08-long")
+        for _ in 0..<8 {
+            if first.exists && first.frame.minY >= transcript.frame.minY { break }
+            transcript.swipeDown(velocity: .fast)
+        }
+        transcript.swipeDown()
+        history()
+        capture("09-scroll")
+        tap(element("chat-emoji-closed"))
+        require(element("chat-emoji-open"))
+        require(element("🐶"))
+        capture("10-emoji")
+        tap(element("chat-emoji-open"))
+        for _ in 0..<8 {
+            if last.exists && last.frame.maxY <= transcript.frame.maxY { break }
+            transcript.swipeUp(velocity: .fast)
+        }
+        transcript.swipeUp()
+        stage()
+        let staged = element("chat-send-attachment")
+        tap(staged)
+        XCTAssertTrue(staged.waitForNonExistence(timeout: 15))
+        inbox("tone.wav")
+        // Both the inbox and transcript can display the filename. Only
+        // open the new button at the bottom of the conversation.
+        let files = transcript.buttons.matching(identifier: "chat-open-file")
+        for _ in 0..<30 {
+            if files.allElementsBoundByIndex.contains(where: { $0.isHittable }) { break }
+            Thread.sleep(forTimeInterval: 0.4)
+        }
+        let visible = files.allElementsBoundByIndex.filter { $0.isHittable }
+        XCTAssertEqual(visible.count, 1)
+        tap(visible[0])
+        XCTAssertTrue(element("Send").waitForNonExistence(timeout: 30))
+        let title = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS[c] %@", "a8888f08")).firstMatch
+        require(title, timeout: 90)
+        capture("07-audio-viewer", settle: 4)
+    }
+}

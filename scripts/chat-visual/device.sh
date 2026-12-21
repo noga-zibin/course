@@ -9,6 +9,9 @@ case "$DEVICE" in
     defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
     prepare_simulator Visual "$DEVICE"
     echo "simulator=$device" >> "$GITHUB_OUTPUT"
+    if [[ ${DIRECT_XCTEST:-false} == true ]]; then
+      exec bash scripts/chat-visual/ios/run.sh "$device"
+    fi
     app_id=edu.columbia.gameportal.starter
     ;;
   pixel*)

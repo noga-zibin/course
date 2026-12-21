@@ -24,6 +24,13 @@ whether to rotate again. The three iOS inventory
 rows show time inside each device job. A missing capture or upload still
 requires review. Deployment runs keep separate simulators.
 
+For an iOS driver experiment, add `-f xctest=true` to a shared benchmark.
+This runs the chat journey through XCTest directly, including explicit
+keyboard geometry checks and the separate AVKit timeline. The real actions,
+checkpoint names, fixtures and comparison rules stay the same. For a shorter
+driver diagnostic, dispatch chat-visual.yml with `matched_sizes=true` and
+`xctest=true`. Standalone diagnostics cannot count as full timing samples.
+
 For diagnostics only, a shared benchmark can also take
 `-f benchmark_build=PORTAL_APPS_RUN_ID` when the default binary is incompatible.
 It requires successful shared checks, standalone Android and simulator builds,

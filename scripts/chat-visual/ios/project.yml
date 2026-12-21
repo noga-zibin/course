@@ -1,0 +1,19 @@
+name: ChatJourney
+settings:
+  IPHONEOS_DEPLOYMENT_TARGET: '26.0'
+  SWIFT_VERSION: '5.0'
+targets:
+  ChatTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [ChatTests.swift]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: fun.buildplay.chat.tests
+      GENERATE_INFOPLIST_FILE: YES
+schemes:
+  ChatJourney:
+    build:
+      targets:
+        ChatTests: [test]
+    test:
+      targets: [ChatTests]

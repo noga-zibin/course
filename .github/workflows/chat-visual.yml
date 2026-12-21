@@ -8,6 +8,9 @@ on:
       bundle_only:
         type: boolean
         default: false
+      xctest:
+        type: boolean
+        default: false
       prepared_chat:
         type: boolean
         default: false
@@ -23,6 +26,10 @@ on:
         default: true
   workflow_dispatch:
     inputs:
+      xctest:
+        description: Use the iOS XCTest driver in a matched-size diagnostic run
+        type: boolean
+        default: false
       verification_id:
         description: Tracking ID supplied by the screenshot reviewer
         type: string
@@ -150,6 +157,8 @@ jobs:
       - if: startsWith(matrix.device, 'pixel')
         run: bash frontends/portal/scripts/install-maestro.sh "$RUNNER_TEMP/driver"
       - if: ${{ !startsWith(matrix.device, 'pixel') }}
+        env:
+          DIRECT_XCTEST: ${{ inputs.xctest && inputs.matched_sizes }}
         id: walkthrough
         timeout-minutes: 28
         run: bash scripts/chat-visual/device.sh

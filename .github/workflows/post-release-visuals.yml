@@ -11,6 +11,10 @@ on:
         description: Benchmark both suites on one simulator per size
         type: boolean
         default: false
+      xctest:
+        description: Benchmark the iOS walkthrough directly with XCTest
+        type: boolean
+        default: false
       benchmark_build:
         description: Optional Portal apps ID for a shared benchmark with successful native builds
         type: string
@@ -63,6 +67,7 @@ jobs:
       revision: ${{ inputs.revision }}
       matched_sizes: true
       prepared_chat: ${{ inputs.benchmark && inputs.share_simulators }}
+      xctest: ${{ inputs.benchmark && inputs.share_simulators && inputs.xctest }}
       paired_source: ${{ needs.fixtures.outputs.source }}
 
   sheets:

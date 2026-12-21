@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Run against the same freshly installed simulator fixture as the Maestro flow.
+set -euo pipefail
+sim=$1
+case "$DEVICE" in iphone|ipad|wide) ;; *) exit 2 ;; esac
+work="$RUNNER_TEMP/chat-test"
+mkdir -p "$work"
+cp scripts/chat-visual/ios/{ChatTests.swift,project.yml} "$work/"
+printf '\nprivate let profile = "%s"\n' "$DEVICE" >> "$work/ChatTests.swift"
+if ! command -v xcodegen; then brew install xcodegen; fi
+(cd "$work" && xcodegen generate)
+result="$work/conversation.xcresult"
+status=0
+xcodebuild -project "$work/ChatJourney.xcodeproj" -scheme ChatJourney -configuration Release \
+  -destination "platform=iOS Simulator,id=$sim" -derivedDataPath "$work/build" \
+  -parallel-testing-enabled NO -resultBundlePath "$result" test || status=$?
+# Keep every completed checkpoint for diagnosis even on failure. Never
+# substitute an automatic failure screenshot for a missing named capture.
+xcrun xcresulttool export attachments --path "$result" --output-path "$work/proofs"
+python3 - "$work/proofs" <<'PY'
+import json, pathlib, re, shutil, sys
+folder = pathlib.Path(sys.argv[1])
+flow = pathlib.Path('scripts/chat-visual/flow.yaml').read_text()
+expected = set(re.findall(r'^\s*- takeScreenshot: (\S+)$', flow, re.M))
+saved = set()
+for test in json.loads((folder/'manifest.json').read_text()):
+    for item in test['attachments']:
+        name = item.get('suggestedHumanReadableName', '')
+        if not name.startswith('chat-frame-'):
+            continue
+        matches = [stage for stage in expected
+                   if re.fullmatch(r'chat-frame-'+re.escape(stage)+r'(?:_.*|\.png)?', name)]
+        if len(matches) != 1 or matches[0] in saved:
+            sys.exit('Unknown or duplicate screenshot: '+name)
+        stage = matches[0]
+        shutil.copyfile(folder/item['exportedFileName'], pathlib.Path('shots')/(stage+'.png'))
+        saved.add(stage)
+if saved != expected:
+    print((folder/'manifest.json').read_text()[:1300])
+    sys.exit('Missing checkpoints: '+str(sorted(expected-saved)))
+PY
+exit "$status"

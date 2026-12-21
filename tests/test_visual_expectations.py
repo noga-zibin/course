@@ -2,6 +2,7 @@
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 import json
+import re
 
 from PIL import Image
 import pytest
@@ -38,6 +39,17 @@ def test_both_vm_workflows_queue_nonblocking_screenshots_after_deployment():
         child = (workflows / f"{name}.yml").read_text()
         assert "continue-on-error: ${{ inputs.revision != '' }}" in child
         assert "Post-release visual warning" in child
+
+
+def test_xctest_benchmark_preserves_the_complete_chat_journey():
+    chat = ROOT / "scripts/chat-visual"
+    flow = (chat / "flow.yaml").read_text()
+    swift = (chat / "ios/ChatTests.swift").read_text()
+    assert re.findall(r'^\s*- takeScreenshot: (\S+)$', flow, re.M) == re.findall(
+        r'^\s*capture\("([^"]+)"', swift, re.M
+    )
+    assert "keyboard.frame.minY" in swift and "app.frame.contains(control.frame)" in swift
+    assert "XCUIScreen.main.screenshot()" in swift
 
 
 def test_reference_inventory_covers_every_target():
