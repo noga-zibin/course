@@ -328,7 +328,8 @@ def test_initial_tester_audits_real_results_and_can_only_append(monkeypatch, ext
         advance = options["advance"]
         ask, schema = advance(json.dumps({"cases": base, "defect": ""}))
         assert schema is team.SUITE and "actual evidence" in ask
-        assert f"at most {team.checks.MAX_CASES - len(base)} extra cases" in ask
+        budget = team.checks.MAX_CASES - len(base)
+        assert ask.startswith(team.agent_text("team/audit-suite", remaining=budget))
         assert advance(json.dumps({"cases": extra, "defect": ""})) is None
         return "{}"
 
