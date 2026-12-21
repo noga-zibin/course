@@ -731,6 +731,7 @@ test('personal agent in chat retries initial load, dismisses a game and confirms
   expect(loads).toBe(0);
   await button('Allow and continue').click().then(()=>
     page.getByRole('dialog',{name:'Send automatic error reports?',exact:true}).waitFor());
+  await page.screenshot({path:info.outputPath('agent-diagnostics.png')});
   await declineDiagnostics(page);
   await expect(dialog.getByText('Agent unavailable',{exact:true})).toBeInViewport({ratio:1});
   await expect(button('Refresh')).toBeInViewport({ratio:1});

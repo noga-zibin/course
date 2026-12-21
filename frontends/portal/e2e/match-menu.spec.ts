@@ -231,7 +231,7 @@ test('a timed match shows its countdown in live play and explains when time expi
   await expect(outcome).toBeInViewport({ratio:1});
 });
 
-test('a multiplayer move blocks board input while the remote can review and leave',async({page,request})=>{
+test('a multiplayer move blocks board input while the remote can review and leave',async({page,request},info)=>{
   const owner=await createUser(request,uniqueName('Slow move host'));
   const guest=await createUser(request,uniqueName('Slow move guest'));
   const gameId=await createGame(request,uniqueName('Slow move game'));
@@ -281,7 +281,11 @@ test('a multiplayer move blocks board input while the remote can review and leav
     await page.getByTestId('history-previous').click().then(()=>expectPaintedMarks(page,0));
     await expect(page.getByTestId('history-status')).toHaveText('Move 0 of 1');
     await expect(spinner).toBeVisible();
+    await page.screenshot({path:info.outputPath('sending-move-history.png')});
     await page.getByTestId('history-end').click().then(()=>expectPaintedMarks(page,1));
+    // The live position differs from the first history frame by one mark.
+    await expect(spinner).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('sending-move-live.png')});
     await page.getByTestId('match-menu-button').click();
     await matchMenu(page).getByTestId('header-matches').click();
     await expect(page).toHaveURL(/#matches$/);
@@ -292,6 +296,7 @@ test('a multiplayer move blocks board input while the remote can review and leav
     const pendingMessage=pendingCard.getByText('Sync or resolve pending actions before leaving or deleting this match.',{exact:true});
     await pendingMessage.scrollIntoViewIfNeeded();
     await expect(pendingMessage).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('pending-move-card.png')});
 
     const acknowledged=page.waitForResponse(response=>isMove(new URL(response.url()))&&response.request().method()==='POST');
     release();
@@ -302,6 +307,8 @@ test('a multiplayer move blocks board input while the remote can review and leav
     await expect(updatedCard.getByRole('button',{name:'Leave',exact:true})).toBeEnabled();
     await updatedCard.getByRole('button',{name:'Open match',exact:true}).scrollIntoViewIfNeeded();
     await expect(updatedCard.getByRole('button',{name:'Open match',exact:true})).toBeInViewport({ratio:1});
+    await expect(updatedCard.getByRole('button',{name:'Leave',exact:true})).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('acknowledged-move-card.png')});
     expect(posts).toBe(1);
   }finally{release();}
 });

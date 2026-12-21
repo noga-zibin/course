@@ -43,12 +43,14 @@ test('match names and playable packages download without catalog entries and sur
     await page.goto('/portal#matches').then(()=>expect(fallback).toBeVisible({timeout:30000}));
     await expect(fallback).toBeInViewport({ratio:1,timeout:30000});
     await expect(card.getByRole('button',{name:'Open match',exact:true})).toBeEnabled();
+    await page.screenshot({path:info.outputPath('match-before-download.png')});
   }finally{
     releasePackage();
   }
   await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
   const cardTitle=card.getByRole('heading',{name:`${name} against ${opponent.display_name}`,exact:true});
   await expect(cardTitle).toBeInViewport({ratio:1,timeout:30000});
+  await page.screenshot({path:info.outputPath('match-downloaded-title.png')});
 
   const downloaded=()=>page.evaluate(({userId,matchId,gameId,version})=>{
     const key=Object.keys(localStorage).find(key=>key.startsWith('buildplay.shared.v1.')&&key.endsWith(`.${userId}`));
@@ -71,6 +73,7 @@ test('match names and playable packages download without catalog entries and sur
   await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
   await expect(cardTitle).toBeVisible();
   await showFully(card);
+  await page.screenshot({path:info.outputPath('match-offline-title.png')});
   const firstCell=page.getByRole('button',{name:'Cell 1',exact:true});
   await card.getByRole('button',{name:'Open match',exact:true}).click().then(()=>expect(firstCell).toBeEnabled());
   await ensureMatchMenuOpen(page);
@@ -123,4 +126,5 @@ test('match names and playable packages download without catalog entries and sur
   await expect(page.getByTestId('game-stage').locator('g[aria-label="X"]')).toHaveCSS('opacity','1');
   await expectPaintedMarks(page,1);
   await expect(status).toContainText(opponent.display_name);
+  await page.screenshot({path:info.outputPath('match-synced-move.png')});
 });
