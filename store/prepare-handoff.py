@@ -81,7 +81,6 @@ def main():
         if block not in (root / doc).read_text(encoding='utf-8'):
             raise ValueError(f'Update public URL map in {doc}')
     result.update(
-        approval='Both stores conditionally authorized on 2026-12-22. Hold material unresolved issues.',
         evidence='review/OWNER-INPUTS.md', aiSharing='review/PRIVACY.md',
         contactDiscovery={'optional': True, 'linkedToAccount': True,
                           'selection': 'Preselect available entries for matching only. Confirm before upload. Never preselect invitation recipients.',
