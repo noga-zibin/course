@@ -229,6 +229,22 @@ RELEASE_VERIFICATION_INSTRUCTIONS = (
     "Use pending_user for verification only when a reporter action is needed and the reporter "
     "can access a release known to contain the fix."
 )
+AUDIT_EVIDENCE_INSTRUCTIONS = (
+    "Use created for event chronology and use packet order for the distinct run IDs. "
+    "attempts, due, priority, finished and delivered are job values as of snapshot_at. "
+    "The packet may show only part of a run's history. A review started event records "
+    "worker progress and does not establish that an agent launched. "
+    "The worker can set delivered when completing a job with no separate delivery payload. "
+    "Do not use that field as evidence of player receipt. A pending outcome can queue a "
+    "separate follow-up before the parent review completes. Distinguish that planned "
+    "check from a retry of the same run. Compare due with snapshot_at before judging an "
+    "unfinished job late.\n"
+    "A trusted report file is a report snapshot and can be shared by several runs. "
+    "Use its dated turns and the event times when attributing replies and outcomes. "
+    "An unchanged pending verification phase can record progress without a new reply. "
+    "Use revisit only for a completed outcome that needs correction. A queued or "
+    "in-flight run already has work pending."
+)
 
 
 def checked_result(result, contactable, *, handled_reply=False, current_state=None):
@@ -769,7 +785,9 @@ def evaluate(state, config):
             attach_audit_evidence(review.BugAPI(config), packet, path.parent)
             path.write_text(json.dumps(packet))
             prompt = agent.agent_text("feedback/audit", path=path, count=len(known))
-            result = agent.invoke(repo, prompt + "\n".join(known), agent.AUDIT)
+            result = agent.invoke(repo, "\n\n".join((
+                prompt, AUDIT_EVIDENCE_INSTRUCTIONS, "\n".join(known),
+            )), agent.AUDIT)
         reviews = result["reviews"]
         if (not isinstance(result["findings"], str) or not result["findings"].strip() or
                 not isinstance(result["changes"], str) or not isinstance(reviews, list)
