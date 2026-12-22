@@ -160,6 +160,9 @@ export default function Paired(){
             registered('Claim')===(state==='ready')&&claimed===(state==='claimed'),'daily missions, milestone and challenge controls');
         }
         if(state==='error')await waitForLayout(()=>registered('Try again'),'unavailable challenge');
+        if(state==='build-error')await waitForLayout(
+          ()=>globalThis.reviewNotice==='History unavailable'&&buttonReady('Try again'),
+          'Build history error and enabled retry');
         if(state==='platform-edge-analytics')await waitForLayout(
           ()=>chartSizes.has(1)&&registered('Zoom in'),'populated analytics graph');
         if(state==='platform-edge-analytics-error')await waitForLayout(

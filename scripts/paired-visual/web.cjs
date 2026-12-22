@@ -82,6 +82,14 @@ async function expectFullButton(button){
           if(key==='platform-chat-games'){
             await page.getByText('Game suggestions unavailable',{exact:true}).waitFor({state:'visible'});
           }
+          if(key==='build-error'){
+            const notice=page.getByRole('alert');
+            const retry=page.getByRole('button',{name:'Try again',exact:true});
+            await expect(notice).toHaveText('History unavailable');
+            await expect(notice).toBeVisible();
+            await expect(retry).toBeEnabled();
+            await expectFullButton(retry);
+          }
           const step=result.walkthroughStep;
           if(step>1&&step<15&&step%2===1){
             // A working callback can still belong to a clipped or split row.
