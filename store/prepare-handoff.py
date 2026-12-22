@@ -50,8 +50,8 @@ def main():
             'provider': 'OpenAI',
             'builder': 'Ask before first send. Choices follow the account across devices. Withdraw under Account for future messages.',
             'personalAgent': 'Separate consent covers requests, recent history, notes, activity, relevant chats, friends and match views. Confirm web searches separately. Withdraw in Account.',
-            'manualFeedback': 'Confirm each submission or reply. Screenshots can be removed.',
-            'automaticReports': 'Ask at the first reportable error. Remember permission or refusal per account and device. Turning off in Account clears queued automatic reports.',
+            'manualFeedback': 'Separate report consent. Verify remembered choices and withdrawal. Screenshots can be removed.',
+            'automaticReports': 'Ask at the first reportable error. Remember permission or refusal across devices for the account. Turning off in Account clears queued automatic reports.',
         },
         'reviewGuidesOnly': [asset(root / 'review' / f'{store}-guide.mp4') for store in ('apple', 'play')],
         'contactDiscovery': {
