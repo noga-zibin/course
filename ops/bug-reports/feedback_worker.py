@@ -231,6 +231,10 @@ RELEASE_VERIFICATION_INSTRUCTIONS = (
     "A merge, passing build, or check on another surface does not establish live behavior. "
     "If the worker can continue checking for a release that contains the fix or can verify the "
     "behavior after rollout, use pending_verification and record the next check. "
+    "When a qualifying release is available but the required verification environment is "
+    "unavailable, record the missing access or equipment and what would make the check "
+    "possible. Identify what the scheduled follow-up can establish. Reuse recorded release "
+    "and surface results while their evidence still applies. "
     "Use pending_user for verification only when a reporter action is needed and the reporter "
     "can access a release known to contain the fix."
 )
