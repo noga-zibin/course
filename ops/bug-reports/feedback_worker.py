@@ -15,6 +15,7 @@ import sys
 import uuid
 import threading
 import time
+import urllib.error
 import urllib.parse
 
 import feedback_agent as agent
@@ -563,6 +564,9 @@ def trusted_turn(state, config, job, row, evidence, api, policy):
 
 
 def process(state, config, job):
+    with queue.database(state) as db:
+        # Time each worker attempt, including failures before review preparation.
+        log_event(db, job["seq"], "worker attempt started")
     api = review.BugAPI(config)
     row = api.get(job["report"], include_deleted=True)
     if row.get("status") == "deleted":
@@ -682,6 +686,8 @@ def failed(state, job, phase, exc):
         error += ": " + str(exc)
     elif isinstance(exc, BuildRouteUnavailable):
         error = "Build poll: HTTP 404, using capped backoff"
+    elif isinstance(exc, urllib.error.URLError) and isinstance(exc.reason, TimeoutError):
+        error += " (timeout)"
     elif isinstance(exc, RuntimeError) and str(exc).startswith("Bug-report API returned HTTP "):
         error += " " + str(exc).split()[-1]
     delay = min(1800, 15 * 2 ** min(job["attempts"], 7))

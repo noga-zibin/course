@@ -4,6 +4,7 @@ import importlib
 import json
 from pathlib import Path
 from unittest.mock import Mock
+from urllib.error import URLError
 
 import pytest
 
@@ -96,7 +97,7 @@ def test_restart_after_report_write_finishes_outbox_without_another_agent(worker
         job = db.execute("SELECT * FROM jobs").fetchone()
         assert job["finished"] and job["delivery"] is None
         assert [r[0] for r in db.execute("SELECT kind FROM activity ORDER BY id")] == [
-            "queued", "review started", "review completed"]
+            "queued", "worker attempt started", "review started", "review completed"]
 
 
 def test_manual_report_starts_without_a_public_placeholder(worker, tmp_path, monkeypatch):
@@ -167,7 +168,7 @@ def test_stale_followup_is_superseded_without_starting_review(worker, tmp_path, 
     with worker.queue.database(tmp_path) as db:
         assert db.execute("SELECT finished FROM jobs").fetchone()[0] is not None
         assert [row["kind"] for row in db.execute("SELECT kind FROM activity ORDER BY id")] == [
-            "queued", "review superseded"]
+            "queued", "worker attempt started", "review superseded"]
 
 
 @pytest.mark.parametrize("already_queued", [False, True])
@@ -193,7 +194,7 @@ def test_stale_reply_uses_the_current_arrival_version(worker, tmp_path, monkeypa
         assert json.loads(pending[0]["input"]) == {"version": new}
         assert [row["kind"] for row in db.execute(
             "SELECT kind FROM activity WHERE job=? ORDER BY id", (job["seq"],)
-        )] == ["queued", "review started", "review superseded"]
+        )] == ["queued", "worker attempt started", "review started", "review superseded"]
 
 
 def test_no_verified_closure_without_commit_or_email(worker):
@@ -233,6 +234,30 @@ def test_retry_records_only_safe_validation_details(worker, tmp_path, capsys):
     log = capsys.readouterr().out
     assert "ReviewResultError: Unknown outcome" in log
     assert "private report text" not in log
+
+
+def test_retry_activity_distinguishes_wrapped_timeouts(worker, tmp_path, monkeypatch, capsys):
+    with worker.queue.database(tmp_path) as db:
+        worker.queue.enqueue(db, "a" * 32, "one", "submission")
+        job = db.execute("SELECT * FROM jobs").fetchone()
+    api = Mock()
+    api.get.side_effect = [URLError(TimeoutError("private error detail")),
+                           URLError(OSError("private error detail"))]
+    monkeypatch.setattr(worker.review, "BugAPI", lambda *_: api)
+
+    for _ in range(2):
+        with pytest.raises(URLError) as failure:
+            worker.process(tmp_path, {}, job)
+        worker.failed(tmp_path, job, "review", failure.value)
+        with worker.queue.database(tmp_path) as db:
+            job = db.execute("SELECT * FROM jobs").fetchone()
+
+    with worker.queue.database(tmp_path) as db:
+        events = [row["kind"] for row in db.execute("SELECT kind FROM activity ORDER BY id")]
+    assert events == ["queued", "worker attempt started", "review: URLError (timeout)",
+                      "worker attempt started", "review: URLError"]
+    assert job["attempts"] == 2
+    assert "private error detail" not in capsys.readouterr().out
 
 
 def test_missing_build_route_records_retry_episode_and_escalation(worker, tmp_path):
