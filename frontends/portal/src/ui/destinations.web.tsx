@@ -10,6 +10,7 @@ let loading:Promise<Site>|undefined;
 function loadSite() {
   return loading??=import('./portalSite').then(module=>{
     site=module.destinations;
+    performance.mark('buildplay-site-ready');
     // Registration precaches both scripts. Do it after the download so
     // the worker cannot start another copy while login is still painting.
     if(!document.getElementById('declarative-spec'))installWebApp();
@@ -23,6 +24,7 @@ function loadSite() {
 export function warmSiteAfterLogin() {
   // Effects can run before the browser paints. Wait for a frame containing
   // the enabled login controls, then start the download without remounting them.
+  if(site||loading)return;
   let frame=requestAnimationFrame(()=>{
     frame=requestAnimationFrame(()=>{
       performance.mark('buildplay-login-ready');

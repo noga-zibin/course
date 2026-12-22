@@ -265,7 +265,11 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
   useEffect(()=>{setOnlineSetup(false);setSetupError('');},[game?.id,p.account?.id]);
   useEffect(()=>{
     if(Platform.OS==='web')return;
-    const idle=requestIdleCallback(()=>{void import('./MatchStage').then(module=>module.preparePresentationRuntime()).catch(()=>{});});
+    // A nested dynamic import makes Metro put the board and animation
+    // libraries into the shared login entry, even for this native-only task.
+    const idle=requestIdleCallback(()=>{
+      void Promise.resolve().then(()=>(require('./MatchStage') as typeof import('./MatchStage')).preparePresentationRuntime()).catch(()=>{});
+    });
     return ()=>cancelIdleCallback(idle);
   },[]);
   if(!game){

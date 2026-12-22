@@ -34,6 +34,25 @@ try {
     await email.click();
     await page.getByRole('textbox', {name: 'Email', exact: true}).click({trial: true});
     console.log({sample, extraStep, emailFieldUsableMs: await page.evaluate(() => Math.round(performance.now()))});
+    await page.waitForFunction(()=>performance.getEntriesByName('buildplay-site-ready').length>0 && navigator.serviceWorker.controller!==null);
+    const stages=()=>page.evaluate(()=>({
+      loginPaintMs:Math.round(performance.getEntriesByName('buildplay-login-ready')[0]?.startTime),
+      siteReadyMs:Math.round(performance.getEntriesByName('buildplay-site-ready')[0]?.startTime),
+      bundles:performance.getEntriesByType('resource')
+        .filter(r=>new URL(r.name).pathname.includes('/_expo/static/js/web/'))
+        .map(r=>({file:new URL(r.name).pathname.split('/').pop(),startMs:Math.round(r.startTime),
+          endMs:Math.round(r.responseEnd),encodedBytes:r.encodedBodySize,transferBytes:r.transferSize})),
+    }));
+    console.log(JSON.stringify({sample,cold:await stages()}));
+    const cached=[];
+    page.on('response',response=>{
+      if(response.fromServiceWorker()&&response.url().includes('/_expo/static/js/web/'))cached.push(new URL(response.url()).pathname);
+    });
+    await page.goto('https://buildplay.fun/portal',{waitUntil:'commit'});
+    await page.getByRole('button',{name:'Play as guest',exact:true}).click({trial:true});
+    const guestUsableMs=await page.evaluate(()=>Math.round(performance.now()));
+    await page.waitForFunction(()=>performance.getEntriesByName('buildplay-site-ready').length>0);
+    console.log(JSON.stringify({sample,warm:{guestUsableMs,cached,...await stages()}}));
     await context.close();
   }
 } finally {

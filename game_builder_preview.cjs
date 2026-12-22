@@ -9,7 +9,7 @@ async function render(browser, app, {document, frames, cover}) {
   page.setDefaultTimeout(8000);
   const origin = 'http://localhost';
   const entry = JSON.parse(fs.readFileSync(path.join(app, 'entry.json'), 'utf8'));
-  const assets = new Set(['/static/app/compat.js', ...entry.scripts, ...entry.styles]);
+  const assets = new Set(['/static/app/compat.js', ...entry.scripts, ...entry.styles, ...(entry.chunks || [])]);
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
