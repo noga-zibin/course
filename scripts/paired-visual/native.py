@@ -10,7 +10,7 @@ from xml.etree import ElementTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from visual_policy import action_advisory
-from notice import daily_reward_visible, daily_standings_visible, has_contrast, reactions_visible, toolbar_board_visible
+from notice import daily_reward_visible, daily_standings_visible, has_contrast, reactions_visible, toolbar_board_visible, wide_picker_ready
 
 device, folder = sys.argv[1:]
 android = device == 'android'
@@ -164,6 +164,13 @@ def ios_frame(index, result):
                 image.close()
                 continue
             result['failure']=result.get('failure') or 'iOS notification still visible'
+        # Wait on the mounted screen before request_ios advances the app.
+        if image.width == 2752 and not wide_picker_ready(keys[index], image):
+            if attempt < 3:
+                print('Waiting for picker buttons to paint',index,flush=True)
+                image.close()
+                continue
+            result['failure']=result.get('failure') or 'Picker buttons not painted'
         if keys[index] in ('today-ranked+Leaderboard', 'today-ranked+Leaderboard+Yesterday'):
             if not daily_standings_visible(image, keys[index].endswith('+Yesterday')):
                 if attempt < 3:

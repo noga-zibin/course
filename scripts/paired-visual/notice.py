@@ -51,6 +51,26 @@ def picker_error(image, split=True):
                for y,n in enumerate(rows))
 
 
+def wide_picker_ready(key, image):
+    # React can report layout before the landscape iPad presents the picker.
+    # Check for lettering in each row of the rightmost button column. The
+    # invite-only list and the closed phone form leave these columns empty.
+    if key == 'messages+New chat':
+        left, right = 225, 305
+        rows = (619, 703, 749)  # Select, Select, Unblock
+    elif key == 'platform-edge-region+Choose phone country or region':
+        left, right = 740, 925
+        rows = (605, 655, 705, 755)  # four rows of calling codes
+    else:
+        return True
+    scale = image.width // 1376
+    for y in rows:
+        box = (left*scale, (y-18)*scale, right*scale, (y+18)*scale)
+        if sum(image.crop(box).convert('L').histogram()[165:]) < 40*scale*scale:
+            return False
+    return True
+
+
 def daily_standings_visible(image, yesterday):
     # The first row can report layout while UIKit still displays Loading…
     # or the previously selected day. Count separate bands of the blue
