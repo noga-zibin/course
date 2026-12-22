@@ -25,6 +25,15 @@ test('shared interface dictionaries cover every locale with the same parameters'
   }
   for(const identifier of ['buildplay.navigation.v2','https:','http:','buildplay:'])assert.ok(!Object.hasOwn(copy,identifier));
 });
+test('offline dictionaries include the account, sound, challenge, walkthrough and chat controls',()=>{
+  // The per-locale checks above cannot detect a phrase absent from every dictionary.
+  for(const phrase of [
+    'Theme','Default','Game Night','Get chat messages, incoming calls, invitations, and match updates.',
+    'Sound off','Sound on','Sound effects are quiet and only play for new moves.',
+    'Play today’s challenge','Begin play','Replay walkthrough','Playback speed: {speed}×',
+    'Skip to next explanation','New chat','Your user code · {code}','Conversation options','Emoji',
+  ])assert.ok(Object.hasOwn(copy,phrase),phrase);
+});
 test('all seven translations work offline for missing catalog keys and the bundled game',async()=>{
   const values=new Map<string,string>();
   Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:(key:string)=>values.get(key)??null,setItem:(key:string,value:string)=>values.set(key,value)}});

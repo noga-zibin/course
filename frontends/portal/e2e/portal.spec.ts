@@ -37,6 +37,10 @@ test('host controls and the offline starter game retain all eight languages with
     const language=page.getByRole('button').filter({hasText:endonym});await language.last().click();
     await expect(page.locator('html')).toHaveAttribute('lang',locale);await expect(page.locator('html')).toHaveAttribute('dir',locale==='ar'?'rtl':'ltr');
     // Each locale can fit the same layout while changing every label.
+    for(const option of ['Default','Game Night']){
+      const name=`${copy('Theme',locale)}: ${copy(option,locale)}`;
+      await expect(page.getByRole('button',{name,exact:true})).toHaveText(copy(option,locale));
+    }
     await page.screenshot({path:info.outputPath(`account-language-${locale}.png`)});
     await page.getByRole('button',{name:copy('Close dialog',locale),exact:true}).click();
     await expect(page.getByRole('button',{name:copy('Suggest a move',locale),exact:true})).toBeVisible();
@@ -68,16 +72,19 @@ test('host controls and the offline starter game retain all eight languages with
         const preference=()=>page.evaluate(()=>localStorage.getItem('buildplay:game-sounds:v1'));
         await showFully(soundRow);
         await expect(explanation).toHaveText(/\S/);
+        await expect(explanation).toHaveText(copy('Sound effects are quiet and only play for new moves.',locale));
         await expect(explanation).toBeInViewport({ratio:1});
         await expect(sound).toBeEnabled();
         await expect(sound).toHaveAttribute('aria-pressed','false');
         const muted=await sound.innerText();
+        await expect(sound).toContainText(copy('Sound off',locale));
         expect(muted.trim()).not.toBe('');
         await page.screenshot({path:info.outputPath(`sound-off-${locale}.png`)});
         await sound.click();
         await expect(sound).toHaveAttribute('aria-pressed','true');
         await expect(sound).toHaveText(/\S/);
         await expect(sound).not.toHaveText(muted);
+        await expect(sound).toContainText(copy('Sound on',locale));
         await expect.poll(preference).toBe('on');
         await expect(soundRow).toBeInViewport({ratio:1});
         await page.screenshot({path:info.outputPath(`sound-on-${locale}.png`)});
