@@ -149,8 +149,8 @@ test('Build identifies a queued message and clears the notice for the next draft
   const text='Add a practice board.';
   await page.route('**/bug-reports',route=>route.request().postDataJSON().text===text
     ?route.abort('internetdisconnected'):route.continue());
-  await page.goto('/portal#build');
   const input=page.getByRole('textbox',{name:'What game do you want to make?'});
+  await page.goto('/portal#build').then(()=>expect(input).toBeInViewport({ratio:1}));
   await input.fill(text);
   await page.getByRole('button',{name:'Start conversation',exact:true}).click();
   await page.getByRole('button',{name:'Allow and send',exact:true}).click();
