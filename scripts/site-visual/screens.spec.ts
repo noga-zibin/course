@@ -133,13 +133,32 @@ for(const member of [false,true]){
       const panels=await page.evaluateHandle(()=>Array.from(document.querySelectorAll<HTMLElement>('#root *')).filter(el=>
         el.clientHeight>100&&el.scrollHeight>el.clientHeight+5&&/auto|scroll/.test(getComputedStyle(el).overflowY)));
       const count=await panels.evaluate(els=>els.length);
+      const store=member&&screen==='store';
+      const completeCards=new Set<string>();
       for(let i=0;i<count;i++){
-        const height=await panels.evaluate((els,i)=>els[i].clientHeight,i);
-        const limit=await panels.evaluate((els,i)=>els[i].scrollHeight,i);
-        for(let y=height-60;y<limit;y+=height-60){
+        const offsets=await panels.evaluate((els,{i,store})=>{
+          const panel=els[i],height=panel.clientHeight,limit=panel.scrollHeight;
+          const positions:number[]=[];
+          for(let y=height-60;y<limit;y+=height-60)positions.push(y);
+          if(store){
+            // Keep every regular scroll checkpoint. A portrait can straddle
+            // two of them, so also align any uncovered row with the panel.
+            positions.push(0);
+            const origin=panel.getBoundingClientRect().top-panel.scrollTop;
+            for(const card of panel.querySelectorAll('[data-testid^="store-item-avatar-"]')){
+              const box=card.getBoundingClientRect();
+              if(!positions.some(y=>{
+                const top=origin+Math.min(y,limit-height);
+                return box.top>=top+2&&box.bottom<=top+height-2;
+              }))positions.push(Math.max(0,Math.floor(box.top-origin)-8));
+            }
+          }
+          return positions.sort((a,b)=>a-b);
+        },{i,store});
+        for(const y of offsets){
           await panels.evaluate((els,{i,y})=>{els[i].scrollTop=y;},{i,y});
           await page.waitForTimeout(120);
-          if(member&&screen==='store'){
+          if(store){
             // Consecutive rows share the same geometry but contain different artwork.
             const artwork=page.getByTestId('store-avatar-art');
             await expect.poll(()=>artwork.evaluateAll(slots=>slots.every(slot=>{
@@ -152,12 +171,23 @@ for(const member of [false,true]){
               const box=image.getBoundingClientRect();
               return box.top<innerHeight&&box.bottom>0;
             }).map(image=>(image as HTMLImageElement).decode())));
+            const visible=await panels.evaluate((els,i)=>{
+              const bounds=els[i].getBoundingClientRect();
+              return Array.from(els[i].querySelectorAll<HTMLElement>('[data-testid^="store-item-avatar-"]'))
+                .filter(card=>{
+                  const box=card.getBoundingClientRect();
+                  return box.width>0&&box.height>0&&box.top>=Math.max(0,bounds.top)&&box.bottom<=Math.min(innerHeight,bounds.bottom)
+                    &&box.left>=Math.max(0,bounds.left)&&box.right<=Math.min(innerWidth,bounds.right);
+                }).map(card=>card.getAttribute('data-testid')!);
+            },i);
             await page.screenshot({path:info.outputPath(`store-panel-${i}-${y}.png`)});
+            for(const id of visible)completeCards.add(id);
           }
           await expect(page.locator('body')).toBeVisible();
         }
       }
       await panels.dispose();
+      if(store)expect(completeCards.size).toBe(105);
       if(member&&screen==='streak'){
         await showFully(page.getByTestId('daily-seed-card'));
         await expectDailyChallengeCover(page);
