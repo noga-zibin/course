@@ -184,13 +184,13 @@ export function DialogContent({title,children,onClose,wide,avoidKeyboard,bottomC
   const shade=[styles.modalShade,drawer&&{direction:'ltr' as const,alignItems:'flex-start' as const,padding:0},fullScreen&&{padding:0},fullScreen&&hideHeader&&{backgroundColor:colors.background},!drawer&&bottomClearance?{paddingBottom:bottomClearance}:undefined];
   return avoidKeyboard&&Platform.OS!=='web'?<KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':'height'} style={shade}>{content}</KeyboardAvoidingView>:<View style={shade}>{content}</View>;
 }
-export function Dialog({visible,fixedBody,title,children,onClose,onDismiss,wide,reporting,instant,bottomClearance,drawer,fullScreen,hideHeader,headerAction,drawerFooter,scrollRef}: {visible:boolean;fixedBody?:boolean;title:string;children:ReactNode;onClose?:()=>void;onDismiss?:()=>void;wide?:boolean;reporting?:boolean;instant?:boolean;bottomClearance?:number;drawer?:boolean;fullScreen?:boolean;hideHeader?:boolean;headerAction?:ReactNode;drawerFooter?:ReactNode;scrollRef?:React.Ref<React.ComponentRef<typeof ScrollView>>}) {
+export function Dialog({visible,fixedBody,title,children,onClose,onShow,onDismiss,wide,reporting,instant,bottomClearance,drawer,fullScreen,hideHeader,headerAction,drawerFooter,scrollRef}: {visible:boolean;fixedBody?:boolean;title:string;children:ReactNode;onClose?:()=>void;onShow?:()=>void;onDismiss?:()=>void;wide?:boolean;reporting?:boolean;instant?:boolean;bottomClearance?:number;drawer?:boolean;fullScreen?:boolean;hideHeader?:boolean;headerAction?:ReactNode;drawerFooter?:ReactNode;scrollRef?:React.Ref<React.ComponentRef<typeof ScrollView>>}) {
   const id=useRef(Symbol('dialog')).current,captureView=useRef<React.ComponentRef<typeof View>>(null),report=useNativeBugReport();
   useLayoutEffect(()=>{if(visible&&!reporting)return registerDialog(id,captureView);},[visible,reporting,id]);
   // Web fade-out keeps focusable controls mounted after close, including when
   // another dialog opens immediately. Remove the closed web modal at once.
   if(Platform.OS==='web'&&!visible)return null;
-  return <Modal visible={visible} transparent animationType={reporting||instant?'none':'fade'} onDismiss={onDismiss} onRequestClose={()=>{if(report)report.onClose();else onClose?.();}} accessibilityViewIsModal accessibilityLabel={title}>
+  return <Modal visible={visible} transparent animationType={reporting||instant?'none':'fade'} onShow={onShow} onDismiss={onDismiss} onRequestClose={()=>{if(report)report.onClose();else onClose?.();}} accessibilityViewIsModal accessibilityLabel={title}>
     <NativeGestureRoot>
       <View ref={captureView} collapsable={false} style={{flex:1}}>
         <View style={{flex:1}} accessibilityElementsHidden={Boolean(report&&!reporting)} importantForAccessibility={report&&!reporting?'no-hide-descendants':'auto'}>

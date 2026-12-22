@@ -2,7 +2,7 @@ import {attachmentName} from '../core/attachment-name';
 import {DeferredPhoto} from './PagedScrollView';
 import React,{useEffect,useMemo,useState} from 'react';
 import {Image,Platform,Pressable} from 'react-native';
-import {useVideoPlayer,VideoView} from 'expo-video';
+import {ChatVideoDialog} from './ChatVideoDialog.native';
 import {File,Directory,Paths} from 'expo-file-system';
 import {shareAsync} from 'expo-sharing';
 import {randomUUID} from 'expo-crypto';
@@ -14,25 +14,6 @@ import {copyText} from '../platform/i18n';
 
 const nativeViewer=requireOptionalNativeModule<{openChatAttachment?:(uri:string,mime:string)=>Promise<boolean>}>('LegacyPortal');
 
-function Movie({uri}:{uri:string}){
-  // Preparing a source before the Android dialog is measured starts the
-  // decoder on a temporary surface. Attach the empty player first so the
-  // codec delivers its first frame to the visible surface.
-  const {run}=useApp();
-  const [ready,setReady]=useState(Platform.OS!=='android');
-  const player=useVideoPlayer(Platform.OS==='android'?null:uri);
-  useEffect(()=>{
-    if(!ready)return;
-    let closed=false;
-    void run(async()=>{
-      if(Platform.OS==='android')await player.replaceAsync(uri);
-      if(!closed)player.play();
-    });
-    return ()=>{closed=true;};
-  },[ready,player,uri,run]);
-  return <VideoView player={player} nativeControls useExoShutter
-    onLayout={ready?undefined:({nativeEvent:{layout}})=>{if(layout.width&&layout.height)setReady(true);}} style={{flex:1}}/>;
-}
 type MediaProps={url:string;kind:string;name:string};
 export function ChatAttachment(props:MediaProps){
   const media=<Media {...props}/>;
@@ -87,8 +68,6 @@ function Media({url,kind,name}:MediaProps){
         setOpeningViewer(false);
       }
     }))}>{loading?'Loading attachment…':kind==='movie'?'Play video':name}</Button>
-    {movie&&<Dialog visible instant fullScreen title={copyText('Video')} onClose={()=>setMovie(null)}>
-      <Movie uri={movie.uri}/>
-    </Dialog>}
+    {movie&&<ChatVideoDialog uri={movie.uri} onClose={()=>setMovie(null)}/>}
   </>;
 }

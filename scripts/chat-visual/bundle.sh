@@ -40,9 +40,9 @@ sed -i '/^  const player=useVideoPlayer/a\
     const listener=player.addListener("playToEnd",()=>setEnded(true));\
     return ()=>listener.remove();\
   },[player]);
-s/<VideoView player={player}/<VideoView testID={ended?"chat-video-ended":undefined} player={player}/' src/ui/ChatAttachment.native.tsx
-grep -q 'player.addListener("playToEnd"' src/ui/ChatAttachment.native.tsx
-grep -q chat-video-ended src/ui/ChatAttachment.native.tsx
+s/<VideoView player={player}/<VideoView testID={ended?"chat-video-ended":undefined} player={player}/' src/ui/ChatVideoDialog.native.tsx
+grep -q 'player.addListener("playToEnd"' src/ui/ChatVideoDialog.native.tsx
+grep -q chat-video-ended src/ui/ChatVideoDialog.native.tsx
 sed -i 's/expanded={animalsOpen}/testID={animalsOpen?"chat-emoji-open":"chat-emoji-closed"} expanded={animalsOpen}/' src/ui/Chats.tsx
 grep -q chat-emoji-closed src/ui/Chats.tsx
 # iOS exposes the keyboard return key as another button called Send.
