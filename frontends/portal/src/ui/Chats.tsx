@@ -987,7 +987,7 @@ function Inbox({onRoomChange,onPageBack,matchReactionId,initialMembers,shared,re
   const missed=p.attentionCounts?.calls??0;
   const conversationList=<View style={s.listContent}>
       <Row>
-        <Button compact icon={<NavigationGlyph kind={compose?'chevronDown':'plus'} size={18}/>} onPress={()=>{setCompose(!compose);setRoom(null);if(room)onRoomChange?.('');}}>{compose?copyText('Inbox'):copyText('New chat')}</Button>
+        <Button compact icon={<NavigationGlyph kind={compose?'chevronDown':'plus'} size={18} color={colors.ink}/>} onPress={()=>{setCompose(!compose);setRoom(null);if(room)onRoomChange?.('');}}>{compose?copyText('Inbox'):copyText('New chat')}</Button>
         {!compose&&p.presentation?.menu.includes('calls')!==false&&<>
         <Button testID="chat-calls" compact secondary icon={<NavigationGlyph kind="calls" size={18}/>}
           onPress={()=>navigate('calls')}>{pageLabels.calls()}</Button>
