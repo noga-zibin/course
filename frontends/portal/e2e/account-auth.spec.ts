@@ -540,6 +540,7 @@ test('verified link asks before merging and lets the player stay or switch witho
   });
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await page.evaluate(()=>(window as any).__testGoogle.token='other');
+  const accountDialog=page.getByRole('dialog',{name:'Account menu',exact:true});
   for(const [index,label] of ['Stay on current account','Sign out and switch accounts'].entries()){
     await selectDrawerItem(page,'account');
     const confirmation=await openLinkConfirmation(page);
@@ -553,17 +554,21 @@ test('verified link asks before merging and lets the player stay or switch witho
     await expect(dialog.getByRole('button',{name:'Merge accounts permanently'})).toBeVisible();
     expect(actions).toHaveLength(index);
     expect(await page.evaluate(()=>localStorage.getItem('game-platform.current-account.v1'))).toBe(alice.id);
-    await dialog.getByRole('button',{name:label}).click();
+    await dialog.getByRole('button',{name:label}).click().then(async()=>{
+      if(label==='Sign out and switch accounts'){
+        // saveLogin publishes the account before the menu closes and Games reloads.
+        // Capture the switched account only after its catalog has painted.
+        await expect(accountDialog).toBeHidden();
+        await expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveAccessibleDescription(bob.display_name);
+        await expect(page.getByTestId('daily-seed-card')).toBeVisible();
+        await waitForAccountCatalog(page);
+      }
+    });
     await expect(dialog).toHaveCount(0);
     await expect.poll(()=>actions.length).toBe(index+1);
   }
   expect(actions).toEqual(['keep','switch']);
   await expect.poll(()=>page.evaluate(()=>localStorage.getItem('game-platform.current-account.v1'))).toBe(bob.id);
-  const accountDialog=page.getByRole('dialog',{name:'Account menu',exact:true});
-  // saveLogin publishes the new account before the merge flow calls onClose.
-  // Wait for that close before reopening the new profile for inspection.
-  await expect(accountDialog).toBeHidden();
-  await expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveAccessibleDescription(bob.display_name);
   await selectDrawerItem(page,'account');
   const switched=accountDialog.getByRole('heading',{name:bob.display_name,exact:true});
   await showFully(switched);
