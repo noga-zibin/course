@@ -161,10 +161,14 @@ async function openRoom(page:Page,account:any,group=false,now?:number){
     return route.fulfill({json:{items,room,older:null}});
   });
   await page.goto('/portal#chat='+room.id).then(async()=>{
-    await expect(page.getByTestId('chat-transcript')).toContainText(items[0].text);
-    if(page.viewportSize()!.width>=820){
-      await expect(page.getByText(group?'Ada: Video call':'Video call',{exact:true})).toBeInViewport({ratio:1});
-    }
+    // The gallery checkpoints each awaited assertion. Require both panes
+    // together so a slow inbox cannot leave an intermediate empty capture.
+    await Promise.all([
+      expect(page.getByTestId('chat-transcript')).toContainText(items[0].text),
+      page.viewportSize()!.width>=820
+        ?expect(page.getByText(group?'Ada: Video call':'Video call',{exact:true})).toBeInViewport({ratio:1})
+        :undefined,
+    ]);
   });
   await expect(page.getByText('Join call',{exact:true})).toBeVisible();
 }
@@ -255,11 +259,13 @@ for(const mode of ['Audio','Video']){
     await button('Minimize').click().then(async()=>{
       await tile.waitFor({state:'visible'});
       await waitForCamera();
-      await expect(page.getByText('Outgoing · '+mode+' call',{exact:true})).toBeInViewport({ratio:1});
-      if(page.viewportSize()!.width>=820){
-        const previewRow=page.getByRole('button').filter({hasText:'Ada'}).filter({hasText:mode+' call'});
-        await expect(previewRow.getByLabel('Sent',{exact:true})).toBeInViewport({ratio:1,timeout:15000});
-      }
+      const previewRow=page.getByRole('button').filter({hasText:'Ada'}).filter({hasText:mode+' call'});
+      await Promise.all([
+        expect(page.getByText('Outgoing · '+mode+' call',{exact:true})).toBeInViewport({ratio:1}),
+        page.viewportSize()!.width>=820
+          ?expect(previewRow.getByLabel('Sent',{exact:true})).toBeInViewport({ratio:1,timeout:15000})
+          :undefined,
+      ]);
     });
     const day=page.getByTestId('chat-pinned-day');
     await expect(day).toBeInViewport({ratio:1});
