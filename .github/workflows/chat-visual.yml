@@ -163,21 +163,18 @@ jobs:
       fail-fast: false
       # Seven Mac jobs in four deployments expired before runner assignment.
       # Spread the three hosted Mac requests over the shorter Pixel jobs.
-      # Each device still gets a fresh runner and its full capture budget.
+      # Each matched device gets a fresh runner and its full capture budget.
       max-parallel: 3
       matrix:
-        device: ${{ fromJSON(inputs.matched_sizes && '["wide","pixel-phone","pixel-tablet","iphone","pixel-wide","ipad"]' || '["iphone","ipad","pixel"]') }}
+        device: ${{ fromJSON(inputs.matched_sizes && '["wide","pixel-phone","pixel-tablet","iphone","pixel-wide","ipad"]' || '["ios","pixel"]') }}
     continue-on-error: ${{ inputs.revision != '' }}
-    # Intel simulators stalled on basic XCTest queries. Request one Apple
-    # Silicon runner at a time for the two standalone iOS jobs. Keep each
-    # standalone device on a fresh host without serializing the matched Macs.
-    concurrency:
-      group: chat-device-${{ github.run_id }}-${{ github.run_attempt }}-${{ (inputs.matched_sizes || startsWith(matrix.device, 'pixel')) && matrix.device || 'ios' }}
-      cancel-in-progress: false
+    # Five of six standalone Mac requests expired before assignment even
+    # when serialized. Run both fresh simulators on one host, with separate
+    # capture deadlines and uploads. Matched jobs keep their own hosts.
     runs-on: ${{ startsWith(matrix.device, 'pixel') && 'ubuntu-latest' || 'macos-26' }}
-    timeout-minutes: ${{ startsWith(matrix.device, 'pixel') && 22 || (inputs.paired_source || !inputs.matched_sizes) && 45 || 30 }}
+    timeout-minutes: ${{ startsWith(matrix.device, 'pixel') && 22 || matrix.device == 'ios' && 90 || inputs.paired_source && 45 || 30 }}
     env:
-      DEVICE: ${{ matrix.device }}
+      DEVICE: ${{ matrix.device == 'ios' && 'iphone' || matrix.device }}
       MATCHED_SIZES: ${{ inputs.matched_sizes }}
     steps:
       - uses: actions/checkout@v4
@@ -223,6 +220,7 @@ jobs:
         env:
           DIRECT_XCTEST: ${{ inputs.xctest && inputs.matched_sizes }}
         id: walkthrough
+        name: Capture ${{ matrix.device == 'ios' && 'standalone iPhone' || matrix.device }}
         # Reserve time for teardown and artifact upload after the walkthrough.
         timeout-minutes: ${{ inputs.matched_sizes && 28 || 40 }}
         run: bash scripts/chat-visual/device.sh
@@ -242,7 +240,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: chat-${{ matrix.device }}
+          name: chat-${{ env.DEVICE }}
+          if-no-files-found: ${{ matrix.device == 'ios' && 'error' || 'warn' }}
           path: |
             shots/**/*.png
             shots/**/maestro.log
@@ -252,6 +251,34 @@ jobs:
             shots/**/device-logcat.txt
             debug/**/*.png
             debug/**/maestro.log
+          retention-days: 14
+      # Keep the first failure blocking while still collecting iPad evidence.
+      # Use separate paths even if iPhone setup, capture or upload failed.
+      - name: Shut down the standalone iPhone
+        if: ${{ !cancelled() && matrix.device == 'ios' }}
+        timeout-minutes: 2
+        run: xcrun simctl shutdown all
+      - name: Capture standalone iPad
+        if: ${{ !cancelled() && matrix.device == 'ios' }}
+        timeout-minutes: 40
+        env:
+          DEVICE: ipad
+        run: |
+          export RUNNER_TEMP="$RUNNER_TEMP/ipad" GITHUB_WORKSPACE="$GITHUB_WORKSPACE/ipad"
+          mkdir -p "$RUNNER_TEMP" "$GITHUB_WORKSPACE"
+          bash scripts/chat-visual/device.sh
+      - name: Upload standalone iPad
+        if: always() && matrix.device == 'ios'
+        uses: actions/upload-artifact@v4
+        with:
+          name: chat-ipad
+          path: |
+            ipad/shots/**/*.png
+            ipad/shots/**/maestro.log
+            ipad/shots/maestro-errors.log
+            ipad/debug/**/*.png
+            ipad/debug/**/maestro.log
+          if-no-files-found: error
           retention-days: 14
       # Keep the two capture trees and outcomes separate, including when
       # the walkthrough fails. Uninstall chat before loading a fresh app.
@@ -301,8 +328,17 @@ jobs:
           [[ "$SOURCE" =~ ^[0-9]+$ && -z "$BUILD" ]]
           api="repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE"
           gh api "$api" | jq -e '.head_branch=="main" and .path==".github/workflows/chat-visual.yml" and .status=="completed"'
-          gh api "$api/jobs" | jq -e '(["bundle","device (ipad)","device (iphone)","device (pixel)","web"] -
-            [.jobs[] | select(.conclusion=="success") | .name]) == []'
+          # Older standalone runs used two separate iOS jobs.
+          gh api "$api/jobs" | jq -e '
+            [.jobs[] | select(.conclusion=="success") | .name] as $ok |
+            (["bundle","device (pixel)","web"] - $ok == []) and
+            (if any(.jobs[]; .name=="device (ios)") then
+               any(.jobs[]; .name=="device (ios)" and .conclusion=="success" and
+                 (["Capture standalone iPhone","Capture standalone iPad"] -
+                  [.steps[] | select(.conclusion=="success") | .name] == []))
+             else
+               (["device (ipad)","device (iphone)"] - $ok == [])
+             end)'
           echo "Rechecking [existing captures]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$SOURCE). No new device tests ran." >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/download-artifact@v4
         with:
