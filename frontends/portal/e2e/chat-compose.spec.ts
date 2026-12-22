@@ -35,7 +35,7 @@ test('call history shows relative dates and opens private call details',async({p
   const thread='/messenger/rooms/'+room.id;
   await page.route('**'+thread+'/info',r=>r.fulfill({json:room}));
   await page.route(new RegExp(thread+'(?:[?].*)?$'),r=>r.fulfill({json:{items:[],older:null,room}}));
-  await page.goto('/portal#calls');
+  await page.goto('/portal#calls').then(()=>page.getByText('Missed',{exact:true}).waitFor());
   await expect(page.getByRole('heading',{name:'Calls',exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'New call',exact:true})).toBeVisible();
   for(const text of ['12:34 PM','Yesterday','Thursday','Dec 6','Outgoing','No answer','Incoming','Missed']){
@@ -109,7 +109,7 @@ test('chat creation requires another player and sends each recipient once',async
   const room={id:'test-room',title:'',members:{[account.id]:'Chat player',friend:'My friend',opponent:'Previous player'}};
   const historyLoaded=await stubNewConversation(page,room);
   await page.route('**/messenger/rooms',route=>route.fulfill({json:room}));
-  await page.goto('/portal#chats');
+  await page.goto('/portal#chats').then(()=>page.getByRole('button',{name:'New chat',exact:true}).waitFor());
   await page.getByRole('button',{name:'New chat',exact:true}).click();
   await expect(page.getByText('My friend',{exact:true})).toBeVisible();
   await expect(page.getByText('Previous player',{exact:true})).toBeVisible();
@@ -187,7 +187,7 @@ test('Google contact import retries an interrupted upload and shows matched cont
     return route.fulfill({json:{next:null,contacts:saved?[{name:'Private contact name',identifiers:['friend@example.org']}]:[],
       matches:saved?[{id:'friend',name:'BuildPlay friend',identifier:'friend@example.org'}]:[]}});
   });
-  await page.goto('/portal#chats');
+  await page.goto('/portal#chats').then(()=>expect(page.getByRole('button',{name:'Import Google contacts',exact:true})).toBeEnabled());
   const button=page.getByRole('button',{name:'Import Google contacts',exact:true});
   await expect(button).toBeEnabled();
   expect([reads,uploads]).toEqual([0,0]);
@@ -246,7 +246,7 @@ test('opening your own chat link explains who to send it to without accepting or
     const path=new URL(req.url()).pathname;
     if(path.startsWith('/friends/')||['/messenger/rooms','/bug-reports','/client-errors'].includes(path))unexpected.push(path);
   });
-  await page.goto('/user/'+sender.user_code);
+  await page.goto('/user/'+sender.user_code).then(()=>page.getByRole('status').filter({hasText:'You can’t invite yourself.'}).waitFor());
   const notice=page.getByRole('status').filter({hasText:'You can’t invite yourself. Send this link to a friend instead.'});
   await expect(notice).toBeVisible();
   await expect(page.getByRole('button',{name:'Invite friends',exact:true})).toBeVisible();
@@ -364,7 +364,7 @@ test('a cached conversation resumes both cursors and applies a read receipt with
     return route.fulfill({json:{items:[],room,older:null,receipts:{items:params.get('status_after')==='94'?
       [{id:message.id,status:'read',stamp:95}]:[]}}});
   });
-  await page.goto('/portal#chat='+room.id);
+  await page.goto('/portal#chat='+room.id).then(()=>page.getByText(message.text,{exact:true}).waitFor());
   await expect(page.getByText(message.text,{exact:true})).toBeVisible();
   await expect(page.getByLabel('Read',{exact:true})).toBeVisible();
   expect(requested[0]).toBe('after=123&status_after=94');
@@ -532,7 +532,7 @@ test('a single friend code previews the player before opening a direct chat',asy
     expect(route.request().postDataJSON().members).toEqual([friend.id]);
     return route.fulfill({json:room});
   });
-  await page.goto('/portal#chats');
+  await page.goto('/portal#chats').then(()=>page.getByRole('button',{name:'New chat',exact:true}).waitFor());
   await page.getByRole('button',{name:'New chat',exact:true}).click();
   await expect(page.getByLabel('Friend’s user code')).toHaveAttribute('placeholder','Friend’s user code');
   await page.getByLabel('Friend’s user code').fill(friend.user_code.toUpperCase());
@@ -569,7 +569,7 @@ test('New chat keeps the public look on activity failure and refreshes equipped 
     await Promise.all(['player-picture','cosmetic-frame-art-tide','profile-backdrop-image'].map(id=>
       root.getByTestId(id).locator('img').evaluate((image:HTMLImageElement)=>image.decode())));
   };
-  await page.goto('/portal#chats');
+  await page.goto('/portal#chats').then(()=>page.getByRole('button',{name:'New chat',exact:true}).waitFor());
   await page.getByRole('button',{name:'New chat',exact:true}).click().then(()=>decodeLook(recipient));
   // On desktop the small recipient row can be grouped with the empty inbox.
   await expect(recipient).toBeInViewport({ratio:1});
@@ -653,7 +653,7 @@ test('people can watch an active player and manage guest blocking from Account',
   });
 
   async function openPeople(){
-    await page.goto('/portal#chats');
+    await page.goto('/portal#chats').then(()=>page.getByRole('button',{name:'New chat',exact:true}).waitFor());
     await page.getByRole('button',{name:'New chat',exact:true}).click();
   }
   async function openPlayer(person:typeof player){
@@ -715,7 +715,7 @@ test('the attachment button opens the browser picker and sends selected photos, 
     uploaded.push([new URL(request.url()).searchParams.get('filename'),request.headers()['content-type']]);
     await route.fulfill({json:{sent:true}});
   });
-  await page.goto('/portal#chat='+room.id);
+  await page.goto('/portal#chat='+room.id).then(()=>page.getByRole('textbox',{name:'Message',exact:true}).waitFor());
   const message=page.getByRole('textbox',{name:'Message',exact:true});
   await message.fill('Keep this draft');
   const picker=page.getByRole('button',{name:'Add attachment',exact:true});
@@ -932,7 +932,7 @@ test('phone chat keeps Send in view while typing',async({page,request})=>{
   ];
   await page.route(new RegExp(thread+'(?:[?].*)?$'),route=>route.fulfill({json:{items,older:null,room}}));
   await page.route('**/messenger/acknowledge',route=>route.fulfill({json:{ok:true}}));
-  await page.goto('/portal#chat='+room.id);
+  await page.goto('/portal#chat='+room.id).then(()=>page.getByText('Today reply',{exact:true}).waitFor());
   const input=page.getByRole('textbox',{name:'Message',exact:true});
   const send=page.getByRole('button',{name:'Send',exact:true});
   const pinned=page.getByTestId('chat-pinned-day');
@@ -1046,7 +1046,7 @@ test('a chat message sent offline survives navigation and is delivered once on r
   },{times:1});
   const input=page.getByLabel('Message',{exact:true});
   try{
-    await page.goto('/portal#chat='+room.id);
+    await page.goto('/portal#chat='+room.id).then(()=>input.waitFor());
     await expect.poll(()=>waiting).toBe(true);
     await input.fill('Saved for Ada');
     await context.setOffline(true);
@@ -1100,7 +1100,7 @@ test('choosing a conversation for a shared photo reveals the draft after the mes
     return route.fulfill({json:{items:first?items:[],room,older:null}});
   });
 
-  await page.goto('/portal#chats');
+  await page.goto('/portal#chats').then(()=>page.getByRole('button',{name:/Photo recipient/}).waitFor());
   const key='/portal/share/00000000-0000-4000-8000-000000000099?at=1';
   await page.evaluate(async key=>{
     const form=new FormData();
@@ -1109,7 +1109,7 @@ test('choosing a conversation for a shared photo reveals the draft after the mes
     const cache=await caches.open('buildplay-incoming');
     await cache.put(key,new Response(form));
   },key);
-  await page.goto('/portal?incoming='+encodeURIComponent(key));
+  await page.goto('/portal?incoming='+encodeURIComponent(key)).then(()=>page.getByText('Choose a conversation for your shared items.',{exact:true}).waitFor());
   await expect(page.getByText('Choose a conversation for your shared items.',{exact:true})).toBeVisible();
   await page.getByRole('button',{name:/Photo recipient/}).click();
 
@@ -1194,7 +1194,7 @@ test('random chat needs both players and keeps safety controls available',async(
   await page.route(new RegExp(thread+'(?:[?].*)?$'),r=>r.fulfill({json:{
     items:mine&&theirs?[previousCall]:[],older:null,room,communication:communication(),
   }}));
-  await page.goto('/portal#chat='+room.id);
+  await page.goto('/portal#chat='+room.id).then(()=>page.getByRole('button',{name:'Allow chat',exact:true}).waitFor());
   const button=(name:string)=>page.getByRole('button',{name,exact:true});
   const composer=page.getByRole('textbox',{name:'Message'});
   await expect(button('Allow chat')).toBeInViewport();
@@ -1247,7 +1247,7 @@ for(const short of [false,true])test(short?'a short conversation fills its viewp
     }));
     return route.fulfill({json:{room,items,older:before?null:1}});
   });
-  await page.goto('/portal#chat='+room.id);
+  await page.goto('/portal#chat='+room.id).then(()=>page.getByTestId('chat-transcript').getByText('Entry 47',{exact:true}).waitFor());
   const transcript=page.getByTestId('chat-transcript');
   const entry=(index:number)=>transcript.getByText('Entry '+index,{exact:true});
   await expect(entry(47)).toBeInViewport();

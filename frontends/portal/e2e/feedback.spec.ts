@@ -323,10 +323,9 @@ for(const retry of [false,true])test(retry?'feedback history clears a failed pre
     }
     return route.fulfill({json:{items:events.slice(after,after+16),total:events.length,state}});
   });
-  await page.goto('/portal#feedback='+id);
   const history=page.getByTestId('conversation-history');
   const reply=(i:number)=>history.getByText('Reply '+i,{exact:true});
-  await expect(reply(31)).toBeInViewport({ratio:1});
+  await page.goto('/portal#feedback='+id).then(()=>expect(reply(31)).toBeInViewport({ratio:1}));
   await page.screenshot({path:info.outputPath('feedback-latest.png')});
   expect(reads[0]).toBe(16);
   expect(reads).not.toContain(0);

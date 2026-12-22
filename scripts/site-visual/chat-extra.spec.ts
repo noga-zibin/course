@@ -425,7 +425,7 @@ test('earlier conversation history, emoji and attachment viewers including recov
     return route.fulfill({contentType:'text/plain',body:'Example attachment text'});
   });
   const button=(name:string)=>page.getByRole('button',{name,exact:true});
-  await page.goto('/portal#chat='+room.id);
+  await page.goto('/portal#chat='+room.id).then(()=>button('Earlier messages').waitFor());
   await history.open(page,'Earlier messages');
   await expect(page.getByText('Game invitation',{exact:true})).toBeVisible();
   await button('Emoji').click();
@@ -488,7 +488,7 @@ test('older group calls, participants and muting an unread room from the inbox',
     calls:route.request().postDataJSON().calls.map(()=>({outcome:'answered',duration_ms:69000})),
   }}));
   const button=(name:string)=>page.getByRole('button',{name,exact:true});
-  await page.goto('/portal#calls');
+  await page.goto('/portal#calls').then(()=>button('Earlier activity').waitFor());
   await calls.open(page,'Earlier activity');
   await expect(button('Call info for Book club')).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('older-group-call.png')});
@@ -497,7 +497,7 @@ test('older group calls, participants and muting an unread room from the inbox',
   const dialog=page.getByRole('dialog').last();
   await expect(dialog.getByText('Ada',{exact:true})).toBeVisible();
   await expect(dialog.getByText('Leo',{exact:true})).toBeVisible();
-  await page.goto('/portal#chats');
+  await page.goto('/portal#chats').then(()=>button('Earlier conversations').waitFor());
   await conversations.open(page,'Earlier conversations');
   await expect(page.getByText('Book club',{exact:true})).toBeVisible();
   await page.screenshot({path:info.outputPath('older-conversations.png')});
@@ -573,9 +573,8 @@ test('recover from unavailable contact import, failed recipient list and unknown
     :route.fulfill({status:400,json:{detail:'People unavailable'}}));
   await page.route('**/friends/unknown',route=>route.fulfill({status:404,json:{detail:'Unknown friend code'}}));
   const button=(name:string)=>page.getByRole('button',{name,exact:true});
-  await page.goto('/portal#chats');
   const failure=page.getByText('Could not load contact import.');
-  await expect(failure).toBeVisible();
+  await page.goto('/portal#chats').then(()=>expect(failure).toBeVisible());
   await expect(button('Import Google contacts')).toBeDisabled();
   await expect(button('Retry')).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('contact-import-unavailable.png')});
@@ -594,8 +593,8 @@ test('recover from unavailable contact import, failed recipient list and unknown
   await button('Retry').click();
   await expect(page.getByText('Sam Example')).toBeVisible();
   await page.screenshot({path:info.outputPath('retry-people.png')});
-  await page.getByLabel('Friend’s user code').fill('unknown');
-  await expect(page.getByText('Unknown friend code')).toBeVisible();
+  await page.getByLabel('Friend’s user code').fill('unknown')
+    .then(()=>expect(page.getByText('Unknown friend code')).toBeVisible());
   await page.screenshot({path:info.outputPath('unknown-code.png')});
   await page.getByLabel('Friend’s user code').fill('');
   await expect(page.getByText('Unknown friend code')).toBeHidden();

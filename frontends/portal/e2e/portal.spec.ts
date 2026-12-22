@@ -225,8 +225,9 @@ test('short screens refit the complete board after rotation and resizing without
 
 test('empty fitted board space does not scroll or pan and retains real piece taps',async({page,isMobile},info)=>{
   test.skip(!isMobile,'Uses the mobile project’s native touch input');
-  await page.setViewportSize({width:480,height:180});await page.goto('/portal#local');
+  await page.setViewportSize({width:480,height:180});
   const start=page.getByRole('button',{name:'Pass and play',exact:true});
+  await page.goto('/portal#local').then(()=>start.waitFor());
   await start.scrollIntoViewIfNeeded();
   await expect(start).toBeInViewport({ratio:1});
   await start.click();

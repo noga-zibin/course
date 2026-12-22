@@ -276,7 +276,7 @@ test.describe('analytics date ranges',()=>{
       const acquisition={total:points.length,sources:{direct:points.length},logins:{google:points.length}};
       return route.fulfill({json:{start,end,step,samples:points.length,series,acquisition,estimated_unique:true}});
     });
-    await page.goto('/portal#analytics');
+    await page.goto('/portal#analytics').then(()=>page.getByTestId('analytics-chart').locator('svg path').first().waitFor());
     const range=page.getByRole('button',{name:'Time range',exact:true});
     const start=page.getByLabel('From',{exact:true}),end=page.getByLabel('To',{exact:true});
     const apply=page.getByRole('button',{name:'Apply',exact:true});

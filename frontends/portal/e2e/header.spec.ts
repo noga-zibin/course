@@ -374,7 +374,9 @@ for(const locale of ['en','ar'])test(`menu header keeps controls readable with l
   const body=messages['notify.turn'].replace('{name}',messages['notify.opponent']).replace('{game}',title);
   const inbox=notificationPage(150,{title,body});
   await page.route('**/users/me/notifications?*',route=>route.fulfill({json:inbox}));
-  await page.goto('/portal#local');await page.getByRole('button',{name:'Pass and play',exact:true}).click();
+  const pass=page.getByRole('button',{name:'Pass and play',exact:true});
+  await page.goto('/portal#local').then(()=>pass.waitFor());
+  await pass.click();
   await expect(page.getByTestId('match-menu-button').getByText('99+',{exact:true})).toBeVisible();
   await page.getByTestId('match-menu-button').click();
   const portrait=page.getByTestId('account-portrait-fallback').locator('svg');

@@ -444,11 +444,11 @@ test('a guest opens the invitation without an empty list and can play again when
   await submit.click().then(()=>expect(first).toBeEnabled({timeout:15000}));
   expect(await page.locator('html').getAttribute('data-empty-matches')).toBeNull();
   const prompt=page.getByRole('heading',{name:'Know when it’s your turn',exact:true});
-  await first.click();
-  await expectPaintedMarks(page,1);
+  await first.click().then(()=>expectPaintedMarks(page,1));
   await expectTurnName(page,host.display_name);
   await expect(prompt).toHaveCount(0);
   await expect(page.getByRole('heading',{name:'Match updates',exact:true})).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('guest-invite-turn-handoff.png')});
   await move(request,host,match.id,3,1);
   const second=page.getByRole('button',{name:'Cell 2',exact:true});
   await expect(prompt).toHaveCount(0,{timeout:15000}).then(()=>expect(second).toBeEnabled());
@@ -483,11 +483,31 @@ test('first confirmed turn handoff leaves the board interactive and profile cont
   await playCell('Cell 1');
   const prompt=page.getByRole('heading',{name:'Know when it’s your turn',exact:true});
   await expectTurnName(page,bob.display_name);
+  await expectPaintedMarks(page,1);
   await expect(prompt).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('first-turn-handoff.png')});
   expect(await page.evaluate(()=>(window as any).__notificationPrompts)).toBe(0);
   const moved=await request.post(`/matches/${match.id}/moves`,{headers:headers(bob),data:{move:{cell:3},expected_move_count:1}});expect(moved.ok()).toBeTruthy();
   await playCell('Cell 2');
   await expect(prompt).toHaveCount(0);
+  await expectPaintedMarks(page,3);
+  await expect(prompt).toHaveCount(0);
+  // The opponent has replied since the first handoff. The queued reminder
+  // belongs off the board and must no longer describe the original turn.
+  await selectDrawerItem(page,'matches');
+  await expect(prompt).toBeVisible();
+  const reminder=page.getByRole('dialog',{name:'Know when it’s your turn',exact:true});
+  await expect(reminder.getByText(/^Want to enable push notifications/)).toBeVisible();
+  const enable=reminder.getByRole('button',{name:'Enable notifications',exact:true});
+  const defer=reminder.getByRole('button',{name:'Not now',exact:true});
+  await expect(enable).toBeEnabled();
+  await expect(enable).toBeInViewport({ratio:1});
+  await expect(defer).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('deferred-turn-reminder.png')});
+  await defer.click().then(()=>expect(reminder).toHaveCount(0));
+  expect(await page.evaluate(()=>(window as any).__notificationPrompts)).toBe(0);
+  await page.getByTestId('match-card-'+match.id).getByRole('button',{name:'Open match',exact:true})
+    .click().then(()=>expectPaintedMarks(page,3));
   await ensureMatchMenuOpen(page);
   await selectDrawerItem(page,'account');
   const previews=page.getByRole('switch',{name:'Show message previews',exact:true});

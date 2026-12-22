@@ -2,6 +2,7 @@ import {expect, test} from '@playwright/test';
 import {checkDrawer, createUser, selectDrawerItem} from './helpers';
 import {expectRestoredProfile} from './auth-fixtures';
 import {stubAccountCatalog, waitForAccountCatalog} from './account-catalog';
+import {stubDailyChallenge} from './daily-challenge';
 
 test.use({serviceWorkers: 'block'});
 
@@ -132,10 +133,9 @@ for(const route of ['/', '/match/abcdef', '/user/abcdef']){
 test.describe('Installed Portal recovery', () => {
   test.use({serviceWorkers: 'allow'});
 
-  test('a returning player can load both bundles offline without a sign-in flash',async({page,request,context})=>{
+  test('a returning player can load both bundles offline without a sign-in flash',async({page,request,context},info)=>{
     const user=await createUser(request,'Cached visitor');
-    await page.goto('/');
-    await expect(page.getByRole('dialog',{name:'Log in'})).toBeVisible();
+    await page.goto('/').then(()=>expect(page.getByRole('dialog',{name:'Log in'})).toBeVisible());
     await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
     await page.evaluate(async account=>{
       const storage=(window as any).BuildPlayStorage;
@@ -150,11 +150,17 @@ test.describe('Installed Portal recovery', () => {
     });
     await context.setOffline(true);
     try{
-      await page.goto('/portal#games');
-      await expect(page.getByRole('combobox',{name:'Search games'})).toBeVisible();
+      await page.goto('/portal#games').then(()=>expect(page.getByRole('combobox',{name:'Search games'})).toBeVisible());
       expect(bundles.sort()).toEqual(['index','portalSite']);
       expect(await page.evaluate(()=>performance.getEntriesByName('buildplay-login-ready').length)).toBe(0);
+      await expect(page.getByText(/^Offline · pending saves/)).toBeVisible();
+      await page.screenshot({path:info.outputPath('installed-offline-games.png')});
+      // Interception changes browser caching. Install the reconnect fixture
+      // only after verifying both service worker responses while offline.
+      await stubDailyChallenge(page,'not_played');
     }finally{await context.setOffline(false);}
+    await page.getByTestId('daily-seed-card').locator('img').first().evaluate((image:HTMLImageElement)=>image.decode());
+    await expect(page.getByTestId('daily-seed-play')).toBeVisible();
   });
 
   test('a missing cached entry reloads the live page once and keeps the route and saved login', async ({page, request, context}, info) => {

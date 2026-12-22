@@ -332,7 +332,7 @@ test('returning player checks progress, revives a streak, buys a freeze and chec
     everyone:['Ada','Sam','Leo','Bea'].map((display_name,i)=>({rank:i+1,display_name,points:8-i,you:i===1})),
     friends:[],you:{rank:2,points:7},
   }}));
-  await page.goto('/portal#streak');
+  await page.goto('/portal#streak').then(()=>page.getByTestId('welcome-back-revive').waitFor());
   await expect(page.getByTestId('welcome-back-revive')).toBeVisible();
   await page.getByTestId('welcome-back-dismiss').click();
   await expect(page.getByText('50 tokens',{exact:true})).toBeInViewport({ratio:1});
@@ -719,7 +719,7 @@ test('public profile badge limit, removal and replacement',async({page,request,b
     updates.push(data.showcased_badges);
     return route.fulfill({json:data});
   });
-  await page.goto('/portal#record');
+  await page.goto('/portal#record').then(()=>page.getByTestId('record-pass').waitFor());
   const panel=page.getByTestId('record-pass');
   const dialog=page.getByRole('dialog');
   const button=(name:string)=>dialog.getByRole('button',{name,exact:true});
