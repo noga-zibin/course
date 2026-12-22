@@ -8,6 +8,8 @@ const formats = {
   large: ['google-play/tablet-10', 1530, 2720],
 };
 const themes = {
+  agent: ['Ask for a tip', 'as you play', '#a9f5dc', '#122239'],
+  menu: ['Your games', 'in one menu', '#c4b6ff', '#18223a'],
   build: ['Build a game', 'with AI in chat', '#c6f432', '#18223a'],
   call: ['Video chat', 'while you play', '#7be0ff', '#18223a'],
   chat: ['Plan game night', 'in the group chat', '#bda8ff', '#15203a'],

@@ -1,11 +1,10 @@
-const m = require('./movie.cjs');
-const f = 'apple/iPad.mov';
-m('iPad', [
-  ['builder/iPad.mov', 57.5, 4, 'Build a game with AI', 0.64],
-  [f, 17, 2, 'Send a game in chat', 0.205, 0.55],
-  [f, 72.2, 2.5],
-  [f, 24.55, 2, 'Call a friend', 0.26, 0.34],
-  [f, 36.05, 3.5],
-  [f, 43, 3, 'Take turns', 0.133],
-  [f, 50.9, 3, 'Build. Play. Fun.', 0.24],
+const movie = require('./movie.cjs');
+const f = 'raw/iPad.mov';
+movie('iPad', [
+  [f, 60, 3.5, 'Build a game with AI', 0.52, 0.55],
+  [f, 21, 4, 'Ask for a tip', 0.175],
+  [f, 65, 3.5],
+  [f, 36, 2, 'Find your games', 0.78],
+  [f, 15, 2.5, 'Invite a friend', 0.24],
+  [f, 31.2, 4.5, 'Talk while you play', 0.085, 0.46],
 ]);

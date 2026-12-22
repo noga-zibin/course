@@ -1,38 +1,30 @@
-const cp = require('child_process');
-const { generate } = require('./design.cjs');
-async function apple(device, shots) {
-  const plan = [];
-  for (const [name, at] of Object.entries(shots)) {
-    const dest = device + '-' + name + '.png';
-    cp.execFileSync(process.env.FFMPEG || 'ffmpeg', [
-      '-y',
-      '-loglevel',
-      'error',
-      '-threads',
-      '1',
-      '-i',
-      (name === 'build' ? 'builder/' : 'apple/') + device + '.mov',
-      '-vf',
-      'fps=10,trim=start=' + at,
-      '-frames:v',
-      '1',
-      dest,
-    ]);
-    plan.push([name, dest]);
-  }
-  if (device === 'iPhone') plan.push(['variant', plan[0][1]]);
-  await generate({ [device]: plan });
+const cp = require('node:child_process');
+const fs = require('node:fs');
+// Timestamps belong to Actions run 50961170441. Recheck the timeline after each reshoot.
+const device = process.argv[2];
+const shots = {
+  iPad: { build: 61, agent: 23, call: 33, checkers: 47, backgammon: 53, friends: 17, menu: 38, four: 69 },
+  iPhone: { build: 70, agent: 34, call: 85, checkers: 57, backgammon: 63, friends: 27, menu: 48, four: 78 },
+};
+if (!Object.hasOwn(shots, device)) throw Error('Choose iPhone or iPad');
+fs.mkdirSync('frames', { recursive: true });
+for (const [name, at] of Object.entries(shots[device])) {
+  cp.execFileSync(process.env.FFMPEG || 'ffmpeg', [
+    '-y',
+    '-loglevel',
+    'error',
+    '-threads',
+    '2',
+    '-i',
+    'raw/' + device + '.mov',
+    '-filter_threads',
+    '1',
+    '-vf',
+    'fps=5,trim=start=' + at,
+    '-frames:v',
+    '1',
+    '-threads',
+    '1',
+    'frames/' + device + '-' + name + '.png',
+  ]);
 }
-if (process.argv[2] === 'iPhone')
-  apple('iPhone', { build: 63, call: 36.6, checkers: 51.1, four: 69.4, friends: 22, backgammon: 59, library: 14 });
-if (process.argv[2] === 'iPad')
-  apple('iPad', {
-    build: 60,
-    call: 74.6,
-    chess: 37.8,
-    checkers: 44.3,
-    friends: 18.2,
-    face: 25.5,
-    backgammon: 54,
-    library: 9,
-  });

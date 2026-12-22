@@ -45,11 +45,11 @@ async function create() {
     '<g transform="translate(592 316) rotate(-9)" fill="#bda8ff"><circle cx="55" cy="20" r="28"/><path d="M22 47h66v10H22zM36 63H74Q73 93 100 99H10Q37 93 36 63M6 104h98v11H6Z"/></g>';
   art += sparkle(945, 182, 1.15, lime) + sparkle(543, 348, 0.72, lav) + sparkle(745, 58, 0.6, 'white');
   art +=
-    txt('BuildPlay', 31, 93, 130, lav, 'start') +
+    txt('BuildPlay', 34, 93, 130, lav, 'start') +
     txt('Build. Play.', 74, 90, 225, '#fbfaff', 'start') +
     txt('Fun.', 82, 90, 309, lime, 'start');
   art +=
-    txt('Make a game with AI', 30, 93, 382, lav, 'start');
+    txt('Get tips as you play', 30, 93, 382, lav, 'start');
   let source = svg(1024, 500, art)
     .toString()
     .replace('<svg ', '<svg xmlns:xlink="http://www.w3.org/1999/xlink" ');

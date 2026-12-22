@@ -43,15 +43,17 @@ def main():
     play = root / 'google-play'
     app_copyright = '2026 Yoav Zibin'
     result = {
-        'status': 'Conditional Apple authorization for Muse. Follow review/RELEASE.md before submitting. Google Play is separate.',
+        'status': 'Draft refresh. Read MUSE.md first. Apple authorization remains conditional. Do not submit Play changes.',
         'locale': 'en-US',
         'appCopyrightNotice': '© ' + app_copyright,
         'aiSharing': {
             'provider': 'OpenAI',
-            'builder': 'Ask before first send per account and device. Withdraw under Account for future messages.',
+            'builder': 'Ask before first send. Choices follow the account across devices. Withdraw under Account for future messages.',
+            'personalAgent': 'Separate consent covers requests, recent history, notes, activity, relevant chats, friends and match views. Confirm web searches separately. Withdraw in Account.',
             'manualFeedback': 'Confirm each submission or reply. Screenshots can be removed.',
             'automaticReports': 'Ask at the first reportable error. Remember permission or refusal per account and device. Turning off in Account clears queued automatic reports.',
         },
+        'reviewGuidesOnly': [asset(root / 'review' / f'{store}-guide.mp4') for store in ('apple', 'play')],
         'contactDiscovery': {
             'appleDataType': 'Contacts',
             'playDataType': 'Contacts',
@@ -129,7 +131,7 @@ def main():
             'tenInch': gallery('google-play/tablet-10', (1530, 2720), 4, 8),
             'optionalVideoSource': asset(play/'youtube.mp4'),
             'videoUrl': None,
-            'videoUrlFile': '/home/yoav_zibin/.config/buildplay/store-play-video-url.txt',
+            'videoInstructions': 'New cut awaiting approval. Preserve the previous private URL and upload.',
             'videoTitle': field('google-play', 'youtube-title', 100),
             'videoDescription': field('google-play', 'youtube-description', 5000),
             'videoCaptions': 'google-play/en-US/youtube-captions.srt',

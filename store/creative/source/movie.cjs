@@ -22,13 +22,13 @@ async function edit(device, clips) {
       '[' +
       index +
       ':v]' +
-      'fps=30,trim=start=' +
+      'fps=10,trim=start=' +
       at +
       ':duration=' +
       duration * rate +
       ',setpts=(PTS-STARTPTS)/' +
       rate +
-      ',scale=' +
+      ',fps=30,scale=' +
       w +
       ':' +
       h +
@@ -49,7 +49,9 @@ async function edit(device, clips) {
       const size = Math.round(w * (device === 'iPad' ? 0.042 : 0.051));
       const width = Math.round(w * (device === 'iPad' ? 0.7 : 0.88));
       const height = Math.round(size * 1.85);
-      let pill = txt(line, size, width / 2, height / 2 + size * 0.335, '#c6f432');
+      let pill =
+        '<rect width="100%" height="100%" rx="35" fill="#10162b" fill-opacity=".95"/>' +
+        txt(line, size, width / 2, height / 2 + size * 0.335, '#c6f432');
       const name = device + '-label-' + i + '.png';
       await sharp(svg(width, height, pill))
         .png()
