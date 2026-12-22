@@ -48,7 +48,23 @@ if (chunks.length!==1 || !chunks[0].includes('/portalSite-')) {
   throw new Error('Expected one deferred Portal site bundle, got '+chunks.join(', '));
 }
 writeFileSync(path.join(out,'entry.json'),JSON.stringify({scripts,styles,chunks}));
-writeFileSync(path.join(out,'compat.js'),`(async()=>{try{const entry=${JSON.stringify({scripts,styles})};for(const href of entry.styles){const link=document.createElement('link');link.rel='stylesheet';link.href=href;document.head.appendChild(link);}for(const src of entry.scripts){await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src=src;script.onload=resolve;script.onerror=reject;document.body.appendChild(script);});}}catch(error){document.getElementById('root').textContent='The shared game renderer could not load. Refresh while connected.';}})();`);
+// An opaque srcdoc frame has no HTTP location for Metro to resolve a
+// dynamic import against. Classic scripts use the enclosing document base.
+writeFileSync(path.join(out,'compat.js'),`window.buildPlayPreviewScripts=(async()=>{
+  try {
+    const entry=${JSON.stringify({scripts:[...scripts,...chunks],styles})};
+    for(const href of entry.styles){
+      const link=document.createElement('link');
+      link.rel='stylesheet';link.href=href;document.head.appendChild(link);
+    }
+    for(const src of entry.scripts)await new Promise((resolve,reject)=>{
+      const script=document.createElement('script');
+      script.src=src;script.onload=resolve;script.onerror=reject;document.body.appendChild(script);
+    });
+  }catch(error){
+    document.getElementById('root').textContent='The shared game renderer could not load. Refresh while connected.';
+  }
+})();`);
 writeFileSync(path.join(out,'manifest.webmanifest'),JSON.stringify({id:'/static/portal.html',name:'BuildPlay',short_name:'BuildPlay',start_url:'/portal',scope:'/',share_target:{action:'/portal/share',method:'POST',enctype:'multipart/form-data',params:{title:'title',text:'text',url:'url',files:[{name:'files',accept:['image/*','video/*','audio/*','application/pdf','text/plain']}]}},display:'standalone',background_color:'#10141f',theme_color:'#10141f',icons:[{src:'/static/portal-icon-192.png',sizes:'192x192',type:'image/png'},{src:'/static/portal-icon-512.png',sizes:'512x512',type:'image/png'}]}));
 const gitRevision=spawnSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'});
 writeFileSync(path.join(out,'version.json'),JSON.stringify({version:'2.0.0',commit:process.env.GITHUB_SHA||gitRevision.stdout.trim()}));

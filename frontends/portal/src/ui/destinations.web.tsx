@@ -7,8 +7,17 @@ type Site=typeof destinations;
 let site:Site|undefined;
 let loading:Promise<Site>|undefined;
 
+async function importSite() {
+  // The compatibility loader supplies both scripts for embedded boards.
+  // Once registered, Metro resolves the same import without fetching again.
+  if(document.getElementById('declarative-spec')){
+    await (window as Window & {buildPlayPreviewScripts?:Promise<void>}).buildPlayPreviewScripts;
+  }
+  return import('./portalSite');
+}
+
 function loadSite() {
-  return loading??=import('./portalSite').then(module=>{
+  return loading??=importSite().then(module=>{
     site=module.destinations;
     performance.mark('buildplay-site-ready');
     // Registration precaches both scripts. Do it after the download so
