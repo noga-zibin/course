@@ -322,7 +322,13 @@ appId: ${APP_ID}
     text: '.*Scroll message 30.*'
     above: 'Message.*'
 - assertNotVisible: '.*Hi from yesterday.*'
-- assertVisible: '.*Today.*'
+# The inbox can receive row 30 before the transcript finishes scrolling.
+# Wait for the heading and the final message in the same accessibility snapshot.
+- extendedWaitUntil:
+    visible:
+      text: '.*Today.*'
+      above: '.*Scroll message 30.*'
+    timeout: 60000
 - runFlow:
     file: inbox.yaml
     env:
@@ -375,6 +381,19 @@ appId: ${APP_ID}
     visible:
       id: 'chat-emoji-closed'
     timeout: 20000
+# On the Intel iPhone four center swipes used the entire search budget
+# with row 30 still behind the composer. Start with a full transcript
+# swipe after the tray retracts, then require 100% visibility as before.
+- runFlow:
+    when:
+      true: ${DEVICE == 'iphone' && MATCHED_SIZES == 'false'}
+    commands:
+      - waitForAnimationToEnd
+      - swipe:
+          start: 70%,76%
+          end: 70%,20%
+          duration: 260
+      - waitForAnimationToEnd
 - scrollUntilVisible:
     element: '.*Scroll message 30.*'
     direction: DOWN

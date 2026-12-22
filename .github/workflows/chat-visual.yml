@@ -172,7 +172,7 @@ jobs:
     # (51161274286). Use the Portal simulator launch pool for that job.
     # Matched devices keep their dedicated Apple Silicon hosts.
     runs-on: ${{ startsWith(matrix.device, 'pixel') && 'ubuntu-latest' || matrix.device == 'ios' && 'macos-26-intel' || 'macos-26' }}
-    timeout-minutes: ${{ startsWith(matrix.device, 'pixel') && 22 || matrix.device == 'ios' && 90 || inputs.paired_source && 45 || 30 }}
+    timeout-minutes: ${{ startsWith(matrix.device, 'pixel') && 22 || matrix.device == 'ios' && 100 || inputs.paired_source && 45 || 30 }}
     env:
       DEVICE: ${{ matrix.device == 'ios' && 'iphone' || matrix.device }}
       MATCHED_SIZES: ${{ inputs.matched_sizes }}
@@ -221,8 +221,9 @@ jobs:
           DIRECT_XCTEST: ${{ inputs.xctest && inputs.matched_sizes }}
         id: walkthrough
         name: Capture ${{ matrix.device == 'ios' && 'standalone iPhone' || matrix.device }}
-        # Reserve time for teardown and artifact upload after the walkthrough.
-        timeout-minutes: ${{ inputs.matched_sizes && 28 || 40 }}
+        # Cold Intel boot and XCTest setup took 23 minutes in 51167523407.
+        # Reserve time for the full flow, then iPad and both artifact uploads.
+        timeout-minutes: ${{ inputs.matched_sizes && 28 || 50 }}
         run: bash scripts/chat-visual/device.sh
       - if: startsWith(matrix.device, 'pixel')
         run: bash scripts/chat-visual/android.sh
