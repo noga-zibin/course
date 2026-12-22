@@ -33,3 +33,7 @@ jobs:
         run: npm --prefix game_platform/frontends/portal run test:components -- --runInBand --verbose reply-report
       - name: Synthetic inbox, access isolation, resolution and replay
         run: python -m pytest -q --tb=short game_platform/tests/test_personal_agent.py -k single_reply_report
+      - name: Synthetic consent, account, contacts, deletion and notification paths
+        run: |
+          python -m pytest -q --tb=short game_platform/tests/{test_personal_agent,test_messenger,test_account_deletion,test_oauth_providers,test_native_push_delivery,test_invites}.py \
+            -k 'consent_private_memory or contact_import_returns or saved_contacts_are or clear_imported_contacts or private_support_payloads or apple_consent_persists or router_delivers_to_native or guest_who_signs_up'

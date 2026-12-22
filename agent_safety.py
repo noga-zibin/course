@@ -21,7 +21,7 @@ def queue_reply(store, owner, key, category):
         row = store.raw_get(ref) or {}
         cases = row.setdefault("reply_reports", {})
         if key in cases:
-            return cases[key]["state"] == "pending"
+            return cases[key]["state"] == "pending" and not cases[key].get("notified")
         reply = next((entry for entry in row.get("history", [])
                       if entry["role"] == "assistant" and reference(owner, entry) == key), None)
         if reply is None:
@@ -35,6 +35,19 @@ def queue_reply(store, owner, key, category):
         return True
 
     return retry_transaction(store, save)
+
+
+def mark_notified(store, owner, key):
+    ref = store.ref("personal_agents", owner)
+
+    def mark():
+        row = store.raw_get(ref) or {}
+        case = row.get("reply_reports", {}).get(key)
+        if case and case["state"] == "pending":
+            case["notified"] = True
+            store.raw_put(ref, row)
+
+    retry_transaction(store, mark)
 
 
 def review(store, owner, key, decision="read"):

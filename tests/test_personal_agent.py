@@ -199,6 +199,7 @@ def test_single_reply_report_delivery_and_disposition(monkeypatch):
         assert api.request("POST", path, as_user=owner, json={**body, "text": "forged"}).status_code == 422
         assert not mailbox
         assert api.request("POST", path, as_user=owner, json=body).status_code == 202
+        assert api.request("POST", path, as_user=owner, json=body).status_code == 202
         receipt, = mailbox
         assert key in receipt and "Unrelated" not in receipt and "Harmless" not in receipt
         case = review(store, owner, key)

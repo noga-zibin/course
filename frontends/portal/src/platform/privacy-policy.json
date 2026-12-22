@@ -7,7 +7,7 @@
     },
     {
       "kind": "paragraph",
-      "text": "Last updated: December 19, 2026."
+      "text": "Last updated: December 22, 2026."
     },
     {
       "kind": "paragraph",
@@ -63,6 +63,10 @@
     {
       "kind": "paragraph",
       "text": "With your permission, your personal agent shares requests, recent conversation, notes, game activity and relevant chats, friend activity and board views with OpenAI. Firebase stores recent conversation, preferences and reminders until account deletion or earlier replacement. Web searches require confirmation. You can withdraw sharing in Account."
+    },
+    {
+      "kind": "paragraph",
+      "text": "When you confirm Report this reply, our safety team can review that answer with your account identifier. We store the reported copy in Firebase until dismissal, escalation or account deletion. Our email service delivers a notice with the category and account and reply references. The notice omits the reply text. Reporting does not attach other messages or files."
     },
     {
       "kind": "paragraph",

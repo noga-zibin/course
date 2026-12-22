@@ -55,7 +55,7 @@ def install(app):
                 raise HTTPException(429, "Please email admin@buildplay.fun")
             recent.append((now, caller_id))
         if body.kind == "agent":
-            from game_platform.agent_safety import queue_reply
+            from game_platform.agent_safety import mark_notified, queue_reply
             if not queue_reply(platform._store, caller_id, body.reference, body.category):
                 return {"queued": True}
         try:
@@ -63,4 +63,6 @@ def install(app):
                                 f"Reporting account: {caller_id}\n{body.model_dump_json()}")
         except SenderError:
             raise HTTPException(503, "Please email admin@buildplay.fun") from None
+        if body.kind == "agent":
+            mark_notified(platform._store, caller_id, body.reference)
         return {"queued": True}
