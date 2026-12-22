@@ -90,7 +90,10 @@ jobs:
                        "BuildPlay iOS (simulator build)", "BuildPlay iOS (simulator launch)"] -
                       [.jobs[] | select(.conclusion=="success") | .name]) == []'
           fi
-          git diff --exit-code --name-status "$base" HEAD -- frontends/portal/{package.json,package-lock.json,app.config.ts,plugins,modules,patches,ios,android} || {
+          # The former module and patch guides were documentation, never native inputs.
+          git diff --exit-code --name-status "$base" HEAD -- frontends/portal/{package.json,package-lock.json,app.config.ts,plugins,modules,patches,ios,android} \
+            ':(exclude,literal)frontends/portal/modules/game-runtime/README.md' \
+            ':(exclude,literal)frontends/portal/patches/README.md' || {
             status=$?
             if [[ $status == 1 ]]; then
               echo "Native inputs differ between [Portal apps $RUN]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN) at $base and $target. Native screenshots require a compatible build." | tee -a "$GITHUB_STEP_SUMMARY"

@@ -43,7 +43,9 @@ jobs:
         run: |
           set -euo pipefail
           native=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN" --jq .head_sha)
-          git diff --exit-code "$native" HEAD -- frontends/portal/{package-lock.json,app.config.ts,plugins,modules,android}
+          # The former module and patch guides were documentation, never native inputs.
+          git diff --exit-code "$native" HEAD -- frontends/portal/{package-lock.json,app.config.ts,plugins,modules,android} \
+            ':(exclude,literal)frontends/portal/modules/game-runtime/README.md'
           python -m pip install --only-binary=:all: -r requirements-ops.txt
           (cd frontends/portal && npm ci && CI=1 npx --no-install expo export --platform android --output-dir "$RUNNER_TEMP/js")
           frontends/portal/node_modules/.bin/tsx scripts/native-interactions/response-fixtures.ts "$RUNNER_TEMP/fixtures"

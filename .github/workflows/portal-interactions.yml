@@ -139,7 +139,9 @@ jobs:
             fi
             source_sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$native_run" --jq '.head_sha')
             # Only replace JavaScript in an app with matching native dependencies and config.
-            git diff --exit-code "$source_sha" "$revision" -- frontends/portal/{package-lock.json,app.config.ts,plugins,modules,ios}
+            # The former module and patch guides were documentation, never native inputs.
+            git diff --exit-code "$source_sha" "$revision" -- frontends/portal/{package-lock.json,app.config.ts,plugins,modules,ios} \
+              ':(exclude,literal)frontends/portal/modules/game-runtime/README.md'
             git worktree add --detach "$base/$name" "$revision"
             portal="$base/$name/frontends/portal"
             if [[ "$SCENARIO" == startup-profile ]]; then

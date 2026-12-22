@@ -83,6 +83,43 @@ def test_native_input_mismatch_reports_the_build_without_exporting_it(suite, tmp
     assert "build-sha" in summary and "deployed-sha" in summary
 
 
+@pytest.mark.parametrize("workflow", ["paired-visual", "chat-visual", "portal-interactions", "portal-android-responses"])
+def test_native_compatibility_after_removing_the_two_guides(workflow, tmp_path):
+    import subprocess
+
+    source = (ROOT / f".github/workflows/{workflow}.yml").read_text()
+    # Use the real workflow pathspec, including shell expansion, against a
+    # disposable index. The guide deletions coexist with every later change.
+    commands = source.replace("\\\n", " ").splitlines()
+    diff, = [line for line in commands if "git diff --exit-code" in line and "frontends/portal/{" in line]
+    paths = diff.split(" -- ", 1)[1].split(" || ", 1)[0]
+    portal = tmp_path / "frontends/portal"
+    guides = [portal / "modules/game-runtime/README.md", portal / "patches/README.md"]
+    for path in guides:
+        path.parent.mkdir(parents=True)
+        path.write_text("Guide")
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    tree = subprocess.check_output(["git", "write-tree"], cwd=tmp_path, text=True).strip()
+    for path in guides:
+        path.unlink()
+
+    def status():
+        subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
+        return subprocess.run(["bash", "-eu", "-c", f"git diff --cached --quiet {tree} -- {paths}"],
+                              cwd=tmp_path).returncode
+
+    assert status() == 0
+    inputs = ["modules/game-runtime/runtime.cpp", "modules/game-runtime/other.md", "package-lock.json"]
+    if workflow.endswith("-visual"):
+        inputs.append("patches/accessibility.json")
+    for name in inputs:
+        path = portal / name
+        path.write_text("changed")
+        assert status() == 1, name
+        path.unlink()
+
+
 @pytest.mark.parametrize("suite", ["paired", "chat"])
 def test_fixture_cache_excludes_exports_and_captures(suite):
     workflow = (ROOT / f".github/workflows/{suite}-visual.yml").read_text()
