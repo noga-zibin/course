@@ -112,6 +112,12 @@ for name in ['components','Daily','Badges','ContactSelection','AccountDialog','S
         data=data.replace(tier,tier+' onLayout={globalThis.reviewBadge(b.id)}')
     if name=='Store':
         data=data.replace('<TextInput accessibilityLabel=', '<ReviewInput accessibilityLabel=')
+        equipped_row='<View key={kind} style={s.equippedRow}>'
+        avatar_art='<StoreGridImage source={{uri}} accessibilityLabel={label}'
+        assert data.count(equipped_row)==data.count(avatar_art)==1
+        data=data.replace(equipped_row, '<View key={kind} style={s.equippedRow} '
+            'onLayout={globalThis.reviewEquippedItem(item.id)}>')
+        data=data.replace(avatar_art, avatar_art+' onLoad={globalThis.reviewStoreArtwork(label)}')
     if name=='AccountDialog':
         # The account form already owns the scroll ref it uses to reveal
         # login controls. Observe that ref instead of replacing it.
@@ -126,6 +132,14 @@ for name in ['components','Daily','Badges','ContactSelection','AccountDialog','S
         data=data.replace('<Modal visible=', '<ReviewModal visible=').replace('</Modal>', '</ReviewModal>')
         data=data.replace('<TextInput {...props}', '<ReviewInput {...props}')
     path.write_text("import {ReviewPressable,ReviewInput,ReviewModal} from '../../controls';\n"+data)
+
+path=portal/'src/ui/RecipientPicker.tsx'
+data=path.read_text()
+recipient_group='<View key={label} style={{gap: 6}}>'
+assert data.count(recipient_group)==1
+path.write_text(data.replace(recipient_group,
+    '<View key={label} style={{gap: 6}} onLayout={globalThis.reviewRecipientGroup(label)}>'))
+
 for file in ('controls.tsx','paired.tsx','extra.tsx','cases.json'):
     shutil.copy(here/file,portal/file)
 (portal/'index.ts').write_text("import {registerRootComponent} from 'expo';import Paired from './paired';registerRootComponent(Paired);\n")

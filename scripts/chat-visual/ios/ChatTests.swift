@@ -216,11 +216,18 @@ final class ChatTests: XCTestCase {
         }
         if state != .runningForeground { app.activate() }
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 60))
-        XCUIDevice.shared.orientation = profile == "wide" ? .landscapeLeft : .portrait
+        // Foreground can be reported while React Native is still starting.
+        // In 50946603957 the orientation request timed out at that point
+        // and UIKit confirmed the rotation only after the test had failed.
         require(message, timeout: 60)
+        require(element("Good morning", in: transcript), timeout: 60)
+        let orientation: UIDeviceOrientation = profile == "wide" ? .landscapeLeft : .portrait
+        if XCUIDevice.shared.orientation != orientation {
+            XCUIDevice.shared.orientation = orientation
+        }
+        XCTAssertEqual(XCUIDevice.shared.orientation, orientation)
         if profile == "wide" {
             let sendX = require(element("chat-composer-send")).frame.minX
-            XCTAssertEqual(XCUIDevice.shared.orientation, .landscapeLeft)
             XCTAssertGreaterThan(app.frame.width, app.frame.height)
             XCTAssertGreaterThan(sendX, 1032)
             // Like Maestro, XCUIScreen can save a portrait framebuffer.

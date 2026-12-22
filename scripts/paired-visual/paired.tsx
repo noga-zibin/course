@@ -90,6 +90,15 @@ export default function Paired(){
           onLoaded?.();
           avatars.add(url);
         };
+        const recipientGroups=new Set();
+        globalThis.reviewRecipientGroup=label=>({nativeEvent:{layout}})=>{
+          if(layout.width>0&&layout.height>0)recipientGroups.add(label);
+        };
+        const equippedItems=new Set(), storeArtwork=new Set();
+        globalThis.reviewEquippedItem=id=>({nativeEvent:{layout}})=>{
+          if(layout.width>0&&layout.height>0)equippedItems.add(id);
+        };
+        globalThis.reviewStoreArtwork=label=>()=>storeArtwork.add(label);
         const rating=new Set();
         globalThis.reviewRating=Object.fromEntries(['summary','prompt','thanks'].map(stage=>[
           stage,({nativeEvent:{layout}})=>{if(layout.width>0&&layout.height>0)rating.add(stage);},
@@ -412,6 +421,11 @@ export default function Paired(){
           }
         }
         await waitForDialogs();
+        if(key==='messages+New chat'&&Platform.OS==='ios'){
+          // The invite section can paint before the loaded recipient groups.
+          await waitForLayout(()=>recipientGroups.has('Friends')&&recipientGroups.has('Random opponents'),
+            'laid-out friends and random opponents in the recipient picker');
+        }
         if(state==='avatars'||(state==='platform-edge-edit'&&Dimensions.get('window').width===820&&
             (!commands.length||commands.includes('Request account deletion')))){
           await waitForLayout(()=>avatars.size===2,'both account pictures');
@@ -433,6 +447,15 @@ export default function Paired(){
         }
         if(key==='shop+Manage equipped items'){
           await waitForLayout(()=>registered('Hide equipped items'),'expanded equipped items');
+          if(Platform.OS==='ios'){
+            await waitForLayout(()=>equippedItems.has('avatar-bat'),'laid-out equipped Bat item');
+            if(Dimensions.get('window').width>=1000){
+              // The five cards share the first row in this fixture. The Store
+              // header and item count can paint before that row mounts.
+              await waitForLayout(()=>['Bee','Ant','Bat','Butterfly','Canary'].every(label=>storeArtwork.has(label)),
+                'decoded artwork for all five Store cards');
+            }
+          }
         }
         if(key==='shop-partial+More+Collections'){
           await waitForLayout(()=>registered('Try complete look')&&!registered('Close dialog'),'partial collection cards');
@@ -441,7 +464,7 @@ export default function Paired(){
         // animations and store labels reach the native compositor. Start the
         // settle interval only after that render has had a frame to paint.
         if(Platform.OS!=='web'&&['ready','platform-edge-analytics','platform-edge-stakes','platform-reactions',
-          'shop+Manage equipped items','platform-edge-download','shop-partial+More+Collections',
+          'shop+Manage equipped items','messages+New chat','platform-edge-download','shop-partial+More+Collections',
           'seed-ranked','platform-saved-record','platform-edge-analytics-error'].includes(key)){
           await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
         }
