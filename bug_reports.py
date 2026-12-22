@@ -38,6 +38,13 @@ MAX_DIAGNOSTIC_BYTES = 100_000
 # Installed clients can still send their previous snapshot size. Trim before saving.
 MAX_INCOMING_DIAGNOSTIC_BYTES = 180_000
 _HISTORY_FIELDS = ("logs", "apiCalls", "events", "pages")
+# Automatic HTTP errors may attach one fixed operation label. Keep in sync
+# with the route categories in static/shared/bug-report-outbox.js.
+_FORBIDDEN_WRITE = re.compile(r"HTTP 403 (?:POST|PUT|PATCH|DELETE)")
+_HTTP_OPERATIONS = frozenset({
+    "service_health", "platform_startup", "localization", "game_catalog", "game_cover",
+    "notifications", "sign_in", "matches", "invites", "messaging", "store", "unknown",
+})
 REPORTS_PER_DAY = 20
 AUTOMATIC_DEDUPE_MINUTES = 5
 PORTAL_ENTRY = Path(__file__).parent / "static/app/entry.json"
@@ -275,6 +282,10 @@ def prepare_report_limits(previous_by_key, row):
         error = error if isinstance(error, dict) else {}
         stable = [row.get("reporter_user_id"), row["text"],
                   *[error.get(key) for key in ("kind", "message", "stack", "url")]]
+        message, operation = error.get("message"), error.get("operation")
+        if (error.get("kind") == "http_error" and isinstance(message, str) and _FORBIDDEN_WRITE.fullmatch(message)
+                and isinstance(operation, str) and operation in _HTTP_OPERATIONS and operation != "unknown"):
+            stable.append(operation)
         fingerprint = hashlib.sha256(json.dumps(stable, sort_keys=True, ensure_ascii=False,
                                                 separators=(",", ":")).encode()).hexdigest()
         since = (dt.datetime.fromisoformat(row["created_at"]) - dt.timedelta(minutes=AUTOMATIC_DEDUPE_MINUTES)).isoformat()
@@ -679,6 +690,16 @@ def clean_diagnostics(value):
     return strings(observability.redact(value, keep_long_strings=True))
 
 
+def report_diagnostics(report):
+    value = report.diagnostics
+    error = value.get("automatic_error")
+    if report.automatic and isinstance(error, dict) and error.get("kind") == "http_error" and "operation" in error:
+        operation = error["operation"]
+        if not isinstance(operation, str) or operation not in _HTTP_OPERATIONS:
+            value = {**value, "automatic_error": {**error, "operation": "unknown"}}
+    return _recent_diagnostics(clean_diagnostics(value))
+
+
 def make_router(platform_dependency, automation_dependency, caller_dependency):
     router = APIRouter()
     # Fast wakeups carry identifiers only. The durable report list covers restarts,
@@ -766,7 +787,7 @@ def make_router(platform_dependency, automation_dependency, caller_dependency):
                 }
                 row = {"id": report_id, "text": clean_diagnostics(report.text) if report.automatic else report.text,
                        "screenshot": None if report.automatic else report.screenshot, "automatic": report.automatic,
-                       "diagnostics": _recent_diagnostics(clean_diagnostics(report.diagnostics)), "user": user_info,
+                       "diagnostics": report_diagnostics(report), "user": user_info,
                        "reporter_user_id": caller_id, "status": "open", "created_at": now,
                        "updated_at": now, "resolution": "", "commit": None, "changed_by": None,
                        "score": None, "score_rationale": "", "changes_summary": ""}
