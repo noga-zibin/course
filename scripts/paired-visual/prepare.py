@@ -124,6 +124,9 @@ for name in ['components','Daily','Badges','ContactSelection','AccountDialog','S
         account_scroll='scrollRef={loginScroll}'
         assert data.count(account_scroll)==1
         data=data.replace(account_scroll,'scrollRef={globalThis.reviewDialog=loginScroll}')
+        country_search="<Field label={copyText('Search countries or regions')}"
+        assert data.count(country_search)==1
+        data=data.replace(country_search, country_search+' onLayout={globalThis.reviewCountrySearch}')
     if name=='components':
         # Capture the resting dialog without Android's fading scroll indicator.
         dialog_scroll="ref={scrollRef} testID={web?'portal-dialog-scroll':undefined}"

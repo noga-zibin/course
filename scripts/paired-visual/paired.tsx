@@ -99,6 +99,10 @@ export default function Paired(){
           if(layout.width>0&&layout.height>0)equippedItems.add(id);
         };
         globalThis.reviewStoreArtwork=label=>()=>storeArtwork.add(label);
+        let countrySearch=false;
+        globalThis.reviewCountrySearch=({nativeEvent:{layout}})=>{
+          countrySearch=layout.width>0&&layout.height>0;
+        };
         const rating=new Set();
         globalThis.reviewRating=Object.fromEntries(['summary','prompt','thanks'].map(stage=>[
           stage,({nativeEvent:{layout}})=>{if(layout.width>0&&layout.height>0)rating.add(stage);},
@@ -258,6 +262,11 @@ export default function Paired(){
             continue;
           }
           await activate(command);
+          if(command==='Choose phone country or region'){
+            // The closed form can still be on screen after the press resolves.
+            await waitForLayout(()=>countrySearch&&registered('Search countries or regions','')&&
+              buttonReady('Afghanistan (+93)')&&buttonReady('Aruba (+297)'),'country search and initial choices');
+          }
           if(command==='walkthrough-next')await waitForStep(walkthroughStep+1);
           if(command==='walkthrough-back')await waitForStep(walkthroughStep-1);
           if(command==='walkthrough-replay')await waitForStep(1);
@@ -445,6 +454,15 @@ export default function Paired(){
           for(let tries=0;globalThis.reviewPageLoaded!==page&&tries<150;tries++)await delay(100);
           if(globalThis.reviewPageLoaded!==page)throw Error('Reader did not load '+page);
         }
+        if(key==='shop'){
+          // The Store shell mounts before the wallet and measured grid.
+          await waitForLayout(()=>buttonReady('Manage equipped items')&&
+            buttonReady('Preview: Ant')&&buttonReady('View details: Bat'),'wallet and Store cards');
+          if(Platform.OS==='ios'){
+            const visible=Dimensions.get('window').width<820?['Ant','Bat']:['Ant','Bat','Bee','Butterfly','Canary'];
+            await waitForLayout(()=>visible.every(label=>storeArtwork.has(label)),'visible Store artwork');
+          }
+        }
         if(key==='shop+Manage equipped items'){
           await waitForLayout(()=>registered('Hide equipped items'),'expanded equipped items');
           if(Platform.OS==='ios'){
@@ -464,7 +482,8 @@ export default function Paired(){
         // animations and store labels reach the native compositor. Start the
         // settle interval only after that render has had a frame to paint.
         if(Platform.OS!=='web'&&['ready','platform-edge-analytics','platform-edge-stakes','platform-reactions',
-          'shop+Manage equipped items','messages+New chat','platform-edge-download','shop-partial+More+Collections',
+          'shop','shop+Manage equipped items','platform-edge-region+Choose phone country or region',
+          'messages+New chat','platform-edge-download','shop-partial+More+Collections',
           'seed-ranked','platform-saved-record','platform-edge-analytics-error'].includes(key)){
           await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
         }

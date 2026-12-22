@@ -276,9 +276,11 @@ final class ChatTests: XCTestCase {
         tap(send)
         point(split ? 0.60 : 0.25, 0.30).tap()
         require(element("chat-keyboard-closed"))
-        let reply = require(element("Typing a reply", in: transcript))
-        XCTAssertGreaterThan(reply.frame.minY, element("Good morning", in: transcript).frame.maxY)
-        XCTAssertLessThanOrEqual(reply.frame.maxY, message.frame.minY)
+        // Each frame read triggers a new accessibility query. Check both
+        // edges of the same snapshot after the keyboard has closed.
+        let reply = require(element("Typing a reply", in: transcript)).frame
+        XCTAssertGreaterThan(reply.minY, element("Good morning", in: transcript).frame.maxY)
+        XCTAssertLessThanOrEqual(reply.maxY, message.frame.minY)
         inbox("Typing a reply")
         capture("03-sent")
     }
@@ -313,9 +315,11 @@ final class ChatTests: XCTestCase {
 
     private func viewVideo() {
         tap(element("chat-open-video", in: transcript))
-        // AVKit startup can stall the iPad accessibility snapshot for
-        // over 45 seconds. Give the existing combined deadline to the
-        // actual playback milestone, then check its dialog before capture.
+        // A single accessibility query during AVKit startup can time out
+        // inside XCTest before waitForExistence gets its full deadline.
+        // Avoid polling during the three-second clip. Still require the
+        // player's end event and the live dialog before either capture.
+        Thread.sleep(forTimeInterval: 3)
         require(element("chat-video-ended"), timeout: 90)
         XCTAssertTrue(app.buttons["Close dialog"].firstMatch.isHittable)
         capture("06-video-viewer")
