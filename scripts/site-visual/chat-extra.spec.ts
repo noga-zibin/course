@@ -308,8 +308,10 @@ test('call recipient limits, blocked users and retrying saved contacts',async({p
       name:'Invitee '+(i+1),identifiers:['invitee'+i+'@example.test'],
     }))}});
   });
-  await page.goto('/portal#calls');
   const button=(name:string)=>page.getByRole('button',{name,exact:true});
+  await page.goto('/portal#calls').then(()=>expect(button('New call')).toBeEnabled());
+  await expect(page.getByText('No recent calls',{exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('empty-call-history.png')});
   try{
     await button('New call').click().then(()=>button('Unblock').waitFor());
     await expect(button('Select')).toHaveCount(8);
