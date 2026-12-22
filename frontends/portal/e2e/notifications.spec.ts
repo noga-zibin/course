@@ -241,10 +241,12 @@ test('the Matches page acknowledges only visible turns and leaves both games pla
   }
   expect(await unreadTurns(request,player)).toBe(2);
   await page.setViewportSize({width:360,height:800});
-  await loginAs(page,player);await page.goto('/portal#matches');
+  await loginAs(page,player);
   const carousel=page.getByTestId('multiplayer-your-turn-carousel');
   const cards=carousel.locator('[data-testid^="match-card-"]');
-  await expect(cards).toHaveCount(2);
+  // The navigation checkpoint can otherwise see only the loading message.
+  await page.goto('/portal#matches').then(()=>expect(cards).toHaveCount(2));
+  await expect(cards.first().getByRole('button',{name:'Open match',exact:true})).toBeInViewport({ratio:1});
   const second=await cards.last().getAttribute('data-testid');
   const unread=async()=>(await inbox(request,player)).items.map((entry:any)=>'match-card-'+entry.match_id);
   await expect.poll(unread).toEqual([second]);
@@ -469,7 +471,12 @@ test('a guest opens the invitation without an empty list and can play again when
 test('first confirmed turn handoff asks once and profile controls register and disable web push',async({page,request},info)=>{
   const alice=await createUser(request,uniqueName('Notification player')),bob=await createUser(request,uniqueName('Other player'));
   const match=await createMatch(request,bob,await createGame(request,uniqueName('Consent game')));await acceptInvite(request,bob,alice,match.id);
-  await fakeWebPush(page);await loginAs(page,alice);await page.goto(`/portal#match=${match.id}`);
+  await fakeWebPush(page);await loginAs(page,alice);
+  // The match list can paint before the deep link opens the playable board.
+  const firstCell=page.getByRole('button',{name:'Cell 1',exact:true});
+  await page.goto(`/portal#match=${match.id}`).then(()=>expect(firstCell).toBeEnabled());
+  await expect(firstCell).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('before-first-turn.png')});
   const playCell=async(name:string)=>{
     const [response]=await Promise.all([
       page.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname===`/matches/${match.id}/moves`),
