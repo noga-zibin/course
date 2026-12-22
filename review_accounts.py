@@ -7,16 +7,19 @@ import hashlib
 import hmac
 
 # Each group of four can play together at the same starting balance.
-_DOT_BALANCES = (0, 10, 100, 500, 1000)
+_TEST_BALANCES = (0, 10, 100, 500, 1000)
+MUSE_KEYS = tuple(f"muse{i}" for i in range(1, 21))
 NAMES = {
     "appstore": "App Store Reviewer",
     "playstore": "Play Store Reviewer",
     **{f"dot{i}": f"Dot Tester {i}" for i in range(1, 21)},
+    **{key: f"Muse Tester {i}" for i, key in enumerate(MUSE_KEYS, 1)},
 }
 STARTING_TOKENS = {
     "appstore": 1000,
     "playstore": 1000,
-    **{f"dot{i}": _DOT_BALANCES[(i - 1) // 4] for i in range(1, 21)},
+    **{f"dot{i}": _TEST_BALANCES[(i - 1) // 4] for i in range(1, 21)},
+    **{key: _TEST_BALANCES[(i - 1) // 4] for i, key in enumerate(MUSE_KEYS, 1)},
 }
 DOMAIN = "@review.buildplay.fun"
 DIGESTS = {
@@ -42,6 +45,26 @@ DIGESTS = {
     "dot18": "f99c18705f7883fa14b7a8d57b07456d7838d5b97c924a1a8c20c7241871dd4e",
     "dot19": "fbdf9fa605901ec3e81e64c268da64aa39e506ba7d0b02644c868ddcc4e9a8c3",
     "dot20": "658c0061f8b84ea6428a38f8a233769664c74b07e70c7d746dec44a09797ab5e",
+    "muse1": "333faca6ac4b375b64b586eec37f8536175951f49aa3914fb060b2167e07f7f5",
+    "muse2": "95276500af2851a003f2e362faf5b17847f6f7a7caba31d3449085d9226b82c2",
+    "muse3": "441281d1c2c53b290fe32c670bd5b109ad07b6a22798aee0a500e6f299651f9f",
+    "muse4": "5e6cb475efe0ace8d3128a73eeb403513ad2594c48f23ecb2b7fad1ce81dba40",
+    "muse5": "c654b04c69f88cc35cf637b02599561edd4a3d7461dd770acd6430b0c4157da2",
+    "muse6": "ccd3f72b828ebcbb090a4497ccdfe082da1b47c57cecaa5d19b8607921c52748",
+    "muse7": "acfc47e2df0f9cbe416c7c110b38075d23da5948f7913c41a0424ad46a829cd4",
+    "muse8": "4711ba74bc4a41da9698def4d4aa401baf29e7142f4ee9c6a53b2e5f0db59b43",
+    "muse9": "96e55af3cfd094caa2a4e4ec624f88115592bb69b3edd729e863f1240ca441c0",
+    "muse10": "5c8b0573712d0b9f04ca6202653269334f5dcc03994ead3d49cc5bbad2ad9e4c",
+    "muse11": "d6fad4884c5a3212f9cdd04392ad50e68c379382663f19071ffb15ca0d9078aa",
+    "muse12": "bd5bff05bbf9f90990a790a8cec3a25fe82825dbeed52ee7a02d926f91cae8d0",
+    "muse13": "4426da18f4fe34d6f315361869d07ea512b949c4019781e20a03edc25900703b",
+    "muse14": "dc36a4b86979f4b6b4e2d205ca394362bfadf50dc946e5b87304353cadf4f1e6",
+    "muse15": "c4496f4e615b76362e6cdad8886eb1a3b5dfd40e059ba7d35c234ab5fb6c895f",
+    "muse16": "54d24f9cd6f7049c700d2d8ee6db0803ada1150d70414f7e3a7b1d0044328c48",
+    "muse17": "f3e168738d2710e478df569f12639d2046613330dd354bcce5a5e90395fc8e7a",
+    "muse18": "f689f37ec63ed50260973b3518375e8e6e215b1f6bb9eb336e84b5e8074df056",
+    "muse19": "7d825081ddae15bd0f2bcbe89f9ed790fd560094ee41de9103488aee4a0724f2",
+    "muse20": "7d140982a1dc999bcccc7ba11ffad548c34904194b2e00f5bea2e863f437be0d",
 }
 
 

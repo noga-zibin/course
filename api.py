@@ -1570,6 +1570,62 @@ def _auth_result(auth: AuthResponse, request: Request) -> Response:
     return _auth_handoff_response(auth, request)
 
 
+@auth_router.get("/review/muse", include_in_schema=False)
+def muse_review_page() -> HTMLResponse:
+    """Redeem the private alias from a fragment, which stays out of the GET request."""
+    nonce = secrets.token_urlsafe(24)
+    return HTMLResponse(f"""<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BuildPlay test sign-in</title>
+<p id="status" role="status">Signing in to BuildPlay…</p>
+<noscript>Enable JavaScript to use this sign-in link.</noscript>
+<script nonce="{nonce}" src="/static/shared/device-storage.js?v=1"></script>
+<script nonce="{nonce}">
+(async () => {{
+  const key = new URLSearchParams(location.hash.slice(1)).get('key');
+  history.replaceState(null, '', location.pathname);
+  try {{
+    if (!key) throw new Error();
+    const response = await fetch(location.pathname, {{
+      method: 'POST',
+      credentials: 'omit',
+      headers: {{'Content-Type': 'application/json'}},
+      body: JSON.stringify({{email: key}}),
+    }});
+    if (!response.ok) throw new Error();
+    const auth = await response.json();
+    await BuildPlayStorage.setItem('game-platform.auth-response', JSON.stringify(auth));
+    location.replace('/portal');
+  }} catch {{
+    document.getElementById('status').textContent =
+      'Could not sign in. Open your original BuildPlay test link to try again.';
+  }}
+}})();
+</script>
+</html>""", headers={
+        "Cache-Control": "no-store",
+        "Content-Security-Policy": (
+            f"default-src 'none'; script-src 'nonce-{nonce}'; connect-src 'self'; "
+            "base-uri 'none'; frame-ancestors 'none'"
+        ),
+        "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff",
+    })
+
+
+@auth_router.post("/review/muse", include_in_schema=False)
+def muse_review_sign_in(platform: Platform, body: EmailStart) -> JSONResponse:
+    from game_platform import review_accounts
+
+    key = review_accounts.identify(body.email)
+    if key not in review_accounts.MUSE_KEYS:
+        raise HTTPException(HTTPStatus.UNAUTHORIZED, "Invalid test sign-in link")
+    auth = AuthResponse.of(platform.review_player(key))
+    return JSONResponse(auth.model_dump(mode="json"), headers={"Cache-Control": "no-store"})
+
+
 def _oauth_config(request: Request, provider: str):
     provider_def = oauth_providers.PROVIDERS.get(provider)
     if provider_def is None:

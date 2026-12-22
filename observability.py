@@ -1274,7 +1274,7 @@ def _iso_time(epoch: float) -> str:
 
 
 def _omit_request_bodies(scope: Scope) -> bool:
-    """Keep private bug evidence and native login proofs out of request logs."""
+    """Keep private bug evidence and login proofs out of request logs."""
     path = scope["path"]
     root = scope.get("root_path", "").rstrip("/")
     if root and path.startswith(root + "/"):
@@ -1287,6 +1287,7 @@ def _omit_request_bodies(scope: Scope) -> bool:
             or path == "/admin/report-arrivals"
             or path == "/admin/bug-reports" or path.startswith("/admin/bug-reports/")
             or path.startswith("/auth/google/redirect") or path.startswith("/auth/browser-session/")
+            or path.rstrip("/") == "/auth/review/muse"
             or path == "/auth/app-sessions" or path.startswith("/auth/app-sessions/"))
 
 

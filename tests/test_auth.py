@@ -964,6 +964,7 @@ def test_review_aliases_have_separate_wallets_and_never_link(monkeypatch):
     expected = {"appstore": 1000, "playstore": 1000}
     for number, balance in enumerate([0] * 4 + [10] * 4 + [100] * 4 + [500] * 4 + [1000] * 4, 1):
         expected[f"dot{number}"] = balance
+        expected[f"muse{number}"] = balance
     assert review_accounts.NAMES.keys() == review_accounts.DIGESTS.keys() == expected.keys()
     assert len(set(review_accounts.DIGESTS.values())) == len(expected)
     aliases = {name: name + "-fixture" + review_accounts.DOMAIN for name in review_accounts.NAMES}
@@ -975,8 +976,9 @@ def test_review_aliases_have_separate_wallets_and_never_link(monkeypatch):
     platform = api.platform
     logins = []
     for key, address in aliases.items():
+        route = "/auth/review/muse" if key.startswith("muse") else "/auth/email/start"
         seeded = platform.review_player(key)
-        response = api.ok("POST", "/auth/email/start", json={"email": " " + address.upper() + " "})
+        response = api.ok("POST", route, json={"email": " " + address.upper() + " "})
         assert response["is_verified"] and response["user_id"] == seeded.id
         assert response["password"] == seeded.password
         assert address not in str(response)
@@ -986,7 +988,7 @@ def test_review_aliases_have_separate_wallets_and_never_link(monkeypatch):
         logins.append(seeded)
         remaining = max(0, expected[key] - 1)
         platform._store.put_user(replace(seeded, token_balance=remaining))
-        again = api.ok("POST", "/auth/email/start", json={"email": address})
+        again = api.ok("POST", route, json={"email": address})
         assert again["user_id"] == seeded.id
         assert platform.claim_daily_login(caller_id=seeded.id).token_balance == remaining
     assert len({user.id for user in logins}) == len(expected)
@@ -996,6 +998,12 @@ def test_review_aliases_have_separate_wallets_and_never_link(monkeypatch):
     )
     player = platform.create_user(display_name="Personal player")
     alias = aliases["playstore"]
+    page = api.request("GET", "/auth/review/muse")
+    assert page.status_code == 200 and page.headers["cache-control"] == "no-store"
+    assert page.headers["referrer-policy"] == "no-referrer"
+    for invalid in (alias, "muse1" + review_accounts.DOMAIN, "person@example.org"):
+        rejected = api.request("POST", "/auth/review/muse", json={"email": invalid})
+        assert rejected.status_code == 401 and invalid not in rejected.text
     assert api.request("POST", "/auth/email/start", json={"email": alias},
                        as_user=player.id, password=player.password).status_code == 400
     assert api.request("POST", "/auth/email/start", json={"email": "other" + review_accounts.DOMAIN}).status_code == 400
