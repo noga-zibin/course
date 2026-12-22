@@ -7,15 +7,16 @@ test('destination navigation resets scrolling after a long saved-game list witho
   await loginAs(page,await createUser(request,uniqueName('Navigation owner')));
   await stubAccountCatalog(page.context());
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
+  const pass=page.getByRole('button',{name:'Pass and play',exact:true});
+  const saves=page.getByRole('button',{name:'Open match',exact:true});
   for(let i=0;i<3;i++){
-    await page.goto('/portal#local');
+    await page.goto('/portal#local').then(()=>expect(pass).toBeEnabled()).then(()=>expect(saves).toHaveCount(i));
     const board=page.getByTestId('game-stage').locator('svg').first();
-    await page.getByRole('button',{name:'Pass and play',exact:true}).click().then(()=>board.waitFor());
+    await pass.click().then(()=>board.waitFor());
     await expect(board).toBeInViewport({ratio:1});
     await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
   }
-  await page.goto('/portal#local');
-  await expect(page.getByRole('button',{name:'Open match',exact:true})).toHaveCount(3);
+  await page.goto('/portal#local').then(()=>expect(saves).toHaveCount(3));
   await expect(page.getByRole('button',{name:'Preferences',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Privacy',exact:true})).toHaveCount(0);
   await expect(page.getByText('● Online',{exact:true})).toHaveCount(0);
@@ -35,8 +36,7 @@ test('destination navigation resets scrolling after a long saved-game list witho
   await expect(close).toBeInViewport({ratio:1});
   await close.click();
   await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeInViewport({ratio:1});
-  await page.goto('/portal#local');
-  await expect(page.getByRole('button',{name:'Open match',exact:true})).toHaveCount(3);
+  await page.goto('/portal#local').then(()=>expect(saves).toHaveCount(3));
   const challenge=page.getByTestId('daily-seed-card');
   await page.goto('/portal#settings').then(()=>challenge.locator('img').first().evaluate((image:HTMLImageElement)=>image.decode()));
   // The retired route opens at the top of Games. On a 390px-high screen

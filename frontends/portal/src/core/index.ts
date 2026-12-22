@@ -199,7 +199,10 @@ export class PortalStore {
       if (this.state.notificationTurnUnchanged && update.selectedMatch && !sameTurn(this.state.selectedMatch, update.selectedMatch)) {
         update.notificationTurnUnchanged = undefined;
       }
-      if (this.state.notificationPromptReady && !this.state.creationReminder && !sameTurn(this.state.selectedMatch, update.selectedMatch)) {
+      // Publishing cached data also projects null onto an already closed board.
+      // That is not a turn change and must not dismiss the off-board reminder.
+      if (this.state.notificationPromptReady && !this.state.creationReminder &&
+          (this.state.selectedMatch || update.selectedMatch) && !sameTurn(this.state.selectedMatch, update.selectedMatch)) {
         update.notificationPrompt = false;
         update.notificationPromptReady = false;
       }

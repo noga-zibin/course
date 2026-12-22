@@ -357,13 +357,15 @@ export function Store() {
       <Button secondary compact onPress={()=>run(async()=>{const next=await removeShopLook(looksKey,look.id);if(currentScope.current===scope)setSavedLooks(next);})}>{copyText('Delete saved look')}</Button>
     </Card>)}
   </View>;
-  const renderLookControls=()=> <Card testID="store-equipped" style={{gap:12,padding:14}}>
-    {previewing&&<><Copy small style={{fontWeight:'700'}}>{copyText('Your selected look')}</Copy><Copy small muted>{priceLabel(lookCost)} · {missing.length===1?copyText('1 new item'):`${missing.length} ${copyText('new items')}`}</Copy><Button compact onPress={()=>setReviewOpen(true)}>{copyText('Review look')}</Button></>}
-    <Pressable accessibilityRole="button" accessibilityLabel={copyText(equippedOpen?'Hide equipped items':'Manage equipped items')} disabled={!wallet} accessibilityState={{disabled:!wallet,expanded:!!wallet&&equippedOpen}} onPress={()=>setEquippedOpen(value=>!value)} style={s.equippedHeader}>
+  const equippedHeader=
+    <Pressable accessibilityRole="button" accessibilityLabel={copyText(wallet&&equippedOpen?'Hide equipped items':'Manage equipped items')} disabled={!wallet} accessibilityState={{disabled:!wallet,expanded:!!wallet&&equippedOpen}} onPress={()=>setEquippedOpen(value=>!value)} style={s.equippedHeader}>
       <Copy small style={{fontWeight:'700',flex:1}}>{copyText('Equipped items')}</Copy>
       <Text style={s.equippedCount}>{wallet ? KINDS.filter(kind=>equipped(kind)).length : '—'}/{KINDS.length}</Text>
-      <Text style={{color:colors.muted,fontSize:16}}>{equippedOpen?'⌃':'⌄'}</Text>
-    </Pressable>
+      <Text style={{color:colors.muted,fontSize:16}}>{wallet&&equippedOpen?'⌃':'⌄'}</Text>
+    </Pressable>;
+  const renderLookControls=()=> <Card testID="store-equipped" style={{gap:12,padding:14}}>
+    {previewing&&<><Copy small style={{fontWeight:'700'}}>{copyText('Your selected look')}</Copy><Copy small muted>{priceLabel(lookCost)} · {missing.length===1?copyText('1 new item'):`${missing.length} ${copyText('new items')}`}</Copy><Button compact onPress={()=>setReviewOpen(true)}>{copyText('Review look')}</Button></>}
+    {equippedHeader}
     {wallet&&equippedOpen&&(KINDS.some(kind=>equipped(kind))?<View style={{gap:2}}>{KINDS.map(kind=>{
       const item=equipped(kind);if(!item)return null;
       return <View key={kind} style={s.equippedRow}>
@@ -384,7 +386,10 @@ export function Store() {
     {error ? <Notice error>{error}</Notice> : null}
     {!shopReady ? (error
       ? <Button compact secondary onPress={()=>setShopVersion(value=>value+1)}>{copyText('Try again')}</Button>
-      : <Copy muted accessibilityLiveRegion="polite">{copyText('Loading…')}</Copy>) :
+      : <>
+          <Copy muted accessibilityLiveRegion="polite">{copyText('Loading…')}</Copy>
+          <Card style={{padding:14}}>{equippedHeader}</Card>
+        </>) :
     <View testID="store-layout" onLayout={event=>setLayoutWidth(event.nativeEvent.layout.width)} style={[s.layout, {gap,flexDirection: wide ? 'row' : 'column'}]}>
       <View style={[s.sidebar, wide ? {width: sidebarWidth, ...(Platform.OS==='web'?{position:'sticky' as any,top:16}:{})} : {width: '100%'}]}>
         {wide ? <>

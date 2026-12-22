@@ -182,8 +182,8 @@ test('Build starts a game or report in one conversation and follows the selected
     build_stage:'designing',game_id:gameId,game_name:'Board'}}));
   const requests:string[]=[];
   page.on('request',request=>requests.push(new URL(request.url()).pathname));
-  await page.goto('/portal#build');
   const input=page.getByRole('textbox',{name:'What game do you want to make?'});
+  await page.goto('/portal#build').then(()=>expect(input).toBeEditable());
   await input.fill(text);
   const [files]=await Promise.all([page.waitForEvent('filechooser'),page.getByRole('button',{name:'Add attachment'}).click()]);
   await files.setFiles({name:notes.name,mimeType:notes.mime,buffer:Buffer.from(contents)});

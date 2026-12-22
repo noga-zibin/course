@@ -186,9 +186,9 @@ test('shop favorites persist, details preview safely, and collections are review
     wallet={token_balance:145,owned_cosmetic_ids:applied,equipped_cosmetic_ids:applied};
     await route.fulfill({json:wallet});
   });
-  await page.goto('/portal#store',{waitUntil:'domcontentloaded'});
   const manage=page.getByRole('button',{name:'Manage equipped items',exact:true});
   try {
+    await page.goto('/portal#store',{waitUntil:'domcontentloaded'}).then(()=>manage.waitFor());
     await expect(manage).toBeDisabled();
     await expect(manage).toContainText('—/5');
   } finally {

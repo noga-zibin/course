@@ -102,6 +102,12 @@ test('a queued reminder can be claimed after leaving even if the opponent replie
     assert.equal(f.profiles.alice.notification_prompt_seen,false);
     await f.store.actions.claimNotificationPrompt();
     assert.equal(f.store.getSnapshot().notificationPromptReady,true);
+    // A second null selection must preserve the already claimed reminder.
+    f.store.actions.clearMatch();
+    assert.equal(f.store.getSnapshot().notificationPrompt,true);
+    assert.equal(f.store.getSnapshot().notificationPromptReady,true);
+    await f.store.actions.selectMatch(before.id);
+    assert.equal(f.store.getSnapshot().notificationPromptReady,false);
   }finally{f.restore();}
 });
 

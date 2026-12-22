@@ -267,7 +267,7 @@ test('a rejected capture from a previous account cannot enter the next report di
   await page.evaluate(()=>(window as any).__rejectPrivateCapture());
   await waitForAccountCatalog(page);
   await expect(bug).toBeInViewport({ratio:1});
-  await bug.click();
+  await bug.click().then(()=>expect(page.getByRole('button',{name:'Remove screenshot',exact:true})).toBeVisible());
   await page.getByRole('textbox',{name:'Bug or feature request'}).fill('Bob report must exclude the old capture failure.');
   const sent=page.waitForRequest(request=>request.method()==='POST'&&new URL(request.url()).pathname==='/bug-reports');
   await page.getByRole('button',{name:'Send report',exact:true}).click();

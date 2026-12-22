@@ -2,7 +2,6 @@ import {expect, test} from '@playwright/test';
 import {checkDrawer, createUser, selectDrawerItem} from './helpers';
 import {expectRestoredProfile} from './auth-fixtures';
 import {stubAccountCatalog, waitForAccountCatalog} from './account-catalog';
-import {stubDailyChallenge} from './daily-challenge';
 
 test.use({serviceWorkers: 'block'});
 
@@ -157,9 +156,11 @@ test.describe('Installed Portal recovery', () => {
       await page.screenshot({path:info.outputPath('installed-offline-games.png')});
       // Interception changes browser caching. Install the reconnect fixture
       // only after verifying both service worker responses while offline.
-      await stubDailyChallenge(page,'not_played');
+      // The worker forwards API fetches, so intercept at context scope.
+      await stubAccountCatalog(context);
     }finally{await context.setOffline(false);}
-    await page.getByTestId('daily-seed-card').locator('img').first().evaluate((image:HTMLImageElement)=>image.decode());
+    await expect(page.getByTestId('daily-seed-card')).toContainText('Tic-tac-toe')
+      .then(()=>waitForAccountCatalog(page));
     await expect(page.getByTestId('daily-seed-play')).toBeVisible();
   });
 

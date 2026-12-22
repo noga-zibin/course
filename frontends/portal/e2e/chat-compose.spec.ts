@@ -981,8 +981,8 @@ test('pasting a photo sends it immediately and keeps the message text',async({pa
     expect(route.request().postDataBuffer()?.length).toBeGreaterThan(0);
     await route.fulfill({json:{sent:true}});
   });
-  await page.goto('/portal#chat='+room.id);
   const message=page.getByRole('textbox',{name:'Message',exact:true});
+  await page.goto('/portal#chat='+room.id).then(()=>expect(message).toBeEditable());
   await message.fill('My caption');
   await message.evaluate(input=>{
     const canvas=document.createElement('canvas');
@@ -1145,8 +1145,9 @@ test('the chat game picker fills with favorites first and paginates past duplica
       : {items:[favorite(1),...Array.from({length:9},(_,i)=>popular(i+1))],next_cursor:'popular-tail'}});
   });
 
-  await page.goto('/portal#chat='+room.id);
-  await page.getByTestId('chat-bar').getByRole('button',{name:'Friend',exact:true}).click();
+  const friend=page.getByTestId('chat-bar').getByRole('button',{name:'Friend',exact:true});
+  await page.goto('/portal#chat='+room.id).then(()=>expect(friend).toBeEnabled());
+  await friend.click();
   const suggestions=page.getByRole('button',{name:/^(Favorite |Weekly game )/});
   // The search field mounts before the last cursor page arrives.
   await page.getByRole('button',{name:'Play',exact:true}).click()
