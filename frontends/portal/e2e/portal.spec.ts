@@ -583,10 +583,11 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
   const captions=['Take the center.','Claim a corner.','Threaten the diagonal.',null,null,null,'Complete the middle row to win.'];
   created.walkthrough={steps:[{text:'Make a line of three.'},...moves.map((cell,index)=>({move:{cell},text:captions[index]}))]};
   await page.route(url=>url.pathname===`/games/${created.id}`||url.pathname===`/games/${created.id}/versions/${created.version}`,route=>route.fulfill({json:created}));
-  await page.goto(`/portal#game=${created.id}`);
+  const walkthrough=page.getByTestId('game-detail-walkthrough');
+  await page.goto(`/portal#game=${created.id}`).then(()=>expect(walkthrough).toBeInViewport({ratio:1}));
   const stage=page.getByTestId('walkthrough-stage');
   const painted=(count:number)=>expectPaintedMarks(page,count,stage);
-  await page.getByTestId('game-detail-walkthrough').click()
+  await walkthrough.click()
     .then(()=>expect(stage.locator('svg').first()).toBeVisible());
   const next=page.getByTestId('walkthrough-next'),caption=page.getByTestId('walkthrough-text');
   const body=page.getByTestId('walkthrough-body-scroll'),footer=page.getByTestId('walkthrough-navigation');

@@ -190,10 +190,10 @@ test('analytics series selection isolates, combines and restores lines',async({p
     ]:[{label:'all',total:23,unique:11,points:[6,10,7]}];
     return route.fulfill({json:{start,end,step:Math.ceil((end-start+1)/3),samples:3,series}});
   });
-  await page.goto('/portal#analytics');
+  const chart=page.getByTestId('analytics-chart'),paths=chart.locator('svg path');
+  await page.goto('/portal#analytics').then(()=>expect(paths).toHaveCount(1));
   await page.getByRole('button',{name:/Break down by/}).click();
   await page.getByRole('button',{name:'Platform',exact:true}).click();
-  const chart=page.getByTestId('analytics-chart'),paths=chart.locator('svg path');
   const web=page.getByTestId('analytics-series-web'),android=page.getByTestId('analytics-series-android');
   const plot=page.getByTestId('analytics-plot');
   await expect(paths).toHaveCount(3);
