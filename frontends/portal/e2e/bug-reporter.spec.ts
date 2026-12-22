@@ -456,7 +456,7 @@ test('header stays behind browser dialogs and unrelated fullscreen content witho
   await expect(page.getByRole('textbox',{name:'Bug or feature request'})).toBeVisible();
 });
 
-test('capture failure still allows a report, and reconnect retries a lost upload with the same evidence',async({page,request,context})=>{
+test('capture failure still allows a report, and reconnect retries a lost upload with the same evidence',async({page,request,context},info)=>{
   await loginAs(page,await createUser(request,uniqueName('Report player')));
   await stubAccountCatalog(page.context());
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));await page.evaluate(()=>{HTMLCanvasElement.prototype.toDataURL=()=>{throw new Error('Screenshot test failure');};});
@@ -475,8 +475,14 @@ test('capture failure still allows a report, and reconnect retries a lost upload
     return attempts.length===1?route.abort('internetdisconnected'):route.fulfill({status:201,json:{id:'retried-report',status:'open'}});
   });
   await page.getByRole('textbox',{name:'Bug or feature request'}).fill(text);
-  await page.getByRole('button',{name:'Send report',exact:true}).click();
-  await page.getByRole('button',{name:'Allow and send',exact:true}).click();
+  const allow=dialog.getByRole('button',{name:'Allow and send',exact:true});
+  // Resolve the account's sharing choice before the automatic click checkpoint.
+  await page.getByRole('button',{name:'Send report',exact:true}).click()
+    .then(()=>expect(allow).toBeInViewport({ratio:1}));
+  await expect(dialog.getByRole('button',{name:'Cancel',exact:true})).toBeInViewport({ratio:1});
+  await expect(dialog.getByText('This applies across devices. You can change it in Account.',{exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('retry-report-consent.png')});
+  await allow.click();
   await expect(page.getByText('Report saved on this device. It will send when you reconnect.')).toBeVisible();
   expect(attempts).toHaveLength(1);
   await context.setOffline(true);
