@@ -888,13 +888,17 @@ test('a Muse link selects its tester with another account already signed in', as
     expect(request.postDataJSON()).toEqual({email: 'fixture@review.buildplay.fun'});
     await route.fulfill({json: {...tester, user_id: tester.id, linked_accounts: tester.linked}});
   });
-  await page.goto('/auth/review/muse#key=fixture%40review.buildplay.fun');
+  // The handoff redirects before the challenge and catalog finish loading.
+  await page.goto('/auth/review/muse#key=fixture%40review.buildplay.fun')
+    .then(() => expect(page.getByTestId('daily-seed-card')).toBeVisible())
+    .then(() => waitForAccountCatalog(page));
   await expect(page).toHaveURL(/\/portal$/);
   await checkDrawer(page, () => expect(page.getByRole('button', {name: 'Account menu', exact: true}))
     .toHaveAccessibleDescription(tester.display_name));
   expect(await page.evaluate(() => sessionStorage.getItem('buildplay.muse-review-result'))).toBeNull();
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('game-platform.accounts.v1')!)
     .map((account: {id: string}) => account.id))).toEqual(expect.arrayContaining([previous.id, tester.id]));
+  await page.screenshot({path: info.outputPath('muse-selected-games.png')});
   await selectDrawerItem(page, 'account');
   const profile = page.getByTestId('account-profile-card');
   await showFully(profile);
