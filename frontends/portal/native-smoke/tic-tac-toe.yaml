@@ -25,16 +25,23 @@ name: Play one offline Tic-tac-toe turn
       - extendedWaitUntil:
           visible: '^(Open in [“"]BuildPlay[”"]\?|Single-player matches)$'
           timeout: 120000
-# A fresh iOS simulator can ask for confirmation before delivering the deep link.
+      - runFlow:
+          when:
+            visible: '^Open in [“"]BuildPlay[”"]\?$'
+          commands:
+            - tapOn: '^Open$'
+      # In 51026335560 SpringBoard delivered the URL 59s after Open,
+      # then XCTest needed another 25s to read the destination screen.
+      - extendedWaitUntil:
+          visible: '^Single-player matches$'
+          timeout: 120000
 - runFlow:
     when:
-      platform: iOS
-      visible: '^Open in [“"]BuildPlay[”"]\?$'
+      platform: Android
     commands:
-      - tapOn: '^Open$'
-- extendedWaitUntil:
-    visible: '^Single-player matches$'
-    timeout: 60000
+      - extendedWaitUntil:
+          visible: '^Single-player matches$'
+          timeout: 60000
 - scrollUntilVisible:
     element:
       id: '^(.*:id/)?start-bundled-pass-and-play$'
