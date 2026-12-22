@@ -1581,7 +1581,6 @@ def muse_review_page() -> HTMLResponse:
 <title>BuildPlay test sign-in</title>
 <p id="status" role="status">Signing in to BuildPlay…</p>
 <noscript>Enable JavaScript to use this sign-in link.</noscript>
-<script nonce="{nonce}" src="/static/shared/device-storage.js?v=1"></script>
 <script nonce="{nonce}">
 (async () => {{
   const key = new URLSearchParams(location.hash.slice(1)).get('key');
@@ -1596,7 +1595,7 @@ def muse_review_page() -> HTMLResponse:
     }});
     if (!response.ok) throw new Error();
     const auth = await response.json();
-    await BuildPlayStorage.setItem('game-platform.auth-response', JSON.stringify(auth));
+    sessionStorage.setItem('buildplay.muse-review-result', JSON.stringify(auth));
     location.replace('/portal');
   }} catch {{
     document.getElementById('status').textContent =

@@ -29,6 +29,17 @@ export async function takeStoredAuthResponse(): Promise<any | null> {
   }
 }
 
+export function takeMuseReviewResult(): any | null {
+  const key = 'buildplay.muse-review-result';
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    if (raw) window.sessionStorage.removeItem(key);
+    return authFromStorageValue(raw);
+  } catch {
+    return null;
+  }
+}
+
 export function takeOAuthLinkResult(): {provider:string;ticket:string} | null {
   try {
     const storage=window.sessionStorage;

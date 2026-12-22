@@ -2798,9 +2798,14 @@ export class PortalStore {
       guard();intentGuard?.();
       return this.saveLogin(auth,intentGuard);
     }),
-    selectGame: (id: string) => this.perform(() => this.selectGame(id)), selectMatch: (id: string, initialMatch?: Match) => this.perform(() => this.selectMatch(id, undefined, initialMatch)), clearMatch: () => this.clearMatch(), clearGame: () => this.clearGame(), importLogin: (response: any) => this.perform(async()=>{
-      // Only an explicit link flow may change a signed-in account.
-      if(!this.state.account)await this.saveLogin(response);
+    selectGame: (id: string) => this.perform(() => this.selectGame(id)), selectMatch: (id: string, initialMatch?: Match) => this.perform(() => this.selectMatch(id, undefined, initialMatch)), clearMatch: () => this.clearMatch(), clearGame: () => this.clearGame(), importLogin: (response: any, mode?: 'muse-review') => this.perform(async()=>{
+      if (mode === 'muse-review') {
+        const [login] = Array.isArray(response?.linked_accounts) ? response.linked_accounts : [];
+        if (response.linked_accounts?.length === 1 && login?.kind === 'review' &&
+            /^muse(?:[1-9]|1[0-9]|20)$/.test(login.identifier)) await this.saveLogin(response);
+      } else if (!this.state.account) {
+        await this.saveLogin(response);
+      }
     }),
     guest: (name: string,intentGuard?:()=>void) => this.perform(() => this.guest(name,intentGuard)),
     requestCode: (method: 'email' | 'phone', value: string, delivery?: string, country?: CountryCode) => this.perform(() => this.requestCode(method, value, delivery, country),true,'inline'),

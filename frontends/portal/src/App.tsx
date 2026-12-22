@@ -45,7 +45,7 @@ import {chatReceipt,NotificationHistory,notificationIsForMatch,notificationTarge
 import {useReadNotifications} from './ui/useReadNotifications';
 import {playerLink,matchInvitePath,inAppDestination,type PublicPage} from './core/links';
 import {callbackCode} from './platform/browser-login-protocol';
-import {subscribeAuthHandoff, takeStoredAuthResponse, takeOAuthLinkResult} from './platform/auth-handoff';
+import {subscribeAuthHandoff, takeStoredAuthResponse, takeOAuthLinkResult, takeMuseReviewResult} from './platform/auth-handoff';
 import {takeGoogleRedirect} from './platform/google-redirect';
 import type {InAppNotification,Match} from './core/types';
 import {isSinglePlayerMatch} from './ui/match-kind';
@@ -131,6 +131,11 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
   // handoff page leaves in shared device storage before returning to the portal.
   useEffect(()=>{
     if(Platform.OS!=='web'||!p.ready||!p.baseUrl)return;
+    const museLogin = takeMuseReviewResult();
+    if (museLogin) {
+      void p.actions.importLogin(museLogin, 'muse-review').catch(()=>{});
+      return subscribeAuthHandoff(p.baseUrl, auth=>{void p.actions.importLogin(auth).catch(()=>{});});
+    }
     const google = takeGoogleRedirect();
     if (google) {
       if (google.ticket) {

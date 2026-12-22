@@ -875,6 +875,28 @@ test('a dedicated review address signs in directly without a code or personal li
   expect(codeRequests).toBe(0);
 });
 
+test('a Muse link selects its tester with another account already signed in', async ({page, request}) => {
+  const previous = await createUser(request, 'Previous player');
+  const tester = await createUser(request, 'Muse Tester 1');
+  tester.linked = [{kind: 'review', identifier: 'muse1'}];
+  await seedAccounts(page, [previous]);
+  await verifiedSignInFixtures(page, [previous, tester]);
+  await page.route('**/auth/review/muse', async route => {
+    const request = route.request();
+    if (request.method() === 'GET') return route.continue();
+    expect(request.method()).toBe('POST');
+    expect(request.postDataJSON()).toEqual({email: 'fixture@review.buildplay.fun'});
+    await route.fulfill({json: {...tester, user_id: tester.id, linked_accounts: tester.linked}});
+  });
+  await page.goto('/auth/review/muse#key=fixture%40review.buildplay.fun');
+  await expect(page).toHaveURL(/\/portal$/);
+  await checkDrawer(page, () => expect(page.getByRole('button', {name: 'Account menu', exact: true}))
+    .toHaveAccessibleDescription(tester.display_name));
+  expect(await page.evaluate(() => sessionStorage.getItem('buildplay.muse-review-result'))).toBeNull();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('game-platform.accounts.v1')!)
+    .map((account: {id: string}) => account.id))).toEqual(expect.arrayContaining([previous.id, tester.id]));
+});
+
 test('saved Google login survives quota pressure and an empty first document on restart', async ({page, request, context}, info) => {
   const user = await createUser(request, 'Returning Google player');
   await verifiedSignInFixtures(page, [user]);
