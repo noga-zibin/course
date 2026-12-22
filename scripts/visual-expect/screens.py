@@ -222,7 +222,7 @@ def run(size, folder, expected, output):
 
     # Each worker owns one unique output path. Only the collector updates
     # report state, in inventory order, and propagates any worker error.
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    with ThreadPoolExecutor(max_workers=4) as pool:
         for item, reason in pool.map(check_frame, captures(size, folder)):
             if reason != 'missing capture':
                 seen.add(item)

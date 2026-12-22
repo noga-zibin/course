@@ -21,8 +21,7 @@ font = ImageFont.load_default(size=17)
 images = {}
 
 
-def check_target(device):
-    size, platform = device
+def check_target(size, platform, pool):
     images = {}
     failures = []
     folder = Path('evidence')/f'paired-{platform}-{size}'
@@ -34,11 +33,12 @@ def check_target(device):
     errors = json.loads(records.read_text()) if records.exists() else None
     if not isinstance(errors, list) or any(not action_advisory(size, platform, e, keys) for e in errors):
         failures.append(f'{folder.name}: missing or failed UI actions')
-    resolutions=set()
-    for path in sorted(expected & actual):
+
+    def check_frame(path):
+        failures = []
         with Image.open(path) as image:
             image.load()
-            resolutions.add(image.size)
+            resolution = image.size
             if not has_contrast(image):
                 failures.append(f'{folder.name}/{path.name}: empty screen')
             key = keys[int(path.stem)]
@@ -71,8 +71,14 @@ def check_target(device):
                 if not has_contrast(image, body):
                     failures.append(f'{folder.name}/{path.name}: empty reader document')
             image.thumbnail((224,284),Image.Resampling.BILINEAR)
-            images[size,platform,int(path.stem)] = image.convert('RGB')
-    print(f'{folder.name} · {len(actual)} of {len(keys)} · {sorted(resolutions)}')
+            return int(path.stem), resolution, failures, image.convert('RGB')
+
+    resolutions = set()
+    for index, resolution, issues, thumbnail in pool.map(check_frame, sorted(expected & actual)):
+        resolutions.add(resolution)
+        failures.extend(issues)
+        images[size, platform, index] = thumbnail
+    print(f'{folder.name} · {len(actual)} of {len(keys)} · {sorted(resolutions)}', flush=True)
     if len(resolutions)!=1:
         failures.append(f'{folder.name}: unstable resolution')
     target={'phone':(1179,2556),'tablet':(1640,2360),'laptop':(2752,2064)}[size]
@@ -81,11 +87,13 @@ def check_target(device):
     return failures, images
 
 
-# Decode independent devices concurrently. Merge in matrix order so the
-# report stays reproducible and only the main thread draws on shared sheets.
+# Divide the work by frame. Assigning whole devices to workers left
+# cores idle while the last 2752 x 2064 captures decoded. Collect in
+# inventory order and draw the sheets only on the main thread.
 targets = [(size, platform) for size in sizes for platform in ('web', 'ios', 'android')]
-with ThreadPoolExecutor(max_workers=3) as pool:
-    for issues, thumbnails in pool.map(check_target, targets):
+with ThreadPoolExecutor(max_workers=4) as pool:
+    for size, platform in targets:
+        issues, thumbnails = check_target(size, platform, pool)
         failures.extend(issues)
         images.update(thumbnails)
 

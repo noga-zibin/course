@@ -909,6 +909,37 @@ prepare_simulator Paired tablet
         assert (tmp_path / "steps").read_text().splitlines() == ["uninstall"]
 
 
+def test_sheet_workers_preserve_failed_rows_and_original_dimensions(tmp_path):
+    import shutil
+    import subprocess
+    import sys
+
+    driver = tmp_path / "scripts/paired-visual"
+    driver.mkdir(parents=True)
+    for script in ("check.py", "notice.py"):
+        shutil.copy(ROOT / "scripts/paired-visual" / script, driver)
+    shutil.copy(ROOT / "scripts/visual_policy.py", driver.parent)
+    (driver / "cases.json").write_text(json.dumps({"Example": {"first": "First", "second": "Second"}}))
+    image = Image.new("RGB", (1179, 2556), "black")
+    image.save(tmp_path / "empty.png")
+    image.paste("white", (0, 0, 500, 1000))
+    image.save(tmp_path / "valid.png")
+    for platform in ("web", "ios", "android"):
+        folder = tmp_path / "evidence" / f"paired-{platform}-phone"
+        folder.mkdir(parents=True)
+        (folder / "errors.json").write_text("[]")
+        for index in (0, 1):
+            source = "empty.png" if platform == "ios" else "valid.png"
+            shutil.copy(tmp_path / source, folder / f"{index:03}.png")
+    result = subprocess.run([sys.executable, driver / "check.py", "phone"], cwd=tmp_path,
+                            text=True, capture_output=True)
+    assert result.returncode == 1, result.stderr
+    assert [line for line in result.stdout.splitlines() if ": " in line] == [
+        "paired-ios-phone/000.png: empty screen", "paired-ios-phone/001.png: empty screen",
+    ]
+    assert (tmp_path / "review/000.jpg").is_file()
+
+
 def test_ios_toolbar_requires_board_below_loading_spinner():
     spec = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
     notice = module_from_spec(spec)
