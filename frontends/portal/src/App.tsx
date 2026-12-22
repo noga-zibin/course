@@ -597,7 +597,10 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
   },[p.baseUrl,p.locale,p.account?.id,p.account?.password,askForReports]);
   useEffect(()=>{if(p.storageError)reportClientIssue('storage_error',p.storageError);},[p.storageError]);
 
-  const destinations=useDestinations(!loginRequired);
+  // A saved account can be known before its games and locale are restored.
+  // Avoid mounting a toolbar and empty page just to tear them down again.
+  const restoring=Platform.OS!=='web'&&!p.ready;
+  const destinations=useDestinations(!restoring&&!loginRequired);
   const gameVisible = p.selectedMatch !== null;
   const fullChats=p.ready&&screen==='chats'&&!gameVisible;
   const headerHeight=threadHeader?CHAT_BAR_HEIGHT:matchDockSize(width,insets,boardVisible).height+4;
@@ -666,8 +669,8 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
   // Once the player has entered the app, retain the normal modal hierarchy
   // across logout so iOS doesn't have to present a second account dialog.
   const entered=useRef(false);
-  useEffect(()=>{if(!loginRequired)entered.current=true;},[loginRequired]);
-  if(Platform.OS!=='web'&&loginRequired&&!entered.current){
+  useEffect(()=>{if(p.ready&&!loginRequired)entered.current=true;},[p.ready,loginRequired]);
+  if(Platform.OS!=='web'&&(restoring||loginRequired)&&!entered.current){
     return <Context.Provider value={context}>
       <View style={{flex:1,backgroundColor:colors.background,direction:getDirection()}}>
         {!p.ready&&<View style={s.loading}><ActivityIndicator size="large" color={colors.accent}/><Copy muted>{copyText("Loading BuildPlay…")}</Copy></View>}

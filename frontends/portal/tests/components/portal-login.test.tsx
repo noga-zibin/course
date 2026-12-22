@@ -98,3 +98,24 @@ test('native warmup waits for paint and cancels pending idle work on a fast sign
     Object.assign(globalThis,{requestAnimationFrame,cancelAnimationFrame,requestIdleCallback,cancelIdleCallback});
   }
 });
+
+test('a saved native session skips login and waits for local restore before mounting the toolbar', async () => {
+  const state={
+    account:{id:'returning'}, accounts:[], notifications:[], localMatches:[],
+    baseUrl:'https://buildplay.fun', locale:'en', selectedMatch:null, replayIndex:null,
+    network:false, notificationPrompt:false, actions:{refreshNotifications:async()=>{}},
+  };
+  const restore=(ready:boolean)=>jest.mocked(usePortal).mockReturnValue({...state,ready} as unknown as ReturnType<typeof usePortal>);
+  jest.mocked(BugButton).mockClear();
+  mockCatalog.mockClear();
+  restore(false);
+  await render(<App/>);
+  expect(screen.queryByText('Log in')).toBeNull();
+  expect(BugButton).not.toHaveBeenCalled();
+  expect(mockCatalog).not.toHaveBeenCalled();
+  restore(true);
+  await screen.rerender(<App/>);
+  expect(screen.queryByText('Log in')).toBeNull();
+  expect(BugButton).toHaveBeenCalled();
+  expect(mockCatalog).toHaveBeenCalled();
+});
