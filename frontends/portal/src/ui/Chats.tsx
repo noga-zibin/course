@@ -252,11 +252,17 @@ function MatchChatBar({navigation}:{navigation:MatchChatNavigation}){
   </>;
 }
 
-function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraft,endedCalls,room,me,scope,readable,onCall,openInvite,back,onPeople,pickGame,muted,setMuted,rename,fill,menu,matchNavigation}:ShareProps & {fill:boolean;muted:boolean;setMuted:(muted:boolean)=>Promise<void>;rename:(title:string)=>Promise<void>;readable:boolean;pickGame:number;room:Room;me:string;scope:string;onCall:(v:Call)=>void;openInvite:(code:string)=>Promise<void>;back:()=>void;onPageBack?:()=>boolean;onPeople:()=>void;menu?:ChatMenu;matchNavigation?:MatchChatNavigation}){
+function Thread({onPreview,onPageBack,matchReactionId,shared,removeShared,revealSharedDraft,endedCalls,room,me,scope,readable,onCall,openInvite,back,onPeople,pickGame,muted,setMuted,rename,fill,menu,matchNavigation}:ShareProps & {onPreview:(item:Item)=>void;fill:boolean;muted:boolean;setMuted:(muted:boolean)=>Promise<void>;rename:(title:string)=>Promise<void>;readable:boolean;pickGame:number;room:Room;me:string;scope:string;onCall:(v:Call)=>void;openInvite:(code:string)=>Promise<void>;back:()=>void;onPageBack?:()=>boolean;onPeople:()=>void;menu?:ChatMenu;matchNavigation?:MatchChatNavigation}){
   const {p,run,openMatch,notify,callGame,openPlayerUrl,openAgent}=useApp();
   const interactions=usePlayerInteractions();
   const waitingForCallPlayer=callGame?.room===room.id&&!callGame.ready;
   const path='/messenger/rooms/'+room.id, feed=useFeed(path,scope);
+  // Only use messages from the room feed. An optimistic draft can still
+  // fail to send and its local clock may be ahead of the server.
+  const latest=feed.page.items.at(-1);
+  useEffect(()=>{
+    if(latest?.sender===me&&latest.room.id===room.id)onPreview(latest);
+  },[latest,me,room.id,onPreview]);
   const {height:windowHeight,width:windowWidth}=useWindowDimensions();
   const communication=feed.page.communication;
   const canChat=communication?.allowed===true;
@@ -892,6 +898,17 @@ function Inbox({onRoomChange,onPageBack,matchReactionId,initialMembers,shared,re
   const [room,setRoom]=useState<Room|null>(null),[openingRoster,setOpeningRoster]=useState(Boolean(initialMembers)),[compose,setCompose]=useState(false),[title,setTitle]=useState('');
   const matchRoom=useRef<string|undefined>(undefined);
   const inbox=useFeed('/messenger/inbox',scope,true,room?.id);
+  // The inbox polls separately and can still show the previous message
+  // after the room has confirmed an upload. Keep the overlay out of the
+  // paging cache and let the inbox own receipts as soon as it catches up.
+  const [confirmed,setConfirmed]=useState<Item|null>(null);
+  const previews=useMemo(()=>{
+    const rows=inbox.page.items;
+    if(!confirmed)return rows;
+    const previous=rows.find(item=>item.room.id===confirmed.room.id);
+    if(!previous||previous.stamp>=confirmed.stamp)return rows;
+    return recent([...rows,confirmed]);
+  },[inbox.page.items,confirmed]);
   const api=p.actions.messengerRequest, acceptChatInvite=p.actions.acceptChatInvite;
   const [options,setOptions]=useState<Room|null>(null);
   const muteAction=usePendingAction();
@@ -989,7 +1006,7 @@ function Inbox({onRoomChange,onPageBack,matchReactionId,initialMembers,shared,re
       </>}/>:<>
         {inbox.error&&<Notice error>{inbox.error}</Notice>}
         {!inbox.error&&!existing.length&&!inbox.page.items.length&&<Copy muted>{copyText('Your conversations will appear here.')}</Copy>}
-        <Progressive items={[...inbox.page.items].reverse()} render={(i,j)=>{
+        <Progressive items={[...previews].reverse()} render={(i,j)=>{
           const info=inbox.page.summaries?.[i.room.id],unread=info?.unread??0;
           const checks=info?.latest===i.id&&info.sender===me?info.status:i.status;
           const id=peer(i.room,me),profile=profileFor(id);
@@ -1060,7 +1077,7 @@ function Inbox({onRoomChange,onPageBack,matchReactionId,initialMembers,shared,re
         await changeMute(options,!inbox.page.summaries?.[options.id]?.muted);setOptions(null);
       }))}>{copyText(inbox.page.summaries?.[options.id]?.muted?'Unmute chat':'Mute chat')}</Button>
     </Dialog>}
-    {activeRoom?<Thread key={activeRoom.id} matchReactionId={activeRoom.id===matchRoom.current?matchReactionId:undefined} muted={inbox.page.summaries?.[activeRoom.id]?.muted??false}
+    {activeRoom?<Thread key={activeRoom.id} onPreview={setConfirmed} matchReactionId={activeRoom.id===matchRoom.current?matchReactionId:undefined} muted={inbox.page.summaries?.[activeRoom.id]?.muted??false}
       setMuted={muted=>changeMute(activeRoom,muted)} rename={title=>rename(activeRoom,title)} room={currentRoom(activeRoom)}
       {...{shared,removeShared,revealSharedDraft,endedCalls,me,scope,onCall,openInvite,pickGame,readable,fill,menu,matchNavigation}} back={()=>{setRoom(null);onRoomChange?.('');}} onPageBack={onPageBack} onPeople={()=>setCompose(true)}/>:
      wide&&<View style={[s.panel,s.empty]}><Title small>{copyText('Choose a conversation')}</Title><Copy muted>{copyText('Messages, calls, and shared games appear here.')}</Copy></View>}

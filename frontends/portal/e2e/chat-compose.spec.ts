@@ -774,11 +774,11 @@ test('chat media opens full screen and a report screenshot retains a photo',asyn
     stream.getTracks().forEach(track=>track.stop());
     return {photo:canvas.toDataURL('image/png').split(',')[1],video:bytes};
   });
-  // The split inbox and the report preview should show the same latest
-  // attachment as the thread, including after a background refresh.
+  // Keep the inbox one upload behind, as in the iPad capture. The room
+  // already confirms the photo, including during subsequent inbox polls.
   await page.route('**/messenger/inbox*',route=>{
     const after=Number(new URL(route.request().url()).searchParams.get('after'));
-    return route.fulfill({json:{items:items.filter(item=>item.stamp>after),older:null}});
+    return route.fulfill({json:{items:items.slice(0,-1).filter(item=>item.stamp>after),older:null}});
   });
   await page.route('**'+thread+'/info',route=>route.fulfill({json:room}));
   await page.route(new RegExp(thread+'(?:[?].*)?$'),route=>route.fulfill({
