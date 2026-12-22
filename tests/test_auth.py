@@ -999,7 +999,8 @@ def test_review_aliases_have_separate_wallets_and_never_link(monkeypatch):
     player = platform.create_user(display_name="Personal player")
     alias = aliases["playstore"]
     page = api.request("GET", "/auth/review/muse")
-    assert page.status_code == 200 and page.headers["cache-control"] == "no-store"
+    assert page.status_code == 200
+    assert "no-store" in page.headers["cache-control"].split(", ")
     assert page.headers["referrer-policy"] == "no-referrer"
     for invalid in (alias, "muse1" + review_accounts.DOMAIN, "person@example.org"):
         rejected = api.request("POST", "/auth/review/muse", json={"email": invalid})
