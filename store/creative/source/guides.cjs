@@ -9,7 +9,7 @@ const { sharp, svg, txt, fs } = require('./helpers.cjs'),
       [
         'store/capture/login',
         'Use two devices',
-        'On the first, open More options.',
+        'On the first, choose Email.',
         'On the second, choose Play as guest.',
       ],
       [

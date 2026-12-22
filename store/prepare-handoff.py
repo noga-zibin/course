@@ -1,4 +1,6 @@
 """Compile the local store assets into a portable inventory, without store credentials."""
+import argparse
+import csv
 import hashlib
 import json
 import struct
@@ -31,116 +33,112 @@ def png(path, expected, alpha=False, limit=8*1024*1024):
     return dict(**asset(path), width=width, height=height)
 
 
-def gallery(directory, expected, minimum, maximum):
+STEMS = ['01-build', '02-agent', '03-call', '04-checkers', '05-backgammon',
+         '06-friends', '07-menu', '08-four']
+
+
+def gallery(directory, expected):
     files = sorted((root / directory).glob('*.png'))
-    if not minimum <= len(files) <= maximum:
-        raise ValueError(f'Check image count in {directory}')
+    if [path.stem for path in files] != STEMS:
+        raise ValueError(f'Check gallery order in {directory}')
     return [png(path, expected) for path in files]
 
 
+def public_video(path, size, bitrate):
+    # Measurements apply to these exact cuts. Re-probe replacements before updating.
+    video = asset(path)
+    if video['sha256'] != MEASURED[path.name]:
+        raise ValueError(f'Re-probe changed video {path.name}')
+    return dict(**video, width=size[0], height=size[1], seconds=20, fps=30,
+                codec='H.264 High 4.0 progressive', videoKbps=bitrate,
+                audio='AAC-LC stereo 48000 Hz, 256 kb/s target, about 250 kb/s measured')
+
+
+MEASURED = {
+    'ipad-preview.mp4': '65390df4b14a56f802de8d8c1f15c7482148586c397e3a4627bffcea77dd9e82',
+    'iphone-preview.mp4': '343184294f4436b9bf323fd6c2a59f7d84cd71a3ff9c20d152ab19ab2b0b279a',
+    'youtube.mp4': '9ec76352a8bb6c7fda2f774ab0fe8829ada6ad050c485f714c2b96cf263c8868',
+}
+
+
 def main():
-    apple = root / 'apple'
-    play = root / 'google-play'
-    app_copyright = '2026 Yoav Zibin'
-    result = {
-        'status': 'Draft refresh. Read MUSE.md first. Apple authorization remains conditional. Do not submit Play changes.',
-        'locale': 'en-US',
-        'appCopyrightNotice': '© ' + app_copyright,
-        'aiSharing': {
-            'provider': 'OpenAI',
-            'builder': 'Ask before first send. Choices follow the account across devices. Withdraw under Account for future messages.',
-            'personalAgent': 'Separate consent covers requests, recent history, notes, activity, relevant chats, friends and match views. Confirm web searches separately. Withdraw in Account.',
-            'manualFeedback': 'Separate report consent. Verify remembered choices and withdrawal. Screenshots can be removed.',
-            'automaticReports': 'Ask at the first reportable error. Remember permission or refusal across devices for the account. Turning off in Account clears queued automatic reports.',
-        },
-        'reviewGuidesOnly': [asset(root / 'review' / f'{store}-guide.mp4') for store in ('apple', 'play')],
-        'contactDiscovery': {
-            'appleDataType': 'Contacts',
-            'playDataType': 'Contacts',
-            'purpose': 'App functionality',
-            'optional': True,
-            'linkedToAccount': True,
-            'selection': 'Preselect all available contacts for matching. Allow changes and require confirmation before upload. Invitations remain individual.',
-            'deletion': 'Chats → New chat → Delete imported contacts',
-            'verification': 'Review signed builds and processor disclosures against review/PRIVACY.md before attesting.',
-        },
-        'privacyPolicyUrl': 'https://buildplay.fun/privacy',
-        'website': 'https://buildplay.fun/',
-        'distribution': {
-            'scope': 'All eligible countries and territories on both stores',
-            'eligibilityReview': 'Check each store separately. Exclude territories with unresolved licensing, regulatory, game content, token or other requirements until cleared.',
-        },
-        'catalogRights': {
-            'policy': 'Keep the full catalog subject to rights review. Use distinct public titles and keep former names as hidden search aliases.',
-            'futureGames': 'Require original artwork, code and written instructions.',
-            'complaints': 'Investigate rights complaints promptly and disable affected games when necessary.',
-            'releaseCheck': 'Individual clearances remain unverified. Withhold games with unresolved rights concerns from store distribution.',
-        },
-        'launchPricing': {
-            'appleDownload': 'Free',
-            'googlePlayDownload': 'Free',
-            'newSubscriptionsOrPaidFeatures': False,
-            'tokenMechanics': 'Keep existing virtual stakes and rewards. BuildPlay tokens have no monetary value. You cannot buy them with money or exchange them for money, physical prizes or anything else of real-world value. Verify store eligibility separately.',
-        },
-        'positioning': 'Social gaming platform with AI creation',
-        'campaign': 'Build. Play. Fun.',
-        'communityRules': 'https://buildplay.fun/terms',
-        'childSafety': 'https://buildplay.fun/child-safety',
-        'apple': {
-            'bundleId': 'fun.buildplay.sample',
-            'versionString': '2.0.0',
-            'releaseType': 'AFTER_APPROVAL',
-            'releaseInstructions': 'Muse may submit iOS 2.0.0 once all release checks pass. Stop and escalate any unresolved issue to the publisher before submitting. Release automatically after Apple approval without a scheduled date.',
-            'name': field('apple', 'name', 30),
-            'subtitle': field('apple', 'subtitle', 30),
-            'keywords': field('apple', 'keywords', 100, bytes_limit=True),
-            'promotionalText': field('apple', 'promotional-text', 170),
-            'description': field('apple', 'description', 4000),
-            'supportUrl': 'https://buildplay.fun/support',
-            'copyright': app_copyright,
-            'targetAgeRating': '18+',
-            'ratingInstructions': 'Complete the full questionnaire. Use the higher rating override where needed and available. Verify regional ratings.',
-            'category': 'Games',
-            'subcategories': ['Board', 'Strategy'],
-            'iconReferenceOnly': png(apple/'icon-reference.png', (1024, 1024)),
-            'iPhone': gallery('apple/iphone', (1320, 2868), 1, 10),
-            'iPad': gallery('apple/ipad', (2064, 2752), 1, 10),
-            'optionalPreviews': [asset(apple / f'{device}-preview.mp4') for device in ('iphone','ipad')],
-            'posterSeconds': {'iphone': 1.5, 'ipad': 0.5},
-            'catalogUrl': 'https://buildplay.fun/game-index',
-            'appPrivacyDraft': 'review/APPLE-PRIVACY.md',
-            'privateReviewContactInstructionsPath': '/home/yoav_zibin/.config/buildplay/apple-review-contact.json',
-            'reviewNotesDraft': 'review/apple-notes.txt',
-        },
-        'googlePlay': {
-            'packageName': 'fun.buildplay',
-            'title': field('google-play', 'title', 30),
-            'shortDescription': field('google-play', 'short-description', 80),
-            'fullDescription': field('google-play', 'full-description', 4000),
-            'releaseNotes': field('google-play', 'release-notes', 500),
-            'suggestedContactEmail': 'admin@buildplay.fun',
-            'deletionUrl': 'https://buildplay.fun/delete-account',
-            'targetAgeGroups': ['18 and over'],
-            'restrictMinorAccess': True,
-            'type': 'Game',
-            'category': 'Board',
-            'icon': png(play/'icon.png', (512, 512), True, 1024*1024),
-            'featureGraphic': png(play/'feature-graphic.png', (1024, 500)),
-            'phone': gallery('google-play/phone', (1080, 1920), 3, 8),
-            'sevenInch': gallery('google-play/tablet-7', (1224, 2176), 4, 8),
-            'tenInch': gallery('google-play/tablet-10', (1530, 2720), 4, 8),
-            'optionalVideoSource': asset(play/'youtube.mp4'),
-            'videoUrl': None,
-            'videoInstructions': 'New cut awaiting approval. Preserve the previous private URL and upload.',
-            'videoTitle': field('google-play', 'youtube-title', 100),
-            'videoDescription': field('google-play', 'youtube-description', 5000),
-            'videoCaptions': 'google-play/en-US/youtube-captions.srt',
-            'altText': 'google-play/en-US/alt-text.csv',
-            'dataSafetyWorksheet': 'review/PRIVACY.md',
-            'accessDraft': 'review/play-access.txt',
-        },
-    }
-    (root / 'handoff.json').write_text(json.dumps(result, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
+    global root
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--check', action='store_true', help='Check inventory without changing files')
+    parser.add_argument('--root', type=Path, help='VM reference store or a private staging folder')
+    args = parser.parse_args()
+    if args.root:
+        root = args.root.resolve()
+        if not args.check and root.is_relative_to(Path('/opt/game-platform/references')):
+            parser.error('Regenerate in private staging and publish via the reference editor')
+    owner = (root / 'review/OWNER-INPUTS.md').read_text(encoding='utf-8')
+    result = json.loads(owner.split('```json\n', 1)[1].split('\n```', 1)[0])
+    links = {key: result[key] for key in ('supportUrl', 'marketingUrl', 'privacyPolicyUrl',
+                                         'deletionUrl', 'catalogUrl', 'communityRules', 'childSafety')}
+    block = '\n'.join(f'- {key} = {value}' for key, value in links.items())
+    for doc in ('MUSE.md', 'MEDIA.md', 'review/RELEASE.md', 'review/PRIVACY.md',
+                'review/APPLE-PRIVACY.md'):
+        if block not in (root / doc).read_text(encoding='utf-8'):
+            raise ValueError(f'Update public URL map in {doc}')
+    result.update(
+        approval='Both stores conditionally authorized on 2026-12-22. Hold material unresolved issues.',
+        evidence='review/OWNER-INPUTS.md', aiSharing='review/PRIVACY.md',
+        contactDiscovery={'optional': True, 'linkedToAccount': True,
+                          'selection': 'Preselect available entries for matching only. Confirm before upload. Never preselect invitation recipients.',
+                          'deletion': 'Chats → New chat → Delete imported contacts'},
+        catalogRights='Blocked pending item-level verification and effective exclusions in review/RELEASE.md',
+        website=links['marketingUrl'], source='review/OWNER-INPUTS.md and platform en-US files',
+        readiness='review/RELEASE.md', mediaInstructions='MEDIA.md',
+        appCopyrightNotice='© ' + result['apple']['copyright'],
+        reviewGuidesOnly=[asset(root/'review'/f'{name}-guide.mp4') for name in ('apple', 'play')])
+    apple, play = root/'apple', root/'google-play'
+    result['apple'].update(
+        **links, name=field('apple', 'name', 30), subtitle=field('apple', 'subtitle', 30),
+        keywords=field('apple', 'keywords', 100, bytes_limit=True),
+        promotionalText=field('apple', 'promotional-text', 170),
+        description=field('apple', 'description', 4000),
+        iconReferenceOnly=png(apple/'icon-reference.png', (1024, 1024)),
+        iPhone=gallery('apple/iphone', (1320, 2868)), iPad=gallery('apple/ipad', (2064, 2752)),
+        optionalPreviews=[public_video(apple/'iphone-preview.mp4', (886, 1920), 10348),
+                          public_video(apple/'ipad-preview.mp4', (1200, 1600), 10348)],
+        appPrivacyDraft='review/APPLE-PRIVACY.md', reviewNotesDraft='review/apple-notes.txt')
+    result['googlePlay'].update(
+        **links, title=field('google-play', 'title', 30),
+        shortDescription=field('google-play', 'short-description', 80),
+        fullDescription=field('google-play', 'full-description', 4000),
+        releaseNotes=field('google-play', 'release-notes', 500),
+        releaseNotesScope='Only for a matching binary release',
+        icon=png(play/'icon.png', (512, 512), True, 1024*1024),
+        featureGraphic=png(play/'feature-graphic.png', (1024, 500)),
+        phone=gallery('google-play/phone', (1080, 1920)),
+        sevenInch=gallery('google-play/tablet-7', (1224, 2176)),
+        tenInch=gallery('google-play/tablet-10', (1530, 2720)),
+        optionalVideoSource=public_video(play/'youtube.mp4', (1080, 1920), 599),
+        videoTitle=field('google-play', 'youtube-title', 100),
+        videoDescription=field('google-play', 'youtube-description', 5000),
+        videoCaptions='google-play/en-US/youtube-captions.srt',
+        altText='google-play/en-US/alt-text.csv', dataSafetyWorksheet='review/PRIVACY.md',
+        accessDraft='review/play-access.txt')
+    if (result['apple']['name'] != result['googlePlay']['title']
+            or result['apple']['subtitle'] != result['googlePlay']['shortDescription']):
+        raise ValueError('Reconcile the approved common title and short line')
+    with (play/'en-US/alt-text.csv').open(encoding='utf-8', newline='') as stream:
+        rows = list(csv.DictReader(stream))
+    if ([r['asset'] for r in rows] != ['icon', 'feature-graphic', *STEMS]
+            or any(not 0 < len(r['alt_text']) <= 140 for r in rows)):
+        raise ValueError('Check Play accessibility fields')
+    for name, limit in [('apple-notes', 4000), ('play-access', 500)]:
+        if not 0 < len((root/'review'/f'{name}.txt').read_text(encoding='utf-8').strip()) <= limit:
+            raise ValueError(f'Check {name} length')
+    result['publicTextFiles'] = [asset(f) for directory in (apple, play)
+                                 for f in sorted((directory/'en-US').iterdir()) if f.is_file()]
+    path = root/'handoff.json'
+    output = json.dumps(result, ensure_ascii=False, indent=2) + '\n'
+    if args.check:
+        if path.read_text(encoding='utf-8') != output:
+            raise ValueError('Stale handoff.json. Reconcile authoritative inputs and regenerate.')
+    else:
+        path.write_text(output, encoding='utf-8')
 
 
 if __name__ == '__main__':
