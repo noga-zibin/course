@@ -42,6 +42,11 @@ test('host controls and the offline starter game retain all eight languages with
       await expect(page.getByRole('button',{name,exact:true})).toHaveText(copy(option,locale));
     }
     await page.screenshot({path:info.outputPath(`account-language-${locale}.png`)});
+    // Longer notification descriptions can push the preview row below the fold.
+    const previews=copy('Show message previews',locale);
+    await showFully(page.getByRole('switch',{name:previews,exact:true}));
+    await expect(page.getByText(previews,{exact:true})).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath(`account-previews-${locale}.png`)});
     await page.getByRole('button',{name:copy('Close dialog',locale),exact:true}).click();
     await expect(page.getByRole('button',{name:copy('Suggest a move',locale),exact:true})).toBeVisible();
     if(page.viewportSize()!.width>=1160){
