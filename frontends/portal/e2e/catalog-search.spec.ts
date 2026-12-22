@@ -30,10 +30,13 @@ async function checkPlayChoices(page:Page){
   }
 }
 
-// Both cards above the carousels load independently. Wait for the fixture
-// art without scrolling or releasing any covers held by the priority test.
-async function waitForCatalogPreview(page:Page){
+// The challenge loads independently of Favorites, which may still be gated.
+async function waitForChallengeCover(page:Page){
   await page.getByTestId('daily-seed-card').locator('img').first().evaluate((image:HTMLImageElement)=>image.decode());
+}
+
+async function waitForCatalogPreview(page:Page){
+  await waitForChallengeCover(page);
   await page.getByRole('link',{name:'Play Cobalt Hotel',exact:true}).first().waitFor();
 }
 
@@ -421,8 +424,7 @@ test('Favorites covers render while startup reads recover from a transport failu
     // Keep the challenge-only view observable before Favorites recovers.
     // The independent carousel request stays blocked through cover decode.
     try{
-      await page.goto('/portal#games').then(()=>page.getByTestId('daily-seed-card').locator('img').first()
-        .evaluate((image:HTMLImageElement)=>image.decode()));
+      await page.goto('/portal#games').then(()=>waitForChallengeCover(page));
       await expect(page.getByTestId('daily-seed-play')).toBeInViewport({ratio:1});
       await expect.poll(()=>favoritesReads).toBe(2);
     }finally{releaseFavorites();}
@@ -479,8 +481,9 @@ test('catalog waits for Favorites and reserves carousel height before cards arri
   await page.route('**/v2/games/carousels/cards?*',route=>route.fulfill({json:{items:[games[0]],next_cursor:null}}));
   try {
     const manifest=page.waitForResponse(response=>new URL(response.url()).pathname==='/v2/games/carousels');
-    await page.goto('/portal#games');
+    await page.goto('/portal#games').then(()=>waitForChallengeCover(page));
     await (await manifest).finished();
+    await expect(page.getByTestId('daily-seed-play')).toBeInViewport({ratio:1});
     await expect(page.getByRole('combobox',{name:'Search games',exact:true})).toBeVisible();
     const lowerHeading=page.getByRole('heading',{name:'Card Games',exact:true});
     await expect(lowerHeading).toHaveCount(0);
