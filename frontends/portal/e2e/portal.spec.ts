@@ -656,28 +656,36 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
 // leave painted cells behind the caption. Check the saved pixels for a solid
 // strip wider than a glyph, ignoring the caption's own background.
 async function expectClearCaption(caption:Locator,screenshot:string){
-  const longest=await caption.evaluate(async(node,png)=>{
+  const result=await caption.evaluate(async(node,png)=>{
     const image=new Image();
     image.src='data:image/png;base64,'+png;
     await image.decode();
     const box=node.getBoundingClientRect();
+    // Pixel 7 has a fractional device scale. Resampling the entire viewport
+    // into CSS pixels can blend an adjacent row into the caption. Read the
+    // original PNG pixels inside its bounds and measure runs in CSS units.
+    const sx=image.naturalWidth/innerWidth,sy=image.naturalHeight/innerHeight;
+    const x=Math.ceil(box.left*sx),y=Math.ceil(box.top*sy);
     const canvas=document.createElement('canvas');
-    canvas.width=Math.floor(box.width);
-    canvas.height=Math.floor(box.height);
+    canvas.width=Math.floor(box.right*sx)-x;
+    canvas.height=Math.floor(box.bottom*sy)-y;
+    if(!canvas.width||!canvas.height||x<0||y<0||x+canvas.width>image.naturalWidth||y+canvas.height>image.naturalHeight)
+      throw Error('Caption is outside the captured viewport');
     const ctx=canvas.getContext('2d')!;
     ctx.fillStyle=getComputedStyle(node.parentElement!).backgroundColor;
     ctx.fillRect(0,0,1,1);
     const background=new Uint32Array(ctx.getImageData(0,0,1,1).data.buffer)[0];
-    ctx.drawImage(image,-Math.round(box.left),-Math.round(box.top),innerWidth,innerHeight);
+    ctx.drawImage(image,-x,-y);
     const pixels=new Uint32Array(ctx.getImageData(0,0,canvas.width,canvas.height).data.buffer);
-    let run=0,max=0;
+    let run=0,max=0,end=0;
     for(let i=0;i<pixels.length;i++){
       if(i%canvas.width===0||pixels[i]!==pixels[i-1])run=0;
-      if(pixels[i]!==background)max=Math.max(max,++run);
+      if(pixels[i]!==background&&++run>max){max=run;end=i;}
     }
-    return max;
+    return {longest:max/sx,background,paint:pixels[end],row:Math.floor(end/canvas.width),x,y,sx,sy};
   },readFileSync(screenshot).toString('base64'));
-  expect(longest,'Solid board paint behind walkthrough text').toBeLessThan(40);
+  if(result.longest>=40)await test.info().attach('walkthrough-caption',{path:screenshot,contentType:'image/png'});
+  expect(result.longest,'Solid board paint behind walkthrough text '+JSON.stringify(result)).toBeLessThan(40);
 }
 
 test('full localized instructions remain available between public turns, at game end and read-only replay',async({page,request},info)=>{
