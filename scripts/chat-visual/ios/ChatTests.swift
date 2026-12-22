@@ -276,13 +276,35 @@ final class ChatTests: XCTestCase {
         tap(send)
         point(split ? 0.60 : 0.25, 0.30).tap()
         require(element("chat-keyboard-closed"))
-        // Each frame read triggers a new accessibility query. Check both
-        // edges of the same snapshot after the keyboard has closed.
-        let reply = require(element("Typing a reply", in: transcript)).frame
-        XCTAssertGreaterThan(reply.minY, element("Good morning", in: transcript).frame.maxY)
-        XCTAssertLessThanOrEqual(reply.maxY, message.frame.minY)
+        require(element("Typing a reply", in: transcript))
+        checkReplyLayout()
         inbox("Typing a reply")
         capture("03-sent")
+    }
+
+    private func checkReplyLayout() {
+        // In 51172784777 a second live query stalled between reading the
+        // reply and Good morning. Measure all three frames in one snapshot.
+        // The split inbox also contains the reply, so scope both bubbles.
+        func find(_ root: XCUIElementSnapshot, _ name: String) -> XCUIElementSnapshot? {
+            if root.identifier == name || root.label == name { return root }
+            for child in root.children {
+                if let match = find(child, name) { return match }
+            }
+            return nil
+        }
+        do {
+            let screen = try app.snapshot()
+            let chat = try XCTUnwrap(find(screen, "chat-transcript"))
+            let morning = try XCTUnwrap(find(chat, "Good morning"))
+            let reply = try XCTUnwrap(find(chat, "Typing a reply"))
+            let composer = try XCTUnwrap(find(screen, "Message"))
+            XCTAssertEqual(composer.elementType, .textField)
+            XCTAssertGreaterThan(reply.frame.minY, morning.frame.maxY)
+            XCTAssertLessThanOrEqual(reply.frame.maxY, composer.frame.minY)
+        } catch {
+            XCTFail("Cannot measure sent reply: \(error)")
+        }
     }
 
     private func previewPhoto() {
