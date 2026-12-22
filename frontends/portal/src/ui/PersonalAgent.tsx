@@ -61,9 +61,15 @@ export function PersonalAgent({discovery,screen,room,close,openChat}:{
   const fail=(e:unknown)=>setError(e instanceof Error?e.message:copyText('Please try again.'));
   useEffect(()=>{
     active.current=true;
-    void permitted().then(value=>{if(current())setAllowed(value);},e=>{if(current()){setAllowed(false);fail(e);}});
     return ()=>{active.current=false;};
   },[key]);
+  useEffect(()=>{
+    if(allowed!==null||error)return;
+    let cancelled=false;
+    void permitted().then(value=>{if(!cancelled&&current())setAllowed(value);},
+      e=>{if(!cancelled&&current())fail(e);});
+    return ()=>{cancelled=true;};
+  },[key,allowed,error]);
   async function decide(action:Suggestion,accept:boolean){
     setWorking(true);setError('');
     try{
@@ -152,6 +158,7 @@ export function PersonalAgent({discovery,screen,room,close,openChat}:{
   const greeting=discovery?'Want help finding a game? Tell me what you like, or who you’re playing with.':
     screen==='match'&&!rankedDailyChallenge?'Want a hint, a rules explanation, or help choosing your next move?':'What would you like to do? I can find a game, check on friends, or help with a match.';
   return <Dialog visible title={copyText('Personal agent')} onClose={close} headerAction={<AgentMark/>} fixedBody={allowed===true}>
+    {allowed===null&&!error&&<Copy muted>{copyText('Loading…')}</Copy>}
     {allowed===false?<View style={{gap:16}}>
       <Copy>{copyText('Allow BuildPlay to share your requests, conversation, saved notes, game activity and relevant chats, friends and match views with OpenAI? The agent can search the web for public information.')}</Copy>
       <Copy small muted>{copyText('BuildPlay saves recent conversation and preferences in your account. You can ask me to forget preferences. Sharing applies across devices. Change it in Account.')}</Copy>
@@ -183,6 +190,8 @@ export function PersonalAgent({discovery,screen,room,close,openChat}:{
         <Button disabled={!state||working||state.busy||!draft.trim()} onPress={send}>{copyText('Send')}</Button>
       </View>
     </View>}
-    {!!error&&<View style={{marginTop:12,gap:8}}><Notice error>{error}</Notice>{allowed&&<Button secondary onPress={()=>{setError('');update(null);}}>{copyText('Refresh')}</Button>}</View>}
+    {!!error&&<View style={{marginTop:12,gap:8}}><Notice error>{error}</Notice>
+      {allowed===null&&<Button secondary onPress={()=>setError('')}>{copyText('Try again')}</Button>}
+      {allowed&&<Button secondary onPress={()=>{setError('');update(null);}}>{copyText('Refresh')}</Button>}</View>}
   </Dialog>;
 }
