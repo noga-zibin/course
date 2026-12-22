@@ -246,10 +246,13 @@ AUDIT_EVIDENCE_INSTRUCTIONS = (
     "time between review started and review completed measures the overall review interval, "
     "so it cannot establish how long an agent ran or whether it timed out.\n"
     "A trusted report file is a report snapshot and can be shared by several runs. "
-    "Use its dated turns and the event times when attributing replies and outcomes. "
+    "Its top-level investigation and status describe the latest saved outcome. "
+    "Use the snapshot update time, dated turns and event times to attribute outcome "
+    "details to each run. Say when an earlier run's outcome cannot be isolated. "
     "An unchanged pending verification phase can record progress without a new reply. "
-    "Use revisit only for a completed outcome that needs correction. A queued or "
-    "in-flight run already has work pending."
+    "Use revisit only for a completed outcome with a defect that still needs correction. "
+    "Check whether a later dated outcome already corrected it. A queued or in-flight "
+    "run already has work pending."
 )
 
 
