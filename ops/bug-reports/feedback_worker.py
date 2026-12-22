@@ -217,9 +217,12 @@ class BuildRouteUnavailable(RuntimeError):
 CLOSURE_ASSESSMENT_ERROR = "Closure requires assessed changes"
 CLOSURE_ASSESSMENT_INSTRUCTIONS = agent.agent_text("feedback/closure")
 RELEASE_VERIFICATION_INSTRUCTIONS = (
-    "For a published fix, record whether the release on each affected client contains the fix "
-    "and whether the reported behavior was exercised on that release. A merge, passing build, "
-    "or check on another client does not establish either fact for the affected client. "
+    "Use the original request and the reporter's later corrections to identify the affected "
+    "surfaces and acceptance criteria. Carry those criteria into follow-up reviews. For a "
+    "published fix, record whether each affected client has a release containing it and which "
+    "criteria were exercised on each affected surface on that release. Keep preview and live "
+    "results separate, and name any remaining coverage gaps in the next check. "
+    "A merge, passing build, or check on another surface does not establish live behavior. "
     "If the worker can continue checking for a release that contains the fix or can verify the "
     "behavior after rollout, use pending_verification and record the next check. "
     "Use pending_user for verification only when a reporter action is needed and the reporter "
