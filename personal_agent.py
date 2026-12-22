@@ -23,6 +23,7 @@ from game_platform.game_builder_catalog import CatalogFile, categories
 from game_platform.game_builder_codex import run_codex
 from game_platform.game_builder_source import CORE_TOOLS, CoreRepository
 from game_platform.models import UserNotification
+from game_platform.agent_safety import reference as reply_reference
 from game_platform.query_store import retry_transaction
 from game_platform.schemas import MatchSummaryOut
 
@@ -276,7 +277,9 @@ class Companion:
 
 
 def public_state(row):
-    return {"history": row.get("history", []), "busy": row.get("until", 0) > time.time(),
+    history = [dict(item, report_ref=reply_reference(row["owner"], item))
+               if item["role"] == "assistant" else item for item in row.get("history", [])]
+    return {"history": history, "busy": row.get("until", 0) > time.time(),
             "action": row.get("action"), "version": row.get("version")}
 
 
@@ -392,6 +395,10 @@ def install(app, runner):
                 if not current or current.get("version") != row["version"]:
                     return
                 current["history"].append({"role": "assistant", "text": reply, "stamp": int(time.time() * 1000)})
+                visible = {reply_reference(current["owner"], i) for i in current["history"]
+                           if i["role"] == "assistant"}
+                current["reply_reports"] = {k: v for k, v in current.get("reply_reports", {}).items()
+                                            if k in visible or v["state"] == "pending"}
                 current["until"] = 0
                 if agent:
                     current["notes"] = agent.notes

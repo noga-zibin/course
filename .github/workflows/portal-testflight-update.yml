@@ -21,7 +21,7 @@ permissions:
 jobs:
   publish:
     name: Publish an iOS bundle to TestFlight testers
-    if: github.ref == 'refs/heads/main' && vars.TESTFLIGHT_ENABLED == 'true'
+    if: (github.event_name != 'push' || !contains(github.event.head_commit.message, '[no mobile upload]')) && github.ref == 'refs/heads/main' && vars.TESTFLIGHT_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:

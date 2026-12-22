@@ -1,3 +1,4 @@
+import {ReplyReport} from './ReplyReport';
 import React,{useEffect,useRef,useState} from 'react';
 import {Pressable,ScrollView,View,useWindowDimensions} from 'react-native';
 import {randomUUID} from 'expo-crypto';
@@ -11,7 +12,7 @@ import {Button,Copy,Dialog,Field,Notice,Row,colors} from './components';
 import {useApp,type Portal,type Screen} from './context';
 
 type Suggestion={kind:string;id:string;token:string;text?:string;label?:string;count?:number;players?:number;minutes?:number;interval?:number};
-type Conversation={history:{role:string;text:string;stamp?:number}[];busy:boolean;version:string|null;action:Suggestion|null};
+type Conversation={history:{role:string;text:string;stamp?:number;report_ref?:string}[];busy:boolean;version:string|null;action:Suggestion|null};
 const navigation=['page','game','match','chat'];
 const labels:Record<string,string>={direct:'Send message',computer:'Play against the computer',pass:'Pass and play',multiplayer:'Multiplayer',web:'Search the web',send:'Send message',move:'Play move',save:'Add to favorites',unsave:'Remove from favorites',remind:'Set reminder',cancel:'Stop reminder'};
 
@@ -141,6 +142,8 @@ export function PersonalAgent({discovery,screen,room,close,openChat}:{
   const days=useChatDays((state?.history??[]).map((item,index)=>({...item,key:String(index)})),p.locale,
     (item,showTime)=><View style={chatBubble(item.role==='user')}>
       <Copy selectable>{item.text}</Copy>
+      {item.role==='assistant'&&item.report_ref&&<ReplyReport key={item.report_ref} reference={item.report_ref}
+        send={body=>p.actions.request('POST','/users/me/safety-reports',body)}/>}
       {showTime&&<Copy muted style={{alignSelf:'flex-end',fontSize:11,lineHeight:18}}>
         {formatActivityTimestamp(item.stamp,p.locale,{style:'time'})}
       </Copy>}

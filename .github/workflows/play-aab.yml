@@ -167,7 +167,7 @@ jobs:
   play-publish:
     name: Upload BuildPlay to Play internal testing
     needs: android-play
-    if: github.ref == 'refs/heads/main' && github.repository == 'yoav-zibin/course'
+    if: (github.event_name != 'push' || !contains(github.event.head_commit.message, '[no mobile upload]')) && github.ref == 'refs/heads/main' && github.repository == 'yoav-zibin/course'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     concurrency:

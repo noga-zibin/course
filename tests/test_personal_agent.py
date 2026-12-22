@@ -171,3 +171,42 @@ def test_compaction_returns_preferences_and_removes_scratch(monkeypatch):
     assert companion.respond("runner", row) == "Hi"
     assert companion.notes == "Short games"
     assert not companion.scratch.exists()
+
+
+def test_single_reply_report_delivery_and_disposition(monkeypatch):
+    from types import SimpleNamespace
+    from game_platform.agent_safety import review
+
+    store = query_store("agent_reports")
+    try:
+        api = Api(store=store)
+        owner, other = api.new_user("Reporter"), api.new_user("Stranger")
+        history = [{"role": "user", "text": "Unrelated question", "stamp": 1},
+                   {"role": "assistant", "text": "Unrelated answer", "stamp": 2},
+                   {"role": "assistant", "text": "Harmless example", "stamp": 3}]
+        ref = store.ref("personal_agents", owner)
+        row = {"owner": owner, "history": history}
+        store.raw_put(ref, row)
+        mailbox = []
+        monkeypatch.setattr(api.client.app.state, "email_sender",
+                            SimpleNamespace(send_message=lambda _, subject, body: mailbox.append(body)))
+        messages = agent.public_state(row)["history"]
+        assert "report_ref" not in messages[0]
+        key = messages[2]["report_ref"]
+        body = {"kind": "agent", "reference": key, "category": "inappropriate-content"}
+        path = "/users/me/safety-reports"
+        assert api.request("POST", path, as_user=other, json=body).status_code == 404
+        assert api.request("POST", path, as_user=owner, json={**body, "text": "forged"}).status_code == 422
+        assert not mailbox
+        assert api.request("POST", path, as_user=owner, json=body).status_code == 202
+        receipt, = mailbox
+        assert key in receipt and "Unrelated" not in receipt and "Harmless" not in receipt
+        case = review(store, owner, key)
+        assert case["text"] == "Harmless example" and "Unrelated" not in str(case)
+        assert "reply_reports" not in agent.public_state(store.raw_get(ref))
+        assert review(store, owner, key, "dismissed")["state"] == "dismissed"
+        assert "text" not in review(store, owner, key)
+        assert api.request("POST", path, as_user=owner, json=body).status_code == 202
+        assert len(mailbox) == 1
+    finally:
+        store.close()

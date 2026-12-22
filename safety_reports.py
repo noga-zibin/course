@@ -12,7 +12,7 @@ from game_platform.senders import LogSender, SenderError
 
 class SafetyReport(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    kind: Literal["chat", "builder"]
+    kind: Literal["chat", "builder", "agent"]
     reference: str = Field(pattern=r"^[A-Za-z0-9_-]{1,128}$")
     player: str | None = Field(default=None, max_length=128)
     category: Literal["harassment", "child-safety", "inappropriate-content", "other"]
@@ -35,6 +35,9 @@ def install(app):
             room = room_for(platform, caller_id, body.reference)
             if not body.player or body.player == caller_id or body.player not in room["members"]:
                 raise HTTPException(400, "Choose another participant")
+        elif body.kind == "agent":
+            if body.player is not None or not getattr(platform._store, "scalable", False):
+                raise HTTPException(400, "Invalid reply report")
         else:
             if body.player is not None:
                 raise HTTPException(400, "Invalid build report")
@@ -51,6 +54,10 @@ def install(app):
             if len(recent) >= 24 or sum(owner == caller_id for _, owner in recent) >= 5:
                 raise HTTPException(429, "Please email admin@buildplay.fun")
             recent.append((now, caller_id))
+        if body.kind == "agent":
+            from game_platform.agent_safety import queue_reply
+            if not queue_reply(platform._store, caller_id, body.reference, body.category):
+                return {"queued": True}
         try:
             sender.send_message("admin@buildplay.fun", f"BuildPlay safety report · {body.category}",
                                 f"Reporting account: {caller_id}\n{body.model_dump_json()}")
