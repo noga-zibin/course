@@ -12,12 +12,18 @@ test('feedback conversation can be reopened from its notification',async({baseUR
   await page.getByRole('textbox',{name:'What game do you want to make?'}).fill('Please make the status easier to read.');
   const sent=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/bug-reports');
   await page.getByRole('button',{name:'Start conversation',exact:true}).click();
-  await page.getByRole('button',{name:'Allow and send',exact:true}).click();
+  // Keep the click checkpoint on the conversation, past the loading screen.
+  const reply=page.getByRole('textbox',{name:'Reply',exact:true});
+  const firstMessage=page.getByText('Please make the status easier to read.',{exact:true});
+  await page.getByRole('button',{name:'Allow and send',exact:true}).click().then(async()=>{
+    await firstMessage.waitFor();
+    await expect(reply).toBeEditable();
+  });
   const {id}=await (await sent).json();
-  await expect(page.getByText('Please make the status easier to read.',{exact:true})).toBeVisible();
-  await page.getByRole('textbox',{name:'Reply',exact:true}).fill('This happens on the small screen.');
+  await expect(firstMessage).toBeVisible();
+  await reply.fill('This happens on the small screen.');
   await page.screenshot({path:info.outputPath('reply-draft.png')});
-  const screenshot=await page.getByText('Please make the status easier to read.',{exact:true}).screenshot();
+  const screenshot=await firstMessage.screenshot();
   const [photos]=await Promise.all([
     page.waitForEvent('filechooser'),page.getByRole('button',{name:'Add attachment'}).click(),
   ]);
@@ -59,12 +65,16 @@ test('feedback conversation can be reopened from its notification',async({baseUR
   expect(update.ok(),await update.text()).toBeTruthy();
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await page.getByTestId('toolbar-notifications').click();
-  await page.getByRole('dialog').getByRole('button',{name:/Investigation update.*We reproduced the small-screen issue/}).click();
+  const thread=page.getByTestId('conversation-history');
+  const answer=thread.getByText('We reproduced the small-screen issue.',{exact:true});
+  // The reopened attachment can still be blank before the thread scrolls to the answer.
+  await page.getByRole('dialog').getByRole('button',{name:/Investigation update.*We reproduced the small-screen issue/}).click().then(async()=>{
+    await photo.evaluate((image:HTMLImageElement)=>image.decode());
+    await showFully(answer);
+  });
   await expect(page).toHaveURL(new RegExp('feedback='+id+'$'));
   await expect(page.getByText('We reproduced the small-screen issue.',{exact:true})).toBeVisible();
   await expect(page.getByText('Private review',{exact:true})).toHaveCount(0);
-  const thread=page.getByTestId('conversation-history');
-  const answer=thread.getByText('We reproduced the small-screen issue.',{exact:true});
   await expectChatBubbles(thread.getByText('Please make the status easier to read.',{exact:true}),answer);
   await expectChatBubbles(thread.getByText('This happens on the small screen.',{exact:true}),answer);
   await showFully(answer);
