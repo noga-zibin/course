@@ -875,7 +875,7 @@ test('a dedicated review address signs in directly without a code or personal li
   expect(codeRequests).toBe(0);
 });
 
-test('a Muse link selects its tester with another account already signed in', async ({page, request}) => {
+test('a Muse link selects its tester with another account already signed in', async ({page, request}, info) => {
   const previous = await createUser(request, 'Previous player');
   const tester = await createUser(request, 'Muse Tester 1');
   tester.linked = [{kind: 'review', identifier: 'muse1'}];
@@ -895,6 +895,13 @@ test('a Muse link selects its tester with another account already signed in', as
   expect(await page.evaluate(() => sessionStorage.getItem('buildplay.muse-review-result'))).toBeNull();
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('game-platform.accounts.v1')!)
     .map((account: {id: string}) => account.id))).toEqual(expect.arrayContaining([previous.id, tester.id]));
+  await selectDrawerItem(page, 'account');
+  const profile = page.getByTestId('account-profile-card');
+  await showFully(profile);
+  await expect(profile.getByRole('heading', {name: tester.display_name, exact: true})).toBeInViewport({ratio: 1});
+  await expect(profile.getByText('Shared review account. Use test data only.', {exact: true})).toBeInViewport({ratio: 1});
+  await expect(profile.getByRole('button', {name: 'Log out', exact: true})).toBeInViewport({ratio: 1});
+  await page.screenshot({path: info.outputPath('muse-selected-account.png')});
 });
 
 test('saved Google login survives quota pressure and an empty first document on restart', async ({page, request, context}, info) => {

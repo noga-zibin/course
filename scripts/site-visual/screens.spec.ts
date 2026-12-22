@@ -247,7 +247,7 @@ test('leaderboard details, failure, retry, rankings and friends',async({page,req
 });
 
 for(const status of ['ranked','started','not_played','rejected']){
-  test('daily challenge and daily rankings, '+status,async({page,request})=>{
+  test('daily challenge and daily rankings, '+status,async({page,request},info)=>{
     await loginAs(page,await createUser(request,uniqueName('Daily visitor')));
     // Both challenge deep links now land on Games. Keep the catalog
     // behind the rankings independent of the other shards.
@@ -261,9 +261,19 @@ for(const status of ['ranked','started','not_played','rejected']){
         prize_tokens:yesterday?result.prize_tokens:0}]:[];
       return route.fulfill({json:{...challengeGame,date,finalized:yesterday,entries}});
     });
-    await page.goto('/portal#daily-seed').then(()=>expectDailyChallengeCover(page));
+    // The result and the surrounding catalog load independently.
+    await page.goto('/portal#daily-seed')
+      .then(()=>expect(page.getByTestId('catalog-next-category-popular')).toBeEnabled())
+      .then(()=>expectDailyChallengeCover(page));
     await waitForMemberCatalog(page);
     await expectDailyChallengeCover(page);
+    if(status==='rejected'){
+      const card=page.getByTestId('daily-seed-card');
+      await expect(card.getByText('Your ranked result could not be verified.',{exact:true})).toBeInViewport({ratio:1});
+      await expect(card.getByRole('button',{name:'Play again (practice)',exact:true})).toBeInViewport({ratio:1});
+      await expect(card.getByRole('button',{name:'Leaderboard',exact:true})).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath('daily-challenge-rejected.png')});
+    }
     if(status!=='ranked'&&status!=='not_played')return;
     await page.getByRole('button',{name:'Leaderboard',exact:true}).click();
     const board=page.getByRole('dialog',{name:'Daily Challenge leaderboard'});

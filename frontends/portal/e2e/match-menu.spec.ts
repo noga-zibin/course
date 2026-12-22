@@ -519,7 +519,7 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
   }finally{await guestContext.close();}
 });
 
-test('a private match can be deleted from its menu while the match is ongoing',async({page,request})=>{
+test('a private match can be deleted from its menu while the match is ongoing',async({page,request},info)=>{
   const owner=await createUser(request,uniqueName('Private match owner'));
   const gameId=await createGame(request,uniqueName('Private match menu'));
   await loginAs(page,owner);
@@ -563,8 +563,11 @@ test('a private match can be deleted from its menu while the match is ongoing',a
     await expect(card.getByRole('link')).toBeDisabled();
     await expect(card.getByRole('button',{name:'Open match',exact:true})).toBeDisabled();
     await expect(card.getByRole('button',{name:'Delete',exact:true})).toHaveAttribute('aria-busy','true');
+    await page.screenshot({path:info.outputPath('private-match-deleting.png')});
     release();
     expect((await deleted).ok()).toBe(true);
     await expect(card).toHaveCount(0);
+    await expect(page.getByText('Choose a game to start your first match, or enter an invite code above.',{exact:true})).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('private-match-deleted.png')});
   }finally{release();}
 });
