@@ -437,6 +437,8 @@ def install(app, runner):
             user = store.get_user(caller_id)
             if not user or user.deletion_started_at:
                 raise HTTPException(403)
+            if not user.sharing_consents.get("agent", "").startswith("allow:"):
+                raise HTTPException(403, "Allow personal agent sharing in Account.")
             row = store.raw_get(ref) or {"owner": caller_id, "history": []}
             now = time.time()
             if row.get("until", 0) > now:

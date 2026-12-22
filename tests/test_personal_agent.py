@@ -70,7 +70,9 @@ def test_consent_private_memory_and_single_use_decision(tmp_path, monkeypatch):
         assert api.request("GET", path).status_code == 401
         body = {"message": "Show my games", "consent": False}
         assert api.request("POST", path, json=body, as_user=owner).status_code == 400
+        assert api.request("POST", path, json=dict(body, consent=True), as_user=owner).status_code == 403
         assert calls == []
+        api.ok("PATCH", "/me/consents", as_user=owner, json={"purpose": "agent", "allow": True})
         before = int(time.time() * 1000)
         sent = api.ok("POST", path, json=dict(body, consent=True), as_user=owner)
         result = read()
@@ -92,6 +94,13 @@ def test_consent_private_memory_and_single_use_decision(tmp_path, monkeypatch):
         api.ok("POST", path, json=dict(body, consent=True, web=True, message="Public question"), as_user=owner)
         assert read()["history"][-1]["text"] == "Public results"
         assert calls[-1][0] == "Public question" and "tools" not in calls[-1][1]
+        api.ok("PATCH", "/me/consents", as_user=owner, json={"purpose": "agent", "allow": False})
+        count = len(calls)
+        for web in (True, False):
+            stale = dict(body, consent=True, web=web)
+            assert api.request("POST", path, json=stale, as_user=owner).status_code == 403
+        assert len(calls) == count
+        assert read()["history"][-1]["text"] == "Public results"
     finally:
         store.close()
 
