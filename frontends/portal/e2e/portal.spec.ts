@@ -28,6 +28,7 @@ test('host controls and the offline starter game retain all eight languages with
   await page.reload();await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
   const saves=()=>page.evaluate(()=>Object.fromEntries(Object.keys(localStorage).filter(key=>key.startsWith('buildplay.shared.v1.')).map(key=>[key,JSON.parse(localStorage.getItem(key)!).local])));
   const original=await saves();
+  const initialViewport=page.viewportSize()!;
   await ensureMatchMenuOpen(page);
   const board=await page.getByTestId('game-stage').locator('svg').first().elementHandle();
   for(const locale of ['es','fr','de','pt','zh','hi','ar','en']){
@@ -36,17 +37,30 @@ test('host controls and the offline starter game retain all eight languages with
     const entry=locales.find((item:any)=>item.code===locale),endonym=entry.native_name||entry.name||locale;
     const language=page.getByRole('button').filter({hasText:endonym});await language.last().click();
     await expect(page.locator('html')).toHaveAttribute('lang',locale);await expect(page.locator('html')).toHaveAttribute('dir',locale==='ar'?'rtl':'ltr');
-    // Each locale can fit the same layout while changing every label.
-    for(const option of ['Default','Game Night']){
-      const name=`${copy('Theme',locale)}: ${copy(option,locale)}`;
-      await expect(page.getByRole('button',{name,exact:true})).toHaveText(copy(option,locale));
+    // The menu sweep ends at 1180x820. Preserve that view and also check
+    // each translation at the original phone width, including after Spanish.
+    const accountViewport=page.viewportSize()!;
+    const captureAccount=async(suffix:string)=>{
+      for(const option of ['Default','Game Night']){
+        const name=`${copy('Theme',locale)}: ${copy(option,locale)}`;
+        const button=page.getByRole('button',{name,exact:true});
+        await expect(button).toHaveText(copy(option,locale));
+        await expect(button).toBeInViewport({ratio:1});
+      }
+      await page.screenshot({path:info.outputPath(`account-language-${locale}${suffix}.png`)});
+      // Longer notification descriptions can push the preview row below the fold.
+      const previews=copy('Show message previews',locale);
+      await showFully(page.getByRole('switch',{name:previews,exact:true}));
+      await expect(page.getByText(previews,{exact:true})).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath(`account-previews-${locale}${suffix}.png`)});
+    };
+    await captureAccount('');
+    if(initialViewport.width<accountViewport.width){
+      await page.setViewportSize(initialViewport);
+      await showFully(language.last());
+      await captureAccount('-phone');
+      await page.setViewportSize(accountViewport);
     }
-    await page.screenshot({path:info.outputPath(`account-language-${locale}.png`)});
-    // Longer notification descriptions can push the preview row below the fold.
-    const previews=copy('Show message previews',locale);
-    await showFully(page.getByRole('switch',{name:previews,exact:true}));
-    await expect(page.getByText(previews,{exact:true})).toBeInViewport({ratio:1});
-    await page.screenshot({path:info.outputPath(`account-previews-${locale}.png`)});
     await page.getByRole('button',{name:copy('Close dialog',locale),exact:true}).click();
     await expect(page.getByRole('button',{name:copy('Suggest a move',locale),exact:true})).toBeVisible();
     if(page.viewportSize()!.width>=1160){
