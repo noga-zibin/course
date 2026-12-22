@@ -102,6 +102,11 @@ def summary(run, jobs, now):
     print('## Screenshot checks')
     print(f'\n**{issues} of {len(REQUIRED)} jobs need review** · {duration(elapsed)} '
           'from dispatch including queues' + (' so far' if run['status'] != 'completed' else ''))
+    unavailable = [name for name in REQUIRED if name in by_name and unassigned(by_name[name])]
+    if unavailable:
+        print('\n**Incomplete capture coverage.** No runner picked up ' + ', '.join(unavailable)
+              + '. Missing images from these jobs are infrastructure gaps. '
+              'Inspect any differences in the available captures separately.')
     if run['run_attempt'] > 1:
         print('\nRerun. Exclude this result from independent timing samples.')
     if by_name.get('fixtures / bundle', {}).get('conclusion') == 'success':

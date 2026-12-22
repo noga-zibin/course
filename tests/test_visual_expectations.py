@@ -29,6 +29,8 @@ def test_both_vm_workflows_queue_nonblocking_screenshots_after_deployment():
         assert "continue-on-error: true" in dispatch
         assert "gh workflow run post-release-visuals.yml" in dispatch
     review = (workflows / "post-release-visuals.yml").read_text()
+    assert "group: post-release-visuals-${{ github.ref }}-${{ inputs.benchmark && github.run_id || 'release' }}" in review
+    assert "cancel-in-progress: false" in review
     assert "needs: [paired, chat, sheets, compare]" in review
     assert "matched_sizes: true" in review and "sizes: all" in review
     for flag in ("share_simulators", "xctest"):
@@ -863,6 +865,7 @@ def test_unassigned_mac_counts_as_queue_time_and_missing_inventory(capsys):
     jobs = [dict(name="fixtures / bundle", conclusion="success", steps=[]), ipad]
     assert timing.summary(run, jobs, None) == len(timing.REQUIRED) - 1
     report = capsys.readouterr().out
+    assert "No runner picked up chat / device (ipad)." in report
     assert "chat / device (ipad) | cancelled before runner assignment | 15m 08s | —" in report
     assert "paired / capture (ios, tablet) | missing" in report
     assert "chat / device (ipad) (cancelled before runner assignment)" in timing.sample(run, jobs)[1]

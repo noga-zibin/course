@@ -208,3 +208,24 @@ def test_release_warning_uses_deployed_commit_even_if_main_advanced(review, tmp_
     review.discover(q, review.GATE, runs, tmp_path, api)
     assert [(r["id"], r["sha"]) for r in q["open"]] == [(22, sha)]
     assert review.gate_result(api, runs[0]) == "failure"
+
+
+@pytest.mark.parametrize("descendant,started,expected", [
+    (True, False, [3]), (False, False, [1, 3]), (True, True, [1, 3]),
+])
+def test_only_replaced_unstarted_deployments_skip_review(
+        review, tmp_path, monkeypatch, descendant, started, expected):
+    q = queue()
+    runs = list(review.release_runs([
+        run(4, "workflow_dispatch", None, display_title="Screenshot benchmark " + "d"*40),
+        run(3, "workflow_dispatch", "cancelled", display_title="VM screenshots " + "c"*40),
+        run(2, "workflow_dispatch", None, display_title="VM screenshots " + "b"*40),
+        run(1, "workflow_dispatch", "cancelled", display_title="VM screenshots " + "a"*40),
+    ]))
+    monkeypatch.setattr(review, "includes", lambda cwd, old, new:
+                        descendant and old == "a"*40 and new == "b"*40)
+    api = Mock(return_value={"jobs": [{"conclusion": "success"}] if started else []})
+    for _ in range(2):
+        review.discover(q, review.GATE, runs, tmp_path, api, workspace=tmp_path)
+    assert [item["id"] for item in q["open"]] == expected
+    assert api.call_count == 2

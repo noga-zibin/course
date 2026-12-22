@@ -64,7 +64,7 @@ def gate_result(api, run, *, include_advisories=False):
     return next((j["conclusion"] for j in jobs["jobs"] if j["name"] == "Visual expectations"), None)
 
 
-def discover(queue, workflow, runs, state, api):
+def discover(queue, workflow, runs, state, api, *, workspace=None):
     # The old attempted/ files were created on launch. Only written review
     # decisions count as historical resolutions. Empty receipts need recovery.
     for run in reversed(runs):
@@ -82,6 +82,21 @@ def discover(queue, workflow, runs, state, api):
                 (legacy.exists() and legacy.stat().st_size > 0)
             ):
                 queue["seen"].append(k)
+                continue
+            if run.get("post_release") and run["conclusion"] == "cancelled":
+                # Concurrency can evict a pending dispatch before it gets any jobs.
+                # Never discard a partially executed inspection or infer ancestry
+                # from the dispatch branch (it may have advanced since deployment).
+                jobs = api(f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs", per_page=100)
+                if not jobs["jobs"] and workspace and any(
+                    newer.get("post_release") and newer["id"] > run["id"]
+                    and newer["conclusion"] != "cancelled"
+                    and includes(workspace, run["head_sha"], newer["head_sha"])
+                    for newer in runs
+                ):
+                    queue["seen"].append(k)
+                    continue
+                enqueue(queue, run)
                 continue
             result = gate_result(api, run, include_advisories=True)
             legacy_success = not run.get("post_release") and run["conclusion"] == "success"
@@ -374,7 +389,7 @@ def tick(workspace, state, api, *, poll_only=False):
             if workflow == GATE:
                 # Legacy failures still need review. Only deployed captures verify new fixes.
                 runs = list(release_runs(recent(api, RELEASE, 14 if full else 1)))
-                discover(q, workflow, runs, state, api)
+                discover(q, workflow, runs, state, api, workspace=workspace)
             if full:
                 q["full_scan"] = time.time()
             verify(folder, q, workflow, runs, workspace, api)
