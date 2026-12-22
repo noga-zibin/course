@@ -164,10 +164,13 @@ jobs:
       matrix:
         device: ${{ fromJSON(inputs.matched_sizes && '["iphone","ipad","wide","pixel-phone","pixel-tablet","pixel-wide"]' || '["iphone","ipad","pixel"]') }}
     continue-on-error: ${{ inputs.revision != '' }}
-    # Standalone audits lost entire devices to arm64 runner shortages.
-    # Use the same Intel pool as the simulator launch check for those jobs.
-    # Matched captures keep their shared Apple Silicon simulators.
-    runs-on: ${{ startsWith(matrix.device, 'pixel') && 'ubuntu-latest' || inputs.matched_sizes && 'macos-26' || 'macos-26-intel' }}
+    # Intel simulators stalled on basic XCTest queries. Request one Apple
+    # Silicon runner at a time for the two standalone iOS jobs. Keep each
+    # device on a fresh host and leave Pixel and matched jobs independent.
+    concurrency:
+      group: chat-device-${{ github.run_id }}-${{ github.run_attempt }}-${{ (inputs.matched_sizes || startsWith(matrix.device, 'pixel')) && matrix.device || 'ios' }}
+      cancel-in-progress: false
+    runs-on: ${{ startsWith(matrix.device, 'pixel') && 'ubuntu-latest' || 'macos-26' }}
     timeout-minutes: ${{ startsWith(matrix.device, 'pixel') && 22 || (inputs.paired_source || !inputs.matched_sizes) && 45 || 30 }}
     env:
       DEVICE: ${{ matrix.device }}
@@ -216,7 +219,6 @@ jobs:
         env:
           DIRECT_XCTEST: ${{ inputs.xctest && inputs.matched_sizes }}
         id: walkthrough
-        # Intel simulators can spend 12 minutes booting and starting Maestro.
         # Reserve time for teardown and artifact upload after the walkthrough.
         timeout-minutes: ${{ inputs.matched_sizes && 28 || 40 }}
         run: bash scripts/chat-visual/device.sh

@@ -1,6 +1,9 @@
 appId: ${APP_ID}
 ---
 # XCTest can report successful input while the composer is still unfocused.
+# On a cold iPhone the software keyboard was still absent 80 seconds after
+# the tap and appeared during teardown. Wait for the event without tapping
+# again or sending any keystrokes while the keyboard is starting.
 - runFlow:
     when:
       platform: iOS
@@ -8,7 +11,7 @@ appId: ${APP_ID}
       - extendedWaitUntil:
           visible:
             id: chat-keyboard-open
-          timeout: 60000
+          timeout: 180000
 # Give iOS time to unshift after T. Use the same keystrokes on recovery
 # so QuickType receives the same input sequence in both paths.
 - inputText: 'T'
