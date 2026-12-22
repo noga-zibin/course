@@ -109,6 +109,34 @@ def test_ci_checks_the_visual_job_on_descendant_after_cancellation(review, tmp_p
     assert q["history"][0]["check"]["run"]["id"] == 3
 
 
+def test_recheck_waits_past_reviewed_attempt_for_new_deployment(review, tmp_path, monkeypatch):
+    q = pending(review, ready=False)
+    monkeypatch.setattr(review.time, "time", lambda: 60)
+    monkeypatch.setattr(review, "includes", lambda *args: True)
+    api = Mock(return_value={"jobs": [{"name": "Visual expectations", "conclusion": "success"}]})
+    runs = [run(1, "workflow_dispatch", "success", post_release=True),
+            run(0, "workflow_dispatch", "success", post_release=True)]
+    review.verify(tmp_path, q, review.GATE, runs, tmp_path, api)
+    api.assert_not_called()
+    assert "check" in q and "last_check" not in q
+
+    runs.insert(0, run(2, "workflow_dispatch", "success", post_release=True, head_sha="b"*40))
+    review.verify(tmp_path, q, review.GATE, runs, tmp_path, api)
+    assert q["last_check"]["run"]["id"] == 2
+    assert q["open"] and not q["history"]
+
+
+def test_recheck_investigates_new_attempt_even_when_workflow_green(review, tmp_path):
+    q = pending(review, ready=False)
+    latest = run(1, "workflow_dispatch", "success", post_release=True, run_attempt=2)
+    api = Mock(return_value={"jobs": [{"name": "Visual expectations", "conclusion": "failure"}]})
+    review.discover(q, review.GATE, [latest], tmp_path, api)
+    review.verify(tmp_path, q, review.GATE, [latest], tmp_path, api)
+    assert q["last_check"]["result"] == "failure"
+    assert [item["attempt"] for item in q["open"]] == [1, 2]
+    assert not q["history"]
+
+
 def test_worker_report_requires_pushed_clean_checkout(review, monkeypatch):
     q = queue()
     result = dict(status="verify", bugs="clipping", fixes="layout", open="", revision="a"*40)

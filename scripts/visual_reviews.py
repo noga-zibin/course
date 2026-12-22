@@ -135,9 +135,17 @@ def verify(folder, queue, workflow, runs, workspace, api):
         # A push can replace a queued commit. A later green descendant also
         # exercises the fix, but never clears a failure the worker hasn't seen.
         candidates = [r for r in runs if (r.get("post_release") or r["event"] == "push") and r["conclusion"] != "cancelled"]
-        run = next((r for r in candidates if r["head_sha"] == target), None)
-        if not run:
-            run = next((r for r in candidates if includes(workspace, target, r["head_sha"])), None)
+        # GitHub lists newest first. An older exact match must not hide a
+        # later deployment that includes the reviewed revision.
+        run = next((r for r in candidates if r["head_sha"] == target or
+                    includes(workspace, target, r["head_sha"])), None)
+        if run and not check["ready"] and len(queue["open"]) == check["count"]:
+            # A recheck needs new evidence. Don't send the same investigated
+            # attempt back to the worker on every poll or fall back to an
+            # older success. Keep the normal missing-run timeout below.
+            if any(item["id"] == run["id"] and item["attempt"] == run["run_attempt"]
+                   for item in queue["open"]):
+                run = None
     else:
         run = next((r for r in runs if r["event"] == "workflow_dispatch" and
                     r["display_title"] == "Visual verification " + check["token"]), None)
