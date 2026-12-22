@@ -578,10 +578,11 @@ test('New chat keeps the public look on activity failure and refreshes equipped 
   const dialog=page.getByRole('dialog');
   for(const state of ['failed','updated','removed']){
     mode=state;
-    await recipient.click();
+    // The first HTTP error opens consent after the profile has mounted.
+    const decline=page.getByRole('button',{name:'Don’t send',exact:true});
+    const ready=state==='failed'?decline:dialog.getByText('Online',{exact:true});
+    await recipient.click().then(()=>ready.waitFor());
     if(state==='failed'){
-      // The first HTTP error opens the consent dialog over the profile.
-      const decline=page.getByRole('button',{name:'Don’t send',exact:true});
       await expect(decline).toBeInViewport({ratio:1});
       await decline.click();
       await expect(decline).toHaveCount(0);

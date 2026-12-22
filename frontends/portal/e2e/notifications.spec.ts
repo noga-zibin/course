@@ -34,12 +34,12 @@ async function openWithRecentGame(page:Page){
   });
   await expect(cover).toBeInViewport({ratio:1});
 }
-async function openInboxEntry(page:Page,id:string){
+async function openInboxEntry(page:Page,id:string,afterClick?:()=>Promise<void>){
   const entry=page.getByTestId('notification-'+id);
   await entry.scrollIntoViewIfNeeded();
   await expect(entry).toBeVisible();
   await expect(entry).toBeInViewport({ratio:1});
-  await entry.click();
+  await entry.click().then(afterClick);
 }
 async function fakeWebPush(page:Page) {
   const vapid=Buffer.alloc(65).toString('base64url');
@@ -175,7 +175,9 @@ test('a turn update appears in-app with push disabled and opens its match',async
   await move(request,alice,match.id,0,0);
   const entry=(await inbox(request,bob)).items.find((item:any)=>item.event==='turn');expect(entry).toBeTruthy();
   await selectDrawerItem(page,'notifications');
-  await openInboxEntry(page,entry.id);
+  // The board can mount while the inbox still shows a busy indicator.
+  const heading=page.getByRole('heading',{name:'Notifications',exact:true});
+  await openInboxEntry(page,entry.id,()=>heading.waitFor({state:'detached'}));
   await expect(page).toHaveURL(new RegExp(`/match/${match.invite_code}$`));
   await expect(page.getByRole('heading',{name:'Notifications',exact:true})).toHaveCount(0);
   await expectPaintedMarks(page,1);

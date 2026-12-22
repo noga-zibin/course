@@ -195,13 +195,16 @@ test('Build starts a game or report in one conversation and follows the selected
   await expect(remove).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('build-attached-draft.png')});
   const start=page.getByRole('button',{name:'Start conversation'});
-  await start.click();
-  await page.getByRole('dialog').getByRole('button',{name:'Cancel'}).click();
+  const cancel=page.getByRole('dialog').getByRole('button',{name:'Cancel'});
+  const allow=page.getByRole('button',{name:'Allow and send',exact:true});
+  // Let the account lookup mount consent before each click checkpoint.
+  await start.click().then(()=>cancel.waitFor());
+  await cancel.click().then(()=>cancel.waitFor({state:'detached'}));
   expect(sent).toBe(false);
   await expect(input).toHaveValue(text);
   await expect(remove).toBeInViewport({ratio:1});
-  await start.click();
-  await page.getByRole('button',{name:'Allow and send',exact:true}).click();
+  await start.click().then(()=>allow.waitFor());
+  await allow.click().then(()=>page.getByTestId('build-stage').waitFor());
   await expect(page.getByTestId('build-stage')).toHaveText('Building the game');
   await expect(page.getByRole('link',{name:'Play Board'})).toHaveAttribute('href','/game/'+gameId);
   await expect(page.getByTestId('conversation-history').getByRole('button',{name:'Delete conversation'})).toBeVisible();
