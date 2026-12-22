@@ -164,7 +164,10 @@ jobs:
       matrix:
         device: ${{ fromJSON(inputs.matched_sizes && '["iphone","ipad","wide","pixel-phone","pixel-tablet","pixel-wide"]' || '["iphone","ipad","pixel"]') }}
     continue-on-error: ${{ inputs.revision != '' }}
-    runs-on: ${{ startsWith(matrix.device, 'pixel') && 'ubuntu-latest' || 'macos-26' }}
+    # Standalone audits lost entire devices to arm64 runner shortages.
+    # Use the same Intel pool as the simulator launch check for those jobs.
+    # Matched captures keep their shared Apple Silicon simulators.
+    runs-on: ${{ startsWith(matrix.device, 'pixel') && 'ubuntu-latest' || inputs.matched_sizes && 'macos-26' || 'macos-26-intel' }}
     timeout-minutes: ${{ startsWith(matrix.device, 'pixel') && 22 || inputs.paired_source && 45 || 30 }}
     env:
       DEVICE: ${{ matrix.device }}
