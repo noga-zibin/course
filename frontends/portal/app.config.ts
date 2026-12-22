@@ -54,7 +54,9 @@ const config: ExpoConfig = {
         {scheme: 'https', host, pathPrefix: '/game/'},
       ])}],
     ...(googleServicesFile ? {googleServicesFile} : {}),
-    adaptiveIcon: { foregroundImage: './assets/icon.png', backgroundColor: '#10141f' }, allowBackup: false, versionCode: androidVersionCode },
+    // Keep the bubble and its tail within the adaptive icon mask.
+    adaptiveIcon: { foregroundImage: './assets/android-adaptive-icon.png', backgroundColor: '#10141f' },
+    allowBackup: false, versionCode: androidVersionCode },
   web: { bundler: 'metro', output: 'single', favicon: './assets/icon.png', name: 'BuildPlay' },
   experiments: { baseUrl: '/static/app' },
   plugins: [['expo-image-picker', {photosPermission: 'Choose photos and videos to send in BuildPlay chats.', cameraPermission: 'Show your video during BuildPlay calls.', microphonePermission: 'Talk with friends during BuildPlay calls.'}], ['expo-sharing', {
