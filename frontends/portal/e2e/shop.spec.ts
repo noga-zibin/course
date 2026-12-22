@@ -174,15 +174,29 @@ test('shop favorites persist, details preview safely, and collections are review
   const user=await createUser(request,'Shop expanded flow');await loginAs(page,user);
   let wallet={token_balance:500,owned_cosmetic_ids:[] as string[],equipped_cosmetic_ids:[] as string[]};
   let applied:string[]=[];
-  await page.route('**/users/me/store',route=>route.fulfill({json:wallet}));
+  let releaseWallet!:()=>void;
+  const walletReady=new Promise<void>(resolve=>{releaseWallet=resolve;});
+  await page.route('**/users/me/store',async route=>{
+    await walletReady;
+    await route.fulfill({json:wallet});
+  });
   await page.route('**/users/me/store/look',async route=>{
     const body=route.request().postDataJSON();applied=body.cosmetic_ids;
     expect(body.buy_missing).toBe(true);
     wallet={token_balance:145,owned_cosmetic_ids:applied,equipped_cosmetic_ids:applied};
     await route.fulfill({json:wallet});
   });
-  await page.goto('/portal#store').then(()=>waitForStoreArt(page));
-  await page.getByRole('button',{name:'Manage equipped items',exact:true}).click();
+  await page.goto('/portal#store',{waitUntil:'domcontentloaded'});
+  const manage=page.getByRole('button',{name:'Manage equipped items',exact:true});
+  try {
+    await expect(manage).toBeDisabled();
+    await expect(manage).toContainText('—/5');
+  } finally {
+    releaseWallet();
+  }
+  await waitForStoreArt(page);
+  await expect(manage).toContainText('0/5');
+  await manage.click();
   await expect(page.getByTestId('store-equipped')).toContainText('Your default look is active.');
   await expect(page.getByTestId('store-equipped').getByText('None',{exact:true})).toHaveCount(0);
   await page.getByRole('button',{name:'Hide equipped items',exact:true}).click();

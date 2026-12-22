@@ -359,12 +359,12 @@ export function Store() {
   </View>;
   const renderLookControls=()=> <Card testID="store-equipped" style={{gap:12,padding:14}}>
     {previewing&&<><Copy small style={{fontWeight:'700'}}>{copyText('Your selected look')}</Copy><Copy small muted>{priceLabel(lookCost)} · {missing.length===1?copyText('1 new item'):`${missing.length} ${copyText('new items')}`}</Copy><Button compact onPress={()=>setReviewOpen(true)}>{copyText('Review look')}</Button></>}
-    <Pressable accessibilityRole="button" accessibilityLabel={copyText(equippedOpen?'Hide equipped items':'Manage equipped items')} accessibilityState={{expanded:equippedOpen}} onPress={()=>setEquippedOpen(value=>!value)} style={s.equippedHeader}>
+    <Pressable accessibilityRole="button" accessibilityLabel={copyText(equippedOpen?'Hide equipped items':'Manage equipped items')} disabled={!wallet} accessibilityState={{disabled:!wallet,expanded:!!wallet&&equippedOpen}} onPress={()=>setEquippedOpen(value=>!value)} style={s.equippedHeader}>
       <Copy small style={{fontWeight:'700',flex:1}}>{copyText('Equipped items')}</Copy>
-      <Text style={s.equippedCount}>{KINDS.filter(kind=>equipped(kind)).length}/{KINDS.length}</Text>
+      <Text style={s.equippedCount}>{wallet ? KINDS.filter(kind=>equipped(kind)).length : '—'}/{KINDS.length}</Text>
       <Text style={{color:colors.muted,fontSize:16}}>{equippedOpen?'⌃':'⌄'}</Text>
     </Pressable>
-    {equippedOpen&&(KINDS.some(kind=>equipped(kind))?<View style={{gap:2}}>{KINDS.map(kind=>{
+    {wallet&&equippedOpen&&(KINDS.some(kind=>equipped(kind))?<View style={{gap:2}}>{KINDS.map(kind=>{
       const item=equipped(kind);if(!item)return null;
       return <View key={kind} style={s.equippedRow}>
         <View style={s.equippedIcon}>
