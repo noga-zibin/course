@@ -168,10 +168,10 @@ jobs:
       matrix:
         device: ${{ fromJSON(inputs.matched_sizes && '["wide","pixel-phone","pixel-tablet","iphone","pixel-wide","ipad"]' || '["ios","pixel"]') }}
     continue-on-error: ${{ inputs.revision != '' }}
-    # Five of six standalone Mac requests expired before assignment even
-    # when serialized. Run both fresh simulators on one host, with separate
-    # capture deadlines and uploads. Matched jobs keep their own hosts.
-    runs-on: ${{ startsWith(matrix.device, 'pixel') && 'ubuntu-latest' || 'macos-26' }}
+    # Even the combined standalone job expired before arm64 assignment
+    # (51161274286). Use the Portal simulator launch pool for that job.
+    # Matched devices keep their dedicated Apple Silicon hosts.
+    runs-on: ${{ startsWith(matrix.device, 'pixel') && 'ubuntu-latest' || matrix.device == 'ios' && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: ${{ startsWith(matrix.device, 'pixel') && 22 || matrix.device == 'ios' && 90 || inputs.paired_source && 45 || 30 }}
     env:
       DEVICE: ${{ matrix.device == 'ios' && 'iphone' || matrix.device }}

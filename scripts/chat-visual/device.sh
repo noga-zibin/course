@@ -11,6 +11,11 @@ case "$DEVICE" in
     if [[ ${DIRECT_XCTEST:-false} == true ]]; then
       exec bash scripts/chat-visual/ios/run.sh "$device"
     fi
+    # On a cold Intel host the iPad XCTest installer exceeded six minutes
+    # before the first command in 50963667113. Keep the walkthrough deadline.
+    if [[ ${MATCHED_SIZES:-false} == false && ${RUNNER_ARCH:-} == X64 ]]; then
+      export MAESTRO_DRIVER_STARTUP_TIMEOUT=600000
+    fi
     app_id=edu.columbia.gameportal.starter
     # Start the fresh fixture once, independently of Maestro's launch command.
     # The flow still requires the conversation and both days before capture.
