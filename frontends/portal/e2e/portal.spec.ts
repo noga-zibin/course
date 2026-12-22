@@ -824,6 +824,8 @@ test('full localized instructions remain available between public turns, at game
     await ensureMatchMenuClosed(page);
     const target=page.getByRole('button',{name:`Cell ${cell}`,exact:true});await target.click().then(()=>expectPaintedMarks(page,index+1));
     await expect(target).toHaveCount(0);
+    // A single changed cell can fall within the gallery's layout similarity limit.
+    await page.screenshot({path:info.outputPath(`instructions-turn-${index+1}.png`)});
   }
   await ensureMatchMenuOpen(page);
   const outcome=page.getByTestId('match-outcome');
