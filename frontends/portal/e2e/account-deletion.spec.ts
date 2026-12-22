@@ -1,5 +1,5 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
-import {selectDrawerItem,createUser,loginAs} from './helpers';
+import {selectDrawerItem,createUser,createUserWithFixedAvatar,loginAs} from './helpers';
 import {verifiedSignInFixtures,logoutAndSignIn} from './auth-fixtures';
 import {test,expect,type APIRequestContext,type Locator,type Page} from '@playwright/test';
 import copy from '../src/platform/ui-copy.json';
@@ -152,7 +152,7 @@ test('a saved request and its confirmation remain isolated to the selected accou
 });
 
 test('the translated profile confirmation can be dismissed without a deletion request',async({page,request},info)=>{
-  const user=await createUser(request,'نور أحمد');await loginAs(page,user);await page.goto('/portal').then(()=>waitForAccountCatalog(page));
+  const user=await createUserWithFixedAvatar(request,'نور أحمد');await loginAs(page,user);await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   const dialog=await openAccount(page);await dialog.getByRole('button').filter({hasText:'العربية'}).last().click();
   await expect(page.locator('html')).toHaveAttribute('dir','rtl');
   const confirmation=dialog.getByTestId('account-deletion-confirmation');
@@ -170,7 +170,7 @@ test('the translated profile confirmation can be dismissed without a deletion re
   await page.screenshot({path:info.outputPath('arabic-account-kept.png')});
   const switches=dialog.getByRole('switch');
   await expect(switches).toHaveCount(2);
-  for(const control of await switches.all()){
+  for(const [index,control] of (await switches.all()).entries()){
     await centerPanel(control);
     await expect(control).toBeInViewport({ratio:1});
     // The native checkbox covers the complete switch. Its painted track
@@ -183,6 +183,8 @@ test('the translated profile confirmation can be dismissed without a deletion re
         return rect.width>0&&rect.left>=bounds.left-1&&rect.right<=bounds.right+1;
       });
     })).toBe(true);
+    // Preserve both scroll positions even when the account views look similar.
+    await page.screenshot({path:info.outputPath(`arabic-account-switch-${index+1}.png`)});
   }
   expect((await profile(request,user)).deletion_scheduled_at).toBeNull();
 });
