@@ -22,21 +22,36 @@
       /^(?:(?:Uncaught )?(?:TypeError|Error): )?(?:failed to fetch|network request failed|networkerror when attempting to fetch resource\.?|load failed|the internet connection appears to be offline\.?)$/i.test(message);
   }
 
+  // Match route shapes only. Never copy a path or one of its segments into a report.
+  const readOperations = [
+    [/^\/health$/, "service_health"],
+    [/^\/(?:auth\/config|storage\/capabilities)$/, "platform_startup"],
+    [/^\/i18n\/(?:locales|(?:bundle|games)\/[a-zA-Z0-9-]+)$/, "localization"],
+    [/^\/(?:games(?:\/(?:popular|ratings|versions))?|v2\/games(?:\/(?:popular|carousels(?:\/[a-zA-Z0-9_-]+)?))?)$/, "game_catalog"],
+    [/^\/games\/[a-zA-Z0-9_-]+\/versions\/\d+\/cover$/, "game_cover"],
+    [/^\/users\/me\/(?:attention|notifications)$/, "notifications"],
+    [/^\/matches(?:\/[a-zA-Z0-9_-]+(?:\/(?:game|history|moves|previous-opponents))?)?$/, "matches"],
+    [/^\/messenger\/rooms(?:\/[a-zA-Z0-9_-]+(?:\/info)?)?$/, "messaging"],
+  ];
+
   // Do not persist console text, arbitrary error messages, URLs, UI labels,
   // chat/contact content, headers or screenshots in automatic reports.
   function technicalReport(body) {
     const {automatic_error: error, context = {}, apiCalls = [], events = []} = body.diagnostics;
     const kind = /^[a-z][a-z0-9_]{0,31}$/.test(error.kind) ? error.kind : "unexpected_error";
-    const http = /^HTTP ([45]\d\d) (GET|PUT|POST|DELETE|PATCH|HEAD|OPTIONS) (\/[^?#\s]*)/.exec(error.message);
-    const message = http ? "HTTP " + http[1] + " " + http[2] + (http[3] === "/health" ? " /health" : "")
+    const http = /^HTTP ([45]\d\d) (GET|PUT|POST|DELETE|PATCH|HEAD|OPTIONS)(?=\s|$)(?: (\/[^?#\s]*))?/.exec(error.message);
+    const limitedRead = kind === "http_error" && http?.[1] === "429" && ["GET", "HEAD"].includes(http[2]);
+    const path = limitedRead ? http[3]?.replace(/\/$/, "") : undefined;
+    const operation = limitedRead ? readOperations.find(([route]) => path && route.test(path))?.[1] ?? "unknown" : undefined;
+    const message = http && (http[3] || limitedRead) ? "HTTP " + http[1] + " " + http[2] + (http[3] === "/health" && !limitedRead ? " /health" : "")
       : (String(error.stack || "").match(/^(TypeError|RangeError|ReferenceError|SyntaxError|URIError)\b/)?.[1] || kind);
     // Preserve source offsets for debugging without including filenames or thrown values.
-    const locations = sourceOffsets(error.stack);
+    const locations = limitedRead ? [] : sourceOffsets(error.stack);
     const bundle = typeof document !== "undefined" && document.querySelector?.("script[data-portal-entry]")?.getAttribute("src")
       ?.match(/^\/static\/app\/_expo\/static\/js\/web\/index-([0-9a-f]{32})\.js$/)?.[1];
     const diagnostics = {
       version: 1, capturedAt: new Date().toISOString(),
-      automatic_error: {kind, message, stack: locations.join("\n")},
+      automatic_error: {kind, message, stack: locations.join("\n"), ...(operation ? {operation} : {})},
       context: {platform: ["web","android","ios"].includes(context.platform) ? context.platform : "unknown",
         online: (context.online ?? context.network) === true, embedded: !!context.frame,
         ...(bundle ? {portalBundle: bundle} : {})},

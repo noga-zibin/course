@@ -6,7 +6,7 @@ import path from 'node:path';
 // manual capture loader in static/site-bug-report.js.
 const reportingAssets=[
   '/static/shared/device-storage.js?v=1',
-  '/static/shared/bug-report-outbox.js?v=6',
+  '/static/shared/bug-report-outbox.js?v=7',
   '/static/site-bug-report.js?v=22',
   '/static/site-bug-report.css?v=22',
   '/static/app/site-bug-capture.js?v=2',

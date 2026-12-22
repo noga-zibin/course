@@ -3,7 +3,7 @@ import {test,expect} from '@playwright/test';
 import {createUser,loginAs,uniqueName} from './helpers';
 
 const label='Report a bug or request a feature';
-const fixture=(extra='')=>`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><script src="/static/shared/device-storage.js?v=1"></script><script src="/static/shared/bug-report-outbox.js?v=6"></script><link rel="stylesheet" href="/static/site-bug-report.css"><script src="/static/site-bug-report.js"></script>${extra}</head><body style="margin:0;background:#10141f;color:white;font:16px sans-serif"><main style="padding:28px"><header class="topbar" style="display:flex;align-items:center"><h1>Standalone page</h1></header><p>Page diagnostics and reporting fixture</p><div style="height:160px;background:rgb(255,0,255)"></div><input type="password" value="private-input-secret" aria-label="Fixture password"></main></body></html>`;
+const fixture=(extra='')=>`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><script src="/static/shared/device-storage.js?v=1"></script><script src="/static/shared/bug-report-outbox.js?v=7"></script><link rel="stylesheet" href="/static/site-bug-report.css"><script src="/static/site-bug-report.js"></script>${extra}</head><body style="margin:0;background:#10141f;color:white;font:16px sans-serif"><main style="padding:28px"><header class="topbar" style="display:flex;align-items:center"><h1>Standalone page</h1></header><p>Page diagnostics and reporting fixture</p><div style="height:160px;background:rgb(255,0,255)"></div><input type="password" value="private-input-secret" aria-label="Fixture password"></main></body></html>`;
 
 test.beforeEach(async({page,baseURL})=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Requires a disposable loopback server.');
@@ -169,6 +169,40 @@ test('unexpected errors require consent before bounded automatic reports with no
   await expect(page.getByRole('dialog')).toHaveCount(0);await expect(page.locator('#page-error')).toHaveCount(0);
   // Failed automatic uploads must not produce further reports or visible errors.
   await page.waitForTimeout(200);expect(sent).toHaveLength(5);
+});
+
+test('automatic read throttles report only an allowlisted operation after consent', async ({page}) => {
+  const sent:any[]=[];
+  await page.route('**/bug-reports',route=>{
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({status:201,json:{id:'throttle-report'}});
+  });
+  await page.route('**/client-errors',route=>route.fulfill({json:{}}));
+  await page.route(/\/(?:v2\/games\/carousels|other-read)\//,route=>route.fulfill({
+    status:429,headers:{'X-Response-Marker':'fixture-response-header'},body:'fixture-response-body',
+  }));
+  await page.goto('/site-bug-fixture');
+  const throttle=()=>page.evaluate(async path=>(await fetch(path,{headers:{'X-Request-Marker':'fixture-request-header'}})).status,
+    '/v2/games/carousels/fixture-category-id?cursor=fixture-cursor');
+  expect(await throttle()).toBe(429);
+  expect(await throttle()).toBe(429);
+  const allow=page.getByRole('button',{name:'Allow automatic reports',exact:true});
+  await expect(allow).toBeVisible();
+  expect(sent).toHaveLength(0);
+  await allow.click();
+  await expect.poll(()=>sent.length).toBe(1);
+
+  expect(await page.evaluate(async()=> (await fetch('/other-read/fixture-unknown-id')).status)).toBe(429);
+  await expect.poll(()=>sent.length).toBe(2);
+  expect(sent.map(row=>row.diagnostics.automatic_error)).toEqual([
+    {kind:'http_error',message:'HTTP 429 GET',stack:'',operation:'game_catalog'},
+    {kind:'http_error',message:'HTTP 429 GET',stack:'',operation:'unknown'},
+  ]);
+  const payload=JSON.stringify(sent);
+  for(const privateValue of ['/v2/games/carousels','/other-read','fixture-category-id','fixture-unknown-id',
+    'fixture-cursor','fixture-request-header','fixture-response-header','fixture-response-body']){
+    expect(payload).not.toContain(privateValue);
+  }
 });
 
 test('standalone automatic diagnostics omit free-form logs and event payloads', async ({page}) => {
