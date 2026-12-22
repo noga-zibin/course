@@ -28,7 +28,7 @@ case "$DEVICE" in
         adb shell wm density 420
         # Even at the stock resolution, System UI can start with a 74px
         # status window and then draw icons for the 136px Pixel cutout.
-        bash scripts/chat-visual/pixel-insets.sh
+        bash scripts/chat-visual/pixel-insets.sh standalone
         ;;
       pixel-phone) adb shell wm size 1179x2556; adb shell wm density 480; bash scripts/chat-visual/pixel-insets.sh ;;
       pixel-tablet) adb shell wm size 1640x2360; adb shell wm density 320 ;;

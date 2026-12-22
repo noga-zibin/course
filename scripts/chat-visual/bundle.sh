@@ -61,6 +61,16 @@ if [[ ${MATCHED_SIZES:-false} == true ]]; then
   sed -i 's/value={draft} maxLength={2000}/caretHidden value={draft} maxLength={2000}/' src/ui/Chats.tsx
   grep -q 'caretHidden value={draft}' src/ui/Chats.tsx
 else
+  # The sent photo reserves space before its deferred thumbnail mounts and
+  # decodes. Expose the actual load event on the accessible photo button.
+  sed -i '
+    /^  if(kind===.photo.)return/i\
+  const [thumbnailLoaded,setThumbnailLoaded]=useState(false);
+    /Open photo/s/<Pressable /<Pressable testID={thumbnailLoaded?"chat-thumbnail-loaded":undefined} /
+    s/<Image accessibilityLabel={name} source={source}/<Image onLoad={()=>setThumbnailLoaded(true)} accessibilityLabel={name} source={source}/
+  ' src/ui/ChatAttachment.native.tsx
+  grep -q 'testID={thumbnailLoaded?"chat-thumbnail-loaded":undefined}' src/ui/ChatAttachment.native.tsx
+  grep -q 'onLoad={()=>setThumbnailLoaded(true)}' src/ui/ChatAttachment.native.tsx
   # Observe the real draft and Menu release in the standalone iOS fixture.
   # A leading space passes a substring lookup, and the attachment can be
   # ready while Pressable still paints the pressed background.

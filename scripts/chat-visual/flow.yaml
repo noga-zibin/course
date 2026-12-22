@@ -192,7 +192,17 @@ appId: ${APP_ID}
     timeout: 15000
 - extendedWaitUntil:
     visible: 'Open photo'
-    timeout: 15000
+    timeout: 60000
+- runFlow:
+    when:
+      platform: iOS
+      true: ${MATCHED_SIZES == 'false'}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            text: 'Open photo'
+            id: 'chat-thumbnail-loaded'
+          timeout: 60000
 - runFlow:
     file: inbox.yaml
     env:

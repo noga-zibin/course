@@ -28,6 +28,45 @@ for attempt in {1..6}; do
 done
 pixel_overlays
 
+refresh_standalone_system_ui() {
+  # SystemUI can size its status bar before the physical display gets its
+  # 136px cutout. Start it once with the final cutout already published.
+  local display old_pid current_pid status navigation attempt
+  local cutout='cutout DisplayCutout{insets=Rect(0, 136 - 0, 0)'
+  for attempt in {1..30}; do
+    display=$(adb shell dumpsys display)
+    if grep -qF "$cutout" <<< "$display"; then break; fi
+    sleep 2
+  done
+  if ! grep -F "$cutout" <<< "$display"; then
+    echo 'Standalone Pixel cutout did not become ready' >&2
+    return 1
+  fi
+  old_pid=$(adb shell pidof -s com.android.systemui | tr -d '\r')
+  [[ $old_pid =~ ^[0-9]+$ ]]
+  adb shell kill -TERM "$old_pid"
+  for attempt in {1..30}; do
+    current_pid=$(adb shell pidof -s com.android.systemui | tr -d '\r' || true)
+    if [[ $current_pid =~ ^[0-9]+$ && $current_pid != "$old_pid" ]]; then
+      status=$(adb shell dumpsys window -a StatusBar)
+      navigation=$(adb shell dumpsys window -a NavigationBar)
+      if grep -q 'mHasSurface=true' <<< "$status" && grep -q 'mHasSurface=true' <<< "$navigation"; then
+        adb shell input keyevent KEYCODE_WAKEUP
+        adb shell wm dismiss-keyguard
+        if adb shell dumpsys window | grep 'mCurrentFocus=.*com.android.launcher3'; then
+          echo 'Standalone Pixel SystemUI restarted with the final display cutout'
+          return 0
+        fi
+      fi
+    fi
+    sleep 2
+  done
+  echo 'Standalone Pixel SystemUI did not restore its system bars' >&2
+  adb shell dumpsys window -a StatusBar
+  adb shell dumpsys window -a NavigationBar
+  return 1
+}
+
 # Reload the Android framework once with the final display metrics and
 # overlays. Wait for the launcher before installing or starting BuildPlay.
 sleep 3
@@ -43,6 +82,9 @@ for attempt in {1..60}; do
       continue
     fi
     pixel_overlays
+    if [[ ${1:-} == standalone ]]; then
+      refresh_standalone_system_ui
+    fi
     adb shell dumpsys window displays | grep -Ei 'statusBars|displayCutout' | head -c 1500 || true
     exit 0
   fi
