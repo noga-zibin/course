@@ -7,9 +7,9 @@ from pathlib import Path
 from game_platform.observability import log_event
 
 
-def _emit(rule, count):
+def _emit(rule, count, **sample):
     log_event("resource_limit", f"BuildPlay resource limit reached ({rule})",
-              level=logging.ERROR, rule=rule, occurrences=count)
+              level=logging.ERROR, rule=rule, occurrences=count, **sample)
 
 
 class LimitEvents:
@@ -20,9 +20,9 @@ class LimitEvents:
         self.counts = Counter()
         self.timer = None
 
-    def record(self, rule):
-        # Callers supply constants only. Never attach paths, header values,
-        # identities, exception messages, filenames or request bodies.
+    def record(self, rule, **sample):
+        # Callers supply constant rules. Admission may attach an operator-only
+        # sample with a verified account or opaque visitor tag.
         with self.lock:
             self.counts[rule] += 1
             first = self.counts[rule] == 1
@@ -31,7 +31,7 @@ class LimitEvents:
                 self.timer.daemon = True
                 self.timer.start()
         if first:
-            _emit(rule, 1)
+            _emit(rule, 1, **sample)
 
     def flush(self):
         with self.lock:

@@ -2,8 +2,10 @@
 import asyncio
 import hashlib
 import ipaddress
+import os
 import re
 import time
+import uuid
 from collections import Counter, OrderedDict, deque
 from dataclasses import dataclass
 
@@ -11,9 +13,14 @@ from game_platform.resource_events import limit_hit
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-MAX_WAIT = 1.0
-MAX_ACTIVE = 24
-MAX_GUESTS = 12
+MAX_WAIT = 2.0
+MAX_ACTIVE = 48
+MAX_GUESTS = 24
+MAX_IDENTITY_ACTIVE = 16
+MAX_KIND_ACTIVE = 4
+MAX_WAITING_PER_CLASS = 96
+MAX_IDENTITY_WAITING = 32
+VISITOR_LOG_KEY = os.urandom(32)
 MAX_KEYS = 16384
 UPLOAD = re.compile(r"/messenger/rooms/[^/]+/attachments/[^/]+/?")
 COVER = re.compile(r"/games/[^/]+/versions/[^/]+/cover/?")
@@ -34,7 +41,7 @@ class Buckets:
     def __init__(self):
         self.entries = OrderedDict()
 
-    def take(self, key, rate, capacity, cost=1):
+    def take(self, key, rate, capacity, cost=1, report=limit_hit):
         now = self.clock()
         last, tokens = self.entries.pop(key, (now, capacity))
         tokens = min(capacity, tokens + (now - last) * rate)
@@ -44,7 +51,7 @@ class Buckets:
             rule = {"user": "account_rate", "client": "visitor_rate", "guest": "guest_network_rate",
                     "guests": "guest_global_rate", "assets": "asset_rate", "signup": "signup_network_rate",
                     "signups": "signup_global_rate"}.get(category, "request_rate")
-            limit_hit(rule)
+            report(rule)
         self.entries[key] = (now, tokens - cost if allowed else tokens)
         if len(self.entries) > MAX_KEYS:
             limit_hit("rate_key_capacity")
@@ -78,9 +85,9 @@ class Admission:
                     continue
                 if ticket.guest and self.guests >= MAX_GUESTS:
                     break
-                if self.counts[ticket.owner] >= 4:
+                if self.counts[ticket.owner] >= MAX_IDENTITY_ACTIVE:
                     continue
-                if ticket.kind and self.counts[ticket.kind] >= 4:
+                if ticket.kind and self.counts[ticket.kind] >= MAX_KIND_ACTIVE:
                     continue
                 line.remove(ticket)
                 self.running += 1
@@ -90,18 +97,18 @@ class Admission:
                 ticket.active = True
                 ticket.ready.set_result(True)
 
-    async def acquire(self, owner, guest, kind):
+    async def acquire(self, owner, guest, kind, report=limit_hit):
         line = self.waiting[int(guest)]
-        if len(line) >= 48 or sum(t.owner == owner for t in line) >= 8:
-            limit_hit("admission_queue" if len(line) >= 48 else "identity_queue")
+        if len(line) >= MAX_WAITING_PER_CLASS or sum(t.owner == owner for t in line) >= MAX_IDENTITY_WAITING:
+            report("admission_queue" if len(line) >= MAX_WAITING_PER_CLASS else "identity_queue")
             return None
         t = Ticket(owner, guest, kind, time.monotonic() + MAX_WAIT, asyncio.get_running_loop().create_future())
         line.append(t)
         self.dispatch()
         if not t.active:
-            limit_hit("active_requests" if self.running >= MAX_ACTIVE else
+            report("active_requests" if self.running >= MAX_ACTIVE else
                       "active_guests" if guest and self.guests >= MAX_GUESTS else
-                      "active_identity" if self.counts[owner] >= 4 else
+                      "active_identity" if self.counts[owner] >= MAX_IDENTITY_ACTIVE else
                       "active_" + kind if kind else "admission_wait")
         try:
             await asyncio.wait_for(t.ready, MAX_WAIT)
@@ -112,7 +119,7 @@ class Admission:
         except asyncio.CancelledError:
             self.release(t)
             raise
-        limit_hit("admission_timeout")
+        report("admission_timeout")
         self.release(t)
         return None
 
@@ -152,6 +159,8 @@ class RequestLimits:
             if status == 429:
                 headers["Retry-After"] = "1"
                 headers["X-BuildPlay-Busy"] = "1"
+                if request_id := scope.get("buildplay.admission_request_id"):
+                    headers["X-Request-Id"] = request_id
             await JSONResponse({"detail": detail}, status, headers)(scope, receive, send)
 
         upload = False
@@ -176,19 +185,33 @@ class RequestLimits:
         if not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", visitor):
             visitor = ""
         owner = ("user", identity) if identity else ("client", host, visitor)
+
+        def report(rule):
+            request_id = scope.get("buildplay.admission_request_id")
+            if request_id is None:
+                request_id = uuid.uuid4().hex[:16]
+                scope["buildplay.admission_request_id"] = request_id
+            attribution = {"user_id": identity} if identity else {
+                "guest_tag": hashlib.blake2s(repr(owner).encode(), key=VISITOR_LOG_KEY, digest_size=12).hexdigest()
+            }
+            line = self.queue.waiting[int(not linked)]
+            limit_hit(rule, request_id=request_id, **attribution,
+                      active_requests=self.queue.running, active_for_identity=self.queue.counts[owner],
+                      waiting_in_class=len(line), waiting_for_identity=sum(t.owner == owner for t in line))
+
         asset = request.method in ("GET", "HEAD") and (path.startswith("/static/") or COVER.fullmatch(path))
         take = self.buckets.take
 
         def charge(cost):
             if asset:
-                return take(("assets", host), 80, 160, cost) and take("assets", 400, 600, cost)
-            return (take(owner, 15, 50, cost)
-                    and (linked or (take(("guest", host), 35, 80, cost) and take("guests", 100, 200, cost))))
+                return take(("assets", host), 80, 160, cost, report) and take("assets", 400, 600, cost, report)
+            return (take(owner, 30, 100, cost, report)
+                    and (linked or (take(("guest", host), 70, 160, cost, report) and take("guests", 200, 400, cost, report))))
 
         if not charge(1):
             return await reject(429, "Request limit reached")
         if request.method == "POST" and path == "/users":
-            if not take(("signup", host), 1/10, 10) or not take("signups", 5, 20):
+            if not take(("signup", host), 1/10, 10, report=report) or not take("signups", 5, 20, report=report):
                 return await reject(429, "Please wait before creating another guest")
         upload = request.method == "PUT" and UPLOAD.fullmatch(path)
         large = path in ("/matches/single-player-sync", "/bug-reports") or path.startswith("/me/feedback/")
@@ -199,7 +222,7 @@ class RequestLimits:
         download = request.method == "GET" and path.startswith("/messenger/rooms/") and "/attachments/" in path
         kind = ("batch" if path == "/batch" else "upload" if upload else "download" if download
                 else "large" if large else "")
-        ticket = await self.queue.acquire(owner, not linked, kind)
+        ticket = await self.queue.acquire(owner, not linked, kind, report)
         if not ticket:
             return await reject(429, "Server busy. Please retry")
         hint = scope["buildplay.identity"] = {}

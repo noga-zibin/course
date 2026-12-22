@@ -49,7 +49,8 @@ def test_public_limits_and_batch_cost(monkeypatch):
     with TestClient(create_app(resource_limits=True)) as client:
         assert client.post("/users", content=b"x" * 2_100_000).status_code == 413
         assert client.get("/batch", params={"requests": '["/static/app/entry.json"]'}).json()[0]["status"] == 400
-        items = '["/games"' + ',"/games"' * 49 + ']'
+        items = '["/static/app/entry.json"' + ',"/static/app/entry.json"' * 49 + ']'
+        assert client.get("/batch", params={"requests": items}).status_code == 200
         rejected = client.get("/batch", params={"requests": items})
         assert rejected.status_code == 429 and rejected.headers["retry-after"] == "1"
 
@@ -68,7 +69,36 @@ def test_visitor_bursts_still_share_a_network_cap(monkeypatch):
     with TestClient(create_app(resource_limits=True)) as client:
         def send(visitor):
             return client.post("/matches", headers={"X-Visitor-Id": visitor, "Content-Length": "3000000"}).status_code
-        assert all(send("a") == 413 for _ in range(50))
+        assert all(send("a") == 413 for _ in range(100))
         assert send("a") == 429
-        assert all(send("b") == 413 for _ in range(30))
+        assert all(send("b") == 413 for _ in range(60))
         assert send("c") == 429
+
+
+def test_admission_samples_link_only_previously_verified_accounts(monkeypatch):
+    samples = []
+    monkeypatch.setattr(limits, "limit_hit", lambda rule, **fields: samples.append((rule, fields)))
+    app = create_app(resource_limits=True)
+    # Isolate the admission middleware. This endpoint models the hint written
+    # by successful application authentication.
+    from starlette.responses import JSONResponse
+
+    @app.get("/admission-test")
+    async def record_verified_identity(request: limits.Request):
+        request.scope["buildplay.identity"]["user"] = ("verified-account", True)
+        return JSONResponse({})
+
+    headers = {"X-User-Id": "claimed-account", "X-User-Password": "fixture-password"}
+    with TestClient(app) as client:
+        assert client.get("/admission-test", headers=headers).status_code == 200
+        monkeypatch.setattr(limits, "MAX_WAITING_PER_CLASS", 0)
+        verified = client.get("/admission-test", headers=headers)
+        anonymous = client.get("/admission-test", headers={**headers, "X-User-Password": "wrong"})
+    assert verified.status_code == anonymous.status_code == 429
+    (verified_rule, account), (guest_rule, guest) = samples
+    assert verified_rule == guest_rule == "admission_queue"
+    assert account["user_id"] == "verified-account"
+    assert account["request_id"] == verified.headers["x-request-id"]
+    assert account["waiting_for_identity"] == 0
+    assert guest["guest_tag"] and "user_id" not in guest
+    assert guest["request_id"] == anonymous.headers["x-request-id"]

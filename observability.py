@@ -1321,7 +1321,8 @@ class RequestLogMiddleware:
             key.decode("latin-1").lower(): value.decode("latin-1")
             for key, value in scope.get("headers", [])
         }
-        request_id = headers.get("x-request-id", "")[:64] or uuid.uuid4().hex[:16]
+        request_id = (scope.get("buildplay.admission_request_id")
+                      or headers.get("x-request-id", "")[:64] or uuid.uuid4().hex[:16])
         client = _client_of(scope, headers)
         method, path = scope["method"], _redact_capability_paths(scope["path"])
         keep_bodies = not _omit_request_bodies(scope)
