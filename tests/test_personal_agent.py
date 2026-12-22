@@ -1,5 +1,7 @@
 import time
 
+import pytest
+
 from game_platform import personal_agent as agent
 from game_platform.game_builder import BuildAgent
 from game_platform.tests.fake_firestore import query_store
@@ -182,7 +184,8 @@ def test_compaction_returns_preferences_and_removes_scratch(monkeypatch):
     assert not companion.scratch.exists()
 
 
-def test_single_reply_report_delivery_and_disposition(monkeypatch):
+@pytest.mark.parametrize("decision", ["dismissed", "escalated"])
+def test_single_reply_report_delivery_and_disposition(monkeypatch, decision):
     from types import SimpleNamespace
     from game_platform.agent_safety import review
 
@@ -214,7 +217,7 @@ def test_single_reply_report_delivery_and_disposition(monkeypatch):
         case = review(store, owner, key)
         assert case["text"] == "Harmless example" and "Unrelated" not in str(case)
         assert "reply_reports" not in agent.public_state(store.raw_get(ref))
-        assert review(store, owner, key, "dismissed")["state"] == "dismissed"
+        assert review(store, owner, key, decision)["state"] == decision
         assert "text" not in review(store, owner, key)
         assert api.request("POST", path, as_user=owner, json=body).status_code == 202
         assert len(mailbox) == 1
