@@ -1360,6 +1360,23 @@ test('opening a game URL synchronously detaches the restored match before its pa
     const restarted = new PortalStore(testRuntime()); await restarted.bootstrap('https://local.test'); assert.equal(restarted.getSnapshot().selectedMatch, null);
   } finally { restore(); }
 });
+test('a game-specific service outage leaves the next catalog selection online', async () => {
+  browserStorage();
+  const fixture = JSON.parse(readFileSync(new URL('../src/core/bundled-tictactoe.json', import.meta.url), 'utf8'));
+  const restore = mockedFetch(url => {
+    if (url.pathname === '/games/unavailable') throw new ApiError(503, 'Service unavailable');
+    if (url.pathname === '/games/available') return {...fixture, id:'available', version:1};
+  });
+  try {
+    const store = new PortalStore(testRuntime());
+    await store.bootstrap('https://local.test');
+    await assert.rejects(store.actions.selectGame('unavailable'), error => error instanceof ApiError && error.status === 503);
+    assert.equal(store.getSnapshot().network, true);
+    assert.equal(store.getSnapshot().selectedGameLoading, false);
+    await store.actions.selectGame('available');
+    assert.equal(store.getSnapshot().game?.id, 'available');
+  } finally { restore(); }
+});
 test('an unavailable game link returns to the catalog after detaching an old match', async () => {
   browserStorage(true); const restore = mockedFetch(url => { if (url.pathname === '/games/missing') throw new ApiError(404, 'Game not found'); });
   try {

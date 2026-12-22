@@ -1424,7 +1424,12 @@ export class PortalStore {
         guard();this.retryAfter = 0;this.patch({network:isOnline()});
       } catch (error) {
         guard();if (error instanceof ApiError && error.status < 500) throw error;
-        this.retryAfter = Date.now()+10000;this.patch({network:false});
+        // A server error opening a catalog entry can be specific to that
+        // game. Keep Back to games and other downloads available immediately.
+        // Transport failures and pinned match downloads retain their backoff.
+        if (version !== undefined || !(error instanceof ApiError)) {
+          this.retryAfter = Date.now()+10000;this.patch({network:false});
+        }
         const previous = this.data.responses[path];
         if (!isValidDownloadedGame(previous,id,version ?? previous?.version)) throw error;
         game = await this.cached(path);guard();

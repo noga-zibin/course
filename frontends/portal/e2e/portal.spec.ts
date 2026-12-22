@@ -356,7 +356,8 @@ test('spectators can watch existing matches after the game leaves the catalog',a
 
 test('a failed direct game load offers a return to the catalog',async({page,request},info)=>{
   await stubAccountCatalog(page.context());
-  await loginAs(page,await account(request,'Direct game visitor'));
+  const visitor=await account(request,'Direct game visitor');
+  await loginAs(page,visitor);
   // Startup and live reconciliation can both read the new account while
   // the game fails. Keep unrelated reads from exhausting request admission
   // and opening an automatic report over the recovery action.
@@ -369,9 +370,16 @@ test('a failed direct game load offers a return to the catalog',async({page,requ
   await page.route('**/matches',route=>route.request().method()==='GET'?route.fulfill({json:[]}):route.fallback());
   const id='00000000-0000-4000-8000-00000000b710';
   await page.context().route('**/games/'+id,route=>route.fulfill({status:503,json:{detail:'Fixture temporarily unavailable'}}));
-  await page.goto('/portal#game='+id);
   const back=page.getByRole('button',{name:'Back to games',exact:true});
+  await page.goto('/portal#game='+id).then(async()=>{
+    await back.waitFor();
+    const images=['toolbar-brand'];
+    if(visitor.picture_url)images.push('toolbar-account');
+    await Promise.all(images.map(testId=>page.getByTestId(testId).locator('img')
+      .evaluate((image:HTMLImageElement)=>image.decode())));
+  });
   await expect(back).toBeVisible();
+  await expect(page.getByText(/^Offline · pending saves:/)).toHaveCount(0);
   await expect(page.getByText('Loading game…',{exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Don’t send',exact:true})).toHaveCount(0);
   const failure=page.getByText('Fixture temporarily unavailable',{exact:true});
