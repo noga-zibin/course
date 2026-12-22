@@ -338,6 +338,9 @@ test('computer batch playback keeps the full host queue outside the twelve-entry
   await expect(outcome).toHaveText('You lost');
   await expect(outcome).toBeInViewport({ratio:1});
   await showFully(lastComputer);
+  // The final roster can look like the in-progress roster at layout scale.
+  await expect(outcome).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('batch-resigned-roster.png')});
 });
 
 test('pass-and-play replay keeps each private hand attributed to its frame viewer after reload',async({page,isMobile},info)=>{
