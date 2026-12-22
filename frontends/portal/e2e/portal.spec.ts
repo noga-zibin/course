@@ -1120,7 +1120,9 @@ test('bundled public-state game is playable offline without handoffs, persists, 
 });
 
 test('a genuinely finished local draw stays translated offline in detail and match list',async({page,context},info)=>{
-  await page.goto('/portal#local');await page.getByRole('button',{name:'Pass and play',exact:true}).click();
+  const start=page.getByRole('button',{name:'Pass and play',exact:true});
+  await page.goto('/portal#local').then(()=>expect(start).toBeEnabled());
+  await start.click().then(()=>expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeEnabled());
   const moves=[1,2,3,5,4,6,8,7,9];
   for(const [index,cell] of moves.entries()){
     const target=page.getByRole('button',{name:`Cell ${cell}`,exact:true});

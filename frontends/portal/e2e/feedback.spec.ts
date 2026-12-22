@@ -121,7 +121,7 @@ test('feedback groups actionable conversations and keeps a long thread reply abo
   });
   await loginAs(page,user);
   await page.setViewportSize({width:390,height:844});
-  await page.goto('/portal#feedback');
+  await page.goto('/portal#feedback').then(()=>page.getByRole('button',{name:/^Waiting on my answer/}).waitFor());
   const section=(name:string)=>page.getByRole('heading',{name,exact:true}).locator('..');
   await expect(section('Needs your attention').getByRole('button').filter({hasNotText:'Delete conversation'})).toHaveText([/Waiting on my answer.*Awaiting your reply/]);
   await expect(section('In progress').getByRole('button').filter({hasNotText:'Delete conversation'})).toHaveText([/Independent investigation/]);

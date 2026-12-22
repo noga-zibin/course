@@ -396,8 +396,11 @@ test('Favorites covers render while startup reads recover from a transport failu
     return route.fulfill({json:{items:[],next_cursor:null}});
   });
   let favoritesReads=0;
-  await page.route('**/v2/users/me/saved-games?*',route=>{
+  let releaseFavorites!:()=>void;
+  const favoritesReady=new Promise<void>(resolve=>{releaseFavorites=resolve;});
+  await page.route('**/v2/users/me/saved-games?*',async route=>{
     if(++favoritesReads===1)return route.abort('failed');
+    await favoritesReady;
     return route.fulfill({json:{items:[{...games[7],cover_url:'/catalog-startup-cover.svg'}],next_cursor:null}});
   });
   let coverReads=0;
@@ -415,7 +418,14 @@ test('Favorites covers render while startup reads recover from a transport failu
   });
   await page.route('**/v2/games/carousels/board?*',route=>route.fulfill({json:{items:[games[0]],next_cursor:null}}));
   try{
-    await page.goto('/portal#games');
+    // Keep the challenge-only view observable before Favorites recovers.
+    // The independent carousel request stays blocked through cover decode.
+    try{
+      await page.goto('/portal#games').then(()=>page.getByTestId('daily-seed-card').locator('img').first()
+        .evaluate((image:HTMLImageElement)=>image.decode()));
+      await expect(page.getByTestId('daily-seed-play')).toBeInViewport({ratio:1});
+      await expect.poll(()=>favoritesReads).toBe(2);
+    }finally{releaseFavorites();}
     await expect(page.getByTestId('savedGames').getByRole('img',{name:'Cobalt Hotel'})).toBeVisible();
     await expectDecodedCover(page,'savedGames',games[7].name);
     const saved=page.getByTestId('savedGames');

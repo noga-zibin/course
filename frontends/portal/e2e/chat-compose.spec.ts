@@ -1071,8 +1071,8 @@ test('a chat message sent offline survives navigation and is delivered once on r
   }finally{release();}
   // Leaving the conversation now records the inbox in browser history.
   await expect(page).toHaveURL(/#chats$/);
-  await page.reload();
-  await expect(page.getByRole('button',{name:'New chat',exact:true})).toBeVisible();
+  const newChat=page.getByRole('button',{name:'New chat',exact:true});
+  await page.reload().then(()=>expect(newChat).toBeVisible());
   await page.goBack().then(()=>expect(page.getByText('Saved for Ada',{exact:true})).toBeInViewport({ratio:1}));
   await expect(page).toHaveURL('/portal#chat='+room.id);
   await expect(input).toBeVisible();
@@ -1208,6 +1208,8 @@ test('random chat needs both players and keeps safety controls available',async(
   await button('Allow chat').click();
   await expect(page.getByText('Waiting for the other player')).toBeVisible();
   await expect(composer).toHaveCount(0);
+  await expect(button('Turn off chat')).toBeInViewport({ratio:1});
+  await page.screenshot({path:test.info().outputPath('waiting-for-chat-consent.png')});
   theirs=true;
   await notify();
   await expect(composer).toBeInViewport();
