@@ -10,4 +10,4 @@ appId: ${APP_ID}
           visible:
             text: '.*${PREVIEW}.*'
             leftOf: 'Message.*'
-          timeout: 15000
+          timeout: 60000

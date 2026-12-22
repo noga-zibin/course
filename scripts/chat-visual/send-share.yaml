@@ -1,0 +1,12 @@
+appId: ${APP_ID}
+---
+# On the Intel iPad the preview still showed a spinner 15s after Send.
+# Press once and require the preview to clear before checking the thread.
+- tapOn:
+    id: 'chat-send-attachment'
+    enabled: true
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    notVisible:
+      id: 'chat-send-attachment'
+    timeout: 60000

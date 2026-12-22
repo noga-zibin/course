@@ -168,7 +168,7 @@ jobs:
     # Use the same Intel pool as the simulator launch check for those jobs.
     # Matched captures keep their shared Apple Silicon simulators.
     runs-on: ${{ startsWith(matrix.device, 'pixel') && 'ubuntu-latest' || inputs.matched_sizes && 'macos-26' || 'macos-26-intel' }}
-    timeout-minutes: ${{ startsWith(matrix.device, 'pixel') && 22 || inputs.paired_source && 45 || 30 }}
+    timeout-minutes: ${{ startsWith(matrix.device, 'pixel') && 22 || (inputs.paired_source || !inputs.matched_sizes) && 45 || 30 }}
     env:
       DEVICE: ${{ matrix.device }}
       MATCHED_SIZES: ${{ inputs.matched_sizes }}
@@ -216,7 +216,9 @@ jobs:
         env:
           DIRECT_XCTEST: ${{ inputs.xctest && inputs.matched_sizes }}
         id: walkthrough
-        timeout-minutes: 28
+        # Intel simulators can spend 12 minutes booting and starting Maestro.
+        # Reserve time for teardown and artifact upload after the walkthrough.
+        timeout-minutes: ${{ inputs.matched_sizes && 28 || 40 }}
         run: bash scripts/chat-visual/device.sh
       - if: startsWith(matrix.device, 'pixel')
         run: bash scripts/chat-visual/android.sh

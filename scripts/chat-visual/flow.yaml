@@ -184,12 +184,7 @@ appId: ${APP_ID}
           timeout: 60000
 - waitForAnimationToEnd
 - takeScreenshot: 04-preview
-- tapOn:
-    id: 'chat-send-attachment'
-- extendedWaitUntil:
-    notVisible:
-      id: 'chat-send-attachment'
-    timeout: 15000
+- runFlow: send-share.yaml
 - extendedWaitUntil:
     visible: 'Open photo'
     timeout: 60000
@@ -211,28 +206,24 @@ appId: ${APP_ID}
 - takeScreenshot: 05-photo
 - tapOn: 'Open photo'
 # On a busy iPad simulator the tap can complete while the transcript is
-# still visible. Wait for the modal, then independently require the image.
+# still visible. Maestro counts the modal wait (33s on the Intel iPhone)
+# against the image timeout. Require both the modal and decoded image.
 - extendedWaitUntil:
     visible: 'Close dialog'
     timeout: 60000
 - extendedWaitUntil:
     visible:
       id: 'chat-photo-ready'
-    timeout: 30000
+    timeout: 90000
 - waitForAnimationToEnd
 - takeScreenshot: 05-photo-viewer
 - tapOn: 'Close dialog'
 - runFlow:
     file: stage-share.yaml
-- tapOn:
-    id: 'chat-send-attachment'
-- extendedWaitUntil:
-    notVisible:
-      id: 'chat-send-attachment'
-    timeout: 15000
+- runFlow: send-share.yaml
 - extendedWaitUntil:
     visible: 'Play video'
-    timeout: 15000
+    timeout: 60000
 - runFlow:
     file: inbox.yaml
     env:
@@ -242,7 +233,7 @@ appId: ${APP_ID}
 - tapOn: 'Play video'
 - extendedWaitUntil:
     visible: 'Close dialog'
-    timeout: 45000
+    timeout: 60000
 # A tap by ID can pause or restart the clip depending on runner speed.
 # Wait for the same decoded end frame and replay control at every size.
 - runFlow:
@@ -268,7 +259,7 @@ appId: ${APP_ID}
       - extendedWaitUntil:
           visible:
             id: 'chat-video-ended'
-          timeout: 60000
+          timeout: 90000
 - waitForAnimationToEnd
 - takeScreenshot: 06-video-viewer
 # Tap above the transport buttons once, after the decoded-frame checkpoint.
@@ -307,20 +298,15 @@ appId: ${APP_ID}
 - tapOn: 'Close dialog'
 - runFlow:
     file: stage-share.yaml
-- tapOn:
-    id: 'chat-send-attachment'
-- extendedWaitUntil:
-    notVisible:
-      id: 'chat-send-attachment'
-    timeout: 15000
+- runFlow: send-share.yaml
 - extendedWaitUntil:
     visible: 'tone.wav'
-    timeout: 15000
+    timeout: 60000
 - extendedWaitUntil:
     visible:
       id: 'chat-open-file'
       above: 'Message.*'
-    timeout: 15000
+    timeout: 60000
 - runFlow:
     file: inbox.yaml
     env:
@@ -330,7 +316,7 @@ appId: ${APP_ID}
 - tapOn: 'Menu'
 - extendedWaitUntil:
     visible: '.*Scroll message 30.*'
-    timeout: 15000
+    timeout: 60000
 - waitForAnimationToEnd
 - assertVisible:
     text: '.*Scroll message 30.*'
@@ -408,15 +394,10 @@ appId: ${APP_ID}
 - waitForAnimationToEnd
 - runFlow:
     file: stage-share.yaml
-- tapOn:
-    id: 'chat-send-attachment'
-- extendedWaitUntil:
-    notVisible:
-      id: 'chat-send-attachment'
-    timeout: 15000
+- runFlow: send-share.yaml
 - extendedWaitUntil:
     visible: 'tone.wav'
-    timeout: 15000
+    timeout: 60000
 # On the tablet the inbox also displays the filename. Open the attachment
 # button in the thread, not the inbox row which navigates back to the top.
 - repeat:

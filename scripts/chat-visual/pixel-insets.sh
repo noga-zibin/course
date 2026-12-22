@@ -28,10 +28,26 @@ for attempt in {1..6}; do
 done
 pixel_overlays
 
+# Launcher can provide the navigation inset from its taskbar without a
+# window named NavigationBar. Check the provider and its own surface in
+# the same WindowManager snapshot, including the current portrait height.
+system_bars_ready() {
+  awk '
+    /Window #[0-9]+ Window\{/ { status = navigation = 0 }
+    /mAttrs=.*fillx136.*ty=STATUS_BAR / { status = 1 }
+    /mAttrs=.*ty=NAVIGATION_BAR |InsetsFrameProvider: .*type=navigationBars,/ { navigation = 1 }
+    /mHasSurface=true isReadyForDisplay\(\)=true/ {
+      if (status) haveStatus = 1
+      if (navigation) haveNavigation = 1
+    }
+    END { exit !(haveStatus && haveNavigation) }
+  '
+}
+
 refresh_standalone_system_ui() {
   # SystemUI can size its status bar before the physical display gets its
   # 136px cutout. Start it once with the final cutout already published.
-  local display old_pid current_pid status navigation attempt
+  local display old_pid current_pid windows attempt
   local cutout='cutout DisplayCutout{insets=Rect(0, 136 - 0, 0)'
   for attempt in {1..30}; do
     display=$(adb shell dumpsys display)
@@ -48,22 +64,20 @@ refresh_standalone_system_ui() {
   for attempt in {1..30}; do
     current_pid=$(adb shell pidof -s com.android.systemui | tr -d '\r' || true)
     if [[ $current_pid =~ ^[0-9]+$ && $current_pid != "$old_pid" ]]; then
-      status=$(adb shell dumpsys window -a StatusBar)
-      navigation=$(adb shell dumpsys window -a NavigationBar)
-      if grep -q 'mHasSurface=true' <<< "$status" && grep -q 'mHasSurface=true' <<< "$navigation"; then
-        adb shell input keyevent KEYCODE_WAKEUP
-        adb shell wm dismiss-keyguard
-        if adb shell dumpsys window | grep 'mCurrentFocus=.*com.android.launcher3'; then
-          echo 'Standalone Pixel SystemUI restarted with the final display cutout'
-          return 0
-        fi
+      if adb shell input keyevent KEYCODE_WAKEUP &&
+          adb shell wm dismiss-keyguard &&
+          windows=$(adb shell dumpsys window -a windows) &&
+          system_bars_ready <<< "$windows" &&
+          adb shell dumpsys window | grep 'mCurrentFocus=.*com.android.launcher3'; then
+        echo 'Standalone Pixel SystemUI restarted with the final display cutout'
+        return 0
       fi
     fi
     sleep 2
   done
   echo 'Standalone Pixel SystemUI did not restore its system bars' >&2
-  adb shell dumpsys window -a StatusBar
-  adb shell dumpsys window -a NavigationBar
+  adb shell dumpsys window -a windows |
+    grep -E 'Window #|mAttrs=|InsetsFrameProvider: .*type=(status|navigation)Bars,|mHasSurface=' || true
   return 1
 }
 
