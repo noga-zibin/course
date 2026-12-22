@@ -31,8 +31,9 @@ test.beforeEach(async({baseURL})=>{if(!baseURL||!['127.0.0.1','localhost'].inclu
 
 test('canonical owner explicitly starts a preserved private computer draft and continues offline',async({page,request,context,isMobile})=>{
   const {account,starts}=await fixture(page,request);
-  await page.goto(`/portal#match=${id}`);
-  const start=page.getByRole('button',{name:'Start match',exact:true});await expect(start).toBeEnabled();
+  const start=page.getByRole('button',{name:'Start match',exact:true});
+  await page.goto(`/portal#match=${id}`).then(()=>start.waitFor());
+  await expect(start).toBeEnabled();
   await expect(page.getByText('Ready to start with 2 players.',{exact:true})).toBeVisible();
   await expect(page.getByTestId('game-stage')).toHaveCount(0);
   for(const name of ['Join match','Share link','Copy code'])await expect(page.getByRole('button',{name,exact:true})).toHaveCount(0);

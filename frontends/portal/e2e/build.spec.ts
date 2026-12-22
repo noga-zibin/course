@@ -4,7 +4,6 @@ import {showFully, createGame, createUser, loginAs, mockLiveChange, selectDrawer
 test('Build clears its history error after a successful retry',async({page,request},info)=>{
   const user=await createUser(request,uniqueName('Build history'));
   await loginAs(page,user);
-  await page.clock.install();
   const title='Earlier conversation';
   // The live connection can reconcile history again as soon as it is ready.
   // Keep the outage in effect until the player has seen the error.
@@ -22,13 +21,12 @@ test('Build clears its history error after a successful retry',async({page,reque
   await expect(retry).toBeInViewport({ratio:1});
   await expect(page.getByText(title,{exact:true})).toHaveCount(0);
   await page.screenshot({path:info.outputPath('build-history-outage.png')});
-  // A 30-second jump also fires the 20-second API abort timers. Let
-  // unrelated startup reads finish while the history outage is held.
-  await page.waitForLoadState('networkidle');
+  // Let the real poll recover history. Jumping the whole page clock also
+  // expires live heartbeats and in-flight API requests, forcing offline mode.
   unavailable=false;
-  await page.clock.fastForward(30_000);
   const conversation=page.getByRole('button').filter({has:page.getByText(title,{exact:true})});
-  await expect(conversation).toBeVisible();
+  // Allow one 30-second fallback poll plus the usual five seconds to render.
+  await expect(conversation).toBeVisible({timeout:35_000});
   await expect(page.getByText(/^Offline · pending saves/)).toHaveCount(0);
   await expect(conversation).toBeInViewport({ratio:1});
   await expect(error).toHaveCount(0);

@@ -221,9 +221,11 @@ test('the early web observer distinguishes a forbidden POST from missing respons
       method:'POST',headers:{'X-Request-Marker':'fixture-request-header'},body:'fixture-request-body',
     })).then(response => response.status);
   </script>`)}));
-  await page.goto('/site-bug-fixture');
+  const allow=page.getByRole('button',{name:'Allow automatic reports',exact:true});
+  await page.goto('/site-bug-fixture').then(()=>allow.waitFor());
   expect(await page.evaluate(()=>(window as any).startupStatus)).toBe(403);
-  await page.getByRole('button',{name:'Allow automatic reports',exact:true}).click();
+  expect(sent).toHaveLength(0);
+  await allow.click();
   await expect.poll(()=>sent.length).toBe(1);
   expect(sent[0].diagnostics.automatic_error).toEqual({
     kind:'http_error',message:'HTTP 403 POST',stack:'',method:'POST',status:403,operation:'matches',
