@@ -3,6 +3,8 @@ import Svg,{Path} from 'react-native-svg';
 import {colors} from './components';
 
 const paths={
+  chevronDown:'m5 9 7 7 7-7',
+  chevronUp:'m5 15 7-7 7 7',
   analytics:'M3 3v18h18M6 15l5-6 4 4 6-9',
   build:'M3 16h18v4H3Zm2 0 4 4m2-4 4 4m2-4 4 4M5 20v2m14-2v2M4 13v-2a8 8 0 0 1 5-7m6 0a8 8 0 0 1 5 7v2M9 7V3h6v4M2 13h20',
   share:'M12 15V3m-5 5 5-5 5 5M5 13v7h14v-7',

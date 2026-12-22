@@ -217,6 +217,8 @@ test('the homepage requires login, orders providers first and confirms guest sig
   await page.goto('/');
   const login=page.getByRole('dialog');
   await expect(login).toBeVisible();
+  await expect(login.getByTestId('login-language').locator('svg')).toBeVisible();
+  await expect(login.getByRole('button',{name:'More options',exact:true}).locator('svg')).toBeVisible();
   await expect(login.getByRole('button',{name:'Close dialog',exact:true})).toHaveCount(0);
   await expect(page.getByTestId('match-menu-button')).toHaveCount(0);
   await expect(page.getByRole('combobox',{name:'Search games',exact:true})).toHaveCount(0);

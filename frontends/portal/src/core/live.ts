@@ -3,6 +3,12 @@
 type Topic = 'board' | 'matches' | 'notifications' | 'chat' | 'build' | 'approvals' | 'presence' | 'calls';
 type Listener = (changed: Set<string> | null) => void;
 type Timer = ReturnType<typeof setTimeout>;
+// A new multiplayer lobby is selected before its durable creation reaches
+// the server. Keep the account subscription until the lobby is acknowledged.
+export function liveMatchId(match?: {id:string; localMode?:string; cloud_pending?:boolean} | null) {
+  return match?.localMode || match?.cloud_pending ? undefined : match?.id;
+}
+
 export const SAFETY_MS = 10_000;
 
 export class LiveChannel {

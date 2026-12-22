@@ -1,5 +1,13 @@
 import {expect,jest,test} from '@jest/globals';
-import {LiveChannel} from '../../src/core/live';
+import {LiveChannel,liveMatchId} from '../../src/core/live';
+
+test('subscribe to the board only after the server acknowledges creation',()=>{
+  const lobby={id:'new-lobby',cloud_pending:true};
+  expect(liveMatchId(lobby)).toBeUndefined();
+  expect(liveMatchId({...lobby,cloud_pending:false})).toBe(lobby.id);
+  expect(liveMatchId({id:'local',localMode:'pass'})).toBeUndefined();
+  expect(liveMatchId({id:'spectator'})).toBe('spectator');
+});
 
 test('native subscription catches up, backs off to 10 seconds, and restores fast polling on loss',async()=>{
   jest.useFakeTimers();

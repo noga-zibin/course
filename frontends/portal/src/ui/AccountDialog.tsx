@@ -330,7 +330,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
     title={pageLabels.account(!!p.account)} onClose={required?undefined:close}>
     {(error||loginError)&&<Notice error>{error||loginError}</Notice>}
     {required&&<Row><Button secondary compact testID="login-language" label={languageLabel+': '+currentLanguage}
-      expanded={languagesOpen} onPress={()=>setLanguagesOpen(!languagesOpen)}>{languageLabel} · {currentLanguage} {languagesOpen?'▴':'▾'}</Button></Row>}
+      icon={<NavigationGlyph kind={languagesOpen?'chevronUp':'chevronDown'} size={16}/>} expanded={languagesOpen} onPress={()=>setLanguagesOpen(!languagesOpen)}>{languageLabel} · {currentLanguage}</Button></Row>}
     {(!required||languagesOpen)&&<Choices label={languageLabel} value={p.locale} options={languages} onChange={value=>act(async()=>{
       await p.actions.setLocale(value);setLanguagesOpen(false);
     })}/>}
@@ -427,10 +427,10 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
         {providerButtons.filter((_,i)=>loginProviders[i].name==='apple')}
         <Button selected={selected==='guest'} onPress={()=>chooseMethod('guest')}>{copyText('Play as guest')}</Button>
         {(verifiedMethods.length>0||loginProviders.some(provider=>provider.name!=='apple'))&&
-          <Button compact secondary expanded={more} label={copyText('More options')} onPress={()=>{
+          <Button compact secondary icon={<NavigationGlyph kind={more?'chevronUp':'chevronDown'} size={16}/>} expanded={more} label={copyText('More options')} onPress={()=>{
             if(selected)chooseMethod('');
             setMore(!more);
-          }}>{copyText('More options')} {more?'▴':'▾'}</Button>}
+          }}>{copyText('More options')}</Button>}
         {more&&providerButtons.filter((_,i)=>loginProviders[i].name!=='apple')}
       </>}
     </View>}

@@ -1,12 +1,12 @@
 import {useEffect} from 'react';
 import {AppState, Platform} from 'react-native';
-import {live} from '../core/live';
+import {live, liveMatchId} from '../core/live';
 import type {Portal} from './context';
 
 export const foreground = () => AppState.currentState === 'active' && (Platform.OS !== 'web' || !document.hidden);
 
 export function useLiveUpdates(p:Portal, localOnly:boolean) {
-  const match_id = p.selectedMatch?.localMode ? undefined : p.selectedMatch?.id;
+  const match_id = liveMatchId(p.selectedMatch);
   useEffect(() => {
     if (!p.ready || !p.liveUpdates || !p.network || localOnly || (!p.account && !match_id) ||
         typeof WebSocket === 'undefined') return;
