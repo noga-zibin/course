@@ -402,7 +402,15 @@ for(const locale of ['en','ar'])test(`menu header keeps controls readable with l
     await page.screenshot({path:info.outputPath(`header-inbox-${locale}-${nextBalance}.png`)});
     // The localized turn body wraps at compact widths. Keep the opening view
     // and show the next two cards in full, including the dates below the fold.
-    await alerts.nth(3).evaluate(node=>node.scrollIntoView({block:'end',inline:'nearest',behavior:'instant'}));
+    // Align the pair as a unit. Scrolling the last card flush with the
+    // bottom clipped a fractional row in both English and Arabic.
+    await alerts.nth(3).waitFor();
+    await alerts.evaluateAll(rows=>{
+      const pane=rows[3].closest<HTMLElement>('[data-testid="portal-dialog-scroll"]')!;
+      const view=pane.getBoundingClientRect();
+      const top=rows[2].getBoundingClientRect().top,bottom=rows[3].getBoundingClientRect().bottom;
+      pane.scrollBy({top:(top+bottom-view.top-view.bottom)/2,behavior:'instant'});
+    });
     await expect(alerts.nth(2)).toBeInViewport({ratio:1});
     await expect(alerts.nth(3)).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath(`header-inbox-scrolled-${locale}-${nextBalance}.png`)});
