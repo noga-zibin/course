@@ -72,6 +72,14 @@ def daily_standings_visible(image, yesterday):
     return bands == 3 if yesterday else bands >= 7
 
 
+def toolbar_board_visible(image):
+    # The toolbar can mount while the board is still loading. The middle
+    # row of the finished board lies in this band on all three layouts,
+    # below the spinner and above any system controls.
+    w, h = image.size
+    return has_contrast(image, (0, h*55//100, w, h*76//100))
+
+
 def daily_reward_visible(image):
     # A registered Claim action can precede the native paint. Its solid
     # green button lies to the right of the milestones, below the streak.

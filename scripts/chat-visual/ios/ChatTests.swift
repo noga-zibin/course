@@ -35,8 +35,10 @@ final class ChatTests: XCTestCase {
     // conversation's accessibility elements remain available. Check the
     // dark safe area above the conversation before advancing.
     private func bannerCoversChat(_ shot: XCUIScreenshot, _ name: String) -> Bool {
-        guard name != "failure", !name.hasSuffix("-viewer"),
-              name != "06-video-controls", let frame = shot.image.cgImage else { return false }
+        // Photo and video retain the dark header. Quick Look owns its
+        // own toolbar, which can be bright even without a notification.
+        guard name != "failure", name != "07-audio-viewer",
+              let frame = shot.image.cgImage else { return false }
         return bannerInHeader(frame)
     }
 
@@ -154,7 +156,7 @@ final class ChatTests: XCTestCase {
 
     private func stage() {
         XCTAssertTrue(element("Close dialog").waitForNonExistence(timeout: 30))
-        tap(element("Menu"))
+        pressCenter("Menu")
         let button = require(element("chat-send-attachment"), timeout: 60)
         XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: 15))
         XCTAssertEqual(button.label, "Send to Ada")
@@ -327,7 +329,7 @@ final class ChatTests: XCTestCase {
     }
 
     private func extendHistory() {
-        tap(element("Menu"))
+        pressCenter("Menu")
         let last = require(element("Scroll message 30", in: transcript))
         inbox("Scroll message 30")
         // The accessibility tree includes the new rows before scrollToEnd
@@ -352,18 +354,18 @@ final class ChatTests: XCTestCase {
         capture("09-scroll", settle: 2.2)
     }
 
-    private func toggleEmoji(_ identifier: String) {
+    private func pressCenter(_ identifier: String) {
         let button = require(element(identifier))
         XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: 15))
         XCTAssertTrue(button.isHittable)
-        // On a busy landscape iPad a synthesized tap completed without
-        // opening the tray. Hold once at the center, as for the audio file.
-        // Repeating the gesture could immediately reverse the transition.
+        // On busy iPads a brief tap can complete without opening the
+        // emoji tray or advancing the Menu fixture. Press once, since a
+        // second gesture could undo the action or skip a checkpoint.
         button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.35)
     }
 
     private func showEmoji() {
-        toggleEmoji("chat-emoji-closed")
+        pressCenter("chat-emoji-closed")
         let emoji = require(element("chat-emoji-open"))
         require(element("🐶"))
         // On a busy iPad the options can appear before UIKit paints
@@ -373,7 +375,7 @@ final class ChatTests: XCTestCase {
     }
 
     private func openAudio() {
-        toggleEmoji("chat-emoji-open")
+        pressCenter("chat-emoji-open")
         require(element("chat-emoji-closed"))
         // Send from history and let the app reveal the new message.
         // A swipe here could mask a missing scroll after Send.

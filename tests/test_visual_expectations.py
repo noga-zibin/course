@@ -909,6 +909,22 @@ prepare_simulator Paired tablet
         assert (tmp_path / "steps").read_text().splitlines() == ["uninstall"]
 
 
+def test_ios_toolbar_requires_board_below_loading_spinner():
+    spec = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
+    notice = module_from_spec(spec)
+    spec.loader.exec_module(notice)
+    for size in screens.LAYOUTS:
+        with Image.open(screens.ROOT / 'approved' / size / 'ios' / 'toolbar.webp') as frame:
+            for scale in (1, 3 if size == 'phone' else 2):
+                with frame.resize((frame.width*scale, frame.height*scale), Image.Resampling.NEAREST) as image:
+                    assert notice.toolbar_board_visible(image), (size, scale)
+                    # Keep the toolbar, a bright spinner and the bottom inset.
+                    w, h = image.size
+                    image.paste('black', (0, h//2, w, h*9//10))
+                    image.paste('white', (w//2, h*44//100, w//2+12*scale, h*46//100))
+                    assert not notice.toolbar_board_visible(image), (size, scale)
+
+
 def test_daily_standings_require_the_selected_day_to_paint():
     spec = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
     notice = module_from_spec(spec)
