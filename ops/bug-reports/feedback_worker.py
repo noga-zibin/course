@@ -221,8 +221,9 @@ RELEASE_VERIFICATION_INSTRUCTIONS = (
     "Use the original request and the reporter's later corrections to identify the affected "
     "surfaces and acceptance criteria. Carry those criteria into follow-up reviews. For a "
     "published fix, record whether each affected client has a release containing it and which "
-    "criteria were exercised on each affected surface on that release. Keep preview and live "
-    "results separate, and name any remaining coverage gaps in the next check. "
+    "criteria were exercised on each affected surface on that release. Record the release "
+    "identifier and verification method for each result. Keep source, build artifact, preview "
+    "and live-client evidence separate. Name any remaining coverage gaps in the next check. "
     "A merge, passing build, or check on another surface does not establish live behavior. "
     "If the worker can continue checking for a release that contains the fix or can verify the "
     "behavior after rollout, use pending_verification and record the next check. "
@@ -239,7 +240,8 @@ AUDIT_EVIDENCE_INSTRUCTIONS = (
     "separate follow-up before the parent review completes. Distinguish that planned "
     "check from a retry of the same run. Compare due with snapshot_at before judging an "
     "unfinished job late. The worker can advance due when polling a running build without "
-    "incrementing attempts. The attempts counter tracks recorded retry failures. Use "
+    "incrementing attempts. A Build poll: running event records the first running response "
+    "for that job. The attempts counter tracks recorded retry failures. Use "
     "explicit activity events to identify timeouts and polling when available. Elapsed "
     "time between review started and review completed measures the overall review interval, "
     "so it cannot establish how long an agent ran or whether it timed out.\n"
@@ -475,7 +477,12 @@ def restricted_turn(state, config, job, row, api, policy, *, delegated=False):
     if stage == "running":
         # Release the dispatch slot while the existing builder handles its lease.
         with queue.database(state) as db:
-            db.execute("UPDATE jobs SET due=? WHERE seq=?", (time.time() + 10, job["seq"]))
+            changed = db.execute("UPDATE jobs SET due=? WHERE seq=? AND finished IS NULL",
+                                 (time.time() + 10, job["seq"]))
+            if changed.rowcount and not db.execute(
+                    "SELECT 1 FROM activity WHERE job=? AND kind='Build poll: running'", (job["seq"],)
+            ).fetchone():
+                log_event(db, job["seq"], "Build poll: running")
         return None
     if stage == "superseded":
         finish(state, job, event="review superseded")

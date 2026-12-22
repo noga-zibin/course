@@ -798,8 +798,16 @@ def test_trusted_game_handoff_is_durable_and_platform_review_stays_bounded(worke
     def attempt():
         job = get_job()
         return worker.investigate(tmp_path, {}, job, row, json.loads(job["input"]), api)
+    original_due = get_job()["due"]
     assert attempt() is None
-    assert json.loads(get_job()["input"])["delegated_by"] == "trusted"
+    assert attempt() is None
+    polling = get_job()
+    assert json.loads(polling["input"])["delegated_by"] == "trusted"
+    assert polling["due"] > original_due
+    assert polling["attempts"] == 0 and polling["finished"] is None
+    with worker.queue.database(tmp_path) as db:
+        assert [r[0] for r in db.execute("SELECT kind FROM activity ORDER BY id")] == [
+            "queued", "game delegated", "Build poll: running"]
     endpoint.done = True
     saved = attempt()
     assert saved["result"]["resume_game"] and saved["result"]["state"] == "pending"
