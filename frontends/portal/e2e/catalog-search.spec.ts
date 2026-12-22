@@ -209,7 +209,7 @@ test('both game carousels load additional pages at the horizontal edge',async({p
   }
 });
 
-test('the catalog warms one continuation and fetches deeper pages when browsing',async({page,request})=>{
+test('the catalog warms one continuation and fetches deeper pages when browsing',async({page,request},info)=>{
   await page.setViewportSize({width:390,height:844});
   const user=await createUser(request,uniqueName('Category player'));await loginAs(page,user);
   await catalog(page);
@@ -280,6 +280,13 @@ test('the catalog warms one continuation and fetches deeper pages when browsing'
       await scroll(24);
       await expect(row.getByRole('link',{name:'Play Card 25',exact:true})).toBeInViewport({timeout:1000});
     }).toPass({timeout:10000});
+    // Both rows end on the same card. Keep each heading and its complete
+    // last action in the gallery even when their layout samples are similar.
+    await expect(next).toBeDisabled();
+    await expect(page.getByRole('heading',{name:title,exact:true})).toBeInViewport({ratio:1});
+    await expect(row.getByRole('link',{name:'Play Card 25',exact:true})).toBeInViewport({ratio:1});
+    await expect(row.getByRole('button',{name:'Play',exact:true}).last()).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath(`last-card-${kind}.png`)});
   }
 
   await lastHeading.scrollIntoViewIfNeeded();
