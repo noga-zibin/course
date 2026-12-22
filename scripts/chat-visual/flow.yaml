@@ -205,16 +205,14 @@ appId: ${APP_ID}
 - waitForAnimationToEnd
 - takeScreenshot: 05-photo
 - tapOn: 'Open photo'
-# On a busy iPad simulator the tap can complete while the transcript is
-# still visible. Maestro counts the modal wait (33s on the Intel iPhone)
-# against the image timeout. Require both the modal and decoded image.
-- extendedWaitUntil:
-    visible: 'Close dialog'
-    timeout: 60000
+# In 51184947075 the iPhone took 140s to expose Close dialog, leaving
+# under 3s for the next lookup. Require the decoded image and the modal
+# header in the same snapshot, with time for both to appear.
 - extendedWaitUntil:
     visible:
       id: 'chat-photo-ready'
-    timeout: 90000
+      below: 'Close dialog'
+    timeout: 180000
 - waitForAnimationToEnd
 - takeScreenshot: 05-photo-viewer
 - tapOn: 'Close dialog'
@@ -360,14 +358,14 @@ appId: ${APP_ID}
 - tapOn:
     id: 'chat-emoji-closed'
     retryTapIfNoChange: false
+# Two iPad accessibility reads alone took 26s in 51184947075. Wait for
+# the tray and the enabled toggle together after the single press.
 - extendedWaitUntil:
     visible:
       id: 'chat-emoji-open'
       enabled: true
-    timeout: 20000
-- extendedWaitUntil:
-    visible: '🐶'
-    timeout: 20000
+      below: '🐶'
+    timeout: 90000
 # The tray can be visible while Android still paints the pressed toggle.
 # Wait for release without tapping again or changing the comparison.
 - waitForAnimationToEnd
@@ -380,7 +378,7 @@ appId: ${APP_ID}
 - extendedWaitUntil:
     visible:
       id: 'chat-emoji-closed'
-    timeout: 20000
+    timeout: 90000
 # On the Intel iPhone four center swipes used the entire search budget
 # with row 30 still behind the composer. Start with a full transcript
 # swipe after the tray retracts, then require 100% visibility as before.
