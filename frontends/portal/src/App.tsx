@@ -945,5 +945,5 @@ const s = StyleSheet.create({
   fittedBoard:{height:'100%',maxWidth:'100%',gap:0},
   detailScrollContent:{alignItems:'center'},
   detailContent:{flexGrow:0,flexShrink:0},
-  content:{width:'100%',maxWidth:1240,alignSelf:'center',gap:22,flexGrow:1},loading:{minHeight:300,alignItems:'center',justifyContent:'center',gap:20},
+  content:{width:'100%',maxWidth:1240,alignSelf:'center',gap:22,flexGrow:1},loading:{width:'100%',minHeight:300,alignItems:'center',justifyContent:'center',gap:20},
 });
