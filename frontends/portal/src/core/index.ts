@@ -865,11 +865,22 @@ export class PortalStore {
     // already usable snapshot, package, or compact game-name metadata.
     this.offlineDownloadAfter = Date.now()+(failed ? 15000 : 60000);
   }
-  async bootstrap(baseUrl?: string, localOnly = false, initialUrl?:string|Promise<string|null>, openMatchLink=false): Promise<void> {
+  private loginFirst = false;
+  private async fetchAuth() {
+    const guard=this.capture();
+    try {
+      const authConfig=await this.read('/auth/config');
+      guard();this.patch({authConfig,authConfigReady:true});
+    } catch(error) {
+      guard();this.patch({authConfigReady:true});throw error;
+    }
+  }
+  async bootstrap(baseUrl?: string, localOnly = false, initialUrl?:string|Promise<string|null>, nativeLaunch=false): Promise<void> {
     if (this.bootstrapPromise) return this.bootstrapPromise;
     this.bootstrapPromise = this.perform(async () => {
       const base = (baseUrl ?? (typeof location !== 'undefined' ? location.origin : process.env.EXPO_PUBLIC_API_URL || 'https://buildplay.fun')).replace(/\/$/, '');
       this.localOnly = localOnly;
+      this.loginFirst = nativeLaunch || typeof document !== 'undefined';
       this.api = new PortalApi(base, getLocale, localOnly ? async () => { throw new Error('This test launch runs entirely on this device.'); } : fetch); this.repository = new AccountRepository(base); this.patch({ baseUrl: base, network: !localOnly && isOnline() });
       // This public read can overlap local account, translation and game
       // restoration. Apply it only after restoring the cached capabilities.
@@ -892,14 +903,17 @@ export class PortalStore {
       const localTranslations=new Promise<void>(resolve=>{showLocalTranslations=resolve;});
       const translations=configureI18n(base,account?.locale,localOnly,showLocalTranslations)
         .catch(()=>{}).finally(showLocalTranslations);
-      const target=openMatchLink && incoming ? playerLink(incoming,base) : null;
+      const target=nativeLaunch && incoming ? playerLink(incoming,base) : null;
       const initialMatchId=target?.kind==='match'?target.id:undefined;
       await Promise.all([this.reloadData(),incoming?this.rememberAttribution(incoming):purgePersonalAttribution()]);
       const snapshot = this.data, hidden = hiddenMatchIds(snapshot);
       const carousels = cachedCarousels(snapshot.responses, !!account);
       this.categoryCarousels = carousels.gameCategories.length > 0;
       this.patch({ games: savedList(snapshot.responses['/games']), myMatches: savedList<Match>(snapshot.responses['/matches']).filter(match=>!hidden.has(match.id)), savedGames: savedList(snapshot.responses[listPaths.savedGames]), authConfig:snapshot.responses['/auth/config']||{}, ...carousels });
-      if (!initialMatchId && (openMatchLink || !initialUrl) && snapshot.selectedId && !removedSavedMatch(snapshot,snapshot.selectedId)) {
+      // Auth can use the restored visitor cache immediately, even while a
+      // launch link, locale or cached capabilities are still being restored.
+      const visitorAuth=nativeLaunch&&!account&&!localOnly ? this.fetchAuth().catch(()=>{}) : undefined;
+      if (!initialMatchId && (nativeLaunch || !initialUrl) && snapshot.selectedId && !removedSavedMatch(snapshot,snapshot.selectedId)) {
         const match = snapshot.local[snapshot.selectedId] || snapshot.responses[`/matches/${snapshot.selectedId}`];
         if (match) {
           const token=this.selection,guard=this.capture();
@@ -967,7 +981,7 @@ export class PortalStore {
       // The local bundle may have arrived before the account snapshot.
       this.localize();
       this.patch({ready:true});
-      const initialRefresh=opening.then(()=>this.refresh(capabilities,true,initialMatchId));
+      const initialRefresh=opening.then(()=>this.refresh(capabilities,true,initialMatchId,visitorAuth));
       if(!localOnly){
         let lastOnline=isOnline();
         this.stopConnectivity=watchConnectivity(online=>{
@@ -989,7 +1003,7 @@ export class PortalStore {
     });
     return this.bootstrapPromise;
   }
-  async refresh(capabilities?:Promise<void>, startup=false, freshlyOpenedId?:string): Promise<void> {
+  async refresh(capabilities?:Promise<void>, startup=false, freshlyOpenedId?:string, initialAuth?:Promise<void>): Promise<void> {
     if(!this.state.ready)return;
     await this.flushDeviceTurns();
     if (this.refreshPromise) return this.refreshPromise;
@@ -997,12 +1011,8 @@ export class PortalStore {
     const pending = (async () => {
       // Login methods do not depend on catalog capabilities. Start this read
       // before waiting for discovery and reuse it in the normal refresh.
-      const fetchAuth=()=>this.read('/auth/config').then(authConfig=>{
-        guard();this.patch({authConfig,authConfigReady:true});
-      },error=>{
-        guard();this.patch({authConfigReady:true});throw error;
-      });
-      const visitorAuth=startup&&!this.localOnly&&!this.state.account ? fetchAuth().catch(()=>{}) : undefined;
+      const visitorAuth=startup&&!this.localOnly&&!this.state.account
+        ? initialAuth??this.fetchAuth().catch(()=>{}) : undefined;
       if(capabilities)await capabilities;
       if(!startup) {
         await this.reloadData();
@@ -1013,10 +1023,10 @@ export class PortalStore {
         this.patch({network:false, savedGamesReady:true, recentGamesReady:true, catalogRowsReady:true, matchIndexReady:true});
         return;
       }
-      // The signed-out web shell has no catalog. Account selection starts
+      // The signed-out login screen has no catalog. Account selection starts
       // its own refresh, including the destination from any pending invite.
-      if (typeof document!=='undefined' && !this.state.account && !this.state.selectedMatch) {
-        await (visitorAuth??fetchAuth().catch(()=>{}));
+      if (this.loginFirst && !this.state.account && !this.state.selectedMatch) {
+        await (visitorAuth??this.fetchAuth().catch(()=>{}));
         return;
       }
       const syncAccountWork = () => this.state.account && isOnline()
@@ -1027,7 +1037,7 @@ export class PortalStore {
       const catalogFirst = startup && !this.state.selectedMatch && this.state.pending === 0;
       if (!catalogFirst) await syncAccountWork();
       guard();
-      const updateAuth=()=>visitorAuth??fetchAuth();
+      const updateAuth=()=>visitorAuth??this.fetchAuth();
       if (this.state.selectedMatch) {
         if (startup) await this.startOfflineDownloads();
         guard();

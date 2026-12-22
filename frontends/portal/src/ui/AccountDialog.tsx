@@ -153,11 +153,14 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
   const openResource=(url:string)=>act(()=>Platform.OS!=='web'&&openPlayerUrl?openPlayerUrl(url):Linking.openURL(url));
   const googleClientId=p.authConfig?.google_client_id;
   const [googleReady,setGoogleReady]=useState(false);
+  const [shown,setShown]=useState(false);
   useEffect(()=>{
-    if(Platform.OS==='web'&&visible&&required&&p.authConfigReady&&(!googleClientId||googleReady)){
+    if(!visible)setShown(false);
+    const presented=Platform.OS==='web'?(!googleClientId||googleReady):shown;
+    if(visible&&required&&p.authConfigReady&&presented){
       return warmSiteAfterLogin();
     }
-  },[visible,required,p.authConfigReady,googleClientId,googleReady]);
+  },[visible,required,p.authConfigReady,googleClientId,googleReady,shown]);
   const verifiedMethods=[...(p.authConfig?.email_login_enabled?[{value:'email',label:t('ui.auth.email','Email')}]:[]),...(p.authConfig?.phone_login_enabled?[{value:'phone',label:t('ui.auth.phone','Phone number')}]:[])];
   const secondaryMethods=verifiedMethods.filter(item=>item.value!=='email');
   const methods=[...verifiedMethods,...(!p.account?[{value:'guest',label:t('ui.auth.guest','Guest')}]:[])];
@@ -330,7 +333,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
     google:'Google',email:t('ui.auth.email','Email'),phone:t('ui.auth.phone','Phone number'),...OAUTH_PROVIDER_LABELS,
   };
   // Keep the same native modal open when logout switches it to required login.
-  return <Dialog key={Platform.OS==='web'&&required?'required-login':'account'} visible={visible} instant={required} scrollRef={loginScroll}
+  return <Dialog key={Platform.OS==='web'&&required?'required-login':'account'} visible={visible} instant={required} onShow={()=>setShown(true)} scrollRef={loginScroll}
     headerAction={required&&<Pressable accessibilityRole="button" accessibilityLabel={bugButtonLabel()}
       testID="bug-report-button" onPress={openBugReport}
       style={({pressed,focused}:any)=>({width:44,height:44,alignItems:'center',justifyContent:'center',borderRadius:8,

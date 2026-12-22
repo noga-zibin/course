@@ -3,8 +3,11 @@ import {expect, jest, test} from '@jest/globals';
 import {fireEvent, render, screen} from '@testing-library/react-native';
 import App from '../../src/App';
 import {usePortal} from '../../src/core';
-import {Catalog} from '../../src/ui/screens';
 import {BugButton} from '../../src/ui/BugButton';
+import {warmSiteAfterLogin} from '../../src/ui/destinations';
+
+const mockCatalog=jest.fn(()=>null);
+const mockLoadCatalog=jest.fn();
 
 jest.mock('../../src/core', () => ({usePortal: jest.fn()}));
 jest.mock('../../../../static/shared/bug-report-outbox.js', () => ({
@@ -22,7 +25,7 @@ jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: require('react-native').View,
   useSafeAreaInsets: () => ({top: 0, left: 0, bottom: 0, right: 0}),
 }));
-jest.mock('../../src/ui/screens', () => ({Catalog: jest.fn(() => null)}));
+jest.mock('../../src/ui/screens', () => {mockLoadCatalog();return {Catalog:mockCatalog};});
 jest.mock('../../src/ui/BugButton', () => ({BugButton: jest.fn(() => null)}));
 jest.mock('../../src/ui/BugReporter', () => ({BugReporter: () => null}));
 jest.mock('../../src/ui/DailySeed', () => ({}));
@@ -43,7 +46,8 @@ test('native launch and logout show only required login until a player session e
   await render(<App/>);
   expect(screen.queryByText('Log in')).toBeNull();
   await session(null);
-  expect(Catalog).not.toHaveBeenCalled();
+  expect(mockLoadCatalog).not.toHaveBeenCalled();
+  expect(mockCatalog).not.toHaveBeenCalled();
   expect(BugButton).not.toHaveBeenCalled();
   expect(screen.getByText('Log in')).toBeVisible();
   expect(screen.queryByLabelText('Close dialog')).toBeNull();
@@ -58,13 +62,39 @@ test('native launch and logout show only required login until a player session e
 
   await session({id: 'guest'});
   expect(screen.queryByText('Log in')).toBeNull();
-  expect(Catalog).toHaveBeenCalled();
+  expect(mockLoadCatalog).toHaveBeenCalledTimes(1);
+  expect(mockCatalog).toHaveBeenCalled();
   expect(BugButton).toHaveBeenCalled();
 
-  jest.mocked(Catalog).mockClear();
+  mockCatalog.mockClear();
   jest.mocked(BugButton).mockClear();
   await session(null);
   expect(screen.getByText('Log in')).toBeVisible();
-  expect(Catalog).not.toHaveBeenCalled();
+  expect(mockCatalog).not.toHaveBeenCalled();
   expect(BugButton).not.toHaveBeenCalled();
+});
+
+test('native warmup waits for paint and cancels pending idle work on a fast sign-in', () => {
+  const {requestAnimationFrame,cancelAnimationFrame,requestIdleCallback,cancelIdleCallback}=globalThis;
+  const frames:Array<()=>void>=[];
+  const idle:Array<()=>void>=[];
+  const cancel=jest.fn();
+  Object.assign(globalThis,{
+    requestAnimationFrame:(callback:()=>void)=>frames.push(callback),
+    cancelAnimationFrame:jest.fn(),
+    requestIdleCallback:(callback:()=>void)=>idle.push(callback),
+    cancelIdleCallback:cancel,
+  });
+  try {
+    const stop=warmSiteAfterLogin();
+    expect(idle).toHaveLength(0);
+    frames.shift()!();
+    expect(idle).toHaveLength(0);
+    frames.shift()!();
+    expect(idle).toHaveLength(1);
+    stop();
+    expect(cancel).toHaveBeenCalledWith(1);
+  } finally {
+    Object.assign(globalThis,{requestAnimationFrame,cancelAnimationFrame,requestIdleCallback,cancelIdleCallback});
+  }
 });

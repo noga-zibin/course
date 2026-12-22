@@ -16,7 +16,7 @@ import {readIncomingShare} from './platform/chat-share';
 import type {IncomingShare} from './platform/chat-share-types';
 import {nativeLaunch} from './nativeLaunch';
 import {Button, Card, Copy, Dialog, Notice, Row, Title, applyTheme, colors, pagePadding} from './ui/components';
-import {Context, Screen, text} from './ui/context';
+import {Context, type AppContext, Screen, text} from './ui/context';
 import {CHAT_BAR_HEIGHT,CHAT_DAY_HEIGHT,CHAT_SPLIT_WIDTH} from './ui/ChatViewport';
 import {PresenceProvider} from './ui/Presence';
 import {PlayerInteractions} from './ui/PlayerInteractions';
@@ -641,6 +641,40 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
   };
   const menuDismissed=()=>{const destination=menuDestination;setMenuDestination(null);showHeaderDialog(destination);};
   React.useImperativeHandle(headerNavigation,()=>({agent:()=>setAgent({scope:chatScope,discovery:false}),feedback:openFeedback,games:()=>navigate('games'),account:()=>openHeaderDialog('account'),notifications:()=>openHeaderDialog('inbox'),store:()=>navigate('store')}));
+  const chatBanner=notificationBanner&&chatReceipt(notificationBanner.url,p.baseUrl);
+  useEffect(()=>{
+    if(chatBanner&&!incomingCall&&!call)return playAlertSound('message');
+  },[notificationBanner?.id]);
+  const recordChatRoom=useCallback((id:string)=>{
+    setActiveRoom(id);
+    pageHistory.write(portalPath(id?'chat='+encodeURIComponent(id):'chats'));
+  },[pageHistory.write]);
+  const PublicPageDialog=publicPage?(require('./ui/PublicPageDialog') as typeof import('./ui/PublicPageDialog')).PublicPageDialog:null;
+  const reader=publicPage&&PublicPageDialog?<PublicPageDialog page={publicPage} key={publicPage.id+publicPage.lang}
+    onClose={()=>setPublicPage(null)} onNavigate={url=>void run(()=>openPlayerUrl(url))}
+    onAccount={()=>{setPublicPage(null);setAccount(true);}}/>:null;
+  const accountVisible=loginRequired?p.ready:!!account||!!p.pendingLink;
+  const AccountDialog=(accountVisible||account!==null)?(require('./ui/AccountDialog') as typeof import('./ui/AccountDialog')).AccountDialog:null;
+  const context:AppContext={p,openAgent:p.personalAgent&&p.account?room=>setAgent({scope:chatScope,discovery:false,room}):undefined,openPlayerUrl,notificationDelivery,notify:setNotice,notifyStatus,run,openAccount:()=>openHeaderDialog('account'),navigate,openGame,openMatch,showSelectedMatch,scrollContentTo:y=>content.current?.scrollTo({x:0,y:Math.max(0,y),animated:false})};
+  const loginDialogs=<>
+      {AccountDialog&&<AccountDialog visible={accountVisible} required={loginRequired}
+        onClose={()=>setAccount(false)} loginError={loginRequired?notice||p.storageError||p.error:undefined}>{accountVisible&&reader}</AccountDialog>}
+      {!accountVisible&&reader}
+      {p.ready&&reportPrompt}
+  </>;
+  // Keep the same link, session and error handlers throughout launch.
+  // Once the player has entered the app, retain the normal modal hierarchy
+  // across logout so iOS doesn't have to present a second account dialog.
+  const entered=useRef(false);
+  useEffect(()=>{if(!loginRequired)entered.current=true;},[loginRequired]);
+  if(Platform.OS!=='web'&&loginRequired&&!entered.current){
+    return <Context.Provider value={context}>
+      <View style={{flex:1,backgroundColor:colors.background,direction:getDirection()}}>
+        {!p.ready&&<View style={s.loading}><ActivityIndicator size="large" color={colors.accent}/><Copy muted>{copyText("Loading BuildPlay…")}</Copy></View>}
+        {loginDialogs}
+      </View>
+    </Context.Provider>;
+  }
   const navigationProps={
     onCalls:()=>navigate('calls'),onGames:()=>navigate('games'),onMatches:()=>navigate('matches'),onDailySeed:()=>navigate('daily-seed'),onStreak:()=>navigate('streak'),onLeaderboard:()=>navigate('leaderboard'),onRecord:()=>navigate('record'),onBuild:()=>navigate('build'),onChats:()=>{if(fullChats)setShareSession(n=>n+1);navigate('chats');},
   };
@@ -652,10 +686,6 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
   const trustedItems=p.account&&p.attentionCounts?.approvals!==undefined
     ? <TrustedDrawerItems selected={drawerSelection} approvals={p.attentionCounts.approvals}
         onApprovals={()=>openApproval('')} onAnalytics={()=>navigate('analytics')}/> : null;
-  const chatBanner=notificationBanner&&chatReceipt(notificationBanner.url,p.baseUrl);
-  useEffect(()=>{
-    if(chatBanner&&!incomingCall&&!call)return playAlertSound('message');
-  },[notificationBanner?.id]);
   // Keep the dismissible in-app alert alongside the red unread-count icon.
   // Do not remove this alert without explicit approval from Yoav Zibin, including in response to pending bug reports.
   const bannerBelowBoard=boardVisible&&!!notificationBanner;
@@ -708,10 +738,6 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
       if(next.notificationId&&notificationScope.current===next.owner)await p.actions.readNotification(next.notificationId);
     });
   };
-  const recordChatRoom=useCallback((id:string)=>{
-    setActiveRoom(id);
-    pageHistory.write(portalPath(id?'chat='+encodeURIComponent(id):'chats'));
-  },[pageHistory.write]);
   const chatView=screen==='chats'&&Chats&&<Chats key={shareSession} fill={fullChats} onRoomChange={recordChatRoom} onPageBack={goBack} menu={fullChats&&width<CHAT_SPLIT_WIDTH?{onVisibilityChange:onThreadHeader,open:onOpenMatchMenu,onForward:goForward,expanded:matchMenuOpen,count:menuBadgeCount(p)}:undefined} shared={shared?.items} removeShared={removeShared} revealSharedDraft={revealSharedDraft} readable={destinationVisible} pickGame={pickGame} initialRoom={chat} friend={friend} friendCode={friendCode} openInvite={openInvite} onCall={enterCall} endedCalls={endedCalls?.scope===chatScope?endedCalls.ids:undefined}/>;
   const boardMatch=p.selectedMatch;
   const activePlayers=boardMatch?.players.filter(player=>player.kind==='human'&&player.active!==false&&player.user_id)??[];
@@ -731,12 +757,6 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
   const Approvals=screen==='approvals'?destinations?.Approvals:null;
   const Leaderboard=screen==='leaderboard'?destinations?.Leaderboard:null;
   const Record=screen==='record'?destinations?.Record:null;
-  const PublicPageDialog=publicPage?(require('./ui/PublicPageDialog') as typeof import('./ui/PublicPageDialog')).PublicPageDialog:null;
-  const reader=publicPage&&PublicPageDialog?<PublicPageDialog page={publicPage} key={publicPage.id+publicPage.lang}
-    onClose={()=>setPublicPage(null)} onNavigate={url=>void run(()=>openPlayerUrl(url))}
-    onAccount={()=>{setPublicPage(null);setAccount(true);}}/>:null;
-  const accountVisible=loginRequired?p.ready:!!account||!!p.pendingLink;
-  const AccountDialog=(accountVisible||account!==null)?(require('./ui/AccountDialog') as typeof import('./ui/AccountDialog')).AccountDialog:null;
   const CallOverlay=call?destinations?.CallOverlay:null;
   const loadingInvite=!!pendingInvite&&requestedScreen==='match'&&!p.selectedMatch&&!p.error;
   const loadingMatchLink=(openingLink||p.matchLinkLoading)&&requestedScreen==='match'&&!p.selectedMatch&&!p.error;
@@ -803,12 +823,9 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
         {!p.selectedMatch&&!agent&&!publicPage&&!matchMenuOpen&&!account&&!inbox&&!incomingCall&&!call&&<NotificationPrompt/>}
         {inbox!==null&&<NotificationInbox visible={inbox} onClose={()=>setInbox(false)} onOpen={openNotification}/>}
       </>}
-      {AccountDialog&&<AccountDialog visible={accountVisible} required={loginRequired}
-        onClose={()=>setAccount(false)} loginError={loginRequired?notice||p.storageError||p.error:undefined}>{accountVisible&&reader}</AccountDialog>}
-      {!accountVisible&&reader}
-      {p.ready&&reportPrompt}
+    {loginDialogs}
   </>;
-  return <Context.Provider value={{p,openAgent:p.personalAgent&&p.account?room=>setAgent({scope:chatScope,discovery:false,room}):undefined,openPlayerUrl,callGame,notificationDelivery,notify:setNotice,notifyStatus,run,openAccount:()=>openHeaderDialog('account'),navigate,openGame,openMatch,showSelectedMatch,scrollContentTo:y=>content.current?.scrollTo({x:0,y:Math.max(0,y),animated:false})}}>
+  return <Context.Provider value={{...context,callGame}}>
     <PlayerInteractions key={JSON.stringify([p.baseUrl,p.account?.id])}>
     <PageLayout toolbar={toolbar(pageNavigation)} page={page} scrollRef={content} catalog={catalogViewport} overlays={overlays}
       headerHeight={loginRequired||matchFocused||threadHeader?0:headerHeight}

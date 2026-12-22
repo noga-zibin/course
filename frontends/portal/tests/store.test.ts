@@ -1112,6 +1112,30 @@ test('local-only launch loads accounts and resumes local play while making zero 
     await assert.rejects(restarted.actions.request('GET','/health'),/entirely on this device/); await assert.rejects(restarted.actions.guest('Unexpected guest'),/entirely on this device/); await assert.rejects(restarted.actions.browserLogin(),/entirely on this device/); assert.equal(requests,0);
   } finally {globalThis.fetch=original;}
 });
+test('native visitor loads login once and defers catalog requests until sign-in from an invite',async()=>{
+  browserStorage();
+  const calls:string[]=[];
+  const restore=mockedFetch((url,init)=>{
+    calls.push(url.pathname);
+    if(url.pathname==='/auth/config')return {email_login_enabled:true};
+    if(url.pathname==='/users'&&init.method==='POST'){
+      assert.equal(JSON.parse(init.body as string).invite_token,'invitation-token');
+      return {id:'new-guest',password:'synthetic-credential',display_name:'Guest'};
+    }
+  });
+  try{
+    const store=new PortalStore(testRuntime());
+    await store.bootstrap('https://local.test',false,Promise.resolve('https://local.test/portal#invite=invitation-token'),true);
+    assert.equal(store.getSnapshot().authConfigReady,true);
+    assert.equal(store.getSnapshot().authConfig.email_login_enabled,true);
+    assert.equal(calls.filter(path=>path==='/auth/config').length,1);
+    assert.deepEqual(calls.filter(path=>path.startsWith('/games')||path.startsWith('/matches')),[]);
+    await store.actions.guest('Guest');
+    assert.equal(store.getSnapshot().account?.id,'new-guest');
+    assert.ok(calls.includes('/games'));
+  }finally{restore();}
+});
+
 test('initial URL attribution reaches signup before the route changes and is forgotten after login',async()=>{
   const saved=browserStorage();let signup:any=null;const restore=mockedFetch((url,init)=>{
     if(url.pathname==='/users'&&init.method==='POST'){signup={body:JSON.parse(init.body as string),headers:init.headers};return {id:'new-guest',password:'new-guest-credential',display_name:'Guest'};}
