@@ -5,9 +5,9 @@
   "scenes": [
     {"screen": "games"},
     {"screen": "chats"},
-    {"screen": "games", "call": true},
+    {"screen": "games", "agent": true},
     {"screen": "games", "board": "chess", "call": true},
-    {"screen": "games", "board": "chess"},
+    {"screen": "games", "menu": true},
     {"screen": "games", "board": "checkers"},
     {"screen": "games", "board": "backgammon"},
     {"screen": "feedback"},

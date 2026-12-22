@@ -142,7 +142,7 @@ substitute(
   'setCall(null);setIncomingCall(null);',
   'setCall((globalThis as any).demoCall);setIncomingCall(null);',
 );
-substitute('App.tsx', "useState<Screen>('games')", 'useState<Screen>((globalThis as any).demoScreen)');
+substitute('App.tsx', "useState<Screen|'match'>('games')", 'useState<Screen|'match'>((globalThis as any).demoScreen)');
 substitute('App.tsx', "[chat,setChat]=useState('')", '[chat,setChat]=useState((globalThis as any).demoRoom)');
 // Reuse the actual call document and tile placement. Substitute two local camera inputs.
 const photo = fs.readFileSync('store/capture/callers.jpg').toString('base64');
@@ -175,4 +175,7 @@ substitute(
 );
 
 substitute('App.tsx', "[feedbackId,setFeedbackId]=useState('')", "[feedbackId,setFeedbackId]=useState((globalThis as any).demoScreen==='feedback'?'demo':'')");
-substitute('ui/Build.tsx', "new PortalApi(p.baseUrl,()=>p.locale)", "(globalThis as any).demoBuildApi");
+substitute('ui/Build.tsx', /new PortalApi\(p.baseUrl,\(\)=>p.locale\)/g, "(globalThis as any).demoBuildApi");
+substitute('App.tsx', 'setAgent(null);setActiveRoom', 'setAgent((globalThis as any).demoAgent ? {scope:chatScope,discovery:false} : null);setActiveRoom');
+substitute('App.tsx', 'visible={matchMenuOpen} title=', 'visible={matchMenuOpen || (globalThis as any).demoMenu} title=');
+substitute('ui/PersonalAgent.tsx', 'void permitted().then', 'void Promise.resolve(true).then');

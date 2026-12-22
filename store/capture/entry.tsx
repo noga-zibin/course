@@ -45,7 +45,14 @@ Object.assign(portal.actions, {
   matchmakingBracket: silent,
   request: async (_, path) => (path.startsWith('/games/ratings?') ? { ratings: {} } : null),
   messengerRequest: async (method, path) =>
-    path.endsWith('/info')
+    path === '/personal-agent'
+      ? {busy:false, version:'demo', action:null, history:[
+          {role:'user', text:'Just two of us. Something quick?', stamp:Date.now()-95000},
+          {role:'assistant', text:'Try Four in a Row. Drop a disc each turn. Line up four across, down or diagonally to win.', stamp:Date.now()-90000},
+          {role:'user', text:'Any tips for my first game?', stamp:Date.now()-50000},
+          {role:'assistant', text:'Start in the middle. It gives you more ways to make four. Before each move, look for three of theirs you need to block.', stamp:Date.now()-45000},
+        ]}
+      : path.endsWith('/info')
       ? room
       : path.endsWith('/presence')
         ? { online: ['maya', 'eli'] }
@@ -60,6 +67,7 @@ const base = {
   account,
   accounts: [account],
   profile: account,
+  personalAgent: true,
   messengerAvailable: true,
   savedGames,
   recentGames,
@@ -75,7 +83,9 @@ globalThis.demoBuildApi = {
        milestones:[{role:'agent', state:'closed', at:new Date().toISOString(),
          text:'Your rockets can now steal fuel when they land on the same space. Want to try a round?'}]},
 };
-function stage({screen, board, call}) {
+function stage({screen, board, call, agent, menu}) {
+  globalThis.demoAgent = !!agent;
+  globalThis.demoMenu = !!menu;
   const frames = boards[board];
   globalThis.demoScreen = screen;
   globalThis.demoRoom = screen === 'chats' ? room.id : '';
