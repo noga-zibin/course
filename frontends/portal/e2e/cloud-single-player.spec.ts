@@ -1,4 +1,4 @@
-import {expectPaintedMarks,showFully,currentMatchId,ensureMatchMenuClosed,ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
+import {expectPaintedMarks,showFully,currentMatchId,ensureMatchMenuClosed,ensureMatchMenuOpen,createGame,createUser,createUserWithFixedAvatar,loginAs,uniqueName} from './helpers';
 import {test,expect} from '@playwright/test';
 
 test.use({serviceWorkers:'allow'});
@@ -11,9 +11,13 @@ test.beforeEach(async({baseURL})=>{
 
 for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline turns through restart and resumes from cloud on another device (${source})`,async({page,request,context,browser,baseURL,isMobile,hasTouch},info)=>{
   test.setTimeout(90000);
-  const owner=await createUser(request,uniqueName('Cloud handoff owner'));
+  // Keep the wrapping title and portrait stable. Both affect the sampled
+  // palette of the play buttons even when their pixels are unchanged.
+  const createOwner=source==='downloaded'?createUserWithFixedAvatar:createUser;
+  const owner=await createOwner(request,uniqueName('Cloud handoff owner'));
   const stranger=await createUser(request,uniqueName('Cloud handoff stranger'));
-  const gameId=source==='downloaded'?await createGame(request,uniqueName('Cloud offline game')):null;
+  const title=`Cloud offline game ${info.project.name}-handoff-round-${info.repeatEachIndex}-try-${info.retry}`;
+  const gameId=source==='downloaded'?await createGame(request,title):null;
   await loginAs(page,owner);await page.goto(gameId?`/portal#game=${gameId}`:'/portal#local');
   const pass=page.getByRole('button',{name:'Pass and play',exact:true});
   await showFully(pass);
