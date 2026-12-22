@@ -83,3 +83,18 @@ def test_resource_limits_reach_daily_filter_with_exact_bounded_counts(caplog, mo
 
     monkeypatch.setattr(review.subprocess, "run", read)
     assert review.cloud_errors("project", "start", "end")[0]["jsonPayload"] == rows[0]
+
+
+def test_resource_limits_sample_one_verified_account_without_double_counting(caplog):
+    from game_platform.observability import JsonFormatter
+    from game_platform.resource_events import LimitEvents
+
+    events = LimitEvents()
+    events.record("active_identity", guest_tag="opaque")
+    events.record("active_identity", user_id="first-account")
+    events.record("active_identity", user_id="second-account")
+    events.flush()
+
+    rows = [json.loads(JsonFormatter().format(record)) for record in caplog.records]
+    assert [row.get("user_id") for row in rows] == [None, "first-account", None]
+    assert sum(row["occurrences"] for row in rows) == 3

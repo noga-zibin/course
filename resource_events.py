@@ -18,6 +18,8 @@ class LimitEvents:
     def __init__(self):
         self.lock = threading.Lock()
         self.counts = Counter()
+        self.immediate = Counter()
+        self.account_sampled = set()
         self.timer = None
 
     def record(self, rule, **sample):
@@ -25,23 +27,30 @@ class LimitEvents:
         # sample with a verified account or opaque visitor tag.
         with self.lock:
             self.counts[rule] += 1
-            first = self.counts[rule] == 1
+            has_account = bool(sample.get("user_id"))
+            emit = self.counts[rule] == 1 or (has_account and rule not in self.account_sampled)
+            if emit:
+                self.immediate[rule] += 1
+                if has_account:
+                    self.account_sampled.add(rule)
             if self.timer is None:
                 self.timer = threading.Timer(60, self.flush)
                 self.timer.daemon = True
                 self.timer.start()
-        if first:
+        if emit:
             _emit(rule, 1, **sample)
 
     def flush(self):
         with self.lock:
-            counts, self.counts = self.counts, Counter()
+            repeats = self.counts - self.immediate
+            self.counts.clear()
+            self.immediate.clear()
+            self.account_sampled.clear()
             if self.timer:
                 self.timer.cancel()
                 self.timer = None
-        for rule, count in counts.items():
-            if count > 1:
-                _emit(rule, count - 1)
+        for rule, count in repeats.items():
+            _emit(rule, count)
 
 
 _events = LimitEvents()
