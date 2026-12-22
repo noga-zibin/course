@@ -132,7 +132,12 @@ test('contacts with no identifiers, paged results, filtering, selection and canc
   await expect(button('Import Google contacts')).toBeEnabled();
 });
 
-async function openRoom(page:Page,account:any,group=false,now=Date.now()){
+async function openRoom(page:Page,account:any,group=false,now?:number){
+  // Keep the hour-old greeting and both calls on the same local day.
+  if(now===undefined){
+    now=await page.evaluate(()=>new Date(2026,11,19,10,15).getTime());
+    await page.clock.setFixedTime(now);
+  }
   await loginAs(page,account);
   const members={[account.id]:'Me',peer:'Ada',...(group?{other:'Leo'}:{})};
   const room={id:'a'.repeat(64),members,title:group?'Weekend friends':''};
@@ -142,12 +147,25 @@ async function openRoom(page:Page,account:any,group=false,now=Date.now()){
     {room,sender:'peer',id:'call',stamp:now-500000,text:'',kind:'audio'},
     {room,sender:'peer',id:'current',stamp:now-30000,text:'',kind:'video'},
   ];
+  // The inbox and transcript must agree, including after starting a call.
+  await page.route('**/messenger/inbox*',route=>route.fulfill({json:{items:items.slice(-1),older:null}}));
   await page.route('**'+thread+'/info',route=>route.fulfill({json:room}));
   await page.route('**/messenger/acknowledge',route=>route.fulfill({json:{ok:true}}));
-  await page.route(new RegExp(thread+'(?:[?].*)?$'),route=>route.fulfill({
-    json:route.request().method()==='POST'?{sent:true}:{items,room,older:null},
-  }));
-  await page.goto('/portal#chat='+room.id);
+  const stamp=now;
+  await page.route(new RegExp(thread+'(?:[?].*)?$'),route=>{
+    if(route.request().method()==='POST'){
+      const {nonce,kind,text}=route.request().postDataJSON();
+      items.push({room,sender:account.id,id:nonce,stamp,text,kind});
+      return route.fulfill({json:{sent:true}});
+    }
+    return route.fulfill({json:{items,room,older:null}});
+  });
+  await page.goto('/portal#chat='+room.id).then(async()=>{
+    await expect(page.getByTestId('chat-transcript')).toContainText(items[0].text);
+    if(page.viewportSize()!.width>=820){
+      await expect(page.getByText(group?'Ada: Video call':'Video call',{exact:true})).toBeInViewport({ratio:1});
+    }
+  });
   await expect(page.getByText('Join call',{exact:true})).toBeVisible();
 }
 
@@ -237,6 +255,11 @@ for(const mode of ['Audio','Video']){
     await button('Minimize').click().then(async()=>{
       await tile.waitFor({state:'visible'});
       await waitForCamera();
+      await expect(page.getByText('Outgoing · '+mode+' call',{exact:true})).toBeInViewport({ratio:1});
+      if(page.viewportSize()!.width>=820){
+        const previewRow=page.getByRole('button').filter({hasText:'Ada'}).filter({hasText:mode+' call'});
+        await expect(previewRow.getByLabel('Sent',{exact:true})).toBeInViewport({ratio:1,timeout:15000});
+      }
     });
     const day=page.getByTestId('chat-pinned-day');
     await expect(day).toBeInViewport({ratio:1});
