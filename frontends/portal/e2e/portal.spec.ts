@@ -660,7 +660,9 @@ async function expectClearCaption(caption:Locator,screenshot:string){
     const image=new Image();
     image.src='data:image/png;base64,'+png;
     await image.decode();
-    const box=node.getBoundingClientRect();
+    // The painted panel includes the gap where the old SVG could peek through.
+    const panel=node.parentElement!;
+    const box=panel.getBoundingClientRect();
     // Pixel 7 has a fractional device scale. Resampling the entire viewport
     // into CSS pixels can blend an adjacent row into the caption. Read the
     // original PNG pixels inside its bounds and measure runs in CSS units.
@@ -672,7 +674,7 @@ async function expectClearCaption(caption:Locator,screenshot:string){
     if(!canvas.width||!canvas.height||x<0||y<0||x+canvas.width>image.naturalWidth||y+canvas.height>image.naturalHeight)
       throw Error('Caption is outside the captured viewport');
     const ctx=canvas.getContext('2d')!;
-    ctx.fillStyle=getComputedStyle(node.parentElement!).backgroundColor;
+    ctx.fillStyle=getComputedStyle(panel).backgroundColor;
     ctx.fillRect(0,0,1,1);
     const background=new Uint32Array(ctx.getImageData(0,0,1,1).data.buffer)[0];
     ctx.drawImage(image,-x,-y);

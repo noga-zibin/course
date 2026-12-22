@@ -48,7 +48,7 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
   // Short landscape screens still need the full scrollable board.
   const dockNavigation = viewportHeight > 0 && (width < height || viewportHeight >= 600);
   const [bodyHeight, setBodyHeight] = useState(0);
-  const [captionHeight, setCaptionHeight] = useState(0);
+  const [captionHeight, setCaptionHeight] = useState(16);
   const {p} = useApp();
   const t = (key: string, fallback: string, params: Record<string, unknown> = {}) => text(p, key, fallback, params);
   const sessionRef = useRef<{machine: WalkthroughMachine; players: ReturnType<typeof walkthroughPlayers>} | null>(null);
@@ -112,7 +112,7 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
     ? <View testID="walkthrough-stage" style={{backgroundColor: colors.surface, width: '100%', minWidth: 0}}>
         <GameRenderer identity={game} spec={game.declarative_ui} movePulse={game.match_display?.move_pulse} message={message} showToolbar={false} suppressAutoAdvance
           frameHeight={dockNavigation && bodyHeight > 0
-            ? Math.max(96, bodyHeight - (range ? 0 : captionHeight + 16)) : undefined}
+            ? Math.max(96, bodyHeight - (range ? 0 : captionHeight)) : undefined}
           contextKey={`walkthrough:${game.id}:${game.version}`}
           onScene={(_scene, applied) => {paint.current.move = applied.move_count ?? null; paint.current.notify?.();}}
           onAnimationStateChange={(busy) => {paint.current.animating = busy; setAnimating(busy); paint.current.notify?.();}}
@@ -168,11 +168,11 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
     {dockNavigation
       ? <ScrollView testID="walkthrough-body-scroll" nestedScrollEnabled
           onLayout={event => setBodyHeight(Math.floor(event.nativeEvent.layout.height))}
-          style={{flex: 1,minHeight: 0}} contentContainerStyle={{gap: 16}}>
+          style={{flex: 1,minHeight: 0}}>
           {board}
           {/* The board shrinks when a caption replaces the playback controls.
-              Paint the caption's full area so the previous SVG cannot show through. */}
-          {caption && <View style={{backgroundColor: colors.background}}
+              Paint the spacing too, so the previous SVG cannot show through above the text. */}
+          {caption && <View style={{backgroundColor: colors.background, paddingTop: 16}}
               onLayout={event => setCaptionHeight(Math.ceil(event.nativeEvent.layout.height))}>
             {caption}
           </View>}
