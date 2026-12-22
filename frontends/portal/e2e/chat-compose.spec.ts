@@ -664,11 +664,14 @@ test('people can watch an active player and manage guest blocking from Account',
   const dialog=page.getByRole('dialog');
   await openPeople();
   await openPlayer(player);
-  await dialog.getByRole('button',{name:'Watch '+gameName,exact:true}).click();
-  await expect(page).toHaveURL(/#match=|\/match\/[a-z]+$/);
-  expect(await currentMatchId(page)).toBe(match.id);
-  await expectTurnName(page,opponent.display_name);
-  await expect(page.getByTestId('game-stage').locator('svg').first()).toBeInViewport({ratio:1});
+  // Watch can briefly show the Matches list while the spectator board loads.
+  // Keep the click checkpoint on the requested match and its current turn.
+  await dialog.getByRole('button',{name:'Watch '+gameName,exact:true}).click().then(async()=>{
+    await expect(page).toHaveURL(/#match=|\/match\/[a-z]+$/);
+    expect(await currentMatchId(page)).toBe(match.id);
+    await expectTurnName(page,opponent.display_name);
+    await expect(page.getByTestId('game-stage').locator('svg').first()).toBeInViewport({ratio:1});
+  });
 
   await openPeople();
   await openPlayer(player);
