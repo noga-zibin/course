@@ -216,6 +216,15 @@ class BuildRouteUnavailable(RuntimeError):
 
 CLOSURE_ASSESSMENT_ERROR = "Closure requires assessed changes"
 CLOSURE_ASSESSMENT_INSTRUCTIONS = agent.agent_text("feedback/closure")
+RELEASE_VERIFICATION_INSTRUCTIONS = (
+    "For a published fix, record whether the release on each affected client contains the fix "
+    "and whether the reported behavior was exercised on that release. A merge, passing build, "
+    "or check on another client does not establish either fact for the affected client. "
+    "If the worker can continue checking for a release that contains the fix or can verify the "
+    "behavior after rollout, use pending_verification and record the next check. "
+    "Use pending_user for verification only when a reporter action is needed and the reporter "
+    "can access a release known to contain the fix."
+)
 
 
 def checked_result(result, contactable, *, handled_reply=False, current_state=None):
@@ -281,6 +290,7 @@ def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, imag
     if row.get("automatic") or not row.get("reporter_user_id"):
         return agent.invoke(repo, prompt, agent.REPORT, thread_file=thread, run=job["run"], images=images,
                             security_review=security_review)
+    prompt += "\n\n" + RELEASE_VERIFICATION_INSTRUCTIONS
     path = repo.parent / "public-analysis.txt"
     if live_updates:
         prompt += agent.agent_text("feedback/initial", path=path)
