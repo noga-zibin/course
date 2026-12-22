@@ -1,3 +1,4 @@
+import {destinations} from './ui/destinations';
 import {live} from './core/live';
 import {foreground, useLiveUpdates} from './ui/useLiveUpdates';
 import {PageLayout} from './ui/PageLayout';
@@ -681,7 +682,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
         p.pending ? copyText('Your progress is saved locally and will sync to the cloud when connected.') :
         copyText('Downloaded single-player games keep working offline; progress syncs when you reconnect.')}</Notice>}
   </>;
-  const Chats=(matchChatOpen||screen==='chats')?(require('./ui/Chats') as typeof import('./ui/Chats')).Chats:null;
+  const Chats=(matchChatOpen||screen==='chats')?destinations.Chats:null;
   const enterCall=(next:Call)=>{
     closeMatchChat();
     recordDiagnosticEvent('call_open',{video:next.video});
@@ -728,13 +729,13 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     initialMembers={matchMembers.length>=2&&matchMembers.length<=8?JSON.stringify(matchMembers):undefined}
     openInvite={async code=>{closeMatchChat();await openInvite(code);}} onCall={enterCall}
     endedCalls={endedCalls?.scope===chatScope?endedCalls.ids:undefined}/> : undefined;
-  const Calls=screen==='calls'?(require('./ui/Chats') as typeof import('./ui/Chats')).Calls:null;
-  const Store=screen==='store'?(require('./ui/Store') as typeof import('./ui/Store')).Store:null;
-  const Build=screen==='build'||screen==='feedback'?(require('./ui/Build') as typeof import('./ui/Build')).Build:null;
-  const Analytics=screen==='analytics'&&p.account?(require('./ui/Analytics') as typeof import('./ui/Analytics')).Analytics:null;
-  const Approvals=screen==='approvals'?(require('./ui/Build') as typeof import('./ui/Build')).Approvals:null;
-  const Leaderboard=screen==='leaderboard'?(require('./ui/Leaderboard') as typeof import('./ui/Leaderboard')).Leaderboard:null;
-  const Record=screen==='record'?(require('./ui/Record') as typeof import('./ui/Record')).Record:null;
+  const Calls=screen==='calls'?destinations.Calls:null;
+  const Store=screen==='store'?destinations.Store:null;
+  const Build=screen==='build'||screen==='feedback'?destinations.Build:null;
+  const Analytics=screen==='analytics'&&p.account?destinations.Analytics:null;
+  const Approvals=screen==='approvals'?destinations.Approvals:null;
+  const Leaderboard=screen==='leaderboard'?destinations.Leaderboard:null;
+  const Record=screen==='record'?destinations.Record:null;
   const PublicPageDialog=publicPage?(require('./ui/PublicPageDialog') as typeof import('./ui/PublicPageDialog')).PublicPageDialog:null;
   const reader=publicPage&&PublicPageDialog?<PublicPageDialog page={publicPage} key={publicPage.id+publicPage.lang}
     onClose={()=>setPublicPage(null)} onNavigate={url=>void run(()=>openPlayerUrl(url))}
