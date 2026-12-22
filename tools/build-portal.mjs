@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {readFileSync,writeFileSync,readdirSync,mkdirSync,renameSync,rmSync} from 'node:fs';
 import path from 'node:path';
@@ -12,6 +13,22 @@ const out=path.join(app,'.expo',`web-build-${process.pid}`);
 const build=spawnSync(process.execPath,[path.join(app,'node_modules/expo/bin/cli'),'export','--platform','web','--output-dir',out],{cwd:app,stdio:'inherit',env:{...process.env,CI:'1'}});
 if(build.status!==0)process.exit(build.status||1);
 let html=readFileSync(path.join(out,'index.html'),'utf8');
+// A missing runtime must not let a dependent script execute and report
+// secondary exceptions before startup recovery can replace the stale shell.
+// Combine only the ordered, deferred entry scripts. Metro's dynamic imports
+// still resolve their own hashed files when the destination is opened.
+const entryTags=[...html.matchAll(/<script src="(\/static\/app\/_expo\/static\/js\/web\/[\w.-]+\.js)" defer><\/script>/g)];
+if (entryTags.length>1) {
+  const files=entryTags.map(([,url])=>path.join(out,url.slice('/static/app/'.length)));
+  const source=files.map(file=>readFileSync(file,'utf8')).join('\n;\n');
+  const hash=createHash('sha256').update(source).digest('hex').slice(0,32);
+  const name='index-'+hash+'.js';
+  writeFileSync(path.join(path.dirname(files[0]),name),source);
+  const url=path.posix.join(path.posix.dirname(entryTags[0][1]),name);
+  html=html.replace(entryTags[0][0],'<script src="'+url+'" defer></script>');
+  for(const [tag] of entryTags.slice(1))html=html.replace(tag,'');
+  for(const file of files)rmSync(file);
+}
 const startup=readFileSync(path.join(root,'tools/portal-startup.js'),'utf8');
 html=html.replace(/<script(?=\s[^>]*\bsrc="\/static\/app\/_expo\/static\/js\/web\/)/g,
   '<script data-portal-entry');
@@ -23,7 +40,7 @@ html=html.replace('</head>','<meta name="theme-color" content="#10141f"><meta na
 writeFileSync(path.join(out,'index.html'),html);
 const scripts=[...html.matchAll(/<script[^>]+src="([^"]+)"/g)].map(match=>match[1]);
 const styles=[...html.matchAll(/<link[^>]+href="([^"]+\.css[^\"]*)"/g)].map(match=>match[1]);
-if(!scripts.length||scripts.some(url=>!url.startsWith('/static/app/')))throw new Error('Web export must use /static/app for all entry scripts');
+if(scripts.length!==1||scripts.some(url=>!url.startsWith('/static/app/')))throw new Error('Web export must use /static/app for all entry scripts');
 writeFileSync(path.join(out,'entry.json'),JSON.stringify({scripts,styles}));
 writeFileSync(path.join(out,'compat.js'),`(async()=>{try{const entry=${JSON.stringify({scripts,styles})};for(const href of entry.styles){const link=document.createElement('link');link.rel='stylesheet';link.href=href;document.head.appendChild(link);}for(const src of entry.scripts){await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src=src;script.onload=resolve;script.onerror=reject;document.body.appendChild(script);});}}catch(error){document.getElementById('root').textContent='The shared game renderer could not load. Refresh while connected.';}})();`);
 writeFileSync(path.join(out,'manifest.webmanifest'),JSON.stringify({id:'/static/portal.html',name:'BuildPlay',short_name:'BuildPlay',start_url:'/portal',scope:'/',share_target:{action:'/portal/share',method:'POST',enctype:'multipart/form-data',params:{title:'title',text:'text',url:'url',files:[{name:'files',accept:['image/*','video/*','audio/*','application/pdf','text/plain']}]}},display:'standalone',background_color:'#10141f',theme_color:'#10141f',icons:[{src:'/static/portal-icon-192.png',sizes:'192x192',type:'image/png'},{src:'/static/portal-icon-512.png',sizes:'512x512',type:'image/png'}]}));
