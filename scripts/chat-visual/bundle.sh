@@ -60,6 +60,24 @@ if [[ ${MATCHED_SIZES:-false} == true ]]; then
   # predictive text, keyboard, draft and the production submit action.
   sed -i 's/value={draft} maxLength={2000}/caretHidden value={draft} maxLength={2000}/' src/ui/Chats.tsx
   grep -q 'caretHidden value={draft}' src/ui/Chats.tsx
+else
+  # Observe the real draft and Menu release in the standalone iOS fixture.
+  # A leading space passes a substring lookup, and the attachment can be
+  # ready while Pressable still paints the pressed background.
+  sed -i '
+    /value={draft} maxLength={2000}/i\
+        testID={Platform.OS==="ios" && draft==="Typing a reply"?"chat-draft-exact":undefined}
+    /^function ChatIcon(/a\
+  const [menuReleased,setMenuReleased]=useState(false);
+    /accessibilityLabel={copyText(label)} accessibilityHint={hint}/a\
+    {...(Platform.OS==="ios" && label==="Menu"?{\
+      onPressIn:()=>setMenuReleased(false),onPressOut:()=>setMenuReleased(true),\
+      testID:menuReleased?"chat-menu-released":undefined,\
+    }:{})}
+  ' src/ui/Chats.tsx
+  grep -q 'const \[menuReleased,setMenuReleased\]' src/ui/Chats.tsx
+  grep -q chat-draft-exact src/ui/Chats.tsx
+  grep -q chat-menu-released src/ui/Chats.tsx
 fi
 CI=1 npx --no-install expo export --platform all --output-dir "$tmp/dist"
 mkdir -p "$tmp/native"

@@ -35,22 +35,22 @@ appId: ${APP_ID}
     env:
       PREVIEW: 'Good morning'
 - takeScreenshot: 01-history
-- tapOn: 'Message.*'
-# iOS checks the keyboard state in type-draft. Waiting on the whole
-# display here can stall while the insertion point is blinking.
 - runFlow:
     when:
       platform: Android
     commands:
+      - tapOn: 'Message.*'
       - waitForAnimationToEnd
-# If the first tap missed, restore focus before sending any keystrokes.
+# The input can still be at its old bounds while the keyboard opens.
+# A second tap there hit Space on both iOS devices in 50940456590.
+# Tap once and wait for keyboardDidShow in type-draft.
 - runFlow:
     when:
       platform: iOS
-      visible:
-        id: chat-keyboard-closed
     commands:
-      - tapOn: 'Message.*'
+      - tapOn:
+          text: 'Message.*'
+          retryTapIfNoChange: false
 - runFlow: type-draft.yaml
 # An overloaded simulator can drop the first focus or part of the input.
 # Re-enter the draft once and still require the full text before capture.
@@ -67,6 +67,15 @@ appId: ${APP_ID}
 - extendedWaitUntil:
     visible: '.*Typing a reply.*'
     timeout: 15000
+- runFlow:
+    when:
+      platform: iOS
+      true: ${MATCHED_SIZES == 'false'}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: chat-draft-exact
+          timeout: 30000
 - waitForAnimationToEnd
 - runFlow:
     when:
@@ -162,6 +171,17 @@ appId: ${APP_ID}
 - runFlow:
     file: stage-share.yaml
 - assertVisible: 'Send to Ada'
+- runFlow:
+    when:
+      platform: iOS
+      true: ${MATCHED_SIZES == 'false'}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            text: 'Menu'
+            id: chat-menu-released
+            enabled: true
+          timeout: 60000
 - waitForAnimationToEnd
 - takeScreenshot: 04-preview
 - tapOn:

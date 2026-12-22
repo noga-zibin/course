@@ -8,7 +8,7 @@ appId: ${APP_ID}
       - extendedWaitUntil:
           visible:
             id: chat-keyboard-open
-          timeout: 30000
+          timeout: 60000
 # Give iOS time to unshift after T. Use the same keystrokes on recovery
 # so QuickType receives the same input sequence in both paths.
 - inputText: 'T'

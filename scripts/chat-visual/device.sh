@@ -51,6 +51,7 @@ case "$DEVICE" in
     ;;
 esac
 bash scripts/chat-visual/start-driver.sh "$tmp/driver/maestro/bin/maestro" --device "$device" test -e "DEVICE=$DEVICE" -e "APP_ID=$app_id" \
+  -e "MATCHED_SIZES=${MATCHED_SIZES:-false}" \
   --debug-output "$GITHUB_WORKSPACE/debug" --test-output-dir "$GITHUB_WORKSPACE/shots" \
   scripts/chat-visual/flow.yaml || {
     status=$?
