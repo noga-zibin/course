@@ -5,6 +5,23 @@ import {ApiError,PortalApi} from '../src/core/api';
 import type {BugReportBody} from '../src/core/bug-report-outbox';
 import {diagnosticSnapshot} from '../src/core/diagnostics';
 import {observeHttpResponses} from '../src/platform/http-diagnostics';
+
+test('HTTP failures observed during startup reach the Portal reporter without request history', async()=>{
+  const observed=observeHttpResponses(async input=>String(input).endsWith('/no-response')
+    ? Response.error() : new Response('private-response-body',{status:403}));
+  const response=await observed('https://example.test/matches/private-match-id/moves?token=private-token',{method:'POST'});
+  assert.equal(response.status,403);
+  assert.equal((await observed('https://example.test/no-response',{method:'POST'})).status,0);
+  const reports:BugReportBody[]=[];
+  configureReporter(createReporter('',()=>[],async()=>{}, {submit:async body=>{reports.push(body);}}));
+  try{
+    assert.equal(reports.length,1);
+    assert.deepEqual(reports[0].diagnostics.apiCalls,[]);
+    assert.deepEqual((reports[0].diagnostics.automatic_error as {httpFailure:unknown}).httpFailure,
+      {method:'POST',status:403,operation:'matches'});
+  }finally{configureReporter(()=>{});}
+});
+
 test('diagnostic reports redact remembered credentials and URL secrets and carry no auth headers',async()=>{
   const requests:any[]=[];const report=createReporter('https://example.test',()=>['old-password','current-password'],async(...args)=>{requests.push(args);},{submit:async(body,send)=>send(body.diagnostics.automatic_error as {kind:string;message:string})});
   report('script_error',new Error('old-password current-password token=provider-token https://example.test/path?code=proof#password=hidden'));

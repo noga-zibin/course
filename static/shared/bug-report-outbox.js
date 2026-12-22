@@ -23,16 +23,33 @@
   }
 
   // Match route shapes only. Never copy a path or one of its segments into a report.
-  const readOperations = [
+  const operations = [
     [/^\/health$/, "service_health"],
     [/^\/(?:auth\/config|storage\/capabilities)$/, "platform_startup"],
     [/^\/i18n\/(?:locales|(?:bundle|games)\/[a-zA-Z0-9-]+)$/, "localization"],
     [/^\/(?:games(?:\/(?:popular|ratings|versions))?|v2\/games(?:\/(?:popular|carousels(?:\/[a-zA-Z0-9_-]+)?))?)$/, "game_catalog"],
     [/^\/games\/[a-zA-Z0-9_-]+\/versions\/\d+\/cover$/, "game_cover"],
     [/^\/users\/me\/(?:attention|notifications)$/, "notifications"],
-    [/^\/matches(?:\/[a-zA-Z0-9_-]+(?:\/(?:game|history|moves|previous-opponents))?)?$/, "matches"],
-    [/^\/messenger\/rooms(?:\/[a-zA-Z0-9_-]+(?:\/info)?)?$/, "messaging"],
+    [/^\/auth\/(?:email\/(?:start|verify|magic\/(?:start|consume))|phone\/(?:start|verify)|google(?:\/redirect(?:\/exchange)?)?)$/, "sign_in"],
+    [/^\/matches(?:\/[a-zA-Z0-9_-]+(?:\/(?:game|history|moves|previous-opponents|join|start|leave|rematch|share|invites|reactions))?)?$/, "matches"],
+    [/^\/invites\/(?:[a-zA-Z0-9_-]+(?:\/(?:accept|revoke))?|\[redacted\])$/, "invites"],
+    [/^\/messenger\/rooms(?:\/[a-zA-Z0-9_-]+(?:\/(?:info|consent|messages|calls)(?:\/[a-zA-Z0-9_-]+(?:\/(?:join|matches))?)?)?)?$/, "messaging"],
+    [/^\/(?:store\/(?:catalog|purchase)|users\/me\/cosmetics\/[a-zA-Z0-9_-]+)$/, "store"],
   ];
+  const httpMethods = new Set(["GET", "PUT", "POST", "DELETE", "PATCH", "HEAD", "OPTIONS"]);
+  const operationLabels = new Set(operations.map(([, label]) => label));
+  function safeHttpFailure(failure) {
+    if (!Number.isInteger(failure?.status) || failure.status < 400 || failure.status >= 600) return undefined;
+    return {
+      method: httpMethods.has(failure.method) ? failure.method : "UNKNOWN",
+      status: failure.status,
+      operation: operationLabels.has(failure.operation) ? failure.operation : "unknown",
+    };
+  }
+  function classifyHttpFailure(method, path, status) {
+    const operation = operations.find(([route]) => route.test(path.replace(/\/$/, "")))?.[1];
+    return safeHttpFailure({method, status, operation});
+  }
 
   // Do not persist console text, arbitrary error messages, URLs, UI labels,
   // chat/contact content, headers or screenshots in automatic reports.
@@ -40,22 +57,23 @@
     const {automatic_error: error, context = {}, apiCalls = [], events = []} = body.diagnostics;
     const kind = /^[a-z][a-z0-9_]{0,31}$/.test(error.kind) ? error.kind : "unexpected_error";
     const http = /^HTTP ([45]\d\d) (GET|PUT|POST|DELETE|PATCH|HEAD|OPTIONS)(?=\s|$)(?: (\/[^?#\s]*))?/.exec(error.message);
-    const limitedRead = kind === "http_error" && http?.[1] === "429" && ["GET", "HEAD"].includes(http[2]);
-    const path = limitedRead ? http[3]?.replace(/\/$/, "") : undefined;
-    const operation = limitedRead ? readOperations.find(([route]) => path && route.test(path))?.[1] ?? "unknown" : undefined;
-    const message = http && (http[3] || limitedRead) ? "HTTP " + http[1] + " " + http[2] + (http[3] === "/health" && !limitedRead ? " /health" : "")
+    // Older observers still hand off a string when the web assets update separately.
+    const failure = kind === "http_error" ? safeHttpFailure(error.httpFailure) ??
+      (http ? classifyHttpFailure(http[2], http[3] || "", Number(http[1])) : undefined) : undefined;
+    const message = failure ? `HTTP ${failure.status} ${failure.method}` +
+      (failure.operation === "service_health" && failure.status !== 429 ? " /health" : "")
       : (String(error.stack || "").match(/^(TypeError|RangeError|ReferenceError|SyntaxError|URIError)\b/)?.[1] || kind);
     // Preserve source offsets for debugging without including filenames or thrown values.
-    const locations = limitedRead ? [] : sourceOffsets(error.stack);
+    const locations = failure ? [] : sourceOffsets(error.stack);
     const bundle = typeof document !== "undefined" && document.querySelector?.("script[data-portal-entry]")?.getAttribute("src")
       ?.match(/^\/static\/app\/_expo\/static\/js\/web\/index-([0-9a-f]{32})\.js$/)?.[1];
     const diagnostics = {
       version: 1, capturedAt: new Date().toISOString(),
-      automatic_error: {kind, message, stack: locations.join("\n"), ...(operation ? {operation} : {})},
+      automatic_error: {kind, message, stack: locations.join("\n"), ...failure},
       context: {platform: ["web","android","ios"].includes(context.platform) ? context.platform : "unknown",
         online: (context.online ?? context.network) === true, embedded: !!context.frame,
         ...(bundle ? {portalBundle: bundle} : {})},
-      apiCalls: apiCalls.slice(-30).map(call => ({status: Number.isInteger(call.status) ? call.status : 0,
+      apiCalls: apiCalls.slice(-30).map(call => ({status: Number.isInteger(call.status) && call.status >= 100 ? call.status : null,
         durationMs: Number.isFinite(call.durationMs) ? call.durationMs : undefined})),
       eventCount: events.length, logs: [], events: [], pages: [],
     };
@@ -213,7 +231,7 @@
 
     return {submit, flush, decision, setDecision};
   }
-  const api = {createOutbox, ignoreAutomaticError, transientStatus};
+  const api = {createOutbox, ignoreAutomaticError, transientStatus, classifyHttpFailure, safeHttpFailure};
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BuildPlayBugReportOutbox = api;
 })(globalThis);

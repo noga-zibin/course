@@ -87,6 +87,9 @@ test.describe('HTTP error reporting with an active service worker',()=>{
     await expect.poll(()=>sent.filter(body=>body.diagnostics.automatic_error.kind==='http_error').map(body=>body.text).sort()).toEqual([
       'Automatic client error (http_error): HTTP 405 POST /health',
     ]);
+    expect(sent.find(body=>body.diagnostics.automatic_error.kind==='http_error').diagnostics.automatic_error).toMatchObject({
+      method:'POST',status:405,operation:'service_health',
+    });
     expect(JSON.stringify(sent)).not.toContain('fixture-query-value');
 
     await context.setOffline(true);

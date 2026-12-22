@@ -1,6 +1,7 @@
 import type {BugReportBody} from './bug-report-outbox';
 import {diagnosticPath,diagnosticSnapshot,recordDiagnosticLog,redactDiagnostic} from './diagnostics';
-const {ignoreAutomaticError, transientStatus} = require('../../../../static/shared/bug-report-outbox.js');
+const {classifyHttpFailure, ignoreAutomaticError, transientStatus} = require('../../../../static/shared/bug-report-outbox.js');
+type HttpFailure={method:string;status:number;operation:string};
 type Transport=(url:string,options:RequestInit)=>Promise<unknown>;
 type AutomaticContext={
   submit:(body:BugReportBody,telemetry:(issue:{kind:string;message:string})=>void)=>Promise<unknown>;
@@ -9,7 +10,7 @@ type AutomaticContext={
 const unexpectedKinds=new Set(['script_error','unhandled_rejection','render_error','game_error','resource_error','unexpected_error','http_error']);
 export function createReporter(base:string,passwords:()=>Iterable<string>,transport:Transport,automatic:AutomaticContext){
   const sent=new Set<string>();
-  return (kind:string,error:unknown)=>{
+  return (kind:string,error:unknown,httpFailure?:HttpFailure)=>{
     try{
       if(!unexpectedKinds.has(kind))return;
       const issue=error as {status?:number;name?:string}|null;
@@ -26,21 +27,24 @@ export function createReporter(base:string,passwords:()=>Iterable<string>,transp
       let stack=error instanceof Error?`${error.name}: ${error.message}\n${error.stack||''}`:String(error??'');
       for(const value of passwords())if(value)stack=stack.split(value).join('<redacted>');
       stack=redactDiagnostic(stack);
-      const diagnostics=diagnosticSnapshot(automatic.context?.(),{kind,message,stack,
+      const diagnostics=diagnosticSnapshot(automatic.context?.(),{kind,message,stack,...(httpFailure?{httpFailure}:{}),
         url:typeof location==='undefined'?'/portal':diagnosticPath(location.href)});
       void automatic.submit({automatic:true,text:`Automatic client error (${kind}): ${message}`,screenshot:null,diagnostics},telemetry).catch(()=>{});
     }catch{/* Error reporting must never interfere with gameplay. */}
   };
 }
-type Reporter=(kind:string,error:unknown)=>void;
+type Reporter=(kind:string,error:unknown,httpFailure?:HttpFailure)=>void;
 let report:Reporter|undefined;
-const startupHttpErrors=new Set<string>();
+const startupHttpErrors=new Map<string,HttpFailure>();
 export function configureReporter(next:Reporter){
   report=next;
-  for(const message of startupHttpErrors)report('http_error',message);
+  for(const [message,failure] of startupHttpErrors)report('http_error',message,failure);
   startupHttpErrors.clear();
 }
-export function reportClientIssue(kind:string,error:unknown){recordDiagnosticLog('error',kind,error);report?.(kind,error);}
+export function reportClientIssue(kind:string,error:unknown,httpFailure?:HttpFailure){
+  recordDiagnosticLog('error',kind,error);
+  report?.(kind,error,httpFailure);
+}
 
 export function reportBrowserError(event:Pick<ErrorEvent,'error'|'message'|'filename'|'lineno'|'colno'>) {
   const {error,message,filename,lineno,colno}=event;
@@ -147,6 +151,7 @@ export function reportHttpError(method:string,url:string,status:number,response?
     recordDiagnosticLog('warn',message);
     return;
   }
-  if(!report&&startupHttpErrors.size<5)startupHttpErrors.add(redactDiagnostic(message));
-  reportClientIssue('http_error',message);
+  const failure:HttpFailure=classifyHttpFailure(verb,path,status);
+  if(!report&&startupHttpErrors.size<5)startupHttpErrors.set(redactDiagnostic(message),failure);
+  reportClientIssue('http_error',message,failure);
 }

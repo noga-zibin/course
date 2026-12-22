@@ -189,7 +189,8 @@
     if (status === 429 && busy) return;
     const safePath = path(url);
     if (claimed) portalHttpError?.(method, safePath, status);
-    else reportIssue("http_error", {message: `HTTP ${status} ${method} ${safePath}`, url: safePath});
+    else reportIssue("http_error", {message: `HTTP ${status} ${method} ${safePath}`, url: safePath,
+      httpFailure: window.BuildPlayBugReportOutbox.classifyHttpFailure?.(method, safePath, status)});
   }
   let serviceWorker;
   try {serviceWorker = navigator.serviceWorker;} catch { /* Unavailable in restricted frames. */ }
@@ -243,9 +244,10 @@
     try {
       if (claimed || !/^[a-z][a-z0-9_]{0,31}$/.test(kind)) return;
       syncScope();
+      const httpFailure = kind === "http_error" ? window.BuildPlayBugReportOutbox.safeHttpFailure?.(error?.httpFailure) : undefined;
       const detail = {kind, message: redact(error?.message || error || kind),
         stack: redact(error?.stack || (context.line ? context.line + ":" + (context.column || 0) : ""), 4000),
-        url: path(error?.url || context.url || location.href)};
+        url: path(error?.url || context.url || location.href), ...(httpFailure ? {httpFailure} : {})};
       if (window.BuildPlayBugReportOutbox.ignoreAutomaticError({...detail, status:error?.status, name:error?.name})) {
         recordLog("warn", detail.message, detail.stack);
         return;

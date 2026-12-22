@@ -28,6 +28,30 @@ function fixture({online = true, writeError = null} = {}) {
   return {outbox, entries, isLocked: () => locked, goOnline: () => { online = true; }};
 }
 
+test('automatic HTTP evidence survives compaction with empty or incomplete request history', async () => {
+  const {outbox} = fixture();
+  const cases = [
+    {history: [], label: 'matches', expected: 'matches'},
+    {history: [{status: 0, path: '/private-id'}, {status: null}], label: '/private-id', expected: 'unknown'},
+  ];
+  for (const {history, label, expected} of cases) {
+    const sent = await outbox.submit('account', {automatic: true, diagnostics: {
+      automatic_error: {
+        kind: 'http_error',
+        message: 'redacted',
+        httpFailure: {method: 'POST', status: 403, operation: label, url: 'https://example.test/private-id'},
+      },
+      logs: [{message: 'private-id'}],
+      apiCalls: history,
+    }}, async report => report, {ask: async () => true, current: () => true});
+    assert.deepEqual(sent.diagnostics.automatic_error, {
+      kind: 'http_error', message: 'HTTP 403 POST', stack: '', method: 'POST', status: 403, operation: expected,
+    });
+    assert.deepEqual(sent.diagnostics.apiCalls.map(call => call.status), history.map(() => null));
+    assert.doesNotMatch(JSON.stringify(sent), /private-id/);
+  }
+});
+
 test('full storage sends an online bug report directly with its submission key', async () => {
   const {outbox, entries, isLocked} = fixture({writeError: quotaError()});
   let sends = 0;
