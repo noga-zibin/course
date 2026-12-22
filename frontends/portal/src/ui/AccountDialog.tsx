@@ -262,7 +262,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
   const googleSuccess=copyText('Google login verified and linked.');
   const bonusMessage=t('ui.auth.verified_bonus','Get 10 tokens with your first verified login, then 10 on each later day you visit, up to 100 free tokens total. Days do not need to be consecutive. Guests receive no free tokens.');
   // Google Identity Services caps its web button at 400px.
-  const providerGroup = {gap: required?8:10, width: '100%', maxWidth: Platform.OS === 'web' && googleClientId ? 400 : undefined, alignSelf: 'center'} as const;
+  const providerGroup = {gap: 10, width: '100%', maxWidth: Platform.OS === 'web' && googleClientId ? 400 : undefined, alignSelf: 'center'} as const;
   const providerButtons = loginProviders.map(provider => <OAuthProviderButton key={provider.name}
     provider={provider.name} label={copyText('Continue with {v0}', {v0: provider.label})} onPress={() => startOAuth(provider.name)}/>);
   const chooseMethod=(value:string)=>{

@@ -196,6 +196,9 @@ export class PortalStore {
         update.error = null;
       }
       // Keep an unclaimed reminder queued until the player leaves the board.
+      if (this.state.notificationTurnUnchanged && update.selectedMatch && !sameTurn(this.state.selectedMatch, update.selectedMatch)) {
+        update.notificationTurnUnchanged = undefined;
+      }
       if (this.state.notificationPromptReady && !this.state.creationReminder && !sameTurn(this.state.selectedMatch, update.selectedMatch)) {
         update.notificationPrompt = false;
         update.notificationPromptReady = false;
@@ -1235,7 +1238,7 @@ export class PortalStore {
     try {
       await this.refreshProfile(); guard();
       if (!sameTurn(after, this.state.selectedMatch) || this.state.profile?.notification_prompt_seen || this.state.profile?.notifications_enabled === false) return;
-      this.patch({notificationPrompt: true});
+      this.patch({notificationPrompt: true, notificationTurnUnchanged:true});
     } catch { /* Notification permission must never make an accepted move fail. */ }
   }
   private reminderStorageKey() {
@@ -2715,7 +2718,7 @@ export class PortalStore {
     refreshNotifications: (more = false) => this.refreshNotifications(more),
     readNotification: (id: string, errorDisplay: 'global' | 'inline' = 'global') =>
       this.perform(() => this.readNotification(id), false, errorDisplay),
-    snoozeNotificationReminder: () => this.snoozeNotificationReminder(), claimNotificationPrompt: (subscribed = false) => this.claimNotificationPrompt(subscribed), dismissNotificationPrompt: () => this.patch({notificationPrompt: false, notificationPromptReady: false, creationReminder: false}),
+    snoozeNotificationReminder: () => this.snoozeNotificationReminder(), claimNotificationPrompt: (subscribed = false) => this.claimNotificationPrompt(subscribed), dismissNotificationPrompt: () => this.patch({notificationPrompt: false, notificationTurnUnchanged:undefined, notificationPromptReady: false, creationReminder: false}),
     refreshMatchList: () => this.refreshMatchList(),
     bootstrap: (baseUrl?: string, localOnly = false,initialUrl?:string) => this.bootstrap(baseUrl, localOnly,initialUrl), refresh: () => this.refresh(), refreshProfile: () => this.refreshProfile(), refreshMatch: () => this.refreshMatch(),
     refreshLocalMatchFromStorage: (key?:string|null) => this.refreshLocalMatchFromStorage(key),

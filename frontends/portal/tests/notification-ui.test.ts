@@ -98,6 +98,7 @@ test('a queued reminder can be claimed after leaving even if the opponent replie
     f.setMatch({...after,turn_of_player_indices:[0]});
     await f.store.actions.refreshMatch();
     f.store.actions.clearMatch();
+    assert.equal(f.store.getSnapshot().notificationTurnUnchanged,undefined);
     assert.equal(f.profiles.alice.notification_prompt_seen,false);
     await f.store.actions.claimNotificationPrompt();
     assert.equal(f.store.getSnapshot().notificationPromptReady,true);

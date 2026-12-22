@@ -69,7 +69,9 @@ export function NotificationPrompt() {
   const visible=p.notificationPrompt&&p.notificationPromptReady,title=p.creationReminder?copyText('Match updates'):copyText('Know when it’s your turn');
   const defer = () => run(p.actions.snoozeNotificationReminder);
   const content=<>
-    <Copy>{copyText('Want to enable push notifications? You’ll know when an opponent joins, takes a turn, or the match ends.')}</Copy>
+    <Copy>{!p.creationReminder && p.notificationTurnUnchanged
+      ? copyText('Your opponent has the turn. Enable notifications for your next turn, invitations, rematch requests, and match results.')
+      : copyText('Want to enable push notifications? You’ll know when an opponent joins, takes a turn, or the match ends.')}</Copy>
     <Copy small muted>{copyText('You can change this anytime in your profile.')}</Copy>
     <Button disabled={notificationDelivery.busy || !notificationDelivery.status} onPress={() => run(async () => {p.actions.dismissNotificationPrompt(); await notificationDelivery.enableDevice(true);})}>{copyText('Enable notifications')}</Button>
     <Button secondary onPress={defer}>{copyText('Not now')}</Button>
