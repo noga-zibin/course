@@ -48,10 +48,10 @@ const gitRevision=spawnSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'
 writeFileSync(path.join(out,'version.json'),JSON.stringify({version:'2.0.0',commit:process.env.GITHUB_SHA||gitRevision.stdout.trim()}));
 const walk=(directory)=>readdirSync(directory,{withFileTypes:true}).flatMap(item=>item.isDirectory()?walk(path.join(directory,item.name)):[path.join(directory,item.name)]);
 const {cache,assets,versionedAssets}=preparePortalWebAssets({output:out,staticDirectory:path.join(root,'static')});
-// A mismatched platform extension can silently fold every signed-in screen
-// back into the login bundle. Offline installs still need all lazy chunks.
-if (!assets.some(url=>url.startsWith('/static/app/_expo/static/js/web/') && url.endsWith('.js') && !scripts.includes(url))) {
-  throw new Error('Expected deferred Portal screens outside the startup scripts');
+// The service worker precaches both files, but only login belongs in HTML.
+const chunks=assets.filter(url=>url.startsWith('/static/app/_expo/static/js/web/') && url.endsWith('.js') && !scripts.includes(url));
+if (chunks.length!==1 || !chunks[0].includes('/portalSite-')) {
+  throw new Error('Expected one deferred Portal site bundle, got '+chunks.join(', '));
 }
 writeFileSync(path.join(out,'worker.js'),renderPortalServiceWorker({cache,assets,versionedAssets}));
 console.log(`Shared portal exported: ${assets.length+versionedAssets.length} files, cache ${cache}`);

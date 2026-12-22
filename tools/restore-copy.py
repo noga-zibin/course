@@ -40,6 +40,21 @@ def restore():
     write(ROOT / "frontends/portal/src/platform/ui-copy.json", snapshot["copy"])
     write(ROOT / "frontends/portal/src/platform/ui-messages.json", bundled_messages)
 
+    # Use the same pinned translations on the first offline login without
+    # making every visitor download the entire game and site vocabulary.
+    ui = ROOT / "frontends/portal/src/ui"
+    login = "\n".join((ui / name).read_text() for name in (
+        "AccountDialog.tsx", "GoogleLogin.web.tsx", "PrivacyDialog.tsx",
+        "pageLabels.ts", "components.tsx", "bugControl.ts",
+    ))
+    copy = {text: value for text, value in snapshot["copy"].items() if text in login}
+    messages = {
+        code: {key: value for key, value in catalog.items()
+               if key in login or key.startswith("ui.auth.")}
+        for code, catalog in bundled_messages.items()
+    }
+    write(ROOT / "frontends/portal/src/platform/login-copy.json", {"copy": copy, "messages": messages})
+
 
 if __name__ == "__main__":
     restore()

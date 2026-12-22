@@ -97,8 +97,65 @@ for (const scenario of ['updated', 'still stale', 'current bundle failed'] as co
   });
 }
 
+for(const route of ['/', '/match/abcdef', '/user/abcdef']){
+  test('login stays interactive while the site downloads on '+route, async ({page})=>{
+    let release!:()=>void;
+    const paused=new Promise<void>(resolve=>{release=resolve;});
+    const site=/\/static\/app\/_expo\/static\/js\/web\/portalSite-[a-f0-9]+\.js$/;
+    await page.route('**/auth/config',request=>request.fulfill({json:{email_login_enabled:true}}));
+    await page.route(site,async request=>{await paused;await request.continue();});
+    const downloaded=page.waitForResponse(site);
+    const requested=page.waitForRequest(site);
+    try{
+      await page.goto(route,{waitUntil:'commit'});
+      await requested;
+      const login=page.getByRole('dialog',{name:'Log in',exact:true});
+      await expect(login).toBeVisible();
+      await login.getByRole('button',{name:'Continue with: Email',exact:true}).click();
+      const field=login.getByRole('textbox',{name:'Email',exact:true});
+      await field.fill('still-typing@example.test');
+      release();
+      expect((await downloaded).ok()).toBe(true);
+      await page.waitForFunction(()=>performance.getEntriesByType('resource').some(r=>r.name.includes('/portalSite-')));
+      await expect(field).toHaveValue('still-typing@example.test');
+      await expect(field).toBeFocused();
+      const timing=await page.evaluate(()=>({
+        ready:performance.getEntriesByName('buildplay-login-ready')[0]?.startTime,
+        downloads:performance.getEntriesByType('resource').filter(r=>r.name.includes('/portalSite-')).map(r=>r.startTime),
+      }));
+      expect(timing.downloads).toHaveLength(1);
+      expect(timing.downloads[0]).toBeGreaterThanOrEqual(timing.ready);
+    }finally{release();}
+  });
+}
+
 test.describe('Installed Portal recovery', () => {
   test.use({serviceWorkers: 'allow'});
+
+  test('a returning player can load both bundles offline without a sign-in flash',async({page,request,context})=>{
+    const user=await createUser(request,'Cached visitor');
+    await page.goto('/');
+    await expect(page.getByRole('dialog',{name:'Log in'})).toBeVisible();
+    await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
+    await page.evaluate(async account=>{
+      const storage=(window as any).BuildPlayStorage;
+      await storage.setItem('game-platform.accounts.v1',JSON.stringify([account]));
+      await storage.setItem('game-platform.current-account.v1',account.id);
+    },user);
+    const bundles:string[]=[];
+    page.on('response',response=>{
+      if(response.fromServiceWorker()&&response.ok()&&response.url().includes('/_expo/static/js/web/')){
+        bundles.push(new URL(response.url()).pathname.split('/').pop()!.split('-')[0]);
+      }
+    });
+    await context.setOffline(true);
+    try{
+      await page.goto('/portal#games');
+      await expect(page.getByRole('combobox',{name:'Search games'})).toBeVisible();
+      expect(bundles.sort()).toEqual(['index','portalSite']);
+      expect(await page.evaluate(()=>performance.getEntriesByName('buildplay-login-ready').length)).toBe(0);
+    }finally{await context.setOffline(false);}
+  });
 
   test('a missing cached entry reloads the live page once and keeps the route and saved login', async ({page, request, context}, info) => {
     const user = await createUser(request, 'Installed player');

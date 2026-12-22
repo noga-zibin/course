@@ -1,0 +1,21 @@
+// Download as a group on web, but only evaluate a screen on first use.
+export const destinations = {
+  get Chats() { return (require('./Chats') as typeof import('./Chats')).Chats; },
+  get Calls() { return (require('./Chats') as typeof import('./Chats')).Calls; },
+  get Build() { return (require('./Build') as typeof import('./Build')).Build; },
+  get Approvals() { return (require('./Build') as typeof import('./Build')).Approvals; },
+  get Analytics() { return (require('./Analytics') as typeof import('./Analytics')).Analytics; },
+  get Store() { return (require('./Store') as typeof import('./Store')).Store; },
+  get Leaderboard() { return (require('./Leaderboard') as typeof import('./Leaderboard')).Leaderboard; },
+  get Record() { return (require('./Record') as typeof import('./Record')).Record; },
+  get Catalog() { return (require('./screens') as typeof import('./screens')).Catalog; },
+  get Matches() { return (require('./screens') as typeof import('./screens')).Matches; },
+  get LocalMatches() { return (require('./screens') as typeof import('./screens')).LocalMatches; },
+  get GameDetail() { return (require('./screens') as typeof import('./screens')).GameDetail; },
+  get DailySeedPage() { return (require('./DailySeed') as typeof import('./DailySeed')).DailySeedPage; },
+  get DailyPanel() { return (require('./DailyPanel') as typeof import('./DailyPanel')).DailyPanel; },
+  get PersonalAgent() { return (require('./PersonalAgent') as typeof import('./PersonalAgent')).PersonalAgent; },
+  get CallOverlay() { return (require('./CallOverlay') as typeof import('./CallOverlay')).CallOverlay; },
+  get MatchStage() { return (require('./MatchStage') as typeof import('./MatchStage')).MatchStage; },
+  get EmbeddedGameHost() { return (require('../game/EmbeddedGameHost') as typeof import('../game/EmbeddedGameHost')).EmbeddedGameHost; },
+};

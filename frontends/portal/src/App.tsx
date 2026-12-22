@@ -1,4 +1,4 @@
-import {destinations} from './ui/destinations';
+import {useDestinations,EmbeddedPreview} from './ui/destinations';
 import {live} from './core/live';
 import {foreground, useLiveUpdates} from './ui/useLiveUpdates';
 import {PageLayout} from './ui/PageLayout';
@@ -21,9 +21,6 @@ import {CHAT_BAR_HEIGHT,CHAT_DAY_HEIGHT,CHAT_SPLIT_WIDTH} from './ui/ChatViewpor
 import {PresenceProvider} from './ui/Presence';
 import {PlayerInteractions} from './ui/PlayerInteractions';
 import type {Call} from './ui/CallOverlay';
-import {DailySeedPage} from './ui/DailySeed';
-import {DailyPanel} from './ui/DailyPanel';
-import {Catalog, GameDetail, Matches, LocalMatches} from './ui/screens';
 import {CatalogViewport} from './ui/catalog-viewport';
 import {AccountDeletionBanner} from './ui/AccountDeletion';
 import {BugReporter} from './ui/BugReporter';
@@ -34,7 +31,6 @@ import {openBugReport} from './ui/bugControl';
 import {NativeGestureRoot} from './ui/NativeGestureRoot';
 import {matchDockSize} from './ui/bugPosition';
 import {recordDiagnosticPage,recordDiagnosticEvent,rememberDiagnosticSecrets} from './core/diagnostics';
-import {installWebApp} from './ui/webApp';
 import {fillsMatchLandscape} from './game/matchBoardLayout';
 import {getDirection} from './platform/i18n';
 import {configureReporter,createReporter,reportBrowserError,reportClientIssue,reportHttpError} from './core/reporting';
@@ -52,7 +48,6 @@ import type {InAppNotification,Match} from './core/types';
 import {isSinglePlayerMatch} from './ui/match-kind';
 import {useNotificationDelivery} from './ui/useNotificationDelivery';
 import {NotificationInbox, NotificationItem, NotificationPrompt} from './ui/Notifications';
-import {PersonalAgent} from './ui/PersonalAgent';
 import {PortalDrawerItems,ToolbarLinks,TrustedDrawerItems} from './ui/PortalHeader';
 import {useMatchHistory,type MatchHistoryController} from './ui/matchHistory';
 import {matchPath,portalPath,usePageHistory,type PageNavigation} from './ui/pageHistory';
@@ -483,7 +478,6 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
       const url=window.location.href;
       setLaunchLink({url,attributed:!p.ready,initial:true});
       await p.actions.bootstrap(undefined,localOnly,url);
-      installWebApp();
     }
   });}, []);
   useEffect(()=>{
@@ -603,10 +597,11 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
   },[p.baseUrl,p.locale,p.account?.id,p.account?.password,askForReports]);
   useEffect(()=>{if(p.storageError)reportClientIssue('storage_error',p.storageError);},[p.storageError]);
 
+  const destinations=useDestinations(!loginRequired);
   const gameVisible = p.selectedMatch !== null;
   const fullChats=p.ready&&screen==='chats'&&!gameVisible;
   const headerHeight=threadHeader?CHAT_BAR_HEIGHT:matchDockSize(width,insets,boardVisible).height+4;
-  const MatchStage=gameVisible?(require('./ui/MatchStage') as typeof import('./ui/MatchStage')).MatchStage:null;
+  const MatchStage=gameVisible?destinations?.MatchStage:null;
   const showDetails = !boardVisible;
   const gameDetails = !gameVisible && screen === 'games' && Boolean(p.selectedGameId);
   // New destinations start at the top; updates within a match keep its position.
@@ -682,7 +677,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
         p.pending ? copyText('Your progress is saved locally and will sync to the cloud when connected.') :
         copyText('Downloaded single-player games keep working offline; progress syncs when you reconnect.')}</Notice>}
   </>;
-  const Chats=(matchChatOpen||screen==='chats')?destinations.Chats:null;
+  const Chats=(matchChatOpen||screen==='chats')?destinations?.Chats:null;
   const enterCall=(next:Call)=>{
     closeMatchChat();
     recordDiagnosticEvent('call_open',{video:next.video});
@@ -729,25 +724,26 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     initialMembers={matchMembers.length>=2&&matchMembers.length<=8?JSON.stringify(matchMembers):undefined}
     openInvite={async code=>{closeMatchChat();await openInvite(code);}} onCall={enterCall}
     endedCalls={endedCalls?.scope===chatScope?endedCalls.ids:undefined}/> : undefined;
-  const Calls=screen==='calls'?destinations.Calls:null;
-  const Store=screen==='store'?destinations.Store:null;
-  const Build=screen==='build'||screen==='feedback'?destinations.Build:null;
-  const Analytics=screen==='analytics'&&p.account?destinations.Analytics:null;
-  const Approvals=screen==='approvals'?destinations.Approvals:null;
-  const Leaderboard=screen==='leaderboard'?destinations.Leaderboard:null;
-  const Record=screen==='record'?destinations.Record:null;
+  const Calls=screen==='calls'?destinations?.Calls:null;
+  const Store=screen==='store'?destinations?.Store:null;
+  const Build=screen==='build'||screen==='feedback'?destinations?.Build:null;
+  const Analytics=screen==='analytics'&&p.account?destinations?.Analytics:null;
+  const Approvals=screen==='approvals'?destinations?.Approvals:null;
+  const Leaderboard=screen==='leaderboard'?destinations?.Leaderboard:null;
+  const Record=screen==='record'?destinations?.Record:null;
   const PublicPageDialog=publicPage?(require('./ui/PublicPageDialog') as typeof import('./ui/PublicPageDialog')).PublicPageDialog:null;
   const reader=publicPage&&PublicPageDialog?<PublicPageDialog page={publicPage} key={publicPage.id+publicPage.lang}
     onClose={()=>setPublicPage(null)} onNavigate={url=>void run(()=>openPlayerUrl(url))}
     onAccount={()=>{setPublicPage(null);setAccount(true);}}/>:null;
   const accountVisible=loginRequired?p.ready:!!account||!!p.pendingLink;
   const AccountDialog=(accountVisible||account!==null)?(require('./ui/AccountDialog') as typeof import('./ui/AccountDialog')).AccountDialog:null;
-  const CallOverlay=call?(require('./ui/CallOverlay') as typeof import('./ui/CallOverlay')).CallOverlay:null;
+  const CallOverlay=call?destinations?.CallOverlay:null;
   const loadingInvite=!!pendingInvite&&requestedScreen==='match'&&!p.selectedMatch&&!p.error;
   const loadingMatchLink=(openingLink||p.matchLinkLoading)&&requestedScreen==='match'&&!p.selectedMatch&&!p.error;
   const conversation=!!((Build||Approvals)&&feedbackId&&p.account&&!gameVisible);
   const page=loginRequired||!p.ready||loadingInvite||loadingMatchLink||gameVisible||gameDetails||conversation||screen==='local'
     ? null : screen==='feedback'?'build':screen;
+  const PersonalAgent=agent?destinations?.PersonalAgent:null;
   const contentBody=<>
     {(notice || p.error) && <Notice error={notice!=='Call ended'} onDismiss={()=>{setNotice('');p.actions.clearError();}}>{notice || p.error}</Notice>}
     {statusMessage && <Notice role="status" onDismiss={()=>notifyStatus('')}>{statusMessage}</Notice>}
@@ -761,21 +757,21 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     />}
     {showDetails&&extras}
     {pendingInvite&&!p.account&&invitePreview?.usable&&<Card><Title small>{copyText('You’re invited to play')}</Title><Copy muted>{copyText('Log in or continue as a guest to join this match.')}</Copy><Row><Button onPress={()=>setAccount(true)}>{copyText('Log in to join')}</Button><Button secondary onPress={()=>{p.actions.watchInvite();clearInvite();replaceMatchRoute(invitePreview.match);}}>{copyText('Watch match')}</Button></Row></Card>}
-    {!p.ready || loadingInvite || loadingMatchLink ? <View style={s.loading}><ActivityIndicator size="large" color={colors.accent}/><Copy muted>{loadingInvite?copyText('Loading match invitation…'):copyText("Loading BuildPlay…")}</Copy></View>
+    {!destinations || !p.ready || loadingInvite || loadingMatchLink ? <View style={s.loading}><ActivityIndicator size="large" color={colors.accent}/><Copy muted>{loadingInvite?copyText('Loading match invitation…'):copyText("Loading BuildPlay…")}</Copy></View>
       : MatchStage ? <MatchStage focused={Platform.OS==='web'&&matchFocused} openChat={openMatchChat} chat={matchChat} closeChat={closeMatchChat} invitePrompt={Boolean(pendingInvite&&invitePreview?.usable)} menuOpen={boardVisible&&matchMenuOpen} onCloseMenu={onCloseMatchMenu} menuHeader={drawerItems} menuExtras={extras} menuFooter={trustedItems} history={history} onMenuDismissed={menuDismissed}/>
-      : screen==='games' ? p.selectedGameId ? <GameDetail viewportHeight={Math.max(0,detailViewportHeight-2*detailPadding)} /> : <Catalog viewport={catalogViewport} onAgent={p.personalAgent&&p.account?()=>setAgent({scope:chatScope,discovery:true}):undefined} />
+      : screen==='games' ? p.selectedGameId ? <destinations.GameDetail viewportHeight={Math.max(0,detailViewportHeight-2*detailPadding)} /> : <destinations.Catalog viewport={catalogViewport} onAgent={p.personalAgent&&p.account?()=>setAgent({scope:chatScope,discovery:true}):undefined} />
       : Calls ? <Calls key={chatScope} readable={destinationVisible} onCall={enterCall} onMessage={openConversation}/>
       : Store ? <Store key={chatScope}/>
-      : screen==='daily-seed' ? <DailySeedPage/>
-      : screen==='streak' ? <DailyPanel/>
+      : screen==='daily-seed' ? <destinations.DailySeedPage/>
+      : screen==='streak' ? <destinations.DailyPanel/>
       : Build ? <Build onGame={id=>void openGame(id)} selected={screen==='feedback'?feedbackId:''} onSelect={openFeedback} readable={destinationVisible} key={JSON.stringify([p.baseUrl,p.account?.id])}/>
       : Analytics ? <Analytics key={chatScope}/>
       : Approvals ? <Approvals onGame={id=>void openGame(id)} selected={feedbackId} onSelect={openApproval} key={JSON.stringify([p.baseUrl,p.account?.id])}/>
       : Leaderboard ? <Leaderboard/>
       : Record ? <Record/>
       : screen==='chats' ? chatView
-      : screen==='matches' ? <Matches readable={destinationVisible&&requestedScreen==='matches'} onOpenCode={code=>openInvite(code,true)}/>
-      : <LocalMatches />}
+      : screen==='matches' ? <destinations.Matches readable={destinationVisible&&requestedScreen==='matches'} onOpenCode={code=>openInvite(code,true)}/>
+      : <destinations.LocalMatches />}
   </>;
   const readyToPlay=Boolean(call&&call.participants>=2);
   const callGame = call?.owner===chatScope && call ? {room:call.room, ready:readyToPlay, start:async(gameId:string,target?:number)=>{
@@ -802,7 +798,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
           onParticipants={count=>setCall(current=>current?.id===call.id&&current.owner===call.owner&&current.participants!==count
             ? {...current,participants:count}:current)}
           play={()=>{setPickGame(v=>v+1);openConversation(call.room);}}/>}
-        {agent?.scope===chatScope&&p.personalAgent&&p.account&&<PersonalAgent key={chatScope} screen={gameVisible?'match':screen} room={agent.room||(screen==='chats'?activeRoom||chat:'')}
+        {PersonalAgent&&agent?.scope===chatScope&&p.personalAgent&&p.account&&<PersonalAgent key={chatScope} screen={gameVisible?'match':screen} room={agent.room||(screen==='chats'?activeRoom||chat:'')}
           discovery={agent.discovery} close={()=>setAgent(null)} openChat={openConversation}/>}
         {!p.selectedMatch&&!agent&&!publicPage&&!matchMenuOpen&&!account&&!inbox&&!incomingCall&&!call&&<NotificationPrompt/>}
         {inbox!==null&&<NotificationInbox visible={inbox} onClose={()=>setInbox(false)} onOpen={openNotification}/>}
@@ -915,7 +911,6 @@ export default function App() {
   const embedded=Platform.OS==='web'?document.getElementById('declarative-spec'):null;
   // Embedded previews and the offline native UI fixtures run without a player session.
   const loginRequired=!embedded&&!localOnly&&!p.account;
-  const EmbeddedGameHost=embedded?(require('./game/EmbeddedGameHost') as typeof import('./game/EmbeddedGameHost')).EmbeddedGameHost:null;
   const toolbar=(navigation:PageNavigation)=>!embedded&&!loginRequired&&!threadHeader&&!matchChatOpen&&!dialogCount&&<BugButton toolbarLinks={(reportControls,safeWidth)=><ToolbarLinks safeWidth={safeWidth} inMatch={boardVisible} account={p.account} baseUrl={p.baseUrl} ready={p.ready} unread={p.unreadNotifications}
         centered={centerToolbar} turnStatus={centerToolbar?matchStatus:undefined} clock={centerToolbar?turnClock:undefined}
         reportControls={reportControls}
@@ -931,7 +926,7 @@ export default function App() {
   return <NativeGestureRoot>
     <SafeAreaProvider><PresenceProvider p={p} enabled={!!p.messengerAvailable&&!localOnly} matchId={playingMatch}>
       <ErrorBoundary>
-        {EmbeddedGameHost&&embedded?<EmbeddedGameHost spec={JSON.parse(embedded.textContent||'null')}/>:
+        {embedded?<EmbeddedPreview element={embedded}/>:
           <PortalApp toolbar={toolbar} loginRequired={loginRequired} localOnly={localOnly} openMatchChat={openMatchChat} matchChatOpen={matchChatOpen} closeMatchChat={()=>setChatMatch(null)} headerNavigation={headerNavigation} p={p} boardVisible={boardVisible} matchFocused={matchFocused} matchMenuOpen={matchMenuOpen} onOpenMatchMenu={toggleMatchMenu} onCloseMatchMenu={()=>setMatchMenuOpen(false)} threadHeader={threadHeader} onThreadHeader={setThreadHeader} history={{...history,onScene}}/>}
       </ErrorBoundary>
       <BugReporter onFeedback={id=>{

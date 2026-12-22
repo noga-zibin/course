@@ -63,6 +63,7 @@ test('offline reporter assets match exact versions while admin documents and API
   assert.equal((await request(assets[1]+'?existing-cache-bust=1')).body,`cached:${assets[1]}`);
   assert.equal((await request('/portal',{mode:'navigate'})).body,'cached:/static/app/index.html');
   assert.equal((await request('/match/abcdef',{mode:'navigate'})).body,'cached:/static/app/index.html');
+  assert.equal((await request('/user/abcdef',{mode:'navigate'})).body,'cached:/static/app/index.html');
   for(const url of ['/admin','/static/admin.html','/admin/bug-reports','/auth/admin-session'])
     assert.equal(await request(url,{mode:'navigate'}),null,url);
   assert.equal(await request('/bug-reports',{method:'POST'}),null);

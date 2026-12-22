@@ -1,29 +1,52 @@
-import React, {Suspense, useState} from 'react';
+import React,{useEffect,useState} from 'react';
 import {ActivityIndicator} from 'react-native';
-import {colors} from './components';
+import {installWebApp} from './webApp';
+import type {destinations} from './site';
 
-// Keep the loading boundary inside the destination, so opening a chat
-// never suspends the board. Remounting after a failed fetch retries it.
-function deferred<P extends object>(load: () => Promise<React.ComponentType<P>>) {
-  function Loaded({request, props}: {request: ReturnType<typeof load>; props: P}) {
-    const Screen = React.use(request);
-    return <Screen {...props}/>;
-  }
-  return function DeferredScreen(props: P) {
-    const [request] = useState(load);
-    return <Suspense fallback={<ActivityIndicator size="large" color={colors.accent}/>}>
-      <Loaded request={request} props={props}/>
-    </Suspense>;
-  };
+type Site=typeof destinations;
+let site:Site|undefined;
+let loading:Promise<Site>|undefined;
+
+function loadSite() {
+  return loading??=import('./portalSite').then(module=>{
+    site=module.destinations;
+    // Registration precaches both scripts. Do it after the download so
+    // the worker cannot start another copy while login is still painting.
+    if(!document.getElementById('declarative-spec'))installWebApp();
+    return site;
+  }).catch(error=>{
+    loading=undefined;
+    throw error;
+  });
 }
 
-export const destinations = {
-  Chats: deferred(() => import('./Chats').then(module => module.Chats)),
-  Calls: deferred(() => import('./Chats').then(module => module.Calls)),
-  Build: deferred(() => import('./Build').then(module => module.Build)),
-  Approvals: deferred(() => import('./Build').then(module => module.Approvals)),
-  Analytics: deferred(() => import('./Analytics').then(module => module.Analytics)),
-  Store: deferred(() => import('./Store').then(module => module.Store)),
-  Leaderboard: deferred(() => import('./Leaderboard').then(module => module.Leaderboard)),
-  Record: deferred(() => import('./Record').then(module => module.Record)),
-};
+export function warmSiteAfterLogin() {
+  // Effects can run before the browser paints. Wait for a frame containing
+  // the enabled login controls, then start the download without remounting them.
+  let frame=requestAnimationFrame(()=>{
+    frame=requestAnimationFrame(()=>{
+      performance.mark('buildplay-login-ready');
+      void loadSite().catch(()=>{}); // A real navigation will retry.
+    });
+  });
+  return ()=>cancelAnimationFrame(frame);
+}
+
+export function useDestinations(needed:boolean):Site|null {
+  const [loaded,setLoaded]=useState<Site|undefined>(site);
+  const [failure,setFailure]=useState<Error>();
+  useEffect(()=>{
+    if(!needed||loaded)return;
+    if(site){setLoaded(site);return;}
+    let active=true;
+    void loadSite().then(result=>{if(active)setLoaded(result);},error=>{if(active)setFailure(error);});
+    return ()=>{active=false;};
+  },[needed,loaded]);
+  if(needed&&failure&&!site)throw failure;
+  return needed ? loaded??site??null : null;
+}
+
+export function EmbeddedPreview({element}:{element:HTMLElement}) {
+  const Host=useDestinations(true)?.EmbeddedGameHost;
+  return Host?<Host spec={JSON.parse(element.textContent||'null')}/>:<ActivityIndicator/>;
+}

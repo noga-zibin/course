@@ -5,7 +5,7 @@ import type {GoogleLoginProps} from './GoogleLogin';
 import {loadGoogleIdentity} from '../platform/google-identity';
 import {googleRedirectUri, prepareGoogleRedirect} from '../platform/google-redirect';
 
-export default function GoogleLogin({clientId, locale, onToken, redirectOrigins, accountId = null}: GoogleLoginProps) {
+export default function GoogleLogin({clientId, locale, onToken, onReady, redirectOrigins, accountId = null}: GoogleLoginProps) {
   const holder = useRef<HTMLDivElement>(null);
   const callback = useRef(onToken);
   callback.current = onToken;
@@ -14,6 +14,7 @@ export default function GoogleLogin({clientId, locale, onToken, redirectOrigins,
   const [loadError, setLoadError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const {pending, perform} = usePendingAction();
+  useEffect(()=>{onReady?.(rendered||!!loadError);},[onReady,rendered,loadError]);
   const redirectUri = googleRedirectUri(redirectOrigins);
   const buttonLocale = locale === 'zh' ? 'zh_CN' : locale;
 

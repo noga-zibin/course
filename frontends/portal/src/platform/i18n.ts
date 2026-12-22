@@ -1,3 +1,4 @@
+import {offlineText} from './offlineText';
 import {gameCopy} from '../core/game-copy';
 import * as storage from './storage';
 import {isQuotaError,touchTranslationCache,translationEvictions} from './recoverable-cache';
@@ -28,7 +29,7 @@ export function playerText(source: string): string {
 export function copyText(source: string, params: Record<string, any> = {}): string {
   const override=Object.hasOwn(interfaceCopy,source)?interfaceCopy[source]:undefined;
   const value = typeof override==='string' ? override : locale === 'en' ? source :
-    (require('./ui-copy.json') as Record<string,Record<string,string>>)[source]?.[locale] ?? source;
+    offlineText.copy[source]?.[locale] ?? source;
   return playerText(value.replace(/\{(\w+)\}/g, (match, name) => Object.hasOwn(params, name) ? String(params[name]) : match));
 }
 export function playerCountLabel(count: number | string): string {
@@ -70,7 +71,7 @@ export function rematchCostLabel(tokens: number): string {
 export function t(key: string, params: Record<string, any> = {}, fallback = key): string {
   let value: string | undefined = messages[key];
   if (value === undefined && locale !== 'en' && !Object.hasOwn(interfaceCopy, fallback)) {
-    const bundled = require('./ui-messages.json') as Record<string,Record<string,string>>;
+    const bundled = offlineText.messages;
     value = bundled[locale]?.[key];
   }
   return playerText((value ?? copyText(fallback)).replace(/\{(\w+)\}/g, (match, name) => Object.hasOwn(params, name) ? String(params[name]) : match));

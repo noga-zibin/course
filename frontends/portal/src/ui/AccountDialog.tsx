@@ -1,3 +1,4 @@
+import {warmSiteAfterLogin} from './destinations';
 import {pageLabels} from './pageLabels';
 import {BuildSharingSettings} from './AIConsent';
 import {AutomaticSettings} from './AutomaticReports';
@@ -151,6 +152,12 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
   const close=()=>{++revision.current;setConfirmDeletion(false);setConfirmLink(null);setApprovedLink(null);setPrivacy(false);onClose();};
   const openResource=(url:string)=>act(()=>Platform.OS!=='web'&&openPlayerUrl?openPlayerUrl(url):Linking.openURL(url));
   const googleClientId=p.authConfig?.google_client_id;
+  const [googleReady,setGoogleReady]=useState(false);
+  useEffect(()=>{
+    if(Platform.OS==='web'&&visible&&required&&p.authConfigReady&&(!googleClientId||googleReady)){
+      return warmSiteAfterLogin();
+    }
+  },[visible,required,p.authConfigReady,googleClientId,googleReady]);
   const verifiedMethods=[...(p.authConfig?.email_login_enabled?[{value:'email',label:t('ui.auth.email','Email')}]:[]),...(p.authConfig?.phone_login_enabled?[{value:'phone',label:t('ui.auth.phone','Phone number')}]:[])];
   const secondaryMethods=verifiedMethods.filter(item=>item.value!=='email');
   const methods=[...verifiedMethods,...(!p.account?[{value:'guest',label:t('ui.auth.guest','Guest')}]:[])];
@@ -412,6 +419,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
       {googleClientId&&<GoogleLogin
         key={`${epoch}:${selected??''}`}
         clientId={googleClientId}
+        onReady={setGoogleReady}
         locale={p.locale}
         redirectOrigins={p.authConfig?.google_redirect_origins}
         accountId={p.account?.id}

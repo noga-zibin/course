@@ -997,7 +997,11 @@ export class PortalStore {
     const pending = (async () => {
       // Login methods do not depend on catalog capabilities. Start this read
       // before waiting for discovery and reuse it in the normal refresh.
-      const fetchAuth=()=>this.read('/auth/config').then(authConfig=>{guard();this.patch({authConfig});});
+      const fetchAuth=()=>this.read('/auth/config').then(authConfig=>{
+        guard();this.patch({authConfig,authConfigReady:true});
+      },error=>{
+        guard();this.patch({authConfigReady:true});throw error;
+      });
       const visitorAuth=startup&&!this.localOnly&&!this.state.account ? fetchAuth().catch(()=>{}) : undefined;
       if(capabilities)await capabilities;
       if(!startup) {
@@ -1007,6 +1011,12 @@ export class PortalStore {
       guard();
       if (this.localOnly) {
         this.patch({network:false, savedGamesReady:true, recentGamesReady:true, catalogRowsReady:true, matchIndexReady:true});
+        return;
+      }
+      // The signed-out web shell has no catalog. Account selection starts
+      // its own refresh, including the destination from any pending invite.
+      if (typeof document!=='undefined' && !this.state.account && !this.state.selectedMatch) {
+        await (visitorAuth??fetchAuth().catch(()=>{}));
         return;
       }
       const syncAccountWork = () => this.state.account && isOnline()
@@ -1743,7 +1753,7 @@ export class PortalStore {
     // Follow any older selection write; it must not resurrect another login.
     await this.writeSelection('visitor',guard).catch(warning);guard();const { ready, baseUrl, authConfig, locale,storageError,presentation } = this.state;
     this.unknownOnlineMoves.clear(); this.sendingMoves.clear(); this.deletingMatches.clear();
-    this.data = emptyAccountData(); this.patch({ ...initial(), ready, baseUrl, accounts,authConfig, locale,storageError, presentation, network: !this.localOnly && isOnline() }); await this.reloadData();guard();this.patch(cachedCarousels(this.data.responses, false));await this.refresh();guard();
+    this.data = emptyAccountData(); this.patch({ ...initial(), ready, baseUrl, accounts,authConfig, authConfigReady:true, locale,storageError, presentation, network: !this.localOnly && isOnline() }); await this.reloadData();guard();this.patch(cachedCarousels(this.data.responses, false));await this.refresh();guard();
   }
   private async attribution(): Promise<MatchAttribution> {if(this.bootstrapPromise&&!this.state.ready)await this.bootstrapPromise;return newAccountAttribution(this.state.accounts);}
   private async signupAttribution():Promise<MatchAttribution> {
