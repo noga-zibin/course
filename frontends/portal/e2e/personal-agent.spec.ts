@@ -42,13 +42,15 @@ test('personal agent asks first, opens from Games and closes over the same board
   await page.getByRole('button',{name:'Close dialog'}).click();
   // A failed lookup must not ask a returning player to grant consent again.
   await page.route('**/me/consents',route=>route.fulfill({status:503,json:{detail:'Sharing preferences unavailable.'}}));
-  await page.getByTestId('agent-teaser').click();
   const retry=page.getByRole('dialog').getByRole('button',{name:'Try again'});
+  await page.getByTestId('agent-teaser').click().then(()=>retry.waitFor());
   await expect(retry).toBeVisible();
   await expect(page.getByRole('button',{name:'Allow and continue'})).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('agent-consent-retry.png')});
   await page.unroute('**/me/consents');
-  await retry.click();
-  await page.getByPlaceholder('Ask me anything…').fill('What should I play?');
+  const message=page.getByPlaceholder('Ask me anything…');
+  await retry.click().then(()=>message.waitFor());
+  await message.fill('What should I play?');
   await page.getByRole('button',{name:'Send',exact:true}).click();
   await expect(page.getByText('What should I play?',{exact:true})).toBeInViewport({ratio:1});
   try{

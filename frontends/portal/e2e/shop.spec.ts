@@ -2,7 +2,10 @@ import {test, expect,type Page} from '@playwright/test';
 import {createUser, loginAs, showFully, waitForStoreAvatars, waitForStoreFrames} from './helpers';
 async function openFilters(page:Page){await page.getByRole('button',{name:'Filters',exact:true}).click();}
 async function showItems(page:Page){await page.getByRole('button',{name:'Show items',exact:true}).click();}
-async function openMore(page:Page,name:string){await page.getByRole('button',{name:'More',exact:true}).click();await page.getByTestId('store-more-menu').getByRole('button',{name,exact:true}).click();}
+async function openMore(page:Page,name:string,ready?:()=>Promise<void>){
+  await page.getByRole('button',{name:'More',exact:true}).click();
+  await page.getByTestId('store-more-menu').getByRole('button',{name,exact:true}).click().then(ready);
+}
 
 // Initial store checkpoints can otherwise retain an empty avatar halo.
 async function waitForStoreArt(page:Page) {
@@ -391,7 +394,17 @@ test('shop collection reward is explicit, refreshes the wallet and remains claim
   await page.route('**/users/me/store',route=>route.fulfill({json:{token_balance:claimed?525:500,owned_cosmetic_ids:owned,equipped_cosmetic_ids:[]}}));
   await page.route('**/users/me/store/collections',route=>route.fulfill({json:status()}));
   await page.route('**/users/me/store/collections/blossom/claim',route=>{claims++;claimed=true;return route.fulfill({json:status()});});
-  await page.goto('/portal#store').then(()=>waitForStoreArt(page));await openMore(page,'Collections');
+  // Each collection mounts a portrait and a frame after the menu closes.
+  const waitForCollectionArt=async()=>{
+    const artwork=page.getByTestId('store-collection-artwork');
+    await artwork.first().waitFor();
+    await Promise.all((await artwork.all()).flatMap(card=>[
+      card.getByTestId('cosmetic-avatar-circle').locator('img'),
+      card.locator('[data-testid^="cosmetic-frame-art-"] img'),
+    ]).map(image=>image.evaluate((node:HTMLImageElement)=>node.decode())));
+  };
+  await page.goto('/portal#store').then(()=>waitForStoreArt(page));
+  await openMore(page,'Collections',waitForCollectionArt);
   const blossom=page.getByTestId('store-collection-blossom');
   await expect(blossom).toContainText('4 of 4 owned');
   const claim=blossom.getByRole('button',{name:'Claim 25 tokens',exact:true});
@@ -404,7 +417,8 @@ test('shop collection reward is explicit, refreshes the wallet and remains claim
   const balance=page.getByTestId('store-token-balance');
   await expect(balance).toContainText('525');
   await showFully(balance);
-  await page.reload().then(()=>waitForStoreArt(page));await openMore(page,'Collections');
+  await page.reload().then(()=>waitForStoreArt(page));
+  await openMore(page,'Collections',waitForCollectionArt);
   await showFully(blossom);
   await expect(receipt).toBeInViewport({ratio:1});
   await expect(balance).toContainText('525');
