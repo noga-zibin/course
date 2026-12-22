@@ -10,6 +10,7 @@ import {text,useApp} from './context';
 export function GameSearch(){
   const {p,run,openGame}=useApp();
   const [query,setQuery]=useState(''),[expanded,setExpanded]=useState(false),[active,setActive]=useState(-1);
+  const pendingSubmit=useRef<string|null>(null);
   const [attempt,setAttempt]=useState(0);
   const [response,setResponse]=useState<{query:string;scope:string;games:Game[];loading:boolean;error:string|null}>({query:'',scope:'',games:[],loading:false,error:null});
   const root=useRef<React.ComponentRef<typeof View>>(null),pressing=useRef(false),blurTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
@@ -35,10 +36,23 @@ export function GameSearch(){
     blurTimer.current=setTimeout(()=>{
       if(pressing.current)return;
       if(Platform.OS==='web'&&typeof document!=='undefined'&&(root.current as unknown as HTMLElement)?.contains(document.activeElement))return;
-      setExpanded(false);setActive(-1);
+      close();
     },Platform.OS==='web'?0:150);
   };
-  const choose=({game}:{game:Game})=>{setExpanded(false);setActive(-1);void run(()=>openGame(game.id));};
+  const close=()=>{pendingSubmit.current=null;setExpanded(false);setActive(-1);};
+  const choose=({game}:{game:Game})=>{close();void run(()=>openGame(game.id));};
+  const submit=()=>{
+    if(!visible)return;
+    if(suggestions.length)choose(suggestions[Math.max(0,active)]||suggestions[0]);
+    else if(gameSearchPrefix(query)&&(!current||response.loading))pendingSubmit.current=scope;
+  };
+  // A phone keyboard can submit during the debounce, before remote-only
+  // matches arrive. Typing, blur, Escape and account changes cancel it.
+  useEffect(()=>{
+    if(!visible||pendingSubmit.current!==scope||!current||response.loading)return;
+    pendingSubmit.current=null;
+    if(!response.error&&suggestions.length)choose(suggestions[0]);
+  },[visible,scope,current,response]);
   const retry=()=>{
     if(blurTimer.current)clearTimeout(blurTimer.current);
     setExpanded(true);
@@ -49,15 +63,15 @@ export function GameSearch(){
       accessibilityRole="combobox" accessibilityState={{expanded:visible}} autoCapitalize="none" autoCorrect={false} maxLength={120} returnKeyType="search" blurOnSubmit={false}
       {...(Platform.OS==='web'?{'aria-autocomplete':'list' as const,'aria-expanded':visible,'aria-controls':visible?listId:undefined,'aria-activedescendant':visible&&active>=0&&suggestions[active]?`${listId}-${suggestions[active].game.id}`:undefined}:{})}
       onFocus={()=>setExpanded(true)} onBlur={closeWhenOutside}
-      onChangeText={value=>{setQuery(value);setExpanded(true);setActive(-1);}}
+      onChangeText={value=>{pendingSubmit.current=null;setQuery(value);setExpanded(true);setActive(-1);}}
       onKeyPress={event=>{
         const key=event.nativeEvent.key;
-        if(key==='Escape'){event.preventDefault();setExpanded(false);setActive(-1);}
+        if(key==='Escape'){event.preventDefault();close();}
         else if(key==='ArrowDown'||key==='ArrowUp'){
           event.preventDefault();setExpanded(true);setActive(index=>suggestions.length?(key==='ArrowDown'?Math.min(index+1,suggestions.length-1):index<=0?suggestions.length-1:index-1):-1);
-        }else if(key==='Enter'&&visible&&suggestions.length){event.preventDefault();choose(suggestions[Math.max(0,active)]||suggestions[0]);}
+        }else if(key==='Enter'&&visible){event.preventDefault();submit();}
       }}
-      onSubmitEditing={()=>{if(visible&&suggestions.length)choose(suggestions[Math.max(0,active)]||suggestions[0]);}}/>
+      onSubmitEditing={submit}/>
     {visible&&<View style={{backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border,borderRadius:8,overflow:'hidden'}}>
       <ScrollView nativeID={listId} accessibilityRole={Platform.OS==='web'?'listbox':'list'} accessibilityLabel={copyText('Game suggestions')} keyboardShouldPersistTaps="handled" style={{maxHeight:330}}>
         {suggestions.map((match,index)=>{

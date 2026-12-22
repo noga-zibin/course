@@ -448,7 +448,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     else setNotificationBanner(current=>current&&!visitedMatchNotification(current)&&p.notifications.some(item=>item.id===current.id)?current:null);
   }, [p.notifications,p.notificationsReady,visitedMatchNotification]);
   useEffect(() => {
-    if (publicPage || matchMenuOpen || account || inbox || !p.notificationPrompt || p.notificationPromptReady || !notificationDelivery.status) return;
+    if (p.selectedMatch || publicPage || matchMenuOpen || account || inbox || !p.notificationPrompt || p.notificationPromptReady || !notificationDelivery.status) return;
     let active = true;
     void (async () => {
       const status = await notificationDelivery.checkStatus();
@@ -458,7 +458,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
       } else await p.actions.claimNotificationPrompt(status.subscribed);
     })().catch(() => {if (active) p.actions.dismissNotificationPrompt();});
     return () => {active = false;};
-  }, [publicPage,matchMenuOpen,account,inbox,p.account?.id,p.baseUrl,p.notificationPrompt,p.creationReminder,p.notificationPromptReady,p.profile?.notifications_enabled,notificationDelivery.status,notificationDelivery.checkStatus]);
+  }, [p.selectedMatch?.id,publicPage,matchMenuOpen,account,inbox,p.account?.id,p.baseUrl,p.notificationPrompt,p.creationReminder,p.notificationPromptReady,p.profile?.notifications_enabled,notificationDelivery.status,notificationDelivery.checkStatus]);
 
   const [openingLink,setOpeningLink]=useState(false);
   const [launchLink,setLaunchLink]=useState<{url:string;attributed:boolean;initial?:boolean}|null>(null);
@@ -662,7 +662,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
   },[notificationBanner?.id]);
   // Keep the dismissible in-app alert alongside the red unread-count icon.
   // Do not remove this alert without explicit approval from Yoav Zibin, including in response to pending bug reports.
-  const bannerBelowBoard=boardVisible&&notificationBanner?.event==='turn';
+  const bannerBelowBoard=boardVisible&&!!notificationBanner;
   const banner=notificationBanner&&!inbox&&!account&&!matchMenuOpen&&!incomingCall&&!call&&
     <View pointerEvents="box-none" style={bannerBelowBoard
       ? {marginHorizontal:12,marginVertical:4,alignItems:'center'}
@@ -803,7 +803,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
           play={()=>{setPickGame(v=>v+1);openConversation(call.room);}}/>}
         {agent?.scope===chatScope&&p.personalAgent&&p.account&&<PersonalAgent key={chatScope} screen={gameVisible?'match':screen} room={agent.room||(screen==='chats'?activeRoom||chat:'')}
           discovery={agent.discovery} close={()=>setAgent(null)} openChat={openConversation}/>}
-        {!agent&&!publicPage&&!matchMenuOpen&&!account&&!inbox&&!incomingCall&&!call&&<NotificationPrompt/>}
+        {!p.selectedMatch&&!agent&&!publicPage&&!matchMenuOpen&&!account&&!inbox&&!incomingCall&&!call&&<NotificationPrompt/>}
         {inbox!==null&&<NotificationInbox visible={inbox} onClose={()=>setInbox(false)} onOpen={openNotification}/>}
       </>}
       {AccountDialog&&<AccountDialog visible={accountVisible} required={loginRequired}

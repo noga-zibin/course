@@ -155,7 +155,6 @@ test('a wrong code shows the correction beside the phone-sized login form',async
   await page.route('**/auth/email/start',route=>route.fulfill({json:{verification_id:'fixture-code'}}));
   await page.route('**/auth/email/verify',route=>route.fulfill({status:400,json:{code:'wrong_code',detail:'wrong code'}}));
   await page.goto('/');
-  await page.getByRole('button',{name:'More options',exact:true}).click();
   await page.getByRole('button',{name:'Continue with: Email',exact:true}).click();
   await page.getByRole('textbox',{name:'Email',exact:true}).fill('player@example.test');
   await page.getByRole('button',{name:'Send code',exact:true}).click();
@@ -183,7 +182,6 @@ test('a sign-in link confirmation belongs only to the address that requested it'
     await route.fulfill({json:{expires_in_seconds:900}});
   });
   await page.goto('/');
-  await page.getByRole('button',{name:'More options',exact:true}).click();
   await page.getByRole('button',{name:'Continue with: Email',exact:true}).click();
   const email=page.getByRole('textbox',{name:'Email',exact:true});
   const send=page.getByRole('button',{name:'Email me a sign-in link',exact:true});
@@ -217,6 +215,8 @@ test('the homepage requires login, orders providers first and confirms guest sig
   await page.goto('/');
   const login=page.getByRole('dialog');
   await expect(login).toBeVisible();
+  await expect(login.getByRole('button',{name:'Continue with: Email',exact:true})).toBeInViewport({ratio:1});
+  if(info.project.name!=='mobile')await expect(login.getByRole('button',{name:'Community rules',exact:true})).toBeInViewport({ratio:1});
   await expect(login.getByTestId('login-language').locator('svg')).toBeVisible();
   await expect(login.getByRole('button',{name:'More options',exact:true}).locator('svg')).toBeVisible();
   await expect(login.getByRole('button',{name:'Close dialog',exact:true})).toHaveCount(0);
@@ -259,7 +259,7 @@ test('the homepage requires login, orders providers first and confirms guest sig
   await expect(login.getByRole('button',{name:'Continue with GitHub'})).toHaveCount(0);
   await login.getByRole('button',{name:'More options'}).click();
   const methods=login.getByRole('button',{name:/^(Test Google sign-in|Continue with (GitHub|Discord)|Continue with: (Email|Phone number)|Play as guest)$/});
-  await expect(methods).toHaveText(['Test Google sign-in','Play as guest','Continue with GitHub','Continue with Discord','Email','Phone number']);
+  await expect(methods).toHaveText(['Test Google sign-in','Email','Play as guest','Continue with GitHub','Continue with Discord','Phone number']);
   const guest=login.getByRole('button',{name:'Play as guest',exact:true});
   await guest.click();
   const confirmation=login.getByTestId('confirm-guest-login');
@@ -836,7 +836,6 @@ test('relay delivery guidance appears only for an active Apple relay code reques
   await page.route('**/auth/email/start', route => route.fulfill({json: {verification_id: 'fixture-verification'}}));
   await page.goto('/');
   const login = page.getByRole('dialog', {name: 'Log in', exact: true});
-  await page.getByRole('button',{name:'More options',exact:true}).click();
   await login.getByRole('button', {name: 'Continue with: Email', exact: true}).click();
   const email = login.getByRole('textbox', {name: 'Email', exact: true});
   const send = login.getByRole('button', {name: 'Send code', exact: true});
@@ -868,7 +867,6 @@ test('a dedicated review address signs in directly without a code or personal li
   }}));
   await page.goto('/');
   const login=page.getByRole('dialog',{name:'Log in',exact:true});
-  await page.getByRole('button',{name:'More options',exact:true}).click();
   await login.getByRole('button',{name:'Continue with: Email',exact:true}).click();
   await login.getByRole('textbox',{name:'Email',exact:true}).fill('fixture@review.buildplay.fun');
   const direct=login.getByRole('button',{name:'Log in',exact:true});

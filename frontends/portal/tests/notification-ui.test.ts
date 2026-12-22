@@ -92,6 +92,18 @@ test('the first confirmed multiplayer handoff prompts once and persists the acco
   }finally{f.restore();}
 });
 
+test('a queued reminder can be claimed after leaving even if the opponent replied',async()=>{
+  const f=await fixture();try{
+    await f.store.actions.submitMove({cell:0});
+    f.setMatch({...after,turn_of_player_indices:[0]});
+    await f.store.actions.refreshMatch();
+    f.store.actions.clearMatch();
+    assert.equal(f.profiles.alice.notification_prompt_seen,false);
+    await f.store.actions.claimNotificationPrompt();
+    assert.equal(f.store.getSnapshot().notificationPromptReady,true);
+  }finally{f.restore();}
+});
+
 test('a turn prompt survives a poll of the same turn but closes when the active seats change',async()=>{
   const f=await fixture();try{
     await f.store.actions.submitMove({cell:0});

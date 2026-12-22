@@ -104,6 +104,17 @@ test('catalog keeps recent/popular discovery and offers bounded name suggestions
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
 });
 
+test('submitting before remote suggestions arrive opens the result once',async({page,request})=>{
+  await loginAs(page,await createUser(request,uniqueName('Quick search')));
+  const observed=await catalog(page);
+  await page.goto('/portal#games');
+  const search=page.getByRole('combobox',{name:'Search games',exact:true});
+  await search.fill('arctic fox');
+  await search.press('Enter');
+  await expect(page.getByRole('heading',{name:'Cobalt Foxtrot',exact:true})).toBeVisible();
+  expect(observed.opens).toEqual([games[5].id]);
+});
+
 test('late suggestions cannot replace newer typing and a real suggestion tap opens the chosen game',async({page,request},info)=>{
   await loginAs(page,await createUser(request,uniqueName('Search suggestions player')));
   await page.setViewportSize({width:info.project.name==='mobile'?390:1440,height:844});

@@ -54,7 +54,7 @@ function StoreAvatar({uri,label,size,eager}:{uri:string;label:string;size:number
   const immediate=eager||loaded||Platform.OS!=='web'||typeof IntersectionObserver==='undefined';
   const {near,anchor}=useNearViewport(immediate);
   useEffect(()=>{if(near)setLoaded(true);},[near]);
-  return <View {...anchor} testID="store-avatar-art" style={{width:size,height:size}}>
+  return <View {...anchor} testID="store-avatar-art" style={{width:size,height:size,borderRadius:size/2,backgroundColor:colors.raised}}>
     {(immediate||near)&&<StoreGridImage source={{uri}} accessibilityLabel={label} style={[s.picture,{width:size,height:size,borderRadius:size/2}]}/>}
   </View>;
 }

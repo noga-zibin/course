@@ -534,12 +534,13 @@ test('a single friend code previews the player before opening a direct chat',asy
   });
   await page.goto('/portal#chats');
   await page.getByRole('button',{name:'New chat',exact:true}).click();
+  await expect(page.getByLabel('Friend’s user code')).toHaveAttribute('placeholder','Friend’s user code');
   await page.getByLabel('Friend’s user code').fill(friend.user_code.toUpperCase());
   await expect(page.getByText(friend.display_name,{exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Open conversation',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Start chat',exact:true})).toBeEnabled();
   expect(await people()).not.toEqual(expect.arrayContaining([expect.objectContaining({id:friend.id,is_friend:true})]));
-  await page.getByRole('button',{name:'Start chat',exact:true}).click();
+  await page.getByText(friend.display_name,{exact:true}).click();
   await expect.poll(historyLoaded).toBe(true);
   await checkNewConversation(page);
   await expect(page.getByTestId('chat-bar').getByRole('button',{name:friend.display_name,exact:true})).toBeVisible();

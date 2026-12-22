@@ -195,7 +195,8 @@ export class PortalStore {
           (update.selectedMatch?.id !== this.state.selectedMatch?.id || !update.selectedMatch?.pending || update.selectedMatch.conflict)) {
         update.error = null;
       }
-      if (this.state.notificationPrompt && !this.state.creationReminder && !sameTurn(this.state.selectedMatch, update.selectedMatch)) {
+      // Keep an unclaimed reminder queued until the player leaves the board.
+      if (this.state.notificationPromptReady && !this.state.creationReminder && !sameTurn(this.state.selectedMatch, update.selectedMatch)) {
         update.notificationPrompt = false;
         update.notificationPromptReady = false;
       }
@@ -991,6 +992,10 @@ export class PortalStore {
     if (this.refreshPromise) return this.refreshPromise;
     const guard = this.capture(), generation = this.generation;
     const pending = (async () => {
+      // Login methods do not depend on catalog capabilities. Start this read
+      // before waiting for discovery and reuse it in the normal refresh.
+      const fetchAuth=()=>this.read('/auth/config').then(authConfig=>{guard();this.patch({authConfig});});
+      const visitorAuth=startup&&!this.localOnly&&!this.state.account ? fetchAuth().catch(()=>{}) : undefined;
       if(capabilities)await capabilities;
       if(!startup) {
         await this.reloadData();
@@ -1009,7 +1014,7 @@ export class PortalStore {
       const catalogFirst = startup && !this.state.selectedMatch && this.state.pending === 0;
       if (!catalogFirst) await syncAccountWork();
       guard();
-      const updateAuth=()=>this.read('/auth/config').then(authConfig=>{guard();this.patch({authConfig});});
+      const updateAuth=()=>visitorAuth??fetchAuth();
       if (this.state.selectedMatch) {
         if (startup) await this.startOfflineDownloads();
         guard();

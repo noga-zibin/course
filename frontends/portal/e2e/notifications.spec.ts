@@ -1,5 +1,5 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
-import {expectTurnName,expectPaintedMarks,showFully,selectDrawerItem,ensureMatchMenuClosed,ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
+import {expectTurnName,expectPaintedMarks,showFully,selectDrawerItem,ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
 import {test,expect,type APIRequestContext,type Page} from '@playwright/test';
 import {logoutAndSignIn,seedAccounts,verifiedSignInFixtures} from './auth-fixtures';
 
@@ -412,7 +412,7 @@ test('the inbox updates automatically, keeps one named opponent update per match
   await page.screenshot({path:info.outputPath('notification-new-turn.png')});
 });
 
-test('a guest opens the invitation without an empty list and can play again when the host replies during the prompt',async({page,request},info)=>{
+test('a guest opens the invitation without an empty list and can play again when the host replies without a blocking prompt',async({page,request},info)=>{
   const host=await createUser(request,uniqueName('Invitation host'));
   const match=await createMatch(request,host,await createGame(request,uniqueName('Guest handoff')));
   await verifiedSignInFixtures(page,[]);
@@ -444,15 +444,11 @@ test('a guest opens the invitation without an empty list and can play again when
   await submit.click().then(()=>expect(first).toBeEnabled({timeout:15000}));
   expect(await page.locator('html').getAttribute('data-empty-matches')).toBeNull();
   const prompt=page.getByRole('heading',{name:'Know when it’s your turn',exact:true});
-  // The prompt mounts after the server confirms the move. Let the gallery
-  // observe the dialog's fade from its start, even on a slow confirmation.
-  await first.click().then(()=>prompt.waitFor());
-  await expect(prompt).toBeVisible();
-  const enable=page.getByRole('button',{name:'Enable notifications',exact:true});
-  await expect(enable).toBeEnabled();
-  await expect(enable).toBeInViewport({ratio:1});
-  await expect(page.getByRole('button',{name:'Not now',exact:true})).toBeInViewport({ratio:1});
-  await page.screenshot({path:info.outputPath('guest-invite-turn-prompt.png')});
+  await first.click();
+  await expectPaintedMarks(page,1);
+  await expectTurnName(page,host.display_name);
+  await expect(prompt).toHaveCount(0);
+  await expect(page.getByRole('heading',{name:'Match updates',exact:true})).toHaveCount(0);
   await move(request,host,match.id,3,1);
   const second=page.getByRole('button',{name:'Cell 2',exact:true});
   await expect(prompt).toHaveCount(0,{timeout:15000}).then(()=>expect(second).toBeEnabled());
@@ -468,7 +464,7 @@ test('a guest opens the invitation without an empty list and can play again when
   expect(await page.evaluate(()=>(window as any).__notificationPrompts)).toBe(0);
 });
 
-test('first confirmed turn handoff asks once and profile controls register and disable web push',async({page,request},info)=>{
+test('first confirmed turn handoff leaves the board interactive and profile controls register and disable web push',async({page,request},info)=>{
   const alice=await createUser(request,uniqueName('Notification player')),bob=await createUser(request,uniqueName('Other player'));
   const match=await createMatch(request,bob,await createGame(request,uniqueName('Consent game')));await acceptInvite(request,bob,alice,match.id);
   await fakeWebPush(page);await loginAs(page,alice);
@@ -486,19 +482,9 @@ test('first confirmed turn handoff asks once and profile controls register and d
   };
   await playCell('Cell 1');
   const prompt=page.getByRole('heading',{name:'Know when it’s your turn',exact:true});
-  // The response can precede the dialog mount. Check the menu immediately,
-  // then let the gallery see the prompt before it waits for the fade.
-  await expect(page.getByRole('dialog',{name:'Match menu',exact:true})).toHaveCount(0).then(()=>prompt.waitFor());
-  await expect(prompt).toBeVisible();
-  const enable=page.getByRole('button',{name:'Enable notifications',exact:true});
-  const defer=page.getByRole('button',{name:'Not now',exact:true});
-  await expect(enable).toBeEnabled();
-  await expect(enable).toBeInViewport({ratio:1});
-  await expect(defer).toBeInViewport({ratio:1});
-  await page.screenshot({path:info.outputPath('first-turn-prompt.png')});
+  await expectTurnName(page,bob.display_name);
+  await expect(prompt).toHaveCount(0);
   expect(await page.evaluate(()=>(window as any).__notificationPrompts)).toBe(0);
-  await defer.click();
-  await ensureMatchMenuClosed(page);
   const moved=await request.post(`/matches/${match.id}/moves`,{headers:headers(bob),data:{move:{cell:3},expected_move_count:1}});expect(moved.ok()).toBeTruthy();
   await playCell('Cell 2');
   await expect(prompt).toHaveCount(0);

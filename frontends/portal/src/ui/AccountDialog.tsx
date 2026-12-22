@@ -152,6 +152,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
   const openResource=(url:string)=>act(()=>Platform.OS!=='web'&&openPlayerUrl?openPlayerUrl(url):Linking.openURL(url));
   const googleClientId=p.authConfig?.google_client_id;
   const verifiedMethods=[...(p.authConfig?.email_login_enabled?[{value:'email',label:t('ui.auth.email','Email')}]:[]),...(p.authConfig?.phone_login_enabled?[{value:'phone',label:t('ui.auth.phone','Phone number')}]:[])];
+  const secondaryMethods=verifiedMethods.filter(item=>item.value!=='email');
   const methods=[...verifiedMethods,...(!p.account?[{value:'guest',label:t('ui.auth.guest','Guest')}]:[])];
   const oauthProviders=configuredOAuthProviders(p.authConfig);
   const priorityProviders=['apple','github','discord'];
@@ -261,7 +262,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
   const googleSuccess=copyText('Google login verified and linked.');
   const bonusMessage=t('ui.auth.verified_bonus','Get 10 tokens with your first verified login, then 10 on each later day you visit, up to 100 free tokens total. Days do not need to be consecutive. Guests receive no free tokens.');
   // Google Identity Services caps its web button at 400px.
-  const providerGroup = {gap: 10, width: '100%', maxWidth: Platform.OS === 'web' && googleClientId ? 400 : undefined, alignSelf: 'center'} as const;
+  const providerGroup = {gap: required?8:10, width: '100%', maxWidth: Platform.OS === 'web' && googleClientId ? 400 : undefined, alignSelf: 'center'} as const;
   const providerButtons = loginProviders.map(provider => <OAuthProviderButton key={provider.name}
     provider={provider.name} label={copyText('Continue with {v0}', {v0: provider.label})} onPress={() => startOAuth(provider.name)}/>);
   const chooseMethod=(value:string)=>{
@@ -425,8 +426,14 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
       />}
       {required&&<>
         {providerButtons.filter((_,i)=>loginProviders[i].name==='apple')}
-        <Button selected={selected==='guest'} onPress={()=>chooseMethod('guest')}>{copyText('Play as guest')}</Button>
-        {(verifiedMethods.length>0||loginProviders.some(provider=>provider.name!=='apple'))&&
+        <Row style={{alignItems:'stretch'}}>
+          {p.authConfig?.email_login_enabled&&<View style={{flex:1}}>
+            <Button selected={selected==='email'} label={t('ui.auth.login_method','Continue with')+': '+t('ui.auth.email','Email')}
+              onPress={()=>chooseMethod('email')}>{t('ui.auth.email','Email')}</Button>
+          </View>}
+          <View style={{flex:1}}><Button selected={selected==='guest'} onPress={()=>chooseMethod('guest')}>{copyText('Play as guest')}</Button></View>
+        </Row>
+        {(secondaryMethods.length>0||loginProviders.some(provider=>provider.name!=='apple'))&&
           <Button compact secondary icon={<NavigationGlyph kind={more?'chevronUp':'chevronDown'} size={16}/>} expanded={more} label={copyText('More options')} onPress={()=>{
             if(selected)chooseMethod('');
             setMore(!more);
@@ -434,7 +441,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
         {more&&providerButtons.filter((_,i)=>loginProviders[i].name!=='apple')}
       </>}
     </View>}
-    {allowed&&methods.length>0&&<View style={{gap:18}} onLayout={event=>{
+    {allowed&&methods.length>0&&(!required||more||!!selected)&&<View style={{gap:18}} onLayout={event=>{
       // Reveal the newly opened form once. Don't move it again as the player types.
       if(!required||!selected||revealMethod.current!==selected)return;
       revealMethod.current='';
@@ -446,8 +453,8 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
         }
       });
     }}>
-      {(!required||more&&verifiedMethods.length>0)&&<Choices label={t('ui.auth.login_method','Continue with')} value={selected??''}
-        options={required?verifiedMethods:methods} onChange={chooseMethod}/>}
+      {(!required||more&&secondaryMethods.length>0)&&<Choices label={t('ui.auth.login_method','Continue with')} value={selected??''}
+        options={required?secondaryMethods:methods} onChange={chooseMethod}/>}
       {selected==='guest'&&(required?<Card testID="confirm-guest-login">
         <Copy small muted>{copyText('Guests get no free tokens and may lose access if they switch devices.')}</Copy>
         {guestForm}

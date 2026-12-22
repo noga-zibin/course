@@ -190,14 +190,17 @@ function FriendCode({open}:{open:(ids:string[])=>Promise<void>}){
     },err=>{if(active)setError(err.message);}),200);
     return ()=>{active=false;clearTimeout(timer);};
   },[api,code]);
-  return <View style={{gap:8}}><Field label={copyText('Friend’s user code')} autoCapitalize="none" autoCorrect={false} maxLength={128}
+  const startChat=()=>perform(()=>run(async()=>{
+    const friend=await api('PUT','/friends/'+code);await open([friend.id]);
+  }));
+  return <View style={{gap:8}}><Field label={copyText('Friend’s user code')} placeholder={copyText('Friend’s user code')} autoCapitalize="none" autoCorrect={false} maxLength={128}
     value={code} onChangeText={value=>{setPerson(null);setError('');setCode(value.trim().toLowerCase());}}/>
     {!!error&&<Notice error>{error}</Notice>}
     {person&&<Row>
-      <PlayerIdentity profile={person} label={person.display_name} presence={person.id} style={{flex:1}}/>
-      <Button compact disabled={pending} onPress={()=>perform(()=>run(async()=>{
-        const friend=await api('PUT','/friends/'+code);await open([friend.id]);
-      }))}>{copyText('Start chat')}</Button></Row>}
+      <Pressable style={{flex:1}} accessibilityRole="button" accessibilityLabel={person.display_name} disabled={pending} onPress={startChat}>
+        <PlayerIdentity profilePress={false} profile={person} label={person.display_name} presence={person.id}/>
+      </Pressable>
+      <Button compact disabled={pending} onPress={startChat}>{copyText('Start chat')}</Button></Row>}
   </View>;
 }
 function DraftPhoto({item}:{item:DraftItem}){
@@ -983,15 +986,18 @@ function Inbox({onRoomChange,onPageBack,matchReactionId,initialMembers,shared,re
   const activeRoom=compose?null:room;
   const missed=p.attentionCounts?.calls??0;
   const conversationList=<View style={s.listContent}>
-      {!compose&&p.presentation?.menu.includes('calls')!==false&&<Row>
+      <Row>
+        <Button compact icon={<NavigationGlyph kind={compose?'chevronDown':'plus'} size={18}/>} onPress={()=>{setCompose(!compose);setRoom(null);if(room)onRoomChange?.('');}}>{compose?copyText('Inbox'):copyText('New chat')}</Button>
+        {!compose&&p.presentation?.menu.includes('calls')!==false&&<>
         <Button testID="chat-calls" compact secondary icon={<NavigationGlyph kind="calls" size={18}/>}
           onPress={()=>navigate('calls')}>{pageLabels.calls()}</Button>
         {missed>0&&<Copy>{missed} · {copyText('Missed')}</Copy>}
-      </Row>}
+        </>}
+      </Row>
       {!!shared?.length&&<Row><Copy>{copyText('Choose a conversation for your shared items.')}</Copy><Button compact secondary onPress={()=>run(async()=>{await removeShared?.();})}>{copyText('Discard share')}</Button></Row>}
       {(Platform.OS!=='web'||!!p.authConfig?.google_client_id)&&<Copy small muted>{copyText("Importing saves contact names, emails and phone numbers to your BuildPlay account. You’ll be notified when a contact is found on BuildPlay.")}</Copy>}
       {!compose && <Copy small muted>{copyText('Open New chat to find your saved contacts.')}</Copy>}
-      <Row><Button compact onPress={()=>{setCompose(!compose);setRoom(null);if(room)onRoomChange?.('');}}>{compose?copyText('Inbox'):copyText('New chat')}</Button>
+      <Row>
         {Platform.OS==='web'
           ? <GoogleContactsButton googleId={p.authConfig?.google_client_id} onImport={importContacts} busy={importing}/>
           : <Button compact secondary disabled={importing} onPress={()=>importContacts(readContacts)}>{copyText('Import contacts')}</Button>}

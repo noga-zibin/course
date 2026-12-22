@@ -1,5 +1,5 @@
 import React, {useEffect, useState} from 'react';
-import {Image, Platform, type ImageProps} from 'react-native';
+import {Image, Platform, StyleSheet, View, type ImageProps} from 'react-native';
 
 // Static images share the server's visitor queue. A tab switch can mount
 // 25 different frames at once. Leave room for the preview and other reads.
@@ -32,10 +32,14 @@ function WebGridImage(props: ImageProps) {
     startNext();
     return release;
   }, []);
-  return finish ? <Image {...props} onLoadEnd={() => {
+  if (!finish) {
+    const {width,height,borderRadius,position,top,left} = StyleSheet.flatten(props.style) || {};
+    return <View pointerEvents="none" style={{width,height,borderRadius,position,top,left,backgroundColor:'#ffffff10'}}/>;
+  }
+  return <Image {...props} onLoadEnd={() => {
     finish();
     props.onLoadEnd?.();
-  }}/> : null;
+  }}/>;
 }
 
 export const StoreGridImage = Platform.OS === 'web' ? WebGridImage : Image;
