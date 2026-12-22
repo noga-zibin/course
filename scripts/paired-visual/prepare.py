@@ -251,7 +251,10 @@ path.write_text(path.read_text().replace('void client.read().then(value',
 # and background services for a simulated invitation.
 app=(portal/'src/App.tsx').read_text()
 invite=next(line.strip() for line in app.splitlines() if line.strip().startswith('{pendingInvite&&!p.account&&invitePreview?.usable&&'))
-loading=next(line.strip() for line in app.splitlines() if line.strip().startswith('{!p.ready || loadingInvite')).split(' ? ',1)[1]
+# Match the invitation-aware loading view independently of the startup guards.
+loading_views=re.findall(r'\?\s*(<View style=\{s\.loading\}>.*?\{loadingInvite\?.*?</View>)',app)
+assert len(loading_views)==1, 'Expected one invitation-aware loading view in App.tsx'
+loading=loading_views[0]
 storage=next(line.strip() for line in app.splitlines() if line.strip().startswith('{p.storageError &&'))
 (portal/'entryState.tsx').write_text("""
 import React from 'react';
