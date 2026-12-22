@@ -142,7 +142,7 @@ substitute(
   'setCall(null);setIncomingCall(null);',
   'setCall((globalThis as any).demoCall);setIncomingCall(null);',
 );
-substitute('App.tsx', "useState<Screen|'match'>('games')", 'useState<Screen|'match'>((globalThis as any).demoScreen)');
+substitute('App.tsx', "useState<Screen|'match'>('games')", "useState<Screen|'match'>((globalThis as any).demoScreen)");
 substitute('App.tsx', "[chat,setChat]=useState('')", '[chat,setChat]=useState((globalThis as any).demoRoom)');
 // Reuse the actual call document and tile placement. Substitute two local camera inputs.
 const photo = fs.readFileSync('store/capture/callers.jpg').toString('base64');
