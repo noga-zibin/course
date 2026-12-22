@@ -1,7 +1,7 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {test,expect,type Locator,type Page} from '@playwright/test';
 import copy from '../src/platform/ui-copy.json';
-import {expectPaintedMarks,createGame,createUser,loginAs,selectDrawerItem,showFully,waitForStoreAvatars,waitForStoreFrames,stubEmptyInbox,uniqueName} from './helpers';
+import {expectPaintedMarks,createGame,createUser,createUserWithFixedAvatar,loginAs,selectDrawerItem,showFully,waitForStoreAvatars,waitForStoreFrames,stubEmptyInbox,uniqueName} from './helpers';
 
 const hugeBalance=9_876_543_210_123;
 function notificationPage(count:number,turn={title:'Your turn',body:'A match is waiting.'}){
@@ -86,7 +86,7 @@ test('the Store shows the exact wallet balance and updates it when a purchase su
 });
 
 test('the Store reconciles purchase conflicts with the server wallet and disables unaffordable items', async ({page,request},info)=>{
-  const user=await createUser(request,'Store purchase conflict fixture');
+  const user=await createUserWithFixedAvatar(request,'Store purchase conflict fixture');
   await loginAs(page,user);
   let wallet={token_balance:100,owned_cosmetic_ids:[] as string[],equipped_cosmetic_ids:[] as string[]};
   const purchases:string[]=[];

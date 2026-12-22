@@ -120,6 +120,20 @@ export async function expectReplyAboveKeyboard(page:Page,input:Locator,send:Loca
 }
 
 export async function createUser(request:APIRequestContext,name:string){const response=await request.post('/users',{data:{display_name:name}});expect(response.ok()).toBeTruthy();return response.json();}
+
+// Keep the initial portrait and subsequent profile refreshes identical.
+export async function createUserWithFixedAvatar(request:APIRequestContext,name:string){
+  const user=await createUser(request,name);
+  const picture_url='/static/avatars/users/cat/cat-natural-party-hat-happy.png';
+  const response=await request.post('/me/avatar',{
+    headers:{'X-User-Id':user.id,'X-User-Password':user.password},
+    data:{picture_url},
+  });
+  expect(response.ok()).toBeTruthy();
+  expect((await response.json()).picture_url).toBe(picture_url);
+  return {...user,picture_url};
+}
+
 export async function createGame(request:APIRequestContext,name:string,openSeat=false,
                                  supportedMatchKinds?:('computer'|'pass_and_play'|'multiplayer')[]){
   const payload=JSON.parse(fs.readFileSync(path.resolve(__dirname,`../../../games/declarative/tictactoe.json`),'utf8'));

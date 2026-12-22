@@ -1,6 +1,6 @@
 import {stubDailyChallenge} from './daily-challenge';
 import {stubAccountCatalog,stubCatalogRows,waitForAccountCatalog} from './account-catalog';
-import {expectTurnName,expectPaintedMarks,showFully,selectDrawerItem,checkDrawer,currentMatchId,ensureMatchMenuOpen,ensureMatchMenuClosed,createGame,createUser,loginAs,E2E_ADMIN_HEADERS,uniqueName} from './helpers';
+import {expectTurnName,expectPaintedMarks,showFully,selectDrawerItem,checkDrawer,currentMatchId,ensureMatchMenuOpen,ensureMatchMenuClosed,createGame,createUser,createUserWithFixedAvatar,loginAs,E2E_ADMIN_HEADERS,uniqueName} from './helpers';
 import {test,expect,Page,APIRequestContext,type Locator} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
@@ -10,7 +10,7 @@ import messages from '../src/platform/ui-messages.json';
 test.use({serviceWorkers:'allow'});
 
 const fixture=JSON.parse(readFileSync(path.resolve(__dirname,'../../../games/declarative/tictactoe.json'),'utf8'));
-test.beforeEach(async({baseURL,page,request},info)=>{if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Portal acceptance tests require a disposable loopback server.');if(/^(?:host controls|short screens|empty fitted|browser Back from a local|full localized|a delayed browser Back|bundled public-state|a genuinely finished)/.test(info.title))await loginAs(page,await account(request,'Player 1'));});
+test.beforeEach(async({baseURL,page,request},info)=>{if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Portal acceptance tests require a disposable loopback server.');if(/^(?:host controls|empty fitted|browser Back from a local|full localized|a delayed browser Back|bundled public-state|a genuinely finished)/.test(info.title))await loginAs(page,await account(request,'Player 1'));});
 async function account(request:APIRequestContext,name:string){const response=await request.post('/users',{data:{display_name:name}});expect(response.ok()).toBeTruthy();return response.json();}
 async function game(request:APIRequestContext,name:string){const id=await createGame(request,name);const response=await request.get(`/games/${id}`);expect(response.ok(),await response.text()).toBeTruthy();return response.json();}
 
@@ -136,7 +136,8 @@ test('host controls and the offline starter game retain all eight languages with
   expect(await saves()).toEqual(original);
 });
 
-test('short screens refit the complete board after rotation and resizing without page scrolling',async({page},info)=>{
+test('short screens refit the complete board after rotation and resizing without page scrolling',async({page,request},info)=>{
+  await loginAs(page,await createUserWithFixedAvatar(request,'Player 1'));
   await page.setViewportSize({width:390,height:844});await page.goto('/portal#local');
   await page.getByRole('button',{name:'Pass and play',exact:true}).click();
   const board=page.getByLabel('Game board. Use pieces and highlighted destinations.');
