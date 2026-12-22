@@ -820,11 +820,21 @@ test('direct chat and call profiles show the same public badges, outfit and curr
   await verifyProfile();
 });
 
-test('personal agent in chat retries initial load, dismisses a game and confirms a reminder',async({page,request},info)=>{
+function agentEntry(page:Page){
+  return page.viewportSize()!.width<820
+    ?page.getByTestId('chat-bar').getByRole('button',{name:'Personal agent'})
+    :page.getByTestId('toolbar-agent');
+}
+
+async function enablePersonalAgent(page:Page){
   await page.route('**/storage/capabilities*',async route=>{
     const response=await route.fetch();
     await route.fulfill({response,json:{...await response.json(),personal_agent:true}});
   });
+}
+
+test('personal agent in chat retries initial load, dismisses a game and confirms a reminder',async({page,request},info)=>{
+  await enablePersonalAgent(page);
   const decisions:{token:string;accept:boolean}[]=[];
   const now=await page.evaluate(()=>new Date(2026,11,19,10,15).getTime());
   await page.clock.setFixedTime(now);
@@ -856,7 +866,7 @@ test('personal agent in chat retries initial load, dismisses a game and confirms
       action:{kind:'remind',id:'game',label:'Tic-tac-toe',minutes:15,interval:60,token:'timer'}}});
   });
   await openRoom(page,await createUser(request,'Sam'),false,now);
-  const entry=page.viewportSize()!.width<820?page.getByTestId('chat-bar').getByRole('button',{name:'Personal agent'}):page.getByTestId('toolbar-agent');
+  const entry=agentEntry(page);
   await expect(entry).toBeInViewport({ratio:1});
   await entry.click();
   const dialog=page.getByRole('dialog').filter({hasText:'Personal agent'});
@@ -919,11 +929,41 @@ test('personal agent in chat retries initial load, dismisses a game and confirms
   await expect(page.getByText('Join call',{exact:true})).toBeVisible();
 });
 
+test('personal agent keeps older undated messages above the first dated exchange',async({page,request},info)=>{
+  await enablePersonalAgent(page);
+  const stamp=await page.evaluate(()=>new Date(2026,11,19,10,15).getTime());
+  await page.clock.setFixedTime(stamp);
+  // Stored conversations can predate timestamps. Never put Today above
+  // those messages or invent times for them.
+  const history=[
+    {role:'user',text:'Who did I play last time?'},
+    {role:'assistant',text:'You played Ada.'},
+    {role:'user',text:'When can we play again?',stamp},
+    {role:'assistant',text:'Ada is free on Friday.',stamp},
+  ];
+  await page.route('**/personal-agent',route=>route.fulfill({json:{history,busy:false,action:null,version:'1'}}));
+  await openRoom(page,await createUser(request,'Sam'),false,stamp);
+  await agentEntry(page).click();
+  await page.getByRole('button',{name:'Allow and continue'}).click();
+  const transcript=page.getByTestId('agent-history');
+  const today=transcript.getByRole('heading');
+  await expect(today).toHaveText(['Today']);
+  await expect(page.getByTestId('agent-pinned-day')).toHaveCount(0);
+  const lines=history.map(row=>transcript.getByText(row.text,{exact:true}));
+  lines.splice(2,0,today);
+  let bottom=0;
+  for(const line of lines){
+    await expect(line).toBeInViewport({ratio:1});
+    const box=(await line.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(bottom);
+    bottom=box.y+box.height;
+  }
+  await expect(transcript.getByText(/10:15/)).toHaveCount(2);
+  await page.screenshot({path:info.outputPath('agent-undated-history.png')});
+});
+
 test('revoke personal agent sharing from Account and reopen chat without consent',async({page,request},info)=>{
-  await page.route('**/storage/capabilities*',async route=>{
-    const response=await route.fetch();
-    await route.fulfill({response,json:{...await response.json(),personal_agent:true}});
-  });
+  await enablePersonalAgent(page);
   let requests=0;
   await page.route('**/personal-agent',route=>{
     requests++;
@@ -935,7 +975,7 @@ test('revoke personal agent sharing from Account and reopen chat without consent
   await openRoom(page,account,false,now);
   const button=(name:string)=>page.getByRole('button',{name,exact:true});
   const narrow=page.viewportSize()!.width<820;
-  const enter=narrow?page.getByTestId('chat-bar').getByRole('button',{name:'Personal agent'}):page.getByTestId('toolbar-agent');
+  const enter=agentEntry(page);
   await enter.click();
   await button('Allow and continue').click();
   await expect(page.getByRole('dialog').getByPlaceholder('Ask me anything…')).toBeEditable();
