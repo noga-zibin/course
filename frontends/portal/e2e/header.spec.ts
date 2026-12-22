@@ -396,9 +396,16 @@ for(const locale of ['en','ar'])test(`menu header keeps controls readable with l
     await page.getByTestId('header-notifications').click();
     await expect(page.getByRole('heading',{name:translated('Notifications',locale),exact:true})).toBeVisible();
     await refreshed;
-    const first=page.getByRole('button',{name:title+'. '+body,exact:true}).first();
-    await expect(first).toBeInViewport({ratio:1});
+    const alerts=page.getByRole('button',{name:title+'. '+body,exact:true});
+    await expect(alerts.first()).toBeInViewport({ratio:1});
+    await expect(alerts.nth(1)).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath(`header-inbox-${locale}-${nextBalance}.png`)});
+    // The localized turn body wraps at compact widths. Keep the opening view
+    // and show the next two cards in full, including the dates below the fold.
+    await alerts.nth(3).evaluate(node=>node.scrollIntoView({block:'end',inline:'nearest',behavior:'instant'}));
+    await expect(alerts.nth(2)).toBeInViewport({ratio:1});
+    await expect(alerts.nth(3)).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath(`header-inbox-scrolled-${locale}-${nextBalance}.png`)});
     await closeTopDialog(page,translated('Close dialog',locale));await openMatchMenu(page);
     for(const width of [320,390,799,800,1024,1279,1280,1440]){
       await page.setViewportSize({width,height:844});
