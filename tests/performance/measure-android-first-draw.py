@@ -20,6 +20,44 @@ def stop_app(adb, package):
     raise RuntimeError(f"Android process for {package} did not exit after force-stop")
 
 
+def report_launch_phases(serial, package, count):
+    # Read the event buffer once, after all launches. No tracing or extra adb
+    # traffic during measurement. Only emit numeric timings for this process.
+    tags = ["am_proc_start", "am_proc_bound", "wm_on_create_called",
+            "wm_on_resume_called", "wm_activity_launch_time"]
+    try:
+        events = subprocess.check_output(
+            ["adb", "-s", serial, "logcat", "-b", "events", "-d", "-v", "threadtime",
+             "-v", "epoch", "-s", *tags], text=True, errors="replace", timeout=15,
+        )
+    except (subprocess.SubprocessError, OSError):
+        print("Android launch diagnostics unavailable")
+        return
+
+    launches = []
+    for line in events.splitlines():
+        event = re.match(r"\s*(\d+\.\d+)\s+(\d+)\s+\d+\s+\w\s+(\w+)\s*:\s*\[(.*)\]", line)
+        if not event:
+            continue
+        timestamp, pid, tag, payload = event.groups()
+        fields = payload.split(",")
+        if tag == "am_proc_start" and len(fields) >= 4 and fields[3] == package:
+            launches.append((float(timestamp), fields[1], {}))
+        if not launches:
+            continue
+        start, app_pid, times = launches[-1]
+        if ((tag == "am_proc_bound" and fields[1:3] == [app_pid, package])
+                or (tag in ("wm_on_create_called", "wm_on_resume_called") and pid == app_pid)
+                or (tag == "wm_activity_launch_time" and len(fields) >= 3
+                    and fields[2].startswith(package + "/"))):
+            times.setdefault(tag, round((float(timestamp) - start) * 1000))
+    if len(launches) != count:
+        print(f"Android event buffer has {len(launches)} process starts for {count} launches")
+        return
+    for index, (_, _, times) in enumerate(launches, 1):
+        print(f"Launch {index} milestones after am_proc_start (ms): {times}")
+
+
 def measure(serial, package):
     adb = ["adb", "-s", serial]
     if subprocess.check_output([*adb, "shell", "getprop", "ro.kernel.qemu"], text=True).strip() != "1":
@@ -53,3 +91,4 @@ if __name__ == "__main__":
     samples = measure(args.serial, args.package)
     args.output.write_text(json.dumps(samples) + "\n")
     print("Android first-draw samples (ms):", samples)
+    report_launch_phases(args.serial, args.package, len(samples))
