@@ -944,13 +944,17 @@ test('personal agent keeps older undated messages above the first dated exchange
   await page.route('**/personal-agent',route=>route.fulfill({json:{history,busy:false,action:null,version:'1'}}));
   await openRoom(page,await createUser(request,'Sam'),false,stamp);
   await agentEntry(page).click();
-  await page.getByRole('button',{name:'Allow and continue'}).click();
   const transcript=page.getByTestId('agent-history');
   const today=transcript.getByRole('heading');
+  // The empty greeting can appear between consent and the history response.
+  await page.getByRole('button',{name:'Allow and continue'}).click()
+    .then(()=>transcript.getByText(history[0].text,{exact:true}).waitFor());
   await expect(today).toHaveText(['Today']);
   await expect(page.getByTestId('agent-pinned-day')).toHaveCount(0);
-  const lines=history.map(row=>transcript.getByText(row.text,{exact:true}));
-  lines.splice(2,0,today);
+  const [oldRequest,oldReply,requestToday,replyToday]=history.map(row=>transcript.getByText(row.text,{exact:true}));
+  const times=transcript.getByText(/10:15/);
+  await expect(times).toHaveCount(2);
+  const lines=[oldRequest,oldReply,today,requestToday,times.first(),replyToday,times.last()];
   let bottom=0;
   for(const line of lines){
     await expect(line).toBeInViewport({ratio:1});
@@ -958,7 +962,6 @@ test('personal agent keeps older undated messages above the first dated exchange
     expect(box.y).toBeGreaterThanOrEqual(bottom);
     bottom=box.y+box.height;
   }
-  await expect(transcript.getByText(/10:15/)).toHaveCount(2);
   await page.screenshot({path:info.outputPath('agent-undated-history.png')});
 });
 
