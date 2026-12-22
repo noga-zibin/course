@@ -826,6 +826,11 @@ test('personal agent in chat retries initial load, dismisses a game and confirms
     await route.fulfill({response,json:{...await response.json(),personal_agent:true}});
   });
   const decisions:{token:string;accept:boolean}[]=[];
+  const now=await page.evaluate(()=>new Date(2026,11,19,10,15).getTime());
+  await page.clock.setFixedTime(now);
+  // A completed turn appends both bubbles. Dismissing a proposal only
+  // clears the action, so the next response must retain earlier turns.
+  const history:{role:string;text:string;stamp:number}[]=[];
   let loads=0;
   await page.route('**/personal-agent/decision',route=>{
     decisions.push(route.request().postDataJSON());
@@ -840,14 +845,16 @@ test('personal agent in chat retries initial load, dismisses a game and confirms
     const {context,consent,message}=route.request().postDataJSON();
     expect(consent).toBe(true);
     expect(JSON.parse(context).room).toBe('a'.repeat(64));
-    if(message==='Ask Ada about Friday.')return route.fulfill({json:{
-      history:[{role:'user',text:message}],busy:false,version:'2',
+    const draft=message==='Ask Ada about Friday.';
+    const stamp=draft?now-60000:now;
+    history.push({role:'user',text:message,stamp},
+      {role:'assistant',text:draft?'Here’s a draft for Ada.':'Here’s the reminder.',stamp});
+    if(draft)return route.fulfill({json:{
+      history,busy:false,version:'2',
       action:{kind:'send',id:'a'.repeat(64),label:'Ada',text:'Can you play on Friday?',token:'draft'}}});
-    return route.fulfill({json:{history:[{role:'user',text:message}],busy:false,version:'3',
+    return route.fulfill({json:{history,busy:false,version:'3',
       action:{kind:'remind',id:'game',label:'Tic-tac-toe',minutes:15,interval:60,token:'timer'}}});
   });
-  const now=await page.evaluate(()=>new Date(2026,11,19,10,15).getTime());
-  await page.clock.setFixedTime(now);
   await openRoom(page,await createUser(request,'Sam'),false,now);
   const entry=page.viewportSize()!.width<820?page.getByTestId('chat-bar').getByRole('button',{name:'Personal agent'}):page.getByTestId('toolbar-agent');
   await expect(entry).toBeInViewport({ratio:1});
@@ -883,6 +890,8 @@ test('personal agent in chat retries initial load, dismisses a game and confirms
   await page.screenshot({path:info.outputPath('agent-message-draft.png')});
   await button('Send').click();
   await expect(dialog.getByText('Send message',{exact:true})).toBeInViewport({ratio:1});
+  await expect(dialog.getByTestId('agent-pinned-day')).toHaveText('Today');
+  await expect(dialog.getByText('Here’s a draft for Ada.',{exact:true})).toBeInViewport({ratio:1});
   await expect(dialog.getByText('Ada',{exact:true})).toBeInViewport({ratio:1});
   await expect(dialog.getByText('Can you play on Friday?',{exact:true})).toBeInViewport({ratio:1});
   await expect(button('Confirm')).toBeInViewport({ratio:1});
@@ -901,6 +910,9 @@ test('personal agent in chat retries initial load, dismisses a game and confirms
   await page.screenshot({path:info.outputPath('agent-reminder.png')});
   await button('Confirm').click();
   await expect(dialog.getByText('Reminder set.')).toBeInViewport({ratio:1});
+  for(const text of ['Ask Ada about Friday.','Here’s a draft for Ada.','Remind me about my match.','Here’s the reminder.']){
+    await expect(dialog.getByText(text,{exact:true})).toBeInViewport({ratio:1});
+  }
   await page.screenshot({path:info.outputPath('agent-confirmed.png')});
   expect(decisions).toEqual([{token:'play',accept:false},{token:'draft',accept:false},{token:'timer',accept:true}]);
   await button('Close dialog').click();
