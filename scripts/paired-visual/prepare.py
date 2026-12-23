@@ -281,6 +281,20 @@ for relative in ('service.ts','extra.tsx','pairedCases.tsx','src/ui/Chats.tsx','
     data=data.replace('const session='+fixed+'.getTime();','const session=Date.now();')
     path.write_text(data)
 
+# The menu and the board can both mount without the details dialog.
+# Observe the actual payout row and the clock rendered by its effect.
+path=portal/'src/ui/MatchStage.tsx'
+data=path.read_text()
+payout='<Copy style={{color:colors.accent}}>{copyText("Your payout:")} {tokenCountLabel(match.token_payouts'
+assert data.count(payout)==1
+path.write_text(data.replace(payout, payout.replace('<Copy ', '<Copy onLayout={globalThis.reviewPayout} ')))
+path=portal/'src/ui/TurnClock.tsx'
+data=path.read_text()
+marker="  if(!Number.isFinite(expires)||!clock)return null;"
+assert data.count(marker)==1
+path.write_text(data.replace(marker,
+    "  useEffect(()=>{if(clock&&!compact)globalThis.reviewClock?.(clock);},[clock,compact]);\n"+marker))
+
 # Challenge and streak countdowns use UTC deadlines. Pin the clock read on
 # mount as well as the interval tick, without changing the system timers.
 path=portal/'src/ui/Countdown.tsx'

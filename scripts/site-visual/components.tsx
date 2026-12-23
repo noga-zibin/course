@@ -194,10 +194,10 @@ import {MatchStage} from './src/ui/MatchStage';
 
 // Use the production controller for every board so that new history
 // actions and move previews are also present in the visual harness.
-function FixtureBoard({menuOpen=false,historyError=false}){
+function FixtureBoard({detailsOpen=false,historyError=false}){
   const {p}=useApp();
   const history=useMatchHistory(p);
-  return <MatchStage menuOpen={menuOpen} openChat={()=>{}} closeChat={()=>{}} onCloseMenu={()=>{}}
+  return <MatchStage detailsOpen={detailsOpen} onCloseDetails={()=>{}} openChat={()=>{}} closeChat={()=>{}} onCloseMenu={()=>{}}
     history={historyError?{...history,error:'Could not load move history.'}:history}/>;
 }
 import {MatchReactions} from './src/ui/MatchReactions';
@@ -357,7 +357,7 @@ function SavedCases({mode,p,match}){
   const showBoard=['result','result-pending','payout','timer','version'].includes(mode);
   return <Context.Provider value={{...context,p:store,run}}>
     {showBoard?
-      <FixtureBoard menuOpen={mode==='payout'||mode==='timer'}/>:
+      <FixtureBoard detailsOpen={mode==='payout'||mode==='timer'}/>:
       <ScrollView><PageContent page={guest?'games':record?'record':'matches'}>
         {guest?<Catalog viewport={viewport}/>:record?<PlayerRecord/>:<Matches onOpenCode={async()=>{}}/>}
       </PageContent></ScrollView>}

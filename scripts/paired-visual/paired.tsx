@@ -154,12 +154,20 @@ export default function Paired(){
         globalThis.reviewNotice=null;
         globalThis.reviewDialog=null;
         globalThis.reviewPageLoaded=null;
+        let payoutReady=false,remaining='';
+        globalThis.reviewPayout=({nativeEvent:{layout}})=>{payoutReady=layout.width>0&&layout.height>0;};
+        globalThis.reviewClock=value=>{remaining=value;};
         let tour=null;
         globalThis.reviewWalkthrough=value=>{tour=value;};
         await present(key,<Catch><Page state={state}/></Catch>);
         // Let effects register controls before the first command. Keep all
         // per-screen readiness checks and the final compositor settle below.
         if(commands.length)await delay(100);
+        if(key==='platform-saved-payout'||key==='platform-saved-timer'){
+          const payout=key==='platform-saved-payout';
+          await waitForLayout(()=>registered(payout?'Leave match':'Resign')&&
+            (payout?payoutReady:remaining==='3:00'),payout?'match payout':'remaining turn time');
+        }
         if(state==='guest')await waitForLayout(()=>registered('Log in'),'guest daily panel');
         if(state==='platform-edge-streak'||state==='platform-edge-counted'){
           // The daily badge renders before the asynchronous last-visit

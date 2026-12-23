@@ -82,6 +82,13 @@ async function expectFullButton(button){
           if(key==='platform-chat-games'){
             await page.getByText('Game suggestions unavailable',{exact:true}).waitFor({state:'visible'});
           }
+          if(key==='platform-saved-payout'||key==='platform-saved-timer'){
+            const details=page.getByTestId('match-details');
+            const status=key==='platform-saved-payout'?/Your payout: 10 tokens/:/3:00 remaining/;
+            await expect(details.getByText(status).first()).toBeInViewport({ratio:1});
+            const action=key==='platform-saved-payout'?'Leave match':'Resign';
+            await expect(details.getByRole('button',{name:action,exact:true})).toBeInViewport({ratio:1});
+          }
           if(key==='build-error'){
             const notice=page.getByRole('alert');
             const retry=page.getByRole('button',{name:'Try again',exact:true});
