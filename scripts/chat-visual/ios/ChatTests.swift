@@ -294,6 +294,11 @@ final class ChatTests: XCTestCase {
         if standalone { XCTAssertTrue(send.isEnabled) }
         tap(send)
         point(split ? 0.60 : 0.25, 0.30).tap()
+        if standalone {
+            // The system keyboard disappears before keyboardDidHide reaches
+            // the fixture. Require both signals before checking the reply.
+            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 30))
+        }
         require(element("chat-keyboard-closed"))
         require(element("Typing a reply", in: transcript))
         checkReplyLayout()
@@ -347,14 +352,16 @@ final class ChatTests: XCTestCase {
 
     private func viewPhoto() {
         tap(element("Open photo", in: transcript))
-        let close = require(element("Close dialog"), timeout: standalone ? 180 : 30)
-        // In 51254402963 the iPad painted pattern.png during teardown,
-        // but the onLoad dimensions still hadn't reached the image frame.
-        // Avoid polling the busy main thread while the viewer fits the photo.
-        let photo = standalone
-            ? standaloneMarker("chat-photo-ready", settle: 90, timeout: 180)
-            : require(element("chat-photo-ready"), timeout: 30)
-        if standalone { XCTAssertGreaterThanOrEqual(photo.frame.minY, close.frame.maxY) }
+        if standalone {
+            // Even querying Close during image loading blocked XCTest in
+            // 51263070950. Wait for the fitted image before querying chrome.
+            let photo = standaloneMarker("chat-photo-ready", settle: 90, timeout: 180)
+            let close = require(element("Close dialog"))
+            XCTAssertGreaterThanOrEqual(photo.frame.minY, close.frame.maxY)
+        } else {
+            require(element("Close dialog"))
+            require(element("chat-photo-ready"))
+        }
         capture("05-photo-viewer")
     }
 

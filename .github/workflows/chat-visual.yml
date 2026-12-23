@@ -168,10 +168,10 @@ jobs:
       matrix:
         device: ${{ fromJSON(inputs.matched_sizes && '["wide","pixel-phone","pixel-tablet","iphone","pixel-wide","ipad"]' || '["ios","pixel"]') }}
     continue-on-error: ${{ inputs.revision != '' }}
-    # Even the combined standalone job expired before arm64 assignment
-    # (51161274286). Use the Portal simulator launch pool for that job.
-    # Matched devices keep their dedicated Apple Silicon hosts.
-    runs-on: ${{ startsWith(matrix.device, 'pixel') && 'ubuntu-latest' || matrix.device == 'ios' && 'macos-26-intel' || 'macos-26' }}
+    # Intel stalled inside both screenshot and accessibility RPCs in
+    # 51263070950. Use the matched XCTest pool, keeping one Mac request
+    # for both standalone devices to limit queue pressure.
+    runs-on: ${{ startsWith(matrix.device, 'pixel') && 'ubuntu-latest' || 'macos-26' }}
     timeout-minutes: ${{ startsWith(matrix.device, 'pixel') && 22 || matrix.device == 'ios' && 110 || inputs.paired_source && 45 || 30 }}
     env:
       DEVICE: ${{ matrix.device == 'ios' && 'iphone' || matrix.device }}
