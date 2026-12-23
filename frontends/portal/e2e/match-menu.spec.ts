@@ -13,7 +13,11 @@ const matchDetails=(page:Page)=>page.getByRole('dialog',{name:'Match details',ex
 async function openPlayOption(page:Page,id:string,mode:'pass'|'online'){
   const name=mode==='pass'?'Pass and play':'Invite your friends to play';
   const action=page.getByTestId('play-'+mode).getByRole('button',{name,exact:true});
-  await page.goto(`/portal#game=${id}`).then(()=>expect(action).toBeEnabled());
+  // Center only after the final card has extended the scrollable content.
+  const ranking=page.getByTestId('game-leaderboard');
+  await page.goto(`/portal#game=${id}`).then(()=>Promise.all([
+    expect(action).toBeEnabled(),expect(ranking).toBeVisible(),
+  ]));
   await action.scrollIntoViewIfNeeded();
   await expect(action).toBeInViewport({ratio:1});
   return action;

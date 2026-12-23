@@ -586,7 +586,10 @@ test('a late refresh of the previous match cannot undo opening a turn notificati
   try {
     await oldPoll;
     releaseNew();
-    await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeEnabled();
+    // The new board can be playable under the outgoing notification dialog.
+    // Keep the old poll held until the player can actually see the board.
+    await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeEnabled().then(()=>
+      page.getByTestId('notification-'+item.id).waitFor({state:'hidden'}));
     const finished=page.waitForResponse(response=>new URL(response.url()).pathname==='/matches/'+waiting.id);
     releaseOld();await (await finished).finished();
     // The next poll must follow the notification's board after the old response settles.
