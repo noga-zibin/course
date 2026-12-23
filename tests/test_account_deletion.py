@@ -148,6 +148,9 @@ def test_match_refund_happens_once_across_partial_child_cleanup_restart():
 def test_private_support_payloads_are_erased_but_permanent_token_ledger_is_retained():
     api, store, client = setup()
     target, other = api.new_user("Remove name"), api.new_user("Keep name")
+    agent_ref = store.ref("personal_agents", target)
+    store.raw_put(agent_ref, {"owner": target, "history": [], "reply_reports": {
+        "sample": {"state": "pending", "text": "Harmless synthetic reply"}}})
     legacy_ref = store.ref("token_ledger", "legacy-credit")
     legacy_row = {"user_id": target, "amount": 10, "balance": 10, "created_at": NOW}
     store.raw_put(legacy_ref, legacy_row)
@@ -180,6 +183,7 @@ def test_private_support_payloads_are_erased_but_permanent_token_ledger_is_retai
     for kind, field in [("feedback", "reporter_user_id"), ("bug_reports", "reporter_user_id"),
                         ("push_receipts", "user_id")]:
         assert not store._query(kind, [(field, "==", target)])
+    assert not store.raw_get(agent_ref)
     assert store.raw_get(legacy_ref) == legacy_row
     store.flush_token_movements()
     assert store.list_token_movements() == [pending]

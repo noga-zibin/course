@@ -207,9 +207,11 @@ class QueuedEmailSender:
     def __init__(self):
         self.outbox = OutboundMail()
 
-    def enqueue(self, destination, subject, body, reason, ttl=None):
+    def enqueue(self, destination, subject, body, reason, ttl=None, *, dedupe=None):
         try:
-            result = self.outbox.enqueue(reason, {"to": [destination], "subject": subject, "text": body}, ttl=ttl)
+            options = {"key": dedupe} if dedupe else {}
+            result = self.outbox.enqueue(reason, {"to": [destination], "subject": subject, "text": body},
+                                         ttl=ttl, **options)
             if result["status"] == "failed":
                 raise SenderError("Could not queue the email")
         except QueueError as exc:
@@ -224,11 +226,11 @@ class QueuedEmailSender:
             "Login code", ttl=600,
         )
 
-    def send_message(self, destination: str, subject: str, body: str) -> None:
+    def send_message(self, destination: str, subject: str, body: str, *, dedupe=None) -> None:
         if subject == "Your BuildPlay sign-in link":
             self.enqueue(destination, subject, body, "Sign-in link", ttl=900)
         else:
-            self.enqueue(destination, subject, body, subject)
+            self.enqueue(destination, subject, body, subject, dedupe=dedupe)
 
 
 def make_sms_sender(config: SmsAuthConfig) -> CodeSender:

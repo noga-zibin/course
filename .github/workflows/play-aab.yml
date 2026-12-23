@@ -19,7 +19,7 @@ on:
       - 'tests/test_play_bundle.py'
 
 concurrency:
-  group: workflow-play-aab:${{ github.ref }}
+  group: workflow-play-aab:${{ inputs.artifact_only && github.run_id || github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -28,7 +28,7 @@ permissions:
 jobs:
   shared-client:
     name: Shared portal checks for Play
-    if: github.ref == 'refs/heads/main' && github.repository == 'yoav-zibin/course'
+    if: (github.event_name != 'push' || !contains(github.event.head_commit.message, '[dispatch native]')) && github.ref == 'refs/heads/main' && github.repository == 'yoav-zibin/course'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -164,10 +164,66 @@ jobs:
           path: buildplay-aab-build.log
           if-no-files-found: warn
           overwrite: true
+      - name: Record resolved release dependencies
+        if: inputs.artifact_only
+        run: |
+          set -euo pipefail
+          bash android/gradlew --project-dir android --no-daemon --max-workers=2 :app:dependencies --configuration releaseRuntimeClasspath --console=plain > "$RUNNER_TEMP/graph"
+          grep -E '^[| +\:-]*(project :|[a-zA-Z0-9_.-]+:[a-zA-Z0-9_.-]+:)' "$RUNNER_TEMP/graph" | grep -vE '[@/]' > "$GITHUB_WORKSPACE/release-dependencies.txt"
+          ! grep -q FAILED "$RUNNER_TEMP/graph"
+      - uses: actions/upload-artifact@v4
+        if: inputs.artifact_only
+        with:
+          name: release-dependencies
+          path: release-dependencies.txt
+          if-no-files-found: error
+      - name: Generate an upload-signed APK from the verified AAB for offline smoke
+        if: inputs.artifact_only
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$RUNNER_TEMP"
+          trap 'rm -f signing-input' EXIT
+          curl -fsSL --retry 3 -o tool.jar https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar
+          echo 'a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  tool.jar' | sha256sum -c -
+          printf '%s' "$KEYSTORE_PASSWORD" > signing-input
+          unset KEYSTORE_PASSWORD
+          java -jar tool.jar build-apks --bundle="$GITHUB_WORKSPACE/BuildPlay.aab" --output=verify.apks --mode=universal --ks=upload.keystore --ks-key-alias=upload --ks-pass=file:signing-input --key-pass=file:signing-input
+          unzip -p verify.apks universal.apk > verification.apk
+          sha256sum "$GITHUB_WORKSPACE/BuildPlay.aab" verification.apk
+          buildtools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$buildtools/apksigner" verify verification.apk
+          "$buildtools/zipalign" -c -P 16 4 verification.apk
       - name: Remove upload keystore
         if: always()
         run: |
           rm -f -- "$RUNNER_TEMP/upload.keystore"
+
+      - name: Enable emulator acceleration for signed build checks
+        if: inputs.artifact_only
+        run: sudo chmod a+rw /dev/kvm
+      - name: Verify signed AAB-derived build on phone and tablet
+        if: inputs.artifact_only
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader -feature -Vulkan -no-snapshot -noaudio -no-boot-anim
+          working-directory: frontends/portal
+          script: |
+            adb shell svc wifi disable
+            adb shell svc data disable
+            adb install --no-streaming "$RUNNER_TEMP/verification.apk"
+            python3 scripts/native-smoke.py fun.buildplay "$RUNNER_TEMP/phone"
+            adb shell am force-stop fun.buildplay
+            adb shell pm clear fun.buildplay
+            adb shell wm size 1600x2560
+            adb shell wm density 240
+            python3 scripts/native-smoke.py fun.buildplay "$RUNNER_TEMP/tablet"
 
   play-publish:
     name: Upload BuildPlay to Play internal testing

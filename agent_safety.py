@@ -21,6 +21,8 @@ def queue_reply(store, owner, key, category):
         row = store.raw_get(ref) or {}
         cases = row.setdefault("reply_reports", {})
         if key in cases:
+            if cases[key]["state"] == "pending" and cases[key]["category"] != category:
+                raise HTTPException(409, "This answer was already reported.")
             return cases[key]["state"] == "pending" and not cases[key].get("notified")
         reply = next((entry for entry in row.get("history", [])
                       if entry["role"] == "assistant" and reference(owner, entry) == key), None)

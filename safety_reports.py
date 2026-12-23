@@ -7,7 +7,7 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from game_platform.senders import LogSender, SenderError
+from game_platform.senders import LogSender, QueuedEmailSender, SenderError
 
 
 class SafetyReport(BaseModel):
@@ -58,9 +58,13 @@ def install(app):
             from game_platform.agent_safety import mark_notified, queue_reply
             if not queue_reply(platform._store, caller_id, body.reference, body.category):
                 return {"queued": True}
+        options = {}
+        if body.kind == "agent" and isinstance(sender, QueuedEmailSender):
+            # Durable broker key covers concurrent requests and lost acknowledgements.
+            options["dedupe"] = "agent-safety/" + body.reference
         try:
             sender.send_message("admin@buildplay.fun", f"BuildPlay safety report · {body.category}",
-                                f"Reporting account: {caller_id}\n{body.model_dump_json()}")
+                                f"Reporting account: {caller_id}\n{body.model_dump_json()}", **options)
         except SenderError:
             raise HTTPException(503, "Please email admin@buildplay.fun") from None
         if body.kind == "agent":

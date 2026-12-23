@@ -185,7 +185,7 @@ def test_compaction_returns_preferences_and_removes_scratch(monkeypatch):
 
 
 @pytest.mark.parametrize("decision", ["dismissed", "escalated"])
-def test_single_reply_report_delivery_and_disposition(monkeypatch, decision):
+def test_single_reply_report_delivery_and_disposition(monkeypatch, decision, tmp_path):
     from types import SimpleNamespace
     from game_platform.agent_safety import review
 
@@ -200,8 +200,23 @@ def test_single_reply_report_delivery_and_disposition(monkeypatch, decision):
         row = {"owner": owner, "history": history}
         store.raw_put(ref, row)
         mailbox = []
-        monkeypatch.setattr(api.client.app.state, "email_sender",
-                            SimpleNamespace(send_message=lambda _, subject, body: mailbox.append(body)))
+        from game_platform.senders import QueuedEmailSender
+        from game_platform.outbound_mail import Outbox, QueueError
+        # Replace transport entirely. Discard destination and use local storage only.
+        broker = Outbox(tmp_path / "synthetic")
+        sender = QueuedEmailSender()
+        attempts = []
+        def enqueue(reason, payload, *, key=None, ttl=None):
+            safe = {"to": ["fixture@example.invalid"], "text": payload["text"]}
+            result = broker.enqueue(reason, safe, key, ttl)
+            if result["id"] not in attempts:
+                mailbox.append(safe["text"])
+            attempts.append(result["id"])
+            if len(attempts) == 1:
+                raise QueueError("Lost acknowledgement")
+            return result
+        sender.outbox = SimpleNamespace(enqueue=enqueue)
+        monkeypatch.setattr(api.client.app.state, "email_sender", sender)
         messages = agent.public_state(row)["history"]
         assert "report_ref" not in messages[0]
         key = messages[2]["report_ref"]
@@ -210,8 +225,10 @@ def test_single_reply_report_delivery_and_disposition(monkeypatch, decision):
         assert api.request("POST", path, as_user=other, json=body).status_code == 404
         assert api.request("POST", path, as_user=owner, json={**body, "text": "forged"}).status_code == 422
         assert not mailbox
+        assert api.request("POST", path, as_user=owner, json=body).status_code == 503
         assert api.request("POST", path, as_user=owner, json=body).status_code == 202
         assert api.request("POST", path, as_user=owner, json=body).status_code == 202
+        assert len(attempts) == 2 and attempts[0] == attempts[1]
         receipt, = mailbox
         assert key in receipt and "Unrelated" not in receipt and "Harmless" not in receipt
         case = review(store, owner, key)

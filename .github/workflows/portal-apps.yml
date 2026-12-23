@@ -32,6 +32,7 @@ concurrency:
 jobs:
   shared-client:
     name: Shared portal checks
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[dispatch native]')
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -43,7 +44,7 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: frontends/portal/package-lock.json
-      - run: npm ci
+      - run: npm ci --prefer-offline --fetch-retries=4 --fetch-retry-maxtimeout=20000 --no-audit
       - run: npm run typecheck
       - run: npm test
 
@@ -76,7 +77,7 @@ jobs:
           java-version: '21'
       - uses: android-actions/setup-android@v3
         with: {packages: platform-tools}
-      - run: npm ci
+      - run: npm ci --prefer-offline --fetch-retries=4 --fetch-retry-maxtimeout=20000 --no-audit
       - name: Prepare optional Android push configuration
         env:
           BUILDPLAY_ANDROID_GOOGLE_SERVICES_JSON: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON }}
@@ -238,7 +239,7 @@ jobs:
       - uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: latest-stable
-      - run: npm ci
+      - run: npm ci --prefer-offline --fetch-retries=4 --fetch-retry-maxtimeout=20000 --no-audit
       - run: npx expo prebuild --platform ios --no-install --no-clean
       - working-directory: frontends/portal/ios
         run: pod install
@@ -391,7 +392,7 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-version
       - name: Check Google sign-in configuration
         run: test -n "$IOS_GOOGLE_CLIENT_ID"
-      - run: npm ci
+      - run: npm ci --prefer-offline --fetch-retries=4 --fetch-retry-maxtimeout=20000 --no-audit
       - name: Set the TestFlight update runtime
         if: ${{ !inputs.public_candidate }}
         run: |
@@ -498,6 +499,37 @@ jobs:
               "applinks:buildplay.fun", "applinks:www.buildplay.fun",
           }, "The signed app is missing its Universal Link domains."
           PYTHON
+      - name: Verify public IPA after signing
+        if: inputs.public_candidate
+        run: |
+          set -euo pipefail
+          destination=$(mktemp -d)
+          trap 'rm -rf "$destination"' EXIT
+          ipa=$(find "$GITHUB_WORKSPACE/export" -name '*.ipa' -type f -print -quit)
+          unzip -q "$ipa" -d "$destination"
+          app="$destination/Payload/BuildPlay.app"
+          codesign --verify --deep --strict "$app"
+          security cms -D -i "$app/embedded.mobileprovision" > "$destination/profile.plist"
+          codesign -d --entitlements - --xml "$app" > "$destination/signed.plist" 2>/dev/null
+          python3 - "$destination" "$ipa" <<'PY'
+          import hashlib, os, plistlib, sys
+          from pathlib import Path
+          root, ipa = map(Path, sys.argv[1:])
+          app = root / "Payload/BuildPlay.app"
+          read = lambda p: plistlib.loads(p.read_bytes())
+          info, updates = read(app / "Info.plist"), read(app / "Expo.plist")
+          profile, signed = read(root / "profile.plist"), read(root / "signed.plist")
+          assert info["CFBundleIdentifier"] == "fun.buildplay.sample"
+          assert info["CFBundleShortVersionString"] == "2.0.0"
+          assert info["CFBundleVersion"] == os.environ["GITHUB_RUN_NUMBER"] + "." + os.environ["GITHUB_RUN_ATTEMPT"]
+          assert updates["EXUpdatesEnabled"] is False
+          assert not updates.get("EXUpdatesRequestHeaders", {}).get("expo-channel-name")
+          assert signed["application-identifier"] == profile["Entitlements"]["application-identifier"]
+          assert not profile.get("ProvisionedDevices") and not profile.get("ProvisionsAllDevices")
+          assert not signed.get("get-task-allow") and signed["aps-environment"] == "production"
+          for f in (ipa, app / info["CFBundleExecutable"]):
+              print(f.suffix or "executable", hashlib.sha256(f.read_bytes()).hexdigest())
+          PY
       - name: Save public candidate for private release review
         if: inputs.public_candidate
         uses: actions/upload-artifact@v4
