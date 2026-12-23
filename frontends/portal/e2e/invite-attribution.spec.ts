@@ -20,8 +20,19 @@ async function checkUnjoinedLobby(page:Page,code:string){
   await expect(page.getByText('Waiting for the host',{exact:true})).toHaveCount(0);
   expect((await join.boundingBox())!.y).toBeLessThan((await share.boundingBox())!.y);
   await showFully(share);
-  await expect(page.getByTestId('match-code')).toHaveText(code);
-  await expect(page.getByTestId('match-code')).toBeInViewport({ratio:1});
+  const matchCode=page.getByTestId('match-code');
+  await expect(matchCode).toHaveText(code);
+  await expect(matchCode).toBeInViewport({ratio:1});
+  await expect(matchCode).toHaveCSS('direction','ltr');
+  // The invite code must take up the same space regardless of its letters.
+  const [narrowCode,wideCode]=await matchCode.evaluate(node=>{
+    const context=document.createElement('canvas').getContext('2d')!;
+    const style=getComputedStyle(node);
+    context.font=`${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    return ['iiii','wwww'].map(text=>context.measureText(text).width);
+  });
+  expect(narrowCode).toBe(wideCode);
+  await expect(page.getByRole('button',{name:'Copy code',exact:true})).toBeInViewport({ratio:1});
   await expect(page.getByText('Friends who open this link join an available seat or watch the match.',{exact:true})).toBeInViewport({ratio:1});
 }
 
