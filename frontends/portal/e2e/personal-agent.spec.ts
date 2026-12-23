@@ -96,7 +96,8 @@ test('personal agent asks first, opens from Games and closes over the same board
   await expect(sendReport).toBeDisabled();
   await expect(report.getByRole('img')).toHaveCount(0);
   await concern.fill('The second suggestion did not explain how it chose the move.');
-  await report.getByRole('button',{name:'Close dialog'}).click();
+  await expect(concern).toBeFocused();
+  await concern.press('Escape');
   await expect(page.getByText('Try the center.',{exact:true})).toBeVisible();
   await reportButton.click();
   await expect(concern).toHaveValue('The second suggestion did not explain how it chose the move.');
