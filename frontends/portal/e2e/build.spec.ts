@@ -110,8 +110,11 @@ test('Build keeps the draft private and retryable if sharing preferences cannot 
     sent.push(route.request().postDataJSON().text);
     return route.fulfill({status:201,json:{id:'a'.repeat(32),status:'open'}});
   });
-  await page.goto('/portal#build');
   const input=page.getByRole('textbox',{name:'What game do you want to make?'});
+  await page.goto('/portal#build').then(()=>Promise.all([
+    expect(input).toBeEditable(),
+    expect(page.getByText('No conversations yet.',{exact:true})).toBeVisible(),
+  ]));
   await input.fill(text);
   const start=page.getByRole('button',{name:'Start conversation',exact:true});
   await expect(start).toBeEnabled();

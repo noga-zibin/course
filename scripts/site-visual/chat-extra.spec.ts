@@ -1,7 +1,7 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {test,expect,type Page} from '@playwright/test';
 import copy from '../src/platform/ui-copy.json';
-import {createUser,loginAs,showFully,stubEmptyInbox,uniqueName,selectDrawerItem} from './helpers';
+import {createUser,createUserWithFixedAvatar,loginAs,showFully,stubEmptyInbox,uniqueName,selectDrawerItem} from './helpers';
 
 test.beforeEach(async({page},info)=>{
   page.setDefaultTimeout(10000);
@@ -522,7 +522,7 @@ test('older group calls, participants and muting an unread room from the inbox',
 });
 
 test('mixed script group, long name and typed reply in right-to-left mode',async({page,request},info)=>{
-  const user=await createUser(request,'Sam Rivera');
+  const user=await createUserWithFixedAvatar(request,'Sam Rivera');
   await loginAs(page,user);
   const now=await page.evaluate(()=>new Date(2026,11,19,10,15).getTime());
   await page.clock.setFixedTime(now);
@@ -530,9 +530,10 @@ test('mixed script group, long name and typed reply in right-to-left mode',async
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await selectDrawerItem(page,'account');
   const account=page.getByRole('dialog',{name:'Account menu'});
-  await account.getByRole('button',{name:/Theme:.*Game Night/}).click();
-  await account.getByRole('button').filter({hasText:'العربية'}).last().click();
-  await expect(page.locator('html')).toHaveAttribute('dir','rtl');
+  const night=account.getByRole('button',{name:/Theme:.*Game Night/});
+  await night.click().then(()=>expect(night).toHaveAttribute('aria-pressed','true'));
+  await account.getByRole('button').filter({hasText:'العربية'}).last().click().then(()=>
+    expect(page.locator('html')).toHaveAttribute('dir','rtl'));
   await page.keyboard.press('Escape');
   const room={id:'e'.repeat(64),title:'أصدقاء في نيويورك — Friday afternoon conversation',
     members:{[user.id]:'Sam',peer:'آدم',third:'Noa'}};
