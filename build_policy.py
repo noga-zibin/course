@@ -19,6 +19,10 @@ DELEGATED_FIELDS = REVISION_FIELDS | {"unit_tests", "allowed_player_counts", "su
                                       "pass_and_play_handoff", "match_display"}
 
 
+def contains_question(message):
+    return any(mark in message for mark in "?？؟")
+
+
 def static_tutorial(text):
     if not isinstance(text, str) or not text.strip():
         raise ValueError("Supply a plain-text tutorial caption.")

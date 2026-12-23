@@ -21,6 +21,7 @@ import urllib.parse
 import feedback_agent as agent
 import feedback_queue as queue
 import review
+from build_policy import contains_question
 
 
 NEW_YORK = ZoneInfo("America/New_York")
@@ -488,7 +489,7 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
         verify_authority(result, {**policy, "preauthorized": False, "explicitly_authorized": approved})
         verify_publication(repo, result, api)
         if delegated and result["state"] == "pending_owner":
-            return disposition(result["next_steps"], state="pending_user", next_steps=result["next_steps"])
+            raise ReviewResultError("Delegated platform review requested an owner decision")
         result.update(platform_proposal=proposal, resume_game=resume_game)
         return result
 
@@ -553,6 +554,11 @@ def restricted_turn(state, config, job, row, api, policy, *, delegated=False):
             raise ReviewResultError("Delegated game unexpectedly requested approval")
         return disposition("A trusted reviewer needs to approve this game change.", state="pending_owner",
                            next_steps=message, game_approval=True)
+    if delegated and stage in ("awaiting_reply", "failed"):
+        # The builder owns repair and validation. Only a question can transfer
+        # the next action to the reporter.
+        if stage == "failed" or not contains_question(message):
+            return disposition(message, links=reply.get("links", []))
     if stage in ("awaiting_reply", "failed"):
         return disposition(message, state="pending_user", next_steps=message, links=reply.get("links", []))
     if stage not in ("answered", "ready"):

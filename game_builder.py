@@ -22,7 +22,7 @@ from pydantic import ValidationError
 from game_platform.agent_content import document as reference_document, prompt as agent_text
 from game_platform.build_policy import (
     BuildError, ONE_GAME, PROPOSAL_FIELDS, DELEGATED_FIELDS, REVISION_FIELDS, TransientBuildError, proposal_bytes,
-    static_tutorial, verify_revision, verify_tutorial,
+    contains_question, static_tutorial, verify_revision, verify_tutorial,
 )
 from game_platform.agent_import import GameCategoryId, GameSubmission, GameUpdate, PRESENTATION_FIELDS, merge_update
 from game_platform.resource_events import limit_hit
@@ -2118,7 +2118,9 @@ class BuildAgent:
                 if game_id and reply["outcome"] not in ("clarification", "incomplete"):
                     raise BuildError("The edit was not confirmed. No update was published.")
                 if reply["outcome"] == "clarification":
-                    return reply
+                    if not delegated or contains_question(reply["message"]):
+                        return reply
+                    reply = {"outcome": "incomplete", "message": reply["message"]}
                 if tested is not None:
                     resume_guided_play()
                 if attempts >= CANDIDATE_TESTS and not tested:
@@ -2275,7 +2277,8 @@ def run_turn(agent, platform, store, row):
     except Exception as exc:
         # Exception payloads can contain candidate content or credentials.
         logger.warning("Game builder failed (%s)", type(exc).__name__)
-        failed("The build was interrupted. Ask the builder to continue.")
+        failed("The build was interrupted before publication." if row.get("delegated_by")
+               else "The build was interrupted. Ask the builder to continue.")
     finally:
         trace_build(row, "finished", elapsed_ms=round((time.monotonic() - started) * 1000))
 

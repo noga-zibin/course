@@ -637,6 +637,24 @@ def test_platform_reviewer_gets_only_bounded_file_and_no_session(worker, tmp_pat
     assert "private trace" not in call.call_args.args[1]
 
 
+@pytest.mark.parametrize(("stage", "message", "expected"), [
+    ("failed", "Build validation found a settlement issue.", "closed"),
+    ("failed", "Could you retry the build?", "closed"),
+    ("awaiting_reply", "The revision has a validation issue.", "closed"),
+    ("awaiting_reply", "Should a tie split the chips equally?", "pending_user"),
+    ("awaiting_reply", "平局时应该平分筹码吗？", "pending_user"),
+])
+def test_delegated_build_only_waits_for_a_clarification(worker, tmp_path, stage, message, expected):
+    row = {"id": "a" * 32, "updated_at": "v2"}
+    policy = dict.fromkeys(("authorization_declined", "authorization_pending", "explicitly_authorized"), False)
+    api = Mock()
+    api.request.return_value = {"stage": stage, "message": message}
+    result = worker.restricted_turn(tmp_path, {}, {}, row, api, policy, delegated=True)
+    assert result["state"] == expected
+    assert result["message"] == message
+    assert result["next_steps"] == (message if expected == "pending_user" else "")
+
+
 def test_approved_game_stays_isolated_and_a_decline_never_invokes_an_agent(worker, tmp_path, monkeypatch):
     policy = {"authorization_declined": False, "authorization_pending": False, "explicitly_authorized": True}
     row = {"id": "a" * 32, "updated_at": "v2", "game_approval": True, "game_id": "selected"}
