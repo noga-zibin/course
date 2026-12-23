@@ -159,7 +159,8 @@ final class ChatTests: XCTestCase {
     }
 
     private func stage() {
-        XCTAssertTrue(element("Close dialog").waitForNonExistence(timeout: 30))
+        XCTAssertTrue(element("Close dialog").waitForNonExistence(timeout: 30),
+                      "Media dialog still open before staging the next attachment")
         pressCenter("Menu")
         let button = require(element("chat-send-attachment"), timeout: standalone ? 180 : 60)
         XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: 15))
@@ -387,7 +388,13 @@ final class ChatTests: XCTestCase {
     }
 
     private func sendVideo() {
-        tap(element("Close dialog"))
+        let close = element("Close dialog")
+        if standalone && !split {
+            // The synthesized tap in 51330684904 left the fitted photo open.
+            pressCenter(close)
+        } else {
+            tap(close)
+        }
 
         stage()
         let video = sendAttachment("chat-open-video", preview: "Video")
