@@ -553,10 +553,10 @@ final class ChatTests: XCTestCase {
             NSPredicate(format: "label MATCHES[c] %@", "^tone([.]wav)?(, Actions Menu)?$")).firstMatch
         require(title, timeout: standalone ? 180 : 90)
         if standalone { XCTAssertFalse(element("Send").exists) }
-        // On iPhone and landscape iPad the elapsed-time bubble can
+        // On all three devices the elapsed-time bubble can
         // outlast the first seven seconds after the filename appears.
         // Let it fade before the single full-screen capture.
-        Thread.sleep(forTimeInterval: profile == "ipad" ? 7 : 12)
+        Thread.sleep(forTimeInterval: 12)
         XCTAssertTrue(title.exists, "Quick Look closed before the audio capture")
         capture("07-audio-viewer", settle: 0)
     }

@@ -676,7 +676,7 @@ def test_interrupted_maestro_requires_every_blocking_frame(tmp_path, monkeypatch
     assert not interrupted_chat('iphone', tmp_path)
 
 
-@pytest.mark.parametrize("paint", ["immediate", "delayed", "missing"])
+@pytest.mark.parametrize("paint", ["immediate", "delayed", "playing", "stalled", "missing"])
 def test_android_audio_waits_for_real_player_and_preserves_stale_evidence(tmp_path, monkeypatch, paint):
     from io import BytesIO
 
@@ -685,10 +685,13 @@ def test_android_audio_waits_for_real_player_and_preserves_stale_evidence(tmp_pa
     spec.loader.exec_module(player)
     shot = tmp_path / "07-audio-viewer.png"
     previous = tmp_path / "before-player-paint.png"
-    frame = Image.new("RGB", (320, 240), "black")
+    frame = Image.new("RGB", (2752, 2064), "black")
+    if paint in ("playing", "stalled"):
+        # The 534-pixel bar from 51300486231 already met the green pixel count.
+        frame.paste("lime", (912, 927, 1446, 967))
     frame.save(shot)
     stale = shot.read_bytes()
-    frame.paste("lime", (100, 105, 220, 112))
+    frame.paste("lime", (912, 927, 1813, 967))
     with BytesIO() as buf:
         frame.save(buf, format="PNG")
         ready = buf.getvalue()
@@ -699,18 +702,18 @@ def test_android_audio_waits_for_real_player_and_preserves_stale_evidence(tmp_pa
     def capture(command, **kwargs):
         assert command == ["adb", "exec-out", "screencap", "-p"]
         calls.append(command)
-        return ready if paint == "delayed" and len(calls) == 2 else stale
+        return ready if paint in ("delayed", "playing") and len(calls) == 2 else stale
 
     monkeypatch.setattr(player.subprocess, "check_output", capture)
     monkeypatch.setattr(player.time, "sleep", lambda _: None)
-    if paint == "missing":
+    if paint in ("missing", "stalled"):
         with pytest.raises(SystemExit, match="never appeared"):
             player.wait_for_player(shot)
         assert shot.read_bytes() == stale
     else:
         player.wait_for_player(shot)
         assert shot.read_bytes() == ready
-        if paint == "delayed":
+        if paint in ("delayed", "playing"):
             assert previous.read_bytes() == stale
             assert len(calls) == 2
         else:

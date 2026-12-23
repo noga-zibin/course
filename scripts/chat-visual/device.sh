@@ -100,6 +100,6 @@ if [[ $DEVICE == pixel* ]]; then
 fi
 if [[ $DEVICE == pixel* && ${MATCHED_SIZES:-false} == true ]]; then
   # The external audio player is the last step. No taps or navigation
-  # after the title assertion until its seek bar reaches the framebuffer.
+  # after the title assertion until the full seek bar reaches the framebuffer.
   python3 scripts/chat-visual/audio_player.py "$GITHUB_WORKSPACE/shots"
 fi

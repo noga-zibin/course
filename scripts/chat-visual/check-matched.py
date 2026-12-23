@@ -6,7 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from visual_policy import advisory
 from PIL import Image
 from video_controls import has_video_timeline
-from audio_player import player_visible
+from audio_player import playback_finished
 
 stages = re.findall(r'^- takeScreenshot: (\S+)$',Path(__file__).with_name('flow.yaml').read_text(),re.M)
 assert len(set(stages)) == len(stages) >= 13
@@ -64,9 +64,9 @@ for ios,android,width,height,keyboard in [
                 hidden_timeline = stage == '06-video-controls' and not has_video_timeline(image)
                 if stage=='07-audio-viewer' and name==android:
                     # The Android player is a dialog over the chat. Require
-                    # its green seek bar in the center of the actual frame.
-                    if not player_visible(image):
-                        problem(f'{name} {stage} · audio playback bar missing')
+                    # the completed seek bar in the actual frame.
+                    if not playback_finished(image):
+                        problem(f'{name} {stage} · audio playback bar missing or incomplete')
                         continue
                 if stage in ('05-photo-viewer', '06-video-viewer') or hidden_timeline:
                     # Both synthetic files have large red and blue bars. Native

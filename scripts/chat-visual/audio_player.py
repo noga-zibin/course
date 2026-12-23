@@ -1,4 +1,4 @@
-"""Wait for Android to paint the external player over the chat."""
+"""Wait for the one-second tone to finish in the Android player."""
 from io import BytesIO
 from pathlib import Path
 import subprocess
@@ -8,33 +8,47 @@ import time
 from PIL import Image
 
 
-def player_visible(image):
+def green(pixel):
+    r, g, b = pixel
+    return g > 105 and g > r*1.15 and g > b*2
+
+
+def playback_finished(image):
     w, h = image.size
     center = image.crop((w//3, h*2//5, 2*w//3, h*3//5)).convert('RGB')
     center.thumbnail((320, 320), Image.Resampling.BOX)
-    green = sum(g > 105 and g > r*1.15 and g > b*2 for r, g, b in center.getdata())
-    return green >= 150
+    if sum(map(green, center.getdata())) < 150:
+        return False
+
+    # The player is centered. Its filled track spans 953 raw pixels on
+    # the matched phone and 901 on both tablets. Require a green row
+    # across the track, clear of the thumb and rounded ends. A partially
+    # played tone can already fill the center third on a narrow screen.
+    track = image.crop((w//2 - 425, h*2//5, w//2 + 425, h//2)).convert('RGB')
+    track.thumbnail((320, 160), Image.Resampling.BOX)
+    return any(all(green(track.getpixel((x, y))) for x in range(track.width))
+               for y in range(track.height))
 
 
 def wait_for_player(path):
     with Image.open(path) as image:
-        if player_visible(image):
+        if playback_finished(image):
             return
         size = image.size
     # Maestro can see the player's title in accessibility while still
-    # returning the previous chat surface. Keep that evidence separately.
+    # returning the chat or a seek bar mid-playback. Keep that evidence separately.
     # No action is replayed and no reference image is consulted.
-    print('Waiting for the Android player surface', flush=True)
+    print('Waiting for Android audio playback to finish', flush=True)
     for _ in range(6):
         time.sleep(1)
         frame = subprocess.check_output(['adb', 'exec-out', 'screencap', '-p'], timeout=10)
         with Image.open(BytesIO(frame)) as image:
-            if image.size != size or not player_visible(image):
+            if image.size != size or not playback_finished(image):
                 continue
         path.rename(path.with_name('before-player-paint.png'))
         path.write_bytes(frame)
         return
-    sys.exit('Android audio playback bar never appeared')
+    sys.exit('Completed Android audio playback bar never appeared')
 
 
 if __name__ == '__main__':
