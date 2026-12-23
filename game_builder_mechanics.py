@@ -255,7 +255,7 @@ def _inspect_view(logic, public, ui, result, ctx, seat, seed, request, local=Non
             if frame.get(field):
                 record[field] = _excerpt(frame[field], 2000)
         # Local navigation starts from the requested seat's real projection.
-        # No frame or local state from this check survives into actual play.
+        # Saved viewer state can only feed a later inspection, never a move.
         # Match the renderer's idle event gate on each successive scene. Keep
         # the original scene for visibility assertions and defensive probes.
         active = message["acting_for_player_index"] is not None and message["status"] == "ongoing"
@@ -325,7 +325,7 @@ def _inspect_view(logic, public, ui, result, ctx, seat, seed, request, local=Non
             piece_types=_excerpt(Counter(p["type"] for p in pieces), 320),
             piece_text_counts=_excerpt(Counter(p.get("text", "") for p in pieces), 320),
         )
-    return message["view"], record
+    return message["view"], record, frame.get("local_state") if ui is not None else None
 
 
 def _settlement_checks(logic, target, result, seed):
@@ -469,12 +469,16 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
     opening = None
     first = True
     previous_ui = target_local = None
+    previous_views, pending_views = {}, {}
 
     def continued_local(query, seat):
         if "continue_ui" not in query:
             return None
+        if query["continue_ui"] is True and "view_for" in query and seat in previous_views:
+            return previous_views[seat]
         if query["continue_ui"] is not True or previous_ui is None or previous_ui[0] != seat:
-            raise ValueError("continue_ui:true requires the same seat's immediately preceding explicit UI move.")
+            raise ValueError("continue_ui:true requires the same seat's immediately preceding explicit UI move "
+                             "or a view saved with keep_ui:true for this viewer on the preceding ply.")
         return previous_ui[1]
 
     while True:
@@ -502,12 +506,15 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
             done, request = step(opening)
         first = False
         while not done and isinstance(request, dict) and "view_for" in request:
-            if request.keys() - {"view_for", "events", "unavailable_tap", "visible", "labels", "continue_ui",
+            if request.keys() - {"view_for", "events", "unavailable_tap", "visible", "labels", "continue_ui", "keep_ui",
                                  "same_view_with"}:
                 raise ValueError("Unsupported view query field.")
             viewer = request["view_for"]
             if viewer is not None and (type(viewer) is not int or not 0 <= viewer < len(ctx["players"])):
                 raise ValueError("Use a synthetic seat index or null for the spectator.")
+            if "keep_ui" in request and (request["keep_ui"] is not True or not result["turn"]
+                                         or viewer is not None and ctx["players"][viewer]["id"] in result["turn"]):
+                raise ValueError("keep_ui:true requires a waiting seat or spectator before a move.")
             if "events" in request:
                 _check_path(request["events"])
             if "labels" in request:
@@ -527,8 +534,11 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
             if len(inspected) >= 32 or budget < cost:
                 raise ValueError("Too many view queries. Check only relevant seats and positions.")
             budget -= cost
-            view, record = _inspect_view(logic, public, ui, result, ctx, viewer, seed, request,
-                                         continued_local(request, viewer))
+            view, record, local = _inspect_view(logic, public, ui, result, ctx, viewer, seed, request,
+                                                continued_local(request, viewer))
+            if request.get("keep_ui"):
+                pending_views[viewer] = local
+                record["keep_ui"] = True
             inspected.append(record)
             done, request = step(view)
         if done:
@@ -587,6 +597,7 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
                 result, ctx, recent = history.pop()
             target = None
             previous_ui = None
+            previous_views, pending_views = {}, {}
             failure.pop("attempted", None)
             continue
         if result["turn"] is None:
@@ -669,6 +680,7 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
         if explore:
             history.append((result, ctx, recent.copy()))
         recent.append(_excerpt(move, 180))
+        previous_views, pending_views = pending_views, {}
         result = after
         ctx = {**ctx, "move_count": ply + 1}
 

@@ -590,6 +590,61 @@ def test_local_only_control_cannot_prove_a_submission_even_on_turn():
         replay_actions(ui, message, frame, "finish", [{"type": "tap", "id": "next"}])
 
 
+def test_saved_viewers_observe_the_terminal_frame_independently(draft, cases):
+    draft["declarative_ui"]["ui_code"] += """
+    {
+      const original=gameUI.reduce;
+      gameUI.reduce=function(input,local){
+        const result=original.call(this,input,local);
+        const frame=input.state_changed??input;
+        const panel=input.event?.id??local?.panel??'fresh';
+        result.scene.controls=['history','details'].map(id=>({id,kind:'button',local_only:true,label:id}));
+        result.scene.labels=[{id:'panel',text:panel+' '+frame.status,x:5,y:10}];
+        result.local_state={panel};
+        return result;
+      }
+    }
+    """
+    cases[2]["script"] = """
+        for (const cell of [0,3,1,4]) yield {move:{cell}};
+        yield {view_for:null,events:[{type:'tap',id:'history'}],keep_ui:true};
+        yield {view_for:1,events:[{type:'tap',id:'details'}],keep_ui:true};
+        const r=yield {move:{cell:2}};
+        yield {view_for:1,continue_ui:true,labels:{panel:'details over'}};
+        yield {view_for:null,labels:{panel:'fresh over'}};
+        yield {view_for:null,continue_ui:true,labels:{panel:'history over'}};
+        return r.turn===null && r.outcome.winner_ids[0]===start.player;
+    """
+    rules = verify(draft, CHECKLIST, cases)
+    assert rules["ok"], rules
+    report = verify(draft, CHECKLIST, cases, ui=True)
+    assert report["ok"], report
+    evidence = report["evidence"][-1]
+    assert evidence["requests_hash"] == rules["evidence"][-1]["requests_hash"]
+    views = evidence["views_checked"]
+    assert views[0]["keep_ui"] and views[1]["keep_ui"]
+    assert views[2]["continued_from_ply"] == views[4]["continued_from_ply"] == 4
+    assert "continued_from_ply" not in views[3]
+
+
+def test_waiting_view_state_cannot_cross_seats_plies_rewinds_or_enter_play(draft):
+    from game_platform.game_builder_mechanics import explore_position
+
+    save = "yield {view_for:1,keep_ui:true};"
+    move = "yield {move:{cell:4}};"
+    resume = "yield {view_for:1,continue_ui:true};"
+    for script in [save + resume, save + move + "yield {view_for:null,continue_ui:true};",
+                   save + move + "yield {view_for:0,continue_ui:true};",
+                   save + move + "yield {move:{cell:3}};" + resume,
+                   save + move + "yield {rewind:1};" + move + resume,
+                   save + move + "yield {move:{cell:3},events:[{type:'tap',id:'cell_3'}],continue_ui:true};"]:
+        result = explore_position(draft, players=2, seed=66, ui=True, script=script)
+        assert "same seat" in result["error"], result
+    for script in ["yield {view_for:0,keep_ui:true};", "yield {view_for:null,keep_ui:1};"]:
+        result = explore_position(draft, players=2, seed=66, script=script)
+        assert "waiting seat or spectator" in result["error"]
+
+
 def test_explicit_path_can_continue_only_its_own_seats_previous_submission(draft):
     from game_platform.game_builder_mechanics import explore_position
 
