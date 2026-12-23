@@ -44,10 +44,36 @@ system_bars_ready() {
   '
 }
 
+# In 51281621753 the display had the Pixel cutout but WindowManager kept
+# the zero inset from boot. Publish a real display change after launcher
+# startup so WindowManager sees the overlay transition. Do this only once,
+# before installing the app, without forcing a different size or density.
+publish_pixel_cutout() {
+  local overlay=com.android.internal.emulation.pixel_7
+  local display attempt removed=false
+  echo 'Publishing the Pixel cutout to WindowManager after launcher startup'
+  adb shell cmd overlay disable --user 0 "$overlay"
+  for attempt in {1..15}; do
+    display=$(adb shell dumpsys display)
+    if grep -F 'DisplayDeviceInfo{"Built-in Screen":' <<< "$display" |
+        grep -F '1080 x 2400' | grep -vF 'cutout DisplayCutout' >/dev/null; then
+      removed=true
+      break
+    fi
+    sleep 1
+  done
+  adb shell cmd overlay enable-exclusive --user 0 --category "$overlay"
+  pixel_overlays
+  if [[ $removed != true ]]; then
+    echo 'Pixel display did not report removal of its boot cutout' >&2
+    return 1
+  fi
+}
+
 refresh_standalone_system_ui() {
   # SystemUI can size its status bar before the physical display gets its
   # 136px cutout. Start it once with the final cutout already published.
-  local display logical old_pid current_pid windows attempt
+  local display logical old_pid current_pid windows attempt published=false
   local cutout='cutout DisplayCutout{insets=Rect(0, 136 - 0, 0)'
   # In 51232650831 the physical display already reported 136px but
   # SystemUI still created a 74px window. Wait for the logical inset too.
@@ -56,6 +82,12 @@ refresh_standalone_system_ui() {
     display=$(adb shell dumpsys display)
     logical=$(adb shell dumpsys window displays)
     if grep -qF "$cutout" <<< "$display" && grep -qF "$inset" <<< "$logical"; then break; fi
+    if [[ $published == false && $attempt -ge 5 && $attempt -le 15 ]] &&
+        grep -qF "$cutout" <<< "$display" &&
+        grep -qF 'mDisplayCutout=DisplayCutout{insets=Rect(0, 0 - 0, 0)' <<< "$logical"; then
+      publish_pixel_cutout
+      published=true
+    fi
     sleep 2
   done
   if ! grep -F "$cutout" <<< "$display" || ! grep -F "$inset" <<< "$logical"; then
