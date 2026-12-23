@@ -570,11 +570,12 @@ test('a late refresh of the previous match cannot undo opening a turn notificati
   const item=(await inbox(request,owner)).items.find((entry:any)=>entry.event==='turn'&&entry.match_id===ongoing.id);
   expect(item).toBeTruthy();
   await loginAs(page,owner);
-  await page.goto('/portal#match='+waiting.id).then(async()=>{
-    await expect(page).toHaveURL(new RegExp('/match/'+waiting.invite_code+'$'));
-    await expect(page.getByTestId('match-code')).toBeVisible();
-    await expect(page.getByTestId('match-code')).toHaveText(waiting.invite_code);
-  });
+  const lobbyCode=page.getByTestId('match-code');
+  await page.goto('/portal#match='+waiting.id).then(()=>Promise.all([
+    expect(page).toHaveURL(new RegExp('/match/'+waiting.invite_code+'$')),
+    expect(lobbyCode).toBeVisible(),
+    expect(lobbyCode).toHaveText(waiting.invite_code),
+  ]));
   await selectDrawerItem(page,'notifications');
   let releaseNew!:()=>void,releaseOld!:()=>void;
   const opening=new Promise<void>(resolve=>{releaseNew=resolve;});
