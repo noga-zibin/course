@@ -23,6 +23,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
+from google.api_core.exceptions import DeadlineExceeded, ServiceUnavailable
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -774,10 +775,16 @@ def daily_seed_today(
     platform: Platform, caller_id: CallerId
 ) -> DailySeedTodayOut | None:
     """An empty catalog has no featured card. Starting still requires a game."""
-    try:
-        return DailySeedTodayOut(**platform.daily_seed_today(caller_id=caller_id))
-    except NoDailyChallenge:
-        return None
+    for retry in (False, True):
+        try:
+            return DailySeedTodayOut(**platform.daily_seed_today(caller_id=caller_id))
+        except NoDailyChallenge:
+            return None
+        except (DeadlineExceeded, ServiceUnavailable) as error:
+            # Retry after the platform releases its lock, without changing the RPC limit.
+            if retry:
+                raise HTTPException(503, "Daily Challenge temporarily unavailable",
+                                    headers={"Retry-After": "1"}) from error
 
 
 @router.post("/daily-seed/start")

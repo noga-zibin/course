@@ -10,9 +10,11 @@ server records — including that a tampered save is rejected.
 
 import datetime as dt
 import itertools
+from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
+from google.api_core.exceptions import DeadlineExceeded
 
 from game_platform import daily_seed
 from game_platform.api import create_app
@@ -577,3 +579,23 @@ def test_empty_catalog_omits_the_card_without_reporting_a_client_error():
     response = client.get("/daily-seed/today", headers=headers)
     assert response.status_code == 200 and response.json() is None
     assert client.post("/daily-seed/start", headers=headers).status_code == 400
+
+
+@pytest.mark.parametrize("recover", [True, False])
+def test_daily_seed_today_retries_a_firestore_attempt_lookup_timeout(recover):
+    platform, store, _clock = make_platform()
+    add_game(store, "race")
+    user = platform.create_user(display_name="Player")
+    headers = {"X-User-Id": user.id, "X-User-Password": user.password}
+    attempts = [DeadlineExceeded("attempt lookup expired"),
+                None if recover else DeadlineExceeded("attempt lookup still unavailable")]
+    with patch.object(store, "get_daily_seed_attempt_by_user_day", side_effect=attempts) as lookup:
+        response = TestClient(create_app(platform)).get("/daily-seed/today", headers=headers)
+    assert lookup.call_count == 2
+    if recover:
+        assert response.status_code == 200
+        assert response.json()["status"] == "not_played"
+        assert response.json()["game_id"] == "race"
+    else:
+        assert response.status_code == 503
+        assert response.headers["Retry-After"] == "1"
