@@ -1,4 +1,4 @@
-import {showFully,selectDrawerItem,checkDrawer,createUser} from './helpers';
+import {showFully,selectDrawerItem,checkDrawer,createUser,createUserWithFixedAvatar} from './helpers';
 import {expectPickerPictures,stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {createHash, randomBytes} from 'node:crypto';
 import {test,expect,type Page} from '@playwright/test';
@@ -632,6 +632,33 @@ test('app login confirms the selected account and leaves a direct return link', 
   });
   expect(exchanged.ok()).toBe(true);
   expect((await exchanged.json()).user_id).toBe(user.id);
+});
+
+test('app login keeps the selected account available after a failed return link',async({page,request},info)=>{
+  const user=await createUserWithFixedAvatar(request,'Camille Martin');
+  await seedAccounts(page,[user]);
+  await verifiedSignInFixtures(page,[user]);
+  const session='s'.repeat(48);
+  const callback=`buildplay://auth?session=${session}&code=${'c'.repeat(48)}`;
+  let attempts=0;
+  await page.route(`**/auth/app-sessions/${session}/complete`,route=>
+    route.fulfill({json:{callback_url:++attempts===1?'':callback}}));
+  await page.goto(`/auth/app-login#app-login=${session}`).then(()=>waitForAccountCatalog(page));
+  const confirm=page.getByRole('button',{name:`Continue as ${user.display_name}`,exact:true});
+  const link=page.getByRole('link',{name:'Open BuildPlay',exact:true});
+  const error=page.getByText('The sign-in service returned an invalid URL.',{exact:true});
+  await confirm.click().then(()=>expect(error).toBeVisible());
+  await expect(link).toHaveCount(0);
+  await expect(confirm).toBeEnabled();
+  await expect(error).toBeInViewport({ratio:1});
+  await expect(confirm).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('app-return-link-error.png')});
+  await confirm.click().then(()=>expect(link).toHaveAttribute('href',callback));
+  await expect(link).toBeInViewport({ratio:1});
+  await expect(error).toHaveCount(0);
+  await expect(confirm).toHaveCount(0);
+  expect(attempts).toBe(2);
+  await page.screenshot({path:info.outputPath('app-return-link-restored.png')});
 });
 
 test('linking Google survives reload when translation downloads fill browser storage',async({page,request})=>{
