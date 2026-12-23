@@ -92,7 +92,8 @@ test('players can read Privacy offline from the translated account dialog',async
     if(source===sharing)await page.screenshot({path:info.outputPath('offline-french-sharing.png')});
   }
   const footer=policy.blocks.find(block=>block.kind==='footer')!.text;
-  await showFully(content.getByText(phrases[footer]?.fr||footer,{exact:true}));
+  await showFully(content.getByText(phrases[footer]?.fr||footer,{exact:true}))
+    .then(()=>expect(content.getByRole('link',{name:'admin@buildplay.fun',exact:true})).toBeInViewport({ratio:1}));
   await page.getByRole('button',{name:copy['Close dialog'].fr,exact:true}).last().click();
   await expect(content).toHaveCount(0);
   await expect(page.getByRole('button',{name:copy.Privacy.fr,exact:true})).toBeVisible();

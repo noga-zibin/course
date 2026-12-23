@@ -333,12 +333,13 @@ test('a multiplayer move blocks board input while the remote can review and leav
 
 test('floating history remote hides unavailable actions, seeks frames and returns to live after playback',async({page,request},info)=>{
   await loginAs(page,await createUser(request,uniqueName('Remote history owner')));
-  await page.goto('/portal#local');
+  const start=page.getByRole('button',{name:'Pass and play',exact:true});
+  await page.goto('/portal#local').then(()=>expect(start).toBeInViewport({ratio:1}));
   // Keep the practice seed repeatable so the real computer suggests the same opening.
   const random=await page.evaluateHandle(()=>Math.random);
   await page.evaluate(()=>{Math.random=()=>0.125;});
   try{
-    await page.getByRole('button',{name:'Pass and play',exact:true}).click()
+    await start.click()
       .then(()=>expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible());
   }finally{
     await random.evaluate(original=>{Math.random=original;});
