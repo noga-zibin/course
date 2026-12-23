@@ -253,7 +253,13 @@ final class ChatTests: XCTestCase {
     }
 
     private func typeReply() {
-        tap(message)
+        // In 51313688167 the standalone phone stayed on the identical
+        // history frame for three minutes after a synthesized tap.
+        if standalone && !split {
+            pressCenter(message)
+        } else {
+            tap(message)
+        }
         // On a cold simulator the first tap can be lost. Only restore
         // focus if both the app and iOS still report a closed keyboard.
         let opened = element("chat-keyboard-open")
@@ -276,10 +282,10 @@ final class ChatTests: XCTestCase {
             // so the prediction strip receives the actual key taps.
             message.typeText("yping a ")
             XCTAssertEqual(message.value as? String, "Typing a ")
-            // On the first simulator the literal word appeared but both
+            // On both simulators the literal word appeared but both
             // alternatives stayed blank. Give QuickType time to start
             // before the key events that trigger predictions.
-            if !split { Thread.sleep(forTimeInterval: 20) }
+            Thread.sleep(forTimeInterval: 20)
             for letter in "reply" {
                 tap(keyboard.keys[String(letter)].firstMatch)
             }
@@ -460,13 +466,17 @@ final class ChatTests: XCTestCase {
     }
 
     private func pressCenter(_ identifier: String) {
-        let button = require(element(identifier))
-        XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: 15))
-        XCTAssertTrue(button.isHittable)
+        pressCenter(element(identifier))
+    }
+
+    private func pressCenter(_ control: XCUIElement) {
+        require(control)
+        XCTAssertTrue(control.wait(for: \.isEnabled, toEqual: true, timeout: 15))
+        XCTAssertTrue(control.isHittable)
         // On busy iPads a brief tap can complete without opening the
         // emoji tray or advancing the Menu fixture. Press once, since a
         // second gesture could undo the action or skip a checkpoint.
-        button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.35)
+        control.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.35)
     }
 
     private func showEmoji() {

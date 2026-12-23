@@ -154,7 +154,16 @@ def capture(device,stage,web):
                     ImageDraw.Draw(diff).rectangle((0,image.height-21,width,image.height),fill='black')
                 mask=diff.convert('L').point(lambda n: 255 if n>22 else 0)
                 changed=mask.histogram()[255]
-                if new_navigation or changed>max(30,image.width*image.height*.001):
+                # Losing both iPad predictions changed only 259 pixels in
+                # 51313688167. Check the prediction strip separately from
+                # the blinking caret in the composer above it.
+                strip={'ipad-02-keyboard.png': (454,484),
+                       'iphone-02-keyboard.png': (476,520)}.get(name)
+                predictions_changed=False
+                if strip:
+                    band=mask.crop((0,strip[0],width,strip[1]))
+                    predictions_changed=band.histogram()[255]>30
+                if new_navigation or predictions_changed or changed>max(30,image.width*image.height*.001):
                     changes[name]='unreviewed navigation bar' if new_navigation else changed
                     diff.save(out/('diff-'+name))
                     expected.save(out/('before-'+name))
