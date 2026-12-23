@@ -1,0 +1,82 @@
+name: Frozen Play AAB cold launch
+on: workflow_dispatch
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main' && github.repository == 'yoav-zibin/course'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ee125daf65e632d4abc1f22855ebe3eb769e1593
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: BuildPlay-android-aab
+          run-id: 51325845523
+          github-token: ${{ github.token }}
+      - name: Require the exact signed AAB before packaging
+        run: echo '60117f69985e332b0d2e6b3fb6027deabac057d10d54e7d2fa7797df86ca8798  BuildPlay.aab' | sha256sum -c -
+      - name: Write upload keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$KEYSTORE_BASE64" || { echo 'Android upload keystore secret is missing.' >&2; exit 1; }
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload.keystore"
+          keytool -list -keystore "$RUNNER_TEMP/upload.keystore" -storepass:env KEYSTORE_PASSWORD -alias upload
+      - name: Generate an upload-signed APK from the verified AAB for offline smoke
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$RUNNER_TEMP"
+          trap 'rm -f signing-input' EXIT
+          curl -fsSL --retry 3 -o tool.jar https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar
+          echo 'a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  tool.jar' | sha256sum -c -
+          printf '%s' "$KEYSTORE_PASSWORD" > signing-input
+          unset KEYSTORE_PASSWORD
+          java -jar tool.jar build-apks --bundle="$GITHUB_WORKSPACE/BuildPlay.aab" --output=verify.apks --mode=universal --ks=upload.keystore --ks-key-alias=upload --ks-pass=file:signing-input --key-pass=file:signing-input
+          unzip -p verify.apks universal.apk > verification.apk
+          sha256sum "$GITHUB_WORKSPACE/BuildPlay.aab" verification.apk
+          buildtools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$buildtools/apksigner" verify verification.apk
+          "$buildtools/zipalign" -c -P 16 4 verification.apk
+      - name: Remove upload keystore
+        if: always()
+        run: |
+          rm -f -- "$RUNNER_TEMP/upload.keystore"
+
+      - name: Enable emulator acceleration
+        run: sudo chmod a+rw /dev/kvm
+      - name: Check Android cold first draw
+        env:
+          BUILDPLAY_PERF_PLATFORM: android
+          BUILDPLAY_PERF_INPUT: ${{ github.workspace }}/android-test-results/first-draw.json
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          # The fixed first-draw baseline was measured on API 35 x86_64.
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          avd-name: first-draw
+          emulator-options: -no-window -gpu swiftshader -feature -Vulkan -no-snapshot -noaudio -no-boot-anim
+          script: |
+            mkdir -p "$(dirname "$BUILDPLAY_PERF_INPUT")"
+            adb -s "${ANDROID_SERIAL:-emulator-5554}" install --no-streaming "$RUNNER_TEMP/verification.apk"
+            python3 "$GITHUB_WORKSPACE/tests/performance/measure-android-first-draw.py" --package fun.buildplay --serial "${ANDROID_SERIAL:-emulator-5554}" "$BUILDPLAY_PERF_INPUT"
+            node --test "$GITHUB_WORKSPACE/tests/performance/cold-startup.test.mjs"
