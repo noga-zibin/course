@@ -475,6 +475,11 @@ export default function Paired(){
           await delay(300);
           const y=Dimensions.get('window').width<820?270:252;
           globalThis.reviewDialog.current.scrollTo({y,animated:false});
+          // UIKit can still be displaying the untouched settings page
+          // after the confirmation buttons report layout.
+          if(Platform.OS==='ios'){
+            await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
+          }
         }
         // The first native WebView can need several seconds to start.
         // A presented header alone is not evidence that the document loaded.

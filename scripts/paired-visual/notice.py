@@ -280,6 +280,8 @@ def stale_chat_frame(key, image):
 # render can precede presentation by the simulator compositor.
 PRE_ACTION = {
     'ready': 'error',
+    'platform-edge-edit+Request account deletion': 'platform-edge-edit',
+    'platform-edge-edit-disconnect+Request account deletion': 'platform-edge-edit',
     'shop+Manage equipped items': 'shop',
     'shop+More+Saved looks': 'shop+More',
     'shop+More+Owned': 'shop+More',

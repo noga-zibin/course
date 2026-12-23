@@ -235,13 +235,18 @@ def test_focused_inventory_keeps_the_before_frame_for_each_action(tmp_path):
     earlier = set()
     for section in inventory.values():
         for key in section:
+            if key in ("shop+Manage equipped items", "shop+Search the shop=bee"):
+                # Both reference frames show the Bee favorited earlier.
+                assert "shop+store-favorite-avatar-bee" in earlier
             if key in notice.PRE_ACTION:
                 assert notice.PRE_ACTION[key] in earlier, key
             if key.startswith(("build+What", "build-failed+", "build-queued+")):
                 assert "build-loading" in earlier
             earlier.add(key)
     assert {"platform-saved-payout", "platform-saved-timer", "platform-edge-edit", "avatars",
-            "avatars-error", "shop+Manage equipped items"} <= earlier
+            "avatars-error", "shop+Manage equipped items", "shop+Search the shop=bee",
+            "platform-edge-edit+Request account deletion",
+            "platform-edge-edit-disconnect+Request account deletion"} <= earlier
 
 
 def test_reference_inventory_covers_every_target():
