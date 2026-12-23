@@ -562,13 +562,19 @@ final class ChatTests: XCTestCase {
         XCTAssertTrue(settled, "Audio did not settle inside the transcript")
         XCTAssertTrue(attachment.isHittable)
         attachment.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.35)
-        XCTAssertTrue(element("chat-composer-send").waitForNonExistence(timeout: standalone ? 180 : 90),
+        let handoffTimeout: TimeInterval = standalone ? 180 : 90
+        // On the matched portrait iPad in 51380974126, XCTest's snapshot
+        // timed out while Quick Look was still showing its loading indicator.
+        // Give the viewer part of the same handoff window without queries.
+        let previewStartup: TimeInterval = !standalone && profile == "ipad" ? 45 : 0
+        if previewStartup > 0 { Thread.sleep(forTimeInterval: previewStartup) }
+        XCTAssertTrue(element("chat-composer-send").waitForNonExistence(timeout: handoffTimeout - previewStartup),
                       "Quick Look did not cover the conversation after opening the new audio message")
         // Quick Look presents the file title as an actions menu. Keep the
         // name anchored so the old UUID prefix cannot pass this check.
         let title = app.descendants(matching: .any).matching(
             NSPredicate(format: "label MATCHES[c] %@", "^tone([.]wav)?(, Actions Menu)?$")).firstMatch
-        require(title, timeout: standalone ? 180 : 90)
+        require(title, timeout: handoffTimeout)
         if standalone { XCTAssertFalse(element("Send").exists) }
         // On all three devices the elapsed-time bubble can
         // outlast the first seven seconds after the filename appears.
