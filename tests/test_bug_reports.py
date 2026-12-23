@@ -7,11 +7,12 @@ import json
 import logging
 import os
 import uuid
+from types import SimpleNamespace
 
 import pytest
 from starlette.requests import ClientDisconnect, Request
 
-from game_platform.bug_reports import MAX_REPORT_BYTES, REPORTS_PER_DAY
+from game_platform.bug_reports import MAX_REPORT_BYTES, REPORTS_PER_DAY, report_diagnostics
 from game_platform.json_file_store import JsonFileStore
 from game_platform.query_store import QueryStore
 from game_platform.service import ConflictError, TooManyRequestsError
@@ -62,6 +63,17 @@ def row(report_id="report-1", **changes):
 def payload(**changes):
     return {"text": "The board freezes after a move.", "screenshot": SCREENSHOT,
             "diagnostics": {"pages": ["/portal"], "logs": [{"level": "error", "message": "Illegal move"}]}, **changes}
+
+
+@pytest.mark.parametrize(("operation", "expected"), [
+    ("account", "account"), ("rewards", "rewards"), ("game_library", "game_library"),
+    ("friends", "friends"), ("/unknown/private-segment", "unknown"),
+])
+def test_automatic_http_diagnostics_keep_only_allowlisted_operation(operation, expected):
+    report = SimpleNamespace(automatic=True, diagnostics={"automatic_error": {
+        "kind": "http_error", "message": "HTTP 403 POST", "operation": operation,
+    }})
+    assert report_diagnostics(report)["automatic_error"]["operation"] == expected
 
 
 def test_interrupted_upload_is_logged_as_client_cancellation(monkeypatch, caplog):

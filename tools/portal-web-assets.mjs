@@ -1,14 +1,15 @@
 import {copyFileSync,readFileSync,readdirSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
+import httpReporting from '../static/shared/bug-report-outbox.js';
 
 // Keep these versions aligned with site_pages.REPORTING_VERSION and the
 // manual capture loader in static/site-bug-report.js.
 const reportingAssets=[
   '/static/shared/device-storage.js?v=1',
-  '/static/shared/bug-report-outbox.js?v=8',
-  '/static/site-bug-report.js?v=23',
-  '/static/site-bug-report.css?v=23',
+  '/static/shared/bug-report-outbox.js?v=9',
+  '/static/site-bug-report.js?v=24',
+  '/static/site-bug-report.css?v=24',
   '/static/app/site-bug-capture.js?v=2',
 ];
 const filesIn=directory=>readdirSync(directory,{withFileTypes:true}).flatMap(item=>item.isDirectory()
@@ -33,6 +34,9 @@ export function preparePortalWebAssets({output,staticDirectory}){
 export function renderPortalServiceWorker({cache,assets,versionedAssets}){
   return `
 const CACHE=${JSON.stringify(cache)},ASSETS=${JSON.stringify(assets)},VERSIONED_ASSETS=${JSON.stringify(versionedAssets)};
+// Use the shared route classifier without a runtime worker dependency.
+const operations=[${httpReporting.operations.map(([route,label])=>`[${route},${JSON.stringify(label)}]`).join(',')}];
+${httpReporting.classifyHttpOperation}
 const VERSIONED_PATHS=new Set(VERSIONED_ASSETS.map(value=>value.split('?')[0]));
 const SHELL='/static/app/index.html', COVER_CACHE='buildplay-public-covers-v1', COVER_LIMIT=32;
 const SHELL_MAX_AGE=7*24*60*60*1000;
@@ -134,8 +138,9 @@ self.addEventListener('fetch',event=>{
     if(cacheHit||result.status<400||result.status===404||result.status>=600)return;
     if(result.status===429&&result.headers.get('X-BuildPlay-Busy')==='1')return;
     const client=await self.clients.get(event.clientId);
+    const operation=classifyHttpOperation(url.pathname);
     const path=url.pathname.replace(/(\\/(?:invites|match|app-sessions)\\/)\\S+/g,'$1[redacted]');
-    client?.postMessage({type:'buildplay-http-error',method:request.method,path,status:result.status});
+    client?.postMessage({type:'buildplay-http-error',method:request.method,path,status:result.status,operation});
   }).catch(()=>{}));
 });
 self.addEventListener('push',event=>{if(!event.data)return;let data;try{data=event.data.json();}catch{return;}event.waitUntil((async()=>{await self.registration.showNotification(data.title||'BuildPlay',{body:data.body||'',tag:data.tag,icon:'/static/portal-icon-192.png',data:{url:data.url||'/portal',user_id:data.user_id,notification_id:data.notification_id}});

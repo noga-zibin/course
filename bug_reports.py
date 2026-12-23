@@ -43,7 +43,8 @@ _HISTORY_FIELDS = ("logs", "apiCalls", "events", "pages")
 _FORBIDDEN_WRITE = re.compile(r"HTTP 403 (?:POST|PUT|PATCH|DELETE)")
 _HTTP_OPERATIONS = frozenset({
     "service_health", "platform_startup", "localization", "game_catalog", "game_cover",
-    "notifications", "sign_in", "matches", "invites", "messaging", "store", "unknown",
+    "notifications", "sign_in", "matches", "invites", "messaging", "store",
+    "account", "rewards", "game_library", "friends", "unknown",
 })
 REPORTS_PER_DAY = 20
 AUTOMATIC_DEDUPE_MINUTES = 5

@@ -29,12 +29,20 @@
     [/^\/i18n\/(?:locales|(?:bundle|games)\/[a-zA-Z0-9-]+)$/, "localization"],
     [/^\/(?:games(?:\/(?:popular|ratings|versions))?|v2\/games(?:\/(?:popular|carousels(?:\/[a-zA-Z0-9_-]+)?))?)$/, "game_catalog"],
     [/^\/games\/[a-zA-Z0-9_-]+\/versions\/\d+\/cover$/, "game_cover"],
-    [/^\/users\/me\/(?:attention|notifications)$/, "notifications"],
+    [/^\/users\/me\/(?:attention|notifications(?:\/[a-zA-Z0-9_-]+\/(?:clear|read|dismiss))?)$/, "notifications"],
+    [/^\/push\/(?:config|native-subscriptions|subscriptions(?:\/[a-zA-Z0-9_-]+)?)$/, "notifications"],
     [/^\/auth\/(?:email\/(?:start|verify|magic\/(?:start|consume))|phone\/(?:start|verify)|google(?:\/redirect(?:\/exchange)?)?)$/, "sign_in"],
+    [/^\/auth\/(?:app-sessions(?:\/[a-zA-Z0-9_-]+\/(?:complete|exchange))?|daily-login|unlink|link\/(?:browser|resolve)|oauth\/[a-zA-Z0-9_-]+\/(?:link(?:\/complete)?|native(?:\/exchange)?))$/, "sign_in"],
     [/^\/matches(?:\/[a-zA-Z0-9_-]+(?:\/(?:game|history|moves|previous-opponents|join|start|leave|rematch|share|invites|reactions))?)?$/, "matches"],
+    [/^\/(?:daily-seed\/start|matches\/[a-zA-Z0-9_-]+\/(?:invite-opponent|decline-rematch|maybeLeave|playerLeft|players\/[a-zA-Z0-9_-]+))$/, "matches"],
     [/^\/invites\/(?:[a-zA-Z0-9_-]+(?:\/(?:accept|revoke))?|\[redacted\])$/, "invites"],
-    [/^\/messenger\/rooms(?:\/[a-zA-Z0-9_-]+(?:\/(?:info|consent|messages|calls)(?:\/[a-zA-Z0-9_-]+(?:\/(?:join|matches))?)?)?)?$/, "messaging"],
-    [/^\/(?:store\/(?:catalog|purchase)|users\/me\/cosmetics\/[a-zA-Z0-9_-]+)$/, "store"],
+    [/^\/messenger\/rooms(?:\/[a-zA-Z0-9_-]+(?:\/(?:info|consent|mute|messages(?:\/[a-zA-Z0-9_-]+)?|calls(?:\/[a-zA-Z0-9_-]+(?:\/(?:join|matches|decline))?)?|attachments\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)?))?)?$/, "messaging"],
+    [/^\/messenger\/(?:presence|push-delivered|acknowledge|call-history|guest-block|blocks\/[a-zA-Z0-9_-]+|contacts(?:\/refresh)?|match-changes)$/, "messaging"],
+    [/^\/(?:store\/(?:catalog|purchase)|users\/me\/(?:(?:cosmetics|equipped)\/[a-zA-Z0-9_-]+|store\/(?:look|collections\/[a-zA-Z0-9_-]+\/claim)))$/, "store"],
+    [/^\/(?:users(?:\/[a-zA-Z0-9_-]+(?:\/merge)?)?|users\/me\/(?:deletion-request|analytics\/page\/[a-zA-Z0-9_-]+)|me\/avatar)$/, "account"],
+    [/^\/(?:users\/me\/daily\/(?:freeze|revive)|me\/(?:achievements\/showcase|pass\/claim))$/, "rewards"],
+    [/^\/(?:users\/me\/(?:recent|saved)-games\/[a-zA-Z0-9_-]+|games\/[a-zA-Z0-9_-]+\/vote)$/, "game_library"],
+    [/^\/friends\/[a-zA-Z0-9_-]+$/, "friends"],
   ];
   const httpMethods = new Set(["GET", "PUT", "POST", "DELETE", "PATCH", "HEAD", "OPTIONS"]);
   const operationLabels = new Set(operations.map(([, label]) => label));
@@ -46,9 +54,11 @@
       operation: operationLabels.has(failure.operation) ? failure.operation : "unknown",
     };
   }
+  function classifyHttpOperation(path) {
+    return operations.find(([route]) => route.test(path.replace(/\/$/, "")))?.[1] ?? "unknown";
+  }
   function classifyHttpFailure(method, path, status) {
-    const operation = operations.find(([route]) => route.test(path.replace(/\/$/, "")))?.[1];
-    return safeHttpFailure({method, status, operation});
+    return safeHttpFailure({method, status, operation: classifyHttpOperation(path)});
   }
 
   // Do not persist console text, arbitrary error messages, URLs, UI labels,
@@ -232,6 +242,6 @@
     return {submit, flush, decision, setDecision};
   }
   const api = {createOutbox, ignoreAutomaticError, transientStatus, classifyHttpFailure, safeHttpFailure};
-  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  if (typeof module !== "undefined" && module.exports) module.exports = {...api, operations, classifyHttpOperation};
   else root.BuildPlayBugReportOutbox = api;
 })(globalThis);

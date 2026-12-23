@@ -1,6 +1,6 @@
 import type {BugReportBody} from './bug-report-outbox';
 import {diagnosticPath,diagnosticSnapshot,recordDiagnosticLog,redactDiagnostic} from './diagnostics';
-const {classifyHttpFailure, ignoreAutomaticError, transientStatus} = require('../../../../static/shared/bug-report-outbox.js');
+const {classifyHttpFailure, ignoreAutomaticError, safeHttpFailure, transientStatus} = require('../../../../static/shared/bug-report-outbox.js');
 type HttpFailure={method:string;status:number;operation:string};
 type Transport=(url:string,options:RequestInit)=>Promise<unknown>;
 type AutomaticContext={
@@ -19,7 +19,7 @@ export function createReporter(base:string,passwords:()=>Iterable<string>,transp
       let message=error instanceof Error?error.message:String(error??'');
       for(const value of passwords())if(value)message=message.split(value).join('<redacted>');
       message=redactDiagnostic(message).slice(0,500);
-      const key=kind+':'+message;if(sent.has(key)||sent.size>=5)return;sent.add(key);
+      const key=JSON.stringify([kind,message,httpFailure?.operation]);if(sent.has(key)||sent.size>=5)return;sent.add(key);
       const request=transport;
       const telemetry=({kind,message}:{kind:string;message:string})=>{
         void Promise.resolve().then(()=>request(base+'/client-errors',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,message,page:'/portal'}),keepalive:true})).catch(()=>{});
@@ -35,10 +35,10 @@ export function createReporter(base:string,passwords:()=>Iterable<string>,transp
 }
 type Reporter=(kind:string,error:unknown,httpFailure?:HttpFailure)=>void;
 let report:Reporter|undefined;
-const startupHttpErrors=new Map<string,HttpFailure>();
+const startupHttpErrors=new Map<string,{message:string;failure:HttpFailure}>();
 export function configureReporter(next:Reporter){
   report=next;
-  for(const [message,failure] of startupHttpErrors)report('http_error',message,failure);
+  for(const {message,failure} of startupHttpErrors.values())report('http_error',message,failure);
   startupHttpErrors.clear();
 }
 export function reportClientIssue(kind:string,error:unknown,httpFailure?:HttpFailure){
@@ -97,7 +97,7 @@ export function expectedActionRejection(method:string,path:string,status:number)
   }
 }
 
-export function reportHttpError(method:string,url:string,status:number,response?:{detail?:unknown;code?:unknown;busy?:boolean}) {
+export function reportHttpError(method:string,url:string,status:number,response?:{detail?:unknown;code?:unknown;busy?:boolean},operation?:string) {
   if(!Number.isInteger(status)||status<400||status===404||status>=600)return;
   const path=diagnosticPath(url);
   if(/^\/(?:bug-reports|client-errors|me\/consents)\/?$/.test(path))return;
@@ -151,7 +151,14 @@ export function reportHttpError(method:string,url:string,status:number,response?
     recordDiagnosticLog('warn',message);
     return;
   }
-  const failure:HttpFailure=classifyHttpFailure(verb,path,status);
-  if(!report&&startupHttpErrors.size<5)startupHttpErrors.set(redactDiagnostic(message),failure);
+  let pathname=path;
+  try {pathname=new URL(url,'https://buildplay.invalid').pathname;} catch {/* Fall back to the sanitized diagnostic path. */}
+  const failure:HttpFailure=operation===undefined
+    ? classifyHttpFailure(verb,pathname,status)
+    : safeHttpFailure({method:verb,status,operation});
+  if(!report&&startupHttpErrors.size<5){
+    const safeMessage=redactDiagnostic(message);
+    startupHttpErrors.set(JSON.stringify([safeMessage,failure.operation]),{message:safeMessage,failure});
+  }
   reportClientIssue('http_error',message,failure);
 }

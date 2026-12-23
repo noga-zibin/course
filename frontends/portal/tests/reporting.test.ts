@@ -9,16 +9,19 @@ import {observeHttpResponses} from '../src/platform/http-diagnostics';
 test('HTTP failures observed during startup reach the Portal reporter without request history', async()=>{
   const observed=observeHttpResponses(async input=>String(input).endsWith('/no-response')
     ? Response.error() : new Response('private-response-body',{status:403}));
-  const response=await observed('https://example.test/matches/private-match-id/moves?token=private-token',{method:'POST'});
+  const response=await observed('https://example.test/auth/app-sessions/private-session/complete?token=private-token',{method:'POST'});
   assert.equal(response.status,403);
+  await observed('https://example.test/auth/app-sessions/private-session/unknown?token=private-token',{method:'POST'});
   assert.equal((await observed('https://example.test/no-response',{method:'POST'})).status,0);
   const reports:BugReportBody[]=[];
   configureReporter(createReporter('',()=>[],async()=>{}, {submit:async body=>{reports.push(body);}}));
   try{
-    assert.equal(reports.length,1);
-    assert.deepEqual(reports[0].diagnostics.apiCalls,[]);
-    assert.deepEqual((reports[0].diagnostics.automatic_error as {httpFailure:unknown}).httpFailure,
-      {method:'POST',status:403,operation:'matches'});
+    assert.deepEqual(reports.map(report=>report.diagnostics.apiCalls),[[],[]]);
+    assert.deepEqual(reports.map(report=>(report.diagnostics.automatic_error as {httpFailure:unknown}).httpFailure),[
+      {method:'POST',status:403,operation:'sign_in'},
+      {method:'POST',status:403,operation:'unknown'},
+    ]);
+    assert.doesNotMatch(JSON.stringify(reports),/private-session|private-token|private-response-body/);
   }finally{configureReporter(()=>{});}
 });
 
@@ -123,7 +126,10 @@ test('native fetch reports unexpected HTTP failures without consuming the respon
 
 test('ordinary login corrections and blocked conversations do not request diagnostic consent',async()=>{
   const reports:string[]=[];
-  configureReporter((kind,error)=>{if(kind==='http_error')reports.push(String(error));});
+  const operations:string[]=[];
+  configureReporter((kind,error,failure)=>{
+    if(kind==='http_error'){reports.push(String(error));operations.push(failure!.operation);}
+  });
   try{
     for(const [path,status,code] of [
       ['/auth/email/start',400,'invalid_email'],
@@ -142,6 +148,16 @@ test('ordinary login corrections and blocked conversations do not request diagno
       await assert.rejects(api.request('POST',path),{message:body.detail});
       assert.deepEqual(reports.splice(0),['HTTP '+status+' POST '+path]);
     }
+    const path='/messenger/rooms/example/attachments/private-nonce';
+    let detail='Conversation unavailable';
+    const api=new PortalApi('https://example.test',()=> 'en',
+      observeHttpResponses(async()=>Response.json({detail},{status:403})));
+    operations.length=0;
+    await assert.rejects(api.request('PUT',path),{message:detail});
+    assert.deepEqual(operations,[]);
+    detail='Unexpected failure';
+    await assert.rejects(api.request('PUT',path),{message:detail});
+    assert.deepEqual(operations,['messaging']);
   }finally{configureReporter(()=>{});}
 });
 

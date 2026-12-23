@@ -51,9 +51,12 @@
     }
     return user;
   }
-  function path(value) {
-    try {return new URL(String(value), location.href).pathname.replace(/(\/(?:invites|app-sessions)\/)\S+/g, "$1[redacted]");}
+  function pathname(value) {
+    try {return new URL(String(value), location.href).pathname;}
     catch {return "[URL]";}
+  }
+  function path(value) {
+    return pathname(value).replace(/(\/(?:invites|app-sessions)\/)\S+/g, "$1[redacted]");
   }
   function redact(value, maximum = 1400) {
     let text;
@@ -182,15 +185,19 @@
     void outbox.flush(reportScope => senders.get(reportScope), immediate, () => !claimed && scope === activeScope).catch(() => {});
   }
   function ownEndpoint(url) {return /^\/(?:bug-reports|client-errors|me\/consents)\/?$/.test(path(url));}
-  function reportHttpError(method, url, status, busy = false) {
+  function reportHttpError(method, url, status, busy = false, operation) {
     if (!Number.isInteger(status) || status < 400 || status === 404 || status >= 600 || ownEndpoint(url)) return;
     // An admission refusal is already recorded in apiCalls. Do not open a
     // consent dialog over the action while the client is handling backoff.
     if (status === 429 && busy) return;
+    const reporting = window.BuildPlayBugReportOutbox;
+    const httpFailure = operation === undefined
+      ? reporting.classifyHttpFailure?.(method, pathname(url), status)
+      : reporting.safeHttpFailure?.({method, status, operation});
     const safePath = path(url);
-    if (claimed) portalHttpError?.(method, safePath, status);
+    if (claimed) portalHttpError?.(method, safePath, status, undefined, httpFailure?.operation);
     else reportIssue("http_error", {message: `HTTP ${status} ${method} ${safePath}`, url: safePath,
-      httpFailure: window.BuildPlayBugReportOutbox.classifyHttpFailure?.(method, safePath, status)});
+      httpFailure});
   }
   let serviceWorker;
   try {serviceWorker = navigator.serviceWorker;} catch { /* Unavailable in restricted frames. */ }
@@ -203,7 +210,7 @@
     const data = event.data;
     if (event.source !== serviceWorker.controller || data?.type !== "buildplay-http-error" ||
         typeof data.method !== "string" || typeof data.path !== "string") return;
-    reportHttpError(data.method, data.path, data.status);
+    reportHttpError(data.method, data.path, data.status, false, data.operation);
   });
   function telemetry(kind, message, source) {
     if (!nativeFetch) return;
@@ -252,7 +259,7 @@
         recordLog("warn", detail.message, detail.stack);
         return;
       }
-      const key = `${scope}:${kind}:${detail.message}:${detail.url}`;
+      const key = JSON.stringify([scope, kind, detail.message, detail.url, httpFailure?.operation]);
       if (automaticSent.has(key) || automaticSent.size >= 5) return;
       automaticSent.add(key); recordLog("error", detail.message, detail.stack);
       const diagnostics = snapshot(context, detail);
@@ -293,7 +300,7 @@
     append(apiCalls, entry, 70); const start = Date.now();
     return nativeFetch(input, options).then(response => {
       Object.assign(entry, {status: response.status, durationMs: Date.now() - start, state: "complete"});
-      if (!observedByWorker) reportHttpError(entry.method, entry.path, response.status,
+      if (!observedByWorker) reportHttpError(entry.method, url, response.status,
         response.status === 429 && response.headers.get("X-BuildPlay-Busy") === "1");
       return response;
     }, error => {Object.assign(entry, {status: null, durationMs: Date.now() - start, state: "failed"}); recordLog("error", error); throw error;});
@@ -312,7 +319,7 @@
         syncScope(); entry.at = stamp(); entry.state = "pending"; const start = Date.now(); append(apiCalls, entry, 70);
         this.addEventListener("loadend", () => {
           Object.assign(entry, {status: this.status || null, durationMs: Date.now() - start, state: this.status ? "complete" : "failed"});
-          if (!observedByWorker) reportHttpError(method, path, this.status,
+          if (!observedByWorker) reportHttpError(method, request.url, this.status,
             this.status === 429 && this.getResponseHeader("X-BuildPlay-Busy") === "1");
         }, {once: true});
       }

@@ -3,7 +3,7 @@ import {test,expect} from '@playwright/test';
 import {createUser,loginAs,uniqueName} from './helpers';
 
 const label='Report a bug or request a feature';
-const fixture=(extra='')=>`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><script src="/static/shared/device-storage.js?v=1"></script><script src="/static/shared/bug-report-outbox.js?v=8"></script><link rel="stylesheet" href="/static/site-bug-report.css"><script src="/static/site-bug-report.js"></script>${extra}</head><body style="margin:0;background:#10141f;color:white;font:16px sans-serif"><main style="padding:28px"><header class="topbar" style="display:flex;align-items:center"><h1>Standalone page</h1></header><p>Page diagnostics and reporting fixture</p><div style="height:160px;background:rgb(255,0,255)"></div><input type="password" value="private-input-secret" aria-label="Fixture password"></main></body></html>`;
+const fixture=(extra='')=>`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><script src="/static/shared/device-storage.js?v=1"></script><script src="/static/shared/bug-report-outbox.js?v=9"></script><link rel="stylesheet" href="/static/site-bug-report.css"><script src="/static/site-bug-report.js"></script>${extra}</head><body style="margin:0;background:#10141f;color:white;font:16px sans-serif"><main style="padding:28px"><header class="topbar" style="display:flex;align-items:center"><h1>Standalone page</h1></header><p>Page diagnostics and reporting fixture</p><div style="height:160px;background:rgb(255,0,255)"></div><input type="password" value="private-input-secret" aria-label="Fixture password"></main></body></html>`;
 
 test.beforeEach(async({page,baseURL})=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Requires a disposable loopback server.');
@@ -213,11 +213,11 @@ test('the early web observer distinguishes a forbidden POST from missing respons
   });
   await page.route('**/client-errors',route=>route.fulfill({json:{}}));
   await page.route('**/no-response',route=>route.abort());
-  await page.route(/\/matches\/fixture-match-id\/moves\?/,route=>route.fulfill({
+  await page.route(/\/auth\/app-sessions\/fixture-session\/(?:complete|unknown)\?/,route=>route.fulfill({
     status:403,headers:{'X-Response-Marker':'fixture-response-header'},body:'fixture-response-body',
   }));
   await page.route('**/site-bug-fixture',route=>route.fulfill({contentType:'text/html',body:fixture(`<script>
-    window.startupStatus = fetch('/no-response').catch(() => fetch('/matches/fixture-match-id/moves?token=fixture-token', {
+    window.startupStatus = fetch('/no-response').catch(() => fetch('/auth/app-sessions/fixture-session/complete?token=fixture-token', {
       method:'POST',headers:{'X-Request-Marker':'fixture-request-header'},body:'fixture-request-body',
     })).then(response => response.status);
   </script>`)}));
@@ -228,10 +228,22 @@ test('the early web observer distinguishes a forbidden POST from missing respons
   await allow.click();
   await expect.poll(()=>sent.length).toBe(1);
   expect(sent[0].diagnostics.automatic_error).toEqual({
-    kind:'http_error',message:'HTTP 403 POST',stack:'',method:'POST',status:403,operation:'matches',
+    kind:'http_error',message:'HTTP 403 POST',stack:'',method:'POST',status:403,operation:'sign_in',
   });
   expect(sent[0].diagnostics.apiCalls.map((call:{status:number|null})=>call.status)).toEqual([null,403]);
-  for(const value of ['fixture-match-id','fixture-token','fixture-request-header','fixture-response-header',
+  const xhrStatus=await page.evaluate(()=>new Promise<number>((resolve,reject)=>{
+    const xhr=new XMLHttpRequest();
+    xhr.open('POST','/auth/app-sessions/fixture-session/unknown?token=fixture-token');
+    xhr.onload=()=>resolve(xhr.status);
+    xhr.onerror=()=>reject(new Error('Missing HTTP response'));
+    xhr.send();
+  }));
+  expect(xhrStatus).toBe(403);
+  await expect.poll(()=>sent.length).toBe(2);
+  expect(sent[1].diagnostics.automatic_error).toEqual({
+    kind:'http_error',message:'HTTP 403 POST',stack:'',method:'POST',status:403,operation:'unknown',
+  });
+  for(const value of ['/auth/app-sessions','fixture-session','fixture-token','fixture-request-header','fixture-response-header',
     'fixture-request-body','fixture-response-body'])expect(JSON.stringify(sent)).not.toContain(value);
 });
 
