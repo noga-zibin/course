@@ -263,21 +263,25 @@ final class ChatTests: XCTestCase {
             tap(message)
         }
         require(opened, timeout: standalone ? 180 : 30)
-        require(app.keyboards.firstMatch)
+        let keyboard = require(app.keyboards.firstMatch)
         message.typeText("T")
         // A cold keyboard can acknowledge the first character while the
         // keys are still shifted. Leave time for the case change before
         // entering the rest, as in the Maestro type-draft flow.
         XCTAssertEqual(message.value as? String, "T")
         Thread.sleep(forTimeInterval: 1.5)
-        message.typeText("yping a reply")
         if standalone {
+            // Bulk entry updated the field but left QuickType showing "T"
+            // even after 20s. Enter the last word on the software keyboard
+            // so the prediction strip receives the actual key taps.
+            message.typeText("yping a ")
+            XCTAssertEqual(message.value as? String, "Typing a ")
+            for letter in "reply" {
+                tap(keyboard.keys[String(letter)].firstMatch)
+            }
             require(element("chat-draft-exact"))
-            // QuickType updates independently of the text field. On a cold
-            // Apple Silicon simulator both keyboards still showed just "T"
-            // after 4s. Allow the same settling time as the reviewed captures
-            // before rechecking the draft and controls for the single shot.
-            Thread.sleep(forTimeInterval: 20)
+        } else {
+            message.typeText("yping a reply")
         }
         XCTAssertEqual(message.value as? String, "Typing a reply")
         let send = require(element("chat-composer-send"))
