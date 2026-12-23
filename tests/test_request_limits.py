@@ -46,6 +46,9 @@ def test_priority_timeout_and_cancellation(monkeypatch):
 
 def test_public_limits_and_batch_cost(monkeypatch):
     monkeypatch.setattr(limits.Buckets, "clock", staticmethod(lambda: 0.))
+    # Exercise validation and token charges even if the runner stalls after
+    # admission. The separate timeout test covers expiration of queued work.
+    monkeypatch.setattr(limits, "MAX_WAIT", 30.)
     with TestClient(create_app(resource_limits=True)) as client:
         assert client.post("/users", content=b"x" * 2_100_000).status_code == 413
         assert client.get("/batch", params={"requests": '["/static/app/entry.json"]'}).json()[0]["status"] == 400
