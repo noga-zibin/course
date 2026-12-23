@@ -334,7 +334,8 @@ jobs:
             "$GITHUB_WORKSPACE/ios-smoke-app/BuildPlay.app" \
             "$GITHUB_WORKSPACE/ios-smoke-results"
       - name: Play Tic-tac-toe offline on the iOS simulator
-        timeout-minutes: 12
+        # Preserve the flow budget after the longer Intel XCTest installation.
+        timeout-minutes: ${{ runner.arch == 'X64' && 16 || 12 }}
         run: |
           app="$GITHUB_WORKSPACE/ios-smoke-app/BuildPlay.app"
           results="$GITHUB_WORKSPACE/ios-smoke-results"

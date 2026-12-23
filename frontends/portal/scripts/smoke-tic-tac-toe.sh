@@ -27,6 +27,11 @@ case "$platform" in
 esac
 
 export MAESTRO_CLI_NO_ANALYTICS=1 MAESTRO_DRIVER_STARTUP_TIMEOUT=360000
+# On hosted Intel Macs the XCTest installer can exhaust six minutes
+# before Maestro starts the flow (51189767648). Only extend driver setup.
+if [[ $platform == ios && ${RUNNER_ARCH:-} == X64 ]]; then
+  export MAESTRO_DRIVER_STARTUP_TIMEOUT=600000
+fi
 play_turn() {
   local results=$1 resume=$2
   mkdir -p "$results"
