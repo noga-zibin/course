@@ -1226,7 +1226,7 @@ test('a signed-in player opening a started match watches without taking a seat',
   const detail=await(await request.get(`/matches/${match.id}`,{headers})).json();expect(detail.players).toHaveLength(2);expect(detail.players.some((player:any)=>player.user_id===viewer.id)).toBe(false);
 });
 
-test('two browser players share turns, a lost reply cannot duplicate a move, and offline actions sync',async({page,browser,request,baseURL,isMobile})=>{
+test('two browser players share turns, a lost reply cannot duplicate a move, and offline actions sync',async({page,browser,request,baseURL,isMobile},info)=>{
   test.setTimeout(120000);
   const a=await account(request,'Shared Alice'),b=await account(request,'Shared Bob');
   const created=await game(request,`Shared cross-device ${Date.now()}`),headers={'X-User-Id':b.id,'X-User-Password':b.password};
@@ -1315,6 +1315,9 @@ test('two browser players share turns, a lost reply cannot duplicate a move, and
   await showFully(lostOutcome);
   await expect(won).toBeInViewport({ratio:1});
   await expect(lostOutcome).toBeInViewport({ratio:1});
+  // Keep both results in the gallery even when the dialog resembles the offline move.
+  await page.screenshot({path:info.outputPath('shared-match-winner.png')});
+  await bob.screenshot({path:info.outputPath('shared-match-loser.png')});
   const final=await(await request.get(`/matches/${match.id}`,{headers})).json();
   expect(final.move_count).toBe(5);
   expect(final.outcome).toEqual({kind:'win',winner_indices:[0]});
