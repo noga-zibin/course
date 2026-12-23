@@ -6,6 +6,10 @@ on:
         description: Export signed public IPA without tester updates or store upload
         type: boolean
         default: false
+      frozen_dec23:
+        description: Rebuild the Dec 23 source for private artifact review only (requires public_candidate)
+        type: boolean
+        default: false
       ios_runner:
         description: Simulator runner (distribution uses the Xcode 27 runner)
         type: choice
@@ -23,6 +27,10 @@ on:
       - 'tests/fixtures/declarative/svg-grid.json'
       - 'tests/performance/**'
 
+# Only a reviewed immutable commit may receive the distribution signing context.
+env:
+  PORTAL_SOURCE: ${{ inputs.frozen_dec23 && 'ee125daf65e632d4abc1f22855ebe3eb769e1593' || github.sha }}
+
 concurrency:
   # Keep the active tester build and replace its pending successor on each push.
   # An approved public IPA is tied to a specific run and must survive later pushes.
@@ -39,6 +47,10 @@ jobs:
         working-directory: frontends/portal
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PORTAL_SOURCE }}
+      - name: Verify source revision
+        run: test "$(git rev-parse HEAD)" = "$PORTAL_SOURCE" && echo "$PORTAL_SOURCE"
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -66,6 +78,10 @@ jobs:
         working-directory: frontends/portal
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PORTAL_SOURCE }}
+      - name: Verify source revision
+        run: test "$(git rev-parse HEAD)" = "$PORTAL_SOURCE" && echo "$PORTAL_SOURCE"
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -155,6 +171,10 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PORTAL_SOURCE }}
+      - name: Verify source revision
+        run: test "$(git rev-parse HEAD)" = "$PORTAL_SOURCE" && echo "$PORTAL_SOURCE"
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -231,6 +251,10 @@ jobs:
         working-directory: frontends/portal
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PORTAL_SOURCE }}
+      - name: Verify source revision
+        run: test "$(git rev-parse HEAD)" = "$PORTAL_SOURCE" && echo "$PORTAL_SOURCE"
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -300,6 +324,10 @@ jobs:
         working-directory: frontends/portal
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PORTAL_SOURCE }}
+      - name: Verify source revision
+        run: test "$(git rev-parse HEAD)" = "$PORTAL_SOURCE" && echo "$PORTAL_SOURCE"
       - uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: latest-stable
@@ -361,7 +389,7 @@ jobs:
 
   ios-testflight:
     name: BuildPlay iOS (${{ inputs.public_candidate && 'public IPA' || 'TestFlight upload' }})
-    if: (github.event_name != 'push' || !contains(github.event.head_commit.message, '[no mobile upload]')) && vars.TESTFLIGHT_ENABLED == 'true' && vars.IOS_PORTAL_BUNDLE_ID != '' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: (inputs.frozen_dec23 != true || inputs.public_candidate) && (github.event_name != 'push' || !contains(github.event.head_commit.message, '[no mobile upload]')) && vars.TESTFLIGHT_ENABLED == 'true' && vars.IOS_PORTAL_BUNDLE_ID != '' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: ios-smoke
     # Expo SDK 58's recommended Xcode 27.1 toolchain satisfies Apple's
     # iOS 27 SDK requirement for App Store Connect uploads from April 2027.
@@ -378,6 +406,10 @@ jobs:
         working-directory: frontends/portal
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PORTAL_SOURCE }}
+      - name: Verify source revision
+        run: test "$(git rev-parse HEAD)" = "$PORTAL_SOURCE" && echo "$PORTAL_SOURCE"
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
