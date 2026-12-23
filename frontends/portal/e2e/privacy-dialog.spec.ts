@@ -79,8 +79,14 @@ test('players can read Privacy offline from the translated account dialog',async
   const content=page.getByTestId('privacy-policy-content');
   await expect(page.getByRole('heading',{name:(copy as Record<string,Record<string,string>>)['Privacy Policy for BuildPlay'].fr,exact:true})).toBeVisible();
   const phrases=copy as Record<string,Record<string,string>>;
+  const usage=policy.blocks.find(block=>block.text.startsWith('Usage and network information.'))!.text;
   const sharing=policy.blocks.find(block=>block.text.startsWith('BuildPlay asks separately'))!.text;
-  for(const source of ['How we use it',sharing,retention]){
+  await showFully(content.getByText(phrases['How we use it'].fr,{exact:true}));
+  const usageDisclosure=content.getByText(phrases[usage].fr,{exact:true});
+  await expect(usageDisclosure).toContainText('totaux et les tendances.');
+  await usageDisclosure.evaluate(node=>node.scrollIntoView({block:'end',behavior:'instant'}));
+  await page.screenshot({path:info.outputPath('offline-french-usage.png')});
+  for(const source of [sharing,retention]){
     const section=content.getByText(phrases[source].fr,{exact:true});
     await showFully(section);
     if(source===sharing)await page.screenshot({path:info.outputPath('offline-french-sharing.png')});
