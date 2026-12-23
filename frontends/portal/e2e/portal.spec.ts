@@ -1,6 +1,6 @@
 import {stubDailyChallenge} from './daily-challenge';
 import {stubAccountCatalog,stubCatalogRows,waitForAccountCatalog} from './account-catalog';
-import {expectTurnName,expectPaintedMarks,showFully,selectDrawerItem,checkDrawer,currentMatchId,ensureMatchMenuOpen,ensureMatchMenuClosed,createGame,createUser,createUserWithFixedAvatar,loginAs,E2E_ADMIN_HEADERS,uniqueName} from './helpers';
+import {expectTurnName,expectPaintedMarks,showFully,selectDrawerItem,checkDrawer,currentMatchId,ensureMatchMenuOpen,matchDetailsDialog,ensureMatchDetailsOpen,ensureMatchDetailsClosed,createGame,createUser,createUserWithFixedAvatar,loginAs,E2E_ADMIN_HEADERS,uniqueName} from './helpers';
 import {test,expect,Page,APIRequestContext,type Locator} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
@@ -27,7 +27,7 @@ test('host controls and the offline starter game retain all eight languages with
   const locales=(await (await request.get('/i18n/locales')).json()).locales;
   await startBundledPassAndPlay(page);
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
-  await ensureMatchMenuOpen(page);await expect(page.getByText('Saved in the cloud',{exact:true})).toBeVisible();await ensureMatchMenuClosed(page);
+  await ensureMatchDetailsOpen(page);await expect(page.getByText('Saved in the cloud',{exact:true})).toBeVisible();await ensureMatchDetailsClosed(page);
   // Constructed roster fixtures exercise the API's valid 200-codepoint names;
   // they are local layout evidence, not a claim of multiplayer browser play.
   const names=['مرحباالعالم世界🙂Ω'.repeat(20), 'Alice العربية 中文 👩🏽‍🚀🦊'.repeat(20)].map(name=>Array.from(name).slice(0,200).join(''));
@@ -36,10 +36,8 @@ test('host controls and the offline starter game retain all eight languages with
   const saves=()=>page.evaluate(()=>Object.fromEntries(Object.keys(localStorage).filter(key=>key.startsWith('buildplay.shared.v1.')).map(key=>[key,JSON.parse(localStorage.getItem(key)!).local])));
   const original=await saves();
   const initialViewport=page.viewportSize()!;
-  await ensureMatchMenuOpen(page);
   const board=await page.getByTestId('game-stage').locator('svg').first().elementHandle();
   for(const locale of ['es','fr','de','pt','zh','hi','ar','en']){
-    await ensureMatchMenuOpen(page);
     await selectDrawerItem(page,'account');
     const entry=locales.find((item:any)=>item.code===locale),endonym=entry.native_name||entry.name||locale;
     const language=page.getByRole('button').filter({hasText:endonym});await language.last().click();
@@ -82,12 +80,11 @@ test('host controls and the offline starter game retain all eight languages with
     await expect(page.getByRole('button',{name:cell.replace('{n}','1'),exact:true})).toBeVisible();
     await page.screenshot({path:info.outputPath(`board-language-${locale}.png`)});
     expect(await board!.evaluate(node=>node===document.querySelector('[data-testid="game-stage"] svg'))).toBe(true);
-    await ensureMatchMenuOpen(page);
+    await ensureMatchDetailsOpen(page);
     for(const size of [{width:320,height:480},{width:480,height:320},{width:820,height:1180},{width:1180,height:820}]){
       await page.setViewportSize(size);
       for(const name of names){const label=page.getByText(name,{exact:true});await expect(label).toHaveText(name);await expect.poll(async()=>{const box=(await label.boundingBox())!;return box.x>=-1&&box.x+box.width<=size.width+1;}).toBe(true);}
-      // Different languages can have nearly identical drawer geometry.
-      await expect(page.getByTestId('header-chats')).toBeInViewport({ratio:1});
+      await expect(matchDetailsDialog(page)).toHaveAccessibleName(copy('Match details',locale));
       await page.screenshot({path:info.outputPath(`menu-${locale}-${size.width}x${size.height}.png`)});
       if(size.width===320&&(locale==='ar'||locale==='en')){
         // The long roster pushes the sound control below the opening view.
@@ -125,39 +122,19 @@ test('host controls and the offline starter game retain all eight languages with
           await page.screenshot({path:info.outputPath(`roster-${locale}-${index}.png`)});
         }
       }
-      if(locale==='ar'||locale==='en'){
-        // The copy action can wrap onto a separate line below the roster.
-        const copyCode=page.getByRole('button',{name:copy('Copy code',locale),exact:true});
-        const code=page.getByTestId('match-code');
-        await showFully(copyCode);
-        await expect(code).toBeInViewport({ratio:1});
-        await expect(code).toHaveCSS('direction','ltr');
-        // A wider four-letter code used to push Copy onto a new line at 320px.
-        // Check both extremes using the rendered font without changing the match.
-        const widths=await code.evaluate(node=>{
-          const context=document.createElement('canvas').getContext('2d')!;
-          const style=getComputedStyle(node);
-          context.font=`${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-          return ['iiii','wwww'].map(text=>context.measureText(text).width);
-        });
-        expect(widths[0]).toBe(widths[1]);
-        await page.screenshot({path:info.outputPath(`match-code-${locale}-${size.width}.png`)});
-        // In short landscape the instructions row pushes Share below
-        // the fold even when the full match code is already visible.
-        if(size.height===320){
-          const share=page.getByRole('button',{name:copy('Share match',locale),exact:true});
-          await showFully(share);
-          await expect(share).toBeEnabled();
-          await page.screenshot({path:info.outputPath(`share-match-${locale}-landscape.png`)});
-        }
-        // Resizing preserves the drawer scroll offset. Return to navigation
-        // so the next size doesn't start halfway through a player's name.
-        await showFully(page.getByTestId('header-chats'));
+      await expect(page.getByTestId('match-code')).toHaveCount(0);
+      if(size.height===320&&(locale==='ar'||locale==='en')){
+        const share=page.getByRole('button',{name:copy('Share match',locale),exact:true});
+        await showFully(share);
+        await expect(share).toBeEnabled();
+        await page.screenshot({path:info.outputPath(`share-match-${locale}-landscape.png`)});
       }
     }
+    await matchDetailsDialog(page).getByRole('button',{name:copy('Close dialog',locale),exact:true}).click();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
   }
   // Switching back to English must retain the starter's instructions.
+  await ensureMatchDetailsOpen(page);
   const help=page.getByRole('button',{name:'How to play',exact:true});
   await showFully(help);
   await help.click();
@@ -207,22 +184,20 @@ test('short screens refit the complete board after rotation and resizing without
   }
   // Force the modal to overflow independently of the fitted board.
   await page.setViewportSize({width:390,height:480});
-  await ensureMatchMenuOpen(page);
-  await expect(page.getByTestId('portal-drawer')).toBeVisible();
+  await ensureMatchDetailsOpen(page);
+  await expect(matchDetailsDialog(page)).toBeVisible();
   const port=await page.getByTestId('match-details').evaluateHandle(node=>{for(let p=node.parentElement;p;p=p.parentElement)if(/auto|scroll/.test(getComputedStyle(p).overflowY))return p;throw new Error('Missing details scroll view');});
   const modalCenter=await port.evaluate(node=>{const box=node.getBoundingClientRect();return {x:box.x+box.width/2,y:box.y+box.height/2};});
   await page.mouse.move(modalCenter.x,modalCenter.y);await page.mouse.wheel(0,1800);
   await expect.poll(()=>port.evaluate(node=>node.scrollTop)).toBeGreaterThan(0);
   await showFully(page.getByRole('button',{name:'Share match',exact:true}));
-  await expect(page.getByTestId('match-code')).toBeInViewport({ratio:1});
+  await expect(page.getByTestId('match-code')).toHaveCount(0);
   await page.screenshot({path:info.outputPath('scrolled-match-details.png')});
-  // With How to play above Share, the six-move summary is now above
-  // the visible part of the drawer at its bottom scroll position.
-  const saved=page.getByTestId('portal-drawer').getByText('Saved in the cloud',{exact:true});
+  const saved=matchDetailsDialog(page).getByText('Saved in the cloud',{exact:true});
   await showFully(saved);
   await expect(page.getByTestId('match-details').getByText(/^6 moves/)).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('resized-match-save.png')});
-  await ensureMatchMenuClosed(page);
+  await ensureMatchDetailsClosed(page);
   await expect(page.getByTestId('match-details')).toHaveCount(0);
   await expect(canvas).toHaveAttribute('viewBox','0 0 600 560');
   await expect.poll(async()=>{const box=(await board.boundingBox())!;return box.y>=-1&&box.y+box.height<=481;}).toBe(true);
@@ -371,7 +346,7 @@ test('spectators can watch existing matches after the game leaves the catalog',a
     if(reload){
       await page.screenshot({path:info.outputPath('archived-spectator-reload.png')});
     }
-    await ensureMatchMenuOpen(page);
+    await ensureMatchDetailsOpen(page);
     await expect(title).toHaveText(created.name);
     await status.scrollIntoViewIfNeeded();
     await expect(title).toBeInViewport({ratio:1});
@@ -379,7 +354,7 @@ test('spectators can watch existing matches after the game leaves the catalog',a
     if(reload){
       await page.screenshot({path:info.outputPath('archived-spectator-title.png')});
     }
-    await showFully(details.getByRole('button',{name:'Back to matches',exact:true}));
+    await expect(details.getByRole('button',{name:'Back to matches',exact:true})).toHaveCount(0);
     await showFully(details.getByText('Current turn',{exact:true}));
     await expect(details.getByRole('button',{name:'Leave match',exact:true})).toHaveCount(0);
     if(reload){
@@ -816,27 +791,27 @@ test('full localized instructions remain available between public turns, at game
   await showFully(pass);
   await pass.click().then(()=>expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeEnabled());
   await expect(page.getByTestId('game-stage')).toBeVisible();
-  const boardBounds=await page.getByTestId('game-stage').boundingBox();await ensureMatchMenuOpen(page);
+  const boardBounds=await page.getByTestId('game-stage').boundingBox();await ensureMatchDetailsOpen(page);
   const savedStatus=page.getByText('Saved in the cloud',{exact:true});
   await showFully(savedStatus);
   const helpButton=page.getByRole('button',{name:'How to play',exact:true});
   await showFully(helpButton);
-  await expect(page.getByRole('dialog',{name:'Match menu',exact:true})).toBeVisible();
+  await expect(page.getByRole('dialog',{name:'Match details',exact:true})).toBeVisible();
   expect(await page.getByTestId('game-stage').boundingBox()).toEqual(boardBounds);
   for(const [index,cell] of [1,4,2,5,3].entries()){
     if(index){
       await expect(page.getByTestId('game-stage')).toBeVisible();await expect(page.getByRole('button',{name:'I’m ready'})).toHaveCount(0);
-      await ensureMatchMenuOpen(page);
+      await ensureMatchDetailsOpen(page);
       await page.getByRole('button',{name:'How to play',exact:true}).click();await expect(page.getByTestId('game-instructions')).toContainText(created.game_logic_rules);
       await page.getByRole('button',{name:'Close dialog',exact:true}).click();
     }
-    await ensureMatchMenuClosed(page);
+    await ensureMatchDetailsClosed(page);
     const target=page.getByRole('button',{name:`Cell ${cell}`,exact:true});await target.click().then(()=>expectPaintedMarks(page,index+1));
     await expect(target).toHaveCount(0);
     // A single changed cell can fall within the gallery's layout similarity limit.
     await page.screenshot({path:info.outputPath(`instructions-turn-${index+1}.png`)});
   }
-  await ensureMatchMenuOpen(page);
+  await ensureMatchDetailsOpen(page);
   const outcome=page.getByTestId('match-outcome');
   await expect(outcome).toHaveText('Player 1 won');
   await outcome.scrollIntoViewIfNeeded();
@@ -846,11 +821,11 @@ test('full localized instructions remain available between public turns, at game
   await page.getByRole('button',{name:'How to play',exact:true}).click();await expect(page.getByTestId('game-instructions')).toContainText(created.game_ui_rules);
   await page.screenshot({path:info.outputPath('instructions-finished-help.png')});
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();expect(await svg!.evaluate(node=>node===document.querySelector('[data-testid="game-stage"] svg'))).toBe(true);
-  await ensureMatchMenuClosed(page);await page.getByRole('button',{name:'Previous move',exact:true}).click().then(()=>expectPaintedMarks(page,4));await expect(page.getByTestId('history-status')).toHaveText('Move 4 of 5');
+  await ensureMatchDetailsClosed(page);await page.getByRole('button',{name:'Previous move',exact:true}).click().then(()=>expectPaintedMarks(page,4));await expect(page.getByTestId('history-status')).toHaveText('Move 4 of 5');
   // The replay differs from the finished board by one mark and the history bar.
   await expect(page.getByTestId('game-stage').locator('[role="button"][aria-disabled="false"]')).toHaveCount(0);
   await page.screenshot({path:info.outputPath('instructions-read-only-replay.png')});
-  await ensureMatchMenuOpen(page);
+  await ensureMatchDetailsOpen(page);
   await page.getByRole('button',{name:'How to play',exact:true}).click();await expect(page.getByTestId('game-instructions')).toContainText(created.game_logic_rules);
   await expect(page.getByTestId('game-stage').locator('[role="button"][aria-disabled="false"]')).toHaveCount(0);
   await page.screenshot({path:info.outputPath('instructions-replay-help.png')});
@@ -1091,7 +1066,6 @@ test('bundled public-state game is playable offline without handoffs, persists, 
   await startBundledPassAndPlay(page);
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
   // Account preferences stay reachable through the match menu.
-  await ensureMatchMenuOpen(page);
   await selectDrawerItem(page,'account');await expect(page.getByRole('button',{name:/Language:.*English/})).toBeVisible();await page.getByRole('button',{name:'Close dialog'}).click();await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
   // Install/cache the universal shell before taking the device offline.
   await page.evaluate(async()=>{if('serviceWorker'in navigator)await navigator.serviceWorker.ready;});
@@ -1115,13 +1089,13 @@ test('bundled public-state game is playable offline without handoffs, persists, 
     await expect(target).toHaveCount(0);
     await page.screenshot({path:info.outputPath(`offline-move-${index+2}.png`)});
   }
-  await ensureMatchMenuOpen(page);
+  await ensureMatchDetailsOpen(page);
   const outcome=page.getByTestId('match-outcome');
   await expect(outcome).toHaveText('Player 1 won');
   await outcome.scrollIntoViewIfNeeded();
   await expect(outcome).toBeInViewport({ratio:1});
-  await ensureMatchMenuClosed(page);await page.getByRole('button',{name:'Previous move',exact:true}).click().then(()=>expectPaintedMarks(page,4));await expect(page.getByTestId('history-status')).toHaveText('Move 4 of 5');
-  await page.getByRole('button',{name:'Play history',exact:true}).click().then(()=>expectPaintedMarks(page,5));await expect(page.getByTestId('history-status')).toHaveCount(0);await ensureMatchMenuOpen(page);await expect(outcome).toHaveText('Player 1 won');await ensureMatchMenuClosed(page);await expect(page.getByRole('button',{name:'Play history',exact:true})).toHaveCount(0);
+  await ensureMatchDetailsClosed(page);await page.getByRole('button',{name:'Previous move',exact:true}).click().then(()=>expectPaintedMarks(page,4));await expect(page.getByTestId('history-status')).toHaveText('Move 4 of 5');
+  await page.getByRole('button',{name:'Play history',exact:true}).click().then(()=>expectPaintedMarks(page,5));await expect(page.getByTestId('history-status')).toHaveCount(0);await ensureMatchDetailsOpen(page);await expect(outcome).toHaveText('Player 1 won');await ensureMatchDetailsClosed(page);await expect(page.getByRole('button',{name:'Play history',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Go to end',exact:true})).toHaveCount(0);
   await context.setOffline(false);
   const saved=page.getByTestId('pass-local-matches');
@@ -1146,13 +1120,10 @@ test('a genuinely finished local draw stays translated offline in detail and mat
     await expect(target).toHaveCount(0);
     await page.screenshot({path:info.outputPath(`draw-move-${index+1}.png`)});
   }
-  await ensureMatchMenuOpen(page);
+  await ensureMatchDetailsOpen(page);
   await expect(page.getByTestId('match-outcome')).toHaveText('Draw');
   await showFully(page.getByTestId('match-outcome'));
-  // Establish which spectator code the finished match must retain offline.
-  const code=page.getByTestId('match-code');
-  await expect(code).toHaveText(/^[a-z]+$/);
-  const onlineCode=await code.innerText();
+  await ensureMatchDetailsClosed(page);
   // Spanish has never been downloaded in this fresh browser context.
   let localeWrites=0;
   page.on('request',request=>{
@@ -1174,23 +1145,18 @@ test('a genuinely finished local draw stays translated offline in detail and mat
     await expect(page.getByRole('button',{name,exact:true})).toBeInViewport({ratio:1});
   }
   await page.screenshot({path:info.outputPath('offline-spanish-finish.png')});
-  await ensureMatchMenuOpen(page);
+  await ensureMatchDetailsOpen(page);
   const outcome=page.getByTestId('match-outcome');
   await expect(outcome).toHaveText('Empate');
   await outcome.scrollIntoViewIfNeeded();
   await expect(outcome).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('offline-spanish-draw.png')});
-  // The code can wrap onto a separate row. The result alone leaves the
-  // copy, instructions and share actions below the drawer's visible area.
-  const drawer=page.getByTestId('portal-drawer');
-  const share=drawer.getByRole('button',{name:sharedCopy['Share match'].es,exact:true});
+  const details=matchDetailsDialog(page);
+  const share=details.getByRole('button',{name:sharedCopy['Share match'].es,exact:true});
   await showFully(share);
   await expect(share).toBeEnabled();
-  await expect(code).toHaveText(onlineCode);
-  await expect(code).toBeInViewport({ratio:1});
-  for(const name of [sharedCopy['Copy code'].es,sharedCopy['How to play'].es]){
-    await expect(drawer.getByRole('button',{name,exact:true})).toBeInViewport({ratio:1});
-  }
+  await expect(page.getByTestId('match-code')).toHaveCount(0);
+  await showFully(details.getByRole('button',{name:sharedCopy['How to play'].es,exact:true}));
   await page.screenshot({path:info.outputPath('offline-spanish-match-actions.png')});
   await page.goto('/portal#local');
   await expect(outcome).toHaveText('Empate');
@@ -1318,13 +1284,13 @@ test('two browser players share turns, a lost reply cannot duplicate a move, and
   const state=await request.get(`/matches/${match.id}`,{headers});expect((await state.json()).move_count).toBe(2);
   await page.context().setOffline(true);
   await second.click().then(()=>expect(page.getByTestId('history-status')).toHaveText('Saved locally · waiting to sync'));
-  await ensureMatchMenuOpen(page);
-  await expect(page.getByTestId('match-code')).toHaveText(match.invite_code);
-  await showFully(page.getByRole('button',{name:'Copy code',exact:true}));
+  await ensureMatchDetailsOpen(page);
+  await expect(page.getByTestId('match-code')).toHaveCount(0);
+  await showFully(matchDetailsDialog(page).getByRole('button',{name:'Share match',exact:true}));
   const queuedMove=page.getByText(/Your move is saved and waiting/);
   await queuedMove.scrollIntoViewIfNeeded();
   await expect(queuedMove).toBeInViewport({ratio:1});
-  await ensureMatchMenuClosed(page);
+  await ensureMatchDetailsClosed(page);
   await page.context().setOffline(false);
   const fourth=bob.getByRole('button',{name:'Cell 5',exact:true});
   const winning=page.getByRole('button',{name:'Cell 3',exact:true});
@@ -1342,7 +1308,7 @@ test('two browser players share turns, a lost reply cannot duplicate a move, and
   )));
   await expect(page.getByTestId('finished-board-outcome')).toHaveText('You won');
   await expect(bob.getByTestId('finished-board-outcome')).toHaveText('You lost · Shared Alice won');
-  await ensureMatchMenuOpen(page);await ensureMatchMenuOpen(bob);
+  await ensureMatchDetailsOpen(page);await ensureMatchDetailsOpen(bob);
   const won=page.getByTestId('match-outcome'),lostOutcome=bob.getByTestId('match-outcome');
   await expect(won).toHaveText('You won');
   await expect(lostOutcome).toHaveText('You lost · Shared Alice won');

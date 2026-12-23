@@ -1,5 +1,5 @@
 import {test,expect,type Page,type APIRequestContext} from '@playwright/test';
-import {ensureMatchMenuOpen,createUser,uniqueName} from './helpers';
+import {ensureMatchDetailsOpen,createUser,uniqueName} from './helpers';
 
 const id='legacy-private-computer',gameId='legacy-private-game';
 const game={id:gameId,version:1,name:'Legacy computer game',description:'Private waiting-match fixture.',allowed_player_counts:[2],renderer_type:'declarative',all_state_public:true,
@@ -37,7 +37,7 @@ test('canonical owner explicitly starts a preserved private computer draft and c
   await expect(page.getByText('Ready to start with 2 players.',{exact:true})).toBeVisible();
   await expect(page.getByTestId('game-stage')).toHaveCount(0);
   for(const name of ['Join match','Share link','Copy code'])await expect(page.getByRole('button',{name,exact:true})).toHaveCount(0);
-  await expect(page.getByRole('button',{name:'Back to matches',exact:true})).toBeInViewport({ratio:1});
+  await expect(page.getByRole('button',{name:'Back to matches',exact:true})).toHaveCount(0);
   await expect(page.getByTestId('private-start-card')).toBeInViewport({ratio:1});
   expect(starts).toEqual([]);
   if(isMobile)await start.tap();else await start.click();
@@ -49,9 +49,9 @@ test('canonical owner explicitly starts a preserved private computer draft and c
   await advance.click().then(()=>advanced.waitFor({state:'visible'}));
   await expect(advanced).toBeVisible();
   await expect(advance).toBeEnabled();
-  await ensureMatchMenuOpen(page);
-  const drawer=page.getByTestId('portal-drawer');
-  await expect(drawer.getByRole('button',{name:'Back to matches',exact:true})).toHaveCount(1);
+  await ensureMatchDetailsOpen(page);
+  const drawer=page.getByRole('dialog',{name:'Match details',exact:true});
+  await expect(drawer.getByRole('button',{name:'Back to matches',exact:true})).toHaveCount(0);
   await expect(drawer.getByRole('button',{name:'Leave match',exact:true})).toHaveCount(0);
   const pending=page.getByText('Saved locally · waiting to sync',{exact:true});
   await expect(pending).toBeVisible();

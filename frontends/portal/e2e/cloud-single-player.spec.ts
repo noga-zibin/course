@@ -1,4 +1,4 @@
-import {expectPaintedMarks,showFully,currentMatchId,ensureMatchMenuClosed,ensureMatchMenuOpen,createGame,createUser,createUserWithFixedAvatar,loginAs,uniqueName} from './helpers';
+import {expectPaintedMarks,showFully,currentMatchId,ensureMatchDetailsClosed,ensureMatchDetailsOpen,createGame,createUser,createUserWithFixedAvatar,loginAs,uniqueName} from './helpers';
 import {test,expect} from '@playwright/test';
 
 test.use({serviceWorkers:'allow'});
@@ -24,20 +24,20 @@ for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline t
   await pass.click();
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
   const id=await currentMatchId(page);
-  await ensureMatchMenuOpen(page);
+  await ensureMatchDetailsOpen(page);
   const savedLabel=page.getByText('Saved in the cloud',{exact:true});
   await expect(savedLabel).toBeVisible();
   await showFully(savedLabel);
   await expect(savedLabel).toBeInViewport({ratio:1});
   // The finished board also offers Share behind the open drawer.
-  const share=page.getByTestId('portal-drawer').getByRole('button',{name:'Share match',exact:true});
+  const share=page.getByRole('dialog',{name:'Match details',exact:true}).getByRole('button',{name:'Share match',exact:true});
   await showFully(share);
   await expect(share).toBeEnabled();
   await expect(page.getByRole('button',{name:'Join match',exact:true})).toHaveCount(0);
   await page.evaluate(async()=>{await navigator.serviceWorker.ready;});
   await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
 
-  await context.setOffline(true);await ensureMatchMenuClosed(page);
+  await context.setOffline(true);await ensureMatchDetailsClosed(page);
   for(const [index,cell] of [1,4,2].entries()){
     await page.getByRole('button',{name:`Cell ${cell}`,exact:true}).click()
       .then(()=>expectPaintedMarks(page,index+1));
@@ -47,7 +47,7 @@ for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline t
   const circle=board.getByRole('img',{name:'O',exact:true});
   await expect(crosses).toHaveCount(2);
   await expect(circle).toBeInViewport({ratio:1});
-  await ensureMatchMenuOpen(page);
+  await ensureMatchDetailsOpen(page);
   const pending=page.getByText('Saved locally · waiting to sync',{exact:true});
   await expect(pending).toBeVisible();
   await showFully(pending);
@@ -56,7 +56,7 @@ for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline t
   await page.reload().then(()=>expect(crosses).toHaveCount(2)).then(()=>expectPaintedMarks(page,3));
   await expect(circle).toBeInViewport({ratio:1});
   await expect(page.getByRole('button',{name:'Cell 5',exact:true})).toBeVisible();
-  await ensureMatchMenuOpen(page);
+  await ensureMatchDetailsOpen(page);
   await expect(page.getByText(/3 moves/)).toBeVisible();
   await expect(page.getByText('Saved locally · waiting to sync',{exact:true})).toBeVisible();
   await showFully(pending);
@@ -64,7 +64,7 @@ for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline t
   await expect(page.getByText(/3 moves/)).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('offline-private-save.png')});
   await context.setOffline(false);
-  await ensureMatchMenuOpen(page);
+  await ensureMatchDetailsOpen(page);
   await expect(page.getByText('Saved in the cloud',{exact:true})).toBeVisible({timeout:30000});
   await showFully(savedLabel);
   await expect(savedLabel).toBeInViewport({ratio:1});
@@ -87,11 +87,11 @@ for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline t
     await second.goto(`/portal#match=${id}`)
       .then(()=>expect(second.getByTestId('game-stage').getByRole('img',{name:'X',exact:true})).toHaveCount(2,{timeout:30000}))
       .then(()=>expectPaintedMarks(second,3));
-    await ensureMatchMenuOpen(second);
+    await ensureMatchDetailsOpen(second);
     const resumed=second.getByText(/3 moves/);
     await resumed.scrollIntoViewIfNeeded();
     await expect(resumed).toBeInViewport({ratio:1});
-    await ensureMatchMenuClosed(second);
+    await ensureMatchDetailsClosed(second);
     for(const [index,cell] of [5,3].entries()){
       const target=second.getByRole('button',{name:`Cell ${cell}`,exact:true});
       // The gallery samples both devices. Let the original device receive
@@ -104,7 +104,7 @@ for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline t
       await page.screenshot({path:info.outputPath(`cloud-received-${count}.png`)});
       await expect(target).toHaveCount(0);
     }
-    await ensureMatchMenuOpen(second);
+    await ensureMatchDetailsOpen(second);
     const outcome=second.getByTestId('match-outcome');
     await outcome.scrollIntoViewIfNeeded();
     await expect(outcome).toBeInViewport({ratio:1});
@@ -115,7 +115,7 @@ for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline t
     const finished=await request.get(`/matches/${id}`,{headers:headers(owner)});
     expect(await finished.json()).toMatchObject({status:'over',move_count:5,single_player_state:{move_count:5}});
     await second.screenshot({path:info.outputPath('cloud-save-another-device.png')});
-    const secondShare=second.getByTestId('portal-drawer').getByRole('button',{name:'Share match',exact:true});
+    const secondShare=second.getByRole('dialog',{name:'Match details',exact:true}).getByRole('button',{name:'Share match',exact:true});
     await showFully(share);
     await showFully(secondShare);
     await expect(share).toBeEnabled();
@@ -138,7 +138,7 @@ test('a spectator can watch a cloud-saved computer match via its share button',a
     .then(()=>expect(mark).toBeVisible({timeout:30000})).then(()=>expectPaintedMarks(page,1));
   await random.evaluate(original=>{Math.random=original;});
   await random.dispose();
-  await ensureMatchMenuOpen(page);
+  await ensureMatchDetailsOpen(page);
   await expect(page.getByText('Saved in the cloud',{exact:true})).toBeVisible({timeout:30000});
   const id=await currentMatchId(page);
   const response=await request.get(`/matches/${id}`,{headers:headers(owner)});
@@ -161,7 +161,7 @@ test('a spectator can watch a cloud-saved computer match via its share button',a
   // A browser without Web Share confirms the clipboard copy as a status message.
   await page.evaluate(()=>{Object.defineProperty(navigator,'share',{configurable:true,value:undefined});});
   await share.click();
-  await ensureMatchMenuClosed(page);
+  await ensureMatchDetailsClosed(page);
   await expect(page.getByRole('status').filter({hasText:'Invite link copied.'})).toBeVisible();
   await expect(page.getByRole('alert').filter({hasText:'Invite link copied.'})).toHaveCount(0);
   const spectator=await browser.newPage({viewport:page.viewportSize()!,isMobile,hasTouch});

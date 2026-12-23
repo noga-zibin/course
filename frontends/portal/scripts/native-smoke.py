@@ -187,13 +187,13 @@ class NativeSmoke:
         self.tap_node(self.wait(label, contains=contains, clickable=True, scroll=scroll))
         self.events.append({"action": "tap", "control": label})
 
-    def open_match_menu(self):
-        self.tap("Match menu", scroll=False)
+    def open_match_details(self):
+        self.tap("Match details", scroll=False)
         self.wait("Close dialog", scroll=False)
 
-    def close_match_menu(self):
+    def close_match_details(self):
         self.tap("Close dialog", scroll=False)
-        self.wait("Match menu", clickable=True, scroll=False)
+        self.wait("Match details", clickable=True, scroll=False)
 
     def capture(self, stage: str):
         try:
@@ -361,14 +361,14 @@ class NativeSmoke:
         # injecting view state or disturbing the durably saved match.
         self.command("shell", "am", "force-stop", self.package)
         self.launch()
-        self.open_match_menu()
+        self.open_match_details()
         count = len(self.played_cells)
         expected_label = move_count_label(count)
         self.wait(expected_label, contains=True, timeout=60, scroll=True, dialog=True)
         details = {label for node in self.dump().iter("node") for label in self.labels(node)}
         if not any(re.search(rf"(?<!\d){expected_label}\b", label) for label in details):
             raise RuntimeError(f"Process restart did not restore the expected {count}-move board")
-        self.close_match_menu()
+        self.close_match_details()
         tree, canvas = self.fitted_canvas()
         labels = {label for node in tree.iter("node") for label in self.labels(node)}
         for played in self.played_cells:
@@ -391,13 +391,13 @@ class NativeSmoke:
             x, y = fixture_cell_point(self.fixture, number, canvas)
             self.command("shell", "input", "tap", str(x), str(y))
             self.events.append({"action": "native-cell-tap", "cell": number, "attempt": attempt + 1, "x": x, "y": y, "canvas": canvas})
-            self.open_match_menu()
+            self.open_match_details()
             try:
                 self.wait(expected, contains=True, timeout=8, scroll=True, dialog=True)
-                self.close_match_menu()
+                self.close_match_details()
                 break
             except RuntimeError:
-                self.close_match_menu()
+                self.close_match_details()
         else:
             raise RuntimeError(f"Native SVG/QuickJS did not accept Cell {number}")
         self.played_cells.append(number)
@@ -437,9 +437,9 @@ class NativeSmoke:
         self.capture("bug-04-full-screen")
         self.drag_bug_control()
         self.tap("Exit full screen", scroll=False)
-        self.open_match_menu()
+        self.open_match_details()
         self.wait("0 moves", contains=True, scroll=True, dialog=True)
-        self.close_match_menu()
+        self.close_match_details()
         self.tap_cell(1)
         self.capture("game-01-next-player-board")
 
@@ -447,9 +447,9 @@ class NativeSmoke:
         # restart without requiring a pass-and-play privacy handoff.
         self.command("shell", "am", "force-stop", self.package)
         self.launch()
-        self.open_match_menu()
+        self.open_match_details()
         self.wait("1 move", contains=True, timeout=60, scroll=True, dialog=True)
-        self.close_match_menu()
+        self.close_match_details()
         self.assert_public_board()
         self.wait("Cell 4", scroll=True)
         self.events.append({"assertion": "public-board-and-next-turn-restored-after-process-restart"})
@@ -465,7 +465,7 @@ class NativeSmoke:
         # local match cannot be opened accidentally.
         self.tap("1 move", contains=True)
         self.assert_public_board()
-        self.open_match_menu()
+        self.tap("Match menu", scroll=False)
         self.tap("Matches", scroll=True)
         self.wait("1 move", contains=True, scroll=True)
         self.events.append({"assertion": "drawer-opens-saved-local-match-list"})
@@ -475,13 +475,13 @@ class NativeSmoke:
         for index, cell in enumerate((4, 2, 5, 3), start=2):
             self.tap_cell(cell, finished=cell == 3)
             self.capture(f"game-{index + 2:02d}-move-{index}")
-        self.open_match_menu()
+        self.open_match_details()
         self.wait("Player 1 won", scroll=True, dialog=True)
         self.wait("5 moves", contains=True, scroll=True, dialog=True)
         self.events.append({"assertion": "native-quickjs-and-svg-complete-five-move-win"})
         self.capture("game-08-finished")
 
-        self.close_match_menu()
+        self.close_match_details()
         self.tap("Previous move", scroll=False)
         self.wait("Move 4 of 5", scroll=False)
         self.events.append({"assertion": "native-match-history-is-readable"})
@@ -493,7 +493,7 @@ class NativeSmoke:
         self.wait("Full screen", scroll=False)
         if any(node.get("resource-id") == "history-status" for node in ET.fromstring(self.last_xml).iter("node")):
             raise RuntimeError("Go to end did not return to the live finished board")
-        self.open_match_menu()
+        self.open_match_details()
         self.wait("Player 1 won", scroll=True, dialog=True)
         self.wait("5 moves", contains=True, scroll=True, dialog=True)
         self.capture("game-10-live-finished")

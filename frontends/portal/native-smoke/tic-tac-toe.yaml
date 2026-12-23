@@ -57,7 +57,7 @@ name: Play one offline Tic-tac-toe turn
     notVisible: '^Cell 5$'
     timeout: 15000
 - assertVisible: '^Cell 6$'
-- tapOn: '^Match menu$'
+- tapOn: '^Match details$'
 # A busy simulator can spend over ten seconds on one scroll and hierarchy read.
 - scrollUntilVisible:
     element: '^1 move .*Pass and play$'

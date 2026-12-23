@@ -1,5 +1,5 @@
 import {test,expect,type APIRequestContext,type Page} from '@playwright/test';
-import {showFully,ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
+import {showFully,ensureMatchDetailsOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
 
 test.beforeEach(async({baseURL})=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Game metadata checks require a disposable loopback server.');
@@ -61,7 +61,7 @@ test('player screens hide game revisions while saved matches retain their exact 
   const cell=page.getByRole('button',{name:'Cell 1',exact:true});
   await page.goto(`/portal#match=${match.id}`).then(()=>expect(cell).toBeInViewport({ratio:1}));
   await expect(cell).toHaveAttribute('aria-disabled','false');
-  await ensureMatchMenuOpen(page);
+  await ensureMatchDetailsOpen(page);
   const matchTitle=page.getByRole('heading',{name,exact:true});
   await matchTitle.scrollIntoViewIfNeeded();
   await expect(matchTitle).toBeInViewport({ratio:1});

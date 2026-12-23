@@ -176,6 +176,20 @@ export async function ensureMatchMenuClosed(page:Page){
   await expect(menu).toHaveAttribute('aria-expanded','false');
 }
 
+export const matchDetailsDialog=(page:Page)=>page.getByRole('dialog').filter({has:page.getByTestId('match-details')});
+
+export async function ensureMatchDetailsOpen(page:Page){
+  const dialog=matchDetailsDialog(page);
+  if(!await dialog.isVisible())await page.getByTestId('match-details-button').click();
+  await expect(dialog).toBeVisible();
+}
+
+export async function ensureMatchDetailsClosed(page:Page){
+  const dialog=matchDetailsDialog(page);
+  if(await dialog.isVisible())await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await expect(dialog).toHaveCount(0);
+}
+
 export async function selectDrawerItem(page:Page,id:string){
   await ensureMatchMenuOpen(page);
   await page.getByTestId('header-'+id).click();

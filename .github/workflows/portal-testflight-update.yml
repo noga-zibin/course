@@ -61,8 +61,9 @@ jobs:
             read -r source_sha recorded_runtime <<< "$latest"
             if [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]]; then
               git fetch --no-tags --depth=1 origin "$source_sha"
-              # Ignore only the push path filter. Require identical build jobs,
-              # native inputs, hash script and the original runtime with today's settings.
+              # Compare the native build jobs without the push filter. Changes
+              # to the standalone smoke tests do not change the installed runtime.
+              # The original runtime must still match today's app settings.
               build_workflow() {
                 git show "$1:.github/workflows/portal-apps.yml" > "$RUNNER_TEMP/$1.yml"
                 awk '/^  push:$/ {push=1} /^[^ ]/ {push=0}
@@ -73,7 +74,8 @@ jobs:
               build_workflow "$source_sha"
               build_workflow HEAD
               if git diff --quiet "$source_sha" HEAD -- . \
-                  ':!src' ':!e2e' ':!tests' ':!index.ts' ':!README.md' ':!playwright.config.ts' &&
+                  ':!src' ':!e2e' ':!tests' ':!index.ts' ':!README.md' ':!playwright.config.ts' \
+                  ':!native-smoke/tic-tac-toe.yaml' ':!scripts/native-smoke.py' &&
                   cmp -s "$RUNNER_TEMP/$source_sha.build" "$RUNNER_TEMP/HEAD.build"; then
                 git worktree add --detach --no-checkout "$RUNNER_TEMP/uploaded" "$source_sha"
                 mkdir -p "$RUNNER_TEMP/uploaded/frontends/portal/scripts"

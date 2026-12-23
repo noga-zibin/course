@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test';
 import bundled from '../src/core/bundled-tictactoe.json';
-import {showFully,ensureMatchMenuClosed,ensureMatchMenuOpen,createUser,loginAs,uniqueName} from './helpers';
+import {showFully,ensureMatchDetailsClosed,ensureMatchDetailsOpen,createUser,loginAs,uniqueName} from './helpers';
 
 test.use({serviceWorkers:'allow'});
 
@@ -39,19 +39,19 @@ for(const source of ['list','board'])test(`an old unsynced copy can be removed f
   };
   if(source==='list')await page.goto('/portal#matches').then(waitForList);
   else await page.goto(`/portal#match=${target}`);
-  if(source==='board')await ensureMatchMenuOpen(page);
+  if(source==='board')await ensureMatchDetailsOpen(page);
   const read=()=>page.evaluate(({owner,baseURL,other})=>{
     const key=`buildplay.shared.v1.${encodeURIComponent(baseURL!)}.${owner.id}`;
     return {data:JSON.parse(localStorage.getItem(key)!),other:localStorage.getItem(`${key}.${other}`)};
   },{owner,baseURL,other});
   await expect(page.getByRole('button',{name:'Remove saved copy…',exact:true}).first()).toBeVisible();
   if(source==='board'){
-    await ensureMatchMenuClosed(page);
+    await ensureMatchDetailsClosed(page);
     await expect(page.getByTestId('game-stage')).toBeVisible();
     await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
     await page.evaluate(async()=>{await navigator.serviceWorker.ready;});
     await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
-    await context.setOffline(true);await ensureMatchMenuOpen(page);
+    await context.setOffline(true);await ensureMatchDetailsOpen(page);
   }
   const before=await read();
   const remove=()=>source==='list'?page.getByTestId(`match-card-${target}`).getByRole('button',{name:'Remove saved copy…',exact:true}):page.getByRole('button',{name:'Remove saved copy…',exact:true});

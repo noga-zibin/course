@@ -32,7 +32,7 @@ import {PreviousOpponents} from './PreviousOpponents';
 import {GameVoteCard} from './GameVote';
 import {MatchCode} from './MatchCode';
 
-export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=false,menuOpen=false,onCloseMenu,menuHeader,menuExtras,menuFooter,history,onMenuDismissed}:{focused?:boolean;openChat:()=>void;chat?:(actions:ReactNode)=>ReactNode;closeChat:()=>void;invitePrompt?:boolean;menuOpen?:boolean;onCloseMenu:()=>void;menuHeader?:ReactNode;menuExtras?:ReactNode;menuFooter?:ReactNode;history:MatchHistoryController;onMenuDismissed?:()=>void}) {
+export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=false,menuOpen=false,onCloseMenu,detailsOpen=false,onCloseDetails,menuHeader,menuExtras,menuFooter,history,onMenuDismissed}:{focused?:boolean;openChat:()=>void;chat?:(actions:ReactNode)=>ReactNode;closeChat:()=>void;invitePrompt?:boolean;menuOpen?:boolean;onCloseMenu:()=>void;detailsOpen?:boolean;onCloseDetails:()=>void;menuHeader?:ReactNode;menuExtras?:ReactNode;menuFooter?:ReactNode;history:MatchHistoryController;onMenuDismissed?:()=>void}) {
   const {p,run,navigate,notifyStatus,openAccount,openMatch,showSelectedMatch}=useApp(),t=(key:string,fallback:string)=>text(p,key,fallback);
   const match=p.selectedMatch!, game=p.game;
   const gameTitle=game?.name||matchGameName(match,p,copyText('Tic-tac-toe'))||copyText('Match');
@@ -81,7 +81,8 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
     else if(playedWhileOpen.current!==voteMatchScope)playedWhileOpen.current='';
   },[voteMatchScope,match.status]);
   const canPlayAgain=over&&(singlePlayer?(owner||local):participant);
-  const canDeletePrivate=singlePlayer&&(owner||local);
+  const canResignPractice=local&&matchKind(match)==='computer'&&match.status==='ongoing';
+  const canDeletePrivate=singlePlayer&&(owner||local)&&!canResignPractice;
   const deleteDisabled=p.deletingMatchIds?.includes(match.id)||p.loading||!p.network||Boolean(match.cloud_pending||match.pending||match.conflict);
   const activePlayers=match.players.filter(player=>player.active!==false).length;
   const privateReady=activePlayers===1?t('ui.match.ready_one','Ready to start with 1 player.'):text(p,'ui.match.ready_many','Ready to start with {count} players.',{count:activePlayers});
@@ -95,6 +96,7 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
     showSelectedMatch(practice.id,practice.invite_code);
   });
   const availableSeat=!singlePlayer&&!randomOpponent&&waiting&&(awaitingRematch?Boolean(match.can_respond_to_rematch):targetPlayers!==null&&activePlayers<targetPlayers);
+  const multiplayerResign=!singlePlayer&&match.status==='ongoing';
   const canLeave=over?Boolean(p.account&&match.players.some(player=>player.kind==='human'&&player.user_id===p.account?.id)):participant&&(waiting||Boolean(game?.allows_leave_mid_match));
   const turns=match.turn_of_player_indices||[],yourTurn=participant&&Boolean(seat&&turns.includes(seat.player_index));
   const conflict=p.conflicts[match.id],pending=match.pending||0;
@@ -112,7 +114,6 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
     }).catch(()=>{}).finally(()=>{if(current)setSoundPreferenceLoaded(true);});
     return()=>{current=false;};
   },[]);
-  useEffect(()=>{if(!menuOpen){setHelp(false);setConfirm('');}},[menuOpen]);
   const code=match.invite_code;
   const inviteUrl=code?matchInviteUrl(code,p.baseUrl):null;
   const recordShare=(channel:InviteShareChannel)=>p.account&&currentSharingScope.current===sharingScope?p.actions.recordInviteShare(match.id,channel):Promise.resolve();
@@ -134,7 +135,7 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
     try {
       if(!singlePlayer){
         const next=await p.actions.requestRematch(match);
-        onCloseMenu();
+        onCloseDetails();
         await openMatch(next.id,next);return;
       }
       const computers=match.players.filter(player=>player.kind==='computer').length;
@@ -145,7 +146,7 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
         gameVersion:match.game_version,sourceMatchId:local?undefined:match.id,presentOpening:true,
         ...(dailySeed ? {practiceSeed, dailySeed: {date: dailySeed.date, ranked: false}} : {}),
         ...(computers?{}:{names:match.players.map(player=>player.name||copyText('Player'))})});
-      onCloseMenu();
+      onCloseDetails();
       showSelectedMatch(next.id,next.invite_code);
       const opener=next.players.find(player=>player.player_index===next.initialTurn?.[0]);
       if(computers&&previousHuman?.player_index!==humanSeat&&opener?.name)
@@ -160,21 +161,13 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
     :match.bet_per_player?rematchCostLabel(match.bet_per_player):copyText('Play again');
   const playAgainButton=canPlayAgain?<Button icon={<NavigationGlyph kind="earlier" color={colors.ink}/>} compact disabled={sendingMove||rematching||p.loading||(!singlePlayer&&(Boolean(match.cloud_pending)||!p.network))} onPress={playAgain}>
     {playAgainLabel}</Button>:null;
-  const privateMatchActions=canDeletePrivate&&<Row>
-    <Button icon={<NavigationGlyph kind="back"/>} compact secondary onPress={()=>navigate('matches')}>{copyText('Back to matches')}</Button>
-    <Button icon={<NavigationGlyph kind="trash"/>} compact secondary disabled={deleteDisabled} onPress={()=>setConfirm('delete')}>{t('ui.action.delete','Delete')}</Button>
-    {over&&playAgainButton}
-  </Row>;
   const deletePrivateMatch=()=>{
     if(!canDeletePrivate||deleteDisabled)return;
     const id=match.id;
     navigate('matches');
     void run(()=>p.actions.deleteLocal(id));
   };
-  const profileFor=usePlayerProfiles(waiting||menuOpen?match.players.flatMap(player=>player.user_id?[player.user_id]:[]):[]);
-  // The private drawer already provides Back beside Delete. A waiting
-  // draft also renders its details directly on the page without that row.
-  const showBackInDetails=singlePlayer?(!canDeletePrivate||!menuOpen):!participant&&!canLeave;
+  const profileFor=usePlayerProfiles(waiting||detailsOpen?match.players.flatMap(player=>player.user_id?[player.user_id]:[]):[]);
   const seatCount=targetPlayers!==null&&<Copy muted>{copyText("{joined} of {total} seats filled. The match starts automatically when all seats are filled.",{joined:activePlayers,total:targetPlayers})}</Copy>;
   const earlyStart=owner&&game?.allowed_player_counts.some(count=>count>=2&&targetPlayers!==null&&count<targetPlayers);
   // Hosts need the link immediately. Visitors should see the terms and Join first.
@@ -201,8 +194,6 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
         :copyText('Match saved locally. Connect to save it in the cloud and get an invite link.')}
     </Notice>}
     {singlePlayer&&<Copy small muted>{match.saving_on_device?copyText('Saving on this device…'):match.cloud_pending?copyText('Saved locally · waiting to sync'):copyText('Saved in the cloud')}</Copy>}
-    {showBackInDetails&&<Button icon={<NavigationGlyph kind="back"/>} secondary onPress={()=>navigate('matches')}>{copyText('Back to matches')}</Button>}
-    {local&&matchKind(match)==='computer'&&!over&&!waiting&&<Button icon={<NavigationGlyph kind="flag"/>} danger onPress={()=>setConfirm('resign')}>{copyText('Resign')}</Button>}
     <Row>{match.players.map(player=>{const profile=profileFor(player.user_id??undefined);const label=matchPlayerLabel(player,p);return <Card key={player.player_index} style={{padding:12,flexGrow:1,flexBasis:150,borderColor:turns.includes(player.player_index)?colors.accent:colors.border}}>
       {player.user_id?<PlayerIdentity profile={profile} presence={player.user_id} label={label} size={32}/>
         :<CosmeticName>{player.kind==='computer'?'◈ ':''}{label}</CosmeticName>}
@@ -213,6 +204,11 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
     </Card>;})}</Row>
     {conflict&&<Notice error>{conflict.message}</Notice>}
     {conflict&&<Button icon={<NavigationGlyph kind="earlier"/>} danger disabled={sendingMove} onPress={()=>setConfirm('resolve')}>{copyText("Use server version…")}</Button>}
+    {singlePlayer&&!waiting&&(canResignPractice||canDeletePrivate||canPlayAgain)&&<Row>
+      {canResignPractice&&<Button icon={<NavigationGlyph kind="flag"/>} danger onPress={()=>setConfirm('resign')}>{copyText('Resign')}</Button>}
+      {canDeletePrivate&&<Button icon={<NavigationGlyph kind="trash"/>} danger disabled={deleteDisabled} onPress={()=>setConfirm('delete')}>{t('ui.action.delete','Delete')}</Button>}
+      {playAgainButton}
+    </Row>}
     {singlePlayer&&<RemoveSavedMatch match={match} onRemoved={()=>navigate('matches')}/>}
     {!singlePlayer&&pending>0&&<Notice>{copyText("Your move is saved and waiting for server confirmation. The board stays paused so another action cannot conflict with it.")}</Notice>}
     {!singlePlayer&&<Card style={{padding:16}}>
@@ -228,14 +224,13 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
         {awaitingRematch?copyText('Accept rematch'):match.can_accept_opponent_invite?copyText('Accept invitation'):p.account?t('ui.match.join','Join match'):copyText('Log in to join')}</Button>}
         {awaitingRematch&&match.can_respond_to_rematch&&<Button icon={<NavigationGlyph kind="close"/>} secondary disabled={p.loading||!p.network} onPress={()=>run(async()=>{await p.actions.matchAction('decline-rematch');navigate('matches');})}>{copyText('Decline rematch')}</Button>}
         {waiting&&owner&&!awaitingRematch&&!randomOpponent&&activePlayers>=2&&game?.allowed_player_counts.includes(activePlayers)&&<Button icon={<NavigationGlyph kind="play" color={colors.ink}/>} disabled={Boolean(match.cloud_pending)||!p.network} onPress={()=>run(()=>p.actions.matchAction('start'))}>{t('ui.match.start_match','Start match')}</Button>}
-        {(participant||canLeave)&&<Button icon={<NavigationGlyph kind="leave"/>} danger disabled={leaveDisabled} onPress={()=>setConfirm('leave')}>{t('ui.match.leave','Leave match')}</Button>}
+        {(participant||canLeave)&&<Button icon={<NavigationGlyph kind={multiplayerResign?'flag':'leave'}/>} danger disabled={leaveDisabled} onPress={()=>setConfirm('leave')}>{multiplayerResign?copyText('Resign'):t('ui.match.leave','Leave match')}</Button>}
         {playAgainButton}
       </Row>
     </Card>}
     {!participant&&invitation}
     {waiting&&!singlePlayer&&!randomOpponent&&!awaitingRematch&&owner&&code&&inviteUrl&&
       <PreviousOpponents key={sharingScope} match={match}/>}
-    {!waiting&&code&&inviteUrl&&<MatchCode code={code}/>}
     {hasInstructions&&<Row><View style={{flex:1}}/><Button icon={<NavigationGlyph kind="help"/>} compact secondary onPress={()=>setHelp(true)}>{t('ui.game.rules','How to play')}</Button></Row>}
     </View>;
   if(declined)return <Card><Title>{gameTitle}</Title><Notice>{copyText('Rematch declined. Any stakes were returned.')}</Notice>
@@ -296,7 +291,14 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
     <MatchReactions key={`reactions:${sharingScope}`} match={match} openChat={openChat} chat={chat} closeChat={closeChat}/>
     {rendererError&&<Notice error>{rendererError}</Notice>}
     {history.error&&history.error!==p.error&&<Notice error>{history.error}</Notice>}
-    <Dialog drawer instant drawerFooter={help||confirm?null:menuFooter} visible={menuOpen||help||Boolean(confirm)} title={confirm?confirm==='resolve'?copyText("Use server version?"):confirm==='resign'?copyText('Resign this match?'):confirm==='delete'?copyText('Delete this match?'):copyText('Leave this match?'):help?t('ui.game.rules','How to play'):copyText('Match menu')} onClose={()=>{if(confirm)setConfirm('');else if(help)setHelp(false);else onCloseMenu();}} onDismiss={onMenuDismissed} wide>
+    <Dialog drawer instant drawerFooter={menuFooter} visible={menuOpen} title={copyText('Match menu')} onClose={onCloseMenu} onDismiss={onMenuDismissed} wide>
+      {menuHeader}{menuExtras}
+    </Dialog>
+    <Dialog instant visible={detailsOpen||help||Boolean(confirm)} title={confirm
+      ?confirm==='resolve'?copyText("Use server version?"):confirm==='delete'?copyText('Delete this match?')
+        :confirm==='resign'||multiplayerResign?copyText('Resign this match?'):copyText('Leave this match?')
+      :help?t('ui.game.rules','How to play'):copyText('Match details')}
+      onClose={()=>{if(confirm)setConfirm('');else if(help)setHelp(false);else onCloseDetails();}}>
       {confirm==='resign'?<>
       <Copy>{copyText('This ends the match and records a loss.')}</Copy>
       <Button icon={<NavigationGlyph kind="flag"/>} danger onPress={()=>run(async()=>{await p.actions.resignPractice(match.id);setConfirm('');})}>{copyText('Resign')}</Button>
@@ -307,7 +309,11 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
       <Copy>{confirm==='resolve'?copyText("Your pending branch will be kept in an archive before loading the server board."):removalExplanation(match,false,owner)}</Copy>
       {confirm==='leave'&&!waiting&&!over&&match.pending_leave_payout!==null&&match.pending_leave_payout!==undefined&&<Copy>{copyText("Your payout:")} {tokenCountLabel(match.pending_leave_payout)}</Copy>}
       <Button icon={<NavigationGlyph kind={confirm==='resolve'?'earlier':'leave'}/>} danger disabled={confirm==='resolve'?sendingMove:leaveDisabled} onPress={()=>run(async()=>{if(confirm==='resolve')await p.actions.resolveConflict(match.id);else if(waiting||over){await p.actions.leaveMatch();navigate('matches');}else if(match.pending_leave_player_id)await p.actions.leaveMatch();else{await p.actions.matchAction('maybeLeave');return;}setConfirm('');})}>{confirm==='resolve'?copyText("Use server version"):!waiting&&!over&&!match.pending_leave_player_id?copyText("Preview leaving"):copyText("Confirm leaving")}</Button>
-      </>:help&&game?<GameInstructions game={game} summaryFirst/>:<>{menuHeader}{menuExtras}{privateMatchActions}{Platform.OS==='web'&&<View style={{gap:6}}><Button icon={<NavigationGlyph kind={soundEnabled?'sound':'muted'}/>} testID="match-sound-toggle" compact secondary selected={soundEnabled} disabled={!soundPreferenceLoaded} onPress={toggleGameSounds}>{soundEnabled?copyText('Sound on'):copyText('Sound off')}</Button><Copy small muted>{copyText('Sound effects are quiet and only play for new moves.')}</Copy></View>}{details}{shareButton}</>}
+      </>:help&&game?<GameInstructions game={game} summaryFirst/>:<>
+        {details}
+        <Row>{shareButton}</Row>
+        {Platform.OS==='web'&&<View style={{gap:6}}><Button icon={<NavigationGlyph kind={soundEnabled?'sound':'muted'}/>} testID="match-sound-toggle" compact secondary selected={soundEnabled} disabled={!soundPreferenceLoaded} onPress={toggleGameSounds}>{soundEnabled?copyText('Sound on'):copyText('Sound off')}</Button><Copy small muted>{copyText('Sound effects are quiet and only play for new moves.')}</Copy></View>}
+      </>}
     </Dialog>
   </View>;
 }

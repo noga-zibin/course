@@ -36,8 +36,8 @@ function AccountActions({account,baseUrl,unread,ready,onAccount,onNotifications,
     </Pressable>;
   })}</>;
 }
-export function ToolbarLinks({safeWidth,inMatch,onAgent,onMatchChat,onGames,navigation,centered,turnStatus,clock,reportControls,...actions}:Actions&{
-  safeWidth:number;inMatch:boolean;onAgent?:()=>void;onMatchChat?:()=>void;onGames:()=>void;navigation:PageNavigation;centered:boolean;turnStatus?:string;clock?:React.ReactNode;reportControls:React.ReactNode;
+export function ToolbarLinks({safeWidth,inMatch,onAgent,onMatchChat,onMatchDetails,onGames,navigation,centered,turnStatus,clock,reportControls,...actions}:Actions&{
+  safeWidth:number;inMatch:boolean;onAgent?:()=>void;onMatchChat?:()=>void;onMatchDetails?:()=>void;onGames:()=>void;navigation:PageNavigation;centered:boolean;turnStatus?:string;clock?:React.ReactNode;reportControls:React.ReactNode;
 }){
   const {onBack,canGoBack,onForward}=navigation;
   const tight=safeWidth<(onAgent?380:336);
@@ -47,7 +47,7 @@ export function ToolbarLinks({safeWidth,inMatch,onAgent,onMatchChat,onGames,navi
   const dockWidth=12+44+(sharedRow?5*44+16:0);
   const reportWidth=(inMatch?2:1)*DOCKED_REPORT_BUTTON_WIDTH;
   const available=safeWidth-dockWidth-reportWidth;
-  const requiredButtons=3+Number(!!onAgent)+Number(!!onForward);
+  const requiredButtons=3+Number(!!onAgent)+Number(!!onForward)+Number(!!onMatchDetails);
   // Drop the games shortcut first, then chat, before shrinking the remaining targets.
   const showChat=!!onMatchChat&&available>=(requiredButtons+1)*defaultButtonWidth;
   const buttonCount=requiredButtons+Number(showChat);
@@ -91,6 +91,8 @@ export function ToolbarLinks({safeWidth,inMatch,onAgent,onMatchChat,onGames,navi
     </View>:<>{historyButtons}{brand}{agent}</>}
     {centered?clock:<View style={{flex:1}}/>}
     {centered&&agent}
+    {onMatchDetails&&<Pressable testID="match-details-button" accessibilityRole="button" accessibilityLabel={copyText('Match details')}
+      style={({pressed})=>[s.iconButton,{width:buttonWidth},pressed&&s.pressed]} onPress={onMatchDetails}><NavigationGlyph kind="info"/></Pressable>}
     {showChat&&<Pressable testID="toolbar-match-chat" accessibilityRole="button" accessibilityLabel={copyText('Chats')}
       style={[s.iconButton,{width:buttonWidth}]} onPress={onMatchChat}><NavigationGlyph kind="chats"/></Pressable>}
     {reportControls}

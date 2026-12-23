@@ -1,4 +1,4 @@
-import {showFully,selectDrawerItem,checkDrawer,ensureMatchMenuOpen,ensureMatchMenuClosed,createUser,loginAs,uniqueName} from './helpers';
+import {showFully,selectDrawerItem,checkDrawer,ensureMatchMenuOpen,ensureMatchMenuClosed,ensureMatchDetailsOpen,ensureMatchDetailsClosed,createUser,loginAs,uniqueName} from './helpers';
 import {test,expect,type Page} from '@playwright/test';
 
 const cloudByPage=new WeakMap<Page,Map<string,any>>();
@@ -324,8 +324,9 @@ test('computer batch playback keeps the full host queue outside the twelve-entry
   expect(frames.every(frame=>frame.history<=12)).toBe(true);
   const id=new URLSearchParams(new URL(page.url()).hash.slice(1)).get('match')!;
   expect((await savedMatch(page,id)).moves).toHaveLength(13);
-  await ensureMatchMenuOpen(page);
+  await ensureMatchDetailsOpen(page);
   const resign=page.getByRole('button',{name:'Resign',exact:true});
+  await expect(page.getByRole('button',{name:'Delete',exact:true})).toHaveCount(0);
   const lastComputer=page.getByTestId('match-details').getByText(/Computer 4$/);
   await showFully(lastComputer);
   await showFully(resign);
@@ -362,10 +363,10 @@ test('pass-and-play replay keeps each private hand attributed to its frame viewe
   await expect(ready).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('private-handoff-1.png')});
   await ready.click();
-  await ensureMatchMenuOpen(page);
+  await ensureMatchDetailsOpen(page);
   await showFully(page.getByText('Saved in the cloud',{exact:true}));
   await showFully(page.getByTestId('match-details').getByText('Player 4',{exact:true}));
-  await ensureMatchMenuClosed(page);
+  await ensureMatchDetailsClosed(page);
   for(let seat=0;seat<4;seat++){
     if(seat){
       await expect(page.getByRole('button',{name:'I’m ready',exact:true})).toBeVisible();await expect(page.getByTestId('game-stage')).toHaveCount(0);
@@ -387,7 +388,7 @@ test('pass-and-play replay keeps each private hand attributed to its frame viewe
       : expect(ready).toBeInViewport({ratio:1}));
   }
   await page.screenshot({path:info.outputPath('private-finish.png')});
-  await ensureMatchMenuOpen(page);
+  await ensureMatchDetailsOpen(page);
   await expect(page.getByTestId('match-outcome')).toHaveText('Player 4 won');await reloadMatch(page,id,4);
   await expect(page.getByTestId('game-vote-card')).toHaveCount(0);
   for(let frame=3;frame>=0;frame--){
@@ -402,13 +403,13 @@ test('pass-and-play replay keeps each private hand attributed to its frame viewe
   expect((await savedMatch(page,id)).move_count).toBe(4);
   await page.getByRole('button',{name:'Go to end',exact:true}).click();
   await expect(page.getByText('Your seat 1',{exact:true})).toBeVisible();
-  await ensureMatchMenuOpen(page);
+  await ensureMatchDetailsOpen(page);
   const outcome=page.getByTestId('match-outcome');
   await expect(outcome).toHaveText('Player 4 won');
   await outcome.scrollIntoViewIfNeeded();
   await expect(outcome).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('pass-replay-private-view.png'),fullPage:true});
-  const again=page.getByRole('dialog',{name:'Match menu',exact:true}).getByRole('button',{name:'Play again',exact:true});
+  const again=page.getByRole('dialog',{name:'Match details',exact:true}).getByRole('button',{name:'Play again',exact:true});
   await showFully(again);
   await again.click().then(()=>expect(ready).toBeVisible());
   await expect(page).not.toHaveURL(new RegExp(`#match=${id}$`));
@@ -455,7 +456,7 @@ for(const count of [2,4])for(const humanSeat of [0,count-1])test(`computer pract
     expect(await resultTiming.jsonValue()).toEqual({early:false});
     await resultTiming.dispose();
   }
-  await ensureMatchMenuOpen(page);
+  await ensureMatchDetailsOpen(page);
   const outcome=page.getByTestId('match-outcome');
   await expect(outcome).toHaveText(humanSeat===count-1?'You won':'You lost');
   await outcome.scrollIntoViewIfNeeded();
@@ -465,9 +466,9 @@ for(const count of [2,4])for(const humanSeat of [0,count-1])test(`computer pract
   await showFully(details.getByText(/^Practice owner /));
   if(count===4&&humanSeat===0){await showFully(details.getByText(/Computer 4$/));}
   expect((await savedMatch(page,id)).move_count).toBe(count);
-  await reloadMatch(page,id,count);await ensureMatchMenuOpen(page);await expect(page.getByTestId('match-outcome')).toHaveText(humanSeat===count-1?'You won':'You lost');
+  await reloadMatch(page,id,count);await ensureMatchDetailsOpen(page);await expect(page.getByTestId('match-outcome')).toHaveText(humanSeat===count-1?'You won':'You lost');
   expect((await savedMatch(page,id)).players[humanSeat].kind).toBe('human');
-  await ensureMatchMenuClosed(page);await page.getByRole('button',{name:'Previous move',exact:true}).click();await expect(page.getByText(`Move ${count-1} of ${count}`,{exact:true})).toBeVisible();
+  await ensureMatchDetailsClosed(page);await page.getByRole('button',{name:'Previous move',exact:true}).click();await expect(page.getByText(`Move ${count-1} of ${count}`,{exact:true})).toBeVisible();
   await expect(page.getByText(`Your seat ${humanSeat+1}`,{exact:true})).toBeVisible();
   await expect(page.getByText(`Hand belongs to local-player-${humanSeat}`,{exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Advance',exact:true})).toHaveCount(0);expect((await savedMatch(page,id)).move_count).toBe(count);
@@ -475,8 +476,8 @@ for(const count of [2,4])for(const humanSeat of [0,count-1])test(`computer pract
     .then(()=>expect(page.getByText(`Painted move ${count}`,{exact:true})).toBeVisible());
   const rematchSeat=humanSeat===0?count-1:0;
   await page.evaluate(value=>{Math.random=()=>value;},rematchSeat===0?0:0.999999);
-  await ensureMatchMenuOpen(page);
-  const again=page.getByRole('dialog',{name:'Match menu',exact:true}).getByRole('button',{name:'Play again',exact:true});
+  await ensureMatchDetailsOpen(page);
+  const again=page.getByRole('dialog',{name:'Match details',exact:true}).getByRole('button',{name:'Play again',exact:true});
   await showFully(again);
   await again.click().then(()=>expect(advance).toBeEnabled());
   await expect(page).not.toHaveURL(new RegExp(`#match=${id}$`));
@@ -544,7 +545,7 @@ for(const portable of [false,true])test(`Play again from a finished cloud comput
   expect(next.players.filter((player:any)=>player.kind==='human')).toHaveLength(1);
   expect(next.players[1]).toMatchObject({kind:'human',user_id:original.owner_user_id});
   expect(next.players[0].kind).toBe('computer');expect(nextId).not.toBe(originalId);
-  await ensureMatchMenuOpen(page);
+  await ensureMatchDetailsOpen(page);
   const saved=page.getByText('Saved in the cloud',{exact:true});
   await saved.scrollIntoViewIfNeeded();
   await expect(saved).toBeInViewport({ratio:1});
@@ -552,7 +553,7 @@ for(const portable of [false,true])test(`Play again from a finished cloud comput
   await reloadMatch(page,nextId,1);await expect(page.getByRole('button',{name:'Advance',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Advance',exact:true}).click()
     .then(()=>expect(page.getByText('Painted move 2',{exact:true})).toBeVisible());
-  await ensureMatchMenuOpen(page);
+  await ensureMatchDetailsOpen(page);
   const outcome=page.getByTestId('match-outcome');
   await expect(outcome).toHaveText('You won');
   await outcome.scrollIntoViewIfNeeded();

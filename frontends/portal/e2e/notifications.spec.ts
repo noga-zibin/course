@@ -282,8 +282,8 @@ test('a free rematch starts with both players and the opponent can open it from 
     .then(()=>expect(requester.getByTestId('game-stage').locator('g[aria-label="X"]')).toHaveCount(3));
   const created=requester.waitForResponse(response=>response.request().method()==='POST'&&
     new URL(response.url()).pathname===`/matches/${match.id}/rematch`);
-  await requester.getByTestId('match-menu-button').click();
-  const rematchButton=requester.getByRole('dialog',{name:'Match menu',exact:true}).getByRole('button',{name:'Play again',exact:true});
+  await requester.getByTestId('match-details-button').click();
+  const rematchButton=requester.getByRole('dialog',{name:'Match details',exact:true}).getByRole('button',{name:'Play again',exact:true});
   await showFully(requester.getByTestId('match-details').getByRole('heading').first());
   await showFully(rematchButton);
   await rematchButton.click().then(()=>expect(requester.getByRole('button',{name:'Cell 1',exact:true})).toBeEnabled());

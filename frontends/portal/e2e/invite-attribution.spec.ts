@@ -12,7 +12,7 @@ async function lobby(request:APIRequestContext,scenario:string){
   const response=await request.post('/matches',{headers:{'X-User-Id':host.id,'X-User-Password':host.password},data:{game_id:gameId}});expect(response.ok(),await response.text()).toBeTruthy();return {host,name,match:await response.json()};
 }
 async function checkUnjoinedLobby(page:Page,code:string){
-  await expect(page.getByRole('button',{name:'Back to matches',exact:true})).toBeInViewport({ratio:1});
+  await expect(page.getByRole('button',{name:'Back to matches',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Leave match',exact:true})).toHaveCount(0);
   const join=page.getByRole('button',{name:'Join match',exact:true});
   const share=page.getByRole('button',{name:'Share link',exact:true});

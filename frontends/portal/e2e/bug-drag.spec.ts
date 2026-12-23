@@ -144,7 +144,7 @@ test('only the two full-screen controls can be dragged, and they stay together i
   }
   const board=page.getByTestId('game-stage');
   await expect(group).toHaveAttribute('data-match-controls','docked');
-  await expect(group.getByRole('button')).toHaveCount(8);
+  await expect(group.getByRole('button')).toHaveCount(9);
   await expect(group.getByTestId('toolbar-back')).toHaveAccessibleName('Back');
   await expect(group.getByTestId('toolbar-agent')).toHaveCount(0);
   await expect(group.getByTestId('toolbar-match-chat')).toHaveCount(0);

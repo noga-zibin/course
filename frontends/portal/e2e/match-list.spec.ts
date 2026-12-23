@@ -1,4 +1,4 @@
-import {expectPaintedMarks,showFully,selectDrawerItem,currentMatchId,ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
+import {expectPaintedMarks,showFully,selectDrawerItem,currentMatchId,ensureMatchMenuOpen,ensureMatchDetailsOpen,ensureMatchDetailsClosed,createGame,createUser,loginAs,uniqueName} from './helpers';
 import {test,expect,type APIRequestContext,type Locator,type Page} from '@playwright/test';
 
 const headers=(user:any)=>({'X-User-Id':user.id,'X-User-Password':user.password});
@@ -143,11 +143,12 @@ test('local carousels are newest first, show opponent labels and disappear indep
       await expect(marks).toHaveCount(index+1);
     });
   }
-  await ensureMatchMenuOpen(page);
+  await ensureMatchDetailsOpen(page);
   const outcome=page.getByTestId('match-outcome');
   await expect(outcome).toContainText('won');
   await showFully(outcome);
   await expect(outcome).toBeInViewport({ratio:1});
+  await ensureMatchDetailsClosed(page);
   await selectDrawerItem(page,'matches');
   const computers=page.getByTestId('computer-local-matches'),passes=page.getByTestId('pass-local-matches');
   await expect(computers).toBeVisible();await expect(passes).toBeVisible();

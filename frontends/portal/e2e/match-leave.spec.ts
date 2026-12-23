@@ -1,5 +1,5 @@
 import {test,expect,type APIRequestContext} from '@playwright/test';
-import {ensureMatchMenuOpen,createGame,createUser,loginAs,showFully,uniqueName} from './helpers';
+import {ensureMatchDetailsOpen,createGame,createUser,loginAs,showFully,uniqueName} from './helpers';
 
 const headers=(user:any)=>({'X-User-Id':user.id,'X-User-Password':user.password});
 
@@ -43,12 +43,12 @@ for(const ending of ['played','left'] as const)test(`a guest can leave a finishe
   await page.goto(`/portal#match=${match.id}`).then(()=>ending==='played'
     ? expect(page.getByRole('button',{name:'Play again',exact:true})).toBeEnabled()
     : expect(page.getByTestId('finished-match')).toBeVisible());
-  await ensureMatchMenuOpen(page);
+  await ensureMatchDetailsOpen(page);
   await expect(page.getByRole('button',{name:'Leave match',exact:true})).toBeVisible();
   // The top drawer and the Leave action can both cut off the match
   // title. Capture the full title and roster between those two views.
   await showFully(page.getByRole('heading',{name,exact:true}));
-  const drawer=page.getByTestId('portal-drawer').getByTestId('match-details');
+  const drawer=page.getByRole('dialog',{name:'Match details',exact:true}).getByTestId('match-details');
   await showFully(drawer.getByText(guest.display_name,{exact:true}));
   await expect(drawer.getByText(host.display_name,{exact:true})).toBeInViewport({ratio:1});
   await expect(page.getByRole('button',{name:'Delete match',exact:true})).toHaveCount(0);
