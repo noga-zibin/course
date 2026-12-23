@@ -218,7 +218,9 @@ jobs:
           key: chat-driver-v1-${{ runner.arch }}-${{ steps.toolchain.outputs.build }}-${{ matrix.device }}-${{ hashFiles('scripts/chat-visual/ios/**') }}
       - if: ${{ !startsWith(matrix.device, 'pixel') }}
         env:
-          DIRECT_XCTEST: ${{ inputs.xctest && inputs.matched_sizes }}
+          # Both Maestro installer starts expired before the first command
+          # in 51212271818. Use the in-repo runner on both standalone devices.
+          DIRECT_XCTEST: ${{ matrix.device == 'ios' || (inputs.xctest && inputs.matched_sizes) }}
         id: walkthrough
         name: Capture ${{ matrix.device == 'ios' && 'standalone iPhone' || matrix.device }}
         # Cold Intel boot and XCTest setup took 23 minutes in 51167523407.
@@ -266,6 +268,7 @@ jobs:
         timeout-minutes: 50
         env:
           DEVICE: ipad
+          DIRECT_XCTEST: true
         run: |
           export RUNNER_TEMP="$RUNNER_TEMP/ipad" GITHUB_WORKSPACE="$GITHUB_WORKSPACE/ipad"
           mkdir -p "$RUNNER_TEMP" "$GITHUB_WORKSPACE"
@@ -277,8 +280,7 @@ jobs:
           name: chat-ipad
           path: |
             ipad/shots/**/*.png
-            ipad/shots/**/maestro.log
-            ipad/shots/maestro-errors.log
+            ipad/shots/xctest-errors.log
             ipad/debug/**/*.png
             ipad/debug/**/maestro.log
           if-no-files-found: error

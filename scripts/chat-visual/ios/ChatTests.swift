@@ -7,7 +7,11 @@ final class ChatTests: XCTestCase {
     private let app = XCUIApplication(bundleIdentifier: "edu.columbia.gameportal.starter")
     private var split: Bool { profile != "iphone" }
     private var transcript: XCUIElement { element("chat-transcript") }
-    private var message: XCUIElement { app.textFields["Message"].firstMatch }
+    // The standalone fixture adds an identifier once the exact draft is present.
+    private var message: XCUIElement {
+        if standalone { return app.textFields.matching(NSPredicate(format: "label == %@", "Message")).firstMatch }
+        return app.textFields["Message"].firstMatch
+    }
 
     private func element(_ name: String, in root: XCUIElement? = nil) -> XCUIElement {
         let match = NSPredicate(format: "identifier == %@ OR label == %@", name, name)
@@ -139,7 +143,7 @@ final class ChatTests: XCTestCase {
     private func inbox(_ preview: String) {
         guard split else { return }
         let match = NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Ada", preview)
-        let row = require(app.buttons.matching(match).firstMatch)
+        let row = require(app.buttons.matching(match).firstMatch, timeout: standalone ? 60 : 30)
         XCTAssertLessThanOrEqual(row.frame.maxX, message.frame.minX)
     }
 
@@ -157,7 +161,7 @@ final class ChatTests: XCTestCase {
     private func stage() {
         XCTAssertTrue(element("Close dialog").waitForNonExistence(timeout: 30))
         pressCenter("Menu")
-        let button = require(element("chat-send-attachment"), timeout: 60)
+        let button = require(element("chat-send-attachment"), timeout: standalone ? 180 : 60)
         XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: 15))
         XCTAssertEqual(button.label, "Send to Ada")
     }
@@ -166,8 +170,8 @@ final class ChatTests: XCTestCase {
     private func sendAttachment(_ control: String, preview: String) -> XCUIElement {
         let button = element("chat-send-attachment")
         tap(button)
-        XCTAssertTrue(button.waitForNonExistence(timeout: 15))
-        let sent = require(element(control, in: transcript))
+        XCTAssertTrue(button.waitForNonExistence(timeout: standalone ? 60 : 15))
+        let sent = require(element(control, in: transcript), timeout: standalone ? 60 : 30)
         inbox(preview)
         XCTAssertTrue(sent.isHittable)
         XCTAssertLessThanOrEqual(sent.frame.maxY, message.frame.minY)
@@ -234,6 +238,7 @@ final class ChatTests: XCTestCase {
             // Preserve the independent device and control geometry evidence.
             print("CHAT_LANDSCAPE_LEFT sendX=\(Int(sendX))")
         }
+        if standalone { require(app.buttons["Ada"].firstMatch) }
         history()
         inbox("Good morning")
         capture("01-history")
@@ -244,12 +249,12 @@ final class ChatTests: XCTestCase {
         // On a cold simulator the first tap can be lost. Only restore
         // focus if both the app and iOS still report a closed keyboard.
         let opened = element("chat-keyboard-open")
-        if !opened.waitForExistence(timeout: 4),
+        if !standalone, !opened.waitForExistence(timeout: 4),
            element("chat-keyboard-closed").exists, !app.keyboards.firstMatch.exists {
             print("Restoring composer focus after missed tap")
             tap(message)
         }
-        require(opened)
+        require(opened, timeout: standalone ? 180 : 30)
         require(app.keyboards.firstMatch)
         message.typeText("T")
         // A cold keyboard can acknowledge the first character while the
@@ -258,9 +263,14 @@ final class ChatTests: XCTestCase {
         XCTAssertEqual(message.value as? String, "T")
         Thread.sleep(forTimeInterval: 1.5)
         message.typeText("yping a reply")
+        if standalone { require(element("chat-draft-exact")) }
         XCTAssertEqual(message.value as? String, "Typing a reply")
         let send = require(element("chat-composer-send"))
         XCTAssertEqual(send.label, "Send")
+        if standalone {
+            require(opened)
+            XCTAssertTrue(send.isEnabled)
+        }
         capture("02-keyboard", settle: 1.5)
     }
 
@@ -273,6 +283,7 @@ final class ChatTests: XCTestCase {
             XCTAssertTrue(app.frame.contains(control.frame))
             XCTAssertLessThanOrEqual(control.frame.maxY, keyboard.frame.minY + 1)
         }
+        if standalone { XCTAssertTrue(send.isEnabled) }
         tap(send)
         point(split ? 0.60 : 0.25, 0.30).tap()
         require(element("chat-keyboard-closed"))
@@ -300,6 +311,7 @@ final class ChatTests: XCTestCase {
             let reply = try XCTUnwrap(find(chat, "Typing a reply"))
             let composer = try XCTUnwrap(find(screen, "Message"))
             XCTAssertEqual(composer.elementType, .textField)
+            if standalone && split { XCTAssertGreaterThan(reply.frame.minX, composer.frame.minX) }
             XCTAssertGreaterThan(reply.frame.minY, morning.frame.maxY)
             XCTAssertLessThanOrEqual(reply.frame.maxY, composer.frame.minY)
         } catch {
@@ -310,20 +322,26 @@ final class ChatTests: XCTestCase {
     private func previewPhoto() {
         stage()
         // The draft mounts while Menu can still show its pressed background.
-        let menu = require(element("Menu"))
+        let menu = require(element(standalone ? "chat-menu-released" : "Menu"), timeout: standalone ? 60 : 30)
+        if standalone { XCTAssertEqual(menu.label, "Menu") }
         XCTAssertTrue(menu.wait(for: \.isEnabled, toEqual: true, timeout: 15))
         capture("04-preview", settle: 2.2)
     }
 
     private func sendPhoto() {
         sendAttachment("Open photo", preview: "Photo")
+        if standalone {
+            let thumbnail = require(element("chat-thumbnail-loaded", in: transcript), timeout: 60)
+            XCTAssertEqual(thumbnail.label, "Open photo")
+        }
         capture("05-photo")
     }
 
     private func viewPhoto() {
         tap(element("Open photo", in: transcript))
-        require(element("Close dialog"))
-        require(element("chat-photo-ready"))
+        let close = require(element("Close dialog"), timeout: standalone ? 180 : 30)
+        let photo = require(element("chat-photo-ready"), timeout: standalone ? 180 : 30)
+        if standalone { XCTAssertGreaterThanOrEqual(photo.frame.minY, close.frame.maxY) }
         capture("05-photo-viewer")
     }
 
@@ -331,7 +349,8 @@ final class ChatTests: XCTestCase {
         tap(element("Close dialog"))
 
         stage()
-        sendAttachment("chat-open-video", preview: "Video")
+        let video = sendAttachment("chat-open-video", preview: "Video")
+        if standalone { XCTAssertEqual(video.label, "Play video") }
         capture("06-video")
     }
 
@@ -342,8 +361,10 @@ final class ChatTests: XCTestCase {
         // Avoid polling during the three-second clip. Still require the
         // player's end event and the live dialog before either capture.
         Thread.sleep(forTimeInterval: 3)
-        require(element("chat-video-ended"), timeout: 90)
-        XCTAssertTrue(app.buttons["Close dialog"].firstMatch.isHittable)
+        let ended = require(element("chat-video-ended"), timeout: standalone ? 180 : 90)
+        let close = app.buttons["Close dialog"].firstMatch
+        XCTAssertTrue(close.isHittable)
+        if standalone { XCTAssertGreaterThanOrEqual(ended.frame.minY, close.frame.maxY) }
         capture("06-video-viewer")
     }
 
@@ -363,11 +384,12 @@ final class ChatTests: XCTestCase {
 
     private func extendHistory() {
         pressCenter("Menu")
-        let last = require(element("Scroll message 30", in: transcript))
+        let last = require(element("Scroll message 30", in: transcript), timeout: standalone ? 60 : 30)
         inbox("Scroll message 30")
         // The accessibility tree includes the new rows before scrollToEnd
         // runs. The inline Today heading also exists before the scroll.
-        require(element("Today", in: element("chat-pinned-day")))
+        let day = require(element("Today", in: element("chat-pinned-day")), timeout: standalone ? 60 : 30)
+        if standalone { XCTAssertGreaterThanOrEqual(last.frame.minY, day.frame.maxY) }
         XCTAssertLessThanOrEqual(last.frame.maxY, message.frame.minY)
         XCTAssertGreaterThan(last.frame.minY, transcript.frame.minY)
         let first = element("Hi from yesterday", in: transcript)
@@ -399,8 +421,9 @@ final class ChatTests: XCTestCase {
 
     private func showEmoji() {
         pressCenter("chat-emoji-closed")
-        let emoji = require(element("chat-emoji-open"))
-        require(element("🐶"))
+        let emoji = require(element("chat-emoji-open"), timeout: standalone ? 90 : 30)
+        let dog = require(element("🐶"))
+        if standalone { XCTAssertGreaterThanOrEqual(emoji.frame.minY, dog.frame.maxY) }
         // On a busy iPad the options can appear before UIKit paints
         // the release of the button. Capture only its resting state.
         XCTAssertTrue(emoji.wait(for: \.isEnabled, toEqual: true, timeout: 15))
@@ -409,10 +432,21 @@ final class ChatTests: XCTestCase {
 
     private func openAudio() {
         pressCenter("chat-emoji-open")
-        require(element("chat-emoji-closed"))
-        // Send from history and let the app reveal the new message.
-        // A swipe here could mask a missing scroll after Send.
+        require(element("chat-emoji-closed"), timeout: standalone ? 90 : 30)
         require(element("Yesterday", in: element("chat-pinned-day")))
+        if standalone {
+            // Exercise both scroll directions. The inbox also says 30,
+            // so require the entire transcript row above the composer.
+            let row = element("Scroll message 30", in: transcript)
+            for _ in 0..<8 {
+                if row.exists && transcript.frame.contains(row.frame) && row.isHittable { break }
+                transcript.swipeUp(velocity: .fast)
+            }
+            XCTAssertTrue(require(row).isHittable)
+            XCTAssertTrue(transcript.frame.contains(row.frame))
+            XCTAssertLessThanOrEqual(row.frame.maxY, message.frame.minY)
+        }
+        // Matched runs send from history to check automatic scrolling.
         stage()
         let staged = element("chat-send-attachment")
         tap(staged)
@@ -450,13 +484,14 @@ final class ChatTests: XCTestCase {
         XCTAssertTrue(settled, "Audio did not settle inside the transcript")
         XCTAssertTrue(attachment.isHittable)
         attachment.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.35)
-        XCTAssertTrue(element("chat-composer-send").waitForNonExistence(timeout: 90),
+        XCTAssertTrue(element("chat-composer-send").waitForNonExistence(timeout: standalone ? 180 : 90),
                       "Quick Look did not cover the conversation after opening the new audio message")
         // Quick Look presents the file title as an actions menu. Keep the
         // name anchored so the old UUID prefix cannot pass this check.
         let title = app.descendants(matching: .any).matching(
             NSPredicate(format: "label MATCHES[c] %@", "^tone([.]wav)?(, Actions Menu)?$")).firstMatch
-        require(title, timeout: 90)
+        require(title, timeout: standalone ? 180 : 90)
+        if standalone { XCTAssertFalse(element("Send").exists) }
         // On iPhone and landscape iPad the elapsed-time bubble can
         // outlast the first seven seconds after the filename appears.
         // Let it fade before the single full-screen capture.

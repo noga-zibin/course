@@ -4,6 +4,7 @@ set -euo pipefail
 sim=$1
 case "$DEVICE" in iphone|ipad|wide) ;; *) exit 2 ;; esac
 work="$RUNNER_TEMP/chat-test"
+shots="$GITHUB_WORKSPACE/shots"
 products="$work/build/Build/Products"
 destination="platform=iOS Simulator,id=$sim"
 plans=("$products"/*.xctestrun)
@@ -31,6 +32,9 @@ if [[ ${2:-} == build ]]; then
   )
   cp scripts/chat-visual/ios/{ChatTests.swift,project.yml} "$work/"
   printf '\nprivate let profile = "%s"\n' "$DEVICE" >> "$work/ChatTests.swift"
+  standalone=true
+  if [[ ${MATCHED_SIZES:-false} == true ]]; then standalone=false; fi
+  echo "private let standalone = $standalone" >> "$work/ChatTests.swift"
   (cd "$work" && ./xcodegen/bin/xcodegen generate)
   "${runner[@]}" build-for-testing
   exit 0
@@ -45,8 +49,8 @@ result="$work/conversation.xcresult"
 # Start the freshly installed fixture once before attaching the test runner.
 # On cold iPads XCTest can time out launching it before the first assertion.
 if ! xcrun simctl launch "$sim" edu.columbia.gameportal.starter; then
-  echo "Simulator failed to launch the chat fixture before XCTest" > shots/xctest-errors.log
-  xcrun simctl io "$sim" screenshot shots/failure.png || true
+  echo "Simulator failed to launch the chat fixture before XCTest" > "$shots/xctest-errors.log"
+  xcrun simctl io "$sim" screenshot "$shots/failure.png" || true
   exit 1
 fi
 status=0
@@ -56,29 +60,29 @@ if (( status != 0 )); then
   # The job log stays unavailable while the paired inventory runs. Ship
   # just the test errors with the frames, even if attachment export fails.
   grep -E 'ChatTests\.swift:[0-9]+(:[0-9]+)?: error:|error: -\[ChatTests\.ChatTests testConversation\]|Screenshot interrupted at |Screenshot request failed for ' \
-    "$work/xctest.log" > shots/xctest-errors.log || true
+    "$work/xctest.log" > "$shots/xctest-errors.log" || true
   # The fixture copies the WAV only inside the native file button handler.
   # Distinguish an unhandled touch from a failed handoff without changing
   # the app or retrying the press. Log no paths or file contents.
-  if grep -q 'Quick Look did not cover' shots/xctest-errors.log; then
+  if grep -q 'Quick Look did not cover' "$shots/xctest-errors.log"; then
     if data=$(xcrun simctl get_app_container "$sim" edu.columbia.gameportal.starter data); then
       if compgen -G "$data/Library/Caches/chat-attachments/*/tone.wav" >/dev/null; then
         echo 'Audio downloaded, but the viewer did not cover chat.'
       else
         echo 'The audio download never completed after the press.'
-      fi | tee -a shots/xctest-errors.log
+      fi | tee -a "$shots/xctest-errors.log"
     fi
   fi
 fi
 if [[ $DEVICE == wide ]]; then
-  grep -E 'CHAT_LANDSCAPE_LEFT sendX=[0-9]+' "$work/xctest.log" > shots/xctest-layout.log || true
+  grep -E 'CHAT_LANDSCAPE_LEFT sendX=[0-9]+' "$work/xctest.log" > "$shots/xctest-layout.log" || true
 fi
 # Keep every completed checkpoint for diagnosis even on failure. Never
 # substitute an automatic failure screenshot for a missing named capture.
 xcrun xcresulttool export attachments --path "$result" --output-path "$work/proofs"
-python3 - "$work/proofs" <<'PY'
+python3 - "$work/proofs" "$shots" <<'PY'
 import json, pathlib, re, shutil, sys
-folder = pathlib.Path(sys.argv[1])
+folder, shots = map(pathlib.Path, sys.argv[1:])
 flow = pathlib.Path('scripts/chat-visual/flow.yaml').read_text()
 expected = set(re.findall(r'^\s*- takeScreenshot: (\S+)$', flow, re.M))
 saved = set()
@@ -86,7 +90,7 @@ for test in json.loads((folder/'manifest.json').read_text()):
     for item in test['attachments']:
         name = item.get('suggestedHumanReadableName', '')
         if name.startswith('chat-frame-failure_'):
-            shutil.copyfile(folder/item['exportedFileName'], 'shots/failure.png')
+            shutil.copyfile(folder/item['exportedFileName'], shots/'failure.png')
             continue
         if not name.startswith('chat-frame-'):
             continue
@@ -95,7 +99,7 @@ for test in json.loads((folder/'manifest.json').read_text()):
         if len(matches) != 1 or matches[0] in saved:
             sys.exit('Unknown or duplicate screenshot: '+name)
         stage = matches[0]
-        shutil.copyfile(folder/item['exportedFileName'], pathlib.Path('shots')/(stage+'.png'))
+        shutil.copyfile(folder/item['exportedFileName'], shots/(stage+'.png'))
         saved.add(stage)
 if saved != expected:
     print((folder/'manifest.json').read_text()[:1300])
