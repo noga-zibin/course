@@ -14,12 +14,19 @@ test.beforeEach(async({baseURL,page,request},info)=>{if(!baseURL||!['127.0.0.1',
 async function account(request:APIRequestContext,name:string){const response=await request.post('/users',{data:{display_name:name}});expect(response.ok()).toBeTruthy();return response.json();}
 async function game(request:APIRequestContext,name:string){const id=await createGame(request,name);const response=await request.get(`/games/${id}`);expect(response.ok(),await response.text()).toBeTruthy();return response.json();}
 
+async function startBundledPassAndPlay(page:Page){
+  const start=page.getByRole('button',{name:'Pass and play',exact:true});
+  // The gallery captures after navigation, which can finish on the loading screen.
+  await page.goto('/portal#local').then(()=>expect(start).toBeInViewport({ratio:1}));
+  await start.click();
+}
+
 test('host controls and the offline starter game retain all eight languages without changing saves',async({page,request},info)=>{
   test.setTimeout(120000);
   const copy=(source:string,locale:string)=>locale==='en'?source:(sharedCopy as Record<string,Record<string,string>>)[source][locale];
   const locales=(await (await request.get('/i18n/locales')).json()).locales;
-  await page.goto('/portal#local');
-  await page.getByRole('button',{name:'Pass and play',exact:true}).click();await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
+  await startBundledPassAndPlay(page);
+  await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
   await ensureMatchMenuOpen(page);await expect(page.getByText('Saved in the cloud',{exact:true})).toBeVisible();await ensureMatchMenuClosed(page);
   // Constructed roster fixtures exercise the API's valid 200-codepoint names;
   // they are local layout evidence, not a claim of multiplayer browser play.
@@ -164,8 +171,8 @@ test('host controls and the offline starter game retain all eight languages with
 
 test('short screens refit the complete board after rotation and resizing without page scrolling',async({page,request},info)=>{
   await loginAs(page,await createUserWithFixedAvatar(request,'Player 1'));
-  await page.setViewportSize({width:390,height:844});await page.goto('/portal#local');
-  await page.getByRole('button',{name:'Pass and play',exact:true}).click();
+  await page.setViewportSize({width:390,height:844});
+  await startBundledPassAndPlay(page);
   const board=page.getByLabel('Game board. Use pieces and highlighted destinations.');
   const canvas=board.locator('svg').first();await expect(page.getByRole('button',{name:'Cell 9',exact:true})).toBeAttached();
   await expect(page).toHaveURL(/\/match\/[a-z]+$/);
@@ -1077,8 +1084,7 @@ test('guest identity survives reload, shared navigation stays responsive, and bu
 });
 
 test('bundled public-state game is playable offline without handoffs, persists, and replays',async({page,context},info)=>{
-  await page.goto('/portal#local');
-  await page.getByRole('button',{name:'Pass and play',exact:true}).click();
+  await startBundledPassAndPlay(page);
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
   // Account preferences stay reachable through the match menu.
   await ensureMatchMenuOpen(page);
