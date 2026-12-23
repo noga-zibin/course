@@ -1,12 +1,11 @@
 """Send scenario IDs through the disposable simulator's app data directory."""
 import json
 import os
-import re
 import subprocess
 import sys
 import time
 from pathlib import Path
-from xml.etree import ElementTree
+from android_launcher import dismiss_launcher_error
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from visual_policy import action_advisory
@@ -41,22 +40,6 @@ def wait_for(field, value, seconds):
     if result.get(field)==value:
         return result
     raise TimeoutError(f'No device response for {field} {value}. Last result {result}')
-
-
-def dismiss_launcher_error():
-    # A cold emulator can show this over an otherwise ready first frame.
-    # Verify both the package and the button before touching anything.
-    subprocess.run(['adb', 'shell', 'uiautomator', 'dump', '/sdcard/launcher.xml'], check=True, timeout=15)
-    xml = subprocess.check_output(['adb', 'exec-out', 'cat', '/sdcard/launcher.xml'])
-    nodes = ElementTree.fromstring(xml).iter('node')
-    labels = {n.get('text'): n.get('bounds', '') for n in nodes if n.get('package') == 'android'}
-    if "Quickstep isn't responding" not in labels:
-        raise RuntimeError('Unexpected launcher dialog')
-    # Wait reschedules the same ANR every few seconds on a stuck launcher.
-    # Let Android restart its launcher as in the Maestro walkthrough.
-    x, y, right, bottom = map(int, re.findall(r'\d+', labels['Close app']))
-    subprocess.run(['adb', 'shell', 'input', 'tap', str((x+right)//2), str((y+bottom)//2)], check=True)
-    time.sleep(4)
 
 
 def check_android_focus():

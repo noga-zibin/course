@@ -43,6 +43,9 @@ case "$DEVICE" in
     esac
     adb shell settings put secure show_ime_with_hard_keyboard 1
     adb install --no-streaming "$tmp/visual.apk"
+    if [[ $DEVICE == pixel-tablet || $DEVICE == pixel-wide ]]; then
+      python3 scripts/paired-visual/android_launcher.py
+    fi
     # Keep a compositor capture for diagnosing emulator / driver differences.
     # The comparison still requires the pattern in the Maestro screenshot.
     (
@@ -102,4 +105,7 @@ if [[ $DEVICE == pixel* && ${MATCHED_SIZES:-false} == true ]]; then
   # The external audio player is the last step. No taps or navigation
   # after the title assertion until the full seek bar reaches the framebuffer.
   python3 scripts/chat-visual/audio_player.py "$GITHUB_WORKSPACE/shots"
+  if [[ $DEVICE == pixel-tablet || $DEVICE == pixel-wide ]]; then
+    python3 scripts/paired-visual/android_launcher.py --check-chat "$GITHUB_WORKSPACE/shots"
+  fi
 fi
