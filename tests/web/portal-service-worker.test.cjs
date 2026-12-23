@@ -26,7 +26,7 @@ test('the web artifact carries capture code and revises its cache when any repor
     assert.ok(manifest.versionedAssets.includes('/static/site-bug-report.js?v=24'));
     assert.ok(manifest.versionedAssets.includes('/static/site-bug-report.css?v=24'));
     assert.ok(manifest.versionedAssets.includes('/static/shared/device-storage.js?v=1'));
-    assert.ok(manifest.versionedAssets.includes('/static/shared/bug-report-outbox.js?v=10'));
+    assert.ok(manifest.versionedAssets.includes('/static/shared/bug-report-outbox.js?v=11'));
     assert.ok(manifest.assets.includes('/static/app/index-abcd1234.js'));
     for(const file of ['shared/device-storage.js','shared/bug-report-outbox.js','app/site-bug-capture.js','site-bug-report.js','site-bug-report.css']){
       writeFileSync(path.join(staticDirectory,file),`changed-${file}`);
@@ -40,7 +40,7 @@ test('offline reporter assets match exact versions while admin documents and API
   const {renderPortalServiceWorker}=await import('../../tools/portal-web-assets.mjs');
   const listeners={},saved=new Map(),precache=[];
   const assets=['/static/app/index.html','/static/app/_expo/static/js/web/index-abcd1234.js'];
-  const versionedAssets=['/static/shared/device-storage.js?v=1','/static/shared/bug-report-outbox.js?v=10','/static/site-bug-report.js?v=24','/static/site-bug-report.css?v=24','/static/app/site-bug-capture.js?v=2'];
+  const versionedAssets=['/static/shared/device-storage.js?v=1','/static/shared/bug-report-outbox.js?v=11','/static/site-bug-report.js?v=24','/static/site-bug-report.css?v=24','/static/app/site-bug-capture.js?v=2'];
   const cache={async addAll(urls){for(const url of urls){precache.push(url);saved.set(url,{body:`cached:${url}`,headers:new Headers()});}},async match(key){return saved.get(key);}};
   vm.runInNewContext(renderPortalServiceWorker({cache:'buildplay-shared-fixture',assets,versionedAssets}),{
     URL,location:{origin:'https://buildplay.test'},caches:{async open(){return cache;}},
@@ -182,6 +182,9 @@ test('the worker forwards HTTP errors for script requests to the initiating clie
   assert.equal((await dispatch('/invites/private-invite/accept',503,{method:'POST'})).status,503);
   assert.equal((await dispatch('/auth/app-sessions/private-session/complete?token=private-token',403,{method:'POST'})).status,403);
   assert.equal((await dispatch('/auth/app-sessions/private-session/unknown?token=private-token',403,{method:'POST'})).status,403);
+  assert.equal((await dispatch('/auth/browser-session/forget',403,{method:'POST'})).status,403);
+  assert.equal((await dispatch('/v2/live-ticket?token=private-token',403,{method:'POST'})).status,403);
+  assert.equal((await dispatch('/personal-agent/decision',403,{method:'POST'})).status,403);
   assert.equal((await dispatch('/busy',429,{}, {'X-BuildPlay-Busy':'1'})).status,429);
   assert.equal((await dispatch('/unexpected-limit',429)).status,429);
   assert.equal((await dispatch('/ok',204)).status,204);
@@ -196,6 +199,9 @@ test('the worker forwards HTTP errors for script requests to the initiating clie
     {type:'buildplay-http-error',method:'POST',path:'/invites/[redacted]',status:503,operation:'invites'},
     {type:'buildplay-http-error',method:'POST',path:'/auth/app-sessions/[redacted]',status:403,operation:'sign_in'},
     {type:'buildplay-http-error',method:'POST',path:'/auth/app-sessions/[redacted]',status:403,operation:'unknown'},
+    {type:'buildplay-http-error',method:'POST',path:'/auth/browser-session/forget',status:403,operation:'sign_in'},
+    {type:'buildplay-http-error',method:'POST',path:'/v2/live-ticket',status:403,operation:'live_updates'},
+    {type:'buildplay-http-error',method:'POST',path:'/personal-agent/decision',status:403,operation:'personal_agent'},
     {type:'buildplay-http-error',method:'GET',path:'/unexpected-limit',status:429,operation:'unknown'},
   ]);
 });

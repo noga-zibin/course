@@ -67,7 +67,8 @@ def payload(**changes):
 
 @pytest.mark.parametrize(("operation", "expected"), [
     ("account", "account"), ("rewards", "rewards"), ("game_library", "game_library"),
-    ("friends", "friends"), ("/unknown/private-segment", "unknown"),
+    ("friends", "friends"), ("live_updates", "live_updates"), ("feedback", "feedback"),
+    ("personal_agent", "personal_agent"), ("/unknown/private-segment", "unknown"),
 ])
 def test_automatic_http_diagnostics_keep_only_allowlisted_operation(operation, expected):
     report = SimpleNamespace(automatic=True, diagnostics={"automatic_error": {

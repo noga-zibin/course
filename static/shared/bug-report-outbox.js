@@ -33,6 +33,8 @@
     [/^\/push\/(?:config|native-subscriptions|subscriptions(?:\/[a-zA-Z0-9_-]+)?)$/, "notifications"],
     [/^\/auth\/(?:email\/(?:start|verify|magic\/(?:start|consume))|phone\/(?:start|verify)|google(?:\/redirect(?:\/exchange)?)?)$/, "sign_in"],
     [/^\/auth\/(?:app-sessions(?:\/[a-zA-Z0-9_-]+\/(?:complete|exchange))?|daily-login|unlink|link\/(?:browser|resolve)|oauth\/[a-zA-Z0-9_-]+\/(?:link(?:\/complete)?|native(?:\/exchange)?))$/, "sign_in"],
+    [/^\/auth\/browser-session\/(?:save|restore|forget)$/, "sign_in"],
+    [/^\/v2\/live-ticket$/, "live_updates"],
     [/^\/matches(?:\/[a-zA-Z0-9_-]+(?:\/(?:game|history|moves|previous-opponents|join|start|leave|rematch|share|invites|reactions))?)?$/, "matches"],
     [/^\/(?:daily-seed\/start|matches\/[a-zA-Z0-9_-]+\/(?:invite-opponent|decline-rematch|maybeLeave|playerLeft|players\/[a-zA-Z0-9_-]+))$/, "matches"],
     [/^\/invites\/(?:[a-zA-Z0-9_-]+(?:\/(?:accept|revoke))?|\[redacted\])$/, "invites"],
@@ -44,6 +46,8 @@
     [/^\/(?:users\/me\/(?:recent|saved)-games\/[a-zA-Z0-9_-]+|games\/[a-zA-Z0-9_-]+\/vote)$/, "game_library"],
     [/^\/v2\/users\/me\/saved-games\/[a-zA-Z0-9_-]+$/, "game_library"],
     [/^\/friends\/[a-zA-Z0-9_-]+$/, "friends"],
+    [/^\/(?:feedback|me\/feedback\/[a-zA-Z0-9_-]+(?:\/messages)?|me\/feedback-approvals\/[a-zA-Z0-9_-]+|users\/me\/safety-reports)$/, "feedback"],
+    [/^\/personal-agent(?:\/decision)?$/, "personal_agent"],
   ];
   const httpMethods = new Set(["GET", "PUT", "POST", "DELETE", "PATCH", "HEAD", "OPTIONS"]);
   const operationLabels = new Set(operations.map(([, label]) => label));
