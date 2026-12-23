@@ -355,6 +355,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
             <PresenceDot id={p.account.canonical_user_id||p.account.id}/>
             <Pressable testID="account-avatar-button" accessibilityRole="button"
               accessibilityLabel={copyText('Change profile picture')} accessibilityState={{expanded:avatarPickerOpen}}
+              {...(Platform.OS==='web'?{'aria-expanded':avatarPickerOpen}:{})}
               onPress={()=>setAvatarPickerEpoch(avatarPickerOpen?null:epoch)}
               style={({pressed,focused}:any)=>({flexDirection:'row',alignItems:'center',gap:4,borderRadius:8,
                 backgroundColor:pressed?colors.raised:undefined,outlineColor:colors.blue,
