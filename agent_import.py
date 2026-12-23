@@ -68,7 +68,9 @@ class WalkthroughStep(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     text: str | None = Field(default=None, min_length=1, max_length=2000, pattern=r'\S',
                              exclude_if=lambda value: value is None,
-                             description='Omit on automatic middle moves. Explain the first three moves and the terminal move.')
+                             description='Explain up to the first three moves and why the final move ends the match. '
+                                         'Use one caption per explained move, including when the final move is among '
+                                         'the first three. Omit captions on automatic middle moves.')
     move: dict | None = None
 
 
