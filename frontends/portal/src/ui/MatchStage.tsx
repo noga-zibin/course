@@ -195,7 +195,7 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
     </Notice>}
     {singlePlayer&&<Copy small muted>{match.saving_on_device?copyText('Saving on this device…'):match.cloud_pending?copyText('Saved locally · waiting to sync'):copyText('Saved in the cloud')}</Copy>}
     <Row>{match.players.map(player=>{const profile=profileFor(player.user_id??undefined);const label=matchPlayerLabel(player,p);return <Card key={player.player_index} style={{padding:12,flexGrow:1,flexBasis:150,borderColor:turns.includes(player.player_index)?colors.accent:colors.border}}>
-      {player.user_id?<PlayerIdentity profile={profile} presence={player.user_id} label={label} size={32}/>
+      {player.user_id?<PlayerIdentity profile={profile} presence={player.user_id} label={label} size={32} stacked={detailsOpen&&width<400&&label.length>40}/>
         :<CosmeticName>{player.kind==='computer'?'◈ ':''}{label}</CosmeticName>}
       {player.rating!=null&&<Copy small muted>{copyText('{v0} Elo',{v0:player.rating})}</Copy>}
       {player.active===false&&<Copy small muted>{copyText("Left")}</Copy>}

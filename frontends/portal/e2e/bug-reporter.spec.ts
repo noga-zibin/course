@@ -368,6 +368,9 @@ test('captures the match and header before opening and sends real screenshot wit
   await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveAccessibleDescription(account.display_name));
   await page.getByRole('button',{name:'Pass and play',exact:true}).click();
   await expect(page.getByTestId('game-stage')).toBeVisible();await expect(page.getByTestId('drawer-items')).toHaveCount(0);await expect(bug).toBeVisible();
+  const menu=page.getByTestId('match-menu-button');
+  await menu.click();
+  await page.getByRole('dialog',{name:'Match menu',exact:true}).getByRole('button',{name:'Close dialog',exact:true}).click();
   const details=page.getByTestId('match-details-button');await details.click();await expect(page.getByText('Saved in the cloud',{exact:true})).toBeVisible();await page.getByRole('dialog',{name:'Match details',exact:true}).getByRole('button',{name:'Close dialog',exact:true}).click();
   await page.evaluate(()=>{const pane=document.createElement('div');pane.id='scroll-screenshot-proof';pane.style.cssText='position:fixed;left:60px;top:100px;width:100px;height:80px;overflow:auto;z-index:2147483646';pane.innerHTML='<div style="height:1000px;background:black"></div><div style="height:80px;background:rgb(255,0,255)"></div>';document.body.appendChild(pane);pane.scrollTop=1000;});
   const menuSample=await menu.evaluate(node=>{

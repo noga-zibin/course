@@ -221,13 +221,15 @@ test('online matches use the shared navigation and retain their public game thro
     await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toHaveCount(0);
     await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeVisible();
     await expect(backToMatches(page)).toHaveCount(0);
+    await activate(page.getByTestId('match-details-button'),isMobile);
+    const details=page.getByRole('dialog',{name:'Match details',exact:true});
+    await showFully(details.getByRole('heading',{name,exact:true}));
+    await expect(page.getByText(/^(?:Public match|Invite only)$/)).toHaveCount(0);
+    await page.screenshot({path:info.outputPath(`online-details-${viewport.width}.png`)});
+    await activate(details.getByRole('button',{name:'Close dialog',exact:true}),isMobile);
     await activate(page.getByTestId('match-menu-button'),isMobile);
     await expect(page.getByRole('dialog',{name:'Match menu',exact:true})).toBeVisible();
     await expect(matchesNavigation(page)).toBeVisible();
-    const gameTitle=page.getByRole('heading',{name,exact:true});
-    await gameTitle.scrollIntoViewIfNeeded();
-    await expect(gameTitle).toBeInViewport({ratio:1});
-    await expect(page.getByText(/^(?:Public match|Invite only)$/)).toHaveCount(0);
     await page.screenshot({path:info.outputPath(`online-navigation-${viewport.width}.png`)});
 
     await activate(matchesNavigation(page),isMobile);

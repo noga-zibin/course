@@ -503,10 +503,8 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
     await showFully(details.getByRole('heading').first());
     const hostName=details.getByText(host.display_name,{exact:true});
     const guestName=details.getByText(guest.display_name,{exact:true});
-    await hostName.scrollIntoViewIfNeeded();
-    await guestName.scrollIntoViewIfNeeded();
-    await expect(hostName).toBeInViewport({ratio:1});
-    await expect(guestName).toBeInViewport({ratio:1});
+    await showFully(hostName);
+    await showFully(guestName);
     await expect(details.getByText('1500 Elo',{exact:true})).toHaveCount(2);
     await expect(details.getByRole('button',{name:'Delete',exact:true})).toHaveCount(0);
     const leave=matchDetails(page).getByRole('button',{name:'Resign',exact:true});

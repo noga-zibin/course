@@ -117,8 +117,7 @@ test('host controls and the offline starter game retain all eight languages with
         await expect.poll(preference).toBe('off');
         for(const [index,name] of names.entries()){
           const label=page.getByText(name,{exact:true});
-          await label.scrollIntoViewIfNeeded();
-          await expect(label).toBeInViewport({ratio:1});
+          await showFully(label);
           await page.screenshot({path:info.outputPath(`roster-${locale}-${index}.png`)});
         }
       }
