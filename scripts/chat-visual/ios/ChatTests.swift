@@ -173,6 +173,14 @@ final class ChatTests: XCTestCase {
         XCTAssertTrue(button.waitForNonExistence(timeout: standalone ? 60 : 15))
         let sent = require(element(control, in: transcript), timeout: standalone ? 60 : 30)
         inbox(preview)
+        if standalone {
+            // The draft disappears before the feed refresh completes. In
+            // 51246746688 tone.wav was hittable while the picker was still
+            // disabled and the transcript hadn't scrolled to its final row.
+            let picker = require(app.buttons["Add attachment"].firstMatch, timeout: 60)
+            XCTAssertTrue(picker.wait(for: \.isEnabled, toEqual: true, timeout: 60))
+            XCTAssertTrue(picker.isHittable)
+        }
         XCTAssertTrue(sent.isHittable)
         XCTAssertLessThanOrEqual(sent.frame.maxY, message.frame.minY)
         return sent
