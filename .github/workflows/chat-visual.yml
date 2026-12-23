@@ -161,10 +161,10 @@ jobs:
     if: ${{ !cancelled() && !inputs.bundle_only && !inputs.review_run && (inputs.paired_source || needs.bundle.outputs.source) }}
     strategy:
       fail-fast: false
-      # Seven Mac jobs in four deployments expired before runner assignment.
-      # Spread the three hosted Mac requests over the shorter Pixel jobs.
-      # Each matched device gets a fresh runner and its full capture budget.
-      max-parallel: 3
+      # Shared Macs run the entire inventory after chat. Let all three
+      # request runners immediately, without waiting for two Pixel waves.
+      # Standalone chat still staggers its shorter simulator sessions.
+      max-parallel: ${{ inputs.paired_source && 6 || 3 }}
       matrix:
         device: ${{ fromJSON(inputs.matched_sizes && '["wide","pixel-phone","pixel-tablet","iphone","pixel-wide","ipad"]' || '["ios","pixel"]') }}
     continue-on-error: ${{ inputs.revision != '' }}
