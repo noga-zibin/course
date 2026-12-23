@@ -276,6 +276,10 @@ final class ChatTests: XCTestCase {
             // so the prediction strip receives the actual key taps.
             message.typeText("yping a ")
             XCTAssertEqual(message.value as? String, "Typing a ")
+            // On the first simulator the literal word appeared but both
+            // alternatives stayed blank. Give QuickType time to start
+            // before the key events that trigger predictions.
+            if !split { Thread.sleep(forTimeInterval: 20) }
             for letter in "reply" {
                 tap(keyboard.keys[String(letter)].firstMatch)
             }
@@ -479,8 +483,17 @@ final class ChatTests: XCTestCase {
     }
 
     private func openAudio() {
-        pressCenter("chat-emoji-open")
+        if standalone && !split {
+            // In 51301223039 the coordinate press left the iPhone tray
+            // expanded. Tap the accessible button once and verify dismissal.
+            let toggle = require(app.buttons["chat-emoji-open"].firstMatch)
+            XCTAssertTrue(toggle.wait(for: \.isEnabled, toEqual: true, timeout: 15))
+            tap(toggle)
+        } else {
+            pressCenter("chat-emoji-open")
+        }
         require(element("chat-emoji-closed"), timeout: standalone ? 90 : 30)
+        if standalone { XCTAssertTrue(element("🐶").waitForNonExistence(timeout: 15)) }
         require(element("Yesterday", in: element("chat-pinned-day")))
         if standalone {
             // Exercise both scroll directions. The inbox also says 30,
