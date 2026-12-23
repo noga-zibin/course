@@ -215,6 +215,13 @@ class BuildRouteUnavailable(RuntimeError):
     """Build polling returned HTTP 404 after the short deployment retries."""
 
 
+class BuildRequestTransportError(OSError):
+    """A build request failed without a recorded HTTP response."""
+
+    def __init__(self, *, timed_out):
+        self.timed_out = timed_out
+
+
 CLOSURE_ASSESSMENT_ERROR = "Closure requires assessed changes"
 CLOSURE_ASSESSMENT_INSTRUCTIONS = agent.agent_text("feedback/closure")
 RELEASE_VERIFICATION_INSTRUCTIONS = (
@@ -267,6 +274,9 @@ AUDIT_EVIDENCE_INSTRUCTIONS = (
     "explicit activity events to identify timeouts and polling when available. "
     "CodexSessionLost records a closed transport. Report a timeout only when the evidence "
     "identifies one. A bare URLError leaves the underlying cause unspecified. "
+    "A game delegated event records the persisted handoff. A Build request transport "
+    "failure identifies the operation, with a timeout only when explicitly marked. "
+    "Neither event establishes that the builder started or failed. "
     "The dispatcher runs up to two jobs and allows only one positive-priority "
     "job at a time, reserving capacity for priority-zero work. Among eligible jobs it "
     "orders by priority and then enqueue sequence. An overdue follow-up can be waiting "
@@ -489,6 +499,10 @@ def restricted_turn(state, config, job, row, api, policy, *, delegated=False):
                             method="POST", body={"version": row["updated_at"], **({"delegate_game": True} if delegated else {}),
                                                  "approve_game": bool(policy["explicitly_authorized"]
                                                                       and row.get("game_approval"))})
+    except TimeoutError:
+        raise BuildRequestTransportError(timed_out=True) from None
+    except urllib.error.URLError as exc:
+        raise BuildRequestTransportError(timed_out=isinstance(exc.reason, TimeoutError)) from None
     except RuntimeError as exc:
         # A rolling deploy can put the dispatcher ahead of the loopback server.
         # Leave the job queued. Never fall back to direct review.
@@ -745,6 +759,8 @@ def failed(state, job, phase, exc):
         error += ": " + str(exc)
     elif isinstance(exc, BuildRouteUnavailable):
         error = "Build poll: HTTP 404, using capped backoff"
+    elif isinstance(exc, BuildRequestTransportError):
+        error = "Build request: transport timeout" if exc.timed_out else "Build request: transport error"
     elif isinstance(exc, urllib.error.URLError) and isinstance(exc.reason, TimeoutError):
         error += " (timeout)"
     elif isinstance(exc, RuntimeError) and str(exc).startswith("Bug-report API returned HTTP "):

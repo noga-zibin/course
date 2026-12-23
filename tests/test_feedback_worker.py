@@ -260,6 +260,34 @@ def test_retry_activity_distinguishes_wrapped_timeouts(worker, tmp_path, monkeyp
     assert "private error detail" not in capsys.readouterr().out
 
 
+@pytest.mark.parametrize(("error", "event"), [
+    (URLError(OSError("private transport detail")), "Build request: transport error"),
+    (URLError(TimeoutError("private transport detail")), "Build request: transport timeout"),
+    (TimeoutError("private transport detail"), "Build request: transport timeout"),
+])
+def test_build_transport_failure_records_safe_operation(worker, tmp_path, capsys, error, event):
+    identifier = "a" * 32
+    with worker.queue.database(tmp_path) as db:
+        worker.queue.enqueue(db, identifier, "one", "submission")
+        job = db.execute("SELECT * FROM jobs").fetchone()
+    api = Mock()
+    api.request.side_effect = error
+    row = {"id": identifier, "updated_at": "version"}
+    policy = dict.fromkeys(("authorization_declined", "authorization_pending", "explicitly_authorized"), False)
+
+    with pytest.raises(worker.BuildRequestTransportError) as failure:
+        worker.restricted_turn(tmp_path, {}, job, row, api, policy)
+    worker.failed(tmp_path, job, "review", failure.value)
+
+    with worker.queue.database(tmp_path) as db:
+        assert [r["kind"] for r in db.execute("SELECT kind FROM activity ORDER BY id")] == ["queued", event]
+        saved = db.execute("SELECT * FROM jobs").fetchone()
+    assert saved["attempts"] == 1 and saved["finished"] is None
+    log = capsys.readouterr().out
+    assert event in log
+    assert "private transport detail" not in log
+
+
 def test_missing_build_route_records_retry_episode_and_escalation(worker, tmp_path):
     identifier = "a" * 32
     with worker.queue.database(tmp_path) as db:
