@@ -320,9 +320,14 @@ for(const [mode,text] of Object.entries({
     }else if(mode.startsWith('sharing')){
       await page.goto('/portal?visual-case=platform-edge-'+mode).then(()=>page.getByText(text).waitFor());
     }else if(mode==='unlink'){
-      // The picker above Linked logins changes the scroll extent when it loads.
+      // Expand the profile picture and finish decoding both choices before
+      // checking the scroll position of Linked logins underneath it.
       await page.goto('/portal?visual-case=platform-edge-'+mode).then(async()=>{
         const picker=page.getByTestId('avatar-picker');
+        const portrait=page.getByRole('button',{name:'Change profile picture',exact:true});
+        await expect(portrait).toHaveAttribute('aria-expanded','false');
+        await portrait.click();
+        await expect(portrait).toHaveAttribute('aria-expanded','true');
         const images=picker.locator('img');
         await images.nth(1).waitFor({state:'attached'});
         await images.evaluateAll(nodes=>Promise.all(nodes.map(image=>(image as HTMLImageElement).decode())));

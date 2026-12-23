@@ -552,6 +552,7 @@ test('avatar picker loads distinct artwork, saves a choice and shows it after re
     return route.fulfill({json:{catalog:images.map(picture_url=>({picture_url,owned:true,selected:picture_url===chosen}))}});
   });
   const picker=page.getByTestId('avatar-picker');
+  const portrait=page.getByRole('button',{name:'Change profile picture',exact:true});
   const choice=(i:number)=>picker.getByTestId('avatar-choice-'+images[i]);
   await page.goto('/portal').then(()=>expectDailyChallengeCover(page));
   for(let i=0;i<3;i++){
@@ -564,6 +565,10 @@ test('avatar picker loads distinct artwork, saves a choice and shows it after re
         await page.route('**'+images[1],route=>route.fulfill({status:429}),{times:1});
       }
       await selectDrawerItem(page,'account');
+      await expect(portrait).toHaveAttribute('aria-expanded','false');
+      await expect(picker).toHaveCount(0);
+      await portrait.click();
+      await expect(portrait).toHaveAttribute('aria-expanded','true');
       await picker.scrollIntoViewIfNeeded();
       await expect(picker.getByText('Loading…')).toBeInViewport({ratio:1});
     }finally{
@@ -571,7 +576,6 @@ test('avatar picker loads distinct artwork, saves a choice and shows it after re
     }
     if(i===0){
       await declineDiagnostics(page,consent);
-      // Saving the choice inserts a settings section above the picker.
       await expect(page.getByRole('button',{name:'Allow automatic reports',exact:true})).toBeVisible();
       const failure=picker.getByText('Cannot load pictures');
       await showFully(failure);
@@ -603,31 +607,24 @@ test('avatar picker loads distinct artwork, saves a choice and shows it after re
         await choice(1).click();
       }
       await expect(choice(1)).toHaveAccessibleName('Current picture');
-      // Saving can insert a notice above the grid. Recenter the whole
-      // picker after layout and guard against duplicated account sections.
+      // Guard against duplicated account sections after the grid updates.
       await showFully(picker);
+      await expect(picker).toBeInViewport({ratio:1});
       await expect(page.getByRole('heading',{name:'Automatic error reports',exact:true})).toHaveCount(1);
       await expect(page.getByRole('heading',{name:'Push notifications',exact:true})).toHaveCount(1);
       await expect(choice(1)).toBeInViewport({ratio:1});
       await page.screenshot({path:info.outputPath(i===1?'avatar-selected.png':'avatar-restored.png')});
       if(i===2){
         const rules=page.getByRole('button',{name:'Community rules',exact:true});
-        // Storage now follows the links. Centering the last link scrolls
-        // the restored grid offscreen. Keep both ends of the view in shot.
-        await rules.evaluate(node=>{
-          node.scrollIntoView({block:'end',behavior:'instant'});
-          // Chromium rounds scroll positions to whole pixels. Leave a
-          // gutter so even a fractional last row stays inside the dialog.
-          for(let pane=node.parentElement;pane;pane=pane.parentElement){
-            if(pane.scrollHeight>pane.clientHeight&&/auto|scroll/.test(getComputedStyle(pane).overflowY)){
-              pane.scrollBy({top:8,behavior:'instant'});
-              break;
-            }
-          }
-        });
+        // The picker now opens beside the profile at the top. On phones
+        // the links at the bottom of Account need their own viewport.
+        await showFully(rules);
         await expect(rules).toBeInViewport({ratio:1});
-        await expect(picker).toBeInViewport({ratio:1});
-        await page.screenshot({path:info.outputPath('avatar-restored-with-links.png')});
+        await expect(choice(1)).toHaveAccessibleName('Current picture');
+        await page.screenshot({path:info.outputPath('account-links-after-restore.png')});
+        await portrait.click();
+        await expect(portrait).toHaveAttribute('aria-expanded','false');
+        await expect(picker).toHaveCount(0);
       }
     }
   }
