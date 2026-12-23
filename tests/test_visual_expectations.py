@@ -983,6 +983,20 @@ def test_sheet_workers_preserve_failed_rows_and_original_dimensions(tmp_path):
     assert (tmp_path / "review/000.jpg").is_file()
 
 
+def test_ios_equipped_items_require_expanded_store_panel():
+    spec = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
+    notice = module_from_spec(spec)
+    spec.loader.exec_module(notice)
+    for size in screens.LAYOUTS:
+        folder = screens.ROOT / 'approved' / size / 'ios'
+        for key in ('shop', 'shop+Manage equipped items'):
+            with Image.open(folder / (screens.slug(key)+'.webp')) as image:
+                scale = 3 if size == 'phone' else 2
+                with image.resize((image.width*scale, image.height*scale), Image.Resampling.NEAREST) as device:
+                    for frame in (image, device):
+                        assert notice.equipped_item_visible(frame) == (key != 'shop'), (size, key)
+
+
 def test_ios_toolbar_requires_board_below_loading_spinner():
     spec = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
     notice = module_from_spec(spec)

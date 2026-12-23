@@ -113,6 +113,24 @@ def daily_standings_visible(image, yesterday):
     return bands == 3 if yesterday else bands >= 7
 
 
+def equipped_item_visible(image):
+    # The Store can register "Hide equipped items" and report layout
+    # while UIKit still shows the collapsed panel. Look for the small
+    # light portrait under the divider, away from the wallet and grid.
+    scale = 3 if image.width == 1179 else 2 if image.width in (1640, 2752) else 1
+    width = image.width // scale
+    x, y = {393: (45, 435), 820: (58, 431), 1376: (127, 649)}[width]
+    box = ((x-15)*scale, (y-24)*scale, (x+15)*scale, (y+24)*scale)
+    area = image.crop(box).convert('RGB').resize((30, 48), Image.Resampling.BOX)
+    height = 0
+    for row in range(area.height):
+        bright = sum(min(area.getpixel((col, row))) > 135 for col in range(area.width))
+        height = height + 1 if bright >= 10 else 0
+        if height >= 16:
+            return True
+    return False
+
+
 def toolbar_board_visible(image):
     # The toolbar can mount while the board is still loading. The middle
     # row of the finished board lies in this band on all three layouts,

@@ -10,7 +10,7 @@ from xml.etree import ElementTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from visual_policy import action_advisory
-from notice import daily_reward_visible, daily_standings_visible, has_contrast, ios_rating_ready, reactions_visible, toolbar_board_visible, wide_picker_ready
+from notice import daily_reward_visible, daily_standings_visible, equipped_item_visible, has_contrast, ios_rating_ready, reactions_visible, toolbar_board_visible, wide_picker_ready
 
 device, folder = sys.argv[1:]
 android = device == 'android'
@@ -184,6 +184,12 @@ def ios_frame(index, result):
                     image.close()
                     continue
                 result['failure']=result.get('failure') or 'Daily standings not painted for selected day'
+        if keys[index] == 'shop+Manage equipped items' and not equipped_item_visible(image):
+            if attempt < 3:
+                print('Waiting for equipped item to paint',index,flush=True)
+                image.close()
+                continue
+            result['failure']=result.get('failure') or 'Equipped item not painted'
         if keys[index] == 'toolbar' and not toolbar_board_visible(image):
             if attempt < 3:
                 print('Waiting for toolbar board to paint',index,flush=True)
