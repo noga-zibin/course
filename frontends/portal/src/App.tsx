@@ -643,7 +643,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     onCloseMatchMenu();showHeaderDialog(destination);
   };
   const menuDismissed=()=>{const destination=menuDestination;setMenuDestination(null);showHeaderDialog(destination);};
-  React.useImperativeHandle(headerNavigation,()=>({agent:()=>setAgent({scope:chatScope,discovery:false}),feedback:openFeedback,games:()=>navigate('games'),account:()=>openHeaderDialog('account'),notifications:()=>openHeaderDialog('inbox'),store:()=>navigate('store')}));
+  React.useImperativeHandle(headerNavigation,()=>({agent:()=>setAgent({scope:chatScope,discovery:false}),feedback:id=>{setAgent(null);openFeedback(id);},games:()=>navigate('games'),account:()=>openHeaderDialog('account'),notifications:()=>openHeaderDialog('inbox'),store:()=>navigate('store')}));
   const chatBanner=notificationBanner&&chatReceipt(notificationBanner.url,p.baseUrl);
   useEffect(()=>{
     if(chatBanner&&!incomingCall&&!call)return playAlertSound('message');

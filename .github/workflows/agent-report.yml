@@ -7,8 +7,6 @@ on:
       - agent_safety.py
       - safety_reports.py
       - tests/test_personal_agent.py
-      - frontends/portal/src/ui/ReplyReport.tsx
-      - frontends/portal/tests/components/reply-report.test.tsx
       - .github/workflows/agent-report.yml
 permissions:
   contents: read
@@ -24,13 +22,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
       - run: pip install -q -r game_platform/requirements-dev.txt
-      - run: npm --prefix game_platform/frontends/portal ci
-      - name: iOS and Android report controls with fake transport
-        run: npm --prefix game_platform/frontends/portal run test:components -- --runInBand --verbose reply-report
       - name: Synthetic inbox, access isolation, resolution and replay
         run: python -m pytest -q --tb=short game_platform/tests/test_personal_agent.py -k single_reply_report
       - name: Synthetic consent, account, contacts, deletion and notification paths

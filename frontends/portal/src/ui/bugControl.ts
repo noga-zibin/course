@@ -21,7 +21,9 @@ export function needsThirdStatusLine(width:number, text:string|undefined) {
   return (text?.length??0)*8 > 2*(width-236);
 }
 export const focusButtonLabel=(focused:boolean)=>copyText(focused?'Exit full screen':'Full screen');
-let open=()=>{};
+export type BugReportSource='personal-agent';
+let open:(source?:BugReportSource)=>void=()=>{};
 export const bugButtonLabel=()=>copyText('Report a bug or request a feature');
-export function configureBugControl(callback:()=>void) {open=callback;return()=>{if(open===callback)open=()=>{};};}
+export function configureBugControl(callback:typeof open) {open=callback;return()=>{if(open===callback)open=()=>{};};}
 export function openBugReport(){open();}
+export function openAgentReplyReport(){open('personal-agent');}

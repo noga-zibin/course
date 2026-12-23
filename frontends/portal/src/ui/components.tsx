@@ -82,7 +82,7 @@ export function Button({children, icon, onPress, secondary, danger, disabled, bu
     }}
     style={({pressed, focused}: any) => [styles.button, secondary && styles.secondary, danger && styles.danger, selected && styles.selected, compact && {paddingVertical: 8, paddingHorizontal: 12, minHeight: 40}, (disabled || pending) && {opacity: 0.5}, pressed && {opacity: 0.8}, focused && {outlineColor: colors.blue, outlineStyle: 'solid', outlineWidth: 2}]}>
     {pending ? <LoadingSpinner decorative color={secondary || danger ? colors.accent : colors.ink} /> : icon}
-    <Text style={[styles.buttonText, secondary && {color: colors.text}, danger && {color: colors.error}, selected && {color: colors.accent}]}>{playerCopy(children)}</Text>
+    {children!=null&&<Text style={[styles.buttonText, secondary && {color: colors.text}, danger && {color: colors.error}, selected && {color: colors.accent}]}>{playerCopy(children)}</Text>}
   </Pressable>;
 }
 

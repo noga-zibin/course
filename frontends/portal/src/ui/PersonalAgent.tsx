@@ -1,4 +1,3 @@
-import {ReplyReport} from './ReplyReport';
 import React,{useEffect,useRef,useState} from 'react';
 import {Pressable,ScrollView,View,useWindowDimensions} from 'react-native';
 import {randomUUID} from 'expo-crypto';
@@ -6,13 +5,15 @@ import {portal} from '../core';
 import {accountConsents,reportScope} from '../core/bug-report-outbox';
 import {copyText,playerCountLabel} from '../platform/i18n';
 import {AgentMark} from './AgentMark';
+import {BugGlyph} from './BugGlyph';
+import {openAgentReplyReport} from './bugControl';
 import {chatBubble,useChatDays} from './ChatTranscript';
 import {formatActivityTimestamp} from './activity-timestamp';
 import {Button,Copy,Dialog,Field,Notice,Row,colors} from './components';
 import {useApp,type Portal,type Screen} from './context';
 
 type Suggestion={kind:string;id:string;token:string;text?:string;label?:string;count?:number;players?:number;minutes?:number;interval?:number};
-type Conversation={history:{role:string;text:string;stamp?:number;report_ref?:string}[];busy:boolean;version:string|null;action:Suggestion|null};
+type Conversation={history:{role:string;text:string;stamp?:number}[];busy:boolean;version:string|null;action:Suggestion|null};
 const navigation=['page','game','match','chat'];
 const labels:Record<string,string>={direct:'Send message',computer:'Play against the computer',pass:'Pass and play',multiplayer:'Multiplayer',web:'Search the web',send:'Send message',move:'Play move',save:'Add to favorites',unsave:'Remove from favorites',remind:'Set reminder',cancel:'Stop reminder'};
 
@@ -148,8 +149,6 @@ export function PersonalAgent({discovery,screen,room,close,openChat}:{
   const days=useChatDays((state?.history??[]).map((item,index)=>({...item,key:String(index)})),p.locale,
     (item,showTime)=><View style={chatBubble(item.role==='user')}>
       <Copy selectable>{item.text}</Copy>
-      {item.role==='assistant'&&item.report_ref&&<ReplyReport key={item.report_ref} reference={item.report_ref}
-        send={body=>p.actions.request('POST','/users/me/safety-reports',body)}/>}
       {showTime&&<Copy muted style={{alignSelf:'flex-end',fontSize:11,lineHeight:18}}>
         {formatActivityTimestamp(item.stamp,p.locale,{style:'time'})}
       </Copy>}
@@ -157,7 +156,11 @@ export function PersonalAgent({discovery,screen,room,close,openChat}:{
   const suggestion=rankedDailyChallenge&&state?.action?.kind==='move'?null:state?.action;
   const greeting=discovery?'Want help finding a game? Tell me what you like, or who you’re playing with.':
     screen==='match'&&!rankedDailyChallenge?'Want a hint, a rules explanation, or help choosing your next move?':'What would you like to do? I can find a game, check on friends, or help with a match.';
-  return <Dialog visible title={copyText('Personal agent')} onClose={close} headerAction={<AgentMark/>} fixedBody={allowed===true}>
+  const headerAction=<Row style={{flexWrap:'nowrap'}}>
+    <AgentMark/>
+    <Button compact secondary label={copyText('Report an agent reply')} icon={<BugGlyph/>} onPress={openAgentReplyReport}>{null}</Button>
+  </Row>;
+  return <Dialog visible title={copyText('Personal agent')} onClose={close} headerAction={headerAction} fixedBody={allowed===true}>
     {allowed===null&&!error&&<Copy muted>{copyText('Loading…')}</Copy>}
     {allowed===false?<View style={{gap:16}}>
       <Copy>{copyText('Allow BuildPlay to share your requests, conversation, saved notes, game activity and relevant chats, friends and match views with OpenAI? The agent can search the web for public information.')}</Copy>

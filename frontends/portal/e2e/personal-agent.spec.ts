@@ -12,7 +12,7 @@ test('personal agent asks first, opens from Games and closes over the same board
   let sends=0,board:any;
   const releases:Array<()=>void>=[];
   const replies=[1,2].map(()=>new Promise<void>(resolve=>{releases.push(resolve);}));
-  const history:{role:string;text:string;stamp:number}[]=[];
+  const history:{role:string;text:string;stamp:number;report_ref?:string}[]=[];
   const stamps=await page.evaluate(()=>[1,0].map(daysAgo=>{
     const date=new Date();
     date.setDate(date.getDate()-daysAgo);
@@ -28,7 +28,8 @@ test('personal agent asks first, opens from Games and closes over the same board
     }
     if(history.at(-1)?.role==='user'){
       await replies[sends-1];
-      history.push({role:'assistant',stamp:stamps[sends-1],text:sends===1?'Try a short game.':'Try the center.'});
+      history.push({role:'assistant',stamp:stamps[sends-1],report_ref:`private-reply-${sends}`,
+        text:sends===1?'Try a short game.':'Try the center.'});
     }
     await route.fulfill({json:{history,busy:false,version:sends?String(sends):null,action:null}});
   });
@@ -82,6 +83,38 @@ test('personal agent asks first, opens from Games and closes over the same board
   await expect(page.getByText('Try the center.',{exact:true})).toBeInViewport({ratio:1});
   await expect(page.getByTestId('agent-history').getByRole('heading')).toHaveText(['Today']);
   await info.attach('Personal agent conversation',{body:await page.screenshot(),contentType:'image/png'});
+  const reportButton=page.getByRole('button',{name:'Report an agent reply',exact:true});
+  await expect(reportButton).toHaveCount(1);
+  await expect(reportButton).toBeInViewport({ratio:1});
+  await expect(page.getByRole('button',{name:'Report this reply',exact:true})).toHaveCount(0);
+  await page.route('**/bug-reports',route=>route.fulfill({status:201,json:{id:'agent-reply-report-fixture',status:'open'}}));
+  await reportButton.click();
+  const report=page.getByRole('dialog',{name:'Report an agent reply',exact:true});
+  const concern=report.getByRole('textbox',{name:'Concern about the reply'});
+  const sendReport=report.getByRole('button',{name:'Send report',exact:true});
+  await expect(report.getByText(/Tell us which reply concerned you and why/)).toBeVisible();
+  await expect(sendReport).toBeDisabled();
+  await expect(report.getByRole('img')).toHaveCount(0);
+  await concern.fill('The second suggestion did not explain how it chose the move.');
+  await report.getByRole('button',{name:'Close dialog'}).click();
+  await expect(page.getByText('Try the center.',{exact:true})).toBeVisible();
+  await reportButton.click();
+  await expect(concern).toHaveValue('The second suggestion did not explain how it chose the move.');
+  const received=page.waitForRequest(request=>request.method()==='POST'&&new URL(request.url()).pathname==='/bug-reports');
+  await sendReport.click();
+  await report.getByRole('button',{name:'Allow and send'}).click();
+  const payload=(await received).postDataJSON();
+  expect(payload).toMatchObject({
+    text:'The second suggestion did not explain how it chose the move.',
+    screenshot:null,
+    diagnostics:{context:{reportSource:'personal-agent'}},
+  });
+  expect(JSON.stringify(payload)).not.toMatch(/private-reply-|Try the center\./);
+  await expect(report.getByText('Thanks! Your report was sent.')).toBeVisible();
+  await info.attach('Personal agent report confirmation',{body:await page.screenshot(),contentType:'image/png'});
+  await report.getByRole('button',{name:'Close',exact:true}).click();
+  await expect(page.getByText('Try the center.',{exact:true})).toBeVisible();
+
   await expect.poll(()=>board?.move_count).toBe(0);
   expect(board).not.toHaveProperty('logicState');
   expect(board).not.toHaveProperty('single_player_state');

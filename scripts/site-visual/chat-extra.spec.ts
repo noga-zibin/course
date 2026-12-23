@@ -5,7 +5,7 @@ import {createUser,loginAs,showFully,stubEmptyInbox,uniqueName,selectDrawerItem}
 
 test.beforeEach(async({page},info)=>{
   page.setDefaultTimeout(10000);
-  if(/^(group options|recover from unavailable contact import|call recipient limits|unavailable inbox and thread|personal agent in chat retries|report a personal agent reply)/.test(info.title))return;
+  if(/^(group options|recover from unavailable contact import|call recipient limits|unavailable inbox and thread|personal agent in chat retries)/.test(info.title))return;
   // Intentional server errors may open the real diagnostic consent dialog.
   const decline=page.getByRole('button',{name:/Don.t send/,exact:true});
   await page.addLocatorHandler(decline,async()=>{await decline.click();});
@@ -1005,56 +1005,63 @@ test('revoke personal agent sharing from Account and reopen chat without consent
   expect(requests).toBe(1);
 });
 
-test('report a personal agent reply, cancel, recover from failure and send only the selected reference',async({page,request},info)=>{
+test('report a personal agent reply from the dialog header and recover from a failed submission',async({page,request},info)=>{
   await enablePersonalAgent(page);
   const stamp=await page.evaluate(()=>new Date(2026,11,19,10,15).getTime());
   await page.clock.setFixedTime(stamp);
-  const reference='reply-42';
   const history=[
     {role:'user',text:'When can we play?',stamp},
-    {role:'assistant',text:'Ada is free on Friday.',stamp,report_ref:reference},
+    {role:'assistant',text:'Ada is free on Friday.',stamp,report_ref:'reply-42'},
   ];
   await page.route('**/personal-agent',route=>route.fulfill({json:{history,busy:false,action:null,version:'1'}}));
   const reports:unknown[]=[];
   let finish!:()=>void;
   const pending=new Promise<void>(resolve=>{finish=resolve;});
-  await page.route('**/users/me/safety-reports',async route=>{
+  await page.route('**/bug-reports',async route=>{
     reports.push(route.request().postDataJSON());
     if(reports.length===1)return route.fulfill({status:400,json:{detail:'Report unavailable'}});
     await pending;
-    return route.fulfill({json:{}});
+    return route.fulfill({status:201,json:{id:'reply-report',status:'open'}});
   });
   await openRoom(page,await createUser(request,'Sam'),false,stamp);
   await agentEntry(page).click();
-  const transcript=page.getByTestId('agent-history');
-  const button=(name:string)=>transcript.getByRole('button',{name,exact:true});
-  const report=button('Report this reply'),cancel=button('Cancel'),send=button('Send report');
-  await page.getByRole('button',{name:'Allow and continue'}).click().then(()=>report.waitFor());
+  await page.getByRole('button',{name:'Allow and continue'}).click();
+  const reply=page.getByTestId('agent-history').getByText('Ada is free on Friday.');
+  await expect(reply).toBeInViewport({ratio:1});
+  const report=page.getByRole('button',{name:'Report an agent reply',exact:true});
   await expect(report).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('reply-report.png')});
   await report.click();
-  await expect(transcript.getByText(/Send this reply and your account ID/)).toBeInViewport({ratio:1});
-  await expect(cancel).toBeInViewport({ratio:1});
-  await expect(send).toBeInViewport({ratio:1});
+  const dialog=page.getByRole('dialog',{name:'Report an agent reply',exact:true});
+  const concern=dialog.getByRole('textbox',{name:'Concern about the reply'});
+  const send=dialog.getByRole('button',{name:'Send report',exact:true});
+  const close=dialog.getByRole('button',{name:'Close dialog'});
+  await expect(dialog.getByText(/Tell us which reply concerned you and why/)).toBeInViewport({ratio:1});
+  await expect(concern).toBeInViewport({ratio:1});
+  await expect(send).toBeDisabled();
   await page.screenshot({path:info.outputPath('reply-confirm.png')});
-  await cancel.click();
-  await expect(report).toBeInViewport({ratio:1});
+  await close.click();
+  await expect(reply).toBeInViewport({ratio:1});
   expect(reports).toEqual([]);
   await report.click();
-  await send.click().then(()=>page.getByRole('dialog',{name:'Send automatic error reports?',exact:true}).waitFor());
-  await declineDiagnostics(page);
-  await expect(transcript.getByText('Delivery could not be confirmed. Try again.')).toBeInViewport({ratio:1});
+  const text='The answer gave a day without saying how it knew.';
+  await concern.fill(text);
+  await send.click();
+  await dialog.getByRole('button',{name:'Allow and send'}).click();
+  await expect(dialog.getByText('Report unavailable',{exact:true})).toBeInViewport({ratio:1});
   await expect(send).toBeEnabled();
   await page.screenshot({path:info.outputPath('reply-failed.png')});
   try{
     await send.click();
+    await expect.poll(()=>reports.length).toBe(2);
     await expect(send).toBeDisabled();
-    await expect(cancel).toBeDisabled();
     await page.screenshot({path:info.outputPath('reply-sending.png')});
   }finally{finish();}
-  await expect(transcript.getByText('Report queued for review.')).toBeInViewport({ratio:1});
+  await expect(dialog.getByText('Thanks! Your report was sent.')).toBeInViewport({ratio:1});
   await expect(send).toHaveCount(0);
   await page.screenshot({path:info.outputPath('reply-queued.png')});
-  const body={kind:'agent',reference,category:'inappropriate-content'};
-  expect(reports).toEqual([body,body]);
+  expect(reports).toEqual([1,2].map(()=>expect.objectContaining({
+    text,screenshot:null,diagnostics:expect.objectContaining({context:expect.objectContaining({reportSource:'personal-agent'})}),
+  })));
+  expect(JSON.stringify(reports)).not.toMatch(/reply-42|Ada is free on Friday/);
 });
