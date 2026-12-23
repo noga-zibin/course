@@ -185,17 +185,17 @@
     void outbox.flush(reportScope => senders.get(reportScope), immediate, () => !claimed && scope === activeScope).catch(() => {});
   }
   function ownEndpoint(url) {return /^\/(?:bug-reports|client-errors|me\/consents)\/?$/.test(path(url));}
-  function reportHttpError(method, url, status, busy = false, operation) {
+  function reportHttpError(method, url, status, busy = false, observedFailure, requestId) {
     if (!Number.isInteger(status) || status < 400 || status === 404 || status >= 600 || ownEndpoint(url)) return;
     // An admission refusal is already recorded in apiCalls. Do not open a
     // consent dialog over the action while the client is handling backoff.
     if (status === 429 && busy) return;
     const reporting = window.BuildPlayBugReportOutbox;
-    const httpFailure = operation === undefined
-      ? reporting.classifyHttpFailure?.(method, pathname(url), status)
-      : reporting.safeHttpFailure?.({method, status, operation});
+    const httpFailure = observedFailure?.operation === undefined
+      ? reporting.classifyHttpFailure?.(method, pathname(url), status, {requestId})
+      : reporting.safeHttpFailure?.(observedFailure);
     const safePath = path(url);
-    if (claimed) portalHttpError?.(method, safePath, status, undefined, httpFailure?.operation);
+    if (claimed) portalHttpError?.(method, safePath, status, undefined, httpFailure?.operation, httpFailure);
     else reportIssue("http_error", {message: `HTTP ${status} ${method} ${safePath}`, url: safePath,
       httpFailure});
   }
@@ -210,8 +210,15 @@
     const data = event.data;
     if (event.source !== serviceWorker.controller || data?.type !== "buildplay-http-error" ||
         typeof data.method !== "string" || typeof data.path !== "string") return;
-    reportHttpError(data.method, data.path, data.status, false, data.operation);
+    reportHttpError(data.method, data.path, data.status, false, data);
   });
+  function responseRequestId(method, status, url, responseUrl, readHeader) {
+    if (method !== "POST" || status !== 403 || !responseUrl) return;
+    try {
+      if (new URL(String(url), location.href).origin === location.origin &&
+          new URL(responseUrl).origin === location.origin) return readHeader("X-Request-Id");
+    } catch { /* Header access is optional for diagnostics. */ }
+  }
   function telemetry(kind, message, source) {
     if (!nativeFetch) return;
     // reportIssue has already deduplicated and capped errors before redaction.
@@ -259,7 +266,7 @@
         recordLog("warn", detail.message, detail.stack);
         return;
       }
-      const key = JSON.stringify([scope, kind, detail.message, detail.url, httpFailure?.operation]);
+      const key = JSON.stringify([scope, kind, detail.message, detail.url, httpFailure?.operation, httpFailure?.signInStep]);
       if (automaticSent.has(key) || automaticSent.size >= 5) return;
       automaticSent.add(key); recordLog("error", detail.message, detail.stack);
       const diagnostics = snapshot(context, detail);
@@ -301,7 +308,8 @@
     return nativeFetch(input, options).then(response => {
       Object.assign(entry, {status: response.status, durationMs: Date.now() - start, state: "complete"});
       if (!observedByWorker) reportHttpError(entry.method, url, response.status,
-        response.status === 429 && response.headers.get("X-BuildPlay-Busy") === "1");
+        response.status === 429 && response.headers.get("X-BuildPlay-Busy") === "1", undefined,
+        responseRequestId(entry.method, response.status, url, response.url, name => response.headers.get(name)));
       return response;
     }, error => {Object.assign(entry, {status: null, durationMs: Date.now() - start, state: "failed"}); recordLog("error", error); throw error;});
   };
@@ -320,7 +328,8 @@
         this.addEventListener("loadend", () => {
           Object.assign(entry, {status: this.status || null, durationMs: Date.now() - start, state: this.status ? "complete" : "failed"});
           if (!observedByWorker) reportHttpError(method, request.url, this.status,
-            this.status === 429 && this.getResponseHeader("X-BuildPlay-Busy") === "1");
+            this.status === 429 && this.getResponseHeader("X-BuildPlay-Busy") === "1", undefined,
+            responseRequestId(method, this.status, request.url, this.responseURL, name => this.getResponseHeader(name)));
         }, {once: true});
       }
       return originalSend.apply(this, args);

@@ -188,6 +188,28 @@ def test_forbidden_write_operations_survive_review_and_deduplicate_per_operation
         assert api.client.post("/bug-reports", json=body).json() == {"status": "duplicate"}
 
 
+def test_sign_in_failures_keep_only_allowed_steps_and_request_ids(api):
+    message = "HTTP 403 POST"
+    text = f"Automatic client error (http_error): {message}"
+    error = {"kind": "http_error", "message": message, "stack": "", "method": "POST", "status": 403,
+             "operation": "sign_in"}
+    for fields, expected in (
+        ({"signInStep": "email_verify", "requestId": "0123456789abcdef"},
+         {"signInStep": "email_verify", "requestId": "0123456789abcdef"}),
+        ({"signInStep": "email_start", "requestId": "https://example.test/?token=private"},
+         {"signInStep": "email_start"}),
+        ({"signInStep": "/auth/private-account", "requestId": "0123456789abcdef"}, {}),
+    ):
+        body = payload(automatic=True, text=text, diagnostics={"automatic_error": {**error, **fields}})
+        sent = api.client.post("/bug-reports", json=body)
+        assert sent.status_code == 201
+        detail = api.local.get("/admin/bug-reports/" + sent.json()["id"],
+                               headers={"X-Automation-Name": "codex-reviewer"}).json()
+        assert detail["diagnostics"]["automatic_error"] == {**error, **expected}
+        body["diagnostics"]["automatic_error"]["requestId"] = "fedcba9876543210"
+        assert api.client.post("/bug-reports", json=body).json() == {"status": "duplicate"}
+
+
 def test_stale_web_entry_reports_from_old_clients_are_acknowledged(api, tmp_path, monkeypatch):
     manifest = tmp_path / "entry.json"
     monkeypatch.setattr("game_platform.bug_reports.PORTAL_ENTRY", manifest)

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {configureReporter,createReporter,reportBrowserError} from '../src/core/reporting';
+import {configureReporter,createReporter,reportBrowserError,reportHttpError} from '../src/core/reporting';
 import {ApiError,PortalApi} from '../src/core/api';
 import type {BugReportBody} from '../src/core/bug-report-outbox';
 import {diagnosticSnapshot} from '../src/core/diagnostics';
@@ -35,6 +35,24 @@ test('diagnostic reports redact remembered credentials and URL secrets and carry
   await new Promise(resolve=>setImmediate(resolve));
   const [url,request]=requests[0];assert.equal(url,'https://example.test/client-errors');assert.deepEqual(request.headers,{'Content-Type':'application/json'});
   const body=JSON.parse(request.body);for(const secret of ['old-password','current-password','provider-token','proof','hidden'])assert.ok(!body.message.includes(secret));assert.equal(body.page,'/portal');
+});
+test('web sign-in denials with the same redacted path reach the reporter by step',()=>{
+  const reports:BugReportBody[]=[];
+  configureReporter(createReporter('',()=>[],async()=>{}, {submit:async body=>{reports.push(body);}}));
+  try {
+    const failure={method:'POST',status:403,operation:'sign_in'};
+    const path='/auth/app-sessions/[redacted]';
+    reportHttpError('POST',path,403,undefined,'sign_in',
+      {...failure,signInStep:'app_session_complete',requestId:'0123456789abcdef'});
+    reportHttpError('POST',path,403,undefined,'sign_in',
+      {...failure,signInStep:'app_session_complete',requestId:'fedcba9876543210'});
+    reportHttpError('POST',path,403,undefined,'sign_in',
+      {...failure,signInStep:'app_session_exchange',requestId:'private-header-value'});
+    assert.deepEqual(reports.map(report=>(report.diagnostics.automatic_error as {httpFailure:unknown}).httpFailure),[
+      {...failure,signInStep:'app_session_complete',requestId:'0123456789abcdef'},
+      {...failure,signInStep:'app_session_exchange'},
+    ]);
+  } finally {configureReporter(()=>{});}
 });
 test('diagnostics deduplicate and cap requests and never throw on network failure',async()=>{
   let calls=0;const report=createReporter('',()=>[],async()=>{calls++;throw new Error('offline');},{submit:async(_,send)=>send({kind:'script_error',message:'script_error'})});

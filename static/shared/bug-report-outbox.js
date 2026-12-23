@@ -31,9 +31,6 @@
     [/^\/games\/[a-zA-Z0-9_-]+\/versions\/\d+\/cover$/, "game_cover"],
     [/^\/users\/me\/(?:attention|notifications(?:\/[a-zA-Z0-9_-]+\/(?:clear|read|dismiss))?)$/, "notifications"],
     [/^\/push\/(?:config|native-subscriptions|subscriptions(?:\/[a-zA-Z0-9_-]+)?)$/, "notifications"],
-    [/^\/auth\/(?:email\/(?:start|verify|magic\/(?:start|consume))|phone\/(?:start|verify)|google(?:\/redirect(?:\/exchange)?)?)$/, "sign_in"],
-    [/^\/auth\/(?:app-sessions(?:\/[a-zA-Z0-9_-]+\/(?:complete|exchange))?|daily-login|unlink|link\/(?:browser|resolve)|oauth\/[a-zA-Z0-9_-]+\/(?:link(?:\/complete)?|native(?:\/exchange)?))$/, "sign_in"],
-    [/^\/auth\/browser-session\/(?:save|restore|forget)$/, "sign_in"],
     [/^\/v2\/live-ticket$/, "live_updates"],
     [/^\/matches(?:\/[a-zA-Z0-9_-]+(?:\/(?:game|history|moves|previous-opponents|join|start|leave|rematch|share|invites|reactions))?)?$/, "matches"],
     [/^\/(?:daily-seed\/start|matches\/[a-zA-Z0-9_-]+\/(?:invite-opponent|decline-rematch|maybeLeave|playerLeft|players\/[a-zA-Z0-9_-]+))$/, "matches"],
@@ -49,21 +46,57 @@
     [/^\/(?:feedback|me\/feedback\/[a-zA-Z0-9_-]+(?:\/messages)?|me\/feedback-approvals\/[a-zA-Z0-9_-]+|users\/me\/safety-reports)$/, "feedback"],
     [/^\/personal-agent(?:\/decision)?$/, "personal_agent"],
   ];
+  const signInSteps = [
+    [/^\/auth\/email\/start$/, "email_start"],
+    [/^\/auth\/email\/verify$/, "email_verify"],
+    [/^\/auth\/email\/magic\/start$/, "email_magic_start"],
+    [/^\/auth\/email\/magic\/consume$/, "email_magic_consume"],
+    [/^\/auth\/phone\/start$/, "phone_start"],
+    [/^\/auth\/phone\/verify$/, "phone_verify"],
+    [/^\/auth\/google$/, "google_sign_in"],
+    [/^\/auth\/google\/redirect$/, "google_redirect"],
+    [/^\/auth\/google\/redirect\/exchange$/, "google_redirect_exchange"],
+    [/^\/auth\/app-sessions$/, "app_session_start"],
+    [/^\/auth\/app-sessions\/[a-zA-Z0-9_-]+\/complete$/, "app_session_complete"],
+    [/^\/auth\/app-sessions\/[a-zA-Z0-9_-]+\/exchange$/, "app_session_exchange"],
+    [/^\/auth\/daily-login$/, "daily_login"],
+    [/^\/auth\/unlink$/, "unlink"],
+    [/^\/auth\/link\/browser$/, "browser_link"],
+    [/^\/auth\/link\/resolve$/, "link_resolve"],
+    [/^\/auth\/oauth\/[a-zA-Z0-9_-]+\/link$/, "oauth_link"],
+    [/^\/auth\/oauth\/[a-zA-Z0-9_-]+\/link\/complete$/, "oauth_link_complete"],
+    [/^\/auth\/oauth\/[a-zA-Z0-9_-]+\/native$/, "oauth_native_start"],
+    [/^\/auth\/oauth\/[a-zA-Z0-9_-]+\/native\/exchange$/, "oauth_native_exchange"],
+    [/^\/auth\/browser-session\/save$/, "browser_session_save"],
+    [/^\/auth\/browser-session\/restore$/, "browser_session_restore"],
+    [/^\/auth\/browser-session\/forget$/, "browser_session_forget"],
+  ];
   const httpMethods = new Set(["GET", "PUT", "POST", "DELETE", "PATCH", "HEAD", "OPTIONS"]);
-  const operationLabels = new Set(operations.map(([, label]) => label));
+  const operationLabels = new Set(["sign_in", ...operations.map(([, label]) => label)]);
+  const signInStepLabels = new Set(signInSteps.map(([, label]) => label));
+  // Match the generated server ID. Caller-supplied trace strings can contain arbitrary text.
+  function safeRequestId(value) {
+    return typeof value === "string" && value.length === 16 && /^[a-f0-9]+$/.test(value) ? value : undefined;
+  }
   function safeHttpFailure(failure) {
     if (!Number.isInteger(failure?.status) || failure.status < 400 || failure.status >= 600) return undefined;
+    const signInStep = failure.status === 403 && failure.method === "POST" &&
+      failure.operation === "sign_in" && signInStepLabels.has(failure.signInStep) ? failure.signInStep : undefined;
+    const requestId = signInStep && safeRequestId(failure.requestId);
     return {
       method: httpMethods.has(failure.method) ? failure.method : "UNKNOWN",
       status: failure.status,
       operation: operationLabels.has(failure.operation) ? failure.operation : "unknown",
+      ...(signInStep ? {signInStep} : {}),
+      ...(requestId ? {requestId} : {}),
     };
   }
-  function classifyHttpOperation(path) {
-    return operations.find(([route]) => route.test(path.replace(/\/$/, "")))?.[1] ?? "unknown";
-  }
-  function classifyHttpFailure(method, path, status) {
-    return safeHttpFailure({method, status, operation: classifyHttpOperation(path)});
+  function classifyHttpFailure(method, path, status, signInMetadata) {
+    const pathname = path.replace(/\/$/, "");
+    const signInStep = signInSteps.find(([route]) => route.test(pathname))?.[1];
+    const operation = signInStep ? "sign_in" : operations.find(([route]) => route.test(pathname))?.[1];
+    return safeHttpFailure({method, status, operation,
+      signInStep: signInMetadata && signInStep, requestId: signInMetadata?.requestId});
   }
 
   // Do not persist console text, arbitrary error messages, URLs, UI labels,
@@ -247,6 +280,8 @@
     return {submit, flush, decision, setDecision};
   }
   const api = {createOutbox, ignoreAutomaticError, transientStatus, classifyHttpFailure, safeHttpFailure};
-  if (typeof module !== "undefined" && module.exports) module.exports = {...api, operations, classifyHttpOperation};
+  if (typeof module !== "undefined" && module.exports) module.exports = {
+    ...api, operations, signInSteps, httpMethods, operationLabels, signInStepLabels, safeRequestId,
+  };
   else root.BuildPlayBugReportOutbox = api;
 })(globalThis);

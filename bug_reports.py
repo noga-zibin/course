@@ -46,6 +46,16 @@ _HTTP_OPERATIONS = frozenset({
     "notifications", "sign_in", "matches", "invites", "messaging", "store",
     "account", "rewards", "game_library", "friends", "live_updates", "feedback", "personal_agent", "unknown",
 })
+# Keep in sync with the sign-in steps in static/shared/bug-report-outbox.js.
+_SIGN_IN_STEPS = frozenset({
+    "email_start", "email_verify", "email_magic_start", "email_magic_consume",
+    "phone_start", "phone_verify", "google_sign_in", "google_redirect",
+    "google_redirect_exchange", "app_session_start", "app_session_complete",
+    "app_session_exchange", "daily_login", "unlink", "browser_link", "link_resolve",
+    "oauth_link", "oauth_link_complete", "oauth_native_start", "oauth_native_exchange",
+    "browser_session_save", "browser_session_restore", "browser_session_forget",
+})
+_REQUEST_ID = re.compile(r"[a-f0-9]{16}")
 REPORTS_PER_DAY = 20
 AUTOMATIC_DEDUPE_MINUTES = 5
 PORTAL_ENTRY = Path(__file__).parent / "static/app/entry.json"
@@ -287,6 +297,9 @@ def prepare_report_limits(previous_by_key, row):
         if (error.get("kind") == "http_error" and isinstance(message, str) and _FORBIDDEN_WRITE.fullmatch(message)
                 and isinstance(operation, str) and operation in _HTTP_OPERATIONS and operation != "unknown"):
             stable.append(operation)
+            step = error.get("signInStep")
+            if operation == "sign_in" and isinstance(step, str) and step in _SIGN_IN_STEPS:
+                stable.append(step)
         fingerprint = hashlib.sha256(json.dumps(stable, sort_keys=True, ensure_ascii=False,
                                                 separators=(",", ":")).encode()).hexdigest()
         since = (dt.datetime.fromisoformat(row["created_at"]) - dt.timedelta(minutes=AUTOMATIC_DEDUPE_MINUTES)).isoformat()
@@ -694,10 +707,20 @@ def clean_diagnostics(value):
 def report_diagnostics(report):
     value = report.diagnostics
     error = value.get("automatic_error")
-    if report.automatic and isinstance(error, dict) and error.get("kind") == "http_error" and "operation" in error:
-        operation = error["operation"]
-        if not isinstance(operation, str) or operation not in _HTTP_OPERATIONS:
-            value = {**value, "automatic_error": {**error, "operation": "unknown"}}
+    if report.automatic and isinstance(error, dict):
+        error = dict(error)
+        operation = error.get("operation")
+        step = error.pop("signInStep", None)
+        request_id = error.pop("requestId", None)
+        if error.get("kind") == "http_error":
+            if "operation" in error and (not isinstance(operation, str) or operation not in _HTTP_OPERATIONS):
+                error["operation"] = "unknown"
+            if (operation == "sign_in" and error.get("status") == 403 and error.get("method") == "POST"
+                    and isinstance(step, str) and step in _SIGN_IN_STEPS):
+                error["signInStep"] = step
+                if isinstance(request_id, str) and _REQUEST_ID.fullmatch(request_id):
+                    error["requestId"] = request_id
+        value = {**value, "automatic_error": error}
     return _recent_diagnostics(clean_diagnostics(value))
 
 

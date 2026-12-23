@@ -23,10 +23,10 @@ test('the web artifact carries capture code and revises its cache when any repor
     let manifest=prepare();
     assert.equal(readFileSync(path.join(output,'site-bug-capture.js'),'utf8'),'capture-v1');
     assert.ok(manifest.versionedAssets.includes('/static/app/site-bug-capture.js?v=2'));
-    assert.ok(manifest.versionedAssets.includes('/static/site-bug-report.js?v=24'));
-    assert.ok(manifest.versionedAssets.includes('/static/site-bug-report.css?v=24'));
+    assert.ok(manifest.versionedAssets.includes('/static/site-bug-report.js?v=25'));
+    assert.ok(manifest.versionedAssets.includes('/static/site-bug-report.css?v=25'));
     assert.ok(manifest.versionedAssets.includes('/static/shared/device-storage.js?v=1'));
-    assert.ok(manifest.versionedAssets.includes('/static/shared/bug-report-outbox.js?v=11'));
+    assert.ok(manifest.versionedAssets.includes('/static/shared/bug-report-outbox.js?v=12'));
     assert.ok(manifest.assets.includes('/static/app/index-abcd1234.js'));
     for(const file of ['shared/device-storage.js','shared/bug-report-outbox.js','app/site-bug-capture.js','site-bug-report.js','site-bug-report.css']){
       writeFileSync(path.join(staticDirectory,file),`changed-${file}`);
@@ -40,7 +40,7 @@ test('offline reporter assets match exact versions while admin documents and API
   const {renderPortalServiceWorker}=await import('../../tools/portal-web-assets.mjs');
   const listeners={},saved=new Map(),precache=[];
   const assets=['/static/app/index.html','/static/app/_expo/static/js/web/index-abcd1234.js'];
-  const versionedAssets=['/static/shared/device-storage.js?v=1','/static/shared/bug-report-outbox.js?v=11','/static/site-bug-report.js?v=24','/static/site-bug-report.css?v=24','/static/app/site-bug-capture.js?v=2'];
+  const versionedAssets=['/static/shared/device-storage.js?v=1','/static/shared/bug-report-outbox.js?v=12','/static/site-bug-report.js?v=25','/static/site-bug-report.css?v=25','/static/app/site-bug-capture.js?v=2'];
   const cache={async addAll(urls){for(const url of urls){precache.push(url);saved.set(url,{body:`cached:${url}`,headers:new Headers()});}},async match(key){return saved.get(key);}};
   vm.runInNewContext(renderPortalServiceWorker({cache:'buildplay-shared-fixture',assets,versionedAssets}),{
     URL,location:{origin:'https://buildplay.test'},caches:{async open(){return cache;}},
@@ -67,7 +67,7 @@ test('offline reporter assets match exact versions while admin documents and API
   for(const url of ['/admin','/static/admin.html','/admin/bug-reports','/auth/admin-session'])
     assert.equal(await request(url,{mode:'navigate'}),null,url);
   assert.equal(await request('/bug-reports',{method:'POST'}),null);
-  assert.equal(await request('https://other.test/static/site-bug-report.js?v=24'),null);
+  assert.equal(await request('https://other.test/static/site-bug-report.js?v=25'),null);
 });
 
 test('return visits use the installed shell and reuse only fresh public cover responses',async()=>{
@@ -169,7 +169,7 @@ test('the worker forwards HTTP errors for script requests to the initiating clie
       clients:{async get(id){assert.equal(id,'source');return {postMessage:message=>messages.push({...message})};}}},
   });
   async function dispatch(path,status,options={},headers={}){
-    next=status instanceof Error?status:{status,headers:new Headers(headers)};
+    next=status instanceof Error?status:{status,url:new URL(path,origin).href,headers:new Headers(headers)};
     let response,background;
     listeners.fetch({
       request:{url:new URL(path,origin).href,method:'GET',mode:'cors',destination:'',...options},
@@ -180,9 +180,10 @@ test('the worker forwards HTTP errors for script requests to the initiating clie
   }
   assert.equal((await dispatch('/missing?private=value#secret',404)).status,404);
   assert.equal((await dispatch('/invites/private-invite/accept',503,{method:'POST'})).status,503);
-  assert.equal((await dispatch('/auth/app-sessions/private-session/complete?token=private-token',403,{method:'POST'})).status,403);
+  assert.equal((await dispatch('/auth/app-sessions/private-session/complete?token=private-token',403,{method:'POST'},
+    {'X-Request-Id':'0123456789abcdef'})).status,403);
   assert.equal((await dispatch('/auth/app-sessions/private-session/unknown?token=private-token',403,{method:'POST'})).status,403);
-  assert.equal((await dispatch('/auth/browser-session/forget',403,{method:'POST'})).status,403);
+  assert.equal((await dispatch('/auth/browser-session/forget',403,{method:'POST'}, {'X-Request-Id':'private-value'})).status,403);
   assert.equal((await dispatch('/v2/live-ticket?token=private-token',403,{method:'POST'})).status,403);
   assert.equal((await dispatch('/personal-agent/decision',403,{method:'POST'})).status,403);
   assert.equal((await dispatch('/busy',429,{}, {'X-BuildPlay-Busy':'1'})).status,429);
@@ -197,9 +198,11 @@ test('the worker forwards HTTP errors for script requests to the initiating clie
   ])assert.equal(await dispatch(url,500,options),undefined);
   assert.deepEqual(messages,[
     {type:'buildplay-http-error',method:'POST',path:'/invites/[redacted]',status:503,operation:'invites'},
-    {type:'buildplay-http-error',method:'POST',path:'/auth/app-sessions/[redacted]',status:403,operation:'sign_in'},
+    {type:'buildplay-http-error',method:'POST',path:'/auth/app-sessions/[redacted]',status:403,operation:'sign_in',
+      signInStep:'app_session_complete',requestId:'0123456789abcdef'},
     {type:'buildplay-http-error',method:'POST',path:'/auth/app-sessions/[redacted]',status:403,operation:'unknown'},
-    {type:'buildplay-http-error',method:'POST',path:'/auth/browser-session/forget',status:403,operation:'sign_in'},
+    {type:'buildplay-http-error',method:'POST',path:'/auth/browser-session/forget',status:403,operation:'sign_in',
+      signInStep:'browser_session_forget'},
     {type:'buildplay-http-error',method:'POST',path:'/v2/live-ticket',status:403,operation:'live_updates'},
     {type:'buildplay-http-error',method:'POST',path:'/personal-agent/decision',status:403,operation:'personal_agent'},
     {type:'buildplay-http-error',method:'GET',path:'/unexpected-limit',status:429,operation:'unknown'},
