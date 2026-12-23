@@ -71,6 +71,16 @@ else
   ' src/ui/ChatAttachment.native.tsx
   grep -q 'testID={thumbnailLoaded?"chat-thumbnail-loaded":undefined}' src/ui/ChatAttachment.native.tsx
   grep -q 'onLoad={()=>setThumbnailLoaded(true)}' src/ui/ChatAttachment.native.tsx
+  # Keep an independent receipt from the real photo dismissal callback. A
+  # synthesized XCTest event alone doesn't show that React Native handled it.
+  sed -i '/title={copyText(.Photo.)}/s/onClose={()=>setOpen(false)}/onClose={()=>{\
+    setOpen(false);\
+    if(Platform.OS==="ios"){\
+      try { new File(Paths.cache,"chat-photo-close-handled").create({overwrite:true}); }\
+      catch { console.warn("Could not record the photo dismissal callback"); }\
+    }\
+  }}/' src/ui/ChatAttachment.native.tsx
+  grep -q 'chat-photo-close-handled' src/ui/ChatAttachment.native.tsx
   # Observe the real draft and Menu release in the standalone iOS fixture.
   # A leading space passes a substring lookup, and the attachment can be
   # ready while Pressable still paints the pressed background.

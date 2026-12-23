@@ -388,12 +388,23 @@ final class ChatTests: XCTestCase {
     }
 
     private func sendVideo() {
-        let close = element("Close dialog")
         if standalone && !split {
-            // The synthesized tap in 51330684904 left the fitted photo open.
-            pressCenter(close)
+            // Element-relative gestures left the fitted modal open in
+            // 51330684904 and 51443552075. Use the measured screen position
+            // of the modal's button without resolving it during the gesture.
+            let close = require(app.buttons["Close dialog"].firstMatch)
+            XCTAssertTrue(close.isEnabled && close.isHittable)
+            let frame = close.frame
+            let center = CGPoint(x: frame.midX, y: frame.midY)
+            XCTAssertTrue(app.frame.contains(center), "Photo Close is outside the app: \(frame)")
+            let origin = point(0, 0)
+            let screenOrigin = origin.screenPoint
+            print("CHAT_PHOTO_CLOSE frame=\(frame) center=\(center)")
+            origin.withOffset(CGVector(dx: center.x - screenOrigin.x,
+                                       dy: center.y - screenOrigin.y)).press(forDuration: 0.35)
+            XCTAssertTrue(close.waitForNonExistence(timeout: 30), "iPhone photo viewer stayed open after Close")
         } else {
-            tap(close)
+            tap(element("Close dialog"))
         }
 
         stage()

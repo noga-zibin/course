@@ -71,6 +71,16 @@ if (( status != 0 )); then
   # just the test errors with the frames, even if attachment export fails.
   grep -E 'ChatTests\.swift:[0-9]+(:[0-9]+)?: error:|error: -\[ChatTests\.ChatTests testConversation\]|Screenshot interrupted at |Screenshot request failed for ' \
     "$work/xctest.log" > "$shots/xctest-errors.log" || true
+  if grep -q 'iPhone photo viewer stayed open after Close' "$shots/xctest-errors.log"; then
+    grep '^CHAT_PHOTO_CLOSE ' "$work/xctest.log" >> "$shots/xctest-errors.log" || true
+    if data=$(xcrun simctl get_app_container "$sim" edu.columbia.gameportal.starter data); then
+      if [[ -f "$data/Library/Caches/chat-photo-close-handled" ]]; then
+        echo 'The photo dismissal callback ran, but the modal was still present.'
+      else
+        echo 'No photo dismissal callback receipt was found.'
+      fi | tee -a "$shots/xctest-errors.log"
+    fi
+  fi
   # The fixture copies the WAV only inside the native file button handler.
   # Distinguish an unhandled touch from a failed handoff without changing
   # the app or retrying the press. Log no paths or file contents.
