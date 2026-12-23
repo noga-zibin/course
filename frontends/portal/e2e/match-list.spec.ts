@@ -121,8 +121,9 @@ test('local carousels are newest first, show opponent labels and disappear indep
   await page.goto('/portal#matches');await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
   await expect(page.getByTestId('computer-local-matches')).toHaveCount(0);await expect(page.getByTestId('pass-local-matches')).toHaveCount(0);
   async function start(computer:boolean){
-    await page.goto('/portal#local');
     const startButton=page.getByRole('button',{name:computer?'Practice with a computer':'Pass and play',exact:true});
+    // Capture the single-player page after its starter controls have loaded.
+    await page.goto('/portal#local').then(()=>expect(startButton).toBeVisible());
     await startButton.scrollIntoViewIfNeeded();
     await expect(startButton).toBeInViewport({ratio:1});
     // Start both practice games on the human turn, before a random computer opening.
