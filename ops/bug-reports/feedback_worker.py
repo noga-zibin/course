@@ -250,8 +250,11 @@ RELEASE_VERIFICATION_INSTRUCTIONS = (
     "List the expected result for each remaining behavior check, including any behavior "
     "that the reporter expects the fix to preserve. Reuse recorded release and surface "
     "results while their evidence still applies. "
-    "Use pending_user for verification only when a reporter action is needed and the reporter "
-    "can access a release known to contain the fix."
+    "Use pending_user only when progress requires a specific action from the reporter. "
+    "In the reply and next steps, identify the action, explain why it is necessary, and say "
+    "what work can resume afterward. For verification, check that the reporter can access "
+    "a release known to contain the fix. When the next step is internal repair or validation, "
+    "record who can take it and what they need to check."
 )
 AUDIT_EVIDENCE_INSTRUCTIONS = (
     "Use created for event chronology and use packet order for the distinct run IDs. "
@@ -297,11 +300,14 @@ AUDIT_EVIDENCE_INSTRUCTIONS = (
     "An unchanged pending verification phase can record progress without a new reply. "
     "Distinguish completion of the worker job from fulfillment of the original request. "
     "Check whether an outcome awaiting reporter input explains what information or action "
-    "is still needed and why. Treat repeated copies of the same reply in the saved "
-    "investigation and next steps as one account of the work. "
+    "is still needed and why. A reply describing an internal blocker does not establish "
+    "that the reporter can unblock it. Check whether the outcome names an internal next "
+    "step and whether there is evidence that it happened. Treat repeated copies of the same "
+    "reply in the saved investigation and next steps as one account of the work. "
     "Use revisit only for a completed outcome with a defect that still needs correction. "
-    "Check whether a later dated outcome already corrected it. A queued or in-flight "
-    "run already has work pending."
+    "Check whether a later dated outcome already corrected it. A later investigation "
+    "update establishes renewed work, without establishing a corrected outcome. "
+    "A queued or in-flight run already has work pending."
 )
 
 
