@@ -324,6 +324,29 @@ class BuildTeam:
             raise ValueError("Incorrect locale set.")
         return rows
 
+    def _check_retained_ui(self, draft):
+        """Find regressions before assigning extra cases to an append-only tester."""
+        if not draft.get("declarative_ui") or not self.cases:
+            return
+        # A reviewer may have rejected a fixture itself. Keep those cases
+        # for checklist validation but skip them during this diagnostic.
+        retained = [i for i in range(1, len(self.cases) + 1) if i not in self.invalid_fixtures]
+        if not retained:
+            return
+        order = sorted(self.invalid_fixtures) + retained
+        first = len(self.invalid_fixtures) + 1
+        failure = checks.diagnose_repair(draft, self.plan["mechanics"], [self.cases[i-1] for i in order],
+                                         first, ui=True)
+        if failure is None:
+            return
+        index = failure.get("case")
+        if type(index) is not int or not first <= index <= len(order):
+            raise ValueError("Retained UI check failed. " + diagnostic(failure))
+        number = order[index-1]
+        self.trace("retained_ui_failed", case=number)
+        detail = diagnostic({**failure, "case": number})
+        raise ValueError(f"Retained UI case {number} failed. Inspect read_mechanic_case({number}). " + detail)
+
     def prepare_repair(self, draft, source, language, title, schema, *, batch_key):
         """Run one small translation alongside the required supplemental tests."""
         self.repair_translation = None
@@ -331,6 +354,7 @@ class BuildTeam:
                 or len(encode(source).encode()) > 4000
                 or self.count + 3 > MAX_SPECIALISTS - (MAX_REVIEWS - self.reviews)):
             return
+        self._check_retained_ui(draft)
         # One slot each and one recovery slot. Join before touching the draft.
         self.trace("paired_repair")
         with ThreadPoolExecutor(max_workers=1) as pool:
@@ -856,6 +880,7 @@ class BuildTeam:
         # Review may require a specific UI path even after a rule repair.
         # Wait for the revised renderer so the tester can replay the real controls.
         if self.pending_tests and ui:
+            self._check_retained_ui(draft)
             self._write_tests(draft, additions=self.pending_tests)
             self.pending_tests = ""
         inputs = logic_fields(draft)

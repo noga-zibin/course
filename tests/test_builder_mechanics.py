@@ -654,7 +654,9 @@ def test_view_can_assert_scene_text_before_and_after_a_real_move(draft, cases):
     assert json.loads(before["labels"]) == before["labels_checked"] == {"progress": "Turn 0"}
     assert after["labels_checked"] == {"progress": "Turn 1"}
     cases[0]["script"] = cases[0]["script"].replace("Turn 1", "Turn 2")
-    assert "label mismatch" in verify(draft, CHECKLIST, cases, ui=True)["error"]
+    error = verify(draft, CHECKLIST, cases, ui=True)["error"]
+    assert "label mismatch at ply 1 for viewer None" in error
+    assert '"expected":"Turn 2"' in error and '"actual":"Turn 1"' in error
 
 
 @pytest.mark.parametrize("query,reason", [

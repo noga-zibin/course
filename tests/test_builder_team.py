@@ -78,6 +78,7 @@ def test_repair_translation_and_evidence_share_a_budget_and_join_before_review(m
     draft = {"declarative_ui": {"ui_code": "render"}}
     args = (source, "en", "Title", schema)
     monkeypatch.setattr(team.checks, "verify", lambda *a, **kw: {"ok": True})
+    monkeypatch.setattr(team.checks, "diagnose_repair", lambda *a, **kw: None)
     if mode == "reserved":
         build.count = team.MAX_SPECIALISTS - team.MAX_REVIEWS - 2
         build.prepare_repair(draft, *args, batch_key="key")
@@ -369,7 +370,36 @@ def test_combined_review_requests_tests_against_the_corrected_rules(monkeypatch)
     assert requests == [("fixed", "incorrect scoring assert final points")]
 
 
+@pytest.mark.parametrize("paired", [True, False])
+@pytest.mark.parametrize("rejected", [set(), {3}])
+def test_retained_ui_regression_blocks_supplemental_work_before_dispatch(monkeypatch, paired, rejected):
+    build = host(lambda *a, **kw: pytest.fail("A tester cannot repair a retained case"))
+    build.lock({"mechanics": ["Keep the earlier result visible"]})
+    cases = [{"script": str(n)} for n in (1, 2, 3)]
+    build.cases = list(cases)
+    build.invalid_fixtures = rejected
+    build.pending_tests = "Also verify the next turn"
+    draft = {"declarative_ui": {"ui_code": "changed"}}
+
+    def probe(candidate, mechanics, ordered, first, *, ui):
+        assert candidate == draft and ui
+        assert first == 1 + len(rejected)
+        assert ordered[first-1] == cases[0] and len(ordered) == 3
+        return {"ok": False, "case": first, "error": "label missing"}
+
+    monkeypatch.setattr(team.checks, "diagnose_repair", probe)
+    with pytest.raises(ValueError, match=r"Retained UI case 1 failed.*read_mechanic_case\(1\).*label missing"):
+        if paired:
+            build.prepare_repair(draft, {"client": ["new"]}, "en", "Title", team.record(es=team.TEXT),
+                                 batch_key="key")
+        else:
+            build.validate(draft, ui=True)
+    assert build.pending_tests and build.count == 0 and build.cases == cases
+    assert not build.results and build.authorized is None and build.invalid_fixtures == rejected
+
+
 def test_supplemental_tester_can_route_missing_projection_back_to_rules(monkeypatch):
+    monkeypatch.setattr(team.checks, "diagnose_repair", lambda *a, **kw: None)
     def respond(instructions, prompt, **options):
         assert json.loads(prompt)["review"] == "Verify last result after reset"
         options["advance"](json.dumps({"defect": "The viewer lacks the last result."}))

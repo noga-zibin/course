@@ -300,7 +300,10 @@ def _inspect_view(logic, public, ui, result, ctx, seat, seed, request, local=Non
         if "labels" in request:
             actual = {key: labels.get(key) for key in request["labels"]}
             if request["labels"] != actual:
-                raise ValueError("Rendered scene label mismatch: " + _excerpt(actual, 800))
+                missing = [key for key, value in request["labels"].items() if value != actual[key]]
+                mismatch = {key: {"expected": request["labels"][key], "actual": actual[key]} for key in missing}
+                raise ValueError(f"Rendered scene label mismatch at ply {ctx['move_count']} for viewer {seat}: "
+                                 + _excerpt(mismatch, 800) + " Available labels: " + _excerpt(list(labels), 300))
             record["labels_checked"] = actual
         enabled_scene = interactive(scene)
         if events or "unavailable_tap" in request:
