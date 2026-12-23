@@ -18,7 +18,13 @@ for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline t
   const stranger=await createUser(request,uniqueName('Cloud handoff stranger'));
   const title=`Cloud offline game ${info.project.name}-handoff-round-${info.repeatEachIndex}-try-${info.retry}`;
   const gameId=source==='downloaded'?await createGame(request,title):null;
-  await loginAs(page,owner);await page.goto(gameId?`/portal#game=${gameId}`:'/portal#local');
+  await loginAs(page,owner);
+  // The leaderboard changes how far the play options can scroll. Wait for
+  // the downloaded game's ranking before centering the pass-and-play button.
+  if(gameId){
+    const ranking=page.getByText('No ranked players yet.',{exact:true});
+    await page.goto(`/portal#game=${gameId}`).then(()=>expect(ranking).toBeVisible());
+  }else await page.goto('/portal#local');
   const pass=page.getByRole('button',{name:'Pass and play',exact:true});
   await showFully(pass);
   await pass.click();
