@@ -118,7 +118,10 @@ test('list Leave frees a waiting guest seat while preserving the host lobby',asy
 test('local carousels are newest first, show opponent labels and disappear independently when emptied',async({page,request},info)=>{
   test.setTimeout(60000);
   await loginAs(page,await createUser(request,uniqueName('Single-player list owner')));
-  await page.goto('/portal#matches');await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
+  // Both carousels are also absent during boot and while the list is loading.
+  const emptyList=page.getByText('Choose a game to start your first match, or enter an invite code above.',{exact:true});
+  await page.goto('/portal#matches').then(()=>expect(emptyList).toBeInViewport());
+  await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
   await expect(page.getByTestId('computer-local-matches')).toHaveCount(0);await expect(page.getByTestId('pass-local-matches')).toHaveCount(0);
   async function start(computer:boolean){
     const startButton=page.getByRole('button',{name:computer?'Practice with a computer':'Pass and play',exact:true});
