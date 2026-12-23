@@ -348,7 +348,12 @@ final class ChatTests: XCTestCase {
     private func viewPhoto() {
         tap(element("Open photo", in: transcript))
         let close = require(element("Close dialog"), timeout: standalone ? 180 : 30)
-        let photo = require(element("chat-photo-ready"), timeout: standalone ? 180 : 30)
+        // In 51254402963 the iPad painted pattern.png during teardown,
+        // but the onLoad dimensions still hadn't reached the image frame.
+        // Avoid polling the busy main thread while the viewer fits the photo.
+        let photo = standalone
+            ? standaloneMarker("chat-photo-ready", settle: 90, timeout: 180)
+            : require(element("chat-photo-ready"), timeout: 30)
         if standalone { XCTAssertGreaterThanOrEqual(photo.frame.minY, close.frame.maxY) }
         capture("05-photo-viewer")
     }
@@ -366,7 +371,7 @@ final class ChatTests: XCTestCase {
     // snapshot blocked for 80s during AVKit startup and 45s while rendering
     // the emoji tray. XCTest aborted the test inside waitForExistence.
     // Spend part of the existing deadline without requesting snapshots.
-    // Both markers persist until the next gesture, so require the live
+    // These markers persist until the next gesture, so require the live
     // identifier afterwards even if the transition usually finishes early.
     private func standaloneMarker(_ identifier: String, settle: TimeInterval,
                                   timeout: TimeInterval) -> XCUIElement {
