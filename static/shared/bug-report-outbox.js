@@ -42,6 +42,7 @@
     [/^\/(?:users(?:\/[a-zA-Z0-9_-]+(?:\/merge)?)?|users\/me\/(?:deletion-request|analytics\/page\/[a-zA-Z0-9_-]+)|me\/avatar)$/, "account"],
     [/^\/(?:users\/me\/daily\/(?:freeze|revive)|me\/(?:achievements\/showcase|pass\/claim))$/, "rewards"],
     [/^\/(?:users\/me\/(?:recent|saved)-games\/[a-zA-Z0-9_-]+|games\/[a-zA-Z0-9_-]+\/vote)$/, "game_library"],
+    [/^\/v2\/users\/me\/saved-games\/[a-zA-Z0-9_-]+$/, "game_library"],
     [/^\/friends\/[a-zA-Z0-9_-]+$/, "friends"],
   ];
   const httpMethods = new Set(["GET", "PUT", "POST", "DELETE", "PATCH", "HEAD", "OPTIONS"]);

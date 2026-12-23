@@ -12,14 +12,18 @@ test('HTTP failures observed during startup reach the Portal reporter without re
   const response=await observed('https://example.test/auth/app-sessions/private-session/complete?token=private-token',{method:'POST'});
   assert.equal(response.status,403);
   await observed('https://example.test/auth/app-sessions/private-session/unknown?token=private-token',{method:'POST'});
+  await observed('https://example.test/v2/users/me/saved-games/fixture-game?token=private-token',{method:'PUT'});
+  await observed('https://example.test/v2/users/me/saved-games/fixture-game?token=private-token',{method:'DELETE'});
   assert.equal((await observed('https://example.test/no-response',{method:'POST'})).status,0);
   const reports:BugReportBody[]=[];
   configureReporter(createReporter('',()=>[],async()=>{}, {submit:async body=>{reports.push(body);}}));
   try{
-    assert.deepEqual(reports.map(report=>report.diagnostics.apiCalls),[[],[]]);
+    assert.deepEqual(reports.map(report=>report.diagnostics.apiCalls),[[],[],[],[]]);
     assert.deepEqual(reports.map(report=>(report.diagnostics.automatic_error as {httpFailure:unknown}).httpFailure),[
       {method:'POST',status:403,operation:'sign_in'},
       {method:'POST',status:403,operation:'unknown'},
+      {method:'PUT',status:403,operation:'game_library'},
+      {method:'DELETE',status:403,operation:'game_library'},
     ]);
     assert.doesNotMatch(JSON.stringify(reports),/private-session|private-token|private-response-body/);
   }finally{configureReporter(()=>{});}

@@ -7,7 +7,7 @@ import httpReporting from '../static/shared/bug-report-outbox.js';
 // manual capture loader in static/site-bug-report.js.
 const reportingAssets=[
   '/static/shared/device-storage.js?v=1',
-  '/static/shared/bug-report-outbox.js?v=9',
+  '/static/shared/bug-report-outbox.js?v=10',
   '/static/site-bug-report.js?v=24',
   '/static/site-bug-report.css?v=24',
   '/static/app/site-bug-capture.js?v=2',
