@@ -113,6 +113,11 @@ async function expectFullButton(button){
             await expect(close).toBeFocused();
             await expect(close).toHaveCSS('outline-style','solid');
             await expect(close).toHaveCSS('outline-width','2px');
+            const portrait=page.getByTestId('account-avatar-button');
+            await expect(portrait).toBeEnabled();
+            await expectFullButton(portrait);
+            await expect(portrait).toHaveAttribute('aria-expanded','false');
+            await expect(page.getByTestId('avatar-picker')).toHaveCount(0);
           }
           if(key.endsWith('+Request account deletion')){
             const card=page.getByTestId('account-profile-card');
@@ -126,8 +131,17 @@ async function expectFullButton(button){
             }else await expect(confirm).toBeEnabled();
             await expect(panel.getByRole('button',{name:'Keep my account',exact:true})).toBeEnabled();
           }
-          if(key==='avatars'||(size==='tablet'&&
-              (key==='platform-edge-edit'||key==='platform-edge-edit+Request account deletion'))){
+          if(key==='platform-edge-edit+Edit profile+Display name=Samantha+Save'){
+            const card=page.getByTestId('account-profile-card');
+            await expect(card.getByText('Could not update this profile.',{exact:true})).toBeInViewport({ratio:1});
+            const name=card.getByRole('textbox',{name:'Display name',exact:true});
+            await expect(name).toHaveValue('Samantha');
+            await expectFullButton(name);
+            const save=card.getByRole('button',{name:'Save',exact:true});
+            await expect(save).toBeEnabled();
+            await expectFullButton(save);
+          }
+          if(key==='avatars'){
             const choices=page.getByTestId('avatar-picker').getByRole('button');
             await expect(choices).toHaveCount(2);
             for(const choice of await choices.all()){
@@ -137,6 +151,11 @@ async function expectFullButton(button){
               await picture.evaluate(image=>image.decode());
               await expect(choice).toBeEnabled();
             }
+          }
+          if(key==='avatars-error'){
+            const picker=page.getByTestId('avatar-picker');
+            await expect(picker.getByText('Could not load profile pictures.',{exact:true})).toBeInViewport({ratio:1});
+            await expect(picker.getByRole('button')).toHaveCount(0);
           }
         }catch(error){
           // Keep the failed checkpoint and the rest of the inventory.

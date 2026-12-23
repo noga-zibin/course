@@ -251,6 +251,18 @@ export default function Paired(){
           walkthroughStep=step;
         }
         if(state==='tutorial')await waitForStep(1);
+        if(key==='platform-edge-edit'){
+          const portrait='account-avatar-button';
+          await waitForDialogs();
+          await waitForLayout(()=>buttonReady(portrait)&&!registered('Current picture')&&
+            !registered('Profile picture'),'collapsed profile picture picker');
+          await activate(portrait);
+          await waitForLayout(()=>avatars.size===2&&buttonReady('Current picture')&&
+            buttonReady('Profile picture'),'both decoded account pictures and enabled choices');
+          await activate(portrait);
+          await waitForLayout(()=>buttonReady(portrait)&&!registered('Current picture')&&
+            !registered('Profile picture'),'closed profile picture picker');
+        }
         for(const command of commands){
           if(state==='tutorial'&&command.startsWith('step=')){
             const target=Number(command.slice(5));
@@ -435,9 +447,18 @@ export default function Paired(){
           await waitForLayout(()=>recipientGroups.has('Friends')&&recipientGroups.has('Random opponents'),
             'laid-out friends and random opponents in the recipient picker');
         }
-        if(state==='avatars'||(state==='platform-edge-edit'&&Dimensions.get('window').width===820&&
-            (!commands.length||commands.includes('Request account deletion')))){
+        if(state==='avatars'){
           await waitForLayout(()=>avatars.size===2,'both account pictures');
+        }
+        if(state==='avatars-error')await waitForLayout(
+          ()=>globalThis.reviewNotice==='Could not load profile pictures.','profile picture load error');
+        if(key==='platform-edge-edit+Edit profile+Display name=Samantha+Save'){
+          await waitForLayout(()=>globalThis.reviewNotice==='Could not update this profile.'&&
+            registered('Display name','Samantha')&&buttonReady('Save'),'profile save error and editable draft');
+          if(Dimensions.get('window').width<820){
+            // Keep the error, retained draft and Save in the same phone capture.
+            globalThis.reviewDialog.current.scrollTo({y:200,animated:false});
+          }
         }
         if(commands.includes('Request account deletion')){
           // Languages wrap onto an extra row on the phone. Its scroll offset
