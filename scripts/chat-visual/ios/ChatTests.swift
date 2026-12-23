@@ -271,7 +271,14 @@ final class ChatTests: XCTestCase {
         XCTAssertEqual(message.value as? String, "T")
         Thread.sleep(forTimeInterval: 1.5)
         message.typeText("yping a reply")
-        if standalone { require(element("chat-draft-exact")) }
+        if standalone {
+            require(element("chat-draft-exact"))
+            // QuickType updates independently of the text field. On a cold
+            // Apple Silicon simulator both keyboards still showed just "T"
+            // after 4s. Allow the same settling time as the reviewed captures
+            // before rechecking the draft and controls for the single shot.
+            Thread.sleep(forTimeInterval: 20)
+        }
         XCTAssertEqual(message.value as? String, "Typing a reply")
         let send = require(element("chat-composer-send"))
         XCTAssertEqual(send.label, "Send")
