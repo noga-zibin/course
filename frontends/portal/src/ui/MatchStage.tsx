@@ -294,7 +294,7 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
     <Dialog drawer instant drawerFooter={menuFooter} visible={menuOpen} title={copyText('Match menu')} onClose={onCloseMenu} onDismiss={onMenuDismissed} wide>
       {menuHeader}{menuExtras}
     </Dialog>
-    <Dialog instant visible={detailsOpen||help||Boolean(confirm)} title={confirm
+    <Dialog instant compact={width<400||height<500} visible={detailsOpen||help||Boolean(confirm)} title={confirm
       ?confirm==='resolve'?copyText("Use server version?"):confirm==='delete'?copyText('Delete this match?')
         :confirm==='resign'||multiplayerResign?copyText('Resign this match?'):copyText('Leave this match?')
       :help?t('ui.game.rules','How to play'):copyText('Match details')}
