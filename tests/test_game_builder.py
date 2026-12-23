@@ -847,6 +847,24 @@ def test_rehearsal_diagnostics_include_choices_after_selection():
         scene_event(ui, {}, frame, "expected", diagnose=True)
 
 
+def test_ordered_action_error_shows_the_closest_real_gesture_without_accepting_it():
+    frame = {"scene": {"controls": [{"id": "reverse"}, {"id": "select"}]}}
+    selected = {"scene": {"controls": [{"id": "confirm"}]}, "local_state": "chosen"}
+
+    def reduce(message, local):
+        if local:
+            return {"make_move": {"steps": [1, 3]}}
+        if message["event"]["id"] == "reverse":
+            return {"make_move": {"steps": [2, 1]}}
+        return selected
+
+    with pytest.raises(ValueError, match="no offered UI action") as exc:
+        scene_event(SimpleNamespace(reduce=reduce), {}, frame, {"steps": [1, 2]}, diagnose=True)
+    sample = str(exc.value).split("Similar emission: ")[1].split(". First actions")[0]
+    assert "select" in sample and "confirm" in sample and "reverse" not in sample
+    assert sample.endswith('{"steps":[1,3]}')
+
+
 def test_free_play_fallback_must_be_offered_legal_and_prefer_the_exact_move():
     ui = SimpleNamespace(reduce=lambda message, _: {"make_move": message["event"]["id"]})
     frame = {"scene": {"controls": [{"id": "one"}, {"id": "two"}]}}
@@ -1570,7 +1588,8 @@ def test_incomplete_rule_result_trace_identifies_only_the_callback():
     }
 
 
-def test_rejected_presentation_resumes_with_a_checked_reducer_edit(monkeypatch):
+@pytest.mark.parametrize("unreachable", [False, True])
+def test_rejected_presentation_resumes_with_a_checked_reducer_edit(monkeypatch, unreachable):
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
     traces = []
     monkeypatch.setattr(game_builder, "log_event", lambda event, **data: traces.append((event, data)))
@@ -1584,6 +1603,9 @@ def test_rejected_presentation_resumes_with_a_checked_reducer_edit(monkeypatch):
         ui = draft["declarative_ui"]
         checks.append(ui["ui_code"])
         if "return {scene:{}}" not in ui["ui_code"]:
+            if unreachable:
+                raise game_builder.BuildError("Walkthrough move 1 cannot be played through the UI: "
+                                              "no offered UI action emits a move. Private candidate text")
             raise game_builder.BuildError("Walkthrough move 1 cannot be played through the UI: "
                                           "Reducer returned no JSON for ui_event. Private candidate text")
         assert ui["strings"]["server_illegal_move"] == "Illegal move"
@@ -1605,7 +1627,8 @@ def test_rejected_presentation_resumes_with_a_checked_reducer_edit(monkeypatch):
                                 helpers="", reduce="return;", ui_instructions="Tap.",
                                 cover_svg=COVER_SVG, captions=["Goal", "End"])
             prompt, schema = advance(json.dumps(presentation))
-            assert schema is game_builder.PRESENTATION_REPAIR and "no JSON for ui_event" in prompt
+            assert schema is game_builder.PRESENTATION_REPAIR
+            assert ("no offered UI action" if unreachable else "no JSON for ui_event") in prompt
             raise game_builder.TransientBuildError("The game builder timed out.")
         assert schema is game_builder.PRESENTATION_REPAIR
         assert json.loads(prompt)["rejected_presentation"]["reduce"] == "return;"
@@ -1613,7 +1636,13 @@ def test_rejected_presentation_resumes_with_a_checked_reducer_edit(monkeypatch):
         mismatch = {"changes": [{"field": "reduce", "find": "absent", "source": "return;"}], "captions": []}
         retry, retry_schema = advance(json.dumps(mismatch))
         assert retry_schema is game_builder.PRESENTATION_REPAIR and "No edits applied" in retry
-        assert advance('{"changes":[],"captions":[]}')[1] is game_builder.PRESENTATION_REPAIR
+        retry = advance('{"changes":[],"captions":[]}')
+        if unreachable:
+            assert isinstance(retry, ReviewTurn) and retry.effort == "high"
+            assert retry.schema is game_builder.GESTURE_REPAIR
+            assert retry.schema["properties"]["changes"]["minItems"] == 1
+        else:
+            assert retry[1] is game_builder.PRESENTATION_REPAIR
         turn = advance(json.dumps({"changes": [{"field": "reduce", "source": "return {scene:{}};"}],
                                    "captions": []}))
         assert isinstance(turn, ReviewTurn)
@@ -1629,7 +1658,10 @@ def test_rejected_presentation_resumes_with_a_checked_reducer_edit(monkeypatch):
     assert "private" not in json.dumps(traces).lower()
     first, second = [fields for event, fields in traces if fields["action"] == "stage_rejected"]
     assert first["build_id"] == "build-id" and first["walkthrough_move"] == 1
-    assert first["reason"] == "missing_reducer_result" and first["input_type"] == "ui_event"
+    if unreachable:
+        assert first["reason"] == "unreachable_move"
+    else:
+        assert first["reason"] == "missing_reducer_result" and first["input_type"] == "ui_event"
     assert second["stage"] == "presentation_repair" and second["correction"] == 2
     assert game_builder.diagnostic_fields("Reducer response for state_changed is 256002 UTF-8 bytes") == {
         "reason": "oversized_reducer_result", "input_type": "state_changed", "result_bytes": 256002,

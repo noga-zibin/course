@@ -226,6 +226,8 @@ def scene_event(ui, message, frame, move, *, budget=4000, depth=None, return_pat
     frontier = [((1, 0, 0), next(order), (), frame, frozenset())]
     samples = []
     selections_seen = []
+    closest = None
+    longest = -1
     calls = 0
     # Try an ordered sequence of uniquely identified taps before expanding
     # every sibling. A large scene can exhaust the budget even along a
@@ -280,6 +282,14 @@ def scene_event(ui, message, frame, move, *, budget=4000, depth=None, return_pat
             key = canonical_json(emitted)
             if key == target:
                 return [*path, event] if return_path else answer
+            if diagnose and emitted is not None:
+                # Rank examples for the error message only. Never substitute a
+                # similar move, even if it contains the same steps reordered.
+                limit = min(512, len(key), len(target))
+                shared = next((i for i in range(limit) if key[i] != target[i]), limit)
+                if shared > longest:
+                    longest = shared
+                    closest = (canonical_json([*path, event])[:450], key[:450])
             if emitted is not None and fallback is None and key in legal:
                 fallback = [*path, event]
             if emitted is not None and not toggles:
@@ -315,7 +325,10 @@ def scene_event(ui, message, frame, move, *, budget=4000, depth=None, return_pat
         return fallback
     detail = ""
     if diagnose:
-        detail = f". Tried {calls} events. First actions and emitted moves: " + (
+        detail = f". Tried {calls} events."
+        if closest:
+            detail += f" Similar emission: {closest[0]} -> {closest[1]}."
+        detail += " First actions and emitted moves: " + (
             ", ".join(samples) if samples else "no actions offered")
         if selections_seen:
             detail += ". Selections: " + "; ".join(selections_seen)

@@ -224,6 +224,11 @@ PRESENTATION_REPAIR = output_object({
     })},
     "captions": TEXT_LIST,
 })
+GESTURE_REPAIR = output_object({
+    "first_divergence": {"type": "string", "minLength": 1},
+    "changes": {**PRESENTATION_REPAIR["properties"]["changes"], "minItems": 1},
+    "captions": TEXT_LIST,
+})
 VISUAL_REVIEW = output_object({
     "playability": TEXT_FIELD, "readability": TEXT_FIELD, "cover": TEXT_FIELD,
     **PRESENTATION_REPAIR["properties"],
@@ -1624,6 +1629,7 @@ class BuildAgent:
                 trace_build(row, "stage_output", stage=stage_name, session=session_index + 1,
                             output_bytes=len(raw.encode("utf-8")))
                 payload = json.loads(raw)
+                unchanged_presentation = False
                 if phase == -1:
                     try:
                         scope = payload.get("match_scope")
@@ -1785,6 +1791,7 @@ class BuildAgent:
                             patch, payload = payload, previous
                             payload = revise_fields(previous, patch, PRESENTATION_REPAIR)
                             payload["captions"] = patch["captions"] or previous["captions"]
+                            unchanged_presentation = payload == previous
                         if not payload["ui_instructions"].strip():
                             raise BuildError("Explain how to play using the controls your reducer offers.")
                         ui_source = (payload["helpers"] + "\nconst gameUI = {reduce(input, localState) {\n" +
@@ -1945,9 +1952,15 @@ class BuildAgent:
                         # Keep the rejected fields in memory, even before a valid draft exists.
                         # A repair must pass the full checks again, including an empty edit.
                         repairing = payload
-                        return ("Repair the Stage 3 presentation. The worker reported: " + str(exc)[:3000] +
-                                excerpt + guidance + " " + PRESENTATION_EDITS + "The reduce field is only the body of "
-                                "reduce(input, localState). Keep the other fields intact.", PRESENTATION_REPAIR)
+                        prompt = ("Repair the Stage 3 presentation. The worker reported: " + str(exc)[:3000] +
+                                  excerpt + guidance + " " + PRESENTATION_EDITS + "The reduce field is only the body of "
+                                  "reduce(input, localState). Keep the other fields intact.")
+                        if (unchanged_presentation and corrections >= 2
+                                and diagnostic.get("reason") == "unreachable_move"):
+                            # An explicit event path can fix the first miss without
+                            # changing code. Repeated misses need an actual edit.
+                            return ReviewTurn(prompt, GESTURE_REPAIR, [], effort="high")
+                        return prompt, PRESENTATION_REPAIR
                     if phase == 2:
                         return ("Translate the supplied arrays in order for all requested locales. Preserve "
                                 "placeholders and leave empty arrays empty. Previous failure: " + str(exc)[:1200]
@@ -2091,7 +2104,8 @@ class BuildAgent:
                         if repairing is not None:
                             # A fresh session has no record of the rejected output. The saved game
                             # draft may still have an older presentation if validation failed early.
-                            key = "rejected_presentation" if schema is PRESENTATION_REPAIR else "rejected_rules"
+                            key = ("rejected_presentation" if schema is PRESENTATION_REPAIR or schema is GESTURE_REPAIR
+                                   else "rejected_rules")
                             input_context[key] = repairing
                         input_context["authoring_stage"] = (
                             "Resume the in-progress build. Read relevant saved fields with read_game_draft "
