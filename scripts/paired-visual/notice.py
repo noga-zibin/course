@@ -131,6 +131,14 @@ def equipped_item_visible(image):
     return False
 
 
+def ios_store_ready(key, image):
+    if key == 'shop':
+        return not equipped_item_visible(image)
+    if key == 'shop+Manage equipped items':
+        return equipped_item_visible(image)
+    return True
+
+
 def toolbar_board_visible(image):
     # The toolbar can mount while the board is still loading. The middle
     # row of the finished board lies in this band on all three layouts,
@@ -272,6 +280,7 @@ def stale_chat_frame(key, image):
 # render can precede presentation by the simulator compositor.
 PRE_ACTION = {
     'ready': 'error',
+    'shop+Manage equipped items': 'shop',
     'shop+More+Saved looks': 'shop+More',
     'shop+More+Owned': 'shop+More',
     'shop+More+Milestone rewards': 'shop+More',

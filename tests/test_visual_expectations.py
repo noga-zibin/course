@@ -999,7 +999,8 @@ def test_ios_equipped_items_require_expanded_store_panel():
                 scale = 3 if size == 'phone' else 2
                 with image.resize((image.width*scale, image.height*scale), Image.Resampling.NEAREST) as device:
                     for frame in (image, device):
-                        assert notice.equipped_item_visible(frame) == (key != 'shop'), (size, key)
+                        assert notice.ios_store_ready('shop', frame) == (key == 'shop'), (size, key)
+                        assert notice.ios_store_ready('shop+Manage equipped items', frame) == (key != 'shop'), (size, key)
 
 
 def test_ios_toolbar_requires_board_below_loading_spinner():
