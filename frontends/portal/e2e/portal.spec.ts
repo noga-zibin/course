@@ -860,11 +860,18 @@ test('full localized instructions remain available between public turns, at game
   await page.screenshot({path:info.outputPath('instructions-replay-result.png')});
 });
 
-test('a delayed browser Back response cannot replace newer Matches navigation',async({page,request})=>{
+test('a delayed browser Back response cannot replace newer Matches navigation',async({page,request,isMobile})=>{
   const created=await game(request,uniqueName('Delayed history game'));
   const pass=page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true});
-  await page.goto(`/portal#game=${created.id}`).then(()=>expect(pass).toBeEnabled());
+  // The leaderboard loads separately and gives the desktop page room to scroll.
+  const leaderboard=page.getByTestId('game-leaderboard');
+  await page.goto(`/portal#game=${created.id}`)
+    .then(()=>leaderboard.waitFor({state:'visible'}))
+    .then(()=>expect(pass).toBeEnabled());
   await showFully(pass);
+  if(!isMobile){
+    await expect(leaderboard).toBeInViewport({ratio:1});
+  }
   await pass.click().then(()=>expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeEnabled());
   await expect(page).toHaveURL(/\/match\/[a-z]+$/);
   const savedId=await currentMatchId(page);
