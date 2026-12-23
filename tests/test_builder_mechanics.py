@@ -112,6 +112,10 @@ def test_case_trace_binds_requests_independently_of_final_assertion(draft, cases
     cases[0]["script"] = original.replace("r.seat===1", "r.seat===0")
     failed = verify(draft, CHECKLIST, cases)
     assert not failed["ok"] and failed["failed_requests_hash"] == expected
+    assert failed["assertion_failed"] is True
+    cases[0]["script"] = "yield {move:{cell:4}}; throw Error('assertion failed');"
+    thrown = verify(draft, CHECKLIST, cases)
+    assert thrown["failed_requests_hash"] == expected and "assertion_failed" not in thrown
 
 
 def test_edge_action_identity_includes_setup_queries_actor_and_move(draft, cases):

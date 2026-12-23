@@ -548,6 +548,10 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
                     sample.update(ui_path=_excerpt(path, 2000), enabled_before_each_event=_excerpt(controls, 2000))
                 return sample, budget
             if request is not True:
+                # Only a completed, explicitly false assertion is useful for
+                # comparing expectations across two versions of the rules.
+                if request is False:
+                    failure["assertion_failed"] = True
                 raise ValueError("Mechanic assertion failed. Return boolean true after checking the result.")
             final = "reject" if negative else "move"
             if target is None or final not in target[3]:

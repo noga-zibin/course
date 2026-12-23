@@ -682,10 +682,16 @@ class BuildTeam:
         detail = diagnostic({**report, "case": number})
         error = f"Retained case {number} failed. Inspect read_mechanic_case({number}). " + detail
         self.trace("retained_case_failed", case=number)
+        if number in self.wrong_expectations:
+            # A disputed assertion can follow a broken path in suite order.
+            # Audit it separately, then check the entire retained set again.
+            if self._audit_failure(draft, {**report, "case": number}, retained=True) is not None:
+                return self._preflight_paths(draft, reason)
+            raise ValueError(error)
         before = (original.get("unit_tests") or {}).get("move_schema")
         after = (draft.get("unit_tests") or {}).get("move_schema")
         dependency = (case_hash, self.rules_key(draft), digest(after), number)
-        if (len(retained) < 2 or number not in recorded or number in self.wrong_expectations
+        if (len(retained) < 2 or number not in recorded
                 or number in self.invalid_fixtures or self.reviews + 1 >= MAX_REVIEWS
                 or not before or not after or digest(before) == digest(after)
                 or dependency in self.declined_dependencies):
@@ -703,7 +709,7 @@ class BuildTeam:
                                     "schema_dependency": explanation})
         return paths | {number}, reason + "\n" + explanation
 
-    def _audit_failure(self, draft, report):
+    def _audit_failure(self, draft, report, *, retained=False):
         """Audit stale provisional cases or a specific expectation disputed in review."""
         index = report.get("case")
         if (type(index) is not int or not 1 <= index <= len(self.cases) or self.revision
@@ -721,6 +727,7 @@ class BuildTeam:
             self.trace("audit_invalid_paths", case=index, count=len(paths))
             self._write_tests(draft, additions=reason + "\n" + diagnostic(report), rebuild=paths)
             self.invalid_paths.clear()
+            self.wrong_expectations.clear()
             self.path_baseline = None
             return self.results[False][1]
         newly_legal = None
@@ -737,10 +744,19 @@ class BuildTeam:
             task = "Audit one failing provisional case written before another section led to a rules repair."
         else:
             return None
+        if self.path_baseline and self.path_baseline[1] != digest(self.cases):
+            raise ValueError("The reviewed suite changed before the assertion repair.")
         self.repair()
         assertion_only = bool(disputed and not newly_legal)
         self.trace("audit_rejection" if newly_legal else "audit_expectation" if disputed else "audit_provisional",
                    case=index)
+
+        # A retained case must run before the known broken paths. Its evidence
+        # is diagnostic only. _write_tests requires a full replay afterwards.
+        replay_index = 1 if retained else index
+
+        def first_case(suite):
+            return [suite[index - 1], *suite[:index - 1], *suite[index:]]
 
         def replay_replacement(result):
             replacement = edit_assertion(case, result["edits"]) if assertion_only else dict(result["replacement"])
@@ -752,9 +768,9 @@ class BuildTeam:
             revised = list(self.cases)
             revised[index - 1] = replacement
             checks.validate_cases(self.plan["mechanics"], revised)
-            replay = checks.verify(draft, self.plan["mechanics"], revised)
+            replay = checks.verify(draft, self.plan["mechanics"], first_case(revised) if retained else revised)
             if newly_legal:
-                if not any(item.get("case") == index and item.get("target_key") == newly_legal
+                if not any(item.get("case") == replay_index and item.get("target_key") == newly_legal
                            for item in replay.get("evidence", [])):
                     raise ValueError("Replay the identical prefix and exact newly legal action. " + diagnostic(replay))
             elif not disputed and not replay["ok"]:
@@ -795,24 +811,40 @@ class BuildTeam:
             raise ValueError(problem + ": " + result["justification"][:1400])
         revised, replay = accepted[1] if accepted and accepted[0] == result else replay_replacement(result)
         replacement = revised[index - 1]
+        comparison = {}
         if assertion_only:
             trace = next((item.get("requests_hash") for item in replay.get("evidence", [])
-                          if item.get("case") == index), None)
+                          if item.get("case") == replay_index), None)
             if trace != disputed["trace"]:
-                # A later failing case is unrelated to this trace discrepancy.
-                if trace:
-                    same = trace == report.get("failed_requests_hash")
-                    self.trace("assertion_path_changed", case=index, matches_failed_attempt=same)
-                    detail = ("The original test already generated different requests under the revised rules."
-                              if same else "Check the setup, view queries, actions and gestures.")
-                else:
-                    detail = diagnostic(replay)
-                raise ValueError(f"Case {index} must pass on the identical sequence of case requests. " + detail)
+                # An observation-driven script can take a different path after
+                # the rule fix. Require identical requests *within each ruleset*
+                # and opposite boolean results on both, including the old bug.
+                same = bool(trace and trace == report.get("failed_requests_hash"))
+                if same and report.get("assertion_failed") is True and self.path_baseline:
+                    original = self.path_baseline[0]
+                    reverse = checks.verify(original, self.plan["mechanics"], first_case(revised))
+                    if (reverse.get("ok") is False and reverse.get("case") == 1
+                            and reverse.get("assertion_failed") is True
+                            and reverse.get("failed_requests_hash") == disputed["trace"]):
+                        comparison = {"assertion_replay": {
+                            "original_requests": disputed["trace"], "repaired_requests": trace}}
+                        self.trace("assertion_replay_verified", case=index)
+                if not comparison:
+                    if trace:
+                        self.trace("assertion_path_changed", case=index, matches_failed_attempt=same)
+                        detail = ("The original test already generated different requests under the revised rules."
+                                  if same else "Check the setup, view queries, actions and gestures.")
+                    else:
+                        detail = diagnostic(replay)
+                    raise ValueError(f"Case {index} must pass on the identical sequence of case requests. " + detail)
         self.prior_findings.append({"area": "tests", "case": index, "original": case, "replacement": replacement,
-                                    "justification": result["justification"][:1200]})
+                                    "justification": result["justification"][:1200], **comparison})
         self.provisional_sources.pop(index, None)
         self.wrong_expectations.pop(index, None)
         self.cases = revised
+        if self.path_baseline:
+            original, _, recorded = self.path_baseline
+            self.path_baseline = (original, digest(revised), recorded)
         self.results.clear()
         return replay
 
@@ -1040,8 +1072,7 @@ class BuildTeam:
                     self.wrong_expectations = {i: {**authorized[i], "rejection_keys": rejection_keys.get(i, [])}
                                                for i in disputed}
                     self.invalid_paths = {i: authorized[i] for i in paths}
-                    if paths:
-                        self.path_baseline = (json.loads(encode(logic_fields(draft))), digest(self.cases), set(traces))
+                    self.path_baseline = (json.loads(encode(logic_fields(draft))), digest(self.cases), set(traces))
             if flagged and not revision:
                 actual = {item["case"] for item in report.get("evidence", []) if "fixture" in item}
                 if all(type(i) is int and i in actual for i in flagged):

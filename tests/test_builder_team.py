@@ -972,7 +972,8 @@ def test_provisional_test_is_repaired_before_replacing_original(monkeypatch, out
     assert build.count == 1 and build.authorized is None
 
 
-@pytest.mark.parametrize("mode", ["allow", "same_rules", "changed_case", "wrong_index", "no_trace", "different_moves"])
+@pytest.mark.parametrize("mode", ["allow", "same_rules", "changed_case", "wrong_index", "no_trace", "different_moves",
+                                  "dynamic", "old_still_passes", "old_path_changed", "old_error", "new_error"])
 def test_only_disputed_assertion_on_identical_requests_can_change(monkeypatch, mode):
     base = dict(mechanic=1, players=2, seed=7)
     cases = [dict(base, kind=kind, script=kind) for kind in ("positive", "negative", "edge")]
@@ -989,6 +990,9 @@ def test_only_disputed_assertion_on_identical_requests_can_change(monkeypatch, m
         if data["candidate"]["server_code"] == "old":
             return json.dumps({"approved": False, "findings": ["Wrong total"], "repair": "rules",
                                "wrong_expectations": [4 if mode == "wrong_index" else 3]})
+        if mode == "dynamic":
+            assert data["prior_findings"][-1]["assertion_replay"] == {
+                "original_requests": "original", "repaired_requests": "changed"}
         assert data["prior_findings"][-1]["original"] == cases[2]
         assert data["prior_findings"][-1]["replacement"]["script"] == "corrected"
         return json.dumps({"approved": True, "findings": [], "repair": "none", "evidence": ["Correct total"]})
@@ -996,6 +1000,15 @@ def test_only_disputed_assertion_on_identical_requests_can_change(monkeypatch, m
     def verify(inputs, mechanics, suite, *, ui=False):
         if ui and mode == "no_trace":
             return {"ok": True, "evidence": [{"case": 3}]}
+        if not ui and mode in ("dynamic", "old_still_passes", "old_path_changed", "old_error", "new_error"):
+            if inputs["server_code"] == "old":
+                assert suite[0]["script"] == "corrected"
+                return {"ok": mode == "old_still_passes", "case": 1, "assertion_failed": mode != "old_error",
+                        "failed_requests_hash": "changed" if mode == "old_path_changed" else "original"}
+            if suite[2]["script"] != "corrected":
+                return {"ok": False, "case": 3, "assertion_failed": mode != "new_error",
+                        "failed_requests_hash": "changed"}
+            return {"ok": True, "evidence": [{"case": 3, "requests_hash": "changed"}]}
         if not ui and suite[2]["script"] != "corrected":
             return {"ok": False, "case": 3, "error": "failed assertion"}
         if not ui and mode == "different_moves":
@@ -1013,7 +1026,7 @@ def test_only_disputed_assertion_on_identical_requests_can_change(monkeypatch, m
         draft["server_code"] = "repaired"
     if mode == "changed_case":
         build.cases = [*cases[:2], {**cases[2], "seed": 8}]
-    if mode != "allow":
+    if mode not in ("allow", "dynamic"):
         with pytest.raises(ValueError, match="failed assertion|identical sequence") as error:
             build.validate(draft)
         assert "unrelated failure" not in str(error.value)
@@ -1022,6 +1035,56 @@ def test_only_disputed_assertion_on_identical_requests_can_change(monkeypatch, m
     build.validate(draft)
     assert build.cases[2] == {**cases[2], "script": "corrected"}
     assert build.authorized is None and not build.wrong_expectations
+    build.review(draft, {})
+    assert build.authorized == team.digest(draft)
+
+
+def test_disputed_assertions_on_both_sides_of_a_broken_path_are_audited(monkeypatch):
+    cases = [dict(mechanic=1, players=2, seed=7, kind=k, script=k) for k in ("positive", "negative", "edge")]
+    fixed = [{**case, "script": case["kind"] + "-fixed"} for case in cases]
+    expected = [fixed[0], fixed[2], fixed[1]]
+    draft = {"server_code": "old", "declarative_ui": {}}
+
+    def respond(_instructions, prompt, **options):
+        data = json.loads(prompt)
+        if options["schema"] == team.AUDIT_ASSERTION:
+            script = data["original"]["script"]
+            return json.dumps({"decision": "stale_test", "justification": "Correct the expected result.",
+                               "edits": [{"find": script, "replace": script + "-fixed"}]})
+        if options["schema"] == team.SUITE:
+            assert data["invalid_paths"] == [cases[1]] and data["existing_cases"] == expected[:2]
+            assert options["advance"](json.dumps({"cases": [fixed[1]], "defect": ""})) is None
+            return "{}"
+        assert options["security_review"]
+        if data["candidate"]["server_code"] == "old":
+            return json.dumps({"approved": False, "findings": ["Correct choices"], "repair": "rules",
+                               "invalid_paths": [2], "wrong_expectations": [1, 3]})
+        assert data["cases"] == expected
+        assert [f["case"] for f in data["prior_findings"] if "case" in f] == [1, 3]
+        return json.dumps({"approved": True, "findings": [], "repair": "none", "evidence": ["Verified"]})
+
+    def verify(inputs, mechanics, suite, *, ui=False):
+        evidence = []
+        for index, case in enumerate(suite, 1):
+            if inputs["server_code"] == "new" and case in cases:
+                return {"ok": False, "case": index, "evidence": evidence}
+            evidence.append({"case": index, "requests_hash": case["kind"]})
+        return {"ok": True, "evidence": evidence}
+
+    def preflight(inputs, mechanics, suite, first, *, ui):
+        assert first == 2 and suite[:2] == [cases[1], fixed[0]]
+        return {"ok": False, "case": 3} if suite[2] == cases[2] else None
+
+    build = host(respond)
+    build.lock({"mechanics": ["Choices"]})
+    build.cases = list(cases)
+    monkeypatch.setattr(team.checks, "verify", verify)
+    monkeypatch.setattr(team.checks, "diagnose_repair", preflight)
+    with pytest.raises(ValueError, match="Correct choices"):
+        build.review(draft, {})
+    draft["server_code"] = "new"
+    assert build.validate(draft)["ok"] and build.cases == expected
+    assert build.authorized is None and not build.wrong_expectations and not build.invalid_paths
     build.review(draft, {})
     assert build.authorized == team.digest(draft)
 
