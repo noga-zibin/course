@@ -170,7 +170,10 @@ test('Google contact import retries an interrupted upload and shows matched cont
     return route.fulfill({json:{connections:[{names:[{displayName:'Private contact name'}],emailAddresses:[{value:'Friend@Example.org'}]},
       {names:[{displayName:'Unselected'}],emailAddresses:[{value:'other@example.org'}]}]}});
   });
-  await page.route('**/messenger/contacts',route=>{
+  // Keep the pending selection visible until it has been captured on both viewport sizes.
+  let releaseUpload!:()=>void;
+  const pendingUpload=new Promise<void>(resolve=>{releaseUpload=resolve;});
+  await page.route('**/messenger/contacts',async route=>{
     if(route.request().method()==='DELETE'){
       deletes++;
       saved=false;
@@ -180,7 +183,10 @@ test('Google contact import retries an interrupted upload and shows matched cont
     expect(route.request().method()).toBe('PUT');
     expect(route.request().postDataJSON()).toEqual({contacts:[{name:'Private contact name',identifiers:['friend@example.org']}]});
     saved=true;
-    if(uploads===1)return route.abort('connectionreset');
+    if(uploads===1){
+      await pendingUpload;
+      return route.abort('connectionreset');
+    }
     return route.fulfill({json:{saved:true}});
   });
   await page.route('**/messenger/contacts/refresh',route=>{
@@ -219,9 +225,20 @@ test('Google contact import retries an interrupted upload and shows matched cont
   await first.click();
   await expect(first).toBeChecked();
   await expect(second).not.toBeChecked();
-  await expect(page.getByRole('button',{name:'Import selected (1)',exact:true})).toBeInViewport({ratio:1});
+  const importSelected=page.getByRole('button',{name:'Import selected (1)',exact:true});
+  await expect(importSelected).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('contact-selected-for-upload.png')});
-  await page.getByRole('button',{name:'Import selected (1)',exact:true}).click();
+  try{
+    await importSelected.click();
+    await expect.poll(()=>uploads).toBe(1);
+    await expect(importSelected).toHaveAttribute('aria-busy','true');
+    await expect(importSelected).toBeDisabled();
+    await expect(page.getByRole('button',{name:'Cancel',exact:true})).toBeDisabled();
+    await expect(first).toBeChecked();
+    await expect(second).not.toBeChecked();
+    await expect(importSelected).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('contact-upload-pending.png')});
+  }finally{releaseUpload();}
   await expect(page.getByText('BuildPlay friend',{exact:true})).toBeVisible();
   await expect(page.getByText('1 on BuildPlay · 0 to invite')).toBeVisible();
   await showFully(page.getByText('BuildPlay friend',{exact:true}));
