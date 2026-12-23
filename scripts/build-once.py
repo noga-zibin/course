@@ -149,6 +149,8 @@ def main():
     parser.add_argument('--trusted-handoff', action='store_true',
                         help='Simulate the worker handoff for a synthetic trusted manual request')
     parser.add_argument('--check-tools', action='store_true', help='Check sandbox and rendering before authoring')
+    parser.add_argument('--single-session', action='store_true',
+                        help='Also require a single uninterrupted lead author session')
     parser.add_argument('--store', type=Path, help='Save in a new private .sexp file outside the checkout')
     repair = parser.add_mutually_exclusive_group()
     repair.add_argument('--revise-rules', action='store_true',
@@ -249,6 +251,7 @@ def run(work, sock, args):
             creation_units.append(unit)
         args_cli = command(unit, **kwargs)
         runtime = next(arg for arg in args_cli if arg.startswith("RuntimeMaxSec="))
+        assert runtime == f"RuntimeMaxSec={cli.CREATION_SECONDS + 60 if kwargs.get('creation') else 2700}"
         note('session', unit=unit, creation=bool(kwargs.get("creation")), runtime=runtime,
              paired=bool(kwargs.get("paired_specialist")))
         return ['sudo','-n', *args_cli]
@@ -304,11 +307,16 @@ def run(work, sock, args):
         return check(method, params)
     cli.is_compaction = usage
     corrections = interruptions = tester_interruptions = 0
+    author_indices = []
+    deadlines = set()
     specialists = []
     decisions = []
     coverage = set()
     def trace(row, action, **fields):
         nonlocal corrections, interruptions, tester_interruptions
+        if action == "author_session":
+            assert fields["session"] == len(author_indices) + 1
+            author_indices.append(len(units))
         if action == "specialist":
             specialists.append(fields["role"])
         if action == "review_decision":
@@ -393,6 +401,12 @@ def run(work, sock, args):
     agent.prepare_candidate = measured_candidate
     original_respond = agent.respond
     def respond(*a, **options):
+        # Catalog selection runs before the creation clock starts. All following
+        # sessions, including specialists and resumed leads, share its deadline.
+        if author_indices and not args.revision:
+            deadline = options["creation_deadline"]
+            assert 0 < deadline - time.monotonic() <= cli.CREATION_SECONDS
+            deadlines.add(deadline)
         call_tool = options.get('call_tool')
         if call_tool:
             def measured_tool(name, arguments):
@@ -514,16 +528,22 @@ def run(work, sock, args):
                 assert game.import_package['translations'][locale] == text.model_dump()
         else:
             assert previews and coverage == {False, True} and 'tests' in specialists
-        assert creation_units == ([] if args.revision else [units[1]])
+        assert 1 <= len(author_indices) <= builder.AUTHOR_PLAY_SESSIONS and author_indices[0] == 1
+        assert len(set(units)) == len(units) == 1 + len(author_indices) + len(specialists)
+        assert creation_units == ([] if args.revision else [units[i] for i in author_indices])
+        assert len(deadlines) == (0 if args.revision else 1)
         assert len(models) == len(units)
-        assert not interruptions and len(units) == 2 + len(specialists), "Expected one catalog check and author session"
         assert len(specialists) <= builder.MAX_SPECIALISTS and "review" in specialists
         assert decisions and decisions[-1] and len(decisions) <= builder.MAX_REVIEWS
         assert "/game-test/publish" in operations
         assert args.players is None or args.players in seats
         if args.verify_seed is not None:
             check_seed(game, args.verify_seed)
-        note('passed')
+        resumed = len(author_indices) > 1 or bool(interruptions)
+        note('authoring', sessions=len(author_indices), resumed=resumed, interruptions=interruptions)
+        if args.single_session:
+            assert not resumed, "Expected one uninterrupted author session"
+        note('passed', resumed=resumed)
     finally:
         server.should_exit = True
         thread.join(timeout=5)
