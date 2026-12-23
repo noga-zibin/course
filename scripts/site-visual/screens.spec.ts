@@ -1,6 +1,6 @@
 import {challengeGame,stubDailyChallenge} from './daily-challenge';
 import {test,expect,type Page} from '@playwright/test';
-import {createUser,loginAs,uniqueName,stubEmptyInbox,selectDrawerItem,showFully,waitForStoreAvatars} from './helpers';
+import {createUser,createUserWithFixedAvatar,loginAs,uniqueName,stubEmptyInbox,selectDrawerItem,showFully,waitForStoreAvatars} from './helpers';
 
 // Other shards create and withdraw games while this journey scrolls. Use
 // fixed rows with enough cards to keep horizontal paging on large screens.
@@ -535,24 +535,31 @@ test('Build history, game link, delete confirmation, detailed response and attac
 });
 
 test('avatar picker loads distinct artwork, saves a choice and shows it after reload',async({page,request},info)=>{
-  await loginAs(page,await createUser(request,uniqueName('Avatar owner')));
+  await loginAs(page,await createUserWithFixedAvatar(request,'Sam'));
   await stubDailyChallenge(page,'not_played');
   await page.route('**/v2/games/carousels',route=>route.fulfill({json:[]}));
-  const images=['ant','bat','bee','butterfly','canary'].map(name=>'/static/avatars/shop/'+name+'.png');
+  const images=['cat','fox','bear','bunny','frog'].map(name=>`/static/avatars/users/${name}/${name}-natural-party-hat-happy.png`);
   const consent=await manualDiagnostics(page);
-  let chosen=images[0],attempt=0;
+  let attempt=0;
   let avatarLoad=Promise.resolve();
   await page.route('**/me/avatar',async route=>{
-    if(route.request().method()==='POST'){
-      chosen=route.request().postDataJSON().picture_url;
-      return route.fulfill({json:{picture_url:chosen}});
-    }
+    // Persist the choice on the disposable server. The portrait refresh and
+    // the reopened picker must read the same account after the page reloads.
+    if(route.request().method()==='POST')return route.continue();
     await avatarLoad;
     if(!attempt++)return route.fulfill({status:400,json:{detail:'Cannot load pictures'}});
-    return route.fulfill({json:{catalog:images.map(picture_url=>({picture_url,owned:true,selected:picture_url===chosen}))}});
+    const response=await route.fetch();
+    const panel=await response.json();
+    const catalog=panel.catalog.filter((entry:{picture_url:string})=>images.includes(entry.picture_url));
+    return route.fulfill({response,json:{...panel,catalog}});
   });
   const picker=page.getByTestId('avatar-picker');
   const portrait=page.getByRole('button',{name:'Change profile picture',exact:true});
+  const expectPortrait=async(url:string)=>{
+    const picture=portrait.locator('img');
+    await expect(picture).toHaveAttribute('src',new URL(url,page.url()).href);
+    await picture.evaluate((image:HTMLImageElement)=>image.decode());
+  };
   const choice=(i:number)=>picker.getByTestId('avatar-choice-'+images[i]);
   await page.goto('/portal').then(()=>expectDailyChallengeCover(page));
   for(let i=0;i<3;i++){
@@ -566,6 +573,7 @@ test('avatar picker loads distinct artwork, saves a choice and shows it after re
       }
       await selectDrawerItem(page,'account');
       await expect(portrait).toHaveAttribute('aria-expanded','false');
+      await expectPortrait(images[i===2?1:0]);
       await expect(picker).toHaveCount(0);
       await portrait.click();
       await expect(portrait).toHaveAttribute('aria-expanded','true');
@@ -604,12 +612,14 @@ test('avatar picker loads distinct artwork, saves a choice and shows it after re
       await expect(picker).toBeInViewport({ratio:1});
       if(i===1){
         await page.screenshot({path:info.outputPath('avatar-before-selection.png')});
-        await choice(1).click();
+        await choice(1).click().then(()=>expectPortrait(images[1]));
       }
       await expect(choice(1)).toHaveAccessibleName('Current picture');
+      await expectPortrait(images[1]);
       // Guard against duplicated account sections after the grid updates.
       await showFully(picker);
       await expect(picker).toBeInViewport({ratio:1});
+      await expect(portrait).toBeInViewport({ratio:1});
       await expect(page.getByRole('heading',{name:'Automatic error reports',exact:true})).toHaveCount(1);
       await expect(page.getByRole('heading',{name:'Push notifications',exact:true})).toHaveCount(1);
       await expect(choice(1)).toBeInViewport({ratio:1});
