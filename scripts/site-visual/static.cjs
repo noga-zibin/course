@@ -11,9 +11,21 @@ const source=fs.readFileSync(picker,'utf8');
 const draw='Math.random() * candidates.length';
 if(source.split(draw).length!==2)throw Error('Account picture sampler changed');
 fs.writeFileSync(picker,source.replace(draw,'0.5 * candidates.length'.padEnd(draw.length)));
+
+// The build serializes the HTTP classifier into worker.js. That worker has
+// no access to the page's Istanbul counters. Give the generator the original
+// module while keeping the shared script instrumented for all page clients.
+const generator='tools/portal-web-assets.mjs';
+const generatorSource=fs.readFileSync(generator,'utf8');
+const outbox='static/shared/bug-report-outbox.js';
+const workerImport=`'../${outbox}'`;
+if(generatorSource.split(workerImport).length!==2)throw Error('Worker reporting import changed');
+fs.copyFileSync(outbox,'tools/visual-worker-outbox.cjs');
+fs.writeFileSync(generator,generatorSource.replace(workerImport,"'./visual-worker-outbox.cjs'"));
+
 for(const file of ['tools/portal-startup.js','static/declarative-ui.js','static/i18n.js',
   'static/site-bug-report.js','static/tutorial-frame.js','static/shared/activity-timestamp.js',
-  'static/shared/bug-report-outbox.js','static/shared/call-engine.js','static/shared/native-call.js','static/shared/device-storage.js']){
+  outbox,'static/shared/call-engine.js','static/shared/native-call.js','static/shared/device-storage.js']){
   const instrument=createInstrumenter({compact:true,coverageGlobalScope:'globalThis',coverageGlobalScopeFunc:false});
   const source=fs.readFileSync(file,'utf8');
   let code=instrument.instrumentSync(source,file);
