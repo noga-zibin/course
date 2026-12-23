@@ -1080,9 +1080,6 @@ test('guest identity survives reload, shared navigation stays responsive, and bu
   await expect(page.getByText('Choose a game to start your first match, or enter an invite code above.',{exact:true})).toBeInViewport({ratio:1});
   await selectDrawerItem(page,'account');
   const privacy=page.getByRole('button',{name:'Privacy',exact:true});
-  // The avatar grid replaces a short loading notice above the footer.
-  // Wait for its rows before scrolling, or Privacy moves below the fold.
-  await expect(page.getByTestId('avatar-picker').getByRole('button').first()).toBeVisible();
   await showFully(privacy);
   await expect(privacy).toBeInViewport({ratio:1});
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();

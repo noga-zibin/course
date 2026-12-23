@@ -465,18 +465,26 @@ test('match menu opens inbox and account while the bug form opens from the heade
   const response=await request.get(`/users/${user.id}`,{headers:{'X-User-Id':user.id,'X-User-Password':user.password}});
   expect(response.ok()).toBeTruthy();
   const profile=await response.json();
-  await page.route(`**/users/${user.id}`,route=>route.fulfill({json:{...profile,token_balance:hugeBalance,picture_url:avatar}}));
+  let pictureUrl=avatar;
+  await page.route(`**/users/${user.id}`,route=>route.fulfill({json:{...profile,token_balance:hugeBalance,picture_url:pictureUrl}}));
   await page.route('**/users/me/notifications?*',route=>route.fulfill({json:notificationPage(1)}));
-  await page.route('**/me/avatar',route=>route.request().method()==='POST'
-    ? route.fulfill({json:{...user,picture_url:route.request().postDataJSON().picture_url}})
-    : route.fulfill({json:{
-    picture_url:avatar,
-    catalog:[
-      {picture_url:avatar,owned:true,selected:true},
-      {picture_url:avatar+'#locked',owned:false,selected:false},
-      ...Array.from({length:98},(_,index)=>({picture_url:avatar+'#owned-'+index,owned:true,selected:false})),
-    ],
-  }}));
+  await page.route('**/me/avatar',route=>{
+    if(route.request().method()==='POST'){
+      pictureUrl=route.request().postDataJSON().picture_url;
+      return route.fulfill({json:{...user,picture_url:pictureUrl}});
+    }
+    return route.fulfill({json:{
+      picture_url:pictureUrl,
+      catalog:[
+        {picture_url:avatar,owned:true,selected:pictureUrl===avatar},
+        {picture_url:avatar+'#locked',owned:false,selected:false},
+        ...Array.from({length:98},(_,index)=>{
+          const url=avatar+'#owned-'+index;
+          return {picture_url:url,owned:true,selected:pictureUrl===url};
+        }),
+      ],
+    }});
+  });
   await stubAccountCatalog(page.context());
   const start=page.getByRole('button',{name:'Pass and play',exact:true});
   await page.goto('/portal#local').then(()=>expect(start).toBeInViewport({ratio:1}));
@@ -506,6 +514,13 @@ test('match menu opens inbox and account while the bug form opens from the heade
   await expect(page.getByRole('heading',{name:user.display_name,exact:true})).toBeVisible();
   await expect(page.getByText(new RegExp(`${hugeBalance} tokens`))).toBeVisible();
   const avatars = page.getByTestId('avatar-picker');
+  const portrait = page.getByRole('button',{name:'Change profile picture',exact:true});
+  await expect(portrait).toHaveAttribute('aria-expanded','false');
+  await expect(avatars).toHaveCount(0);
+  await portrait.focus();
+  await page.keyboard.press('Enter');
+  await expect(portrait).toHaveAttribute('aria-expanded','true');
+  await expect(avatars.getByRole('heading',{name:'Change profile picture',exact:true})).toBeVisible();
   const choices = avatars.locator('[data-testid^="avatar-choice-"]');
   await expect(avatars.getByRole('button',{name:'Current picture',exact:true})).toBeVisible();
   await expect(avatars.getByTestId('avatar-choice-'+avatar+'#locked')).toHaveCount(0);
@@ -517,7 +532,13 @@ test('match menu opens inbox and account while the bug form opens from the heade
   await choices.nth(1).click();
   await expect(choices.nth(1)).toHaveAccessibleName('Current picture');
   expect(await choiceIds()).toEqual(initialChoices);
+  await expect(portrait.locator('img')).toHaveAttribute('src',initialChoices[1]!.replace('avatar-choice-',''));
   await expect(page.getByTestId('bug-report-button')).toHaveCount(0);
+  await closeTopDialog(page);
+  await openMatchMenu(page);
+  await account.click();
+  await expect(portrait).toHaveAttribute('aria-expanded','false');
+  await expect(avatars).toHaveCount(0);
   await closeTopDialog(page);
   const preview=page.getByRole('img',{name:'Screenshot captured before opening this report',exact:true});
   await page.getByTestId('bug-report-button').click().then(async()=>{

@@ -1,4 +1,4 @@
-import {expectPickerPictures,stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
+import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {createUser,loginAs,selectDrawerItem,showFully} from './helpers';
 import {test,expect,type Page,type APIRequestContext} from '@playwright/test';
 
@@ -16,8 +16,6 @@ async function expectBalance(page:Page,amount:number,visit:string){
   // navigation. A balance alone can still be visible after an image failed.
   const portrait=page.getByTestId('account-profile-card').locator('img').first();
   await portrait.evaluate((image:HTMLImageElement)=>image.decode());
-  await expectPickerPictures(page);
-  await expect(page.getByTestId('avatar-picker').getByRole('button').first()).toBeVisible();
   await balance.scrollIntoViewIfNeeded();
   await expect(balance).toBeInViewport({ratio:1});
   const deletion=page.getByRole('button',{name:'Request account deletion',exact:true});

@@ -92,10 +92,10 @@ function PhoneCountryPicker({country, locale, onSelect}: {
   </View>;
 }
 
-function AccountPortrait({picture,baseUrl}:{picture:string;baseUrl:string}) {
+function AccountPortrait({picture,baseUrl}:{picture?:string;baseUrl:string}) {
   const [failed,setFailed]=useState(false);
   let uri='';
-  try{uri=new URL(picture,baseUrl).href;}catch{}
+  try{if(picture)uri=new URL(picture,baseUrl).href;}catch{}
   if(uri&&!failed)return <Image source={{uri}} accessible={false} onError={()=>setFailed(true)} style={{width:'100%',height:'100%'}}/>;
   return <View testID="account-portrait-fallback" style={{flex:1,alignItems:'center',justifyContent:'center'}}>
     <NavigationGlyph kind="account" size={28} color="#192438"/>
@@ -126,6 +126,8 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
     current.current={...current.current,dialog:current.current.dialog+1};
   },[]);
   const epoch=current.current.epoch;
+  const [avatarPickerEpoch,setAvatarPickerEpoch]=useState<number|null>(null);
+  const avatarPickerOpen=visible&&avatarPickerEpoch===epoch;
   useEffect(()=>{++revision.current;setMethod('');setName(p.account?.display_name||'');setIdentifier('');setVerification('');setCode('');setError('');setCodeRequestError('');setConfirmDeletion(false);setConfirmLink(null);setApprovedLink(null);setPrivacy(false);setMagicSent(false);},[visible,scope]);
   const [success,setSuccess]=useState('');
   const savedLinks=p.account?.linked??p.account?.linked_accounts;
@@ -351,9 +353,17 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
         <Row style={narrowProfile?{flexDirection:'column',alignItems:'stretch',flexWrap:'nowrap'}:undefined}>
           <Row>
             <PresenceDot id={p.account.canonical_user_id||p.account.id}/>
-            {p.account.picture_url&&<CosmeticFrame id={p.profile?.frame} size={52}>
-              <AccountPortrait key={JSON.stringify([p.baseUrl,p.account.id,p.account.picture_url])} picture={p.account.picture_url} baseUrl={p.baseUrl}/>
-            </CosmeticFrame>}
+            <Pressable testID="account-avatar-button" accessibilityRole="button"
+              accessibilityLabel={copyText('Change profile picture')} accessibilityState={{expanded:avatarPickerOpen}}
+              onPress={()=>setAvatarPickerEpoch(avatarPickerOpen?null:epoch)}
+              style={({pressed,focused}:any)=>({flexDirection:'row',alignItems:'center',gap:4,borderRadius:8,
+                backgroundColor:pressed?colors.raised:undefined,outlineColor:colors.blue,
+                outlineStyle:'solid',outlineWidth:focused?2:0})}>
+              <CosmeticFrame id={p.profile?.frame} size={52}>
+                <AccountPortrait key={JSON.stringify([p.baseUrl,p.account.id,p.account.picture_url])} picture={p.account.picture_url} baseUrl={p.baseUrl}/>
+              </CosmeticFrame>
+              <NavigationGlyph kind={avatarPickerOpen?'chevronUp':'chevronDown'} size={16}/>
+            </Pressable>
           </Row>
           <View style={{flex:narrowProfile?undefined:1,gap:4,minWidth:0}}>
             <Title small><CosmeticName color={p.profile?.name_color} effect={p.profile?.name_effect}>{p.account.display_name}</CosmeticName></Title>
@@ -361,6 +371,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
           </View>
         </Row>
       </ProfileBackdrop>
+      {avatarPickerOpen&&<AvatarPicker key={epoch}/>}
       <Row><Button compact secondary onPress={()=>{setProfileError('');setEditing(!editing);}}>{t('ui.auth.edit_name','Edit profile')}</Button><Button compact secondary onPress={()=>act(async()=>{await p.actions.logout();onClose();})}>{t('ui.auth.log_out','Log out')}</Button></Row>
       {sharedReview?<Copy small>{copyText('Shared review account. Use test data only.')}</Copy>:deletion.pending?<AccountDeletionStatus onUndo={()=>act(()=>p.actions.cancelAccountDeletion())}/>:confirmDeletion?<View testID="account-deletion-confirmation" style={{gap:14}}>
         <Title small>{copyText('Delete this account?')}</Title>
@@ -382,7 +393,6 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
     {visible&&(p.account?<BuildSharingSettings key={scope} base={p.baseUrl} account={p.account}/>
       :<AutomaticSettings key={scope} base={p.baseUrl} account={null}/>)}
     {p.account&&<NotificationPreferences/>}
-    {p.account&&<AvatarPicker key={p.account.id}/>}
 
     {!required&&savedAccounts}
     {p.account&&!sharedReview&&<>

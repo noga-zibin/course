@@ -68,6 +68,7 @@ test('players can read Privacy offline from the translated account dialog',async
   expect((await saved).ok()).toBeTruthy();
   await expect(page.locator('html')).toHaveAttribute('lang','fr');
   const picker=page.getByTestId('avatar-picker');
+  await page.getByTestId('account-avatar-button').click();
   await expectPickerPictures(page);
   await expect(picker.getByRole('button').first()).toBeVisible();
   await showFully(picker);

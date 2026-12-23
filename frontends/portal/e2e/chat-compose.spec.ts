@@ -706,7 +706,6 @@ test('people can watch an active player and manage guest blocking from Account',
   expect(guestsBlocked).toBe(true);
 
   await selectDrawerItem(page,'account');
-  await expect(dialog.getByTestId('avatar-picker').getByRole('button').first()).toBeVisible();
   const allow=dialog.getByRole('button',{name:'Allow guest accounts',exact:true});
   await showFully(allow);
   await expect(allow).toBeInViewport({ratio:1});

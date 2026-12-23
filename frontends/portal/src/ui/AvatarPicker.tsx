@@ -1,6 +1,6 @@
 import React, {useEffect, useState} from 'react';
 import {Image, Platform, Pressable, StyleSheet, View} from 'react-native';
-import {Card, Copy, Notice, Title, colors} from './components';
+import {Copy, Notice, Title, colors} from './components';
 import {NavigationGlyph} from './NavigationGlyph';
 import {useApp} from './context';
 import {copyText} from '../platform/i18n';
@@ -73,12 +73,12 @@ export function AvatarPicker() {
     }
   };
 
-  return <Card testID="avatar-picker" style={s.card}>
-    <Title small>{copyText('Profile picture')}</Title>
+  return <View testID="avatar-picker" style={s.picker}>
+    <Title small>{copyText('Change profile picture')}</Title>
     {!p.network ? <Copy muted>{copyText('Offline')}</Copy> : error ? <Notice error>{error}</Notice> : null}
     {p.network && !choices && !error ? <Copy muted>{copyText('Loading…')}</Copy> : null}
     {p.network && choices ? <PictureGrid choices={choices} absolute={absolute} choose={choose}/> : null}
-  </Card>;
+  </View>;
 }
 
 function PictureGrid({choices, absolute, choose}: {
@@ -86,7 +86,6 @@ function PictureGrid({choices, absolute, choose}: {
   absolute: (path: string) => string;
   choose: (path: string) => void;
 }) {
-  // A provider callback can open this grid during the startup request burst.
   // Reserve every slot, but only start two browser image requests at a time.
   // Selection updates preserve the order. A new catalog remounts the grid.
   const [pending, setPending] = useState(() => Platform.OS === 'web' ? choices.map((_, i) => i) : []);
@@ -126,7 +125,7 @@ function PictureGrid({choices, absolute, choose}: {
 }
 
 const s = StyleSheet.create({
-  card: {gap: 12},
+  picker: {gap: 12},
   grid: {flexDirection: 'row', flexWrap: 'wrap', gap: 10},
   choice: {width: 60, height: 60, borderRadius: 30, borderWidth: 3, borderColor: 'transparent', overflow: 'hidden',
     alignItems: 'center', justifyContent: 'center'},
