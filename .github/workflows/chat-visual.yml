@@ -198,6 +198,14 @@ jobs:
       - run: mv fixture/native bundle
       - if: startsWith(matrix.device, 'pixel')
         run: bash frontends/portal/scripts/install-maestro.sh "$RUNNER_TEMP/driver"
+      # Only the pinned generator archive is shared between standalone
+      # builds. Each device verifies its digest before extraction.
+      - name: Restore standalone XcodeGen archive
+        if: matrix.device == 'ios'
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/chat-tools/xcodegen.zip
+          key: chat-xcodegen-2.49.1-85a9fc411a8d0c16
       - name: Identify the simulator test toolchain
         if: inputs.xctest && inputs.matched_sizes && !startsWith(matrix.device, 'pixel')
         id: toolchain
@@ -270,6 +278,7 @@ jobs:
           DEVICE: ipad
           DIRECT_XCTEST: true
         run: |
+          export CHAT_TOOLS="$RUNNER_TEMP/chat-tools"
           export RUNNER_TEMP="$RUNNER_TEMP/ipad" GITHUB_WORKSPACE="$GITHUB_WORKSPACE/ipad"
           mkdir -p "$RUNNER_TEMP" "$GITHUB_WORKSPACE"
           bash scripts/chat-visual/device.sh

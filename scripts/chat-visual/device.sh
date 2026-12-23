@@ -29,10 +29,12 @@ case "$DEVICE" in
     device=emulator-5554
     case "$DEVICE" in
       pixel)
-        adb shell wm size 1080x2400
-        adb shell wm density 420
-        # Even at the stock resolution, System UI can start with a 74px
-        # status window and then draw icons for the 136px Pixel cutout.
+        # Boot at stock metrics in display.sh. A forced size can leave
+        # WindowManager using different cutout geometry from the display.
+        size=$(adb shell wm size | tr -d '\r')
+        density=$(adb shell wm density | tr -d '\r')
+        printf '%s\n' "$size" "$density"
+        [[ $size == 'Physical size: 1080x2400' && $density == 'Physical density: 420' ]]
         bash scripts/chat-visual/pixel-insets.sh standalone
         ;;
       pixel-phone) adb shell wm size 1179x2556; adb shell wm density 480; bash scripts/chat-visual/pixel-insets.sh ;;

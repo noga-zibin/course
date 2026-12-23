@@ -4,6 +4,7 @@
 set -euo pipefail
 density=320
 case "${DEVICE:-${SIZE:-}}" in
+  pixel) width=1080; height=2400; density=420 ;;
   pixel-phone|phone) width=1179; height=2556; density=480 ;;
   pixel-tablet|tablet) width=1640; height=2360 ;;
   pixel-wide|laptop) width=2752; height=2064 ;;

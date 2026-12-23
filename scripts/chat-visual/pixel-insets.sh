@@ -47,14 +47,19 @@ system_bars_ready() {
 refresh_standalone_system_ui() {
   # SystemUI can size its status bar before the physical display gets its
   # 136px cutout. Start it once with the final cutout already published.
-  local display old_pid current_pid windows attempt
+  local display logical old_pid current_pid windows attempt
   local cutout='cutout DisplayCutout{insets=Rect(0, 136 - 0, 0)'
+  # In 51232650831 the physical display already reported 136px but
+  # SystemUI still created a 74px window. Wait for the logical inset too.
+  local inset='type=displayCutout frame=[0,0][1080,136] visible=true'
   for attempt in {1..30}; do
     display=$(adb shell dumpsys display)
-    if grep -qF "$cutout" <<< "$display"; then break; fi
+    logical=$(adb shell dumpsys window displays)
+    if grep -qF "$cutout" <<< "$display" && grep -qF "$inset" <<< "$logical"; then break; fi
     sleep 2
   done
-  if ! grep -F "$cutout" <<< "$display"; then
+  if ! grep -F "$cutout" <<< "$display" || ! grep -F "$inset" <<< "$logical"; then
+    grep -E 'mDisplayCutout=|type=(statusBars|displayCutout) ' <<< "$logical" || true
     echo 'Standalone Pixel cutout did not become ready' >&2
     return 1
   fi

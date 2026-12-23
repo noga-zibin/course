@@ -22,13 +22,23 @@ if [[ ${2:-} == build ]]; then
   fi
   # Use the published macOS bundle, including its adjacent setting presets.
   # Homebrew can fail its sandbox check while CoreSimulator is migrating.
-  mkdir -p "$work"
+  tools=${CHAT_TOOLS:-"$RUNNER_TEMP/chat-tools"}
+  mkdir -p "$work" "$tools"
   (
-    cd "$work"
-    curl -fsSL --retry 3 --max-time 90 -o xcodegen.zip \
-      https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+    cd "$tools"
+    if [[ ! -f xcodegen.zip ]]; then
+      # A DNS outage during cold boot exhausted three quick retries in
+      # 51232650831. Bound the download separately from the walkthrough.
+      download=(--retry 3)
+      if [[ ${MATCHED_SIZES:-false} != true ]]; then
+        download=(--retry 6 --retry-delay 20 --retry-max-time 240 --connect-timeout 15)
+      fi
+      curl -fsSL "${download[@]}" --max-time 90 -o xcodegen.zip.part \
+        https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+      mv xcodegen.zip.part xcodegen.zip
+    fi
     echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip' | shasum -a 256 -c -
-    ditto -x -k xcodegen.zip .
+    ditto -x -k xcodegen.zip "$work"
   )
   cp scripts/chat-visual/ios/{ChatTests.swift,project.yml} "$work/"
   printf '\nprivate let profile = "%s"\n' "$DEVICE" >> "$work/ChatTests.swift"
