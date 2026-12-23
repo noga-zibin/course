@@ -12,8 +12,9 @@ jq -e '{
   Store:(.Store|with_entries(select(.key=="platform-edge-unavailable" or .key=="shop" or .key=="shop+store-favorite-avatar-bee" or
     .key=="shop+More" or .key=="shop-seasonal+More+Collections" or .key=="shop+More+Milestone rewards"))),
   "Build and analytics":(."Build and analytics"|with_entries(select(.key=="platform-edge-analytics-loading" or .key=="report+Send report"))),
+  "Public information":."Public information",
   "Settings and recovery":."Settings and recovery",
   "Recipient profiles":."Recipient profiles",
   "Walkthrough controls":."Walkthrough controls"
-} | select((.Matches|length)==2 and (."Account and privacy"|length)==7 and (.Store|length)==6 and (."Build and analytics"|length)==2 and (."Settings and recovery"|length)>0 and (."Recipient profiles"|length)==3 and (."Walkthrough controls"|length)==10)' "$inventory" > "$inventory.tmp"
+} | select((.Matches|length)==2 and (."Account and privacy"|length)==7 and (.Store|length)==6 and (."Build and analytics"|length)==2 and (."Public information"|length)==6 and (."Settings and recovery"|length)>0 and (."Recipient profiles"|length)==3 and (."Walkthrough controls"|length)==10)' "$inventory" > "$inventory.tmp"
 mv "$inventory.tmp" "$inventory"

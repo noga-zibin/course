@@ -10,7 +10,7 @@ from xml.etree import ElementTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from visual_policy import action_advisory
-from notice import daily_reward_visible, daily_standings_visible, has_contrast, ios_rating_ready, ios_store_ready, reactions_visible, toolbar_board_visible, wide_picker_ready
+from notice import daily_reward_visible, daily_standings_visible, has_contrast, ios_rating_ready, ios_store_ready, reactions_visible, reader_body_visible, toolbar_board_visible, wide_picker_ready
 
 device, folder = sys.argv[1:]
 android = device == 'android'
@@ -165,6 +165,12 @@ def ios_frame(index, result):
                 continue
             result['failure']=result.get('failure') or 'iOS notification still visible'
         # Wait on the mounted screen before request_ios advances the app.
+        if keys[index].startswith('reader-') and not reader_body_visible(image):
+            if attempt < 3:
+                print('Waiting for reader document to paint',index,flush=True)
+                image.close()
+                continue
+            result['failure']=result.get('failure') or 'Empty reader document'
         if not ios_rating_ready(keys[index], image):
             if attempt < 3:
                 print('Waiting for rating controls to paint',index,flush=True)

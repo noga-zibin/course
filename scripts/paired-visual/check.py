@@ -6,7 +6,7 @@ import sys
 from PIL import Image, ImageDraw, ImageFont
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from visual_policy import action_advisory, advisory, slug
-from notice import PRE_ACTION, action_visible, daily_reward_visible, has_contrast, ios_rating_ready, ios_store_ready, picker_error, reactions_visible, stale_chat_frame, tablet_navigation_visible, toolbar_board_visible
+from notice import PRE_ACTION, action_visible, daily_reward_visible, has_contrast, ios_rating_ready, ios_store_ready, picker_error, reactions_visible, reader_body_visible, stale_chat_frame, tablet_navigation_visible, toolbar_board_visible
 
 cases = json.loads(Path(__file__).with_name('cases.json').read_text())
 keys = [key for group in cases.values() for key in group]
@@ -70,10 +70,8 @@ def check_target(size, platform, pool):
                 failures.append(f'{folder.name}/{path.name}: missing welcome dialog')
             if key=='platform-chat-games' and not picker_error(image):
                 failures.append(f'{folder.name}/{path.name}: game picker error is not visible')
-            if keys[int(path.stem)].startswith('reader-'):
-                body=(0,round(image.height*.16),image.width,round(image.height*.85))
-                if not has_contrast(image, body):
-                    failures.append(f'{folder.name}/{path.name}: empty reader document')
+            if key.startswith('reader-') and not reader_body_visible(image):
+                failures.append(f'{folder.name}/{path.name}: empty reader document')
             image.thumbnail((224,284),Image.Resampling.BILINEAR)
             return int(path.stem), resolution, failures, image.convert('RGB')
 

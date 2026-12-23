@@ -13,6 +13,11 @@ def has_contrast(image, box=None):
     return any(high-low > 32 for low, high in area.getextrema()[:3])
 
 
+def reader_body_visible(image):
+    # The native header and bottom account button can paint before WebKit.
+    return has_contrast(image, (0, round(image.height*.16), image.width, round(image.height*.85)))
+
+
 def reactions_visible(image):
     # An onLayout for all three chips can precede the individual fade-ins.
     # Look for three separate bands of bright lettering and emoji, away
