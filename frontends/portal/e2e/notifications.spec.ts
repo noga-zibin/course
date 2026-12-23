@@ -520,7 +520,20 @@ test('first confirmed turn handoff leaves the board interactive and profile cont
   await expect(previews).not.toBeChecked();
   await page.screenshot({path:info.outputPath('previews-hidden.png')});
   const toggle=page.getByRole('switch',{name:'Push notifications',exact:true});await expect(toggle).toBeChecked();
-  await toggle.click();await expect(toggle).not.toBeChecked();
+  let finishSave!:()=>void;
+  const pendingSave=new Promise<void>(resolve=>{finishSave=resolve;});
+  await page.route('**/users/'+alice.id,async route=>{
+    const request=route.request();
+    if(request.method()==='PATCH'&&request.postDataJSON().notifications_enabled===false)await pendingSave;
+    await route.fallback();
+  });
+  try{
+    await toggle.click();
+    await expect(toggle).toBeDisabled();
+    await expect(page.getByRole('dialog').getByRole('progressbar',{name:'Loading…',exact:true})).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('push-preference-saving.png')});
+  }finally{finishSave();}
+  await expect(toggle).not.toBeChecked();
   await expect(page.getByText('Push notifications are off for your account.',{exact:true})).toBeInViewport({ratio:1});
   await expect.poll(async()=>(await (await request.get(`/users/${alice.id}`,{headers:headers(alice)})).json()).notifications_enabled).toBe(false);
   await toggle.click();await expect(toggle).toBeChecked();await expect(page.getByText('Enabled on this device',{exact:true})).toBeVisible();
