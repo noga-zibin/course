@@ -663,7 +663,7 @@ test('a foreground turn banner leaves the portrait board touch targets clear',as
   let items:typeof item[]=[];
   await page.route('**/users/me/notifications?*',route=>route.fulfill({json:{items,next_cursor:null,unread_count:items.length}}));
   const initial=page.waitForResponse(response=>response.url().includes('/users/me/notifications?'));
-  await page.goto('/portal#match='+match.id);
+  await page.goto('/portal#match='+match.id).then(()=>expectPaintedMarks(page,1));
   await initial;
   const cell=page.getByRole('button',{name:'Cell 2',exact:true});
   await expect(cell).toBeEnabled();
