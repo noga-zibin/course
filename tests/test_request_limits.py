@@ -102,3 +102,30 @@ def test_admission_samples_link_only_previously_verified_accounts(monkeypatch):
     assert account["waiting_for_identity"] == 0
     assert guest["guest_tag"] and "user_id" not in guest
     assert guest["request_id"] == anonymous.headers["x-request-id"]
+
+
+
+def test_normal_bursts_fit_without_waiting():
+    async def check():
+        queue = limits.Admission()
+
+        def unexpected_wait(rule):
+            raise AssertionError(rule)
+
+        tickets = []
+        for index in range(96):
+            if index < 48:
+                owner = ("user", "player" if index < 32 else f"linked-{index}")
+            else:
+                owner = ("client", f"guest-{index}")
+            kind = "batch" if index < 8 else ""
+            tickets.append(await queue.acquire(owner, index >= 48, kind, unexpected_wait))
+
+        assert queue.running == 96 and queue.guests == 48
+        assert queue.counts["batch"] == 8
+        assert not any(queue.waiting)
+        for ticket in tickets:
+            queue.release(ticket)
+        assert not queue.counts and queue.running == 0
+
+    asyncio.run(check())

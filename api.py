@@ -341,6 +341,7 @@ def agent_reference_file(platform: Platform, response: Response, file: str = "ca
 # Batched reads
 
 MAX_BATCH_REQUESTS: Final = 50
+MAX_PARALLEL_BATCH_ITEMS: Final = 4
 
 # Headers a sub-request inherits from the /batch call, so it behaves as if the
 # caller had made it directly (auth, campaign, language). Hop-by-hop and
@@ -467,19 +468,24 @@ async def batch_gets(request: Request, requests: str, response: Response) -> lis
     charge = request.scope.get("buildplay.charge")
     if charge and len(items) > 1 and not charge(len(items) - 1):
         raise HTTPException(429, "Request limit reached", headers={"Retry-After": "1"})
-    slots = asyncio.Semaphore(2)
+    slots = asyncio.Semaphore(MAX_PARALLEL_BATCH_ITEMS)
     deadline = request.scope.get("buildplay.deadline", time.monotonic() + 1)
     budget = [4 * 1024 * 1024]
 
     versions = refresh_versions.BatchVersions(request, len(items))
 
+    def timed_out():
+        limit_hit("batch_timeout")
+        return BatchSubResponse(status=429, body={"detail": "Server busy. Please retry"})
+
     async def run(index, item):
         try:
             await asyncio.wait_for(slots.acquire(), max(0, deadline - time.monotonic()))
         except TimeoutError:
-            limit_hit("batch_timeout")
-            return BatchSubResponse(status=429, body={"detail": "Server busy. Please retry"})
+            return timed_out()
         try:
+            if time.monotonic() >= deadline:
+                return timed_out()
             if budget[0] < 0:
                 return BatchSubResponse(status=413, body={"detail": "read separately"})
             return await _dispatch_batch_item(request, item, budget, versions, index)

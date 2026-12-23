@@ -14,9 +14,10 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 MAX_WAIT = 2.0
-MAX_ACTIVE = 48
-MAX_GUESTS = 24
-MAX_IDENTITY_ACTIVE = 16
+MAX_ACTIVE = 96
+MAX_GUESTS = 48
+MAX_IDENTITY_ACTIVE = 32
+MAX_BATCH_ACTIVE = 8
 MAX_KIND_ACTIVE = 4
 MAX_WAITING_PER_CLASS = 96
 MAX_IDENTITY_WAITING = 32
@@ -87,7 +88,8 @@ class Admission:
                     break
                 if self.counts[ticket.owner] >= MAX_IDENTITY_ACTIVE:
                     continue
-                if ticket.kind and self.counts[ticket.kind] >= MAX_KIND_ACTIVE:
+                kind_limit = MAX_BATCH_ACTIVE if ticket.kind == "batch" else MAX_KIND_ACTIVE
+                if ticket.kind and self.counts[ticket.kind] >= kind_limit:
                     continue
                 line.remove(ticket)
                 self.running += 1
@@ -111,7 +113,7 @@ class Admission:
                       "active_identity" if self.counts[owner] >= MAX_IDENTITY_ACTIVE else
                       "active_" + kind if kind else "admission_wait")
         try:
-            await asyncio.wait_for(t.ready, MAX_WAIT)
+            await asyncio.wait_for(t.ready, max(0, t.deadline - time.monotonic()))
             if time.monotonic() < t.deadline:
                 return t
         except TimeoutError:
