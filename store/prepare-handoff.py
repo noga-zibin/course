@@ -85,7 +85,7 @@ def main():
         contactDiscovery={'optional': True, 'linkedToAccount': True,
                           'selection': 'Preselect available entries for matching only. Confirm before upload. Never preselect invitation recipients.',
                           'deletion': 'Chats → New chat → Delete imported contacts'},
-        catalogRights='Blocked pending item-level verification and effective exclusions in review/RELEASE.md',
+        catalogRights=result.get('catalogRights', 'Unverified. See review/RIGHTS.md before submission.'),
         website=links['marketingUrl'], source='review/OWNER-INPUTS.md and platform en-US files',
         readiness='review/RELEASE.md', mediaInstructions='MEDIA.md',
         appCopyrightNotice='© ' + result['apple']['copyright'],
