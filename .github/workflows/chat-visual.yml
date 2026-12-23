@@ -360,9 +360,10 @@ jobs:
           path: captures
           github-token: ${{ github.token }}
           run-id: ${{ inputs.review_run || github.run_id }}
-      - run: |
-          python3 -m pip install 'Pillow>=12,<13'
-          python3 scripts/chat-visual/compare.py captures review | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Install Pillow
+        run: python3 -m pip install 'Pillow>=12,<13'
+      - name: Compare chat captures
+        run: python3 scripts/chat-visual/compare.py captures review | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
       - uses: actions/upload-artifact@v4
         if: always()
