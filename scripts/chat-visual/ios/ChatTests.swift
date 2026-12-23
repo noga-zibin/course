@@ -254,9 +254,9 @@ final class ChatTests: XCTestCase {
     }
 
     private func typeReply() {
-        // In 51313688167 the standalone phone stayed on the identical
-        // history frame for three minutes after a synthesized tap.
-        if standalone && !split {
+        // Synthesized taps left the standalone iPhone (51313688167) and
+        // iPad (51392857835) on the history screen with the keyboard closed.
+        if standalone {
             pressCenter(message)
         } else {
             tap(message)
