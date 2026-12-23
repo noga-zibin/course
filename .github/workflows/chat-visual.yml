@@ -172,7 +172,7 @@ jobs:
     # (51161274286). Use the Portal simulator launch pool for that job.
     # Matched devices keep their dedicated Apple Silicon hosts.
     runs-on: ${{ startsWith(matrix.device, 'pixel') && 'ubuntu-latest' || matrix.device == 'ios' && 'macos-26-intel' || 'macos-26' }}
-    timeout-minutes: ${{ startsWith(matrix.device, 'pixel') && 22 || matrix.device == 'ios' && 100 || inputs.paired_source && 45 || 30 }}
+    timeout-minutes: ${{ startsWith(matrix.device, 'pixel') && 22 || matrix.device == 'ios' && 110 || inputs.paired_source && 45 || 30 }}
     env:
       DEVICE: ${{ matrix.device == 'ios' && 'iphone' || matrix.device }}
       MATCHED_SIZES: ${{ inputs.matched_sizes }}
@@ -261,7 +261,9 @@ jobs:
         run: xcrun simctl shutdown all
       - name: Capture standalone iPad
         if: ${{ !cancelled() && matrix.device == 'ios' }}
-        timeout-minutes: 40
+        # A fresh iPad also needs the cold driver budget. In 51197263076
+        # setup and the walkthrough through video alone took 39 minutes.
+        timeout-minutes: 50
         env:
           DEVICE: ipad
         run: |

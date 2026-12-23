@@ -7,11 +7,12 @@ appId: ${APP_ID}
     timeout: 30000
 - tapOn:
     text: 'Menu'
+    retryTapIfNoChange: false
     waitToSettleTimeoutMs: 500
-# Staging copies fixture files asynchronously. The enabled button confirms
-# that the preview is ready after the tap's short settle wait.
+# In 51197263076 the iPhone audio preview appeared after the 60s wait.
+# Menu advances the fixture, so tap once and wait for the enabled action.
 - extendedWaitUntil:
     visible:
       id: 'chat-send-attachment'
       enabled: true
-    timeout: 60000
+    timeout: 180000

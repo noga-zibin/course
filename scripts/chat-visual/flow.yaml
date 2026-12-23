@@ -229,15 +229,15 @@ appId: ${APP_ID}
 - waitForAnimationToEnd
 - takeScreenshot: 06-video
 - tapOn: 'Play video'
-- extendedWaitUntil:
-    visible: 'Close dialog'
-    timeout: 60000
 # A tap by ID can pause or restart the clip depending on runner speed.
 # Wait for the same decoded end frame and replay control at every size.
 - runFlow:
     when:
       platform: Android
     commands:
+      - extendedWaitUntil:
+          visible: 'Close dialog'
+          timeout: 60000
       # Play can also be visible during buffering, before the clip starts.
       # Require the position (not the duration label) at the last second.
       - extendedWaitUntil:
@@ -254,10 +254,13 @@ appId: ${APP_ID}
     when:
       platform: iOS
     commands:
+      # In 51197263076 the iPad spent 74s locating the header and only
+      # 24s checking playback. Require both in one snapshot, as for photos.
       - extendedWaitUntil:
           visible:
             id: 'chat-video-ended'
-          timeout: 90000
+            below: 'Close dialog'
+          timeout: 180000
 - waitForAnimationToEnd
 - takeScreenshot: 06-video-viewer
 # Tap above the transport buttons once, after the decoded-frame checkpoint.
