@@ -529,6 +529,25 @@ def test_wide_picker_requires_all_button_rows(key, closed, missing_row):
                 assert not notice.wide_picker_ready(key, frame)
 
 
+def test_ios_rating_requires_the_summary_then_both_voting_controls():
+    module = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
+    notice = module_from_spec(module)
+    module.loader.exec_module(notice)
+    setup, prompt = "platform-edge-stakes", "platform-edge-rating"
+    for size, (_, _, width, height, scale, _) in screens.LAYOUTS.items():
+        for state in (setup, prompt):
+            path = screens.ROOT / "approved" / size / "ios" / (state + ".webp")
+            with Image.open(path) as image:
+                frame = image.resize((width*scale, height*scale))
+                for key in (setup, prompt):
+                    assert notice.ios_rating_ready(key, frame) == (key == state), path
+                # Simulate the partial setup card or either missing vote.
+                for left, right in ([(60, 96)] if state == setup else [(235, 275), (290, 330)]):
+                    partial = frame.copy()
+                    partial.paste("#10141f", (left*scale, 45*scale, right*scale, 250*scale))
+                    assert not notice.ios_rating_ready(state, partial), path
+
+
 def test_daily_reward_requires_painted_controls_after_loading():
     module = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
     notice = module_from_spec(module)

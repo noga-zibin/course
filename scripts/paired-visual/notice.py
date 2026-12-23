@@ -71,6 +71,27 @@ def wide_picker_ready(key, image):
     return True
 
 
+def ios_rating_ready(key, image):
+    # The setup card paints once without its rating. UIKit can then present
+    # the completed setup card when the next ticket expects the vote prompt.
+    # Look for the summary thumb or both separate voting icons, respectively.
+    scale = 3 if image.width == 1179 else 2 if image.width in (1640, 2752) else 1
+    phone = image.width == 393*scale
+
+    def thumb(x, y):
+        box = tuple(v*scale for v in (x-16, y-16, x+16, y+16))
+        area = image.crop(box).convert('RGB')
+        return sum(r > 190 and r > g > 105 and g > 1.6*b
+                   for r, g, b in area.getdata()) >= 40*scale*scale
+
+    if key == 'platform-edge-stakes':
+        return thumb(78, 229 if phone else 156)
+    if key == 'platform-edge-rating':
+        y = 101 if phone else 74
+        return thumb(254, y) and thumb(310, y)
+    return True
+
+
 def daily_standings_visible(image, yesterday):
     # The first row can report layout while UIKit still displays Loading…
     # or the previously selected day. Count separate bands of the blue
