@@ -1,5 +1,5 @@
 import {expectPickerPictures,stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
-import {showFully,selectDrawerItem,createUser,loginAs} from './helpers';
+import {showFully,selectDrawerItem,createUser,createUserWithFixedAvatar,loginAs} from './helpers';
 import {test,expect} from '@playwright/test';
 import copy from '../src/platform/ui-copy.json';
 import policy from '../src/platform/privacy-policy.json';
@@ -57,7 +57,7 @@ test('Privacy opens from the bottom of the profile and preserves the profile dra
 
 test('players can read Privacy offline from the translated account dialog',async({page,context,request},info)=>{
   await stubAccountCatalog(context);
-  const player=await createUser(request,'Camille Martin');
+  const player=await createUserWithFixedAvatar(request,'Camille Martin');
   await loginAs(page,player);
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await expect(page.getByRole('button',{name:'Privacy',exact:true})).toHaveCount(0);
@@ -68,8 +68,7 @@ test('players can read Privacy offline from the translated account dialog',async
   expect((await saved).ok()).toBeTruthy();
   await expect(page.locator('html')).toHaveAttribute('lang','fr');
   const picker=page.getByTestId('avatar-picker');
-  await page.getByTestId('account-avatar-button').click();
-  await expectPickerPictures(page);
+  await page.getByTestId('account-avatar-button').click().then(()=>expectPickerPictures(page));
   await expect(picker.getByRole('button').first()).toBeVisible();
   await showFully(picker);
   await context.setOffline(true);

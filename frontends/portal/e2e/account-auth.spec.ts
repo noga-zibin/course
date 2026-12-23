@@ -698,8 +698,7 @@ test('GitHub linking completes in a fresh tab with the original account',async({
     await challenge.locator('img').first().evaluate((image:HTMLImageElement)=>image.decode());
   });
   const picker=callbackTab.getByTestId('avatar-picker');
-  await callbackTab.getByTestId('account-avatar-button').click();
-  await expectPickerPictures(callbackTab);
+  await callbackTab.getByTestId('account-avatar-button').click().then(()=>expectPickerPictures(callbackTab));
   await expect(picker.getByRole('button').first()).toBeVisible();
   await expect(picker.getByText('Account changed',{exact:true})).toHaveCount(0);
   const github=callbackTab.getByText('GitHub (1)',{exact:true});
