@@ -600,7 +600,7 @@ test('avatar picker loads distinct artwork, saves a choice and shows it after re
       });
       expect(new Set(decoded).size).toBe(images.length);
       await expect(choice(i===1?0:1)).toHaveAccessibleName('Current picture');
-      await picker.scrollIntoViewIfNeeded();
+      await showFully(picker);
       await expect(picker).toBeInViewport({ratio:1});
       if(i===1){
         await page.screenshot({path:info.outputPath('avatar-before-selection.png')});

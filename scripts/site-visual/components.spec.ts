@@ -333,7 +333,10 @@ for(const [mode,text] of Object.entries({
         await images.evaluateAll(nodes=>Promise.all(nodes.map(image=>(image as HTMLImageElement).decode())));
         await expect(images).toHaveCount(2);
         await expect(picker.getByRole('button')).toHaveCount(2);
+        await showFully(picker);
+        await expect(picker.getByRole('button',{name:'Current picture',exact:true})).toBeInViewport({ratio:1});
       });
+      await page.screenshot({path:info.outputPath('linked-account-pictures.png')});
     }else{
       await page.goto('/portal?visual-case=platform-edge-'+mode);
     }
@@ -377,9 +380,9 @@ for(const [mode,text] of Object.entries({
     }
     if(mode==='unlink'){
       const unlink=page.getByRole('button',{name:/Unlink .*sam@example/});
-      await unlink.scrollIntoViewIfNeeded();
+      await showFully(unlink);
       await expect(unlink).toBeInViewport({ratio:1});
-      await expect(page.getByRole('button',{name:'Current picture',exact:true})).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath('linked-account-login.png')});
       await unlink.click();
       await expect(page.getByText(/This is your last login/)).toBeVisible();
       await page.getByRole('button',{name:'Unlink login',exact:true}).click();
