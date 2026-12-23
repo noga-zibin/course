@@ -676,7 +676,7 @@ def test_interrupted_maestro_requires_every_blocking_frame(tmp_path, monkeypatch
     assert not interrupted_chat('iphone', tmp_path)
 
 
-@pytest.mark.parametrize("paint", ["immediate", "delayed", "playing", "stalled", "missing"])
+@pytest.mark.parametrize("paint", ["immediate", "delayed", "late", "playing", "stalled", "missing"])
 def test_android_audio_waits_for_real_player_and_preserves_stale_evidence(tmp_path, monkeypatch, paint):
     from io import BytesIO
 
@@ -702,6 +702,8 @@ def test_android_audio_waits_for_real_player_and_preserves_stale_evidence(tmp_pa
     def capture(command, **kwargs):
         assert command == ["adb", "exec-out", "screencap", "-p"]
         calls.append(command)
+        if paint == "late" and len(calls) == 8:
+            return ready
         return ready if paint in ("delayed", "playing") and len(calls) == 2 else stale
 
     monkeypatch.setattr(player.subprocess, "check_output", capture)
@@ -710,12 +712,13 @@ def test_android_audio_waits_for_real_player_and_preserves_stale_evidence(tmp_pa
         with pytest.raises(SystemExit, match="never appeared"):
             player.wait_for_player(shot)
         assert shot.read_bytes() == stale
+        assert (tmp_path / "last-player-paint.png").read_bytes() == stale
     else:
         player.wait_for_player(shot)
         assert shot.read_bytes() == ready
-        if paint in ("delayed", "playing"):
+        if paint in ("delayed", "playing", "late"):
             assert previous.read_bytes() == stale
-            assert len(calls) == 2
+            assert len(calls) == (8 if paint == "late" else 2)
         else:
             assert not calls and not previous.exists()
 

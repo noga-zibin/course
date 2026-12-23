@@ -39,8 +39,14 @@ def wait_for_player(path):
     # returning the chat or a seek bar mid-playback. Keep that evidence separately.
     # No action is replayed and no reference image is consulted.
     print('Waiting for Android audio playback to finish', flush=True)
-    for _ in range(6):
-        time.sleep(1)
+    # On a busy tablet even the player window can take longer than six
+    # seconds to paint after gaining focus. Keep the last observation as
+    # well as the original chat frame if the player never finishes.
+    deadline = time.monotonic() + 30
+    for attempt in range(15):
+        if attempt and time.monotonic() >= deadline:
+            break
+        time.sleep(1 if attempt < 5 else 2)
         frame = subprocess.check_output(['adb', 'exec-out', 'screencap', '-p'], timeout=10)
         with Image.open(BytesIO(frame)) as image:
             if image.size != size or not playback_finished(image):
@@ -48,6 +54,7 @@ def wait_for_player(path):
         path.rename(path.with_name('before-player-paint.png'))
         path.write_bytes(frame)
         return
+    path.with_name('last-player-paint.png').write_bytes(frame)
     sys.exit('Completed Android audio playback bar never appeared')
 
 
