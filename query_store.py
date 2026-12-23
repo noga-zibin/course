@@ -1983,11 +1983,10 @@ class QueryStore:
 
     def _game_version(self, game_id, version, *, detail):
         game = self._get("game_versions", f"{game_id}@{version}", detail=detail)
-        return self._apply_current_game_visibility(game_id, game)
+        return self._apply_current_game_visibility(game, self.raw_get(self.ref("games", game_id)))
 
-    def _apply_current_game_visibility(self, game_id, game):
+    def _apply_current_game_visibility(self, game, header):
         # Current game-wide settings are available without reading code chunks.
-        header = self.raw_get(self.ref("games", game_id))
         if not game or header is None or header.get("tombstone"):
             return game
         _, current = self._cached_game_metadata("games", header)
@@ -2000,11 +1999,21 @@ class QueryStore:
 
     def get_game_cover_metadata(self, game_id, version):
         """Version visibility and just the first image, without copying the UI."""
-        data = self.raw_get(self.ref("game_versions", f"{game_id}@{version}"))
+        version_ref = self.ref("game_versions", f"{game_id}@{version}")
+        current_ref = self.ref("games", game_id)
+        headers = None
+        if getattr(self.client, "ram_first", False) and getattr(self._local, "uow", None) is None:
+            # Both collections are resident. Read them in one turn of the
+            # storage worker so a write cannot land between the two reads.
+            headers = self._prefetch_refs([version_ref, current_ref])
+            data = headers["doc", version_ref.path]
+        else:
+            data = self.raw_get(version_ref)
         if data is None or data.get("tombstone"):
             return None
         _, game = self._cached_game_metadata("game_versions", data)
-        game = self._apply_current_game_visibility(game_id, game)
+        current = headers["doc", current_ref.path] if headers is not None else self.raw_get(current_ref)
+        game = self._apply_current_game_visibility(game, current)
         package = {"declarative_ui": {}} if game.is_declarative else {}
         images = (game.import_package or {}).get("images")
         if images:

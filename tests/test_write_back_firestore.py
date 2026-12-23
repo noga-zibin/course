@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
+from unittest.mock import patch
 
 import pytest
 from google.api_core.exceptions import DeadlineExceeded
@@ -48,6 +49,31 @@ def ram_store():
         client.allow_commit.set()
         store.close()
         cache.close()
+
+
+def test_cover_reads_resident_version_and_visibility_together(ram_store):
+    from game_platform.tests.helpers import Api
+    from game_platform.tests.test_game_covers import SVG, create_cover
+
+    store, cache, remote = ram_store
+    remote.allow_commit.set()
+    api = Api(store=store)
+    try:
+        _, game_id, url = create_cover(api)
+        first = api.request("GET", url)
+        assert first.status_code == 200 and first.text == SVG
+
+        with patch.object(cache, "_run", wraps=cache._run) as run:
+            cover = store.get_game_cover_metadata(game_id, 1)
+            assert cover.published and cover.import_package["images"][0]["svg"] == SVG
+            assert run.call_count == 1
+
+        with store.atomic():
+            store.set_game_published(game_id, False)
+            assert not store.get_game_cover_metadata(game_id, 1).published
+        assert api.client.get(url, headers={"If-None-Match": first.headers["etag"]}).status_code == 404
+    finally:
+        api.client.close()
 
 
 def test_invite_attribution_flushes_to_firestore(ram_store):
