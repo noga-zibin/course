@@ -6,6 +6,10 @@ inventory=scripts/paired-visual/cases.json
 # Include the preceding screens used to reject stale frames. The focused
 # inventory is renumbered, so full-inventory indices cannot be used here.
 jq -e '{
+  # The first four move controls are reached through Next. Later moves
+  # and the speed controls are in the separate Walkthrough controls group.
+  "Navigation and games":(."Navigation and games"|with_entries(select(
+    .key|test("^tutorial(\\+walkthrough-next\\+walkthrough-next){1,4}$")))),
   Matches:(.Matches|with_entries(select(.key=="platform-saved-payout" or .key=="platform-saved-timer"))),
   "Account and privacy":(."Account and privacy"|with_entries(select(
     (.key|startswith("platform-edge-edit")) or .key=="avatars" or .key=="avatars-error"))),
@@ -16,5 +20,5 @@ jq -e '{
   "Settings and recovery":."Settings and recovery",
   "Recipient profiles":."Recipient profiles",
   "Walkthrough controls":."Walkthrough controls"
-} | select((.Matches|length)==2 and (."Account and privacy"|length)==7 and (.Store|length)==6 and (."Build and analytics"|length)==2 and (."Public information"|length)==6 and (."Settings and recovery"|length)>0 and (."Recipient profiles"|length)==3 and (."Walkthrough controls"|length)==10)' "$inventory" > "$inventory.tmp"
+} | select((."Navigation and games"|length)==4 and (.Matches|length)==2 and (."Account and privacy"|length)==7 and (.Store|length)==6 and (."Build and analytics"|length)==2 and (."Public information"|length)==6 and (."Settings and recovery"|length)>0 and (."Recipient profiles"|length)==3 and (."Walkthrough controls"|length)==10)' "$inventory" > "$inventory.tmp"
 mv "$inventory.tmp" "$inventory"

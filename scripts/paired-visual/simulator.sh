@@ -4,9 +4,11 @@ source scripts/paired-visual/wide.sh
 simulator_step() {
   local label=$1 start=$SECONDS
   shift
-  echo "Starting $label"
+  # A background simctl process can exit during a log write on macOS.
+  # Only the command's exit status determines whether setup succeeded.
+  printf 'Starting %s\n' "$label" || :
   "$@" || return $?
-  echo "Completed $label in $((SECONDS-start))s"
+  printf 'Completed %s in %ss\n' "$label" "$((SECONDS-start))" || :
 }
 
 prepare_simulator() {
