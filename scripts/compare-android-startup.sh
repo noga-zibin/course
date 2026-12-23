@@ -5,7 +5,6 @@ mkdir -p samples
 for pass in reference-1 candidate-1 candidate-2 reference-2; do
   echo "Measuring $pass"
   adb -s "$serial" install --no-streaming "${pass%-*}/BuildPlay.apk"
-  python3 tests/performance/wait-for-android-emulator-idle.py --serial "$serial"
   python3 tests/performance/measure-android-first-draw.py --serial "$serial" "samples/$pass.json"
   adb -s "$serial" uninstall fun.buildplay.debug
 done

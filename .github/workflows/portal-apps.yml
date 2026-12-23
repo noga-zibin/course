@@ -178,7 +178,6 @@ jobs:
           script: |
             mkdir -p "$(dirname "$BUILDPLAY_PERF_INPUT")"
             adb -s "${ANDROID_SERIAL:-emulator-5554}" install --no-streaming "$GITHUB_WORKSPACE/BuildPlay.apk"
-            python3 "$GITHUB_WORKSPACE/tests/performance/wait-for-android-emulator-idle.py" --serial "${ANDROID_SERIAL:-emulator-5554}"
             python3 "$GITHUB_WORKSPACE/tests/performance/measure-android-first-draw.py" --serial "${ANDROID_SERIAL:-emulator-5554}" "$BUILDPLAY_PERF_INPUT"
             node --test "$GITHUB_WORKSPACE/tests/performance/cold-startup.test.mjs"
       - uses: actions/upload-artifact@v4

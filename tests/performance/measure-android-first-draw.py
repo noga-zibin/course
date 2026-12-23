@@ -7,6 +7,31 @@ import subprocess
 import time
 
 
+def cpu_ticks(adb):
+    stats = subprocess.check_output([*adb, "shell", "cat", "/proc/stat"], text=True, timeout=10)
+    cpu = stats.splitlines()[0].split()
+    if cpu[0] != "cpu":
+        raise RuntimeError("Android did not report aggregate CPU ticks")
+    # Guest and guest_nice are already included in user and nice.
+    ticks = list(map(int, cpu[1:9]))
+    return sum(ticks), ticks[3]
+
+
+def wait_for_idle(adb, required_intervals):
+    total, idle = cpu_ticks(adb)
+    quiet_intervals = 0
+    for _ in range(36):
+        time.sleep(5)
+        next_total, next_idle = cpu_ticks(adb)
+        idle_fraction = (next_idle - idle) / (next_total - total)
+        print(f"Android emulator CPU idle: {idle_fraction:.0%}", flush=True)
+        quiet_intervals = quiet_intervals + 1 if idle_fraction >= 0.9 else 0
+        if quiet_intervals == required_intervals:
+            return
+        total, idle = next_total, next_idle
+    raise RuntimeError("Android emulator CPU did not settle within three minutes")
+
+
 def stop_app(adb, package):
     subprocess.run([*adb, "shell", "am", "force-stop", package], check=True, timeout=30)
     deadline = time.monotonic() + 10
@@ -69,8 +94,12 @@ def measure(serial, package):
     if not component.startswith(package + "/"):
         raise RuntimeError(f"Could not resolve the installed launch activity: {component}")
     samples = []
-    for _ in range(5):
+    for index in range(5):
         stop_app(adb, package)
+        # Keep the 30-second post-boot idle requirement. After each force-stop,
+        # the process can disappear while Android is still restoring the launcher.
+        # Require a quiet five-second interval before timing the next cold start.
+        wait_for_idle(adb, required_intervals=6 if index == 0 else 1)
         result = subprocess.check_output([
             *adb, "shell", "am", "start", "-W", "-n", component,
             "--ez", "buildplayLocalUiTest", "true",
