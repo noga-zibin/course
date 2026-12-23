@@ -55,8 +55,9 @@ export default function Paired(){
     // Never accept a late callback for a previous case as readiness for this one.
     function present(key,children){
       return new Promise((resolve,reject)=>{
-        // Both the first reset and first screen can overlap cold-start iPad rotation.
-        const timeout=(key==='reset-0'||key===keys[0])&&Platform.OS==='ios'?20000:8000;
+        // A simulator can also be cold after a mid-inventory app restart.
+        // onLayout still resumes immediately on a healthy device.
+        const timeout=Platform.OS==='ios'?20000:8000;
         const timer=setTimeout(()=>reject(Error('No layout for '+key)),timeout);
         setScreen(<View key={key} style={{flex:1}} onLayout={({nativeEvent:{layout}})=>{
           if(layout.width>0&&layout.height>0){
@@ -271,6 +272,12 @@ export default function Paired(){
           await waitForLayout(()=>buttonReady(portrait)&&!registered('Current picture')&&
             !registered('Profile picture'),'closed profile picture picker');
         }
+        if(state.startsWith('shop')&&commands[0]==='More'){
+          // The menu can register while the Store underneath it still shows
+          // Loading. Wait for the wallet and first cards before opening it.
+          await waitForLayout(()=>buttonReady('Manage equipped items')&&buttonReady('Preview: Ant'),
+            'loaded Store behind More');
+        }
         for(const command of commands){
           if(state==='tutorial'&&command.startsWith('step=')){
             const target=Number(command.slice(5));
@@ -439,6 +446,13 @@ export default function Paired(){
           const term=commands[0].split('=')[1];
           await waitForLayout(()=>registered('Search contacts',term)&&!registered('contact-1')&&
             registered('contact-0')===(term==='Ada'),'filtered contacts');
+        }
+        if(state==='report-sent'||state==='report-queued'){
+          await waitForLayout(()=>buttonReady('View conversation')&&buttonReady('Close')&&
+            !registered('Allow and send'),'submitted report actions');
+          if(Platform.OS==='ios'){
+            await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
+          }
         }
         if(commands.includes('Request account deletion')){
           await waitForLayout(()=>buttonReady('Confirm account deletion')&&buttonReady('Keep my account'),

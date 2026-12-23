@@ -282,6 +282,8 @@ PRE_ACTION = {
     'ready': 'error',
     'platform-edge-edit+Request account deletion': 'platform-edge-edit',
     'platform-edge-edit-disconnect+Request account deletion': 'platform-edge-edit',
+    'report-sent+Send report+Allow and send': 'report+Send report',
+    'report-queued+Send report+Allow and send': 'report+Send report',
     'shop+Manage equipped items': 'shop',
     'shop+More+Saved looks': 'shop+More',
     'shop+More+Owned': 'shop+More',

@@ -72,6 +72,8 @@ export function ReviewModal({visible,...props}){
     onShow={event=>{pending.delete(marker);props.onShow?.(event);}}/>;
 }
 export async function waitForDialogs(){
-  for(let attempt=0;pending.size&&attempt<24;attempt++)await delay(100);
+  // A slow simulator can take several seconds to present a newly mounted
+  // Store modal. Stop as soon as onShow fires, before any child action.
+  for(let attempt=0;pending.size&&attempt<120;attempt++)await delay(100);
   if(pending.size)throw Error('Dialog has not been presented');
 }
