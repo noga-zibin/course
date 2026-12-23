@@ -185,7 +185,9 @@ def test_compaction_returns_preferences_and_removes_scratch(monkeypatch):
 
 
 @pytest.mark.parametrize("decision", ["dismissed", "escalated"])
-def test_single_reply_report_delivery_and_disposition(monkeypatch, decision, tmp_path):
+@pytest.mark.parametrize("rotate", [False, True])
+def test_single_reply_report_delivery_and_disposition(monkeypatch, decision, rotate, tmp_path):
+    import json
     from types import SimpleNamespace
     from game_platform.agent_safety import review
 
@@ -209,8 +211,6 @@ def test_single_reply_report_delivery_and_disposition(monkeypatch, decision, tmp
         def enqueue(reason, payload, *, key=None, ttl=None):
             safe = {"to": ["fixture@example.invalid"], "text": payload["text"]}
             result = broker.enqueue(reason, safe, key, ttl)
-            if result["id"] not in attempts:
-                mailbox.append(safe["text"])
             attempts.append(result["id"])
             if len(attempts) == 1:
                 raise QueueError("Lost acknowledgement")
@@ -229,14 +229,40 @@ def test_single_reply_report_delivery_and_disposition(monkeypatch, decision, tmp
         assert api.request("POST", path, as_user=owner, json=body).status_code == 202
         assert api.request("POST", path, as_user=owner, json=body).status_code == 202
         assert len(attempts) == 2 and attempts[0] == attempts[1]
+        # Claim a real broker row, fail before transmission, then simulate
+        # acceptance only on redelivery. No external transport is involved.
+        now = time.time()
+        first = broker.claim(now)
+        assert first["id"] == attempts[0]
+        assert broker.claim(now) is None
+        broker.complete(first, [], {}, "synthetic transient failure", retry=True)
+        assert broker.claim(now) is None
+        retry = broker.claim(now + 120)
+        assert retry["id"] == first["id"] and retry["attempt"] != first["attempt"]
+        recipients = json.loads(retry["remaining"])
+        assert len(recipients) == 1
+        broker.before_data(retry, recipients, {})
+        mailbox.append(json.loads(retry["payload"])["text"])
+        broker.complete(retry, recipients, {}, "synthetic acceptance")
+        assert broker.claim(now + 240) is None
+        # Moderator lookup must survive rotation of recent messages.
+        if rotate:
+            snapshot = store.raw_get(ref)
+            snapshot["history"] = []
+            store.raw_put(ref, snapshot)
         receipt, = mailbox
         assert key in receipt and "Unrelated" not in receipt and "Harmless" not in receipt
         case = review(store, owner, key)
         assert case["text"] == "Harmless example" and "Unrelated" not in str(case)
         assert "reply_reports" not in agent.public_state(store.raw_get(ref))
         assert review(store, owner, key, decision)["state"] == decision
-        assert "text" not in review(store, owner, key)
-        assert api.request("POST", path, as_user=owner, json=body).status_code == 202
-        assert len(mailbox) == 1
+        if rotate:
+            with pytest.raises(LookupError):
+                review(store, owner, key)
+        else:
+            assert "text" not in review(store, owner, key)
+        replay = api.request("POST", path, as_user=owner, json=body)
+        assert replay.status_code == (404 if rotate else 202)
+        assert len(mailbox) == 1 and broker.claim(now + 360) is None
     finally:
         store.close()
