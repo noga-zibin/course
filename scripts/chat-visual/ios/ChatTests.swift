@@ -354,14 +354,29 @@ final class ChatTests: XCTestCase {
         capture("06-video")
     }
 
+    // On the standalone Intel simulators in 51237425455, one accessibility
+    // snapshot blocked for 80s during AVKit startup and 45s while rendering
+    // the emoji tray. XCTest aborted the test inside waitForExistence.
+    // Spend part of the existing deadline without requesting snapshots.
+    // Both markers persist until the next gesture, so require the live
+    // identifier afterwards even if the transition usually finishes early.
+    private func standaloneMarker(_ identifier: String, settle: TimeInterval,
+                                  timeout: TimeInterval) -> XCUIElement {
+        print("Waiting for \(identifier) with \(settle)s before the first snapshot")
+        Thread.sleep(forTimeInterval: settle)
+        let marker = app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+        return require(marker, timeout: timeout - settle)
+    }
+
     private func viewVideo() {
         tap(element("chat-open-video", in: transcript))
-        // A single accessibility query during AVKit startup can time out
-        // inside XCTest before waitForExistence gets its full deadline.
-        // Avoid polling during the three-second clip. Still require the
-        // player's end event and the live dialog before either capture.
-        Thread.sleep(forTimeInterval: 3)
-        let ended = require(element("chat-video-ended"), timeout: standalone ? 180 : 90)
+        let ended: XCUIElement
+        if standalone {
+            ended = standaloneMarker("chat-video-ended", settle: 105, timeout: 180)
+        } else {
+            Thread.sleep(forTimeInterval: 3)
+            ended = require(element("chat-video-ended"), timeout: 90)
+        }
         let close = app.buttons["Close dialog"].firstMatch
         XCTAssertTrue(close.isHittable)
         if standalone { XCTAssertGreaterThanOrEqual(ended.frame.minY, close.frame.maxY) }
@@ -421,7 +436,9 @@ final class ChatTests: XCTestCase {
 
     private func showEmoji() {
         pressCenter("chat-emoji-closed")
-        let emoji = require(element("chat-emoji-open"), timeout: standalone ? 90 : 30)
+        let emoji = standalone
+            ? standaloneMarker("chat-emoji-open", settle: 65, timeout: 90)
+            : require(element("chat-emoji-open"), timeout: 30)
         let dog = require(element("🐶"))
         if standalone { XCTAssertGreaterThanOrEqual(emoji.frame.minY, dog.frame.maxY) }
         // On a busy iPad the options can appear before UIKit paints
