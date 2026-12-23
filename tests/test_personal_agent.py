@@ -136,7 +136,8 @@ def test_companion_cannot_offer_a_move_in_a_ranked_daily_challenge():
 
 def test_private_prompts_responses_and_confirmations_are_not_logged():
     from game_platform.observability import _omit_request_bodies
-    for path in ("/personal-agent", "/personal-agent/decision"):
+    for path in ("/personal-agent", "/personal-agent/decision", "/users/me/safety-reports",
+                 "/users/me/safety-reports/", "/me/consents", "/me/consents/"):
         assert _omit_request_bodies({"path": path})
         assert _omit_request_bodies({"path": "/api" + path, "root_path": "/api"})
 

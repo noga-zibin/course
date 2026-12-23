@@ -6,6 +6,7 @@ on:
     paths:
       - agent_safety.py
       - safety_reports.py
+      - observability.py
       - tests/test_personal_agent.py
       - .github/workflows/agent-report.yml
 permissions:
@@ -24,7 +25,7 @@ jobs:
           python-version: '3.14'
       - run: pip install -q -r game_platform/requirements-dev.txt
       - name: Synthetic inbox, access isolation, resolution and replay
-        run: python -m pytest -q --tb=short game_platform/tests/test_personal_agent.py -k single_reply_report
+        run: python -m pytest -q --tb=short game_platform/tests/test_personal_agent.py -k 'single_reply_report or private_prompts_responses'
       - name: Synthetic consent, account, contacts, deletion and notification paths
         run: |
           python -m pytest -q --tb=short game_platform/tests/{test_personal_agent,test_messenger,test_account_deletion,test_oauth_providers,test_native_push_delivery,test_invites,test_matches,test_users}.py \
