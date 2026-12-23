@@ -84,6 +84,7 @@ async function expectFullButton(button){
           }
           if(key==='platform-saved-payout'||key==='platform-saved-timer'){
             const details=page.getByTestId('match-details');
+            await expect(details).toContainText(key==='platform-saved-payout'?'5 moves':'3 moves');
             const status=key==='platform-saved-payout'?/Your payout: 10 tokens/:/3:00 remaining/;
             await expect(details.getByText(status).first()).toBeInViewport({ratio:1});
             const action=key==='platform-saved-payout'?'Leave match':'Resign';

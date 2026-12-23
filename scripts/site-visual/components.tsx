@@ -292,10 +292,18 @@ function SavedCases({mode,p,match}){
     // has no opponent or stakes while the first player is waiting.
     ...(mode==='random-lobby'?{random_opponent:true,players:[match.players[0]]}:{}),
   };
+  // Keep the board behind Match details in the same turn as the dialog.
+  const selectedMatch=mode==='payout'
+    ?{...cloud,status:'over',move_count:5,turn_of_player_indices:null,token_payouts:{0:10},outcome:local.outcome,end_reason:'finished'}
+    :mode==='timer'
+      ?{...cloud,server_time:'2030-01-01T12:00:00Z',turn_deadline:'2030-01-01T12:03:00Z'}
+      :local;
   const actions={...p.actions,
     presentationHistory:()=>[],
-    presentationMessage:()=>({type:'state_changed',status:'over',move_count:5,my_player_index:0,
-      acting_for_player_index:null,view:{board:[0,0,0,1,1,-1,-1,-1,-1],winner:0,over:true}}),
+    presentationMessage:()=>({type:'state_changed',status:selectedMatch.status,move_count:selectedMatch.move_count,
+      my_player_index:0,acting_for_player_index:null,view:mode==='timer'
+        ?{board:[0,0,-1,1,-1,-1,-1,-1,-1],turn:1,winner:-1,over:false}
+        :{board:[0,0,0,1,1,-1,-1,-1,-1],winner:0,over:true}}),
     async request(method,path){
       if(method==='GET'&&path==='/me/record')return {user_id:'sample',display_name:'Sam',
         wins:1,losses:0,draws:0,win_rate:1,matches_played:1,tokens_earned:2,
@@ -345,7 +353,13 @@ function SavedCases({mode,p,match}){
       outcome:{kind:'win',winner_indices:[0]},end_reason:'finished'}]:[],
     matchDeletion:removed?{deleted:1,failures:0}:null,
     localMatches:multiplayer||record||removed?[]:[local],
-    selectedMatch:local};
+    selectedMatch};
+  if(mode==='version'){
+    store.game=null;
+    store.selectedMatch=cloud;
+    actions.presentationMessage=()=>null;
+    store.sendingMoveIds=[];
+  }
   // The confirmation dialogs display the failure inline. Consume only
   // the two simulated rejections, as the app's global task runner would.
   const run=async task=>{
