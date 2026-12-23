@@ -45,9 +45,9 @@ def android_tree(canvas, *legal_cells, move_count=0):
     return root
 
 
-def android_match_menu(move_count=0):
+def android_match_details(move_count=0):
     root = ET.Element("hierarchy")
-    dialog = ET.SubElement(root, "node", {"content-desc": "Match menu", "bounds": "[54,180][1026,2100]"})
+    dialog = ET.SubElement(root, "node", {"content-desc": "Match details", "bounds": "[54,180][1026,2100]"})
     ET.SubElement(dialog, "node", {"text": f"{smoke.move_count_label(move_count)} · 2 players", "bounds": "[100,470][980,520]"})
     ET.SubElement(dialog, "node", {"content-desc": "Close dialog", "clickable": "true", "bounds": "[880,200][1000,320]"})
     return root
@@ -84,7 +84,7 @@ def test_initial_local_list_deep_link_keeps_offline_mode_and_restart_resumes_sav
 
 def test_clipped_canvas_is_revealed_then_physical_tap_ignores_bad_virtual_bounds():
     value = driver()
-    trees = iter([android_match_menu(), android_tree("[0,1770][1080,2328]", 1), android_tree("[0,555][1080,1563]", 1), android_tree("[0,555][1080,1563]", 4)])
+    trees = iter([android_match_details(), android_tree("[0,1770][1080,2328]", 1), android_tree("[0,555][1080,1563]", 1), android_tree("[0,555][1080,1563]", 4)])
     value.dump = lambda: next(trees)
     scrolls, touches, actions = [], [], []
     value.tap = lambda label, **options: actions.append(("control", label))
@@ -99,7 +99,7 @@ def test_clipped_canvas_is_revealed_then_physical_tap_ignores_bad_virtual_bounds
 
     def wait(label, **options):
         waited.append(label)
-        return ET.Element("node") if label in {"Close dialog", "Match menu", "0 moves", "1 move", "Game board."} else pytest.fail(label)
+        return ET.Element("node") if label in {"Close dialog", "Match details", "0 moves", "1 move", "Game board."} else pytest.fail(label)
 
     value.wait = wait
     value.tap_cell(1)
@@ -110,10 +110,10 @@ def test_clipped_canvas_is_revealed_then_physical_tap_ignores_bad_virtual_bounds
     assert touches[2][6:] == ("--ez", "buildplayLocalUiTest", "true")
     assert touches[3:] == [("shell", "input", "tap", "163", "855")]
     assert value.played_cells == [1]
-    assert waited == ["Close dialog", "0 moves", "Match menu", "Close dialog", "1 move", "Match menu", "Game board."]
+    assert waited == ["Close dialog", "0 moves", "Match details", "Close dialog", "1 move", "Match details", "Game board."]
     physical_touch = actions.index(("command", ("shell", "input", "tap", "163", "855")))
     assert actions[physical_touch - 1] == ("control", "Close dialog")
-    assert actions[physical_touch + 1] == ("control", "Match menu")
+    assert actions[physical_touch + 1] == ("control", "Match details")
     assert {"assertion": "fitted-camera-after-process-restart", "move_count": 0,
             "occupied_cells": [], "canvas": (0, 555, 1080, 1563)} in value.events
 
@@ -121,7 +121,7 @@ def test_clipped_canvas_is_revealed_then_physical_tap_ignores_bad_virtual_bounds
 def test_a_wrong_previous_physical_cell_cannot_be_accepted_as_progress():
     value = driver()
     value.played_cells = [1]
-    trees = iter([android_match_menu(1), android_tree("[0,555][1080,1563]", 1, 4, move_count=1)])
+    trees = iter([android_match_details(1), android_tree("[0,555][1080,1563]", 1, 4, move_count=1)])
     value.dump = lambda: next(trees)
     value.command = lambda *args: value.package + "/.MainActivity" if args[1:3] == ("cmd", "package") else ""
     value.wait = lambda *args, **options: ET.Element("node")
@@ -141,7 +141,7 @@ def test_restart_cannot_accept_a_different_saved_move_count_before_physical_touc
     # A substring wait for "0 moves" could also see "10 moves". The fitted
     # board must confirm the exact saved count before projecting any touch.
     value.wait = lambda *args, **options: ET.Element("node")
-    value.dump = lambda: android_match_menu(10)
+    value.dump = lambda: android_match_details(10)
     with pytest.raises(RuntimeError, match="expected 0-move board"):
         value.tap_cell(1)
     assert not any(args[1:3] == ("input", "tap") for args in commands)
