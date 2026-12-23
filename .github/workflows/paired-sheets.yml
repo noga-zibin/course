@@ -31,9 +31,10 @@ jobs:
         with:
           pattern: 'paired-{web,ios,android}-*'
           path: evidence
-      - run: |
-          pip install 'Pillow>=12,<13'
-          python3 scripts/paired-visual/check.py "${{ inputs.sizes }}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Install Pillow
+        run: pip install 'Pillow>=12,<13'
+      - name: Verify paired captures and generate comparison sheets
+        run: python3 scripts/paired-visual/check.py "${{ inputs.sizes }}" | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
       - uses: actions/upload-artifact@v4
         if: always()

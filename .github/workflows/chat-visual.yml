@@ -401,8 +401,10 @@ jobs:
           run-id: ${{ inputs.review_run || github.run_id }}
           pattern: 'chat-{iphone,ipad,wide,pixel-*,web}'
           path: captures
-      - run: |
-          pip install 'Pillow>=12,<13'
+      - name: Install Pillow
+        run: pip install 'Pillow>=12,<13'
+      - name: Verify matched chat captures
+        run: |
           python3 scripts/chat-visual/check-matched.py | tee -a matched.txt "$GITHUB_STEP_SUMMARY"
           if grep -q '^::warning::Report only' matched.txt; then
             echo 'review=true' >> "$GITHUB_OUTPUT"
