@@ -82,7 +82,7 @@ test('players can read Privacy offline from the translated account dialog',async
   const usage=policy.blocks.find(block=>block.text.startsWith('Usage and network information.'))!.text;
   const sharing=policy.blocks.find(block=>block.text.startsWith('BuildPlay asks separately'))!.text;
   await showFully(content.getByText(phrases['How we use it'].fr,{exact:true}));
-  const usageDisclosure=content.getByText(phrases[usage].fr,{exact:true});
+  const usageDisclosure=content.getByText('• '+phrases[usage].fr,{exact:true});
   await expect(usageDisclosure).toContainText('totaux et les tendances.');
   await usageDisclosure.evaluate(node=>node.scrollIntoView({block:'end',behavior:'instant'}));
   await page.screenshot({path:info.outputPath('offline-french-usage.png')});
