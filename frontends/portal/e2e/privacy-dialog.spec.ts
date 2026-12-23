@@ -89,7 +89,9 @@ test('players can read Privacy offline from the translated account dialog',async
   for(const source of [sharing,retention]){
     const section=content.getByText(phrases[source].fr,{exact:true});
     await showFully(section);
-    if(source===sharing)await page.screenshot({path:info.outputPath('offline-french-sharing.png')});
+    if(source===sharing){
+      await page.screenshot({path:info.outputPath('offline-french-sharing.png')});
+    }
   }
   const footer=policy.blocks.find(block=>block.kind==='footer')!.text;
   await showFully(content.getByText(phrases[footer]?.fr||footer,{exact:true}))
