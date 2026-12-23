@@ -478,7 +478,9 @@ test('match menu opens inbox and account while the bug form opens from the heade
     ],
   }}));
   await stubAccountCatalog(page.context());
-  await page.goto('/portal#local');await page.getByRole('button',{name:'Pass and play',exact:true}).click();
+  const start=page.getByRole('button',{name:'Pass and play',exact:true});
+  await page.goto('/portal#local').then(()=>expect(start).toBeInViewport({ratio:1}));
+  await start.click();
   const firstCell=page.getByRole('button',{name:'Cell 1',exact:true});
   const mark=page.getByTestId('game-stage').getByRole('img',{name:'X',exact:true});
   // The cell disappears before the replacement mark finishes scaling in.

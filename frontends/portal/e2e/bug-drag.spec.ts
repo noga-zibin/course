@@ -124,8 +124,11 @@ test('the web preview uses the page offset at the time capture begins',async({pa
 
 test('only the two full-screen controls can be dragged, and they stay together in view',async({page,request,isMobile},info)=>{
   const owner=await createUser(request,uniqueName('Grouped control owner'));
-  await loginAs(page,owner);await page.goto('/portal#local');
-  await page.getByRole('button',{name:'Pass and play',exact:true}).click();
+  await loginAs(page,owner);
+  const start=page.getByRole('button',{name:'Pass and play',exact:true});
+  // The gallery captures after navigation, before the click can wait for the starter.
+  await page.goto('/portal#local').then(()=>expect(start).toBeInViewport({ratio:1}));
+  await start.click();
   const group=page.getByTestId('match-floating-controls'),bug=page.getByTestId('bug-report-button');
   const menu=page.getByTestId('match-menu-button'),focus=page.getByTestId('match-focus-button');
   await expect(group).toBeVisible();await expect(menu).toHaveAttribute('aria-expanded','false');
