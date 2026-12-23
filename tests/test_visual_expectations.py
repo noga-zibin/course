@@ -240,6 +240,8 @@ def test_focused_inventory_keeps_the_before_frame_for_each_action(tmp_path):
             if key.startswith(("build+What", "build-failed+", "build-queued+")):
                 assert "build-loading" in earlier
             earlier.add(key)
+    assert {"platform-saved-payout", "platform-saved-timer", "platform-edge-edit", "avatars",
+            "avatars-error", "shop+Manage equipped items"} <= earlier
 
 
 def test_reference_inventory_covers_every_target():

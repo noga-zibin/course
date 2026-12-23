@@ -30,8 +30,12 @@ on:
         description: Portal apps run with compatible simulator and APK artifacts
         type: string
         required: true
+      intel_simulators:
+        description: Use the Intel pool for this standalone diagnostic when Apple Silicon runners are unavailable
+        type: boolean
+        default: false
       recovery_only:
-        description: Only capture settings, recovery, recipient profiles, walkthrough controls and related store screens
+        description: Capture match details, profile settings, recovery, recipients, walkthrough controls and related store screens
         type: boolean
         default: false
       sizes:
@@ -172,7 +176,7 @@ jobs:
         platform: ${{ fromJSON(inputs.prepared_source && '["web","android"]' || needs.bundle.outputs.source && '["web","ios","android"]' || '["web"]') }}
         size: ${{ fromJSON(inputs.sizes == 'phone' && '["phone"]' || '["phone","tablet","laptop"]') }}
     continue-on-error: ${{ inputs.revision != '' }}
-    runs-on: ${{ matrix.platform == 'ios' && 'macos-26' || 'ubuntu-latest' }}
+    runs-on: ${{ matrix.platform == 'ios' && (inputs.intel_simulators && 'macos-26-intel' || 'macos-26') || 'ubuntu-latest' }}
     timeout-minutes: ${{ matrix.platform == 'ios' && 35 || 27 }}
     env:
       SIZE: ${{ matrix.size }}
