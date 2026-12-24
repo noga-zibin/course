@@ -4438,7 +4438,7 @@ class GamePlatform:
                     "a rematch can only be requested after the match ends"
                 )
             if match.vacant_random_seats:
-                raise ConflictError("the original roster never filled")
+                raise ConflictError("the original players are no longer available for a rematch")
 
             # The pot can be zero after payouts or refunds.
             stake = match.bet_per_player
@@ -5885,7 +5885,7 @@ class GamePlatform:
         computer opponents move on the server."""
         match = self._rekey_seed(match)
         if match.matchmaking_paused:
-            raise ConflictError("waiting for the remaining random opponents")
+            raise ConflictError("it is not your turn")
         if seat.player_index not in (match.turn_of_player_indices or frozenset()):
             raise ForbiddenError("it is not your turn")
         try:

@@ -60,13 +60,13 @@ def test_random_opponents_use_game_player_count_and_elo(api: Api) -> None:
     assert [player["rating"] for player in started["players"]] == [1500, 1599]
     assert started["move_count"] == 1 and started["state"] == {"opening": True}
     assert started["players"][1]["id"] == lobby["players"][1]["id"]
-    assert api.ok("POST", path + "/moves", as_user=bob, json={
-        "move": {"turn_indices": [0]}, "expected_move_count": 1,
-    })["move_count"] == 2
     assert started["invite_code"] == lobby["invite_code"]
     notifications = api.ok("GET", "/users/me/notifications", as_user=alice)["items"]
     assert any(row["event"] == "player_joined" and row["match_id"] == match_id
                for row in notifications)
+    assert api.ok("POST", path + "/moves", as_user=bob, json={
+        "move": {"turn_indices": [0]}, "expected_move_count": 1,
+    })["move_count"] == 2
     assert api.request("GET", path, as_user=dave).status_code == 200
     assert find(dave)["id"] != match_id
 
