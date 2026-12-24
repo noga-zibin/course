@@ -254,9 +254,16 @@ final class ChatTests: XCTestCase {
     }
 
     private func typeReply() {
-        // Synthesized taps left the standalone iPhone (51313688167) and
-        // iPad (51392857835) on the history screen with the keyboard closed.
-        if standalone {
+        if standalone && !split {
+            // 51475136510 delivered the element-relative press without
+            // focusing Message. Press the visible field in screen coordinates,
+            // as with the iPhone photo viewer's Close button.
+            let field = require(message)
+            XCTAssertTrue(field.isEnabled && field.isHittable)
+            let frame = field.frame
+            print("CHAT_COMPOSER_FOCUS frame=\(frame)")
+            pressScreen(CGPoint(x: frame.midX, y: frame.midY), duration: 0.35)
+        } else if standalone {
             pressCenter(message)
         } else {
             tap(message)
@@ -396,12 +403,8 @@ final class ChatTests: XCTestCase {
             XCTAssertTrue(close.isEnabled && close.isHittable)
             let frame = close.frame
             let center = CGPoint(x: frame.midX, y: frame.midY)
-            XCTAssertTrue(app.frame.contains(center), "Photo Close is outside the app: \(frame)")
-            let origin = point(0, 0)
-            let screenOrigin = origin.screenPoint
             print("CHAT_PHOTO_CLOSE frame=\(frame) center=\(center)")
-            origin.withOffset(CGVector(dx: center.x - screenOrigin.x,
-                                       dy: center.y - screenOrigin.y)).press(forDuration: 0.35)
+            pressScreen(center, duration: 0.35)
             XCTAssertTrue(close.waitForNonExistence(timeout: 30), "iPhone photo viewer stayed open after Close")
         } else {
             tap(element("Close dialog"))
@@ -443,7 +446,19 @@ final class ChatTests: XCTestCase {
     }
 
     private func showVideoControls() {
-        point(0.50, 0.41).tap()
+        if standalone && split {
+            // The brief tap in 51475136510 left AVKit's controls hidden
+            // after playback ended. Press once inside the video, away from
+            // the center Play button and the bottom seek bar.
+            let frame = require(element("chat-video-ended")).frame
+            XCTAssertFalse(frame.isEmpty, "Video player has no visible frame")
+            let target = CGPoint(x: frame.minX + frame.width * 0.35,
+                                 y: frame.minY + frame.height * 0.35)
+            print("CHAT_VIDEO_TRANSPORT frame=\(frame) target=\(target)")
+            pressScreen(target, duration: 0.2)
+        } else {
+            point(0.50, 0.41).tap()
+        }
         capture("06-video-controls")
     }
 
@@ -485,6 +500,14 @@ final class ChatTests: XCTestCase {
 
     private func pressCenter(_ identifier: String) {
         pressCenter(element(identifier))
+    }
+
+    private func pressScreen(_ target: CGPoint, duration: TimeInterval) {
+        XCTAssertTrue(app.frame.contains(target), "Press is outside the app: \(target)")
+        let origin = point(0, 0)
+        let screenOrigin = origin.screenPoint
+        origin.withOffset(CGVector(dx: target.x - screenOrigin.x,
+                                   dy: target.y - screenOrigin.y)).press(forDuration: duration)
     }
 
     private func pressCenter(_ control: XCUIElement) {
