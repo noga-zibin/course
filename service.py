@@ -3212,10 +3212,13 @@ class GamePlatform:
             if successor is not None:
                 return successor
         kind = "pass_and_play" if player_count == 1 else "multiplayer"
-        if (not game.is_declarative or not game.server_code
-                or not game.rules.supports_match_kind(kind)
+        if not game.is_declarative:
+            raise InvalidRequestError("HTML games no longer support matches")
+        if not game.server_code:
+            raise InvalidRequestError("a game needs server_code")
+        if (not game.rules.supports_match_kind(kind)
                 or player_count not in game.rules.allowed_player_counts):
-            raise InvalidRequestError("this game does not support a community match with that player count")
+            raise InvalidRequestError("the target player count must be supported by the game")
 
         match_id = self._new_id()
         now = self._clock()

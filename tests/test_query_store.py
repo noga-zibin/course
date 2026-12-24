@@ -766,6 +766,11 @@ def test_community_round_and_first_move_are_shared_across_instances(store):
     try:
         with first._lock:
             first._ensure_bundled_game(2)
+        unsupported = api.request("POST", "/matches/community", as_user=alice, json={
+            **join_body, "target_player_count": 3,
+        })
+        assert unsupported.status_code == 400
+        assert unsupported.json()["code"] == "unsupported_target_player_count"
         opened, joined = race(lambda: join(first, alice), lambda: join(second, dave))
         assert opened.id == joined.id
         assert opened.turn_of_player_indices == frozenset({0})

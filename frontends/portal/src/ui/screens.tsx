@@ -311,7 +311,7 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
   const computerAllowed=game.supported_match_kinds?.includes('computer')??true;
   const passAllowed=game.supported_match_kinds?.includes('pass_and_play')??true;
   const onlineAllowed=game.supported_match_kinds?.includes('multiplayer')??true;
-  const communityAllowed=solo?passAllowed:onlineAllowed;
+  const communityAllowed=game.renderer_type!=='html'&&(solo?passAllowed:onlineAllowed);
   const canChoose=(mode:PlayMode)=>mode==='community'?communityAllowed:mode==='pass'?passAllowed:!solo&&(mode==='computer'?computerAllowed:onlineAllowed);
   const columns=width>=1160?4:width>=600?2:1;
   const modeCard=columns>1?s.modeCard:undefined;
