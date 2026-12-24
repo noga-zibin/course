@@ -156,6 +156,7 @@
   "error.feedback_status": "status must be open, reviewed or dismissed",
   "error.player_count_mismatch": "the match has {players} players but the game allows {allowed}",
   "error.expected_moves": "expected {expected} moves but the match has {actual}",
+  "error.community_move_count_required": "expected_move_count is required for community moves",
   "error.player_index_not_seat": "player index {index} is not a seat in this match",
   "error.locale_not_supported": "language not supported: {locale}",
   "error.route_not_found": "Not Found",

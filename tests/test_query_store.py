@@ -781,9 +781,11 @@ def test_community_round_and_first_move_are_shared_across_instances(store):
         assert api.ok("GET", path, as_user=dave)["community_player_index"] == 0
         assert api.ok("GET", path, as_user=bob)["community_player_index"] == 1
         assert "community_player_index" not in api.ok("GET", path)
-        assert api.request("POST", path + "/moves", as_user=alice, json={
+        missing_move_count = api.request("POST", path + "/moves", as_user=alice, json={
             "move": {"cell": 0},
-        }).status_code == 400
+        })
+        assert missing_move_count.status_code == 400
+        assert missing_move_count.json()["code"] == "community_move_count_required"
         assert api.request("POST", path + "/moves", as_user=bob, json={
             "move": {"cell": 0}, "expected_move_count": 0,
         }).status_code == 403
