@@ -3872,7 +3872,8 @@ def create_app(
     install_game_builder(app, codex_user=game_builder_codex_user, origin=game_builder_origin,
                          api_key=game_builder_api_key, credit_monitor=game_builder_credit_monitor)
     from game_platform.personal_agent import install as install_personal_agent
-    install_personal_agent(app, game_builder_codex_user, api_key=game_builder_api_key)
+    install_personal_agent(app, game_builder_codex_user, api_key=game_builder_api_key,
+                           credit_monitor=game_builder_credit_monitor)
     app.include_router(router)
     from game_platform.scaling_api import install as install_scaling_api
     install_scaling_api(app)

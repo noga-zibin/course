@@ -87,7 +87,7 @@ def api_error_code(response):
 
 def run_responses(key, instructions, prompt, *, schema=None, tools=(), call_tool=None, web_search=False,
                   effort="medium", timeout_seconds=None, creation_deadline=None, renew_creation=None,
-                  advance=None, inputs=(), security_review=False, initial_effort=None, paired_specialist=False):
+                  advance=None, inputs=(), security_review=False, initial_effort=None, paired_specialist=False, usage_callback=None):
     allowed = {tool["name"]: tool["inputSchema"] for tool in tools}
     functions = [
         {"type": "function", "name": tool["name"], "description": tool["description"],
@@ -115,7 +115,7 @@ def run_responses(key, instructions, prompt, *, schema=None, tools=(), call_tool
         "model": MODEL, "instructions": instructions, "input": items,
         "tools": functions, "parallel_tool_calls": False, "store": False,
         "truncation": "disabled", "include": ["reasoning.encrypted_content"],
-        "max_output_tokens": 24000,
+        "max_output_tokens": 24000, "service_tier": "default",
     }
     review_allowance = REVIEW_SECONDS if author and creation_deadline is None else 0
     turn_effort = initial_effort or effort
@@ -130,7 +130,7 @@ def run_responses(key, instructions, prompt, *, schema=None, tools=(), call_tool
                     payload["text"] = {"format": {"type": "json_schema", "name": "buildplay_agent",
                                                    "schema": schema, "strict": True}}
                 text = run_turn(client, payload, allowed, call_tool, schema, deadline,
-                                renew if renew_creation else None, security_review)
+                                renew if renew_creation else None, security_review, usage_callback)
                 before_advance = time.monotonic()
                 following = advance(text) if advance else None
                 if following is None:
@@ -163,11 +163,13 @@ def run_responses(key, instructions, prompt, *, schema=None, tools=(), call_tool
         raise TransientBuildError("The API agent lost its connection.") from None
 
 
-def run_turn(client, payload, allowed, call_tool, schema, deadline, renew, security_review):
+def run_turn(client, payload, allowed, call_tool, schema, deadline, renew, security_review, usage_callback):
     items = payload["input"]
     for round_number in range(MAX_TOOL_ROUNDS + 1):
         try:
             result = stream_response(client, payload, min(deadline, time.monotonic() + 360), renew)
+            if usage_callback:
+                usage_callback(result)
             if result["status"] != "completed":
                 if result.get("incomplete_details", {}).get("reason") == "max_output_tokens":
                     raise TransientBuildError("The API agent reached its response limit.")

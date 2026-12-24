@@ -799,16 +799,19 @@ def read_core(core, name, args):
 
 
 class BuildAgent:
-    def __init__(self, codex_user, origin, *, cache_dir=None, namespace="default", current_games=None, api_key=None):
+    def __init__(self, codex_user, origin, *, cache_dir=None, namespace="default", current_games=None, api_key=None, credit_monitor=None):
         self.codex_user = codex_user
         self.api_key = api_key
+        self.credit_monitor = credit_monitor
         self.origin = origin
         self.core_repository = CoreRepository(cache_dir / "core.git") if cache_dir else None
         self.catalog = CatalogFile(cache_dir / f"catalog-{namespace}" if cache_dir else None, current_games=current_games)
 
     def respond(self, instructions, prompt, **options):
         try:
-            if self.api_key:
+            if self.api_key and (self.credit_monitor is None or self.credit_monitor.use_api()):
+                if self.credit_monitor is not None:
+                    options["usage_callback"] = self.credit_monitor.record_usage
                 return run_responses(self.api_key, instructions, prompt, **options)
             return run_codex(self.codex_user, instructions, prompt, **options)
         except CodexInterrupted as exc:
@@ -2351,7 +2354,7 @@ def install(app, *, codex_user="", origin="", api_key=None, credit_monitor=None)
         agent = BuildAgent(codex_user, origin,
                            cache_dir=Path.home() / ".cache" / "buildplay",
                            namespace=platform._store.namespace, current_games=platform._store.builder_games,
-                           api_key=api_key)
+                           api_key=api_key, credit_monitor=credit_monitor)
         creators_backfilled = False
         while not stopped.is_set():
             wake.clear()
