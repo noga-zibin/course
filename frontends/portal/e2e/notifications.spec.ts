@@ -260,21 +260,32 @@ test('a group chat notification opens over its latest ongoing match',async({page
   await expect(bar.getByRole('button',{name:title,exact:true})).toBeVisible();
   await expect(page.getByTestId('chat-transcript').getByText('Ready for another turn?',{exact:true})).toBeVisible();
   await expect(page).toHaveURL(new RegExp('/match/'+latest.invite_code+'$'));
-  await bar.getByRole('button',{name:'Close',exact:true}).click();
+  const pinned=page.getByTestId('chat-pinned-match');
+  await expect(pinned).toBeInViewport({ratio:1});
+  await pinned.click();
   await expect(bar).toHaveCount(0);
   await expect(page.getByTestId('game-stage')).toBeVisible();
 
+  await page.goto('/portal#chat='+room.id);
+  await expect(pinned).toBeInViewport({ratio:1});
+  await pinned.click();
+  await expect(page).toHaveURL(new RegExp('/match/'+latest.invite_code+'$'));
+  await expect(page.getByTestId('game-stage')).toBeVisible();
+  await page.goto('/portal#chat='+room.id);
+  await expect(pinned).toBeVisible();
   await move(request,opponent,latest.id,0,0);
   await move(request,host,latest.id,3,1);
   await move(request,opponent,latest.id,1,2);
   await move(request,host,latest.id,4,3);
   const finished=await move(request,opponent,latest.id,2,4);
   expect(finished.status).toBe('over');
+  await expect(pinned).toHaveCount(0,{timeout:15_000});
   const after=await notification('Good game!');
   await page.goto(after.url);
   await expect(bar.getByRole('button',{name:title,exact:true})).toBeVisible();
   await expect(page.getByTestId('chat-transcript').getByText('Good game!',{exact:true})).toBeVisible();
   await expect(page.getByTestId('game-stage')).toHaveCount(0);
+  await expect(pinned).toHaveCount(0);
   await expect(page).toHaveURL(new RegExp('#chat='+room.id+'$'));
 });
 

@@ -20,6 +20,7 @@ import {usePlayerProfiles} from './usePlayerProfiles';
 import type {PublicAppearance} from '../core/types';
 import {friendInviteUrl} from '../core/links';
 import {notificationTarget} from '../core/notifications';
+import {latestGroupMatchId,ongoingGroupMatch} from '../core/group-match';
 import React,{useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {AppState,Dimensions,Image,Linking,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View,type ViewStyle,useWindowDimensions} from 'react-native';
 import {randomUUID} from 'expo-crypto';
@@ -220,7 +221,7 @@ const canPlayInChat=(game:ChatGame)=>(game.supported_match_kinds?.includes('mult
   && (game.allowed_player_counts?.some(count=>count>=2)??true);
 
 type ChatMenu = {open:()=>void;onForward?:()=>boolean;expanded:boolean;count?:number;onVisibilityChange?:(visible:boolean)=>void};
-type MatchChatNavigation = {close:()=>void;actions:React.ReactNode};
+type MatchChatNavigation = {close:()=>void;actions:React.ReactNode;room?:string};
 
 function ChatIcon({label,children,onPress,expanded,hint}: {label:string;hint?:string;children:React.ReactNode;onPress:()=>void|Promise<unknown>;expanded?:boolean}){
   const {pending,perform}=usePendingAction();
@@ -253,6 +254,51 @@ function MatchChatBar({navigation}:{navigation:MatchChatNavigation}){
     </View>
     {navigation.actions}
   </>;
+}
+
+function PinnedGroupMatch({room,latestCard,readable,navigation}:{
+  room:string;latestCard?:Item;readable:boolean;navigation?:MatchChatNavigation;
+}){
+  const {p,openMatch,run}=useApp();
+  const [match,setMatch]=useState<Match|null>();
+  const selected=useRef(p.selectedMatch);
+  selected.current=p.selectedMatch;
+  const request=p.actions.messengerRequest;
+  const latestCardId=latestCard?.match_id;
+  useEffect(()=>{
+    if(!readable)return;
+    let current=true, id:string|null|undefined, finished=false;
+    const stop=live.poll(['matches','board'],async()=>{
+      if(!foreground()||finished)return;
+      try {
+        if(id===undefined)id=await latestGroupMatchId(request,room,()=>current);
+        if(!current)return;
+        if(!id){setMatch(null);finished=true;return;}
+        const board=selected.current;
+        const latest:Match=board?.id===id?board:await request('GET','/matches/'+encodeURIComponent(id));
+        if(!current)return;
+        setMatch(latest);
+        finished=latest.status==='over';
+      } catch(error) {
+        if(current&&error instanceof ApiError&&error.status===404){
+          setMatch(null);finished=true;
+        }
+      }
+    },10_000,0,250);
+    return ()=>{current=false;stop();};
+  },[room,latestCardId,readable,request,p.accountGeneration]);
+  const pinned=match&&match.id===p.selectedMatch?.id?p.selectedMatch
+    :match===undefined&&navigation?.room===room?p.selectedMatch:match;
+  if(!ongoingGroupMatch(pinned))return null;
+  const game=matchGameName(pinned,p)||(latestCardId===pinned.id?latestCard?.game_name:undefined);
+  const openLabel=copyText('Open match');
+  return <View style={[s.pinnedMatch,{backgroundColor:colors.surface,borderColor:colors.border}]}>
+    <Button testID="chat-pinned-match" compact secondary icon={<NavigationGlyph kind="games"/>}
+      label={game?openLabel+' · '+game:openLabel} onPress={()=>{
+        if(navigation&&p.selectedMatch?.id===pinned.id)navigation.close();
+        else void run(()=>openMatch(pinned.id));
+      }}>{game||openLabel}</Button>
+  </View>;
 }
 
 function Thread({onPreview,onPageBack,matchReactionId,shared,removeShared,revealSharedDraft,endedCalls,room,me,scope,readable,onCall,openInvite,back,onPeople,pickGame,muted,setMuted,rename,fill,menu,matchNavigation}:ShareProps & {onPreview:(item:Item)=>void;fill:boolean;muted:boolean;setMuted:(muted:boolean)=>Promise<void>;rename:(title:string)=>Promise<void>;readable:boolean;pickGame:number;room:Room;me:string;scope:string;onCall:(v:Call)=>void;openInvite:(code:string)=>Promise<void>;back:()=>void;onPageBack?:()=>boolean;onPeople:()=>void;menu?:ChatMenu;matchNavigation?:MatchChatNavigation}){
@@ -688,6 +734,7 @@ function Thread({onPreview,onPageBack,matchReactionId,shared,removeShared,reveal
         onSubmitEditing={submitDraft}/></PhotoPaste>
       <Button compact secondary label={copyText('Emoji')} expanded={animalsOpen} onPress={()=>setAnimalsOpen(!animalsOpen)}>☺</Button>
       <Button compact label={copyText('Send')} disabled={sendingText||!draft.trim()} onPress={submitDraft}>➤</Button></Row>}
+    {group&&<PinnedGroupMatch room={room.id} latestCard={feed.page.items.filter(item=>item.kind==='match').at(-1)} readable={readable} navigation={matchNavigation}/>}
     {/* Wait until the conversation and the shared draft are both laid out. */}
     {!!shared?.length&&(feed.page.room||feed.error)&&
       <View collapsable={false} onLayout={onSharedDraftLayout}/>}
@@ -1126,6 +1173,7 @@ const s=StyleSheet.create({
   messageTime:{fontSize:11},
   consentBar:{paddingHorizontal:12,paddingVertical:10,backgroundColor:colors.surface,borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:colors.border},
   composerBar:{flexWrap:'nowrap',gap:6,padding:8,borderTopWidth:StyleSheet.hairlineWidth},
+  pinnedMatch:{flexShrink:0,paddingHorizontal:8,paddingVertical:4,borderTopWidth:StyleSheet.hairlineWidth},
   composer:{flex:1,minWidth:0,width:'100%',borderRadius:14,backgroundColor:colors.raised,padding:12,color:colors.text,
     // Smaller text makes iPhone browsers zoom on focus, pushing Send off screen.
     ...(Platform.OS==='web'?{fontSize:16}:{})},

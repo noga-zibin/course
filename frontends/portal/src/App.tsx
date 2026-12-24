@@ -39,6 +39,7 @@ import {portalBugReports,reportScope} from './core/bug-report-outbox';
 import {ErrorBoundary} from './ui/ErrorBoundary';
 import {readLocalUiTest} from './platform/legacy';
 import {chatReceipt,NotificationHistory,notificationIsForMatch,notificationTarget} from './core/notifications';
+import {latestGroupMatchId,ongoingGroupMatch} from './core/group-match';
 import {useReadNotifications} from './ui/useReadNotifications';
 import {playerLink,matchInvitePath,inAppDestination,type PublicPage} from './core/links';
 import {callbackCode} from './platform/browser-login-protocol';
@@ -296,18 +297,12 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     let match:Match|undefined;
     if(p.account&&callType!=='audio'&&callType!=='video'){
       try {
-        const path='/messenger/rooms/'+encodeURIComponent(room)+'/latest-match';
-        let before:number|null=null;
-        do {
-          const page:{match_id:string|null;before:number|null}=await p.actions.messengerRequest('GET',path+(before===null?'':'?before='+before));
-          if(!current())return;
-          if(page.match_id){
-            const candidate:Match=await p.actions.messengerRequest('GET','/matches/'+encodeURIComponent(page.match_id));
-            if(candidate.status==='ongoing'&&candidate.match_kind==='multiplayer')match=candidate;
-            break;
-          }
-          before=page.before;
-        } while(before!==null);
+        const request=p.actions.messengerRequest;
+        const id=await latestGroupMatchId(request,room,current);
+        if(id){
+          const candidate:Match=await request('GET','/matches/'+encodeURIComponent(id));
+          if(ongoingGroupMatch(candidate))match=candidate;
+        }
       } catch {
         // Match context is optional, including when the server predates the lookup.
       }
@@ -807,7 +802,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     ? [...new Set(activePlayers.map(player=>player.user_id!))].sort() : [];
   // iOS can present the match chat once the notification inbox has dismissed.
   const matchChat=matchChatOpen&&Chats&&(!matchChatRoom||!inbox&&!inboxPresented) ? (actions:React.ReactNode)=><Chats key={JSON.stringify(matchChatRoom??matchMembers)} fill
-    matchNavigation={{close:closeMatchChat,actions}} readable={destinationVisible} initialRoom={matchChatRoom??''} friend="" friendCode=""
+    matchNavigation={{close:closeMatchChat,actions,room:matchChatRoom}} readable={destinationVisible} initialRoom={matchChatRoom??''} friend="" friendCode=""
     matchReactionId={!matchChatRoom&&boardMatch?.status==='ongoing'?boardMatch.id:undefined}
     initialMembers={!matchChatRoom&&matchMembers.length>=2&&matchMembers.length<=8?JSON.stringify(matchMembers):undefined}
     openInvite={async code=>{closeMatchChat();await openInvite(code);}} onCall={enterCall}
