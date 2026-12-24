@@ -808,6 +808,8 @@ class BuildAgent:
 
     def respond(self, instructions, prompt, **options):
         try:
+            if self.api_key:
+                return run_responses(self.api_key, instructions, prompt, **options)
             return run_codex(self.codex_user, instructions, prompt, **options)
         except CodexInterrupted as exc:
             raise TransientBuildError(str(exc)) from None
@@ -1143,14 +1145,9 @@ class BuildAgent:
                 options["creation_deadline"] = creation_deadline
             return self.respond(*args, **options)
 
-        def respond_via_api(*args, **options):
-            check_time()
-            return run_responses(self.api_key, *args, creation_deadline=creation_deadline, **options)
-
         team = BuildTeam(respond, ISOLATION + "\n" + agent_text("shared/platform") + "\n" + agent_text("shared/reference"), context["conversation"],
                          lambda event, **kw: trace_build(row, event, **kw),
-                         lambda: stage("refining" if attempts else "designing"),
-                         respond_via_api=respond_via_api if self.api_key else None)
+                         lambda: stage("refining" if attempts else "designing"))
 
         if not game_id:
             context["categories"] = self.read_contract("categories")
@@ -2332,7 +2329,7 @@ def run_turn(agent, platform, store, row):
 def install(app, *, codex_user="", origin="", api_key=None, credit_monitor=None):
     platform = app.state.platform
     store = ReportBuild(platform._store)
-    available = bool(codex_user and origin and getattr(platform._store, "scalable", False)
+    available = bool((api_key or codex_user) and origin and getattr(platform._store, "scalable", False)
                      and traces_supported(platform._store))
     wake = threading.Event()
     stopped = threading.Event()

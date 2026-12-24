@@ -5,55 +5,66 @@ import httpx
 from game_platform import game_builder_responses, game_builder_team, openai_credit_monitor
 
 
-def test_only_localization_and_advisory_calls_use_responses():
+def test_configured_build_runner_funds_all_roles_from_api(monkeypatch):
+    from game_platform import game_builder
+
     calls = []
-
-    def codex(*args, **kwargs):
-        calls.append("codex")
+    def api(key, instructions, prompt, **kwargs):
+        calls.append((key, kwargs.get("security_review", False)))
         return '{"answer":"ok"}'
 
-    def api(*args, **kwargs):
-        calls.append("api")
-        return '{"answer":"ok"}'
-
-    team = game_builder_team.BuildTeam(codex, "", [], lambda *args, **kw: None,
-                                       lambda: None, respond_via_api=api)
-    schema = game_builder_team.ADVICE
-    team.specialist("review", "review", {}, schema)
-    team.specialist("server", "write server", {}, schema)
-    team.consult("server", "Give advice", {})
-    team.specialist("localization", "translate", {}, schema)
-    assert calls == ["codex", "codex", "api", "api"]
+    monkeypatch.setattr(game_builder, "run_responses", api)
+    builder = game_builder.BuildAgent("operator", "http://localhost", api_key="fake")
+    team = game_builder_team.BuildTeam(builder.respond, "", [], lambda *args, **kw: None, lambda: None)
+    for role in ("review", "server", "localization"):
+        assert team.specialist(role, "instructions", {}, game_builder_team.ADVICE) == {"answer": "ok"}
+    assert calls == [("fake", True), ("fake", False), ("fake", False)]
 
 
-def test_responses_stateless_tool_round_trip(monkeypatch):
+def test_responses_stateless_tools_images_and_follow_up(monkeypatch):
     import json
 
+    from game_platform.game_builder_codex import ReviewTurn, ToolImage
+
+    image = "data:image/png;base64,AAAA"
     real_client = httpx.Client
     payloads = []
+    schema = game_builder_team.ADVICE
 
     def handler(request):
         assert request.url == "https://api.openai.com/v1/responses"
         payload = json.loads(request.content)
         payloads.append(payload)
         assert payload["store"] is False
+        assert payload["truncation"] == "disabled"
         if len(payloads) == 1:
+            assert payload["input"][0]["content"][1]["image_url"] == image
             output = [{"type": "function_call", "name": "read_rules", "call_id": "call_1", "arguments": "{}"}]
         else:
-            assert payload["input"][-1] == {"type": "function_call_output", "call_id": "call_1",
-                                             "output": '{"rule": "one turn"}'}
+            if len(payloads) == 2:
+                result = payload["input"][-1]
+                assert result["type"] == "function_call_output" and result["call_id"] == "call_1"
+                assert result["output"][1]["image_url"] == image
+            else:
+                assert payload["input"][-1]["content"][0]["text"] == "Confirm the rule"
+                assert payload["reasoning"]["effort"] == "high"
             output = [{"type": "message", "content": [{"type": "output_text", "text": '{"answer":"ok"}'}]}]
-        return httpx.Response(200, json={"status": "completed", "output": output})
+        event = json.dumps({"type": "response.completed", "response": {"status": "completed", "output": output}})
+        return httpx.Response(200, text=f"data: {event}\n\n")
+
+    def advance(text):
+        assert text == '{"answer":"ok"}'
+        return ReviewTurn("Confirm the rule", schema, [], "high") if len(payloads) == 2 else None
 
     monkeypatch.setattr(game_builder_responses.httpx, "Client",
                         lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
     rules_tool = {"name": "read_rules", "description": "Read rules", "inputSchema": {"type": "object"}}
     assert game_builder_responses.run_responses(
-        "fake", "instructions", "prompt", schema=game_builder_team.ADVICE, tools=[rules_tool],
-        call_tool=lambda name, args: {"rule": "one turn"}, web_search=False,
-        effort="medium", timeout_seconds=10,
+        "fake", "instructions", "prompt", schema=schema, tools=[rules_tool],
+        call_tool=lambda name, args: ToolImage({"rule": "one turn"}, image), web_search=False,
+        effort="medium", timeout_seconds=10, advance=advance, inputs=[{"type": "image", "url": image}],
     ) == '{"answer":"ok"}'
-    assert len(payloads) == 2
+    assert len(payloads) == 3
 
 
 def test_credit_monitor_applies_prorated_threshold_and_queues_once(tmp_path, monkeypatch):

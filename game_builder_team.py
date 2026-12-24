@@ -204,9 +204,8 @@ def changed_artwork(original, proposed):
 
 
 class BuildTeam:
-    def __init__(self, respond, isolation, messages, trace, refresh, *, respond_via_api=None):
+    def __init__(self, respond, isolation, messages, trace, refresh):
         self.respond = respond
-        self.respond_via_api = respond_via_api
         self.isolation = isolation
         self.messages = messages
         self.trace = trace
@@ -247,7 +246,7 @@ class BuildTeam:
             self._refresh()
 
     def specialist(self, role, instructions, context, schema, *, advance=None, inputs=(), search=False,
-                   probe=None, paired_specialist=False, advisory=False):
+                   probe=None, paired_specialist=False):
         prompt = encode(context)
         size = len(prompt.encode())
         allowance = 0
@@ -308,19 +307,12 @@ class BuildTeam:
             return self.shared_reads[name][1](name, args)
 
         try:
-            instructions = self.isolation + "\n" + capabilities + "\n" + instructions
-            timeout = TESTER_SECONDS if role == "tests" else SPECIALIST_SECONDS
-            if self.respond_via_api is not None and (advisory or role == "localization"):
-                raw = self.respond_via_api(instructions, prompt, schema=schema, tools=tools,
-                                           call_tool=read if tools else None, web_search=search,
-                                           effort="medium", timeout_seconds=timeout)
-            else:
-                raw = self.respond(instructions, prompt, schema=schema, inputs=inputs,
-                                   security_review=role == "review", tools=tools,
-                                   call_tool=read if tools else None, web_search=search,
-                                   effort="high" if role == "review" else "medium",
-                                   **({"paired_specialist": True} if paired_specialist else {}),
-                                   advance=advance, timeout_seconds=timeout)
+            raw = self.respond(self.isolation + "\n" + capabilities + "\n" + instructions, prompt,
+                               schema=schema, inputs=inputs, security_review=role == "review",
+                               tools=tools, call_tool=read if tools else None, web_search=search,
+                               effort="high" if role == "review" else "medium",
+                               **({"paired_specialist": True} if paired_specialist else {}),
+                               advance=advance, timeout_seconds=TESTER_SECONDS if role == "tests" else SPECIALIST_SECONDS)
         except CompactedReview as exc:
             if role != "review" or self.reviews >= MAX_REVIEWS:
                 raise ValueError("Could not review the full evidence in a fresh context.") from exc
@@ -425,7 +417,7 @@ class BuildTeam:
             if role in ("client", "testing", "localization"):
                 context["presentation"] = draft.get("declarative_ui")
         instructions = agent_text("team/role", role=role, guidance=guidance)
-        answer = self.specialist(role, instructions, context, ADVICE, search=role == "research", advisory=True)
+        answer = self.specialist(role, instructions, context, ADVICE, search=role == "research")
         return {"answer": answer["answer"][:16000]}
 
     def lock(self, plan):
