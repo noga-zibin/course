@@ -18,7 +18,7 @@ jobs:
         include:
           - {platform: ios, device: iPad, runner: macos-26, artifact: BuildPlay-ios-simulator, source: '51411439585', id: '17703106104'}
           - {platform: ios, device: iPhone, runner: macos-26, artifact: BuildPlay-ios-simulator, source: '51411439585', id: '17703106104'}
-          - {platform: android, device: android, runner: ubuntu-latest, artifact: BuildPlay-android-apk, source: '51411439585', id: '17706827103'}
+          - {platform: android, device: android, runner: ubuntu-24.04, artifact: BuildPlay-android-apk, source: '51411439585', id: '17706827103'}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:
