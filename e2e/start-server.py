@@ -85,13 +85,14 @@ with tempfile.TemporaryDirectory() as tmp:
         from dataclasses import replace
         from game_platform.e2e.catalog import catalog_game
         from game_platform.json_file_store import read_snapshot, write_snapshot
+        from game_platform.store import InMemoryStore
 
         versions = tuple(
             catalog_game(game)
             for game in json.loads(Path(catalog_path).read_text(encoding="utf-8"))
         )
         data_path = Path(tmp) / "data.json"
-        snapshot = read_snapshot(data_path)
+        snapshot = read_snapshot(data_path) if data_path.exists() else InMemoryStore().snapshot()
         write_snapshot(data_path, replace(snapshot, game_versions=versions))
     config = Path(tmp) / "config.json"
     config.write_text(

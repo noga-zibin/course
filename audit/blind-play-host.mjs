@@ -26,7 +26,9 @@ const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const fail = () => { throw new Error('Blind play request unavailable'); };
 const bounded = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
 const gameId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,96}$/.test(value);
-const inviteCode = value => typeof value === 'string' && /^[a-z]{4}$/.test(value);
+const inviteCode = value => typeof value === 'string' && /^[a-z]{4,32}$/.test(value);
+let diagnostics = false;
+let starting = 'trusted setup';
 
 class UnsupportedSetup extends Error {}
 
@@ -52,7 +54,7 @@ function startDisposableServer(catalog, directory) {
   const child = spawn(process.env.E2E_PYTHON || 'python3', ['e2e/start-server.py'], {
     cwd: root,
     detached: true,
-    stdio: 'ignore',
+    stdio: diagnostics ? ['ignore', 'inherit', 'inherit'] : 'ignore',
     env: {...childEnvironment, HOME: directory, TMPDIR: directory, PYTHONDONTWRITEBYTECODE: '1',
       E2E_BLIND_PLAY: '1', E2E_GAME_CATALOG: catalog, E2E_READY_FILE: ready},
   });
@@ -92,7 +94,11 @@ async function validateLoadedGame(origin, game) {
     'pass_and_play_handoff', 'walkthrough', 'translations', 'game_logic_rules',
     'game_ui_rules', 'tutorial_html', 'tutorial_text', 'match_display',
   ];
-  if (fields.some(field => !isDeepStrictEqual(loaded[field] ?? null, game[field] ?? null))) fail();
+  const mismatches = fields.filter(field => !isDeepStrictEqual(loaded[field] ?? null, game[field] ?? null));
+  if (mismatches.length) {
+    if (diagnostics) process.stderr.write(`Mismatched disposable package fields: ${mismatches.join(', ')}\n`);
+    fail();
+  }
 }
 
 function gesture(command, width, height) {
@@ -160,6 +166,7 @@ async function run({browser, origin, setup, game, record, evidence}) {
   const {width, height, mobile, seats, allowed} = setup;
   const sessions = new Map();
   const observedMatches = new Map();
+  const savedMoves = new Set();
   const uiMilestones = new Set();
   const pending = new Set();
   let lobby = null;
@@ -184,22 +191,57 @@ async function run({browser, origin, setup, game, record, evidence}) {
         lobby = {id: match.id, code: match.invite_code};
       }
       if (setup.mode === 'multiplayer' && match.id !== lobby?.id) return;
+      const operation = url.pathname.endsWith('/moves') ? 'move'
+        : url.pathname === '/matches' ? 'create'
+          : url.pathname.endsWith('/single-player-sync') ? 'sync' : 'join';
       const prior = observedMatches.get(match.id);
-      if (prior && (prior.count > match.move_count ||
+      const moveKey = `${match.id}:${participant}:${match.move_count}`;
+      if (operation === 'move' && savedMoves.has(moveKey)) return;
+      if (operation !== 'move' && prior && (prior.count > match.move_count ||
           (prior.count === match.move_count && prior.seats === match.players.length &&
            prior.status === match.status))) return;
-      observedMatches.set(match.id, {count: match.move_count, seats: match.players.length, status: match.status});
+      if (operation === 'move') savedMoves.add(moveKey);
+      if (!prior || prior.count <= match.move_count) {
+        observedMatches.set(match.id, {
+          count: match.move_count, seats: match.players.length, status: match.status,
+          code: inviteCode(match.invite_code) ? match.invite_code : null,
+        });
+      }
       const finished = match.status === 'over' && match.end_reason === 'finished' &&
         match.move_count > 0 && match.players.length === setup.players;
       await record({
         kind: finished ? 'match_finished' : 'match_update',
         match: digest(match.id).slice(0, 20), mode: match.match_kind, seats: match.players.length,
-        moves: match.move_count, status: match.status, sequence: actionNumber,
+        moves: match.move_count, status: match.status, sequence: actionNumber, seat: participant, operation,
         ...(finished && typeof match.outcome?.kind === 'string' ? {outcome: match.outcome.kind} : {}),
       });
     })();
     pending.add(task);
     void task.catch(error => { evidenceError = error; }).finally(() => pending.delete(task));
+  }
+
+  async function displayedMatch(page) {
+    // The Portal owns the outer history. The game iframe cannot supply the
+    // identity of the finished board through its labels or reducer state.
+    const id = await page.evaluate(() => window.history.state?.buildPlayMatchId ?? null);
+    if (gameId(id)) return id;
+    const url = new URL(page.url());
+    const fallback = new URLSearchParams(url.hash.slice(1)).get('match');
+    if (gameId(fallback)) return fallback;
+    const code = url.pathname.match(/^\/match\/([a-z]{4,32})$/)?.[1];
+    return code ? [...observedMatches].find(([, match]) => match.code === code)?.[0] : null;
+  }
+
+  async function settledMatch(page) {
+    const shell = page.getByTestId('finished-match');
+    // This action is mounted in the settled final-outcome row after Portal
+    // finishes presenting the last move, in both current and retained bundles.
+    const finalActions = shell.getByRole('button', {name: 'Share match', exact: true});
+    if (!await finalActions.first().isVisible()) return null;
+    const board = await shell.getByTestId('game-stage').boundingBox();
+    if (!board || board.x + board.width <= 0 || board.x >= width ||
+        board.y + board.height <= 0 || board.y >= height) return null;
+    return displayedMatch(page);
   }
 
   async function openSession(participant, destination) {
@@ -263,22 +305,23 @@ async function run({browser, origin, setup, game, record, evidence}) {
       } else if (command.action === 'observe') {
         const {page} = sessions.get(seat);
         if (new URL(page.url()).origin !== origin) fail();
+        const caption = page.getByTestId('walkthrough-text');
+        const walkthroughFinished = !uiMilestones.has('walkthrough_finished') && await caption.isVisible() &&
+          await caption.textContent() === 'Match finished' && await page.getByTestId('walkthrough-exit-end').isVisible();
+        const finishedMatch = await settledMatch(page);
         const {screenshot, ...view} = await observePage(page);
         const ordinal = screenshotNumber + 1;
         const image = `frame-${String(ordinal).padStart(5, '0')}.jpg`;
         const events = [{kind: 'observation', seat, sequence, ordinal, image, digest: digest(screenshot), ...view}];
         const milestones = [];
-        const caption = page.getByTestId('walkthrough-text');
-        if (!uiMilestones.has('walkthrough_finished') && await caption.isVisible() &&
-            await caption.textContent() === 'Match finished' &&
-            await page.getByTestId('walkthrough-exit-end').isVisible()) {
+        if (walkthroughFinished) {
           milestones.push('walkthrough_finished');
           events.push({kind: 'walkthrough_finished', seat, sequence, ordinal, image});
         }
-        const milestone = `finished_board:${seat}`;
-        if (!uiMilestones.has(milestone) && await page.getByTestId('finished-match').isVisible()) {
+        const milestone = `finished_board:${seat}:${finishedMatch}`;
+        if (finishedMatch && !uiMilestones.has(milestone)) {
           milestones.push(milestone);
-          events.push({kind: 'finished_board', seat, sequence, ordinal, image});
+          events.push({kind: 'finished_board', match: digest(finishedMatch).slice(0, 20), seat, sequence, ordinal, image});
         }
         try {
           await writeFile(path.join(evidence, image), screenshot, {mode: 0o600, flag: 'wx'});
@@ -290,7 +333,7 @@ async function run({browser, origin, setup, game, record, evidence}) {
         screenshotNumber = ordinal;
         for (const tag of milestones) uiMilestones.add(tag);
         process.stdout.write(JSON.stringify({
-          ok: true, view: {seat, seats, ...view, screenshot: {
+          ok: true, view: {seat, seats, ordinal, ...view, screenshot: {
             mime_type: 'image/jpeg', data: screenshot.toString('base64'),
           }},
         }) + '\n');
@@ -302,7 +345,8 @@ async function run({browser, origin, setup, game, record, evidence}) {
         await perform(session, input);
         process.stdout.write('{"ok":true}\n');
       }
-    } catch {
+    } catch (error) {
+      if (diagnostics) process.stderr.write(`Smoke browser command failed: ${error.name}\n`);
       process.stdout.write('{"ok":false}\n');
     }
   }
@@ -321,6 +365,7 @@ async function main() {
   const catalog = JSON.parse(input);
   if (!Array.isArray(catalog) || catalog.length !== 1) fail();
   const [game] = catalog;
+  diagnostics = game.id === 'blind-smoke-tictactoe' && process.env.BLIND_PLAY_CI_DIAGNOSTICS === '1';
   const setup = setupOf(settings, game);
   await mkdir(evidence, {mode: 0o700});
   const record = value => appendFile(path.join(evidence, 'events.jsonl'),
@@ -339,9 +384,12 @@ async function main() {
   try {
     const fixed = path.join(directory, 'catalog.json');
     await writeFile(fixed, input, {mode: 0o600, flag: 'wx'});
+    starting = 'disposable server';
     server = startDisposableServer(fixed, directory);
     const origin = await server.origin();
+    starting = 'pinned package';
     await validateLoadedGame(origin, game);
+    starting = 'browser';
     const {chromium} = require('playwright');
     browser = await chromium.launch({env: {
       ...childEnvironment, HOME: directory, TMPDIR: directory,
@@ -351,6 +399,7 @@ async function main() {
     await record({kind: 'setup', game: game.id, version: game.version, catalog_sha256: digest(input),
       staged_inputs_hash: game.staged_inputs_hash, snapshot_source_sha256: game.snapshot_source_sha256,
       portal_assets_sha256: digest(asset), ...setup});
+    starting = 'Portal session and evidence';
     await run({browser, origin, setup, game, record, evidence});
   } finally {
     try { await browser?.close(); } finally {
@@ -366,6 +415,7 @@ main().catch(error => {
   // Only the trusted launcher sees failures on stderr. Reviewer protocol
   // errors remain generic and never include Playwright/network diagnostics.
   process.stderr.write((error instanceof UnsupportedSetup
-    ? error.message : 'Blind Portal host failed to start or persist its evidence.') + '\n');
+    ? error.message : `Blind Portal host could not complete ${starting}.`) + '\n');
+  if (diagnostics) process.stderr.write(`${error.stack || error}\n`);
   process.exitCode = 1;
 });

@@ -114,12 +114,23 @@ async function scenario(mode, mobile) {
       await delay(325);
     }
     assert(finished, `No finished board for ${mode}`);
-    await delay(800); // Wait for an ordinary write acknowledgement.
-    await observe();
+    const eventsFrom = async () => (await readFile(path.join(evidence, 'events.jsonl'), 'utf8'))
+      .trim().split('\n').map(JSON.parse);
+    let settled = false;
+    for (let attempt = 0; attempt < 20; attempt++) {
+      await observe();
+      const events = await eventsFrom();
+      const end = events.find(event => event.kind === 'match_finished' && event.mode === mode && event.seats === 2);
+      if (end && events.some(event => event.kind === 'finished_board' && event.match === end.match)) {
+        settled = true;
+        break;
+      }
+      await delay(250);
+    }
+    assert(settled, `No acknowledged result and settled Portal frame for ${mode}`);
     child.stdin.end();
     assert.equal(await ended, 0);
-    const events = (await readFile(path.join(evidence, 'events.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
-    assert(events.some(event => event.kind === 'match_finished' && event.mode === mode && event.seats === 2));
+    const events = await eventsFrom();
     if (mode === 'pass_and_play') assert(events.some(event => event.kind === 'walkthrough_finished'));
   } catch (error) {
     child.kill('SIGTERM');

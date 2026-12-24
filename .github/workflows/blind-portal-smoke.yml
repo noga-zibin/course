@@ -53,7 +53,9 @@ jobs:
           output = Path(os.environ["RUNNER_TEMP"]) / "blind-portal" / "catalog.json"
           output.write_text(json.dumps([fixture]))
           PY
-      - run: node audit/blind-play-smoke.mjs "$RUNNER_TEMP/blind-portal/catalog.json" "$RUNNER_TEMP/blind-portal"
+      - env:
+          BLIND_PLAY_CI_DIAGNOSTICS: '1'
+        run: node audit/blind-play-smoke.mjs "$RUNNER_TEMP/blind-portal/catalog.json" "$RUNNER_TEMP/blind-portal"
       - uses: actions/upload-artifact@v4
         if: '!cancelled()'
         with:
