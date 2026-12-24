@@ -47,6 +47,14 @@ jobs:
           ref: ${{ env.PLAY_SOURCE }}
       - name: Verify source revision
         run: test "$(git rev-parse HEAD)" = "$PLAY_SOURCE" && echo "$PLAY_SOURCE"
+      - name: Apply the translated December 23 privacy notice
+        if: inputs.frozen_dec23 && inputs.artifact_only
+        shell: bash
+        env:
+          BUILDPLAY_WORKFLOW_REVISION: ${{ github.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BUILDPLAY_WORKFLOW_REVISION"
+          git show "$BUILDPLAY_WORKFLOW_REVISION:store/apply-frozen-privacy-notice.sh" | bash
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -79,6 +87,14 @@ jobs:
           ref: ${{ env.PLAY_SOURCE }}
       - name: Verify source revision
         run: test "$(git rev-parse HEAD)" = "$PLAY_SOURCE" && echo "$PLAY_SOURCE"
+      - name: Apply the translated December 23 privacy notice
+        if: inputs.frozen_dec23 && inputs.artifact_only
+        shell: bash
+        env:
+          BUILDPLAY_WORKFLOW_REVISION: ${{ github.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BUILDPLAY_WORKFLOW_REVISION"
+          git show "$BUILDPLAY_WORKFLOW_REVISION:store/apply-frozen-privacy-notice.sh" | bash
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
