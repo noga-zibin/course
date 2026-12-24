@@ -62,6 +62,10 @@ def capture_results(jobs):
     chat = by_name.get('chat-fixtures / bundle')
     if chat and chat['conclusion'] != 'skipped':
         by_name['chat / bundle'] = chat
+    if any(name.startswith('paired / capture (ios,') for name in by_name):
+        # Independent Mac jobs include skipped inventory steps on chat runners.
+        # Never replace their real queue times or results with those steps.
+        return by_name
     for size, device in zip(SIZES, ('iphone', 'ipad', 'wide')):
         parent = by_name.get(f'chat / device ({device})')
         if not parent:
@@ -109,7 +113,9 @@ def summary(run, jobs, now):
               'Inspect any differences in the available captures separately.')
     if run['run_attempt'] > 1:
         print('\nRerun. Exclude this result from independent timing samples.')
-    if by_name.get('fixtures / bundle', {}).get('conclusion') == 'success':
+    if any(job['name'].startswith('paired / capture (ios,') for job in jobs):
+        print('\nSeparate simulators. Chat and inventory use independent Mac jobs.')
+    elif by_name.get('fixtures / bundle', {}).get('conclusion') == 'success':
         print('\nShared simulators. Chat device times include the paired iOS steps shown separately.')
     print('\nReview visual-phone, visual-tablet and visual-laptop. Jobs overlap in time.')
     print('\n| Job | Result | Queue | Runtime |\n|---|---|---:|---:|')

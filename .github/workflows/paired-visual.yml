@@ -5,6 +5,10 @@ on:
       source:
         value: ${{ jobs.bundle.outputs.source }}
     inputs:
+      share_simulators:
+        description: Capture the iOS inventory on the chat runners
+        type: boolean
+        default: true
       web_only:
         description: Check all three WebKit sizes before deployment
         type: boolean
@@ -154,7 +158,7 @@ jobs:
       # bundle changes between the two installs. Avoid extracting the
       # website and Android export on every Mac after the walkthrough.
       - uses: actions/upload-artifact@v4
-        if: success() && inputs.bundle_only && steps.source.outputs.run != ''
+        if: success() && inputs.bundle_only && inputs.share_simulators && steps.source.outputs.run != ''
         with:
           name: ios-inventory-bundle
           path: ${{ runner.temp }}/review/ios.hbc
@@ -182,7 +186,11 @@ jobs:
       matrix:
         # If the required binary is still building, keep the web evidence.
         # Missing native captures remain failures in sheets, compare and timing.
-        platform: ${{ fromJSON(inputs.web_only && '["web"]' || inputs.prepared_source && '["web","android"]' || needs.bundle.outputs.source && '["web","ios","android"]' || '["web"]') }}
+        platform: >-
+          ${{ fromJSON(inputs.web_only && '["web"]' ||
+              inputs.prepared_source && inputs.share_simulators && '["web","android"]' ||
+              (inputs.prepared_source || needs.bundle.outputs.source) && '["web","ios","android"]' ||
+              '["web"]') }}
         size: ${{ fromJSON(inputs.sizes == 'phone' && '["phone"]' || '["phone","tablet","laptop"]') }}
     continue-on-error: ${{ inputs.revision != '' }}
     runs-on: ${{ matrix.platform == 'ios' && (inputs.intel_simulators && 'macos-26-intel' || 'macos-26') || 'ubuntu-latest' }}

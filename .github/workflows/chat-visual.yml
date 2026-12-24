@@ -5,6 +5,10 @@ on:
     - cron: '43 11 * * *'
   workflow_call:
     inputs:
+      share_simulators:
+        description: Capture the iOS inventory on the chat runners
+        type: boolean
+        default: true
       web_only:
         description: Check all three WebKit sizes before deployment
         type: boolean
@@ -301,7 +305,7 @@ jobs:
           retention-days: 14
       # Keep the two capture trees and outcomes separate, including when
       # the walkthrough fails. Uninstall chat before loading a fresh app.
-      - if: ${{ !cancelled() && inputs.paired_source && !startsWith(matrix.device, 'pixel') }}
+      - if: ${{ !cancelled() && inputs.share_simulators && inputs.paired_source && !startsWith(matrix.device, 'pixel') }}
         uses: actions/download-artifact@v4
         id: inventory
         with: {name: ios-inventory-bundle, path: paired-bundle}

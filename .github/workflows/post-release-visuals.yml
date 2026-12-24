@@ -12,11 +12,11 @@ on:
         type: boolean
         default: true
       xctest:
-        description: Use XCTest for chat on shared simulators
+        description: Use XCTest for chat
         type: boolean
         default: true
       benchmark_build:
-        description: Optional Portal apps ID for a shared benchmark with successful native builds
+        description: Optional Portal apps ID for a benchmark with successful native builds
         type: string
         default: ''
       revision:
@@ -38,17 +38,16 @@ jobs:
   # Pin both suites to the same compatible native build, even if a new
   # Portal apps run finishes between the two exports.
   fixtures:
-    if: inputs.share_simulators
     uses: ./.github/workflows/paired-visual.yml
     with:
       revision: ${{ inputs.revision }}
       bundle_only: true
-      benchmark_build: ${{ inputs.benchmark && inputs.share_simulators && inputs.benchmark_build || '' }}
+      share_simulators: ${{ inputs.share_simulators }}
+      benchmark_build: ${{ inputs.benchmark && inputs.benchmark_build || '' }}
 
   chat-fixtures:
     # Building the chat JS and media does not need the native app. Its
     # capture jobs use the build validated by fixtures once both finish.
-    if: inputs.share_simulators
     uses: ./.github/workflows/chat-visual.yml
     with:
       revision: ${{ inputs.revision }}
@@ -62,7 +61,8 @@ jobs:
     with:
       revision: ${{ inputs.revision }}
       sizes: all
-      prepared_bundle: ${{ inputs.share_simulators }}
+      prepared_bundle: true
+      share_simulators: ${{ inputs.share_simulators }}
       prepared_source: ${{ needs.fixtures.outputs.source }}
 
   chat:
@@ -72,8 +72,9 @@ jobs:
     with:
       revision: ${{ inputs.revision }}
       matched_sizes: true
-      prepared_chat: ${{ inputs.share_simulators }}
-      xctest: ${{ inputs.share_simulators && inputs.xctest }}
+      prepared_chat: true
+      share_simulators: ${{ inputs.share_simulators }}
+      xctest: ${{ inputs.xctest }}
       paired_source: ${{ needs.fixtures.outputs.source }}
 
   sheets:

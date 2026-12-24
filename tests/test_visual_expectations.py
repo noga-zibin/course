@@ -41,11 +41,11 @@ def test_web_comparisons_gate_both_deployments_before_nonblocking_device_checks(
     assert "matched_sizes: true" in review and "sizes: all" in review
     for flag in ("share_simulators", "xctest"):
         assert re.search(rf"^      {flag}:\n        description: .+\n        type: boolean\n        default: true$", review, re.M)
-    assert review.count("if: inputs.share_simulators") == 2
-    assert "prepared_bundle: ${{ inputs.share_simulators }}" in review
-    assert "prepared_chat: ${{ inputs.share_simulators }}" in review
-    assert "xctest: ${{ inputs.share_simulators && inputs.xctest }}" in review
-    assert "benchmark_build: ${{ inputs.benchmark && inputs.share_simulators && inputs.benchmark_build || '' }}" in review
+    assert "prepared_bundle: true" in review and "prepared_chat: true" in review
+    assert review.count("share_simulators: ${{ inputs.share_simulators }}") == 3
+    assert review.count("${{ needs.fixtures.outputs.source }}") == 2
+    assert "xctest: ${{ inputs.xctest }}" in review
+    assert "benchmark_build: ${{ inputs.benchmark && inputs.benchmark_build || '' }}" in review
     assert review.count("inputs.benchmark_build") == 1
     assert "needs: [paired, chat]" in review.split("\n  sheets:\n")[1].split("\n  compare:\n")[0]
     assert "needs: [paired, chat]" in review.split("\n  compare:\n")[1]
@@ -928,6 +928,30 @@ def test_shared_simulator_run_still_requires_all_23_results(capsys):
     devices[1]["steps"][0]["conclusion"] = "skipped"
     devices[2]["steps"][1]["conclusion"] = "failure"
     assert timing.summary(run, jobs, None) == 3
+
+
+def test_split_simulators_preserve_direct_results_even_when_chat_skips_inventory(capsys):
+    spec = spec_from_file_location("timing", ROOT / "scripts/visual-expect/timing.py")
+    timing = module_from_spec(spec)
+    spec.loader.exec_module(timing)
+    start = "2026-12-20T10:00:00Z"
+    end = "2026-12-20T10:24:30Z"
+    run = dict(created_at=start, updated_at=end, status="completed", run_attempt=1)
+    jobs = [dict(name=name, created_at=start, started_at=start, completed_at=end,
+                 conclusion="success", steps=[]) for name in timing.REQUIRED]
+    jobs[0]["name"] = "fixtures / bundle"
+    jobs[1]["name"] = "chat-fixtures / bundle"
+    for job in jobs:
+        if job["name"].startswith("chat / device ("):
+            job["steps"] = [dict(name=verb+" paired iOS inventory", conclusion="skipped")
+                            for verb in ("Capture", "Upload")]
+    assert timing.summary(run, jobs, None) == 0
+    assert "Separate simulators" in capsys.readouterr().out
+    phone = next(job for job in jobs if job["name"] == "paired / capture (ios, phone)")
+    phone["conclusion"] = "failure"
+    assert timing.summary(run, jobs, None) == 1
+    jobs.remove(phone)
+    assert timing.summary(run, jobs, None) == 1
 
 
 def test_unassigned_mac_counts_as_queue_time_and_missing_inventory(capsys):
