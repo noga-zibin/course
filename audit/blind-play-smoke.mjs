@@ -61,8 +61,9 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog} = {}) 
       const button = view.controls.find(control => !control.disabled && pattern.test(control.label));
       if (button) return button;
       if (scroll && attempt % 2 === 1) {
+        const deltaY = typeof scroll === 'function' ? scroll(view) : scroll;
         assert.equal((await act({action: 'scroll', x: Math.floor(view.width / 2), y: view.height - 104,
-          deltaX: 0, deltaY: scroll})).ok, true);
+          deltaX: 0, deltaY})).ok, true);
       }
       await delay(250);
     }
@@ -82,7 +83,10 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog} = {}) 
       const roster = nextScreen.controls.find(control => control.label === 'Players: 4' && !control.disabled);
       assert(roster, 'The long scroll did not reveal the four-player roster');
       await tap(roster);
-      await tap(await waitControl(/^Invite your friends to play$/, 400));
+      // The first card below the invitation identifies touch-scroll overshoot.
+      // Use a short physical correction before trying the invitation again.
+      await tap(await waitControl(/^Invite your friends to play$/, view => view.controls.some(control =>
+        ['Pass and play', 'Random opponent', 'Community match'].includes(control.label)) ? -120 : 120));
       await tap(await waitControl(/^Create invite$/));
       // The host only records this lobby when its target is the assigned four.
       let created = false;
