@@ -9,7 +9,6 @@ import signal
 import subprocess
 import tempfile
 import time
-import uuid
 from zoneinfo import ZoneInfo
 
 ET = ZoneInfo("America/New_York")
@@ -152,17 +151,7 @@ def save(folder, queue):
     atomic(folder / "queue.json", json.dumps(queue, indent=2) + "\n")
 
 
-def dispatch(folder, workflow, queue):
-    check = queue["check"]
-    # Persist the correlation ID before the network call. Even if the caller
-    # dies after GitHub accepts it, the next tick can locate this exact run.
-    check["sent"] = time.time()
-    save(folder, queue)
-    subprocess.run(["gh", "workflow", "run", workflow, "-R", REPO, "--ref", "main",
-                    "-f", f"verification_id={check['token']}"], check=True, timeout=60)
-
-
-def verify(folder, queue, workflow, runs, workspace, api):
+def verify(queue, workflow, runs, workspace, api):
     check = queue.get("check")
     if not check:
         return
@@ -187,12 +176,19 @@ def verify(folder, queue, workflow, runs, workspace, api):
                    for item in queue["open"]):
                 run = None
     else:
-        run = next((r for r in runs if r["event"] == "workflow_dispatch" and
-                    r["display_title"] == "Visual verification " + check["token"]), None)
+        # Let the next complete daily audit verify the fix. Manual smoke
+        # runs cannot certify full coverage. Honor legacy dispatches that
+        # were already submitted before the monitor switched to schedules.
+        token = check.get("token")
+        run = next((r for r in runs if token and r["event"] == "workflow_dispatch"
+                    and r["display_title"] == "Visual verification " + token), None)
         if not run and check.get("run"):
-            run = api(f"actions/runs/{check['run']['id']}")
-        if not run and time.time() - check.get("sent", 0) >= 900:
-            dispatch(folder, workflow, queue)
+            tracked = check["run"]
+            run = api(f"actions/runs/{tracked['id']}/attempts/{tracked['attempt']}")
+        if not run:
+            run = next((r for r in runs if r["event"] == "schedule"
+                        and r["conclusion"] != "cancelled" and r["run_attempt"] == 1
+                        and datetime.fromisoformat(r["created_at"]).timestamp() >= check["started"]), None)
     if not run:
         if workflow == GATE and time.time() - check["started"] > 3 * 3600:
             queue.pop("check")
@@ -244,7 +240,7 @@ def accept_result(queue, result, checkout):
                 git(checkout, "status", "--porcelain")):
             raise ValueError("Finish integrating and pushing the reviewed checkout")
         queue["check"] = {"revision": revision, "count": len(queue["open"]),
-                          "ready": status == "verify", "started": time.time(), "token": uuid.uuid4().hex}
+                          "ready": status == "verify", "started": time.time()}
     queue["report"] = result
     queue.pop("session", None)
     queue.pop("notice", None)
@@ -342,6 +338,8 @@ def summary(root, queues):
             check = q.get("check") or q.get("last_check")
             if check and check.get("run"):
                 lines.append("Verification " + url(check["run"]) + " " + str(check.get("result") or check["run"]["result"]))
+            elif q.get("check") and workflow != GATE:
+                lines.append("Waiting for the next scheduled full audit.")
         else:
             lines.append("No open reviews.")
         reports = [entry for entry in q["history"] if entry["time"] > time.time() - 86400]
@@ -417,7 +415,7 @@ def tick(workspace, state, api, *, poll_only=False):
                 discover(q, workflow, runs, state, api, workspace=workspace)
             if full:
                 q["full_scan"] = time.time()
-            verify(folder, q, workflow, runs, workspace, api)
+            verify(q, workflow, runs, workspace, api)
             q.pop("error", None)
             if q["open"] and not q.get("check") and q.get("due", 0) <= time.time():
                 ready.append(workflow)

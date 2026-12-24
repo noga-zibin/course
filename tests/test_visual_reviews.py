@@ -66,21 +66,20 @@ def pending(review, ready=True):
     return q
 
 
-def test_dispatch_saved_before_call_and_recovers_by_token(review, tmp_path, monkeypatch):
+def test_waits_for_next_full_audit_and_tracks_its_attempt(review, tmp_path, monkeypatch):
     q = pending(review)
-    def submit(args, **kwargs):
-        assert "verification_id=abc" in args
-        assert json.loads((tmp_path / "queue.json").read_text())["check"]["sent"]
-        raise subprocess.TimeoutExpired(args, 60)
-    monkeypatch.setattr(review.subprocess, "run", submit)
-    with pytest.raises(subprocess.TimeoutExpired):
-        review.verify(tmp_path, q, review.SITE, [], tmp_path, None)
-    q = json.loads((tmp_path / "queue.json").read_text())
-    unrelated = run(3, "workflow_dispatch", "success")
-    actual = run(2, "workflow_dispatch", None, display_title="Visual verification abc")
-    review.verify(tmp_path, q, review.SITE, [unrelated, actual], tmp_path, None)
+    monkeypatch.setattr(review.subprocess, "run", Mock(side_effect=AssertionError("Unexpected dispatch")))
+    smoke = run(5, "workflow_dispatch", "success")
+    cancelled = run(4, result="cancelled", created_at="1970-01-01T00:00:10Z")
+    old = run(3, result="success", created_at="1970-01-01T00:00:00Z")
+    actual = run(2, result=None, created_at="1970-01-01T00:00:10Z")
+    review.verify(q, review.SITE, [smoke, cancelled, old], tmp_path, None)
+    assert "run" not in q["check"]
+    review.verify(q, review.SITE, [smoke, cancelled, old, actual], tmp_path, None)
     assert q["check"]["run"]["id"] == 2 and q["open"]
-    review.verify(tmp_path, q, review.SITE, [], tmp_path, lambda _: dict(actual, status="completed", conclusion="failure"))
+    api = Mock(return_value=dict(actual, status="completed", conclusion="failure"))
+    review.verify(q, review.SITE, [], tmp_path, api)
+    api.assert_called_once_with("actions/runs/2/attempts/1")
     assert [r["id"] for r in q["open"]] == [1, 2]
     assert "check" not in q and not q["history"]
 
@@ -94,8 +93,8 @@ def test_only_a_verified_complete_review_closes(review, tmp_path, monkeypatch, r
         review.enqueue(q, run(3))
     monkeypatch.setattr(review, "includes", lambda *args: ancestor)
     monkeypatch.setattr(review, "git", Mock())
-    actual = run(2, "workflow_dispatch", "success", display_title="Visual verification abc")
-    review.verify(tmp_path, q, review.CHAT, [actual], tmp_path, None)
+    actual = run(2, result="success", created_at="1970-01-01T00:00:10Z")
+    review.verify(q, review.CHAT, [actual], tmp_path, None)
     assert bool(q["history"]) == closed
     assert bool(q["open"]) != closed
 
@@ -105,7 +104,7 @@ def test_ci_checks_the_visual_job_on_descendant_after_cancellation(review, tmp_p
     monkeypatch.setattr(review, "includes", lambda *args: True)
     runs = [run(3, "push", "failure", head_sha="b"*40), run(2, "push", "cancelled")]
     api = Mock(return_value={"jobs": [{"name": "Visual expectations", "conclusion": "success"}]})
-    review.verify(tmp_path, q, review.GATE, runs, tmp_path, api)
+    review.verify(q, review.GATE, runs, tmp_path, api)
     assert q["history"][0]["check"]["run"]["id"] == 3
 
 
@@ -134,12 +133,12 @@ def test_recheck_waits_past_reviewed_attempt_for_new_deployment(review, tmp_path
     api = Mock(return_value={"jobs": [{"name": "Visual expectations", "conclusion": "success"}]})
     runs = [run(1, "workflow_dispatch", "success", post_release=True),
             run(0, "workflow_dispatch", "success", post_release=True)]
-    review.verify(tmp_path, q, review.GATE, runs, tmp_path, api)
+    review.verify(q, review.GATE, runs, tmp_path, api)
     api.assert_not_called()
     assert "check" in q and "last_check" not in q
 
     runs.insert(0, run(2, "workflow_dispatch", "success", post_release=True, head_sha="b"*40))
-    review.verify(tmp_path, q, review.GATE, runs, tmp_path, api)
+    review.verify(q, review.GATE, runs, tmp_path, api)
     assert q["last_check"]["run"]["id"] == 2
     assert q["open"] and not q["history"]
 
@@ -149,7 +148,7 @@ def test_recheck_investigates_new_attempt_even_when_workflow_green(review, tmp_p
     latest = run(1, "workflow_dispatch", "success", post_release=True, run_attempt=2)
     api = Mock(return_value={"jobs": [{"name": "Visual expectations", "conclusion": "failure"}]})
     review.discover(q, review.GATE, [latest], tmp_path, api)
-    review.verify(tmp_path, q, review.GATE, [latest], tmp_path, api)
+    review.verify(q, review.GATE, [latest], tmp_path, api)
     assert q["last_check"]["result"] == "failure"
     assert [item["attempt"] for item in q["open"]] == [1, 2]
     assert not q["history"]
@@ -178,12 +177,12 @@ def test_successful_deployed_rerun_does_not_certify_full_audit(review, tmp_path,
     api = Mock(return_value={"jobs": [{"name": "Visual expectations", "conclusion": "success"}]})
     older = run(1, "workflow_dispatch", "success", post_release=True)
     rerun = run(2, "workflow_dispatch", "success", post_release=True, run_attempt=2)
-    review.verify(tmp_path, q, review.GATE, [rerun, older], tmp_path, api)
+    review.verify(q, review.GATE, [rerun, older], tmp_path, api)
     assert q["check"] and not q["history"]
     api.assert_not_called()
 
     fresh = run(3, "workflow_dispatch", "success", post_release=True)
-    review.verify(tmp_path, q, review.GATE, [fresh, rerun, older], tmp_path, api)
+    review.verify(q, review.GATE, [fresh, rerun, older], tmp_path, api)
     assert q["history"][0]["check"]["run"]["id"] == 3
     assert not q["open"]
 

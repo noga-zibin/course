@@ -13,13 +13,13 @@ on:
         type: string
       focus:
         type: choice
-        options: [all, chat, components]
+        options: [all, smoke, chat, components]
         default: all
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: website-visual-${{ github.ref }}
+  group: website-visual-${{ github.ref }}-${{ inputs.focus || 'all' }}
   cancel-in-progress: false
 jobs:
   build:
@@ -68,7 +68,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON((inputs.focus == 'chat' || inputs.focus == 'components') && '[1]' || '[1,2,3,4,5,6]') }}
+        shard: ${{ fromJSON((!inputs.focus || inputs.focus == 'all') && '[1,2,3,4,5,6]' || '[1]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -91,10 +91,16 @@ jobs:
           npm ci
           python3 tools/restore-copy.py
           bash scripts/prepare-browser-apt.sh
-          # Keep the headless shell for fallback coverage and full Chromium
-          # for the built-in PDF viewer exercised by the pdf project.
-          npx playwright install --with-deps chromium
+          if [[ "$FOCUS" == smoke ]]; then
+            npx playwright install --with-deps --only-shell chromium
+          else
+            # The pdf project exercises Chromium's built-in PDF viewer.
+            npx playwright install --with-deps chromium
+          fi
           case "$FOCUS" in
+            smoke)
+              args=(--project mobile account-auth.spec.ts --grep 'login initially focuses the heading')
+              ;;
             chat) args=(chat-compose.spec.ts chat-extra.spec.ts) ;;
             components) args=(components.spec.ts) ;;
             *)
@@ -128,20 +134,20 @@ jobs:
       - run: pip install "Pillow>=12,<13"
       - run: python3 scripts/site-visual/report.py evidence | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
-      - if: inputs.focus != 'chat' && inputs.focus != 'components' && inputs.reference_run != ''
+      - if: inputs.focus == 'all' && inputs.reference_run != ''
         uses: actions/download-artifact@v4
         with:
           name: website-layouts
           run-id: ${{ inputs.reference_run }}
           github-token: ${{ github.token }}
           path: reference
-      - if: inputs.focus != 'chat' && inputs.focus != 'components'
+      - if: ${{ !inputs.focus || inputs.focus == 'all' }}
         run: |
           args=()
           if [[ -d reference ]]; then args=(reference); fi
           python3 scripts/site-visual/compare.py evidence "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
-      - if: always() && inputs.focus != 'chat' && inputs.focus != 'components'
+      - if: always() && (!inputs.focus || inputs.focus == 'all')
         uses: actions/upload-artifact@v4
         with:
           name: website-layouts

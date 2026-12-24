@@ -8,7 +8,7 @@ const sizes=[['iphone',393,852],['ipad',820,1180],['laptop',1440,900]] as const;
 // independent of worker order while serving the real /game-index handler.
 const server=config.webServer;
 if(!server||Array.isArray(server))throw new Error('Website captures require the disposable browser server');
-const directoryServers=['chat','components'].includes(process.env.FOCUS??'')?[]:
+const directoryServers=['smoke','chat','components'].includes(process.env.FOCUS??'')?[]:
   ['8129','8130'].map(port=>({
     ...server,url:`http://127.0.0.1:${port}/health`,reuseExistingServer:false,
     env:{...server.env,E2E_PORT:port,E2E_DIRECTORY_FIXTURES:port==='8130'?'1':'0'},
