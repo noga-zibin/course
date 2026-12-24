@@ -30,24 +30,29 @@ async function request(action: 'save' | 'restore' | 'forget', headers: Record<st
 }
 
 let writes = Promise.resolve();
-function enqueue(run: () => Promise<void>) {
-  writes = writes.then(run).catch(() => {});
+function enqueue<T>(run: () => Promise<T>) {
+  const next = writes.then(run);
+  writes = next.then(() => {}, () => {});
+  return next;
 }
 
-export function backUpLogin(account: Account, base?: string, switching = false) {
+// Undefined means recovery is inapplicable, deferred, or superseded.
+export async function backUpLogin(account: Account, base?: string, switching = false): Promise<boolean | undefined> {
   try {
     const cookie = browser(base);
     if (!cookie) return;
     const binding = (!switching && cookie.read()) ||
       Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
     cookie.write(binding);
-    enqueue(async () => {
+    if (cookie.read() !== binding) return false;
+    return await enqueue(async () => {
       if (!navigator.onLine) return;
       const current = await getItem('game-platform.current-account.v1');
       if ((current && current !== account.id) || cookie.read() !== binding) return;
-      await request('save', {'X-User-Id': account.id, 'X-User-Password': account.password});
+      const result = await request('save', {'X-User-Id': account.id, 'X-User-Password': account.password});
+      if (cookie.read() === binding) return result?.saved === true;
     });
-  } catch { /* Cookie restrictions must not prevent a local login. */ }
+  } catch { return false; }
 }
 
 export function forgetLogin(base?: string) {
@@ -55,7 +60,7 @@ export function forgetLogin(base?: string) {
     const cookie = browser(base), binding = cookie?.read();
     if (!cookie || !binding) return;
     cookie.write('');
-    enqueue(async () => {
+    void enqueue(async () => {
       await request('forget', {'X-BuildPlay-Browser': binding});
     });
   } catch { /* Explicit local sign-out remains authoritative. */ }

@@ -1014,6 +1014,19 @@ test('saved Google login survives quota pressure and an empty first document on 
   await restarted.screenshot({path: info.outputPath('google-restored-profile.png')});
 });
 
+test('browser recovery failure leaves a successful guest sign-in active', async ({page}) => {
+  await verifiedSignInFixtures(page, []);
+  await page.route('**/auth/browser-session/save', route => route.fulfill({status:403}));
+  await page.goto('/portal');
+  const login = page.getByRole('dialog', {name:'Log in', exact:true});
+  await login.getByRole('button', {name:'Play as guest', exact:true}).click();
+  await login.getByRole('textbox', {name:/Your name|Display name/}).fill('Recovery notice fixture');
+  await login.getByRole('button', {name:'Continue as guest', exact:true}).click();
+  await expect(login).toHaveCount(0);
+  await expect(page.getByText('You’re signed in. Browser recovery could not be saved.')).toBeVisible();
+  await checkDrawer(page, () => expect(page.getByRole('button', {name:'Account menu', exact:true})).toHaveAccessibleDescription('Recovery notice fixture'));
+});
+
 test('profile storage cleanup keeps login and cookie recovery survives local storage loss until logout',async({page,request,context},info)=>{
   const user=await createUser(request,'Storage recovery player');
   await seedAccounts(page,[user]);

@@ -1,8 +1,10 @@
 """The optional browser backup must never override an explicit logout."""
-from datetime import timedelta
 from dataclasses import replace
+from datetime import timedelta
 
+import pytest
 from fastapi.testclient import TestClient
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from game_platform.tests.helpers import Api
 
@@ -12,19 +14,34 @@ BINDING = "a" * 32
 BASE = "/auth/browser-session/"
 
 
-def create_browser():
+def create_browser(behind_proxy=False):
     api = Api()
     user = api.new_user("Returning player")
-    client = TestClient(api.client.app, base_url=ORIGIN, headers=HEADERS)
+    app = api.client.app
+    headers = HEADERS
+    if behind_proxy:
+        upstream = ProxyHeadersMiddleware(app, trusted_hosts="127.0.0.1")
+
+        async def app(scope, receive, send):
+            # Model TLS termination with the original Host and a loopback
+            # HTTP connection carrying the edge's forwarded scheme.
+            scope = {**scope, "scheme": "http", "client": ("127.0.0.1", 12345)}
+            await upstream(scope, receive, send)
+
+        headers = {**HEADERS, "x-forwarded-proto": "https", "sec-fetch-site": "same-origin"}
+    client = TestClient(app, base_url=ORIGIN, headers=headers)
     client.cookies.set("__Host-bp-browser", BINDING)
     auth = {"X-User-Id": user, "X-User-Password": api.passwords_by_user_id[user]}
     return api, user, client, auth
 
 
-def test_same_origin_recovery_and_logout():
-    api, user, client, auth = create_browser()
+@pytest.mark.parametrize("behind_proxy", [False, True])
+def test_same_origin_recovery_and_logout(behind_proxy):
+    api, user, client, auth = create_browser(behind_proxy)
     assert client.post(BASE + "restore").json() is None
-    assert client.post(BASE + "save").status_code == 401
+    unauthenticated = client.post(BASE + "save")
+    assert unauthenticated.status_code == 401
+    assert "x-buildplay-recovery-rejected" not in unauthenticated.headers
     saved = client.post(BASE + "save", headers=auth)
     assert saved.status_code == 200
     cookie = saved.headers["set-cookie"]
@@ -34,7 +51,13 @@ def test_same_origin_recovery_and_logout():
     replay = client.cookies.get("__Host-bp-recovery")
     assert replay.split(".")[1] not in str(api.platform._store.get_user(user).browser_sessions)
     for headers in ({"origin": "https://other.test"}, {"sec-fetch-site": "cross-site"}, {"x-buildplay-session": ""}):
-        assert client.post(BASE + "restore", headers=headers).status_code == 403
+        refused = client.post(BASE + "restore", headers=headers)
+        assert refused.status_code == 403
+        assert refused.headers["x-buildplay-recovery-rejected"] == "browser-context"
+    if behind_proxy:
+        refused = client.post(BASE + "save", headers={**auth, "x-forwarded-proto": "http"})
+        assert refused.status_code == 403
+        assert refused.headers["x-buildplay-recovery-rejected"] == "browser-context"
     result = client.post(BASE + "restore")
     assert "no-store" in result.headers["cache-control"]
     assert result.json()["id"] == user

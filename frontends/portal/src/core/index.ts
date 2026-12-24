@@ -869,6 +869,15 @@ export class PortalStore {
     this.offlineDownloadAfter = Date.now()+(failed ? 15000 : 60000);
   }
   private loginFirst = false;
+  private backUpCurrentLogin(account: Account, switching = false) {
+    if (this.localOnly) return;
+    const generation = this.generation;
+    void backUpLogin(account, this.state.baseUrl, switching).then(saved => {
+      if (saved === undefined || generation !== this.generation || this.state.account?.id !== account.id) return;
+      const browserRecoveryFailed = !saved;
+      if (browserRecoveryFailed !== Boolean(this.state.browserRecoveryFailed)) this.patch({browserRecoveryFailed});
+    });
+  }
   private async fetchAuth() {
     const guard=this.capture();
     try {
@@ -901,7 +910,7 @@ export class PortalStore {
       // An explicit visitor marker or a removed selected account stays out.
       const account = (id === null ? accounts[0] : accounts.find(a => a.id === id)) || null;
       this.patch({ accounts, account });
-      if (account && !localOnly) backUpLogin(account, base);
+      if (account) this.backUpCurrentLogin(account);
       let showLocalTranslations!:()=>void;
       const localTranslations=new Promise<void>(resolve=>{showLocalTranslations=resolve;});
       const translations=configureI18n(base,account?.locale,localOnly,showLocalTranslations)
@@ -991,7 +1000,7 @@ export class PortalStore {
           const reconnected=online&&!lastOnline;lastOnline=online;
           this.patch({network:online});
           if(reconnected){
-            if (this.state.account) backUpLogin(this.state.account,base);
+            if (this.state.account) this.backUpCurrentLogin(this.state.account);
             this.retryAfter=0;
             // refresh() joins an existing refresh, which may already have
             // checked the outbox before this message was queued. Delivery
@@ -1679,7 +1688,7 @@ export class PortalStore {
     const current=()=>{if(transition!==this.generation)throw new AccountScopeChangedError();intentGuard?.();};
     await this.writeSelection(id,current).catch(()=>{});current();
     const target=loginAttribution??await newAccountAttribution(this.state.accounts);current();
-    if (!this.localOnly) backUpLogin(account, this.state.baseUrl, this.state.account?.id !== id);
+    const switching = this.state.account?.id !== id;
     const { ready, baseUrl, accounts, authConfig, locale, storageError, presentation } = this.state;
     this.unknownOnlineMoves.clear(); this.sendingMoves.clear(); this.deletingMatches.clear();
     // Keep the requested destination visible while the new account loads its
@@ -1689,7 +1698,8 @@ export class PortalStore {
     this.data = emptyAccountData();
     this.patch({ ...initial(), ready, baseUrl, accounts, authConfig, account, accountGeneration: transition, locale, storageError, presentation,
       network: !this.localOnly && isOnline(), selectedGameId: pendingGame?.id ?? null, selectedGameLoading: !!pendingGame,
-      matchLinkLoading: pendingMatch });
+      matchLinkLoading: pendingMatch, browserRecoveryFailed: switching ? undefined : this.state.browserRecoveryFailed });
+    this.backUpCurrentLogin(account, switching);
     const guard = this.capture();
     try {
       await this.reloadData(); guard();

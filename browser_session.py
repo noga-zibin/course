@@ -6,6 +6,7 @@ import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
+from game_platform.observability import log_event
 from game_platform.schemas import UserWithPasswordOut
 
 LIFETIME = 90 * 86400
@@ -16,11 +17,21 @@ router = APIRouter(prefix="/auth/browser-session", include_in_schema=False)
 def _browser(request: Request):
     origin = str(request.base_url).rstrip("/")
     secure = request.url.scheme == "https"
-    if (request.headers.get("origin") != origin
-            or request.headers.get("x-buildplay-session") != "1"
-            or request.headers.get("sec-fetch-site", "same-origin") != "same-origin"
-            or not secure and request.url.hostname not in {"localhost", "127.0.0.1", "::1"}):
-        raise HTTPException(403, "Same-origin browser required")
+    reason = None
+    if not secure and request.url.hostname not in {"localhost", "127.0.0.1", "::1"}:
+        reason = "https_required"
+    elif request.headers.get("origin") != origin:
+        reason = "origin_mismatch"
+    elif request.headers.get("x-buildplay-session") != "1":
+        reason = "session_header_required"
+    elif request.headers.get("sec-fetch-site", "same-origin") != "same-origin":
+        reason = "fetch_site_mismatch"
+    if reason:
+        # Expose a fixed marker for this guard. Keep request context out of the
+        # response and use only bounded reason labels in the application log.
+        log_event("browser_session_rejected", reason=reason)
+        raise HTTPException(403, "Same-origin browser required",
+                            headers={"X-BuildPlay-Recovery-Rejected": "browser-context"})
     prefix = "__Host-" if secure else ""
     name = prefix + "bp-recovery"
     binding = request.cookies.get(prefix + "bp-browser", "")

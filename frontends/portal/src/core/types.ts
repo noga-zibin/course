@@ -37,6 +37,7 @@ export interface SavedAddressBook {
 export type AttentionCounts = {matches: number; feedback: number; approvals?: number; chats?: number; calls?: number; streak?: number};
 export interface LinkDecision {merge_ticket: string; display_name: string; token_balance: number}
 export interface PortalState {
+  browserRecoveryFailed?: boolean;
   liveUpdates?: boolean;
   // Linking a login can replace the session while keeping the same account ID.
   accountGeneration?: number;
