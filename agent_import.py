@@ -398,6 +398,51 @@ def _validate_translations(body, table, tutorial_vocab):
     return translations
 
 
+def stored_package(body, translations, *, public_rules_state):
+    package = {
+        'language': body.language,
+        'translations': translations,
+        'rules_text': body.rules,
+        'ui_text': body.ui_instructions,
+        'tutorial': body.tutorial,
+        'images': body.images,
+        'unit_tests': body.unit_tests,
+    }
+    if body.walkthrough is not None:
+        package['walkthrough'] = body.walkthrough.model_dump()
+    if public_rules_state:
+        package['public_rules_state'] = True
+    if body.declarative_ui is not None:
+        package['declarative_ui'] = body.declarative_ui
+    return package
+
+
+class PackageSizeError(InvalidRequestError):
+    pass
+
+
+def check_package_size(package):
+    size = len(to_json(package))
+    if size > MAX_PACKAGE_BYTES:
+        fields = ", ".join(f"{name}: {len(to_json(value))} bytes" for name, value in package.items())
+        raise PackageSizeError(f'Combined metadata and images exceed {MAX_PACKAGE_BYTES} bytes '
+                               f'({size} bytes). Field sizes: {fields}.')
+
+
+def preflight_creation_size(body):
+    """Measure the translated package before the import worker normalizes artifacts."""
+    from game_platform.game_text import extract_strings
+    from game_platform.game_tutorial import vocabulary
+
+    captions = vocabulary(body.tutorial['html'])
+    if body.walkthrough is not None:
+        for step in body.walkthrough.steps:
+            if step.text and step.text not in captions:
+                captions.append(step.text)
+    translations = _validate_translations(body, extract_strings(body.client_code) or {}, captions)
+    check_package_size(stored_package(body, translations, public_rules_state=body.all_state_public))
+
+
 def prepare(body, *, changed_fields=None, build_regressions=None):
     """Validate without writes. Run in a killable process, including user schemas."""
     creating = changed_fields is None
@@ -494,19 +539,6 @@ def prepare(body, *, changed_fields=None, build_regressions=None):
                 'tutorial_strings': {s: s for s in source_vocab},
                 'client_strings': extract_strings(body.client_code) or {},
             }
-    package = {
-        'language': body.language,
-        'translations': translations,
-        'rules_text': body.rules,
-        'ui_text': body.ui_instructions,
-        'tutorial': body.tutorial,
-        'images': body.images,
-        'unit_tests': body.unit_tests,
-    }
-    if body.walkthrough is not None:
-        package['walkthrough'] = body.walkthrough.model_dump()
-    if public_rules_state:
-        package['public_rules_state'] = True
     if body.declarative_ui is not None:
         from game_platform.declarative_ui import verify_example_presentations
         if creating or changed & (PRESENTATION_FIELDS | {'unit_tests'}):
@@ -514,12 +546,11 @@ def prepare(body, *, changed_fields=None, build_regressions=None):
                 verify_example_presentations(body.declarative_ui, body.unit_tests['cases'])
             except ValueError as exc:
                 raise InvalidRequestError(str(exc)) from exc
-        package['declarative_ui'] = body.declarative_ui
+    package = stored_package(body, translations, public_rules_state=public_rules_state)
     for image in [*body.images, *(i for case in body.unit_tests.get('cases', []) for i in case.get('images', []))]:
         if len(image['svg'].encode('utf-8')) > MAX_IMAGE_BYTES:
             raise InvalidRequestError('Each SVG must be at most 120000 UTF-8 bytes')
-    if len(to_json(package)) > MAX_PACKAGE_BYTES:
-        raise InvalidRequestError('Combined metadata and images exceed 400000 bytes')
+    check_package_size(package)
     stored_content = {'import_package': package,
                       'game_schemas': body.game_schemas() if body.unit_tests else None,
                       'code': body.client_code, 'server_code': body.server_code,

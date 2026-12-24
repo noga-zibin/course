@@ -24,7 +24,10 @@ from game_platform.build_policy import (
     BuildError, ONE_GAME, PROPOSAL_FIELDS, DELEGATED_FIELDS, REVISION_FIELDS, TransientBuildError, proposal_bytes,
     contains_question, static_tutorial, verify_revision, verify_tutorial,
 )
-from game_platform.agent_import import GameCategoryId, GameSubmission, GameUpdate, PRESENTATION_FIELDS, merge_update
+from game_platform.agent_import import (
+    GameCategoryId, GameSubmission, GameUpdate, PackageSizeError, PRESENTATION_FIELDS, merge_update,
+    preflight_creation_size,
+)
 from game_platform.resource_events import limit_hit
 from game_platform.game_builder_catalog import (
     CARD_CATEGORIES, MAX_QUERIES, MAX_QUERY_LENGTH, CatalogFile, categories, normalized,
@@ -1034,7 +1037,10 @@ class BuildAgent:
             else:
                 body = GameSubmission.model_validate(payload)
                 verify_tutorial(body.tutorial)
+                preflight_creation_size(body)
                 changed = PRESENTATION_FIELDS
+        except PackageSizeError:
+            raise
         except ValidationError as exc:
             raise BuildError(json.dumps(exc.errors(include_input=False, include_context=False))[:16000]) from None
         except (InvalidRequestError, ValueError) as exc:
@@ -1426,8 +1432,13 @@ class BuildAgent:
                         if attempts >= CANDIDATE_TESTS:
                             raise BuildError("The build reached its test limit. Continue in this chat.")
                         attempts += 1
-                        body, payload, changed = self.prepare_candidate(
-                            args, game_id, platform, **({"delegated": True} if delegated else {}))
+                        try:
+                            body, payload, changed = self.prepare_candidate(
+                                args, game_id, platform, **({"delegated": True} if delegated else {}))
+                        except PackageSizeError as exc:
+                            if catalog_review is not None and not game_id:
+                                team.repair_request = ("presentation", str(exc))
+                            raise BuildError(str(exc)) from exc
                         if game_id:
                             if body.game_id != game_id:
                                 raise BuildError(ONE_GAME)

@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from game_platform.agent_import import MAX_BODY_BYTES, GameImport, prepare
+from game_platform.agent_import import MAX_BODY_BYTES, GameImport, GameSubmission, PackageSizeError, preflight_creation_size, prepare
 from game_platform.i18n import LOCALE_CODES as LANGUAGES
 
 
@@ -48,6 +48,16 @@ def payload():
 
 def assert_no_games(api):
     assert api.ok('GET', '/games') == []
+
+
+def test_creation_size_preflight_counts_translations_and_generated_example_images(monkeypatch):
+    from game_platform import agent_import
+
+    body = GameSubmission.model_validate(payload())
+    preflight_creation_size(body)
+    monkeypatch.setattr(agent_import, 'MAX_PACKAGE_BYTES', 1000)
+    with pytest.raises(PackageSizeError, match=r"exceed 1000 bytes .*translations: .*images: .*unit_tests:"):
+        preflight_creation_size(body)
 
 
 @pytest.mark.parametrize('route', ['/games', '/games/declarative'])
