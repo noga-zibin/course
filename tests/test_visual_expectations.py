@@ -612,22 +612,24 @@ def test_ios_achievements_requires_painted_progress(screen):
                     assert notice.stale_chat_frame(screen, image), size
 
 
-@pytest.mark.parametrize("key,closed,missing_row", [
-    ("messages+New chat", "messages", (225, 685, 305, 721)),
-    ("platform-edge-region+Choose phone country or region", "platform-edge-region", (740, 737, 925, 773)),
+@pytest.mark.parametrize("size,scale,key,closed,missing_row", [
+    ("laptop", 2, "messages+New chat", "messages", (225, 685, 305, 721)),
+    ("phone", 3, "platform-edge-region+Choose phone country or region", "platform-edge-region", (54, 707, 155, 723)),
+    ("tablet", 2, "platform-edge-region+Choose phone country or region", "platform-edge-region", (150, 732, 258, 748)),
+    ("laptop", 2, "platform-edge-region+Choose phone country or region", "platform-edge-region", (740, 737, 925, 773)),
 ])
-def test_wide_picker_requires_all_button_rows(key, closed, missing_row):
+def test_ios_picker_requires_all_button_rows(size, scale, key, closed, missing_row):
     module = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
     notice = module_from_spec(module)
     module.loader.exec_module(notice)
-    folder = screens.ROOT / "approved/laptop/ios"
+    folder = screens.ROOT / f"approved/{size}/ios"
     for state in (key, closed):
         with Image.open(folder / (screens.slug(state) + ".webp")) as image:
-            frame = image.resize((2752, 2064))
-            assert notice.wide_picker_ready(key, frame) == (state == key)
+            frame = image.resize((image.width*scale, image.height*scale))
+            assert notice.ios_picker_ready(key, frame) == (state == key)
             if state == key:
-                frame.paste("#10141f", tuple(2*x for x in missing_row))
-                assert not notice.wide_picker_ready(key, frame)
+                frame.paste("#10141f", tuple(scale*x for x in missing_row))
+                assert not notice.ios_picker_ready(key, frame)
 
 
 def test_ios_rating_requires_the_summary_then_both_voting_controls():

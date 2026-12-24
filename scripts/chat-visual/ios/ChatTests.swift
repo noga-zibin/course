@@ -54,6 +54,11 @@ final class ChatTests: XCTestCase {
         let mid = frame.width / 2
         switch frame.width {
         case 1178...1180:
+            // A retracting banner can clear the lower safe area while its
+            // blurred body still crosses the status bar, as in 51581436946.
+            // The narrow center sample avoids the clock and radio glyphs.
+            let retracting = CGRect(x: mid - 220, y: 42, width: 440, height: 24)
+            if brightBanner(in: frame, strip: retracting) { return true }
             strip = CGRect(x: mid - 360, y: 165, width: 720, height: 21)
         case 1639...1641, 2751...2753:
             strip = CGRect(x: mid - 360, y: 24, width: 720, height: 16)
@@ -62,6 +67,10 @@ final class ChatTests: XCTestCase {
         default:
             return false
         }
+        return brightBanner(in: frame, strip: strip)
+    }
+
+    private func brightBanner(in frame: CGImage, strip: CGRect) -> Bool {
         let vertical = strip.height > strip.width
         let width = vertical ? 1 : 32
         let height = vertical ? 32 : 1
@@ -94,6 +103,17 @@ final class ChatTests: XCTestCase {
                 frame.fill(CGRect(x: width / 2 - 360, y: phone ? 165 : 24, width: 720, height: phone ? 21 : 16))
             }
             XCTAssertTrue(bannerInHeader(try XCTUnwrap(frame.makeImage())))
+            if phone {
+                frame.setFillColor(gray: 0, alpha: 1)
+                frame.fill(CGRect(x: 0, y: 0, width: width, height: height))
+                frame.setFillColor(gray: 1, alpha: 1)
+                frame.fill(CGRect(x: 150, y: height - 100, width: 110, height: 55))
+                frame.fill(CGRect(x: 845, y: height - 100, width: 230, height: 45))
+                XCTAssertFalse(bannerInHeader(try XCTUnwrap(frame.makeImage())))
+                frame.setFillColor(gray: 0.6, alpha: 1)
+                frame.fill(CGRect(x: width / 2 - 220, y: height - 66, width: 440, height: 24))
+                XCTAssertTrue(bannerInHeader(try XCTUnwrap(frame.makeImage())))
+            }
         }
     }
 
@@ -625,10 +645,10 @@ final class ChatTests: XCTestCase {
             NSPredicate(format: "label MATCHES[c] %@", "^tone([.]wav)?(, Actions Menu)?$")).firstMatch
         require(title, timeout: handoffTimeout)
         if standalone { XCTAssertFalse(element("Send").exists) }
-        // On all three devices the elapsed-time bubble can
-        // outlast the first seven seconds after the filename appears.
-        // Let it fade before the single full-screen capture.
-        Thread.sleep(forTimeInterval: 12)
+        // Quick Look's elapsed-time bubble was still visible on iPhone
+        // after 12 seconds in 51581436946. Give it a longer quiet period
+        // before the single full-screen capture.
+        Thread.sleep(forTimeInterval: split ? 12 : 22)
         XCTAssertTrue(title.exists, "Quick Look closed before the audio capture")
         capture("07-audio-viewer", settle: 0)
     }

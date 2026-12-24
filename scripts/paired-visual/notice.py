@@ -56,21 +56,33 @@ def picker_error(image, split=True):
                for y,n in enumerate(rows))
 
 
-def wide_picker_ready(key, image):
-    # React can report layout before the landscape iPad presents the picker.
-    # Check for lettering in each row of the rightmost button column. The
-    # invite-only list and the closed phone form leave these columns empty.
-    if key == 'messages+New chat':
+def ios_picker_ready(key, image):
+    # React can report layout before UIKit paints the picker. Look for
+    # lettering in each visible row of the fixture's button column.
+    scale = {1179: 3, 1640: 2, 2752: 2}.get(image.width, 1)
+    width = image.width // scale
+    row_half_height = 18
+    if key == 'messages+New chat' and width == 1376:
         left, right = 225, 305
         rows = (619, 703, 749)  # Select, Select, Unblock
     elif key == 'platform-edge-region+Choose phone country or region':
-        left, right = 740, 925
-        rows = (605, 655, 705, 755)  # four rows of calling codes
+        if width == 393:
+            left, right = 54, 155
+            rows = (665, 715, 765)
+            row_half_height = 8
+        elif width == 820:
+            left, right = 150, 258
+            rows = (640, 690, 740, 790)
+            row_half_height = 8
+        elif width == 1376:
+            left, right = 740, 925
+            rows = (605, 655, 705, 755)
+        else:
+            return True
     else:
         return True
-    scale = image.width // 1376
     for y in rows:
-        box = (left*scale, (y-18)*scale, right*scale, (y+18)*scale)
+        box = (left*scale, (y-row_half_height)*scale, right*scale, (y+row_half_height)*scale)
         if sum(image.crop(box).convert('L').histogram()[165:]) < 40*scale*scale:
             return False
     return True

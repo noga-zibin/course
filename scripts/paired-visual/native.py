@@ -9,7 +9,7 @@ from android_launcher import dismiss_launcher_error
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from visual_policy import action_advisory
-from notice import daily_reward_visible, daily_standings_visible, has_contrast, ios_rating_ready, ios_store_ready, reactions_visible, reader_body_visible, toolbar_board_visible, wide_picker_ready
+from notice import daily_reward_visible, daily_standings_visible, has_contrast, ios_picker_ready, ios_rating_ready, ios_store_ready, reactions_visible, reader_body_visible, toolbar_board_visible
 
 device, folder = sys.argv[1:]
 android = device == 'android'
@@ -160,7 +160,7 @@ def ios_frame(index, result):
                 image.close()
                 continue
             result['failure']=result.get('failure') or 'Rating controls not painted'
-        if image.width == 2752 and not wide_picker_ready(keys[index], image):
+        if not ios_picker_ready(keys[index], image):
             if attempt < 3:
                 print('Waiting for picker buttons to paint',index,flush=True)
                 image.close()
