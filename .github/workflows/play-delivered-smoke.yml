@@ -64,6 +64,8 @@ jobs:
           cat > "$RUNNER_TEMP/play-delivered-smoke.sh" <<'BASH'
           set -euo pipefail
           if [ "${{ inputs.connected_launch }}" = true ]; then
+            adb shell svc wifi enable
+            adb shell svc data enable
             adb install --no-streaming "$RUNNER_TEMP/play.apk"
             adb shell monkey -p fun.buildplay -c android.intent.category.LAUNCHER 1
             python3 - <<'PY'
@@ -75,26 +77,35 @@ jobs:
 
           output = pathlib.Path(os.environ["RUNNER_TEMP"]) / "play-phone"
           output.mkdir(exist_ok=True)
+          path = "/data/local/tmp/play-connected.xml"
           for _ in range(15):
-              dump = subprocess.run(
-                  ["adb", "shell", "uiautomator", "dump", "/sdcard/play-connected.xml"],
-                  capture_output=True, timeout=12, check=False,
-              )
-              if dump.returncode == 0:
-                  xml = subprocess.check_output(
-                      ["adb", "exec-out", "cat", "/sdcard/play-connected.xml"], timeout=10,
+              try:
+                  subprocess.run(["adb", "shell", "rm", "-f", path], timeout=6, check=True)
+                  subprocess.run(
+                      ["adb", "shell", "uiautomator", "dump", "--compressed", path],
+                      capture_output=True, timeout=12, check=True,
                   )
-                  (output / "connected-launch.xml").write_bytes(xml)
-                  nodes = ET.fromstring(xml).iter("node")
-                  if any(
-                      node.get("package") == "fun.buildplay"
-                      and ({node.get("text"), node.get("content-desc")} & {"Play as guest", "Games", "Account"})
-                      for node in nodes
-                  ):
-                      print("The exact Play-signed APK reached BuildPlay with network enabled.")
-                      break
+                  xml = subprocess.check_output(["adb", "shell", "cat", path], timeout=8)
+                  root = ET.fromstring(xml[xml.index(b"<hierarchy"):])
+              except (subprocess.SubprocessError, ET.ParseError, ValueError):
+                  time.sleep(2)
+                  continue
+              (output / "connected-launch.xml").write_bytes(xml)
+              if any(
+                  node.get("package") == "fun.buildplay"
+                  and ({node.get("text"), node.get("content-desc")} & {"Play as guest", "Games", "Account"})
+                  for node in root.iter("node")
+              ):
+                  print("The exact Play-signed APK reached BuildPlay on the connected emulator.")
+                  break
               time.sleep(2)
           else:
+              state = subprocess.run(
+                  ["adb", "shell", "dumpsys", "window"], capture_output=True, text=True, timeout=10,
+              ).stdout
+              focus = next((line for line in state.splitlines() if "mCurrentFocus=" in line), "")
+              print("BuildPlay focused:", "fun.buildplay" in focus)
+              print("Play Store focused:", "com.android.vending" in focus)
               raise SystemExit("No BuildPlay home or sign-in controls on the connected emulator.")
           PY
             exit 0
