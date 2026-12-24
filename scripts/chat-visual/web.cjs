@@ -86,6 +86,15 @@ async function capture(name,[engine,width,height,deviceScaleFactor,keyboard]){
       await button(control).click();
       const dialog=page.getByRole('dialog');
       await expect(dialog.locator(label==='05-photo'?'img':label==='06-video'?'video':'audio').first()).toBeVisible();
+      if(label==='07-audio'){
+        const player=dialog.locator('audio');
+        // WebKit can keep the loading spinner visible after duration is known.
+        await expect.poll(()=>player.evaluate(audio=>
+          !audio.error && Number.isFinite(audio.duration) && audio.duration>0 &&
+          (audio.networkState!==HTMLMediaElement.NETWORK_LOADING ||
+            audio.readyState===HTMLMediaElement.HAVE_ENOUGH_DATA)
+        ),{timeout:15000,message:'Waiting for the audio timeline to finish loading'}).toBe(true);
+      }
       if(process.env.MATCHED_SIZES==='true' && label==='06-video'){
         // Preserve the real native controls. Verify playback has started,
         // then hold the playhead at one second for the comparison.
