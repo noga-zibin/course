@@ -32,13 +32,13 @@ def inventory():
     return keys, stages
 
 
-def captures(size, folder):
+def captures(size, folder, platforms=PLATFORMS):
     keys, stages = inventory()
     # Never label a numbered PNG using the order from a different build.
     if cases(folder/'comparison-sheets/cases.json') != keys:
         raise ValueError('Scenario inventory or capture order differs from this revision')
     ios, android, *_ = LAYOUTS[size]
-    for platform in PLATFORMS:
+    for platform in platforms:
         base = folder / f'paired-{platform}-{size}'
         actual = {p.name for p in base.glob('*.png')}
         expected = {f'{i:03}.png' for i in range(len(keys))}
@@ -128,12 +128,12 @@ def compare(before, after, platform):
 
 
 
-def action_failures(size, folder, warnings):
+def action_failures(size, folder, warnings, platforms):
     keys, _ = inventory()
     # An interrupted runner can leave usable PNGs but no completion record.
     # Report the failure while still comparing that device and all its siblings.
     failures = []
-    for platform in PLATFORMS:
+    for platform in platforms:
         base = folder / f'paired-{platform}-{size}'
         if not any(base.glob('*.png')):
             continue  # captures() reports every missing image
@@ -154,13 +154,13 @@ def action_failures(size, folder, warnings):
     return failures
 
 
-def gallery(size, output, seen, changes, failures, warnings):
+def gallery(size, output, seen, changes, failures, warnings, platforms):
     """Keep matching siblings beside a change, including unchanged platforms."""
     from html import escape
     rows = [f'<p role="alert">{escape(message)}</p>' for message in failures]
     for name in sorted({item.split('/', 1)[1] for item in changes.keys() | warnings.keys()}):
         rows.append(f'<h2>{escape(name)}</h2><div>')
-        for platform in PLATFORMS:
+        for platform in platforms:
             item = platform + '/' + name
             rows.append(f'<section><h3>{platform} · {changes.get(item, "unchanged")}</h3>')
             if item in warnings:
@@ -177,14 +177,15 @@ def gallery(size, output, seen, changes, failures, warnings):
     (output/'index.html').write_text(f"""<!doctype html><meta charset="utf-8">
 <title>BuildPlay · {size}</title>
 <style>body{{font:16px system-ui;background:#111827;color:#e2e8f0;margin:3vw}}
-div{{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}}
+div{{display:grid;grid-template-columns:repeat({len(platforms)},1fr);gap:16px}}
 h2{{margin-top:48px}}img{{width:100%}}h3,p{{color:#7dd3fc}}</style>
 <h1>BuildPlay · {size} · {len(changes)} changes</h1>
 Current captures appear first. Open a picture at full resolution. Pink indicates changed pixels.
 {''.join(rows)}""")
 
 
-def run(size, folder, expected, output):
+def run(size, folder, expected, output, *, web_only=False):
+    platforms = ('web',) if web_only else PLATFORMS
     current = output / 'current'
     changes = {}
     seen = set()
@@ -223,12 +224,13 @@ def run(size, folder, expected, output):
     # Each worker owns one unique output path. Only the collector updates
     # report state, in inventory order, and propagates any worker error.
     with ThreadPoolExecutor(max_workers=4) as pool:
-        for item, reason in pool.map(check_frame, captures(size, folder)):
+        for item, reason in pool.map(check_frame, captures(size, folder, platforms)):
             if reason != 'missing capture':
                 seen.add(item)
             if reason is not None:
                 changes[item] = reason
-    for reference in expected.rglob('*.webp'):
+    reference_root = expected/'web' if web_only else expected
+    for reference in reference_root.rglob('*.webp'):
         item = reference.relative_to(expected).as_posix()
         if item not in seen and item not in changes:
             changes[item] = 'removed'
@@ -246,10 +248,10 @@ def run(size, folder, expected, output):
         if reason and (isinstance(change, int) or change == 'missing capture'):
             warnings[item] = reason
     blocking = changes.keys() - warnings.keys()
-    failures = action_failures(size, folder, warnings)
+    failures = action_failures(size, folder, warnings, platforms)
     for message in failures:
         print(message)
-    gallery(size, output, seen, changes, failures, warnings)
+    gallery(size, output, seen, changes, failures, warnings, platforms)
     (output/'advisory.json').write_text(json.dumps(warnings, indent=2)+'\n')
     (output/'action-failures.json').write_text(json.dumps(failures, indent=2)+'\n')
     (output/'changes.json').write_text(json.dumps(changes, indent=2)+'\n')
@@ -262,11 +264,15 @@ def run(size, folder, expected, output):
     for item, reason in warnings.items():
         print(f'::warning::Report only · {size}/{item} · {changes.get(item, "action failed")} · {reason}')
     if blocking or failures:
-        print('Inspect visual-'+size+' before, current and diff alongside all three platforms. See scripts/visual-expect/README.md.')
+        print(f'Inspect visual-{size} before, current and diff. Compare all sizes and matching native captures before approving changes.')
         return 1
     return 0
 
 
 if __name__ == '__main__':
-    layout = sys.argv[1]
-    sys.exit(run(layout, Path('evidence'), ROOT/'approved'/layout, Path('report')))
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument('size', choices=LAYOUTS)
+    parser.add_argument('--web-only', action='store_true')
+    args = parser.parse_args()
+    sys.exit(run(args.size, Path('evidence'), ROOT/'approved'/args.size, Path('report'), web_only=args.web_only))

@@ -54,7 +54,10 @@ jobs:
           assert comparison['merge_base_commit']['sha'] == sha and comparison['status'] in ('ahead', 'identical')
           jobs = api(f'actions/runs/{run_id}/jobs?filter=latest&per_page=100')
           assert jobs['total_count'] <= 100
-          for name in ('Shared portal and web build', 'production-runtime', 'unit-tests', 'ui-tests'):
+          for name in ('Shared portal and web build', 'production-runtime', 'unit-tests', 'ui-tests',
+                       'Visual expectations', 'chat / web',
+                       *(f'paired / capture (web, {size})' for size in ('phone', 'tablet', 'laptop')),
+                       *(f'compare / compare ({size})' for size in ('phone', 'tablet', 'laptop'))):
               selected = [job for job in jobs['jobs'] if job['name'] == name]
               assert len(selected) == 1 and selected[0]['conclusion'] == 'success', name
           listed = api(f'actions/runs/{run_id}/artifacts?per_page=100')

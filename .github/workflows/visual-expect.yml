@@ -2,6 +2,10 @@ name: Review matched screenshots
 on:
   workflow_call:
     inputs:
+      web_only:
+        description: Check all three WebKit sizes before deployment
+        type: boolean
+        default: false
       revision:
         description: Deployed commit for warning-only post-release checks
         type: string
@@ -40,7 +44,7 @@ jobs:
             scripts/visual-expect/ios-predictions/${{ matrix.size }}
       - run: pip install 'Pillow>=12,<13'
       - name: Download the scenario order from the paired bundle
-        if: inputs.revision != ''
+        if: inputs.web_only || inputs.revision != ''
         uses: actions/download-artifact@v4
         with:
           name: paired-inventory
@@ -65,7 +69,7 @@ jobs:
         id: frames
         shell: bash
         run: |
-          python3 scripts/visual-expect/screens.py "${{ matrix.size }}" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 scripts/visual-expect/screens.py "${{ matrix.size }}" ${{ inputs.web_only && '--web-only' || '' }} | tee -a "$GITHUB_STEP_SUMMARY"
           if jq -e 'length > 0' report/advisory.json >/dev/null; then
             echo "review=true" >> "$GITHUB_OUTPUT"
           fi

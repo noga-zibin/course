@@ -1,4 +1,4 @@
-# VM releases use the tested web archive. Screenshot review runs independently after release.
+# Check WebKit alongside the browser suite. Full device comparisons follow deployment.
 name: CI/CD
 
 on:
@@ -206,8 +206,37 @@ jobs:
         env:
           BROWSER_RESULT: ${{ needs.browser-shards.result }}
 
+  paired:
+    uses: ./.github/workflows/paired-visual.yml
+    with:
+      web_only: true
+      sizes: all
+  chat:
+    uses: ./.github/workflows/chat-visual.yml
+    with:
+      web_only: true
+      matched_sizes: true
+  compare:
+    needs: [paired, chat]
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/visual-expect.yml
+    with:
+      web_only: true
+  web-visuals:
+    name: Visual expectations
+    needs: [paired, chat, compare]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require WebKit captures and comparisons
+        env:
+          PAIRED: ${{ needs.paired.result }}
+          CHAT: ${{ needs.chat.result }}
+          COMPARE: ${{ needs.compare.result }}
+        run: test "$PAIRED/$CHAT/$COMPARE" = success/success/success
+
   deploy:
-    needs: [unit-tests, ui-tests, production-runtime]
+    needs: [unit-tests, ui-tests, production-runtime, web-visuals]
     outputs:
       released: ${{ steps.revision.outputs.current }}
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

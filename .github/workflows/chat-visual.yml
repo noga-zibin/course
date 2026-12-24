@@ -5,6 +5,10 @@ on:
     - cron: '43 11 * * *'
   workflow_call:
     inputs:
+      web_only:
+        description: Check all three WebKit sizes before deployment
+        type: boolean
+        default: false
       bundle_only:
         type: boolean
         default: false
@@ -69,7 +73,7 @@ jobs:
         # Keep independent WebKit coverage when native dependencies changed.
         # A standalone run must still fail on an incompatible requested build.
         continue-on-error: ${{ inputs.revision != '' }}
-        if: ${{ !inputs.bundle_only }}
+        if: ${{ !inputs.bundle_only && !inputs.web_only }}
         env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ inputs.paired_source || inputs.build_run }}
@@ -98,13 +102,14 @@ jobs:
       # Metro checks each module's content and transform options on lookup.
       # Keep the two suites separate and always export all platforms afresh.
       - name: Reuse Metro transforms for the chat fixture
-        if: inputs.bundle_only
+        if: inputs.bundle_only || inputs.web_only
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/visual-metro
           key: visual-metro-chat-v1-${{ runner.arch }}-${{ hashFiles('frontends/portal/package*.json', 'frontends/portal/metro.config.*', 'frontends/portal/babel.config.*', 'frontends/portal/patches/**') }}
       - run: bash scripts/chat-visual/bundle.sh
         env:
+          WEB_ONLY: ${{ inputs.web_only }}
           EXPO_METRO_CACHE_OUTPUT_DIR: ${{ runner.temp }}/visual-metro
           MATCHED_SIZES: ${{ inputs.matched_sizes }}
       - uses: actions/upload-artifact@v4
@@ -158,7 +163,7 @@ jobs:
 
   device:
     needs: bundle
-    if: ${{ !cancelled() && !inputs.bundle_only && !inputs.review_run && (inputs.paired_source || needs.bundle.outputs.source) }}
+    if: ${{ !cancelled() && !inputs.web_only && !inputs.bundle_only && !inputs.review_run && (inputs.paired_source || needs.bundle.outputs.source) }}
     strategy:
       fail-fast: false
       # Shared Macs run the entire inventory after chat. Let all three
@@ -323,7 +328,7 @@ jobs:
         run: echo "::warning::Visual check failed in $GITHUB_JOB. Inspect the logs and capture artifacts."
 
   review:
-    if: always() && !inputs.bundle_only && !inputs.matched_sizes && (needs.bundle.result == 'success' || inputs.review_run != '')
+    if: always() && !inputs.web_only && !inputs.bundle_only && !inputs.matched_sizes && (needs.bundle.result == 'success' || inputs.review_run != '')
     name: Compare chat screenshots from run ${{ inputs.review_run || github.run_id }}
     needs: [bundle, device, web]
     runs-on: ubuntu-latest
@@ -374,7 +379,7 @@ jobs:
 
   matched:
     needs: [bundle, web, device]
-    if: always() && !inputs.bundle_only && inputs.matched_sizes
+    if: always() && !inputs.web_only && !inputs.bundle_only && inputs.matched_sizes
     continue-on-error: ${{ inputs.revision != '' }}
     runs-on: ubuntu-latest
     steps:

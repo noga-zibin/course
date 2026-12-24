@@ -116,6 +116,10 @@ function recordComposerEvent(event: "touch" | "focus" | "blur") {\
   grep -q 'onFocus:()=>recordComposerEvent("focus")' src/ui/Chats.tsx
   grep -q chat-menu-released src/ui/Chats.tsx
 fi
+if [[ ${WEB_ONLY:-false} == true ]]; then
+  CI=1 npx --no-install expo export --platform web --output-dir "$tmp/dist"
+  exit 0
+fi
 CI=1 npx --no-install expo export --platform all --output-dir "$tmp/dist"
 mkdir -p "$tmp/native"
 for platform in ios android; do

@@ -5,6 +5,10 @@ on:
       source:
         value: ${{ jobs.bundle.outputs.source }}
     inputs:
+      web_only:
+        description: Check all three WebKit sizes before deployment
+        type: boolean
+        default: false
       benchmark_build:
         type: string
         default: ''
@@ -70,6 +74,7 @@ jobs:
         with: {python-version: '3.14'}
       - id: source
         name: Verify Portal apps compatibility
+        if: ${{ !inputs.web_only }}
         # Keep independent WebKit coverage when native dependencies changed.
         # A standalone run must still fail on an incompatible requested build.
         continue-on-error: ${{ inputs.revision != '' }}
@@ -108,13 +113,14 @@ jobs:
       # Metro checks each module's content and transform options on lookup.
       # Keep the two suites separate and always export all platforms afresh.
       - name: Reuse Metro transforms for the paired fixture
-        if: inputs.bundle_only
+        if: inputs.bundle_only || inputs.web_only
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/visual-metro
           key: visual-metro-paired-v1-${{ runner.arch }}-${{ hashFiles('frontends/portal/package*.json', 'frontends/portal/metro.config.*', 'frontends/portal/babel.config.*', 'frontends/portal/patches/**') }}
       - name: Export paired web and native fixtures
         env:
+          WEB_ONLY: ${{ inputs.web_only }}
           EXPO_METRO_CACHE_OUTPUT_DIR: ${{ runner.temp }}/visual-metro
         run: |
           # npm's postinstall writes the translation snapshot. Join both
@@ -130,9 +136,12 @@ jobs:
           PYTHONPATH="$RUNNER_TEMP" PORTAL_PLATFORM_CI=1 python3 scripts/paired-visual/public.py
           python3 scripts/paired-visual/prepare.py
           cd frontends/portal
-          npx --no-install expo export --platform all --output-dir "$RUNNER_TEMP/review/web"
+          platform=all
+          if [[ $WEB_ONLY == true ]]; then platform=web; fi
+          npx --no-install expo export --platform "$platform" --output-dir "$RUNNER_TEMP/review/web"
           cd "$RUNNER_TEMP/review"
           cp "$GITHUB_WORKSPACE/frontends/portal/reader.json" .
+          if [[ $WEB_ONLY == true ]]; then exit 0; fi
           for platform in ios android; do
             cp web/_expo/static/js/$platform/*.hbc "$platform.hbc"
           done
@@ -155,7 +164,7 @@ jobs:
       # every missing paired frame even if this fixture failed to export.
       # Only publish the inventory from a successful revision checkout.
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && inputs.revision != '' && steps.checkout.outcome == 'success' }}
+        if: ${{ !cancelled() && (inputs.web_only || inputs.revision != '') && steps.checkout.outcome == 'success' }}
         with:
           name: paired-inventory
           path: scripts/paired-visual/cases.json
@@ -173,7 +182,7 @@ jobs:
       matrix:
         # If the required binary is still building, keep the web evidence.
         # Missing native captures remain failures in sheets, compare and timing.
-        platform: ${{ fromJSON(inputs.prepared_source && '["web","android"]' || needs.bundle.outputs.source && '["web","ios","android"]' || '["web"]') }}
+        platform: ${{ fromJSON(inputs.web_only && '["web"]' || inputs.prepared_source && '["web","android"]' || needs.bundle.outputs.source && '["web","ios","android"]' || '["web"]') }}
         size: ${{ fromJSON(inputs.sizes == 'phone' && '["phone"]' || '["phone","tablet","laptop"]') }}
     continue-on-error: ${{ inputs.revision != '' }}
     runs-on: ${{ matrix.platform == 'ios' && (inputs.intel_simulators && 'macos-26-intel' || 'macos-26') || 'ubuntu-latest' }}
@@ -247,7 +256,7 @@ jobs:
 
   verify:
     needs: capture
-    if: always() && inputs.revision == ''
+    if: always() && !inputs.web_only && inputs.revision == ''
     uses: ./.github/workflows/paired-sheets.yml
     with:
       sizes: ${{ inputs.sizes }}

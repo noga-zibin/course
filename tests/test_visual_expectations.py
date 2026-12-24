@@ -14,16 +14,22 @@ screens = module_from_spec(spec)
 spec.loader.exec_module(screens)
 
 
-def test_both_vm_workflows_queue_nonblocking_screenshots_after_deployment():
+def test_web_comparisons_gate_both_deployments_before_nonblocking_device_checks():
     workflows = ROOT / ".github/workflows"
     main = (workflows / "ci.yml").read_text()
     manual = (workflows / "deploy-tested.yml").read_text()
-    assert "needs: [unit-tests, ui-tests, production-runtime]" in main.split("\n  deploy:\n")[1]
+    assert "needs: [unit-tests, ui-tests, production-runtime, web-visuals]" in main.split("\n  deploy:\n")[1]
     assert "needs.deploy.outputs.released == 'true'" in main
     assert "needs.deploy.outputs.revision" in manual
+    for child in ("paired-visual", "chat-visual", "visual-expect"):
+        block = re.split(r"\n  [a-z]", main.split(f"uses: ./.github/workflows/{child}.yml", 1)[1], maxsplit=1)[0]
+        assert "web_only: true" in block and "revision:" not in block
+    gate = main.split("\n  web-visuals:\n")[1].split("\n  deploy:\n")[0]
+    assert "name: Visual expectations" in gate and "needs: [paired, chat, compare]" in gate
+    assert "success/success/success" in gate and "continue-on-error" not in gate
+    assert "'Visual expectations', 'chat / web'" in manual
+    assert "paired / capture (web, {size})" in manual and "compare / compare ({size})" in manual
     for workflow in (main, manual):
-        assert "Visual expectations" not in workflow
-        assert "paired-visual.yml" not in workflow
         dispatch = workflow.split("\n  queue-visuals:\n")[1]
         assert "needs: deploy" in dispatch
         assert "continue-on-error: true" in dispatch
@@ -320,6 +326,45 @@ def test_changes_are_blocking_and_references_are_read_only(tmp_path, monkeypatch
         compare("missing")
 
 
+def test_web_gate_requires_chat_and_inventory_without_needing_native_devices(tmp_path, monkeypatch):
+    monkeypatch.setattr(screens, "inventory", lambda: (["thread"], ["01-history"]))
+    manifest = tmp_path / "comparison-sheets/cases.json"
+    manifest.parent.mkdir()
+    manifest.write_text('{"chat":{"thread":"Thread"}}')
+    paired = tmp_path / "paired-web-phone"
+    chat = tmp_path / "chat-web/web-iphone/01-history.png"
+    paired.mkdir()
+    chat.parent.mkdir(parents=True)
+    raw = Image.new("RGB", (1179, 2556), "navy")
+    raw.save(paired / "000.png")
+    raw.save(chat)
+    errors = paired / "errors.json"
+    errors.write_text("[]")
+    expected = tmp_path / "expected"
+    for platform in screens.PLATFORMS:
+        (expected / platform).mkdir(parents=True)
+        for name in ("thread", "chat-01-history"):
+            raw.resize((393, 852)).save(expected / platform / (name + ".webp"), lossless=True)
+
+    def gate(name):
+        return screens.run("phone", tmp_path, expected, tmp_path / name, web_only=True)
+
+    assert gate("web") == 0
+    assert screens.run("phone", tmp_path, expected, tmp_path / "all") == 1
+    errors.write_text('[{"key":"thread","failure":"stale conversation"}]')
+    assert gate("failed-action") == 1
+    errors.write_text("[]")
+    raw.paste("white", (0, 0, 3, 3))
+    raw.save(chat)
+    assert gate("changed") == 1
+    assert (tmp_path / "changed/diff/web/chat-01-history.webp").is_file()
+    chat.unlink()
+    assert gate("missing") == 1
+    assert json.loads((tmp_path / "missing/changes.json").read_text()) == {
+        "web/chat-01-history.webp": "missing capture"
+    }
+
+
 def test_unavailable_suggestions_cannot_use_a_photo_of_the_inbox():
     module = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
     notice = module_from_spec(module)
@@ -354,7 +399,7 @@ def test_failed_paired_export_still_reports_chat_and_all_missing_frames(tmp_path
     bundle = workflow.split("\n  capture:\n")[0]
     assert "uses: actions/checkout@v4\n        id: checkout" in bundle
     upload = bundle.split("name: paired-inventory")[0].rsplit("uses: actions/upload-artifact@v4", 1)[1]
-    assert "!cancelled() && inputs.revision != '' && steps.checkout.outcome == 'success'" in upload
+    assert "!cancelled() && (inputs.web_only || inputs.revision != '') && steps.checkout.outcome == 'success'" in upload
 
     monkeypatch.setattr(screens, "inventory", lambda: (["thread"], ["01-history"]))
     manifest = tmp_path / "comparison-sheets/cases.json"
