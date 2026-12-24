@@ -224,6 +224,12 @@ class LinkedAccount:
     # or serialize this map into LinkedAccountOut.
     provider_profile: dict[str, JsonValue] = field(default_factory=dict, repr=False)
 
+    def __post_init__(self):
+        if self.kind == "github" and "location" in self.provider_profile:
+            profile = self.provider_profile.copy()
+            profile.pop("location")
+            object.__setattr__(self, "provider_profile", profile)
+
 
 @dataclass(frozen=True, kw_only=True)
 class UserNotification:

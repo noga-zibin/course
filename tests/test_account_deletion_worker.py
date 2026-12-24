@@ -2,6 +2,7 @@
 
 from game_platform.tests.helpers import TEST_MASTER, local_client
 import configparser
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -110,6 +111,37 @@ def test_maintenance_routes_share_the_serving_store_and_require_automation_auth(
         ]
     finally:
         with_store.close()
+
+
+def test_maintenance_removes_only_github_profile_location():
+    from game_platform.api import create_app
+    from game_platform.tests.fake_firestore import query_store
+    from game_platform.tests.helpers import Api
+
+    store = query_store("github_location_cleanup")
+    try:
+        api = Api(store=store)
+        user_id = api.new_user("Location cleanup")
+        ref = store.ref("users", user_id)
+        row = store.raw_get(ref)
+        payload = json.loads(row["json"])
+        payload["linked_accounts"] = [
+            {"kind": "github", "identifier": "example", "linked_at": payload["created_at"],
+             "provider_profile": {"location": "Example City", "bio": "Example"}},
+        ]
+        store.raw_put(ref, {**row, "json": json.dumps(payload)})
+        app = create_app(api.platform, debug_tools=False, master_password=TEST_MASTER)
+        client = local_client(app)
+        assert store.get_user(user_id).linked_accounts[0].provider_profile == {"bio": "Example"}
+        response = client.post("/admin/maintenance/github-profile-locations")
+        assert response.json() == {"checked": 1, "updated": 1, "next_cursor": None}
+        scrubbed = store.raw_get(ref)
+        payload["linked_accounts"][0]["provider_profile"].pop("location")
+        assert json.loads(scrubbed["json"]) == payload
+        assert {k: v for k, v in scrubbed.items() if k != "json"} == {k: v for k, v in row.items() if k != "json"}
+        assert client.post("/admin/maintenance/github-profile-locations").json()["updated"] == 0
+    finally:
+        store.close()
 
 
 def test_maintenance_platform_does_not_scan_catalog_or_start_gameplay_workers(monkeypatch):

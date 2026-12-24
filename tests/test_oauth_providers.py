@@ -253,7 +253,8 @@ def test_exchange_code_github_uses_numeric_id(monkeypatch: pytest.MonkeyPatch) -
         gets.append(url)
         if url.endswith("/user/emails"):
             return _FakeResponse([{"email": "gina@example.com", "primary": True, "verified": True}])
-        return _FakeResponse({"id": 4242, "login": "gina", "name": "", "avatar_url": "https://pic/g", "email": None})
+        return _FakeResponse({"id": 4242, "login": "gina", "name": "", "avatar_url": "https://pic/g",
+                              "email": None, "location": "Example City"})
 
     monkeypatch.setattr(oauth_providers.httpx, "post", fake_post)
     monkeypatch.setattr(oauth_providers.httpx, "get", fake_get)
@@ -268,6 +269,7 @@ def test_exchange_code_github_uses_numeric_id(monkeypatch: pytest.MonkeyPatch) -
     assert profile.display_name == "gina"
     assert profile.email == "gina@example.com"
     assert profile.fields["login"] == "gina"
+    assert "location" not in profile.fields
     assert profile.fields["emails"] == [{"email": "gina@example.com", "primary": True, "verified": True}]
     assert posts[0][1]["client_secret"] == "gh-secret"
 

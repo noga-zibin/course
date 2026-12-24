@@ -1860,6 +1860,33 @@ class QueryStore:
     def list_users(self):
         return self._list("users")
 
+    def remove_github_profile_locations(self, *, limit=100, after=None):
+        """Remove the retired field without changing other stored user data."""
+        def strip_location(row):
+            if not row or row.get("tombstone"):
+                return None
+            payload = json.loads(row["json"])
+            changed = False
+            for account in payload.get("linked_accounts", ()):
+                profile = account.get("provider_profile")
+                if account["kind"] == "github" and isinstance(profile, dict) and "location" in profile:
+                    profile.pop("location")
+                    changed = True
+            return json.dumps(payload, ensure_ascii=False, separators=(",", ":")) if changed else None
+
+        snapshots = self._run_query("users", (), limit=limit, after=after, transaction=None)
+        updated = 0
+        for snapshot in snapshots:
+            if strip_location(snapshot.to_dict()) is None:
+                continue
+            with self.atomic():
+                row = self.raw_get(snapshot.reference)
+                replacement = strip_location(row)
+                if replacement is not None:
+                    self.raw_put(snapshot.reference, {**row, "json": replacement})
+                    updated += 1
+        return len(snapshots), updated, snapshots[-1].id if len(snapshots) == limit else None
+
     def delete_user(self, user_id):
         from game_platform.recruitment_history import mark_deleted
         with self.atomic():

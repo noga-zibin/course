@@ -2940,6 +2940,20 @@ def backfill_match_codes(platform: Platform, cursor: str | None = None):
     return {"checked": checked, "next_cursor": page.next_cursor}
 
 
+@router.post("/admin/maintenance/github-profile-locations", dependencies=[AdminAccess],
+             include_in_schema=False)
+def remove_github_profile_locations(
+    platform: Platform,
+    cursor: str | None = Query(None, max_length=256),
+):
+    store = _maintenance_store(platform)
+    with platform._lock:
+        checked, updated, next_cursor = store.remove_github_profile_locations(after=cursor)
+    if next_cursor is None:
+        store.flush()
+    return {"checked": checked, "updated": updated, "next_cursor": next_cursor}
+
+
 @debug_router.get("/")
 def index() -> FileResponse:
     """The web build of the shared React Native player application."""

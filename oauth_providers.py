@@ -113,7 +113,7 @@ def _github_profile(payload: dict) -> ProviderProfile:
         email=_text(payload.get("email")),
         picture_url=_text(payload.get("avatar_url")),
         fields=profile_fields(payload, "login", "name", "node_id", "html_url", "type", "company", "gravatar_id",
-                              "blog", "location", "hireable", "bio", "twitter_username", "created_at",
+                              "blog", "hireable", "bio", "twitter_username", "created_at",
                               "updated_at", "public_repos", "public_gists", "followers", "following"),
     )
 
