@@ -113,6 +113,16 @@ final class ChatTests: XCTestCase {
     // A plain PNG attachment avoids recompression by XCTest.
     private func capture(_ name: String, settle: TimeInterval = 0.65) {
         Thread.sleep(forTimeInterval: settle)
+        if name == "07-audio-viewer" && !standalone && profile == "ipad" {
+            // Quick Look can block XCTest's screenshot service on iPad.
+            // Leave the player open for run.sh to capture through simctl
+            // after the final assertion and a successful test run.
+            let ready = XCTAttachment(string: "Quick Look is open for the final capture")
+            ready.name = "chat-proof-tablet-audio-ready"
+            ready.lifetime = .keepAlways
+            add(ready)
+            return
+        }
         // Release the full-resolution framebuffer before the next action.
         // A screenshot service timeout must fail the test and leave this
         // checkpoint missing, but it needn't discard the rest of the journey.
@@ -620,16 +630,6 @@ final class ChatTests: XCTestCase {
         // Let it fade before the single full-screen capture.
         Thread.sleep(forTimeInterval: 12)
         XCTAssertTrue(title.exists, "Quick Look closed before the audio capture")
-        if !standalone && profile == "ipad" {
-            // In 51487817566 Quick Look was ready, but XCTest's screen
-            // request timed out. This last step leaves the player open for
-            // a single capture from the host after the test succeeds.
-            let ready = XCTAttachment(string: "Quick Look is open for the final capture")
-            ready.name = "chat-proof-tablet-audio-ready"
-            ready.lifetime = .keepAlways
-            add(ready)
-        } else {
-            capture("07-audio-viewer", settle: 0)
-        }
+        capture("07-audio-viewer", settle: 0)
     }
 }

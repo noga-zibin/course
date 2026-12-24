@@ -194,6 +194,50 @@ def test_xctest_preserves_the_complete_chat_journey():
     assert "XCUIScreen.main.screenshot()" in swift
 
 
+def test_ipad_host_capture_requires_a_complete_successful_journey(tmp_path, monkeypatch):
+    import subprocess
+    import sys
+
+    chat = ROOT / "scripts/chat-visual"
+    stages = re.findall(r'^\s*- takeScreenshot: (\S+)$', (chat / "flow.yaml").read_text(), re.M)
+    assert stages[-1] == "07-audio-viewer"
+    driver = (chat / "ios/run.sh").read_text()
+    export = driver.split('python3 - "$work/proofs" ', 1)[1].split("\n", 1)[1].split("\nPY\n", 1)[0]
+    shots = tmp_path / "shots"
+    shots.mkdir()
+    monkeypatch.chdir(ROOT)
+    monkeypatch.setenv("DEVICE", "ipad")
+    monkeypatch.setenv("MATCHED_SIZES", "true")
+    captures = []
+
+    def screenshot(command, **kwargs):
+        assert command[:-1] == ["xcrun", "simctl", "io", "device", "screenshot"]
+        assert kwargs["check"]
+        captures.append(command[-1])
+        Path(command[-1]).write_bytes(b"audio viewer")
+
+    monkeypatch.setattr(subprocess, "run", screenshot)
+    (tmp_path / "frame").write_bytes(b"earlier")
+    early = [dict(suggestedHumanReadableName=f"chat-frame-{s}.png", exportedFileName="frame")
+             for s in stages[:-1]]
+    receipt = dict(suggestedHumanReadableName="chat-proof-tablet-audio-ready_1")
+
+    def collect(items, status="0"):
+        (tmp_path / "manifest.json").write_text(json.dumps([{"attachments": items}]))
+        monkeypatch.setattr(sys, "argv", ["-", str(tmp_path), str(shots), "device", status])
+        exec(export, {})
+
+    for invalid in (early, early + [receipt, receipt], early[1:] + [receipt]):
+        with pytest.raises(SystemExit, match="Quick Look receipt"):
+            collect(invalid)
+    with pytest.raises(SystemExit, match="Missing checkpoints"):
+        collect(early + [receipt], status="1")
+    assert not captures
+    collect(early + [receipt])
+    assert len(captures) == 1
+    assert (shots / "07-audio-viewer.png").read_bytes() == b"audio viewer"
+
+
 def test_xctest_cache_only_reuses_matching_test_products():
     workflow = (ROOT / ".github/workflows/chat-visual.yml").read_text()
     cache = workflow.split("- name: Reuse the exact XCTest driver")[1].split("      - if:")[0]
