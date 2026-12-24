@@ -77,6 +77,21 @@ def test_automatic_http_diagnostics_keep_only_allowlisted_operation(operation, e
     assert report_diagnostics(report)["automatic_error"]["operation"] == expected
 
 
+@pytest.mark.parametrize(("status", "operation", "request_id", "expected"), [
+    (409, "invite_accept", "0123456789abcdef", ("invite_accept", "0123456789abcdef")),
+    (409, "invite_revoke", "private-header", ("invite_revoke", None)),
+    (409, "invite/private-proof", "0123456789abcdef", ("unknown", None)),
+    (403, "invite_opponent", "0123456789abcdef", ("unknown", None)),
+])
+def test_invitation_conflict_diagnostics_validate_action_and_request_id(status, operation, request_id, expected):
+    report = SimpleNamespace(automatic=True, diagnostics={"automatic_error": {
+        "kind": "http_error", "method": "POST", "status": status,
+        "message": f"HTTP {status} POST", "operation": operation, "requestId": request_id,
+    }})
+    error = report_diagnostics(report)["automatic_error"]
+    assert (error["operation"], error.get("requestId")) == expected
+
+
 def test_interrupted_upload_is_logged_as_client_cancellation(monkeypatch, caplog):
     api = Api()
 

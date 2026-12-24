@@ -7,9 +7,9 @@ import httpReporting from '../static/shared/bug-report-outbox.js';
 // manual capture loader in static/site-bug-report.js.
 const reportingAssets=[
   '/static/shared/device-storage.js?v=1',
-  '/static/shared/bug-report-outbox.js?v=13',
-  '/static/site-bug-report.js?v=25',
-  '/static/site-bug-report.css?v=25',
+  '/static/shared/bug-report-outbox.js?v=14',
+  '/static/site-bug-report.js?v=26',
+  '/static/site-bug-report.css?v=26',
   '/static/app/site-bug-capture.js?v=2',
 ];
 const filesIn=directory=>readdirSync(directory,{withFileTypes:true}).flatMap(item=>item.isDirectory()
@@ -35,11 +35,12 @@ export function renderPortalServiceWorker({cache,assets,versionedAssets}){
   return `
 const CACHE=${JSON.stringify(cache)},ASSETS=${JSON.stringify(assets)},VERSIONED_ASSETS=${JSON.stringify(versionedAssets)};
 // Use the shared route classifier without a runtime worker dependency.
-${['operations','signInSteps'].map(name=>`const ${name}=[${httpReporting[name].map(([route,label])=>`[${route},${JSON.stringify(label)}]`).join(',')}];`).join('\n')}
-${['httpMethods','operationLabels','signInStepLabels'].map(name=>`const ${name}=new Set(${JSON.stringify([...httpReporting[name]])});`).join('\n')}
+${['operations','signInSteps','invitationActions'].map(name=>`const ${name}=[${httpReporting[name].map(([route,label])=>`[${route},${JSON.stringify(label)}]`).join(',')}];`).join('\n')}
+${['httpMethods','operationLabels','signInStepLabels','invitationLabels'].map(name=>`const ${name}=new Set(${JSON.stringify([...httpReporting[name]])});`).join('\n')}
 ${httpReporting.safeRequestId}
 ${httpReporting.safeHttpFailure}
 ${httpReporting.classifyHttpFailure}
+${httpReporting.invitationConflictAction}
 const VERSIONED_PATHS=new Set(VERSIONED_ASSETS.map(value=>value.split('?')[0]));
 const SHELL='/static/app/index.html', COVER_CACHE='buildplay-public-covers-v1', COVER_LIMIT=32;
 const SHELL_MAX_AGE=7*24*60*60*1000;
@@ -139,6 +140,7 @@ self.addEventListener('fetch',event=>{
   event.respondWith(response);
   if(observe)event.waitUntil(response.then(async result=>{
     if(cacheHit||result.status<400||result.status===404||result.status>=600)return;
+    if(invitationConflictAction(request.method,url.pathname,result.status))return;
     if(result.status===429&&result.headers.get('X-BuildPlay-Busy')==='1')return;
     const client=await self.clients.get(event.clientId);
     const requestId=result.status===403&&request.method==='POST'&&result.url&&new URL(result.url).origin===url.origin

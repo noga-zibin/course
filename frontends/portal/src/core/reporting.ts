@@ -1,6 +1,8 @@
 import type {BugReportBody} from './bug-report-outbox';
 import {diagnosticPath,diagnosticSnapshot,recordDiagnosticLog,redactDiagnostic} from './diagnostics';
-const {classifyHttpFailure, ignoreAutomaticError, safeGameFailureStage, safeHttpFailure, transientStatus} = require('../../../../static/shared/bug-report-outbox.js');
+const {classifyHttpFailure, ignoreAutomaticError, safeGameFailureStage, safeHttpFailure, transientStatus,
+  invitationConflictAction, safeRequestId} = require('../../../../static/shared/bug-report-outbox.js');
+export {invitationConflictAction, safeRequestId};
 export type GameFailureStage='presentation_evaluation'|'scene_preparation'|'move_handling';
 type HttpFailure={method:string;status:number;operation:string;signInStep?:string;requestId?:string};
 type Transport=(url:string,options:RequestInit)=>Promise<unknown>;
@@ -111,6 +113,11 @@ export function reportHttpError(method:string,url:string,status:number,response?
   const path=diagnosticPath(url);
   if(/^\/(?:bug-reports|client-errors|me\/consents)\/?$/.test(path))return;
   const verb=method.toUpperCase();
+  let pathname=path;
+  try {pathname=new URL(url,'https://buildplay.invalid').pathname;} catch {/* Fall back to the sanitized diagnostic path. */}
+  // PortalApi owns these conflicts, including status-only events from a
+  // service worker that redacted the old invitation route.
+  if(invitationConflictAction(verb,pathname,status)||(verb==='POST'&&status===409&&path==='/invites/[redacted]'))return;
   const message=`HTTP ${status} ${verb} ${path}`;
   if(transientStatus(status)||(status===429&&response?.busy)){
     recordDiagnosticLog('warn',message);
@@ -160,11 +167,18 @@ export function reportHttpError(method:string,url:string,status:number,response?
     recordDiagnosticLog('warn',message);
     return;
   }
-  let pathname=path;
-  try {pathname=new URL(url,'https://buildplay.invalid').pathname;} catch {/* Fall back to the sanitized diagnostic path. */}
   const failure:HttpFailure=operation===undefined
     ? classifyHttpFailure(verb,pathname,status)
     : safeHttpFailure({method:verb,status,operation,signInStep:observedFailure?.signInStep,requestId:observedFailure?.requestId});
+  recordHttpFailure(message,failure);
+}
+
+export function reportInvitationConflict(action:string, requestId?:string) {
+  const failure:HttpFailure=safeHttpFailure({method:'POST',status:409,operation:action,requestId});
+  recordHttpFailure('HTTP 409 POST',failure);
+}
+
+function recordHttpFailure(message:string,failure:HttpFailure) {
   if(!report&&startupHttpErrors.size<5){
     const safeMessage=redactDiagnostic(message);
     startupHttpErrors.set(JSON.stringify([safeMessage,failure.operation,failure.signInStep]),{message:safeMessage,failure});

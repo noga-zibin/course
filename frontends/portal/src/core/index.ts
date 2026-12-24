@@ -12,7 +12,7 @@ import {deleteMatchesBulk, type BulkTarget} from '../ui/match-bulk-delete';
 import type {InviteShareChannel} from './invite-sharing';
 import {withoutPersonalReferral} from './account-data';
 import { useSyncExternalStore } from 'react';
-import { PortalApi, ApiError, ApiTimeoutError, InactiveSignInError, OfflineReadError } from './api';
+import { PortalApi, ApiError, ApiTimeoutError, InactiveSignInError, InvitationStateConflict, OfflineReadError } from './api';
 import {REACTION_COOLDOWN_MS} from './reactions';
 import {diagnosticPath,recordDiagnosticEvent,setDiagnosticScope} from './diagnostics';
 import { AccountRepository, emptyAccountData, equal, requestId } from './repository';
@@ -1335,8 +1335,9 @@ export class PortalStore {
     if(saved&&(!current||localRevision(saved)>localRevision(current)||
       (localRevision(saved)===localRevision(current)&&saved.move_count>current.move_count)))this.publishData(data);
   }
-  async refreshMatch() {
+  async refreshMatch(expectedSelection?: number) {
     await this.flushDeviceTurns();
+    if (expectedSelection !== undefined && expectedSelection !== this.selection) return;
     const selected = this.state.selectedMatch; if (!selected) return;
     const guard = this.capture(); const token = this.selection;
     const stillSelected = () => token === this.selection && this.state.selectedMatch?.id === selected.id;
@@ -1559,8 +1560,11 @@ export class PortalStore {
     const knownMatch=this.inviteMatchIds.get(token);
     const current=()=>{guard();return selection===this.selection && !(knownMatch && deletedMatch(this.data,knownMatch));};
     if(!current())return null;
-    const match = await this.request('POST', `/invites/${encodeURIComponent(token)}/accept`).catch(error=>{
-      if(current())throw error;
+    const match = await this.request('POST', `/invites/${encodeURIComponent(token)}/accept`).catch(async error=>{
+      if(current()){
+        await this.refreshAfterInvitationConflict(error,selection,knownMatch);
+        if(current())throw error;
+      }
       return null;
     });
     if (!match || !current() || deletedMatch(this.data,match.id)) return null;
@@ -1938,7 +1942,29 @@ export class PortalStore {
     if (!knownMatch && match.owner_user_id === this.turnIdentity()) this.offerCreationReminder();
     return match;
   }
-  private async requestMatchAction(match: Match, action: string, body?: any) { this.requireNoSendingMove(match.id); const token = this.selection; const path=action==='join'&&!match.awaiting_rematch_confirmation&&!match.can_accept_opponent_invite&&this.selectedInvite?.matchId===match.id?`/invites/${encodeURIComponent(this.selectedInvite.token)}/accept`:`/matches/${encodeURIComponent(match.id)}/${action}`; const result = await this.request('POST', path, body); if (result?.id) { await this.cache(`/matches/${result.id}`, result); if (token === this.selection && this.state.selectedMatch?.id === match.id) this.patch({ selectedMatch: this.decorate(result) }); } await this.refreshProfile().catch(() => {}); return result; }
+  private async refreshAfterInvitationConflict(error: unknown, selection: number, matchId?: string) {
+    if (error instanceof InvitationStateConflict && selection === this.selection &&
+        matchId && this.state.selectedMatch?.id === matchId) {
+      await this.refreshMatch(selection).catch(() => {});
+    }
+  }
+  private async requestMatchAction(match: Match, action: string, body?: any) {
+    this.requireNoSendingMove(match.id);
+    const token = this.selection, guard = this.capture();
+    const path=action==='join'&&!match.awaiting_rematch_confirmation&&!match.can_accept_opponent_invite&&this.selectedInvite?.matchId===match.id
+      ? `/invites/${encodeURIComponent(this.selectedInvite.token)}/accept` : `/matches/${encodeURIComponent(match.id)}/${action}`;
+    const result = await this.request('POST', path, body).catch(async error=>{
+      await this.refreshAfterInvitationConflict(error,token,match.id);
+      guard();
+      throw error;
+    });
+    if (result?.id) {
+      await this.cache(`/matches/${result.id}`, result);
+      if (token === this.selection && this.state.selectedMatch?.id === match.id) this.patch({ selectedMatch: this.decorate(result) });
+    }
+    await this.refreshProfile().catch(() => {});
+    return result;
+  }
   async matchAction(action: string, body?: any) { const match = this.state.selectedMatch; if (!match) throw new Error('Choose a match first'); return this.requestMatchAction(match,action,body); }
   async sendMatchReaction(matchId: string, emote: string) {
     if (this.state.selectedMatch?.id !== matchId || this.state.blockedReactionMatchIds.includes(matchId)) return false;

@@ -56,7 +56,7 @@
     catch {return "[URL]";}
   }
   function path(value) {
-    return pathname(value).replace(/(\/(?:invites|app-sessions)\/)\S+/g, "$1[redacted]");
+    return pathname(value).replace(/(\/(?:i|invite|invites|match|app-sessions)\/)\S+/g, "$1[redacted]");
   }
   function redact(value, maximum = 1400) {
     let text;
@@ -191,6 +191,10 @@
     // consent dialog over the action while the client is handling backoff.
     if (status === 429 && busy) return;
     const reporting = window.BuildPlayBugReportOutbox;
+    // The Portal reads the reason code. Older workers may still send a
+    // status-only notification with the invitation token and action redacted.
+    if (reporting.invitationConflictAction?.(method, pathname(url), status) ||
+        (status === 409 && method === "POST" && path(url) === "/invites/[redacted]")) return;
     const httpFailure = observedFailure?.operation === undefined
       ? reporting.classifyHttpFailure?.(method, pathname(url), status, {requestId})
       : reporting.safeHttpFailure?.(observedFailure);

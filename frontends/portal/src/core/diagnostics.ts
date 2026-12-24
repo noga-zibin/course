@@ -27,7 +27,7 @@ export function rememberDiagnosticSecrets(values: Iterable<string>) {for(const v
 export function diagnosticPath(raw: string) {
   try {
     const url=new URL(raw,'https://buildplay.invalid');
-    return url.pathname.replace(/(\/(?:invites|match|app-sessions)\/)\S+/g,'$1[redacted]');
+    return url.pathname.replace(/(\/(?:i|invite|invites|match|app-sessions)\/)\S+/g,'$1[redacted]');
   } catch {return '[invalid URL]';}
 }
 export function redactDiagnostic(value: unknown): string {

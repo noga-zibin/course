@@ -76,7 +76,19 @@
     [/^\/auth\/browser-session\/forget$/, "browser_session_forget"],
   ];
   const httpMethods = new Set(["GET", "PUT", "POST", "DELETE", "PATCH", "HEAD", "OPTIONS"]);
-  const operationLabels = new Set(["sign_in", ...operations.map(([, label]) => label)]);
+  const invitationActions = [
+    [/^\/invites\/[^/]+\/accept\/?$/, "invite_accept"],
+    [/^\/invites\/[^/]+\/revoke\/?$/, "invite_revoke"],
+    [/^\/matches\/[^/]+\/invites\/?$/, "invite_create"],
+    [/^\/matches\/[^/]+\/invite-opponent\/?$/, "invite_opponent"],
+  ];
+  const invitationLabels = new Set(invitationActions.map(([, label]) => label));
+  const operationLabels = new Set(["sign_in", ...operations.map(([, label]) => label), ...invitationLabels]);
+  function invitationConflictAction(method, pathname, status) {
+    if (status === 409 && method.toUpperCase() === "POST") {
+      return invitationActions.find(([route]) => route.test(pathname))?.[1];
+    }
+  }
   const signInStepLabels = new Set(signInSteps.map(([, label]) => label));
   // Match the generated server ID. Caller-supplied trace strings can contain arbitrary text.
   function safeRequestId(value) {
@@ -86,11 +98,13 @@
     if (!Number.isInteger(failure?.status) || failure.status < 400 || failure.status >= 600) return undefined;
     const signInStep = failure.status === 403 && failure.method === "POST" &&
       failure.operation === "sign_in" && signInStepLabels.has(failure.signInStep) ? failure.signInStep : undefined;
-    const requestId = signInStep && safeRequestId(failure.requestId);
+    const invitation = failure.status === 409 && failure.method === "POST" && invitationLabels.has(failure.operation);
+    const requestId = (signInStep || invitation) && safeRequestId(failure.requestId);
     return {
       method: httpMethods.has(failure.method) ? failure.method : "UNKNOWN",
       status: failure.status,
-      operation: operationLabels.has(failure.operation) ? failure.operation : "unknown",
+      operation: operationLabels.has(failure.operation) &&
+        (!invitationLabels.has(failure.operation) || invitation) ? failure.operation : "unknown",
       ...(signInStep ? {signInStep} : {}),
       ...(requestId ? {requestId} : {}),
     };
@@ -285,9 +299,10 @@
 
     return {submit, flush, decision, setDecision};
   }
-  const api = {createOutbox, ignoreAutomaticError, transientStatus, classifyHttpFailure, safeGameFailureStage, safeHttpFailure};
+  const api = {createOutbox, ignoreAutomaticError, transientStatus, classifyHttpFailure, safeGameFailureStage, safeHttpFailure,
+    invitationConflictAction, safeRequestId};
   if (typeof module !== "undefined" && module.exports) module.exports = {
-    ...api, operations, signInSteps, httpMethods, operationLabels, signInStepLabels, safeRequestId,
+    ...api, operations, signInSteps, invitationActions, httpMethods, operationLabels, signInStepLabels, invitationLabels,
   };
   else root.BuildPlayBugReportOutbox = api;
 })(globalThis);

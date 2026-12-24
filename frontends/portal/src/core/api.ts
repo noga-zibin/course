@@ -5,7 +5,8 @@ import {visitorId} from './visitor';
 import {rememberDiagnosticSecrets,startDiagnosticRequest} from './diagnostics';
 import type { Account } from './types';
 import { readCampaignCode } from './attribution';
-import {expectedActionRejection,isApprovalsAccessDenied,isCallGameConflict,isFriendCodeBadRequest,isMatchReactionRateLimit,reportHttpError} from './reporting';
+import {expectedActionRejection,invitationConflictAction,isApprovalsAccessDenied,isCallGameConflict,isFriendCodeBadRequest,isMatchReactionRateLimit,reportHttpError,reportInvitationConflict,safeRequestId} from './reporting';
+import {t} from '../platform/i18n';
 export function portalDimensions(){
   const headers:Record<string,string>={'X-Portal-Platform':clientPlatform};
   try {
@@ -17,9 +18,31 @@ export function portalDimensions(){
 }
 
 export class ApiError extends Error { constructor(public status: number, message: string, public detail?: any, public code?: string) { super(message); } }
+export class InvitationStateConflict extends ApiError {}
 export class ApiTimeoutError extends Error { name='ApiTimeoutError'; }
 export class OfflineReadError extends TypeError {}
 export class InactiveSignInError extends Error { name='InactiveSignInError'; }
+
+const inviteConflictReasons:Record<string,ReadonlySet<string>> = {
+  invite_accept: new Set([
+    'invite_revoked', 'invite_expired', 'invite_used_up', 'match_over',
+    'match_full', 'join_not_allowed', 'game_no_longer_published', 'not_enough_tokens',
+    'legacy_computer_match_no_join', 'rematch_seats_held',
+  ]),
+  invite_opponent: new Set(['opponent_invite_lobby_required', 'match_full', 'game_no_longer_published']),
+  invite_revoke: new Set(['match_link_permanent']),
+};
+
+function invitationConflictError(action:string, value:unknown, requestId?:string):ApiError {
+  if(value && typeof value==='object' && 'code' in value && typeof value.code==='string' &&
+     'detail' in value && typeof value.detail==='string' && value.detail.trim() &&
+     inviteConflictReasons[action]?.has(value.code)){
+    return new InvitationStateConflict(409,value.detail,undefined,value.code);
+  }
+  reportInvitationConflict(action,requestId);
+  return new ApiError(409,t('ui.error_page.title_error',{},'Something went wrong'));
+}
+
 export class PortalApi {
   private cache = new RefreshCache();
   clearRefreshCache() { this.cache = new RefreshCache(); }
@@ -60,8 +83,19 @@ export class PortalApi {
       fetchStarted=performance.now();
       const response = await pacedFetch(fetcher, this.baseUrl, path, { method, headers, body: payload, signal: controller.signal, cache: 'no-store' });
       responseResolved=performance.now();
-      const text = await response.text(); let value: any;
-      received=true;finish(response.status,{...timings(performance.now()),responseBytes:text.length,requestId:response.headers.get('x-request-id')||requestId,serverTiming:response.headers.get('server-timing')?.slice(0,300)});
+      const invitationAction=invitationConflictAction(method,new URL(path,'https://buildplay.invalid').pathname,response.status);
+      const text = await response.text().catch(error=>{
+        if(!invitationAction)throw error;
+        return '';
+      });
+      let value: any;
+      const responseRequestId=response.headers.get('x-request-id');
+      const invitationRequestId=invitationAction && response.url &&
+        new URL(response.url).origin===new URL(this.baseUrl||globalThis.location?.origin||'https://buildplay.invalid').origin
+        ? safeRequestId(responseRequestId) : undefined;
+      received=true;finish(response.status,{...timings(performance.now()),responseBytes:text.length,
+        requestId:invitationAction?invitationRequestId:responseRequestId||requestId,
+        serverTiming:invitationAction?undefined:response.headers.get('server-timing')?.slice(0,300)});
       const version = response.headers.get(VERSION);
       const unchanged = response.status === 204 && saved && version === saved.version;
       try {
@@ -73,7 +107,9 @@ export class PortalApi {
           cache.put(key,version,text);
         }
       }
-      catch { throw new ApiError(response.status || 502, 'Invalid server response'); }
+      catch {
+        if(!invitationAction)throw new ApiError(response.status || 502, 'Invalid server response');
+      }
       finally {
         if(expectedActionRejection(method,path,response.status)||
            isCallGameConflict(method,path,response.status)||isFriendCodeBadRequest(method,path,response.status)||
@@ -82,6 +118,7 @@ export class PortalApi {
             busy:response.status===429&&response.headers.get('X-BuildPlay-Busy')==='1'});
         }
       }
+      if(invitationAction)throw invitationConflictError(invitationAction,value,invitationRequestId);
       if (!response.ok) { const detail = value?.detail; throw new ApiError(response.status, typeof detail === 'string' ? detail : detail?.message || response.statusText || 'Request failed', detail, typeof value?.code==='string' ? value.code : undefined); }
       if (path === '/storage/capabilities' && value?.paced_requests === true) enablePacing(fetcher, this.baseUrl);
       return value;

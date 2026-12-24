@@ -23,10 +23,10 @@ test('the web artifact carries capture code and revises its cache when any repor
     let manifest=prepare();
     assert.equal(readFileSync(path.join(output,'site-bug-capture.js'),'utf8'),'capture-v1');
     assert.ok(manifest.versionedAssets.includes('/static/app/site-bug-capture.js?v=2'));
-    assert.ok(manifest.versionedAssets.includes('/static/site-bug-report.js?v=25'));
-    assert.ok(manifest.versionedAssets.includes('/static/site-bug-report.css?v=25'));
+    assert.ok(manifest.versionedAssets.includes('/static/site-bug-report.js?v=26'));
+    assert.ok(manifest.versionedAssets.includes('/static/site-bug-report.css?v=26'));
     assert.ok(manifest.versionedAssets.includes('/static/shared/device-storage.js?v=1'));
-    assert.ok(manifest.versionedAssets.includes('/static/shared/bug-report-outbox.js?v=13'));
+    assert.ok(manifest.versionedAssets.includes('/static/shared/bug-report-outbox.js?v=14'));
     assert.ok(manifest.assets.includes('/static/app/index-abcd1234.js'));
     for(const file of ['shared/device-storage.js','shared/bug-report-outbox.js','app/site-bug-capture.js','site-bug-report.js','site-bug-report.css']){
       writeFileSync(path.join(staticDirectory,file),`changed-${file}`);
@@ -40,7 +40,7 @@ test('offline reporter assets match exact versions while admin documents and API
   const {renderPortalServiceWorker}=await import('../../tools/portal-web-assets.mjs');
   const listeners={},saved=new Map(),precache=[];
   const assets=['/static/app/index.html','/static/app/_expo/static/js/web/index-abcd1234.js'];
-  const versionedAssets=['/static/shared/device-storage.js?v=1','/static/shared/bug-report-outbox.js?v=13','/static/site-bug-report.js?v=25','/static/site-bug-report.css?v=25','/static/app/site-bug-capture.js?v=2'];
+  const versionedAssets=['/static/shared/device-storage.js?v=1','/static/shared/bug-report-outbox.js?v=14','/static/site-bug-report.js?v=26','/static/site-bug-report.css?v=26','/static/app/site-bug-capture.js?v=2'];
   const cache={async addAll(urls){for(const url of urls){precache.push(url);saved.set(url,{body:`cached:${url}`,headers:new Headers()});}},async match(key){return saved.get(key);}};
   vm.runInNewContext(renderPortalServiceWorker({cache:'buildplay-shared-fixture',assets,versionedAssets}),{
     URL,location:{origin:'https://buildplay.test'},caches:{async open(){return cache;}},
@@ -67,7 +67,7 @@ test('offline reporter assets match exact versions while admin documents and API
   for(const url of ['/admin','/static/admin.html','/admin/bug-reports','/auth/admin-session'])
     assert.equal(await request(url,{mode:'navigate'}),null,url);
   assert.equal(await request('/bug-reports',{method:'POST'}),null);
-  assert.equal(await request('https://other.test/static/site-bug-report.js?v=25'),null);
+  assert.equal(await request('https://other.test/static/site-bug-report.js?v=26'),null);
 });
 
 test('return visits use the installed shell and reuse only fresh public cover responses',async()=>{
@@ -180,6 +180,8 @@ test('the worker forwards HTTP errors for script requests to the initiating clie
   }
   assert.equal((await dispatch('/missing?private=value#secret',404)).status,404);
   assert.equal((await dispatch('/invites/private-invite/accept',503,{method:'POST'})).status,503);
+  assert.equal((await dispatch('/invites/private-invite/accept',409,{method:'POST'})).status,409);
+  assert.equal((await dispatch('/matches/private-match/invite-opponent',409,{method:'POST'})).status,409);
   assert.equal((await dispatch('/auth/app-sessions/private-session/complete?token=private-token',403,{method:'POST'},
     {'X-Request-Id':'0123456789abcdef'})).status,403);
   assert.equal((await dispatch('/auth/app-sessions/private-session/unknown?token=private-token',403,{method:'POST'})).status,403);

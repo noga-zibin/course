@@ -43,11 +43,12 @@ _GAME_FAILURE_STAGES = frozenset({"presentation_evaluation", "scene_preparation"
 # Automatic HTTP errors may attach one fixed operation label. Keep in sync
 # with the route categories in static/shared/bug-report-outbox.js.
 _FORBIDDEN_WRITE = re.compile(r"HTTP 403 (?:POST|PUT|PATCH|DELETE)")
+_INVITATION_OPERATIONS = frozenset({"invite_accept", "invite_revoke", "invite_create", "invite_opponent"})
 _HTTP_OPERATIONS = frozenset({
     "service_health", "platform_startup", "localization", "game_catalog", "game_cover",
     "notifications", "sign_in", "matches", "invites", "messaging", "store",
     "account", "rewards", "game_library", "friends", "live_updates", "feedback", "personal_agent", "unknown",
-})
+}) | _INVITATION_OPERATIONS
 # Keep in sync with the sign-in steps in static/shared/bug-report-outbox.js.
 _SIGN_IN_STEPS = frozenset({
     "email_start", "email_verify", "email_magic_start", "email_magic_consume",
@@ -298,6 +299,9 @@ def prepare_report_limits(previous_by_key, row):
         if error.get("gameFailureStage"):
             stable.append(error["gameFailureStage"])
         message, operation = error.get("message"), error.get("operation")
+        if error.get("kind") == "http_error" and message == "HTTP 409 POST" and isinstance(operation, str):
+            if operation in _INVITATION_OPERATIONS:
+                stable.append(operation)
         if (error.get("kind") == "http_error" and isinstance(message, str) and _FORBIDDEN_WRITE.fullmatch(message)
                 and isinstance(operation, str) and operation in _HTTP_OPERATIONS and operation != "unknown"):
             stable.append(operation)
@@ -722,13 +726,18 @@ def report_diagnostics(report):
         step = error.pop("signInStep", None)
         request_id = error.pop("requestId", None)
         if error.get("kind") == "http_error":
+            invitation = (isinstance(operation, str) and operation in _INVITATION_OPERATIONS
+                          and error.get("status") == 409 and error.get("method") == "POST")
             if "operation" in error and (not isinstance(operation, str) or operation not in _HTTP_OPERATIONS):
                 error["operation"] = "unknown"
-            if (operation == "sign_in" and error.get("status") == 403 and error.get("method") == "POST"
-                    and isinstance(step, str) and step in _SIGN_IN_STEPS):
+            elif isinstance(operation, str) and operation in _INVITATION_OPERATIONS and not invitation:
+                error["operation"] = "unknown"
+            sign_in = (operation == "sign_in" and error.get("status") == 403 and error.get("method") == "POST"
+                       and isinstance(step, str) and step in _SIGN_IN_STEPS)
+            if sign_in:
                 error["signInStep"] = step
-                if isinstance(request_id, str) and _REQUEST_ID.fullmatch(request_id):
-                    error["requestId"] = request_id
+            if (sign_in or invitation) and isinstance(request_id, str) and _REQUEST_ID.fullmatch(request_id):
+                error["requestId"] = request_id
         value = {**value, "automatic_error": error}
     return _recent_diagnostics(clean_diagnostics(value))
 
