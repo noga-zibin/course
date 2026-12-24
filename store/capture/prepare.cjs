@@ -144,13 +144,10 @@ substitute(
 );
 substitute('App.tsx', "useState<Screen|'match'>('games')", "useState<Screen|'match'>((globalThis as any).demoScreen)");
 substitute('App.tsx', "[chat,setChat]=useState('')", '[chat,setChat]=useState((globalThis as any).demoRoom)');
-// Reuse the actual call document and tile placement. Substitute two local camera inputs.
-const photo = fs.readFileSync('store/capture/callers.jpg').toString('base64');
+// Reuse the real call layout with synthetic camera-off participants.
 const media = read('static/shared/native-call.js').replace(
   /const video=tile.firstElementChild;.*$/m,
-  "tile.firstElementChild.style.background='url(data:image/jpeg;base64," +
-    photo +
-    ") '+(id==='maya'?'0%':'100%')+' 50% / 200% auto no-repeat';",
+  "tile.firstElementChild.hidden=true;",
 );
 const html = read('static/call-media.html')
   .replace(/<meta http-equiv=.*$/m, '')

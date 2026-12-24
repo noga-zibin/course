@@ -50,7 +50,7 @@ Object.assign(portal.actions, {
           {role:'user', text:'Just two of us. Something quick?', stamp:Date.now()-95000},
           {role:'assistant', text:'Try Four in a Row. Drop a disc each turn. Line up four across, down or diagonally to win.', stamp:Date.now()-90000},
           {role:'user', text:'Any tips for my first game?', stamp:Date.now()-50000},
-          {role:'assistant', text:'Start in the middle. It gives you more ways to make four. Before each move, look for three of theirs you need to block.', stamp:Date.now()-45000},
+          {role:'assistant', text:'Start in the middle. It gives you more ways to make four. Before each move, look for three of theirs you need to block.', stamp:Date.now()-45000, report_ref:'a'.repeat(64)},
         ]}
       : path.endsWith('/info')
       ? room

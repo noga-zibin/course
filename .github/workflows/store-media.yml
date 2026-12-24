@@ -16,9 +16,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {platform: ios, device: iPad, runner: macos-26, artifact: BuildPlay-ios-simulator, source: '50949514657'}
-          - {platform: ios, device: iPhone, runner: macos-26, artifact: BuildPlay-ios-simulator, source: '50949514657'}
-          - {platform: android, device: android, runner: ubuntu-latest, artifact: BuildPlay-android-apk, source: '50949514657'}
+          - {platform: ios, device: iPad, runner: macos-26, artifact: BuildPlay-ios-simulator, source: '51411439585', id: '17703106104'}
+          - {platform: ios, device: iPhone, runner: macos-26, artifact: BuildPlay-ios-simulator, source: '51411439585', id: '17703106104'}
+          - {platform: android, device: android, runner: ubuntu-latest, artifact: BuildPlay-android-apk, source: '51411439585', id: '17706827103'}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:
@@ -31,7 +31,7 @@ jobs:
         with:
           github-token: ${{ github.token }}
           run-id: ${{ matrix.source }}
-          name: ${{ matrix.artifact }}
+          artifact-ids: ${{ matrix.id }}
           path: host
       - if: inputs.platform == 'both' || inputs.platform == matrix.platform
         uses: actions/setup-node@v4
@@ -42,6 +42,12 @@ jobs:
       - if: inputs.platform == 'both' || inputs.platform == matrix.platform
         run: |
           mkdir media
+          git fetch --no-tags --depth=1 origin ee125daf65e632d4abc1f22855ebe3eb769e1593
+          capture_scripts=$(mktemp -d)
+          cp -R store/capture store/apply-frozen-privacy-notice.sh "$capture_scripts"
+          git switch --detach ee125daf65e632d4abc1f22855ebe3eb769e1593
+          cp -R "$capture_scripts/capture/." store/capture/
+          bash "$capture_scripts/apply-frozen-privacy-notice.sh"
           npm --prefix frontends/portal ci
           node store/capture/prepare.cjs
           cd frontends/portal
