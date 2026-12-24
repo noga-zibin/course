@@ -9,8 +9,9 @@ record_android_failure() {
   if (( status == 0 )); then
     return
   fi
-  # A focused AudioPreview can still leave the chat on screen. Keep window
-  # visibility and platform player errors before the action stops the emulator.
+  local layers
+  # In 51469983297 AudioPreview delivered the entire tone while captures
+  # still showed chat. Record window state and compositor layers at failure.
   # Limit the log to system media tags and redact URIs in their messages.
   {
     timeout 10s adb shell dumpsys window windows | awk '
@@ -18,8 +19,15 @@ record_android_failure() {
         viewer = /com[.]android[.]music\//
         if (viewer) print
       }
-      /mCurrentFocus=/ || (viewer && /mViewVisibility=|mHasSurface=|mDrawState=/) { print }
+      /mCurrentFocus=/ || (viewer && /mViewVisibility=|mHasSurface=|mDrawState=|mSurfaceController=|isOnScreen=|isVisible=/) { print }
     ' || true
+    if layers=$(timeout 10s adb shell dumpsys SurfaceFlinger --list); then
+      printf 'AudioPreview compositor layers:\n'
+      printf '%s\n' "$layers" | awk '
+        /com[.]android[.]music\/.*AudioPreview/ && count++ < 20 { print }
+        END { if (!count) print "(no matching layer)" }
+      '
+    fi
     timeout 10s adb logcat -d -v brief -s AudioPreview MediaPlayer MediaPlayerNative \
       NuPlayer NuPlayerDriver GenericSource AudioTrack AudioFlinger MediaFocusControl |
       sed -E 's@[[:alnum:]+.-]+://[^[:space:]]+@[uri]@g' | tail -n 200 || true
