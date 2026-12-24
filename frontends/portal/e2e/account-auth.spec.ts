@@ -1017,6 +1017,9 @@ test('saved Google login survives quota pressure and an empty first document on 
 test('browser recovery failure leaves a successful guest sign-in active', async ({page}) => {
   await verifiedSignInFixtures(page, []);
   await page.route('**/auth/browser-session/save', route => route.fulfill({status:403}));
+  // The injected HTTP error can open consent over the account menu.
+  const consent = page.getByRole('dialog', {name:'Send automatic error reports?', exact:true});
+  await page.addLocatorHandler(consent, () => consent.getByRole('button', {name:'Don’t send', exact:true}).click());
   await page.goto('/portal');
   const login = page.getByRole('dialog', {name:'Log in', exact:true});
   await login.getByRole('button', {name:'Play as guest', exact:true}).click();
