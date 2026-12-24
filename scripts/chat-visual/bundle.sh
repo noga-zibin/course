@@ -90,7 +90,7 @@ else
     1i\
 import {File as VisualReceipt,Paths as VisualPaths} from "expo-file-system";
     /^function ChatIcon(/i\
-function recordComposerEvent(event: "touch" | "focus" | "blur") {\
+function recordComposerEvent(event: "touch" | "release" | "cancel" | "focus" | "blur") {\
   setTimeout(()=>{\
     try { new VisualReceipt(VisualPaths.cache,"chat-composer-"+event).create({overwrite:true}); }\
     catch { console.warn("Could not record composer event",event); }\
@@ -100,6 +100,8 @@ function recordComposerEvent(event: "touch" | "focus" | "blur") {\
         testID={Platform.OS==="ios" && draft==="Typing a reply"?"chat-draft-exact":undefined}\
         {...(Platform.OS==="ios"?{\
           onTouchStart:()=>recordComposerEvent("touch"),\
+          onTouchEnd:()=>recordComposerEvent("release"),\
+          onTouchCancel:()=>recordComposerEvent("cancel"),\
           onFocus:()=>recordComposerEvent("focus"),\
           onBlur:()=>recordComposerEvent("blur"),\
         }:{})}

@@ -74,7 +74,7 @@ if (( status != 0 )); then
   if grep -q 'Composer keyboard did not open' "$shots/xctest-errors.log"; then
     grep '^CHAT_COMPOSER_FOCUS ' "$work/xctest.log" >> "$shots/xctest-errors.log" || true
     if data=$(xcrun simctl get_app_container "$sim" edu.columbia.gameportal.starter data); then
-      for event in touch focus blur; do
+      for event in touch release cancel focus blur; do
         if [[ -f "$data/Library/Caches/chat-composer-$event" ]]; then
           echo "Composer $event callback recorded."
         else

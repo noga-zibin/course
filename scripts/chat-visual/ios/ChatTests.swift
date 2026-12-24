@@ -284,17 +284,18 @@ final class ChatTests: XCTestCase {
     }
 
     private func typeReply() {
-        if standalone && !split {
-            // 51475136510 delivered the element-relative press without
-            // focusing Message. Press the visible field in screen coordinates,
-            // as with the iPhone photo viewer's Close button.
+        if standalone {
+            // The element-relative press left the iPhone unfocused in
+            // 51475136510. In 51638709237 the iPad received touch-down but
+            // never focused. Give the iPad text area one short physical press
+            // instead of holding the middle of the wide field.
             let field = require(message)
-            XCTAssertTrue(field.isEnabled && field.isHittable)
+            XCTAssertTrue(field.wait(for: \.isEnabled, toEqual: true, timeout: 15))
+            XCTAssertTrue(field.isHittable)
             let frame = field.frame
-            print("CHAT_COMPOSER_FOCUS frame=\(frame)")
-            pressScreen(CGPoint(x: frame.midX, y: frame.midY), duration: 0.35)
-        } else if standalone {
-            pressCenter(message)
+            let target = CGPoint(x: split ? frame.minX + 24 : frame.midX, y: frame.midY)
+            print("CHAT_COMPOSER_FOCUS frame=\(frame) target=\(target)")
+            pressScreen(target, duration: split ? 0.15 : 0.35)
         } else {
             tap(message)
         }
