@@ -270,7 +270,8 @@ test('a group chat notification opens over its latest ongoing match',async({page
   });
   const active=notification('Ready for another turn?');
   await loginAs(page,reader);
-  await openWithRecentGame(page);
+  await stubAccountCatalog(page.context());
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await selectDrawerItem(page,'notifications');
   await openInboxEntry(page,active.id);
   const bar=page.getByTestId('chat-bar');
