@@ -46,6 +46,20 @@ def github(path, **query):
     return json.loads(command("gh", "api", "-X", "GET", f"repos/{REPO}/{path}", *args))
 
 
+def current_main():
+    main = github("commits/main")
+    sha = main["sha"]
+    if not re.fullmatch("[0-9a-f]{40}", sha):
+        raise ValueError("Invalid main revision")
+    if subprocess.run(["git", "cat-file", "-e", f"{sha}^{{commit}}"],
+                      capture_output=True, timeout=30).returncode:
+        # Delivery and screenshot polls share a checkout but use different locks.
+        command("git", "fetch", "--quiet", "--no-tags", "--refmap=", "--no-write-fetch-head",
+                "origin", "refs/heads/main")
+        command("git", "cat-file", "-e", f"{sha}^{{commit}}")
+    return sha, datetime.fromisoformat(main["commit"]["committer"]["date"])
+
+
 def get_json(url, *, token=None, params=None):
     headers = {"Cache-Control": "no-cache"}
     if token:
@@ -297,9 +311,7 @@ def main():
         from visual_reviews import tick
         tick(args.workspace, args.state, github)
         return
-    command("git", "fetch", "--quiet", "--no-tags", "origin", "main")
-    main_sha = command("git", "rev-parse", "origin/main").strip()
-    main_time = datetime.fromisoformat(github(f"commits/{main_sha}")["commit"]["committer"]["date"])
+    main_sha, main_time = current_main()
     problems = {}
     workflows = (
         ("ci.yml", (), "CI/CD"),

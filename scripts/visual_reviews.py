@@ -67,16 +67,15 @@ def review_attempts(runs, workflow, seen, api):
     for run in reversed(runs):
         if not run.get("post_release") and run["event"] != ("push" if workflow == GATE else "schedule"):
             continue
-        if workflow == GATE:
-            # The workflow run list exposes only the newest attempt, even
-            # while a rerun is still queued. Recover any unseen predecessors.
-            for attempt in range(1, run["run_attempt"]):
-                if f"{run['id']}-{attempt}" in seen:
-                    continue
-                prior = api(f"actions/runs/{run['id']}/attempts/{attempt}")
-                if run.get("post_release"):
-                    prior = dict(prior, head_sha=run["head_sha"], post_release=True)
-                yield prior
+        # The run list exposes only the newest attempt, even while a rerun
+        # is queued. Recover unseen predecessors for every audited workflow.
+        for attempt in range(1, run["run_attempt"]):
+            if f"{run['id']}-{attempt}" in seen:
+                continue
+            prior = api(f"actions/runs/{run['id']}/attempts/{attempt}")
+            if run.get("post_release"):
+                prior = dict(prior, head_sha=run["head_sha"], post_release=True)
+            yield prior
         yield run
 
 
@@ -142,6 +141,11 @@ def git(cwd, *args):
     return subprocess.check_output(["git", *args], cwd=cwd, timeout=120, text=True).strip()
 
 
+def fetch_objects(workspace):
+    git(workspace, "fetch", "--quiet", "--no-tags", "--refmap=", "--no-write-fetch-head",
+        "origin", "refs/heads/main")
+
+
 def includes(workspace, revision, head):
     return subprocess.run(["git", "merge-base", "--is-ancestor", revision, head],
                           cwd=workspace, timeout=20).returncode == 0
@@ -200,7 +204,7 @@ def verify(queue, workflow, runs, workspace, api):
     result = gate_result(api, run) if workflow == GATE else run["conclusion"]
     if result == "success" and not includes(workspace, target, run["head_sha"]):
         # A concurrent push can become visible before the VM fetches it.
-        git(workspace, "fetch", "--quiet", "--no-tags", "origin", "main")
+        fetch_objects(workspace)
         if not includes(workspace, target, run["head_sha"]):
             result = "wrong revision"
     queue["last_check"] = queue.pop("check")
@@ -394,7 +398,7 @@ def release_runs(runs):
 def tick(workspace, state, api, *, poll_only=False):
     root = state / "reviews"
     queues, ready = {}, []
-    git(workspace, "fetch", "--quiet", "--no-tags", "origin", "main")
+    fetch_objects(workspace)
     for workflow in GUIDES:
         folder = root / workflow.removesuffix(".yml")
         folder.mkdir(parents=True, exist_ok=True)

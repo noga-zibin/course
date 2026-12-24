@@ -38,6 +38,19 @@ def test_all_scheduled_failures_survive_later_success_and_legacy_launch(review, 
     assert q["latest_success"]["id"] == 14
 
 
+@pytest.mark.parametrize("workflow", ["site-visual.yml", "chat-visual.yml"])
+def test_scheduled_rerun_keeps_earlier_failure(review, tmp_path, workflow):
+    first = run(16)
+    rerun = run(16, result="success", run_attempt=2)
+    api = Mock(return_value=first)
+    q = queue()
+    for _ in range(2):
+        review.discover(q, workflow, [rerun], tmp_path, api)
+    assert q["open"] == [review.record(first)]
+    assert q["latest_success"] == review.record(rerun)
+    api.assert_called_once_with("actions/runs/16/attempts/1")
+
+
 def test_superseded_gate_attempts_and_device_timeouts(review, tmp_path):
     q = queue()
     old = tmp_path / "attempted"

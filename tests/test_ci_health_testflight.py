@@ -19,6 +19,36 @@ def monitor(monkeypatch):
     return monitor
 
 
+def test_current_main_fetches_missing_objects_without_updating_shared_refs(monitor, tmp_path, monkeypatch):
+    remote = tmp_path / "remote"
+    checkout = tmp_path / "monitor"
+    monkeypatch.chdir(tmp_path)
+    git = lambda *args: monitor.command("git", *args).strip()
+    git("init", "-b", "main", str(remote))
+
+    def commit(message):
+        git("-C", str(remote), "-c", "user.name=Test", "-c", "user.email=test@example.com",
+            "commit", "--allow-empty", "-m", message)
+        return git("-C", str(remote), "rev-parse", "HEAD")
+
+    original = commit("initial")
+    git("clone", str(remote), str(checkout))
+    revision = commit("new main")
+    monkeypatch.chdir(checkout)
+    fetch_head = checkout / ".git" / "FETCH_HEAD"
+    fetch_head.write_text("prior fetch\n")
+    api = Mock(return_value={"sha": revision, "commit": {"committer": {"date": "2026-12-24T15:00:00Z"}}})
+    monkeypatch.setattr(monitor, "github", api)
+
+    assert monitor.current_main()[0] == revision
+    assert git("rev-parse", "origin/main") == original
+    assert fetch_head.read_text() == "prior fetch\n"
+    command = Mock(side_effect=AssertionError("Known revision must not fetch"))
+    monkeypatch.setattr(monitor, "command", command)
+    assert monitor.current_main()[0] == revision
+    command.assert_not_called()
+
+
 def test_portal_run_stays_current_for_browser_only_changes(monitor, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
 
