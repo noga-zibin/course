@@ -812,12 +812,14 @@ def test_compaction_events_do_not_interrupt_direct_reviews(worker, tmp_path, mon
             agent.invoke(tmp_path, "proposal", contract, security_review=True)
 
 
-@pytest.mark.parametrize(("operation", "stage"), [
-    ("initialize", "session initialization"),
-    ("request", "thread startup"),
-    ("read", "turn processing"),
+@pytest.mark.parametrize(("operation", "label"), [
+    ("initialize", "CodexTimeout (session initialization)"),
+    ("request", "CodexTimeout (thread startup)"),
+    ("read", "CodexTimeout (turn processing)"),
+    ("transport_json", "ReviewTransportJSONError"),
+    ("result_json", "ReviewResultJSONError"),
 ])
-def test_retry_activity_identifies_codex_timeout_stage(worker, tmp_path, monkeypatch, capsys, operation, stage):
+def test_retry_activity_identifies_codex_failure_stage(worker, tmp_path, monkeypatch, capsys, operation, label):
     from unittest.mock import MagicMock
 
     agent = worker.agent
@@ -828,8 +830,18 @@ def test_retry_activity_identifies_codex_timeout_stage(worker, tmp_path, monkeyp
     session = Mock()
     monkeypatch.setattr(agent, "Session", Mock(return_value=session))
     session.request.return_value = {"thread": {"id": "session"}}
-    getattr(session, operation).side_effect = agent.CodexTimeout("private diagnostic")
-    with pytest.raises(agent.CodexTimeout) as failure:
+    if operation == "transport_json":
+        session.read.side_effect = json.JSONDecodeError("invalid frame", "private diagnostic", 0)
+    elif operation == "result_json":
+        session.read.side_effect = [
+            {"method": "item/completed", "params": {"item": {
+                "type": "agentMessage", "text": "private diagnostic",
+            }}},
+            {"method": "turn/completed", "params": {"turn": {"status": "completed"}}},
+        ]
+    else:
+        getattr(session, operation).side_effect = agent.CodexTimeout("private diagnostic")
+    with pytest.raises((agent.CodexTimeout, agent.ReviewTransportJSONError, agent.ReviewResultJSONError)) as failure:
         agent.invoke(tmp_path, "review", agent.schema({"answer": agent.STRING}))
 
     with worker.queue.database(tmp_path) as db:
@@ -837,7 +849,7 @@ def test_retry_activity_identifies_codex_timeout_stage(worker, tmp_path, monkeyp
         job = db.execute("SELECT * FROM jobs").fetchone()
     worker.failed(tmp_path, job, "review", failure.value)
 
-    label = f"review: CodexTimeout ({stage})"
+    label = f"review: {label}"
     with worker.queue.database(tmp_path) as db:
         event = db.execute("SELECT kind FROM activity ORDER BY id DESC LIMIT 1").fetchone()
         saved = db.execute("SELECT error, attempts FROM jobs").fetchone()

@@ -54,6 +54,14 @@ class ReviewTurnIncomplete(RuntimeError):
     """The review turn ended before producing a usable answer."""
 
 
+class ReviewTransportJSONError(ValueError):
+    """A Codex session message could not be decoded as JSON."""
+
+
+class ReviewResultJSONError(ValueError):
+    """The final agent answer could not be decoded as JSON."""
+
+
 class ReviewCodexTimeout(CodexTimeout):
     """A Codex timeout tagged with the worker's fixed stage label."""
 
@@ -173,10 +181,15 @@ def invoke(repo, prompt, contract, *, thread_file=None, run=None, images=(), sec
                                                  "would exceed your $20 monthly agent budget" in error):
                             raise MonthlyBudgetExceeded()
                         raise ReviewTurnIncomplete("Incomplete review")
-                    result = json.loads(answer)
+                    try:
+                        result = json.loads(answer)
+                    except json.JSONDecodeError:
+                        raise ReviewResultJSONError("Invalid JSON in the agent result") from None
                     if not isinstance(result, dict) or set(result) != set(contract["required"]):
                         raise ValueError("Incomplete agent result")
                     return result
+        except json.JSONDecodeError:
+            raise ReviewTransportJSONError("Invalid JSON in the Codex transport") from None
         except CodexTimeout as exc:
             raise ReviewCodexTimeout(stage) from exc
         finally:
