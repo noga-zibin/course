@@ -24,7 +24,7 @@ export function visibleFrame({offsetX, offsetY, width, height}) {
     }
     return null;
   };
-  const cleaned = value => value?.replace(/\s+/g, ' ').trim();
+  const cleaned = value => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
   const controls = [];
   for (const element of document.querySelectorAll(
     'button,[role="button"],[role="link"],a[href],[role="slider"],input[type="range"],select,summary',
