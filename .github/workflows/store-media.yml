@@ -5,7 +5,7 @@ on:
       platform:
         description: Capture on
         type: choice
-        options: [both, ios, android]
+        options: [both, ios, android, ipad]
         default: both
 permissions:
   actions: read
@@ -16,17 +16,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {platform: ios, device: iPad, runner: macos-26, artifact: BuildPlay-ios-simulator, source: '51411439585', id: '17703106104'}
+          - {platform: ios, device: iPad, runner: macos-26-intel, artifact: BuildPlay-ios-simulator, source: '51411439585', id: '17703106104'}
           - {platform: ios, device: iPhone, runner: macos-26, artifact: BuildPlay-ios-simulator, source: '51411439585', id: '17703106104'}
           - {platform: android, device: android, runner: ubuntu-24.04, artifact: BuildPlay-android-apk, source: '51411439585', id: '17706827103'}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:
-      - if: inputs.platform == 'both' || inputs.platform == matrix.platform
+      - if: inputs.platform == 'both' || inputs.platform == matrix.platform || (inputs.platform == 'ipad' && matrix.device == 'iPad')
         uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - if: inputs.platform == 'both' || inputs.platform == matrix.platform
+      - if: inputs.platform == 'both' || inputs.platform == matrix.platform || (inputs.platform == 'ipad' && matrix.device == 'iPad')
         uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
@@ -34,13 +34,13 @@ jobs:
           artifact-ids: ${{ matrix.id }}
           merge-multiple: true
           path: host
-      - if: inputs.platform == 'both' || inputs.platform == matrix.platform
+      - if: inputs.platform == 'both' || inputs.platform == matrix.platform || (inputs.platform == 'ipad' && matrix.device == 'iPad')
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: frontends/portal/package-lock.json
-      - if: inputs.platform == 'both' || inputs.platform == matrix.platform
+      - if: inputs.platform == 'both' || inputs.platform == matrix.platform || (inputs.platform == 'ipad' && matrix.device == 'iPad')
         run: |
           mkdir media
           git fetch --no-tags --depth=1 origin ee125daf65e632d4abc1f22855ebe3eb769e1593
@@ -53,13 +53,13 @@ jobs:
           node store/capture/prepare.cjs
           cd frontends/portal
           npx expo export:embed --platform ${{ matrix.platform }} --dev false --entry-file index.ts --bundle-output ../../studio.bundle --assets-dest ../../bundle-assets
-      - if: matrix.platform == 'ios' && inputs.platform != 'android'
+      - if: matrix.platform == 'ios' && (inputs.platform == 'both' || inputs.platform == 'ios' || (inputs.platform == 'ipad' && matrix.device == 'iPad'))
         run: bash store/capture/ios.sh ${{ matrix.device }}
-      - if: matrix.platform == 'android' && inputs.platform != 'ios'
+      - if: matrix.platform == 'android' && (inputs.platform == 'both' || inputs.platform == 'android')
         run: |
           sudo chmod a+rw /dev/kvm
           bash store/capture/android.sh pack
-      - if: matrix.platform == 'android' && inputs.platform != 'ios'
+      - if: matrix.platform == 'android' && (inputs.platform == 'both' || inputs.platform == 'android')
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
@@ -68,7 +68,7 @@ jobs:
           profile: pixel_6
           emulator-options: -no-window -gpu swiftshader -feature -Vulkan -no-snapshot -noaudio -no-boot-anim
           script: bash store/capture/android.sh record
-      - if: always() && (inputs.platform == 'both' || inputs.platform == matrix.platform)
+      - if: always() && (inputs.platform == 'both' || inputs.platform == matrix.platform || (inputs.platform == 'ipad' && matrix.device == 'iPad'))
         uses: actions/upload-artifact@v4
         with:
           name: store-${{ matrix.device }}
