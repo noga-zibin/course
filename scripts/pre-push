@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Install this file as pre-push in the course clone's common Git hooks directory.
+set -euo pipefail
+
+case "${2:-}" in
+  git@github.com:yoav-zibin/course|git@github.com:yoav-zibin/course.git|\
+  ssh://git@github.com/yoav-zibin/course|ssh://git@github.com/yoav-zibin/course.git|\
+  https://github.com/yoav-zibin/course|https://github.com/yoav-zibin/course.git) ;;
+  *) exit 0 ;;
+esac
+
+# Read tools from published main so sparse and older worktrees use the same checks.
+export GIT_NO_LAZY_FETCH=1
+revision=$(git rev-parse --verify refs/remotes/origin/main)
+tools=$(mktemp -d)
+trap 'rm -rf -- "$tools"' EXIT
+for file in run-local-check.sh check-device-storage.py check-pre-push.py; do
+  git show "$revision:scripts/$file" > "$tools/$file"
+done
+
+if ! BUILDPLAY_LOCAL_CHECK_LOCK_TIMEOUT=3 bash "$tools/run-local-check.sh" \
+    timeout --kill-after=1s 8s python3 "$tools/check-pre-push.py"; then
+  echo "BuildPlay pre-push checks failed, timed out, or could not acquire the VM check lock." >&2
+  exit 1
+fi

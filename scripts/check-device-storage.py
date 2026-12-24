@@ -25,14 +25,18 @@ RULES = [
 ]
 
 
-def check(path):
+def check(path, source=None):
     relative = path.as_posix()
     # Fixtures intentionally seed old on-disk formats or force quota/permission failures.
     if (path.suffix not in SOURCE or {"tests", "e2e", "androidTest"}.intersection(path.parts)
-            or path == Path(__file__).resolve().relative_to(ROOT) or not (ROOT / path).is_file()):
+            or path == Path("scripts/check-device-storage.py")):
         return True
+    if source is None:
+        if not (ROOT / path).is_file():
+            return True
+        source = (ROOT / path).read_text()
     good = True
-    for number, line in enumerate((ROOT / path).read_text().splitlines(), 1):
+    for number, line in enumerate(source.splitlines(), 1):
         if line.lstrip().startswith(("//", "/*", "*", "# ")):
             continue
         if relative == "scripts/build-portal-parity-fixture.ts" and line.startswith("Object.defineProperty(globalThis,'localStorage',"):
