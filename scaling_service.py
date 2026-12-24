@@ -722,6 +722,14 @@ class ScalablePlatform(GamePlatform):
             lambda: request_rematch(caller_id=caller_id, match_id=match_id)
         )
 
+    def join_match(self, **kwargs):
+        join_match = super().join_match
+        return self._retry_transaction(lambda: join_match(**kwargs))
+
+    def match_community(self, **kwargs):
+        match_community = super().match_community
+        return self._retry_transaction(lambda: match_community(**kwargs))
+
     def match_random_opponent(self, *, caller_id, game_id, target_player_count, request_id=None):
         match_opponent = super().match_random_opponent
 

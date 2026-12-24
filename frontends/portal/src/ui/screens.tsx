@@ -218,7 +218,7 @@ export function Catalog({viewport,onAgent}: {viewport: CatalogViewport;onAgent?:
   </CoversContext.Provider>;
 }
 
-type PlayMode = 'computer' | 'online' | 'pass' | 'random';
+type PlayMode = 'computer' | 'online' | 'pass' | 'random' | 'community';
 
 export function GameDetail({viewportHeight}: {viewportHeight:number}) {
   const {p,run,openAccount,showSelectedMatch,callGame,navigate,scrollContentTo} = useApp(),t=useText();
@@ -311,7 +311,8 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
   const computerAllowed=game.supported_match_kinds?.includes('computer')??true;
   const passAllowed=game.supported_match_kinds?.includes('pass_and_play')??true;
   const onlineAllowed=game.supported_match_kinds?.includes('multiplayer')??true;
-  const canChoose=(mode:PlayMode)=>mode==='pass'?passAllowed:!solo&&(mode==='computer'?computerAllowed:onlineAllowed);
+  const communityAllowed=solo?passAllowed:onlineAllowed;
+  const canChoose=(mode:PlayMode)=>mode==='community'?communityAllowed:mode==='pass'?passAllowed:!solo&&(mode==='computer'?computerAllowed:onlineAllowed);
   const columns=width>=1160?4:width>=600?2:1;
   const modeCard=columns>1?s.modeCard:undefined;
   const computerTitle=copyText('Play against the computer');
@@ -337,6 +338,8 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
       }
       const match=mode==='random'
         ? await p.actions.matchRandomOpponent(game.id,players)
+        : mode==='community'
+        ? await p.actions.matchCommunity(game.id,players)
         : online
         ? await p.actions.createMatch({game_id:game.id,match_kind:'multiplayer',target_player_count:players,bet_per_player:stake,turn_seconds:speed||null})
         : await p.actions.startPractice(game.id,{humans:computer?1:players,computers:computer?players-1:0,humanSeat:computer?Math.floor(Math.random()*players):0});
@@ -370,6 +373,11 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
     </Card>,
     onlineAllowed&&!solo&&<Card key="random" testID="play-random" style={modeCard}><Title small>{randomLabel}</Title><Copy muted>{randomHint}</Copy>
         <View style={s.modeAction}><Button disabled={Boolean(starting)||!p.network} onPress={()=>chooseMode('random')}>{starting==='random'?copyText('Finding a match…'):randomLabel}</Button></View>
+    </Card>,
+    communityAllowed&&<Card key="community" testID="play-community" style={modeCard}>
+        <Title small>{copyText('Community match')}</Title>
+        <Copy muted>{copyText('Play one shared match with everyone. The first legal move from your seat’s players counts.')}</Copy>
+        <View style={s.modeAction}><Button disabled={Boolean(starting)||!p.network} onPress={()=>chooseMode('community')}>{starting==='community'?copyText('Opening match…'):copyText('Community match')}</Button></View>
     </Card>,
   ].filter(Boolean);
   if(walkthroughOpen){

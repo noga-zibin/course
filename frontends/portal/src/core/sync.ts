@@ -34,11 +34,14 @@ export async function syncAccount(api: PortalApi, repository: AccountRepository,
         const entry = data.queues[id][0];
         const before = {...data.responses[`/matches/${id}`], state: entry.baseState, turn_of_player_indices: entry.baseTurn, move_count: entry.body.expected_move_count} as Match;
         let updated: Match | undefined, acceptedView: Match | undefined, conflict: Conflict | undefined;
+        let superseded = false;
         try {
           if (entry.requestId !== options.freshRequestId) {
             updated = await api.request<Match>('GET', path, undefined, account);
             options.guard();
-            if (updated.move_count > entry.body.expected_move_count) {
+            if (updated.community_match && updated.move_count > entry.body.expected_move_count) {
+              superseded = true;
+            } else if (updated.move_count > entry.body.expected_move_count) {
               const history = await api.request('GET', options.paginated ? `/v2${path}/history?start=${entry.body.expected_move_count}&limit=1` : `${path}/moves`, undefined, account);
               options.guard();
               const previous = options.paginated ? history.items?.[0] : history[entry.body.expected_move_count];
@@ -52,7 +55,7 @@ export async function syncAccount(api: PortalApi, repository: AccountRepository,
             }
           }
           options.freshRequestId = undefined;
-          if (!conflict && !acceptedView) {
+          if (!conflict && !acceptedView && !superseded) {
             options.onSending?.(id);
             updated = await api.request<Match>('POST', `${path}/moves`, entry.body, account, entry.requestId);
           }
@@ -79,7 +82,7 @@ export async function syncAccount(api: PortalApi, repository: AccountRepository,
         });
         options.guard();
         data = committed.data;
-        if (committed.confirmed) options.onConfirmed?.(before, acceptedView || updated!);
+        if (committed.confirmed && !updated?.community_match) options.onConfirmed?.(before, acceptedView || updated!);
       }
     }
     return data;

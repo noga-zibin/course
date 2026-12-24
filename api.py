@@ -87,6 +87,7 @@ from game_platform.schemas import (
     MatchReactionCreate,
     MatchReactionOut,
     MatchSummaryOut,
+    CommunityMatchCreate,
     RandomOpponentMatch,
     MatchHistoryOut,
     MergeRequest,
@@ -590,6 +591,9 @@ def _match_out(
     view = replace(match, state=platform.view_state(match, caller_id), single_player_state=snapshot)
     now = platform.now()
     result = MatchOut.of(view, now=now)
+    community_seat = match.community_seat_of(caller_id)
+    if community_seat is not None:
+        result.community_player_index = community_seat.player_index
     if include_ratings:
         by_user = {}
         for player in result.players:
@@ -2310,6 +2314,14 @@ def match_random_opponent(platform: Platform, caller_id: CallerId, body: RandomO
     match = platform.match_random_opponent(
         caller_id=caller_id, game_id=body.game_id, target_player_count=body.target_player_count,
         **extra,
+    )
+    return _match_out(platform, match, caller_id=caller_id)
+
+
+@router.post("/matches/community")
+def match_community(platform: Platform, caller_id: CallerId, body: CommunityMatchCreate) -> MatchOut:
+    match = platform.match_community(
+        caller_id=caller_id, game_id=body.game_id, target_player_count=body.target_player_count,
     )
     return _match_out(platform, match, caller_id=caller_id)
 

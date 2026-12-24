@@ -3192,6 +3192,51 @@ class GamePlatform:
                 target_player_count=target_player_count,
             )
 
+    def match_community(self, *, caller_id: str, game_id: str, target_player_count: int) -> Match:
+        with self._lock:
+            self._resolve_replaced(self._require_user(caller_id))
+            return self._open_community_match(game_id, target_player_count)
+
+    def _open_community_match(
+        self, game_id: str, player_count: int, *, rematch_of: Match | None = None,
+    ) -> Match:
+        """Join the active round or initialize its successor under the store lock."""
+        game = self._get_live_game(game_id)
+        if not game.published:
+            raise NotFoundError("game not found")
+        current = self._store.get_community_match(game_id, player_count)
+        if current is not None and current.status == "ongoing":
+            return current
+        if rematch_of is not None and rematch_of.rematch_match_id:
+            successor = self._store.get_match(rematch_of.rematch_match_id)
+            if successor is not None:
+                return successor
+        kind = "pass_and_play" if player_count == 1 else "multiplayer"
+        if (not game.is_declarative or not game.server_code
+                or not game.rules.supports_match_kind(kind)
+                or player_count not in game.rules.allowed_player_counts):
+            raise InvalidRequestError("this game does not support a community match with that player count")
+
+        match_id = self._new_id()
+        now = self._clock()
+        match = Match(
+            id=match_id, game_id=game.id, game_version=game.version, owner_user_id="",
+            match_kind="multiplayer", community_match=True, target_player_count=player_count,
+            status="waiting_for_players", state=None, turn_of_player_indices=None,
+            end_reason=None, moves=(), hidden_for_user_ids=frozenset(),
+            created_at=now, updated_at=now, seed=self._new_seed(), seed_version=3,
+            seats=tuple(
+                Seat(player_index=index, kind="human", user_id=None,
+                     logic_player_id=f"{match_id}:seat:{index}")
+                for index in range(player_count)
+            ),
+        )
+        started = self._begin_match(match, game)
+        assert started is not None
+        if current is not None:
+            self._store.put_match(replace(current, rematch_match_id=started.id))
+        return started
+
     def match_random_opponent(
         self, *, caller_id: str, game_id: str, target_player_count: int,
     ) -> Match:
@@ -3333,6 +3378,8 @@ class GamePlatform:
                   ensure_invite: bool = False) -> Match:
         with self._lock:
             match = self._get_match(match_id)
+            if match.community_match:
+                return match
             if ensure_invite:
                 match = self._ensure_match_invite(match)
             if caller_id is not None:
@@ -4187,6 +4234,9 @@ class GamePlatform:
     def join_match(self, *, caller_id: str, match_id: str, visitor_id: str | None = None) -> Match:
         with self._lock:
             match = self._get_match(match_id)
+            if match.community_match:
+                self._resolve_replaced(self._require_user(caller_id))
+                return self._open_community_match(match.game_id, len(match.seats))
             return self._join(match, caller_id=caller_id, visitor_id=visitor_id)
 
     def _join(
@@ -4430,6 +4480,11 @@ class GamePlatform:
         with self._lock:
             match = self._get_match(match_id)
             self._check_match_viewer(match, caller_id)
+            if match.community_match:
+                self._resolve_replaced(self._require_user(caller_id))
+                if match.status != "over":
+                    raise ConflictError("a rematch can only be requested after the match ends")
+                return self._open_community_match(match.game_id, len(match.seats), rematch_of=match)
             if match.effective_match_kind != "multiplayer":
                 raise ConflictError("start a new single-player match to play again")
             self._get_seat(match, caller_id)
@@ -5428,7 +5483,9 @@ class GamePlatform:
             return None
         if game.public_rules_state:
             return match.state
-        seat = match.seat_of(caller_id) if caller_id else None
+        seat = match.community_seat_of(caller_id)
+        if caller_id and not match.community_match:
+            seat = match.seat_of(caller_id)
         # Whose eyes: an active seat (or a seat in a finished match) sees
         # through its own viewFor; everyone else — no seat, or a seat
         # that left an ongoing match — spectates through viewFor with no
@@ -5842,7 +5899,7 @@ class GamePlatform:
         if given, guards against two clients submitting the same move.
         """
         with self._lock:
-            self._require_user(caller_id)
+            user = self._require_user(caller_id)
             # Reading the match applies any timeout first (see _enforce_clock).
             match = self._get_match(match_id)
             self._check_match_viewer(match, caller_id)
@@ -5852,12 +5909,19 @@ class GamePlatform:
                 match.seat_of(caller_id) is None or match.end_reason == "timed_out"
             ):
                 raise ConflictError("your time to move ran out")
-            seat = self._get_seat(match, caller_id)
+            if match.community_match:
+                user = self._resolve_replaced(user)
+                if expected_move_count is None:
+                    raise InvalidRequestError("expected_move_count is required for community moves")
+                if 0 <= expected_move_count < len(match.moves):
+                    return match
+                seat = match.community_seat_of(user.id)
+                assert seat is not None
+            else:
+                seat = self._get_seat(match, caller_id)
             if match.status != "ongoing" or match.turn_of_player_indices is None:
                 raise ConflictError("the match is not ongoing")
-            if expected_move_count is not None and expected_move_count != len(
-                match.moves
-            ):
+            if expected_move_count is not None and expected_move_count != len(match.moves):
                 raise ConflictError(
                     f"expected {expected_move_count} moves but the match has "
                     f"{len(match.moves)}"
@@ -5878,11 +5942,7 @@ class GamePlatform:
         caller_id: str,
         move: JsonValue,
     ) -> Match:
-        """A move in a match: the server runs the game's applyMove and
-        stores the state it computes. The caller holds the lock; the match
-        is ongoing and [seat] is the caller's seat. A player may only move
-        on their own turn — nobody acts on behalf of another seat, because
-        computer opponents move on the server."""
+        """Apply a move for the caller's seat and save it under the match lock."""
         match = self._rekey_seed(match)
         if match.matchmaking_paused:
             raise ConflictError("it is not your turn")
@@ -5899,8 +5959,11 @@ class GamePlatform:
             result=result,
             mover_seat=seat,
             move=move,
-            made_by_user_id=caller_id,
+            # Shared rounds record the seat without collecting an account roster.
+            made_by_user_id="" if match.community_match else caller_id,
         )
+        if match.community_match:
+            return saved
         self._notify_after_move(before=match, saved=saved, mover_user_id=caller_id)
         self._schedule_computer_moves(saved)
         return self._store.get_match(match.id) or saved
@@ -7853,6 +7916,10 @@ class GamePlatform:
     def _save(
         self, match: Match, *, payout_order: dict[int, int | Fraction] | None = None,
     ) -> Match:
+        if match.community_match:
+            match = replace(match, updated_at=self._clock())
+            self._store.put_match(match)
+            return match
         finish_previous = self._store.get_match(match.id) if match.status == "over" else None
         previous = None
         if match.effective_match_kind == "multiplayer" and (match.invite_code or match.end_reason != "rematch_declined"):

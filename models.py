@@ -756,6 +756,8 @@ class Match:
     target_player_count: int | None = None
     # Lower rating bound used to match players in a random-opponent lobby.
     matchmaking_elo_floor: int | None = None
+    # Community seats belong to a stable bucket of accounts, with no roster or host.
+    community_match: bool = False
     cloud_revision: int = 0
     # Owner-only, portable save for the two single-account modes. It contains
     # the local rules state and full replay, including turns made while offline.
@@ -820,6 +822,12 @@ class Match:
 
     def seat_of(self, user_id: str) -> Seat | None:
         return next((seat for seat in self.seats if seat.user_id == user_id), None)
+
+    def community_seat_of(self, user_id: str | None) -> Seat | None:
+        if not self.community_match or not user_id:
+            return None
+        digest = hashlib.sha256(user_id.encode()).digest()
+        return self.seats[int.from_bytes(digest, "big") % len(self.seats)]
 
     def player_id_of(self, seat: Seat) -> str:
         """The v2 player id of a seat: a human's user id, or "computer-N" for

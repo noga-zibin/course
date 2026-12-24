@@ -1,7 +1,7 @@
 import {presentation} from './presentation';
 import {readTurnFeedback, turnFeedbackText, type TurnFeedback} from '../game/matchBoardLayout';
 import {requiresPassAndPlayHandoff, usesPublicRulesState} from './public-game-state';
-import {matchPlayerLabel} from './player-label';
+import {matchPlayerLabel, onlinePlayerIndex} from './player-label';
 import {AccountScopeChangedError,visibleErrorMessage} from './account-scope';
 import {deviceTurn} from './device-turns';
 import {resolveRulesOutcome} from './results';
@@ -1942,6 +1942,16 @@ export class PortalStore {
     if (!knownMatch && match.owner_user_id === this.turnIdentity()) this.offerCreationReminder();
     return match;
   }
+  async matchCommunity(gameId: string, playerCount: number) {
+    if (!this.state.account) throw new Error(copyText('Log in to play.'));
+    const guard = this.capture();
+    const match: Match = await this.request('POST', '/matches/community', {
+      game_id: gameId, target_player_count: playerCount,
+    });
+    guard();
+    await this.selectMatch(match.id, undefined, match, false);
+    return match;
+  }
   private async refreshAfterInvitationConflict(error: unknown, selection: number, matchId?: string) {
     if (error instanceof InvitationStateConflict && selection === this.selection &&
         matchId && this.state.selectedMatch?.id === matchId) {
@@ -2265,8 +2275,8 @@ export class PortalStore {
     const unknown = this.unknownOnlineMoves.get(match.id);
     if (unknown) throw new Error(unknown.message);
     if (this.state.replayIndex !== null) throw new Error('Return to the live match before moving');
-    const seat = match.players.find(p => p.user_id === account.id && p.active !== false);
-    if (!seat || match.status !== 'ongoing' || match.matchmaking_paused || !match.turn_of_player_indices?.includes(seat.player_index)) throw new Error('It is not your turn');
+    const playerIndex = onlinePlayerIndex(match, account.id);
+    if (playerIndex === null || match.status !== 'ongoing' || match.matchmaking_paused || !match.turn_of_player_indices?.includes(playerIndex)) throw new Error('It is not your turn');
     const guard = this.capture(); const entry = { requestId: requestId(), body: { move, expected_move_count: match.move_count }, baseState: match.state, baseTurn: match.turn_of_player_indices, savedAt: new Date().toISOString() };
     this.requireNoSendingMove(match.id);
     const finishMove = singlePlayerKind(match) ? () => {} : this.startSendingMove(match.id);
@@ -2293,7 +2303,9 @@ export class PortalStore {
         if (this.state.selectedMatch?.id === match.id) this.patch({ selectedMatch: this.decorate(updated) });
         finishMove();
         await this.refreshProfile().catch(() => {});
-        guard(); await this.offerNotificationPrompt(match, updated); return;
+        guard();
+        if (!match.community_match) await this.offerNotificationPrompt(match, updated);
+        return;
       }
       guard(); await this.reloadData();
       // A fresh online post needs no preliminary GET. Any retry reconciles history.
@@ -2789,7 +2801,7 @@ export class PortalStore {
     if (replay !== null && history) { const move = replay === 0 ? { new_state: history.initial_state, next_turn_player_indices: history.initial_turn_player_indices } : history.moves?.[replay - 1 - (history.offset || 0)]; if (move) { view = { ...match, state: move.new_state, turn_of_player_indices: move.next_turn_player_indices, move_count: replay, status: move.next_turn_player_indices === null ? 'over' : 'ongoing' }; replayActor = Number.isInteger(move.player_index) ? move.player_index : null; } }
     // Local pass-and-play snapshots contain the next human's private view.
     // During replay its viewer must follow that frame, not the live match turn.
-    const local = this.data.local[match.id]; const seat = local ? local.localMode === 'pass' ? view.turn_of_player_indices?.find(i => match.players[i].kind === 'human') ?? localHumanSeat(match) : localHumanSeat(match) : match.players.find(p => p.user_id === this.state.account?.id && p.active !== false)?.player_index ?? null;
+    const local = this.data.local[match.id]; const seat = local ? local.localMode === 'pass' ? view.turn_of_player_indices?.find(i => match.players[i].kind === 'human') ?? localHumanSeat(match) : localHumanSeat(match) : onlinePlayerIndex(match, this.state.account?.id);
     const allowed = replay === null && !match.matchmaking_paused && !this.sendingMoves.has(match.id) && !match.pending && (local || !match.conflict) && (!local || this.state.account || this.localOnly) && !this.awaitingLocalHandoff(local) && view.status === 'ongoing' && seat !== null && view.turn_of_player_indices?.includes(seat);
     // A departed player still saw their own projection after settlement.
     const viewer = seat ?? (match.status === 'over' && this.state.game && usesPublicRulesState(this.state.game)
@@ -2931,6 +2943,7 @@ export class PortalStore {
     switchAccount: (id: string,intentGuard?:()=>void) => this.perform(() => this.switchAccount(id,intentGuard)), logout: (id?: string) => this.perform(() => this.logout(id)), updateProfile: (patch: any) => this.perform(() => this.updateProfile(patch)),
     createMatch: (options: any) => this.perform(() => this.createMatch(options)),
     matchRandomOpponent: (gameId: string, playerCount: number) => this.perform(() => this.matchRandomOpponent(gameId, playerCount)),
+    matchCommunity: (gameId: string, playerCount: number) => this.perform(() => this.matchCommunity(gameId, playerCount)),
     matchmakingBracket: (gameId: string): Promise<{lower:number;upper:number}> =>
       this.request('GET', `/matches/random-opponent/bracket?game_id=${encodeURIComponent(gameId)}`),
     matchAction: (action: 'join' | 'start' | 'leave' | 'rematch' | 'decline-rematch' | 'maybeLeave' | 'playerLeft' | 'invite-opponent', body?: any) => this.perform(() => this.matchAction(action, body)), removePlayer: (id: string) => this.perform(() => this.removePlayer(id)),

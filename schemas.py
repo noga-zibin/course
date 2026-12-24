@@ -918,6 +918,11 @@ class RandomOpponentMatch(_Request):
     request_id: Annotated[str, Field(min_length=1, max_length=128)] | None = None
 
 
+class CommunityMatchCreate(_Request):
+    game_id: str
+    target_player_count: Annotated[int, Field(strict=True, ge=1)]
+
+
 class MatchRemovalTarget(_Request):
     id: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,128}$")]
     updated_at: dt.datetime
@@ -1048,6 +1053,8 @@ class MatchOut(BaseModel):
     random_opponent: bool = Field(default=False, exclude_if=lambda enabled: not enabled)
     matchmaking_paused: bool = Field(default=False, exclude_if=lambda paused: not paused)
     cloud_revision: int = 0
+    community_match: bool = Field(default=False, exclude_if=lambda enabled: not enabled)
+    community_player_index: int | None = Field(default=None, exclude_if=lambda index: index is None)
     single_player_state: dict[str, JsonValue] | None = None
     status: MatchStatus
     invite_code: str | None = None
@@ -1117,6 +1124,7 @@ class MatchOut(BaseModel):
             random_opponent=match.matchmaking_elo_floor is not None,
             matchmaking_paused=match.matchmaking_paused,
             cloud_revision=match.cloud_revision,
+            community_match=match.community_match,
             single_player_state=match.single_player_state,
             status=match.status,
             invite_code=match.invite_code,

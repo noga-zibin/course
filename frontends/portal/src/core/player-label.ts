@@ -1,5 +1,11 @@
 import {copyText,t} from '../platform/i18n';
-import type {Player,PortalState} from './types';
+import type {Match,Player,PortalState} from './types';
+
+export function onlinePlayerIndex(match: Match, userId?: string): number | null {
+  if (!userId) return null;
+  if (match.community_match) return match.community_player_index ?? null;
+  return match.players.find(player => player.user_id === userId && player.active !== false)?.player_index ?? null;
+}
 
 export function matchPlayerLabel(player: Player, portal: Pick<PortalState,'account'|'profiles'|'network'>): string {
   if(player.name)return player.name;

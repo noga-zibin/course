@@ -173,6 +173,8 @@ class Store(Protocol):
 
     def get_match(self, match_id: str) -> Match | None: ...
 
+    def get_community_match(self, game_id: str, player_count: int) -> Match | None: ...
+
     def get_random_lobby(self, game_id: str, player_count: int, elo_floor: int, *, caller_id: str) -> Match | None: ...
     def get_random_opening_for_user(self, user_id: str, game_id: str, player_count: int) -> Match | None: ...
 
@@ -961,6 +963,8 @@ class InMemoryStore:
 
     @staticmethod
     def _users_in_match(match: Match) -> set[str]:
+        if match.community_match:
+            return set()
         return {
             match.owner_user_id,
             *(seat.user_id for seat in match.seats if seat.user_id is not None),
@@ -969,6 +973,11 @@ class InMemoryStore:
 
     def get_match(self, match_id: str) -> Match | None:
         return self._matches.get(match_id)
+
+    def get_community_match(self, game_id: str, player_count: int) -> Match | None:
+        return next((match for match in reversed(self._matches.values())
+                     if match.community_match and match.game_id == game_id
+                     and match.target_player_count == player_count), None)
 
     def get_random_lobby(self, game_id: str, player_count: int, elo_floor: int, *, caller_id: str) -> Match | None:
         return next((match for match in self._matches.values()

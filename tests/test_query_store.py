@@ -735,6 +735,89 @@ def test_concurrent_random_matchmaking_claims_a_turn_once_and_replays_request(st
         first.close_workers()
 
 
+def test_community_round_and_first_move_are_shared_across_instances(store):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    api = api_for(store)
+    first = api.client.app.state.platform
+    with patch.object(first, "_new_id", side_effect=["alice", "bob", "dave"]):
+        alice, bob, dave = (api.new_user(name) for name in ("Alice", "Bob", "Dave"))
+    cold = QueryStore(store.client, namespace=store.namespace)
+    second = ScalablePlatform(store=cold, computer_move_delay_seconds=0)
+    game_id = "bundled-tictactoe"
+    join_body = {"game_id": game_id, "target_player_count": 2}
+
+    def race(left, right):
+        barrier = Barrier(2)
+
+        def attempt(action):
+            barrier.wait(timeout=10)
+            return action()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            left_result = pool.submit(attempt, left)
+            right_result = pool.submit(attempt, right)
+            return left_result.result(), right_result.result()
+
+    def join(platform, user_id):
+        return platform.match_community(caller_id=user_id, **join_body)
+
+    try:
+        with first._lock:
+            first._ensure_bundled_game(2)
+        opened, joined = race(lambda: join(first, alice), lambda: join(second, dave))
+        assert opened.id == joined.id
+        assert opened.turn_of_player_indices == frozenset({0})
+        assert {match.id for match in store.list_all_matches()} == {opened.id}
+        path = f"/matches/{opened.id}"
+
+        assert api.ok("GET", path, as_user=alice)["community_player_index"] == 0
+        assert api.ok("GET", path, as_user=dave)["community_player_index"] == 0
+        assert api.ok("GET", path, as_user=bob)["community_player_index"] == 1
+        assert "community_player_index" not in api.ok("GET", path)
+        assert api.request("POST", path + "/moves", as_user=alice, json={
+            "move": {"cell": 0},
+        }).status_code == 400
+        assert api.request("POST", path + "/moves", as_user=bob, json={
+            "move": {"cell": 0}, "expected_move_count": 0,
+        }).status_code == 403
+
+        def move(platform, user_id, cell, count):
+            return platform.make_move(
+                caller_id=user_id, match_id=opened.id,
+                move={"cell": cell}, expected_move_count=count,
+            )
+
+        left, right = race(lambda: move(first, alice, 0, 0), lambda: move(second, dave, 2, 0))
+        assert len(left.moves) == len(right.moves) == 1
+        assert left.state == right.state
+        assert left.state["board"].count(0) == 1
+
+        # A delayed proposal must also be ignored when the same seat has the turn again.
+        move(first, bob, 3, 1)
+        stale = move(second, dave, 1, 0)
+        assert len(stale.moves) == 2 and stale.state["board"][1] == -1
+        move(second, dave, 1, 2)
+        move(first, bob, 4, 3)
+        final_cell = 2 if left.state["board"][0] == 0 else 0
+        finished = move(first, alice, final_cell, 4)
+        assert finished.status == "over"
+
+        next_round, rematch = race(
+            lambda: join(first, bob),
+            lambda: second.request_rematch(caller_id=dave, match_id=opened.id),
+        )
+        assert next_round.id == rematch.id != opened.id
+        assert api.ok("POST", path + "/join", as_user=alice)["id"] == next_round.id
+        assert api.ok("GET", path, as_user=alice)["rematch_match_id"] == next_round.id
+        assert {match.id for match in store.list_all_matches()} == {opened.id, next_round.id}
+    finally:
+        second.close_workers()
+        cold.close()
+        first.close_workers()
+
+
 def test_two_instances_cannot_allocate_the_same_invite_code(store):
     from concurrent.futures import ThreadPoolExecutor
     import threading

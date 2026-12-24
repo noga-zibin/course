@@ -60,6 +60,7 @@ class MatchRecord(Record):
     turn_of_player_indices: list[StrictInt] | None
     initial_turn_player_indices: list[StrictInt] | None = None
     matchmaking_elo_floor: StrictInt | None = None
+    community_match: bool = False
     end_reason: str | None = None
     timeouts: list[TimeoutRecord] = Field(default_factory=list)
     hidden_for_user_ids: list[str] = Field(default_factory=list)
@@ -161,7 +162,8 @@ def check_invariants(data: InvariantRequest) -> InvariantReport:
 
     for i, m in enumerate(data.matches):
         p = f"matches[{i}]"
-        user_ref(m.owner_user_id, p + ".owner_user_id")
+        if not m.community_match:
+            user_ref(m.owner_user_id, p + ".owner_user_id")
         game = games.get((m.game_id, m.game_version))
         if game is None:
             add("missing_game_version", p, "Pinned game version is absent from the supplied dataset.")
@@ -169,8 +171,9 @@ def check_invariants(data: InvariantRequest) -> InvariantReport:
         if indices != list(range(len(indices))):
             add("seat_indices", p + ".seats", "Seats must have contiguous ordered indices starting at zero.")
         def vacant(seat):
-            return (m.matchmaking_elo_floor is not None and m.status != "waiting_for_players"
-                    and seat.user_id is None and seat.logic_player_id is not None)
+            return (seat.user_id is None and seat.logic_player_id is not None
+                    and (m.community_match or (m.matchmaking_elo_floor is not None
+                                                and m.status != "waiting_for_players")))
 
         humans = [s.user_id for s in m.seats if s.kind == "human" and not vacant(s)]
         # Merging two former players in a completed match intentionally duplicates ownership.

@@ -1438,6 +1438,10 @@ class QueryStore:
                 slot = self._random_lobby_ref(
                     match.game_id, match.target_player_count, match.matchmaking_elo_floor)
                 self.raw_put(slot, {"match_id": match.id})
+            if not old and match.community_match:
+                # The service reads this slot before creating a round, fencing concurrent starts.
+                slot = self._community_match_ref(match.game_id, match.target_player_count)
+                self.raw_put(slot, {"match_id": match.id})
             random_opening = bool(match.status == "ongoing" and match.vacant_random_seats)
             if random_opening or old.get("random_opening"):
                 before = self._decode("matches", old, ref) if old.get("random_opening") else None
@@ -1472,8 +1476,10 @@ class QueryStore:
                     # count owns the next slot and fences concurrent appends.
                     self._local.uow["reads"].setdefault(move_ref.path, None)
                 self.raw_put(move_ref, {"json": MOVE_ADAPTER.dump_json(move).decode()})
-            participants = (sorted({match.owner_user_id, *match.human_user_ids})
-                            if match.effective_match_kind == "multiplayer" else [match.owner_user_id])
+            participants = []
+            if not match.community_match:
+                participants = (sorted({match.owner_user_id, *match.human_user_ids})
+                                if match.effective_match_kind == "multiplayer" else [match.owner_user_id])
             self._put(
                 "matches",
                 match.id,
@@ -1498,6 +1504,13 @@ class QueryStore:
 
     def get_match(self, match_id):
         return self._get("matches", match_id)
+
+    def _community_match_ref(self, game_id, player_count):
+        return self.ref("matchmaking", json.dumps(["community", game_id, player_count]))
+
+    def get_community_match(self, game_id, player_count):
+        slot = self.raw_get(self._community_match_ref(game_id, player_count))
+        return self.get_match(slot["match_id"]) if slot else None
 
     def _random_lobby_ref(self, game_id, player_count, elo_floor):
         return self.ref("matchmaking", json.dumps(["random", game_id, player_count, elo_floor]))
