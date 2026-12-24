@@ -1,0 +1,79 @@
+name: Frozen iOS simulator gameplay
+on: workflow_dispatch
+permissions:
+  actions: read
+  contents: read
+jobs:
+  ios-smoke:
+    name: BuildPlay iOS (simulator launch)
+    runs-on: macos-26
+    timeout-minutes: 50
+    defaults:
+      run:
+        working-directory: frontends/portal
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ee125daf65e632d4abc1f22855ebe3eb769e1593
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: '17754450669'
+          merge-multiple: true
+          run-id: '51541675032'
+          github-token: ${{ github.token }}
+          path: ios-smoke-input
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Maestro for the Tic-tac-toe smoke test
+        run: bash scripts/install-maestro.sh "$RUNNER_TEMP/portal-maestro"
+      - name: Unpack compiled simulator app
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/ios-smoke-app" "$GITHUB_WORKSPACE/ios-smoke-results"
+          ditto -x -k "$GITHUB_WORKSPACE/ios-smoke-input/BuildPlay-simulator.zip" "$GITHUB_WORKSPACE/ios-smoke-app"
+          test -f "$GITHUB_WORKSPACE/ios-smoke-app/BuildPlay.app/main.jsbundle"
+      - name: Prepare Xcode and simulator runtime caches
+        timeout-minutes: 15
+        run: |
+          set -o pipefail
+          date -u '+%Y-%m-%dT%H:%M:%SZ preparing Xcode first launch' | tee "$GITHUB_WORKSPACE/ios-smoke-results/prewarm.log"
+          { time sudo xcodebuild -runFirstLaunch; } 2>&1 | tee -a "$GITHUB_WORKSPACE/ios-smoke-results/prewarm.log"
+          date -u '+%Y-%m-%dT%H:%M:%SZ updating simulator runtime dyld caches' | tee -a "$GITHUB_WORKSPACE/ios-smoke-results/prewarm.log"
+          { time xcrun simctl runtime dyld_shared_cache update --all; } 2>&1 | tee -a "$GITHUB_WORKSPACE/ios-smoke-results/prewarm.log"
+          date -u '+%Y-%m-%dT%H:%M:%SZ simulator runtime caches ready' | tee -a "$GITHUB_WORKSPACE/ios-smoke-results/prewarm.log"
+      - name: Launch simulator and capture screen
+        timeout-minutes: 30
+        run: |
+          bash scripts/smoke-ios-simulator.sh \
+            "$GITHUB_WORKSPACE/ios-smoke-app/BuildPlay.app" \
+            "$GITHUB_WORKSPACE/ios-smoke-results"
+      - name: Play Tic-tac-toe offline on the iOS simulator
+        # Preserve the flow budget after the longer Intel XCTest installation.
+        timeout-minutes: ${{ runner.arch == 'X64' && 16 || 12 }}
+        run: |
+          app="$GITHUB_WORKSPACE/ios-smoke-app/BuildPlay.app"
+          results="$GITHUB_WORKSPACE/ios-smoke-results"
+          bundle_id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")
+          bash scripts/smoke-tic-tac-toe.sh ios "$(cat "$results/simulator.udid")" "$bundle_id" \
+            "$results/tic-tac-toe" "$RUNNER_TEMP/portal-maestro/maestro/bin/maestro"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: BuildPlay-ios-test-results
+          path: ios-smoke-results/
+          if-no-files-found: warn
+          retention-days: 14
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: BuildPlay-ios-screenshots
+          path: ios-smoke-results/screenshots/
+          if-no-files-found: warn
+          retention-days: 14
+          overwrite: true
+
