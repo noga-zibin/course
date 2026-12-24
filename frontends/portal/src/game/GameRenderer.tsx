@@ -36,6 +36,7 @@ export type GameRendererProps = {
   contextKey?: string;
   deliveryKey?: number;
   onAnimationStateChange?: (busy:boolean)=>void;
+  onInputPendingChange?: (pending:boolean)=>void;
   onScene?: (scene:Scene,message:StateMessage)=>void;
   movePreview?: boolean;
   showToolbar?: boolean;
@@ -99,7 +100,7 @@ type Gesture = {
 };
 type Display = {scene: Scene; previous: Scene; animate: boolean; feedback?:boolean; serial: number; replay:boolean;ghosts:Piece[];inferGroups?:boolean;moves?:Map<string,MoveTrack>;tracks?:Map<string,SceneTrack>;started?:number};
 
-function Renderer({spec, identity, message, presentationHistory, onMove, onError, deliveryKey,onAnimationStateChange,onScene,movePreview=false,showToolbar=true,showDestinationsAfterSelection=false,publicView=false,omitPieceId,boardPresentation,movePulse,frameHeight,fillFrame=false,fullscreen=false,soundEnabled=false,suppressAutoAdvance=false}: GameRendererProps & {spec: GameSpec}) {
+function Renderer({spec, identity, message, presentationHistory, onMove, onError, deliveryKey,onAnimationStateChange,onInputPendingChange,onScene,movePreview=false,showToolbar=true,showDestinationsAfterSelection=false,publicView=false,omitPieceId,boardPresentation,movePulse,frameHeight,fillFrame=false,fullscreen=false,soundEnabled=false,suppressAutoAdvance=false}: GameRendererProps & {spec: GameSpec}) {
   const [display, setDisplay] = useState<Display>({scene: {}, previous: {}, animate: false, serial: 0,replay:false,ghosts:[]});
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
@@ -117,7 +118,8 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
   const [paintTick,setPaintTick]=useState(0);
   const [,setGestureTick]=useState(0);
   const dimensions = useWindowDimensions();
-  const callbacks = useRef({onMove,onError,onAnimationStateChange,onScene}); callbacks.current = {onMove,onError,onAnimationStateChange,onScene};
+  const callbacks = useRef({onMove,onError,onAnimationStateChange,onInputPendingChange,onScene});
+  callbacks.current = {onMove,onError,onAnimationStateChange,onInputPendingChange,onScene};
   const soundEnabledRef = useRef(soundEnabled); soundEnabledRef.current = soundEnabled;
   const alive = useRef(true), revision = useRef(0), renderedRevision = useRef(-1), sent = useRef(false);
   const local = useRef<Json>(null), latest = useRef<StateMessage | null>(null), lastPaint = useRef<StateMessage | null>(null);
@@ -155,6 +157,9 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
   const current = useRef({camera,view,width,height,bounds,display,selected,preview,reducedMotion,framed,frameHeight,fill,windowHeight:dimensions.height});
   current.current={camera,view,width,height,bounds,display,selected,preview,reducedMotion,framed,frameHeight,fill,windowHeight:dimensions.height};
   const active = canMove(latest.current,sent.current) && renderedRevision.current === revision.current && !busy && !motionBusy;
+  // The incoming live position can allow moves before the board presents it.
+  const inputPending = ready && !error && canMove(message) && !active;
+  useLayoutEffect(()=>{onInputPendingChange?.(inputPending);},[inputPending,onInputPendingChange]);
   // Presentation-only controls need a rendered, current, idle scene and
   // nothing else: turn, status, spectating and replay do not gate them.
   const localActive = ready && renderedRevision.current === revision.current && !busy && !motionBusy;
@@ -188,7 +193,7 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
     alive.current=true;
     AccessibilityInfo.isReduceMotionEnabled().then(value=>{if(alive.current)setReducedMotion(value);}).catch(()=>{});
     const subscription=AccessibilityInfo.addEventListener('reduceMotionChanged',setReducedMotion);
-    return ()=>{alive.current=false;revision.current++;dragFrames.finish('cancelled');autoAdvance.dispose();subscription.remove();if(motionTimer.current)clearTimeout(motionTimer.current);callbacks.current.onAnimationStateChange?.(false);};
+    return ()=>{alive.current=false;revision.current++;dragFrames.finish('cancelled');autoAdvance.dispose();subscription.remove();if(motionTimer.current)clearTimeout(motionTimer.current);callbacks.current.onAnimationStateChange?.(false);callbacks.current.onInputPendingChange?.(false);};
   },[dragFrames,autoAdvance]);
 
   useEffect(()=>{

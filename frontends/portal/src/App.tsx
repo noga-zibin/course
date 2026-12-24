@@ -977,9 +977,11 @@ export default function App() {
     ![p.account?.id,p.account?.canonical_user_id,p.profile?.id].includes(turnUserId);
   const showTurn=p.replayIndex===null&&match?.status!=='over'&&
     !(match?.pending&&!isSinglePlayerMatch(match)&&!match.conflict);
+  const boardInputPending=showTurn&&history.inputPending&&match?.status==='ongoing'&&!match.awaitingHandoff;
   const matchStatus=p.replayIndex!==null?copyText('Move {v0} of {v1}',{v0:history.controls.position,v1:history.controls.total}):
     match?.status==='over'?(match.end_reason==='timed_out'?copyText('Time expired'):undefined):
     !showTurn?copyText('Saved locally · waiting to sync'):
+    boardInputPending?copyText('Loading game board'):
     turnNames?(waitingForPlayer?copyText('Waiting for {v0}',{v0:turnNames}):`${copyText('Current turn')} · ${turnNames}`):copyText('Waiting for a move');
   const centerToolbar=boardVisible&&width>=1160&&!matchMenuOpen;
   const turnClock=p.replayIndex===null&&match?.status==='ongoing'&&match.turn_deadline?
@@ -997,7 +999,7 @@ export default function App() {
         navigation={navigation} onGames={()=>headerNavigation.current?.games()}
         onAccount={()=>headerNavigation.current?.account()} onNotifications={()=>headerNavigation.current?.notifications()} onStore={()=>headerNavigation.current?.store()}/>} menuLabel={copyText(boardVisible?'Match menu':'Menu')} onMenuPress={p.ready?toggleMatchMenu:undefined} menuExpanded={matchMenuOpen} menuCount={menuBadgeCount(p)}
         focused={matchFocused} matchStatus={boardVisible&&!centerToolbar?matchStatus:undefined}
-        compactTurnNames={showTurn?turnNames:undefined}
+        compactTurnNames={showTurn&&!boardInputPending?turnNames:undefined}
         matchClock={centerToolbar?undefined:turnClock}
         onToggleFocus={boardVisible?toggleMatchFocus:undefined}
         history={boardVisible?{...history.controls,onHint:hintReady&&!matchMenuOpen?history.controls.onHint:undefined,disabled:history.controls.disabled||matchMenuOpen}:undefined}/>;

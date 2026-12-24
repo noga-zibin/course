@@ -137,6 +137,10 @@ export function historyControls(history:ReturnType<typeof createMatchHistoryCont
 export function useMatchHistory(p:ReturnType<typeof usePortal>){
   const [,render]=useState(0),match=p.selectedMatch;
   const scope=JSON.stringify([p.baseUrl,p.account?.id,match?.id,p.locale]);
+  const [pendingInputScope,setPendingInputScope]=useState<string>();
+  const onInputPendingChange=useCallback((pending:boolean)=>{
+    setPendingInputScope(previous=>pending?scope:previous===scope?undefined:previous);
+  },[scope]);
   const snapshot=useRef<HistorySnapshot>(null!);
   snapshot.current={scope,total:match?.move_count??0,replayIndex:p.replayIndex,
     ready:Boolean(p.ready&&match&&match.status!=='waiting_for_players'&&!match.awaitingHandoff&&p.game?.declarative_ui),
@@ -155,6 +159,6 @@ export function useMatchHistory(p:ReturnType<typeof usePortal>){
   },[history,scope,hint.onScene]);
   controls.onHint=hint.open;
   if(hint.state)controls.disabled=true;
-  return {controls,hint,onAnimationStateChange,onScene,stopPlayback:history.stopPlayback,error:hint.error||history.error()};
+  return {controls,hint,onAnimationStateChange,onInputPendingChange,inputPending:pendingInputScope===scope,onScene,stopPlayback:history.stopPlayback,error:hint.error||history.error()};
 }
 export type MatchHistoryController=ReturnType<typeof useMatchHistory>;
