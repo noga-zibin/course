@@ -127,7 +127,8 @@ for (const {board} of shots.scenes) {
   if (board && !boards[board]?.length) throw Error('No verified frames for ' + board);
 }
 const dir = 'frontends/portal/';
-write(dir + 'studio.json', JSON.stringify({ assets, covers, boards, shots }));
+const sceneMs = process.env.STORE_CAPTURE_DEVICE === 'iPad' ? 15000 : 7200;
+write(dir + 'studio.json', JSON.stringify({ assets, covers, boards, shots, sceneMs }));
 write(dir + 'index.ts', read('store/capture/entry.tsx'));
 function substitute(file, from, to) {
   const path = dir + 'src/' + file,

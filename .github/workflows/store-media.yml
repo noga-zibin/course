@@ -50,7 +50,7 @@ jobs:
           cp -R "$capture_scripts/capture/." store/capture/
           bash "$capture_scripts/apply-frozen-privacy-notice.sh"
           npm --prefix frontends/portal ci
-          node store/capture/prepare.cjs
+          STORE_CAPTURE_DEVICE=${{ matrix.device }} node store/capture/prepare.cjs
           cd frontends/portal
           npx expo export:embed --platform ${{ matrix.platform }} --dev false --entry-file index.ts --bundle-output ../../studio.bundle --assets-dest ../../bundle-assets
       - if: matrix.platform == 'ios' && (inputs.platform == 'both' || inputs.platform == 'ios' || (inputs.platform == 'ipad' && matrix.device == 'iPad'))

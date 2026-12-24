@@ -45,7 +45,7 @@ try:
     if not ready.wait(40) and video.poll() is not None:
         raise RuntimeError('Simulator did not start recording')
     subprocess.run(['xcrun','simctl','launch',sim,bundle], check=True, timeout=150)
-    time.sleep(88)
+    time.sleep(162 if device == "iPad" else 88)
 finally:
     video.send_signal(signal.SIGINT)
     try:

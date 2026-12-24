@@ -3,7 +3,7 @@ import React from 'react';
 import { registerRootComponent } from 'expo';
 import App from './src/App';
 import { portal } from './src/core';
-const { assets, covers, boards, shots } = require('./studio.json');
+const { assets, covers, boards, shots, sceneMs } = require('./studio.json');
 const { scenes } = shots;
 const featured = assets[scenes.find((scene) => scene.board).board];
 const account = { id: 'maya', display_name: 'Maya', password: '', locale: 'en' };
@@ -129,7 +129,7 @@ function Studio() {
                 ),
               ),
             );
-        }, index * 7200),
+        }, index * sceneMs),
       );
     });
     return () => timers.forEach(clearTimeout);
