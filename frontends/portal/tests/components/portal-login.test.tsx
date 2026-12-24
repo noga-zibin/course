@@ -19,7 +19,11 @@ jest.mock('../../../../static/shared/bug-report-outbox.js', () => ({
 }));
 jest.mock('../../src/ui/activity-timestamp', () => ({}));
 jest.mock('../../src/nativeLaunch', () => ({nativeLaunch: async () => ({url: null})}));
-jest.mock('../../src/platform/storage', () => ({getItem: async () => null}));
+jest.mock('../../src/platform/storage', () => ({
+  getItem: async () => null,
+  setItem: async () => {},
+  removeItem: async () => {},
+}));
 jest.mock('../../src/platform/alert-sound', () => ({prepareAlertSounds: () => {}}));
 jest.mock('../../src/platform/chat-share', () => ({}));
 jest.mock('../../src/ui/useNotificationDelivery', () => ({useNotificationDelivery: () => ({})}));
