@@ -1400,14 +1400,16 @@ def test_creation_replans_an_oversized_series_before_locking(monkeypatch):
     assert locked == [example_plan(125, 8)]
 
 
-def test_early_creation_proposal_gets_one_isolated_contract_check(monkeypatch):
+@pytest.mark.parametrize("planned", [False, True])
+def test_early_creation_proposal_gets_one_isolated_contract_check(monkeypatch, planned):
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
     proposal = {"kind": "feature", "summary": "Support a reusable action.", "major": True}
     checks = []
 
     def respond(instructions, prompt, **options):
         if options["schema"] is game_builder.PLAN_STAGE:
-            assert options["advance"](json.dumps(example_plan()))[1] is game_builder.RULE_STAGE
+            if planned:
+                assert options["advance"](json.dumps(example_plan()))[1] is game_builder.RULE_STAGE
             call = options["call_tool"]
             bad = {**proposal, "summary": "語" * 400}
             assert "error" in call("propose_platform_change", bad) and not checks
@@ -1418,6 +1420,7 @@ def test_early_creation_proposal_gets_one_isolated_contract_check(monkeypatch):
             pytest.fail("A confirmed dependency must reach independent review")
         assert not options["web_search"]
         assert all(t["name"] not in ("publish_game", "propose_platform_change") for t in options["tools"])
+        assert (json.loads(prompt)["plan"] is not None) is planned
         checks.append(json.loads(prompt)["task"])
         return '{"answer":"Check the API"}'
 
@@ -1427,6 +1430,7 @@ def test_early_creation_proposal_gets_one_isolated_contract_check(monkeypatch):
         agent.author({}, [{"role": "user", "text": "Build."}], None,
                      lambda *_: None, lambda *_: None, catalog_review={})
     assert exc.value.proposal == proposal and len(checks) == 1 and proposal["summary"] in checks[0]
+    assert game_builder.MATCH_SCOPE in checks[0] and '"untrusted_player_request": "Build."' in checks[0]
 
 
 @pytest.mark.parametrize("moves", [0, -1, True, 1.5, "10", None, 1001])

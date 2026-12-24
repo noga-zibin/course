@@ -1256,13 +1256,18 @@ class BuildAgent:
                 if name in CORE_TOOLS and core is not None:
                     return read_core(core, name, args)
                 if name == "propose_platform_change":
-                    if not game_id and team.plan and not draft and not proposal_checked:
+                    if not game_id and catalog_review is not None and not draft and not proposal_checked:
                         # Only a valid proposal can spend this one optional consultation.
                         evidence = proposal_bytes(args).decode()
                         proposal_checked = True
+                        # Check assumptions about the match format even before
+                        # planning. Request text stays in the isolated team.
+                        scope = json.dumps({"untrusted_player_request": context["latest_player_message"][:1200]},
+                                           ensure_ascii=False)
                         try:
                             advice = team.consult("server", (
-                                agent_text("build/dependency") + evidence), {})["answer"]
+                                MATCH_SCOPE + "\n" + scope + "\n" + agent_text("build/dependency") + evidence
+                            ), {})["answer"]
                         except ValueError:
                             advice = "No specialist advice available. Recheck the tracked contract directly."
                         return {"submitted": False, "untrusted_advice": advice,
