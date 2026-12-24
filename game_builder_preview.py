@@ -9,6 +9,10 @@ from game_platform.declarative_ui import client_document
 
 ROOT = Path(__file__).resolve().parent
 DEPOT = Path("/opt/buildplay-game-audit")
+GAMEPLAY_VIEWPORTS = (
+    (390, 844), (844, 390),  # iPhone 14
+    (820, 1180), (1180, 820),  # iPad
+)
 logger = logging.getLogger(__name__)
 
 
@@ -63,23 +67,22 @@ def review_input(spec, cover, snapshots, *, viewport=None):
     # Bind only precomputed scenes to a fixed reducer. Never pass authored JS, the
     # rules state, conversation, URLs or a game credential to the browser.
     static = {**spec, "ui_code": "const gameUI = {reduce(input) {return {scene:input.view}}};"}
-    frames = []
+    sizes = (viewport,) if viewport is not None else GAMEPLAY_VIEWPORTS
     report = [{"sample": "catalog cover", "size": [256, 144]}]
     for label, message in snapshots.items():
         scene = message["view"]
         pieces = [p for p in scene.get("pieces", []) if not p.get("hidden")]
         controls = scene.get("controls", [])
         warnings = grid_warnings(spec, pieces, scene.get("targets", []))
-        sizes = [(360, 540), (640, 300)] if label == "busy turn" else [(360, 540)]
-        for width, height in ([viewport] if viewport else sizes):
-            frames.append({"message": message, "width": width, "height": height})
+        for width, height in sizes:
             report.append({"sample": label, "size": [width, height], "pieces": len(pieces),
                            "actionable_pieces": sum(bool(p.get("actions")) for p in pieces),
                            "destinations": len(scene.get("targets", [])), "controls": len(controls),
                            "first_controls": [str(c.get("label", ""))[:60] for c in controls[:4]]})
             if warnings:
                 report[-1]["geometry_warnings"] = warnings
-    payload = json.dumps({"document": client_document(static), "cover": cover, "frames": frames}).encode()
+    payload = json.dumps({"document": client_document(static), "cover": cover,
+                          "scenes": list(snapshots.values()), "sizes": sizes}).encode()
     try:
         if len(payload) > 4_000_000:
             raise ValueError("Preview too large")

@@ -26,7 +26,10 @@ def run_with_diagnostics(*args, **kwargs):
 with patch.object(preview, "preview_command", return_value=command), patch.object(
         preview.subprocess, "run", run_with_diagnostics):
     report, inputs = preview.review_input(spec, cover, scenes)
-assert len(inputs) == len(report) == 8, report
+sizes = [[390, 844], [844, 390], [820, 1180], [1180, 820]]
+expected = [("catalog cover", [256, 144])]
+expected.extend((sample, size) for sample in scenes for size in sizes)
+assert [(item["sample"], item["size"]) for item in report] == expected, report
 shots = {}
 for item, attachment in zip(report, inputs, strict=True):
     picture = Image.open(io.BytesIO(base64.b64decode(attachment["url"].split(",")[1])))
@@ -34,6 +37,8 @@ for item, attachment in zip(report, inputs, strict=True):
     if item["sample"] == "catalog cover":
         assert picture.getpixel((128, 72))[0] > 240
     else:
-        assert len(set(picture.getdata())) > 50, item
-    shots[item["sample"]] = picture.tobytes()
-assert shots["opening"] != shots["finish"]
+        assert picture.getcolors(maxcolors=50) is None, item
+    if item["sample"] in {"opening", "finish"}:
+        shots[item["sample"], tuple(item["size"])] = picture.tobytes()
+for size in sizes:
+    assert shots["opening", tuple(size)] != shots["finish", tuple(size)]

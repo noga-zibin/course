@@ -4,7 +4,7 @@ const {chromium} = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 
-async function render(browser, app, {document, frames, cover}) {
+async function render(browser, app, {document, scenes, sizes, cover}) {
   const page = await browser.newPage({hasTouch:true, reducedMotion:'reduce', serviceWorkers:'block'});
   page.setDefaultTimeout(8000);
   const origin = 'http://localhost';
@@ -42,6 +42,7 @@ async function render(browser, app, {document, frames, cover}) {
   await capture();
   await page.goto(origin);
   await page.waitForFunction(() => window.ready);
+  const frames = scenes.flatMap(message => sizes.map(([width, height]) => ({message, width, height})));
   for (const {message, width, height} of frames) {
     await page.setViewportSize({width,height});
     const before = await page.evaluate(frame => {
