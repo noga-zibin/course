@@ -6,6 +6,10 @@ on:
         description: Export signed public IPA without tester updates or store upload
         type: boolean
         default: false
+      frozen_public_archive_only:
+        description: Export only the reviewed frozen public IPA. This does not clear smoke or submission.
+        type: boolean
+        default: false
       frozen_dec23:
         description: Rebuild the Dec 23 source for private artifact review only (requires public_candidate)
         type: boolean
@@ -70,6 +74,7 @@ jobs:
 
   android-portal:
     name: BuildPlay Android (standalone APK)
+    if: inputs.frozen_public_archive_only != true
     runs-on: ubuntu-latest
     needs: shared-client
     timeout-minutes: 60
@@ -263,6 +268,7 @@ jobs:
     # Expo's Swift dependencies also fail under macOS15's older Xcode26.3.
     name: BuildPlay iOS (simulator build)
     needs: shared-client
+    if: inputs.frozen_public_archive_only != true
     runs-on: ${{ inputs.ios_runner || 'macos-26-intel' }}
     # Dual-architecture builds on hosted Intel runners can still be generating
     # debug symbols at 75 minutes. Allow time for packaging and size checks too.
@@ -429,8 +435,8 @@ jobs:
 
   ios-testflight:
     name: BuildPlay iOS (${{ inputs.public_candidate && 'public IPA' || 'TestFlight upload' }})
-    if: (inputs.frozen_dec23 != true || inputs.public_candidate) && (github.event_name != 'push' || !contains(github.event.head_commit.message, '[no mobile upload]')) && vars.TESTFLIGHT_ENABLED == 'true' && vars.IOS_PORTAL_BUNDLE_ID != '' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    needs: ios-smoke
+    if: always() && ((inputs.frozen_public_archive_only != true && needs.ios-smoke.result == 'success') || (inputs.frozen_public_archive_only && inputs.frozen_dec23 && inputs.public_candidate && needs.shared-client.result == 'success' && !cancelled())) && (inputs.frozen_dec23 != true || inputs.public_candidate) && (github.event_name != 'push' || !contains(github.event.head_commit.message, '[no mobile upload]')) && vars.TESTFLIGHT_ENABLED == 'true' && vars.IOS_PORTAL_BUNDLE_ID != '' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: [shared-client, ios-smoke]
     # Expo SDK 58's recommended Xcode 27.1 toolchain satisfies Apple's
     # iOS 27 SDK requirement for App Store Connect uploads from April 2027.
     runs-on: xcode-27
