@@ -1,4 +1,4 @@
-import {closestTarget, pieceContains, pieceGeometry, pieceHitOrder, targetGeometry} from './interactions';
+import {closestTarget, directTouchGridTarget, pieceContains, pieceGeometry, pieceHitOrder, targetGeometry} from './interactions';
 import {dragPosition} from './dragPosition';
 import type {GameSpec, Point, Scene} from './types';
 
@@ -55,12 +55,13 @@ export function boardHit(geometry:Geometry,point:Point,selected:string|null,sele
   return {piece,target};
 }
 
-export function projectPiece(canvas:Projection,at:Point,grab:Point,piece:InputPiece,touch:boolean) {
+export function projectPiece(canvas:Projection,at:Point,grab:Point,piece:InputPiece,touch:boolean,released=false) {
   'worklet';
   const {scale,scaleX,scaleY}=canvas;
   const lifted=dragPosition(at,grab,{width:piece.size.width*scaleX,height:piece.size.height*scaleY},canvas,touch);
   const point=scenePoint(canvas,lifted);
-  const target=closestTarget(piece.targets,point,16/scale);
+  const target=closestTarget(piece.targets,point,16/scale)
+    ?? (released&&touch?directTouchGridTarget(piece.targets,scenePoint(canvas,at)):undefined);
   const center=target?.center??point;
   return {target,x:center.x-piece.center.x,y:center.y-piece.center.y};
 }

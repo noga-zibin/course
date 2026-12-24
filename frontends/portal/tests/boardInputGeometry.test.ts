@@ -68,3 +68,36 @@ test('full-frame landscape maps touch and drop coordinates on both axes',()=>{
   assert.equal(boardHit(geometry,point,'source',true).target?.id,'destination');
   assert.equal(projectPiece(canvas,{x:400,y:200},{x:0,y:0},geometry.pieces.source,false).target?.id,'destination');
 });
+
+test('touch release uses the finger only inside one eligible grid cell after a lifted miss',()=>{
+  const grid:GameSpec={
+    ...spec,viewport:{width:576,height:669},
+    boards:[{id:'board',kind:'grid',x:16,y:80,width:544,height:544,rows:8,columns:8}],
+    piece_types:{token:{shape:'circle',width:44,height:44}},
+  };
+  const token:NonNullable<Scene['pieces']>[number]={
+    id:'source',type:'token',board:'board',position:{cell:'26'},actions:['move'],move_targets:['destination'],
+  };
+  const gridScene:Scene={pieces:[token],targets:[
+    {id:'destination',board:'board',position:{cell:'35'}},
+    {id:'upper',board:'board',position:{cell:'27'}},
+    {id:'unbound',board:'board',position:{cell:'37'}},
+  ]};
+  const resolved=boardInputGeometry(grid,gridScene,new Map());
+  const canvas=projectCanvas(390,844,{x:0,y:0,width:576,height:669});
+  const physical=(p:{x:number;y:number})=>({x:(p.x-canvas.x)*canvas.scaleX,y:(p.y-canvas.y)*canvas.scaleY});
+  const grab={x:0,y:0},piece=resolved.pieces.source;
+  const destination=resolved.targets.find(t=>t.id==='destination')!;
+  const inside=physical(destination.center);
+  const outside=physical({x:destination.box.x+destination.box.width+1,y:destination.center.y});
+  const unbound=physical(resolved.targets.find(t=>t.id==='unbound')!.center);
+  assert.equal(projectPiece(canvas,inside,grab,piece,true).target,undefined);
+  assert.equal(projectPiece(canvas,inside,grab,piece,true,true).target?.id,'destination');
+  assert.equal(projectPiece(canvas,outside,grab,piece,true,true).target,undefined);
+  assert.equal(projectPiece(canvas,unbound,grab,piece,true,true).target,undefined);
+
+  const expanded=boardInputGeometry(grid,{...gridScene,pieces:[{...token,move_targets:['destination','upper']}]},
+    new Map()).pieces.source;
+  assert.equal(projectPiece(canvas,inside,grab,expanded,true).target?.id,'upper');
+  assert.equal(projectPiece(canvas,inside,grab,expanded,true,true).target?.id,'upper');
+});

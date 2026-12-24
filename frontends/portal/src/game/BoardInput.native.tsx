@@ -387,7 +387,7 @@ export function useBoardInput(props:BoardInputProps):BoardInput {
         const moved=held.moved||Math.hypot(at.x-held.first.x,at.y-held.first.y)>7;
         if(moved&&hit.piece?.targets.length){
           const projected=at.x>=0&&at.x<=canvas.width&&at.y>=0&&at.y<=canvas.height?
-            projectPiece(canvas,at,held.grab,hit.piece,held.touch):undefined;
+            projectPiece(canvas,at,held.grab,hit.piece,held.touch,true):undefined;
           result={kind:'drop',piece:hit.piece.id,target:projected?.target?.id};
           if(projected?.target)landed={id:hit.piece.id,token:held.token,x:projected.x,y:projected.y,hidden:false};
         }else if(!moved){

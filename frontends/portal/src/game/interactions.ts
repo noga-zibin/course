@@ -109,7 +109,8 @@ export function hitPiece(spec: GameSpec, scene: Scene, at: Point,paintOrder?:Rea
 
 export function targetGeometry(spec:GameSpec,target:Target) {
   const {x,y}=position(spec,target);
-  return {id:target.id,center:{x,y},box:targetBox(spec,target),shape:targetShape(spec,target)};
+  const gridCell='cell' in target.position&&spec.boards.some(board=>board.id===target.board&&board.kind==='grid');
+  return {id:target.id,center:{x,y},box:targetBox(spec,target),shape:targetShape(spec,target),gridCell};
 }
 
 function targetGeometryGap(target:ReturnType<typeof targetGeometry>,at:Point) {
@@ -143,6 +144,18 @@ export function closestTarget<T extends ReturnType<typeof targetGeometry>>(targe
     if(score<bestScore){best=target;bestScore=score;}
   }
   return best;
+}
+
+export function directTouchGridTarget<T extends ReturnType<typeof targetGeometry>>(targets:T[],at:Point):T|undefined {
+  'worklet';
+  const hits=targets.filter(target=>target.gridCell&&targetGeometryContains(target,at,0));
+  return hits.length===1?hits[0]:undefined;
+}
+
+export function hitTouchGridTarget(spec:GameSpec,scene:Scene,at:Point,piece:Piece):Target|undefined {
+  const targets=(scene.targets||[]).filter(target=>piece.move_targets?.includes(target.id));
+  const hit=directTouchGridTarget(targets.map(target=>targetGeometry(spec,target)),at);
+  return targets.find(target=>target.id===hit?.id);
 }
 
 export function hitTarget(spec: GameSpec, scene: Scene, at: Point, piece?: Piece, margin = 0): Target | undefined {

@@ -10,7 +10,7 @@ import Svg, { Circle, Defs, Ellipse, Image as SvgImage, Line, Polygon, Polyline,
 import G from './SceneGroup';
 import type { Board, Control, GameSpec, Json, Motion, Piece, PieceType, Point, PresentationResult, Scene, StateMessage, Target, UIEvent } from './types';
 import { assetURI, boardCell, cameraLimits, contentBounds, pieceActions, position, validateSpec } from './validation';
-import { animateUpdate, canMove, historyChanges, hitPiece, hitTarget, pieceName, pieceSize, presentationSteps, targetBox, targetShape, targetThickness, validNumber, controlEnabled, eventAllowed, localOnlyControl, maySubmitMove } from './interactions';
+import { animateUpdate, canMove, historyChanges, hitPiece, hitTarget, hitTouchGridTarget, pieceName, pieceSize, presentationSteps, targetBox, targetShape, targetThickness, validNumber, controlEnabled, eventAllowed, localOnlyControl, maySubmitMove } from './interactions';
 import { AutoAdvanceController } from './autoAdvance';
 import { sceneFontFamily } from './fonts';
 import { runPreparedPresentation } from './runtime';
@@ -649,11 +649,13 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
   },[cameraEnabled,dragFrames,autoAdvance]);
   const pressPiece=useCallback((piece:Piece)=>actions.current.activatePiece(piece),[]);
   const pressTarget=useCallback((target:Target)=>actions.current.activateTarget(target,Platform.OS!=='web'),[]);
-  function projectDrag(at:Point,g:Gesture,piece:Piece){
+  function projectDrag(at:Point,g:Gesture,piece:Piece,released=false){
     const c=current.current,size=pieceSize(spec,piece);
     const {scale,scaleX,scaleY}=projectCanvas(c.width,c.height,c.view,c.fill);
     const lifted=dragPosition(at,g.grab,{width:size.width*scaleX,height:size.height*scaleY},c,g.touch);
-    const point=actions.current.boardPoint(lifted,false),target=hitTarget(spec,sceneRef.current,point,piece,16/scale);
+    const point=actions.current.boardPoint(lifted,false),scene=sceneRef.current;
+    const target=hitTarget(spec,scene,point,piece,16/scale)
+      ?? (released&&g.touch?hitTouchGridTarget(spec,scene,actions.current.boardPoint(at,false),piece):undefined);
     return {id:piece.id,at:target?position(spec,target):point,target:target?.id};
   }
   const hitVisibleTarget=(scene:Scene,point:Point,piece?:Piece)=>
@@ -760,9 +762,9 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
       if(g.moved){
         const held=current.current;
         const released=at.x>=0&&at.x<=held.width&&at.y>=0&&at.y<=held.height;
-        // Use the actual lifted artwork's legal destination, never a finger's
-        // overlapping adjacent point. Leaving the board always cancels.
-        const target=released&&piece?.move_targets?.length?projectDrag(at,g,piece).target:undefined;
+        // The lifted artwork gets first choice. When it misses, a touch
+        // directly inside one eligible grid cell can complete the drop.
+        const target=released&&piece?.move_targets?.length?projectDrag(at,g,piece,true).target:undefined;
         if(target&&piece)actions.current.dispatch({type:'drop',id:piece.id,piece_id:piece.id,target_id:target});
         setDrag(null);
         actions.current.select(null);actions.current.showPreview(null);return;

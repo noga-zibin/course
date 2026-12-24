@@ -66,6 +66,59 @@ test('real touch drag keeps its origin mounted, hovers above the finger and surv
   expect(await origin!.evaluate(node=>node.isConnected)).toBe(true);
 });
 
+test('real touch releases on a legal grid cell submit the same drop as taps',async({page,request,browserName})=>{
+  test.skip(browserName!=='chromium','Real multi-event touch input uses Chromium CDP.');
+  await page.setViewportSize({width:390,height:844});
+  const pkg={
+    ...spec(`const gameUI={reduce(m){const s=m.type==='ui_event'?m.state_changed:m;return {scene:{
+      pieces:[{id:'token',type:'token',board:'board',position:{cell:'26'},actions:['move'],move_targets:['destination'],aria_label:'Source token'}],
+      targets:[{id:'destination',board:'board',position:{cell:'35'},aria_label:'Legal cell'},
+        {id:'unbound',board:'board',position:{cell:'37'},aria_label:'Other cell'}],
+      labels:[{id:'revision',x:16,y:16,text:'Revision '+s.move_count}]},
+      ...(m.type==='ui_event'?{make_move:m.event}:{})}}};`),
+    viewport:{width:576,height:669},
+    boards:[{id:'board',kind:'grid',x:16,y:80,width:544,height:544,rows:8,columns:8}],
+    piece_types:{token:{shape:'circle',width:44,height:44,color:'#ffcc11'}},
+  };
+  await mount(page,request,pkg);
+  const source=page.getByRole('button',{name:/Source token/});
+  const legal=page.getByRole('button',{name:'Legal cell',exact:true});
+  const unbound=page.getByRole('button',{name:'Other cell',exact:true});
+  await expect(source).toBeEnabled();
+  const center=async (locator:ReturnType<Page['locator']>)=>{
+    const box=(await locator.boundingBox())!;
+    return {x:box.x+box.width/2,y:box.y+box.height/2};
+  };
+  const start=await center(source.locator('ellipse').first());
+  const end=await center(legal.locator('rect'));
+  const wrong=await center(unbound.locator('rect'));
+  const cdp=await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true});
+  const touchStart=(point:{x:number;y:number})=>cdp.send('Input.dispatchTouchEvent',
+    {type:'touchStart',touchPoints:[{...point,id:1}]});
+  const touchEnd=()=>cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  const drag=async (to:{x:number;y:number})=>{
+    await touchStart(start);
+    for(let step=1;step<=8;step++)await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{
+      x:start.x+(to.x-start.x)*step/8,y:start.y+(to.y-start.y)*step/8,id:1}]});
+    await touchEnd();
+    await expect(page.getByTestId('dragged-piece')).toHaveCount(0);
+  };
+  await drag(wrong);
+  await drag(end);
+  const drop={type:'drop',id:'token',piece_id:'token',target_id:'destination'};
+  const moves=()=>page.evaluate(()=>(window as any).__moves);
+  await expect.poll(moves).toEqual([drop]);
+
+  await page.evaluate(message=>window.postMessage(message,'*'),state({move_count:1}));
+  await expect(page.getByText('Revision 1',{exact:true})).toBeVisible();
+  await touchStart(start);
+  await touchEnd();
+  await touchStart(end);
+  await touchEnd();
+  await expect.poll(moves).toEqual([drop,drop]);
+});
+
 test('a genuine authoritative change cancels a held touch without submitting a stale move',async({page,request})=>{
   await mount(page,request);
   const source=page.getByRole('button',{name:/Source token/});await expect(source).toBeVisible();
