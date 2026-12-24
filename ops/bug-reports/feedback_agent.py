@@ -47,6 +47,10 @@ class ReviewTurnIncomplete(RuntimeError):
     """The review turn ended before producing a usable answer."""
 
 
+class MonthlyBudgetExceeded(RuntimeError):
+    """The website model connection rejected a turn on the player's budget."""
+
+
 def git(directory, *args):
     return subprocess.run(["git", "-C", str(directory), *args], check=True, capture_output=True,
                           timeout=90, text=True).stdout.strip()
@@ -77,7 +81,8 @@ def stop_review(run):
                    capture_output=True, timeout=10)
 
 
-def invoke(repo, prompt, contract, *, thread_file=None, run=None, images=(), security_review=False):
+def invoke(repo, prompt, contract, *, thread_file=None, run=None, images=(), security_review=False,
+           model_connection=None):
     # Never resume a CLI thread. Only trusted direct turns receive their own
     # saved evidence. In particular an approval cannot resume a player session.
     require_reference()
@@ -93,11 +98,27 @@ def invoke(repo, prompt, contract, *, thread_file=None, run=None, images=(), sec
             "--disable", "multi_agent_v2",
             "--disable", "plugins",
             "--disable", "remote_plugin"]
+    env = None
+    if model_connection is not None:
+        base_url, token = model_connection
+        env = {**os.environ, "BUILDPLAY_FEEDBACK_MODEL_TOKEN": token}
+        # systemd-run takes the value from its environment, keeping the
+        # report-scoped token out of the command line.
+        args[1:1] = ["--setenv=BUILDPLAY_FEEDBACK_MODEL_TOKEN"]
+        args.extend([
+            "-c", 'model_provider="buildplay_feedback"',
+            "-c", f"model_providers.buildplay_feedback.base_url={json.dumps(base_url)}",
+            "-c", 'model_providers.buildplay_feedback.name="BuildPlay Feedback"',
+            "-c", 'model_providers.buildplay_feedback.env_key="BUILDPLAY_FEEDBACK_MODEL_TOKEN"',
+            "-c", 'model_providers.buildplay_feedback.wire_api="responses"',
+            "-c", "model_providers.buildplay_feedback.supports_websockets=false",
+            "-c", "model_auto_compact_token_limit=922000",
+        ])
     parent = os.environ.get("BUILDPLAY_FEEDBACK_PARENT")
     if parent in ("buildplay-feedback.service", "buildplay-feedback-evaluation.service"):
         args[1:1] = ["-p", "BindsTo=" + parent]
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL) as process:
+                          stderr=subprocess.DEVNULL, **({"env": env} if env is not None else {})) as process:
         session = Session(process)
         try:
             session.initialize()
@@ -128,6 +149,10 @@ def invoke(repo, prompt, contract, *, thread_file=None, run=None, images=(), sec
                         answer = item["text"]
                 elif method == "turn/completed":
                     if params["turn"]["status"] != "completed" or len(answer.encode()) > 128_000:
+                        error = json.dumps(params["turn"].get("error"))
+                        if model_connection and ("buildplay_monthly_budget" in error or
+                                                 "would exceed your $20 monthly agent budget" in error):
+                            raise MonthlyBudgetExceeded()
                         raise ReviewTurnIncomplete("Incomplete review")
                     result = json.loads(answer)
                     if not isinstance(result, dict) or set(result) != set(contract["required"]):

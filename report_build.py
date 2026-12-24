@@ -156,6 +156,15 @@ class ReportBuild:
                 self.store.raw_put(job, row)
             return {"stage": "running"}
 
+    def usage_context(self, row, ledger):
+        report = self.store.raw_get(self.store.ref("bug_reports", row["id"]))
+        if not current(report, row["report_version"]):
+            raise BuildDeleted()
+        if report.get("reporter_user_id") and not report.get("automatic"):
+            feature = "game_build" if report.get("build") else "feedback"
+            return ledger.context(report["reporter_user_id"], feature, row["id"], "review")
+        return None
+
     def messages(self, row):
         identifier = row["id"]
         report = self.store.get_bug_report(identifier)

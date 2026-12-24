@@ -74,7 +74,8 @@ def test_responses_creation_reuses_absolute_deadline_after_an_hour(monkeypatch):
     deadlines = []
     monkeypatch.setattr(game_builder_responses, "time", SimpleNamespace(monotonic=lambda: now[0]))
 
-    def turn(client, payload, allowed, call_tool, schema, deadline, renew, security_review, usage_callback):
+    def turn(client, payload, allowed, call_tool, schema, deadline, renew, security_review, usage_callback,
+             usage_context, web_search_required):
         deadlines.append(deadline)
         return "continue"
 

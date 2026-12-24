@@ -3806,6 +3806,7 @@ def create_app(
     game_builder_api_key: str | None = None,
     game_builder_credit_monitor=None,
     game_builder_origin: str = "",
+    agent_usage=None,
     monitor: observability.Monitor | None = None,
 ) -> FastAPI:
     """[debug_tools] serves the Portal and operational APIs. Privileged
@@ -3870,10 +3871,28 @@ def create_app(
     install_safety_reports(app)
     from game_platform.game_builder import install as install_game_builder
     install_game_builder(app, codex_user=game_builder_codex_user, origin=game_builder_origin,
-                         api_key=game_builder_api_key, credit_monitor=game_builder_credit_monitor)
+                         api_key=game_builder_api_key, credit_monitor=game_builder_credit_monitor,
+                         usage=agent_usage)
     from game_platform.personal_agent import install as install_personal_agent
     install_personal_agent(app, game_builder_codex_user, api_key=game_builder_api_key,
-                           credit_monitor=game_builder_credit_monitor)
+                           credit_monitor=game_builder_credit_monitor, usage=agent_usage)
+    if agent_usage is not None:
+        from game_platform.feedback_agent_model import install as install_feedback_model
+        install_feedback_model(app, agent_usage, game_builder_api_key, game_builder_credit_monitor,
+                               _require_local, _require_admin_automation)
+
+        @app.get("/admin/agent-usage/{user_id}")
+        def inspect_agent_usage(
+            user_id: str, admin: AdminAutomation, response: Response,
+            month: Annotated[str | None, Query(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")] = None,
+            limit: Annotated[int, Query(ge=1, le=100)] = 50,
+            cursor: Annotated[str | None, Query(max_length=512)] = None,
+        ):
+            response.headers["Cache-Control"] = "private, no-store"
+            try:
+                return agent_usage.inspect(user_id, month, limit, cursor)
+            except ValueError as exc:
+                raise HTTPException(400, "Invalid usage cursor") from exc
     app.include_router(router)
     from game_platform.scaling_api import install as install_scaling_api
     install_scaling_api(app)

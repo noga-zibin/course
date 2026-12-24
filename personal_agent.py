@@ -16,6 +16,8 @@ from google.cloud.firestore_v1.base_query import FieldFilter
 from pydantic import BaseModel, Field, StrictBool
 
 from game_platform.agent_content import prompt as agent_text
+from game_platform.agent_usage import BudgetExceeded, UNAVAILABLE
+from game_platform.build_policy import BuildError
 from game_platform.resource_events import limit_hit
 from game_platform import agent_reference, agent_scratch, game_builder_diagnostics, messenger, messenger_feed
 from game_platform.game_builder import CATALOG_TOOL, REFERENCE_TOOL, SCRATCH_FILENAME, TOOLS, read_core, tool
@@ -324,7 +326,7 @@ def deliver_due(platform, ref, now):
     store.raw_put(ref, row)
 
 
-def install(app, runner, *, api_key=None, credit_monitor=None):
+def install(app, runner, *, api_key=None, credit_monitor=None, usage=None):
     from game_platform.api import CallerId
 
     platform = app.state.platform
@@ -374,14 +376,20 @@ def install(app, runner, *, api_key=None, credit_monitor=None):
 
     app.router.lifespan_context = lifespan
 
-    def model_call(*args, **options):
-        if api_key and (credit_monitor is None or credit_monitor.use_api()):
-            if credit_monitor is not None:
-                options["usage_callback"] = credit_monitor.record_usage
-            return run_responses(api_key, *args, **options)
-        return run_codex(runner, *args, **options)
-
     def respond(ref, row, context, web, catalog):
+        def model_call(*args, **options):
+            if api_key and (credit_monitor is None or credit_monitor.use_api()):
+                if credit_monitor is not None:
+                    options["usage_callback"] = credit_monitor.record_usage
+                if usage is not None:
+                    activity = "web research" if web else "match assistance" if context.get("board") else "chat"
+                    options["usage_context"] = usage.context(row["owner"], "personal_agent", row["version"], activity)
+                    options["web_search_required"] = web
+                return run_responses(api_key, *args, **options)
+            if usage is not None:
+                raise BuildError(UNAVAILABLE)
+            return run_codex(runner, *args, **options)
+
         try:
             agent = None
             try:
@@ -394,6 +402,9 @@ def install(app, runner, *, api_key=None, credit_monitor=None):
                     catalog.update(store.builder_games())
                     agent = Companion(platform, row["owner"], catalog, repository, context, row)
                     reply = agent.respond(runner, row, model_call=model_call)
+            except BudgetExceeded as exc:
+                reply = str(exc)
+                agent = None
             except Exception as exc:
                 LOG.warning("Personal agent unavailable (%s)", type(exc).__name__)
                 reply = "I couldn't finish that request. Please try again."

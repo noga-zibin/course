@@ -142,6 +142,8 @@ _PHASES = (
     # A deleted account's game votes and comments go; the per-game totals keep its
     # anonymous count.
     ("game_votes", "user_id", "=="),
+    ("agent_usage_months", "user_id", "=="),
+    ("agent_usage_calls", "user_id", "=="),
 )
 
 

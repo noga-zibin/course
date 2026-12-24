@@ -7,6 +7,7 @@ import time
 import httpx
 from jsonschema import ValidationError, validate
 
+from game_platform.agent_usage import BudgetExceeded, MAX_INPUT
 from game_platform.build_policy import BuildError, CompactedReview, TransientBuildError
 from game_platform.game_builder_codex import (
     CATALOG_SECONDS, CREATION_SECONDS, EDIT_SECONDS, IDLE_SECONDS, MODEL, REVIEW_SECONDS,
@@ -85,9 +86,60 @@ def api_error_code(response):
         return None
 
 
+def reserve_response(client, payload, deadline, context, web_search_required):
+    payload = dict(payload)
+    web_types = {"web_search", "web_search_preview"}
+    web_search = any(tool["type"] in web_types for tool in payload["tools"])
+    if web_search:
+        payload["max_tool_calls"] = 1
+    else:
+        fields = ("model", "instructions", "input", "tools", "text", "reasoning", "truncation",
+                  "parallel_tool_calls")
+        count = client.post(f"{RESPONSES}/input_tokens",
+                            json={field: payload[field] for field in fields if field in payload},
+                            timeout=min(30, remaining_time(deadline)))
+        count.raise_for_status()
+        inputs = count.json()["input_tokens"]
+        if type(inputs) is not int or not 0 <= inputs <= MAX_INPUT:
+            raise BuildError("The agent request is too large to process.")
+    try:
+        reservation = context.ledger.reserve(context, payload["model"], 0 if web_search else inputs,
+                                             payload["max_output_tokens"], web_search=web_search)
+    except BudgetExceeded:
+        if not web_search or web_search_required:
+            raise
+        # Build's catalog and authoring tools can continue when an optional
+        # hosted search no longer fits in the remaining budget.
+        payload["tools"] = [tool for tool in payload["tools"] if tool["type"] not in web_types]
+        payload.pop("max_tool_calls")
+        return reserve_response(client, payload, deadline, context, False)
+    payload["max_output_tokens"] = reservation.max_output_tokens
+    payload["prompt_cache_options"] = {"ttl": "30m"}
+    return payload, reservation
+
+
+def request_rejected(status):
+    return status in {400, 401, 403, 404, 413, 422, 429}
+
+
+def budgeted_response(client, payload, deadline, renew, context, web_search_required):
+    payload, reservation = reserve_response(client, payload, deadline, context, web_search_required)
+    result = None
+    rejected = False
+    try:
+        result = stream_response(client, payload, deadline, renew)
+        return result
+    except httpx.HTTPStatusError as exc:
+        rejected = request_rejected(exc.response.status_code)
+        raise
+    finally:
+        context.ledger.settle(reservation, response=result, rejected=rejected)
+
+
 def run_responses(key, instructions, prompt, *, schema=None, tools=(), call_tool=None, web_search=False,
                   effort="medium", timeout_seconds=None, creation_deadline=None, renew_creation=None,
-                  advance=None, inputs=(), security_review=False, initial_effort=None, paired_specialist=False, usage_callback=None):
+                  advance=None, inputs=(), security_review=False, initial_effort=None, paired_specialist=False,
+                  usage_callback=None, usage_context=None, web_search_required=False):
     allowed = {tool["name"]: tool["inputSchema"] for tool in tools}
     functions = [
         {"type": "function", "name": tool["name"], "description": tool["description"],
@@ -130,7 +182,8 @@ def run_responses(key, instructions, prompt, *, schema=None, tools=(), call_tool
                     payload["text"] = {"format": {"type": "json_schema", "name": "buildplay_agent",
                                                    "schema": schema, "strict": True}}
                 text = run_turn(client, payload, allowed, call_tool, schema, deadline,
-                                renew if renew_creation else None, security_review, usage_callback)
+                                renew if renew_creation else None, security_review, usage_callback,
+                                usage_context, web_search_required)
                 before_advance = time.monotonic()
                 following = advance(text) if advance else None
                 if following is None:
@@ -163,11 +216,16 @@ def run_responses(key, instructions, prompt, *, schema=None, tools=(), call_tool
         raise TransientBuildError("The API agent lost its connection.") from None
 
 
-def run_turn(client, payload, allowed, call_tool, schema, deadline, renew, security_review, usage_callback):
+def run_turn(client, payload, allowed, call_tool, schema, deadline, renew, security_review, usage_callback,
+             usage_context, web_search_required):
     items = payload["input"]
     for round_number in range(MAX_TOOL_ROUNDS + 1):
         try:
-            result = stream_response(client, payload, min(deadline, time.monotonic() + 360), renew)
+            request_deadline = min(deadline, time.monotonic() + 360)
+            if usage_context is not None:
+                result = budgeted_response(client, payload, request_deadline, renew, usage_context, web_search_required)
+            else:
+                result = stream_response(client, payload, request_deadline, renew)
             if usage_callback:
                 usage_callback(result)
             if result["status"] != "completed":

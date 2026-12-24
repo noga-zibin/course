@@ -634,7 +634,9 @@ def test_running_agent_stop_is_scoped_to_the_deleted_run(worker, tmp_path, monke
     def stop(identifier):
         assert identifier == run
         stopped.set()
-    def state(*args):
+    def state(path, **kwargs):
+        if "/agent-model?" in path:
+            return {"token": "scoped-token"}
         assert started.wait(5)
         return {"state": "deleted"}
     monkeypatch.setattr(worker.agent, "invoke", invoke)
@@ -642,7 +644,8 @@ def test_running_agent_stop_is_scoped_to_the_deleted_run(worker, tmp_path, monke
     api = Mock()
     api.request.side_effect = state
     with pytest.raises(RuntimeError, match="unit stopped"):
-        worker.conversation_turn(tmp_path/"repo", "", tmp_path/"thread", {"id":"a"*32,"reporter_user_id":"reporter"},
+        worker.conversation_turn(tmp_path/"repo", "", tmp_path/"thread",
+                                 {"id":"a"*32,"reporter_user_id":"reporter","updated_at":"version"},
                                  {"run":run, "error":None}, api, False)
 
 

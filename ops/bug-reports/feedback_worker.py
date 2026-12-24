@@ -460,11 +460,16 @@ def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, imag
     if live_updates:
         prompt += agent.agent_text("feedback/initial", path=path)
     endpoint = "/admin/bug-reports/" + row["id"] + "/events"
+    identifier = review.report_id(row["id"])
+    version = urllib.parse.urlencode({"version": row["updated_at"]})
+    token = api.request(f"/admin/bug-reports/{identifier}/agent-model?{version}", method="POST")["token"]
+    model_connection = (f"{api.local_origin}/internal/feedback-agent/{identifier}/v1", token)
     next_check = 0
     with ThreadPoolExecutor(max_workers=1) as pool:
         contract = agent.TRUSTED_REPORT if allow_delegation and not security_review else agent.REPORT
         turn = pool.submit(agent.invoke, repo, prompt, contract, thread_file=thread,
-                           run=job["run"], images=images, security_review=security_review)
+                           run=job["run"], images=images, security_review=security_review,
+                           model_connection=model_connection)
         while not turn.done():
             if time.monotonic() >= next_check:
                 next_check = time.monotonic() + 5
@@ -767,7 +772,13 @@ def process(state, config, job):
         if row.get("reporter_user_id") and not row.get("automatic") and row["status"] == "open" and not row.get("feedback_state"):
             api.request("/admin/bug-reports/" + row["id"] + "/investigation",
                         method="POST", body={"version": row["updated_at"]})
-        saved = investigate(state, config, job, row, evidence, api)
+        try:
+            saved = investigate(state, config, job, row, evidence, api)
+        except agent.MonthlyBudgetExceeded:
+            message = ("This request would exceed your $20 monthly agent budget. "
+                       "Your budget resets at midnight ET on the first of next month.")
+            saved = {"result": disposition(message, state="pending_user", next_steps=message),
+                     "expected": row["updated_at"], "status": row["status"]}
         if saved is None:
             return
         with queue.database(state) as db:

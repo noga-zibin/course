@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from game_platform.agent_usage import response_usage
 from game_platform.game_builder_responses import read_private_file
 from game_platform.senders import SenderError
 
@@ -139,20 +140,7 @@ class CreditMonitor:
         if not usage or not response.get("id"):
             return
         try:
-            # Standard GPT-6.2 Sol prices, expressed in nanodollars per token.
-            # Bill long-context requests at long rates for the entire request.
-            inputs = usage["input_tokens"]
-            details = usage.get("input_tokens_details") or {}
-            cached = details.get("cached_tokens") or 0
-            writes = details.get("cache_write_tokens") or 0
-            long_writes = (details.get("cache_write_tokens_details") or {}).get("ttl_12h_tokens") or 0
-            output = usage["output_tokens"]
-            uncached_rate, cached_rate, output_rate = (
-                (4000, 200, 15000) if inputs > 272000 else (2000, 100, 10000))
-            amount = ((inputs - cached - writes) * uncached_rate + cached * cached_rate + output * output_rate
-                      + (writes - long_writes) * (uncached_rate * 5 // 4)
-                      + long_writes * (uncached_rate * 5 // 2))
-            amount += 10_000_000 * sum(item.get("type") == "web_search_call" for item in response.get("output", ()))
+            amount = response_usage(response)["cost_nanodollars"]
             with closing(sqlite3.connect(self.usage_db, timeout=5)) as db, db:
                 db.execute("""CREATE TABLE IF NOT EXISTS responses (
                     id TEXT PRIMARY KEY, observed REAL NOT NULL, nanodollars INTEGER NOT NULL)""")
@@ -160,7 +148,7 @@ class CreditMonitor:
                 db.execute("INSERT OR IGNORE INTO responses VALUES (?, ?, ?)",
                            (response["id"], time.time(), amount))
                 os.chmod(self.usage_db, 0o600)
-        except (OSError, sqlite3.Error, KeyError, TypeError):
+        except (OSError, sqlite3.Error, KeyError, TypeError, ValueError):
             LOGGER.warning("Could not record a BuildPlay API usage estimate")
 
     def local_cost(self, start, end):

@@ -10,6 +10,8 @@ import sys
 import threading
 import time
 from contextlib import asynccontextmanager
+from copy import copy
+from dataclasses import replace
 from http.client import HTTPException as HTTPClientError
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -20,6 +22,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 from pydantic import ValidationError
 
 from game_platform.agent_content import document as reference_document, prompt as agent_text
+from game_platform.agent_usage import UNAVAILABLE
 from game_platform.build_policy import (
     BuildError, ONE_GAME, PROPOSAL_FIELDS, DELEGATED_FIELDS, REVISION_FIELDS, TransientBuildError, proposal_bytes,
     contains_question, static_tutorial, verify_revision, verify_tutorial,
@@ -804,6 +807,7 @@ class BuildAgent:
         self.codex_user = codex_user
         self.api_key = api_key
         self.credit_monitor = credit_monitor
+        self.usage_context = None
         self.origin = origin
         self.core_repository = CoreRepository(cache_dir / "core.git") if cache_dir else None
         self.catalog = CatalogFile(cache_dir / f"catalog-{namespace}" if cache_dir else None, current_games=current_games)
@@ -813,7 +817,11 @@ class BuildAgent:
             if self.api_key and (self.credit_monitor is None or self.credit_monitor.use_api()):
                 if self.credit_monitor is not None:
                     options["usage_callback"] = self.credit_monitor.record_usage
+                if self.usage_context is not None:
+                    options["usage_context"] = self.usage_context
                 return run_responses(self.api_key, instructions, prompt, **options)
+            if self.usage_context is not None:
+                raise BuildError(UNAVAILABLE)
             return run_codex(self.codex_user, instructions, prompt, **options)
         except CodexInterrupted as exc:
             raise TransientBuildError(str(exc)) from None
@@ -2256,7 +2264,7 @@ def email_build_alert(sender, build_id, stage, reason):
                   error_type=type(exc).__name__)
 
 
-def run_turn(agent, platform, store, row):
+def run_turn(agent, platform, store, row, *, usage=None):
     started = time.monotonic()
     trace_build(row, "started", stage=row["stage"])
 
@@ -2278,6 +2286,9 @@ def run_turn(agent, platform, store, row):
             stage("ready", message="Your game is ready. Keep chatting here to revise it.")
             return
         messages = store.messages(row)
+        if usage is not None and (context := store.usage_context(row, usage)) is not None:
+            agent = copy(agent)
+            agent.usage_context = context
         catalog_review = None
         if not row["game_id"]:
             # A worker can lose the response after play has already published.
@@ -2335,6 +2346,8 @@ def run_turn(agent, platform, store, row):
         row = {**row, "game_id": target, "title": title}
         stage("designing", game_id=target, title=title, submission_id=None,
               draft_name=None if target else title)
+        if usage is not None and agent.usage_context is not None:
+            agent.usage_context = replace(agent.usage_context, activity="game authoring")
         reply = agent.author(row, messages, platform, stage, published, catalog_review=catalog_review)
         if store.stage(row) == "ready":
             stage_name = "ready"
@@ -2365,7 +2378,7 @@ def run_turn(agent, platform, store, row):
         trace_build(row, "finished", elapsed_ms=round((time.monotonic() - started) * 1000))
 
 
-def install(app, *, codex_user="", origin="", api_key=None, credit_monitor=None):
+def install(app, *, codex_user="", origin="", api_key=None, credit_monitor=None, usage=None):
     platform = app.state.platform
     store = ReportBuild(platform._store)
     available = bool((api_key or codex_user) and origin and getattr(platform._store, "scalable", False)
@@ -2401,7 +2414,7 @@ def install(app, *, codex_user="", origin="", api_key=None, credit_monitor=None)
                     try:
                         row = store.claim(pending["id"])
                         if row:
-                            run_turn(agent, platform, store, row)
+                            run_turn(agent, platform, store, row, usage=usage)
                             break
                     except BuildDeleted:
                         pass
@@ -2416,7 +2429,7 @@ def install(app, *, codex_user="", origin="", api_key=None, credit_monitor=None)
                 logger.warning("Game builder queue is unavailable (%s)", type(exc).__name__)
                 wake.wait(30)
 
-    if available or credit_monitor is not None:
+    if available or credit_monitor is not None or usage is not None:
         previous_lifespan = app.router.lifespan_context
 
         @asynccontextmanager
@@ -2429,6 +2442,9 @@ def install(app, *, codex_user="", origin="", api_key=None, credit_monitor=None)
                     logger.info("Portal game builder worker started")
                 if credit_monitor is not None:
                     threading.Thread(target=credit_monitor.run, name="openai-credit-monitor", daemon=True,
+                                     args=(stopped, app.state.email_sender, BUILD_ALERT_EMAIL)).start()
+                if usage is not None:
+                    threading.Thread(target=usage.run, name="agent-usage-alerts", daemon=True,
                                      args=(stopped, app.state.email_sender, BUILD_ALERT_EMAIL)).start()
                 try:
                     yield state
