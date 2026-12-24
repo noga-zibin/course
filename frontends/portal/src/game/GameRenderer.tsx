@@ -157,8 +157,8 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
   const current = useRef({camera,view,width,height,bounds,display,selected,preview,reducedMotion,framed,frameHeight,fill,windowHeight:dimensions.height});
   current.current={camera,view,width,height,bounds,display,selected,preview,reducedMotion,framed,frameHeight,fill,windowHeight:dimensions.height};
   const active = canMove(latest.current,sent.current) && renderedRevision.current === revision.current && !busy && !motionBusy;
-  // The incoming live position can allow moves before the board presents it.
-  const inputPending = ready && !error && canMove(message) && !active;
+  // Preserve the painted turn while a batch presents computer moves.
+  const inputPending = ready && !error && canMove(message) && canMove(lastPaint.current) && !active;
   useLayoutEffect(()=>{onInputPendingChange?.(inputPending);},[inputPending,onInputPendingChange]);
   // Presentation-only controls need a rendered, current, idle scene and
   // nothing else: turn, status, spectating and replay do not gate them.

@@ -308,11 +308,20 @@ test('computer batch playback keeps the full host queue outside the twelve-entry
   await expect(page.getByTestId('history-status')).toHaveText(/Current turn · Computer 2/);
   await expect(page.getByTestId('history-hint')).toHaveCount(0);
   await page.screenshot({path:info.outputPath('batch-first-computer.png')});
+  // The computer's last move is visible before the human can act again.
+  const finalBoard=page.getByText('Accepted step 13',{exact:true});
+  await expect.poll(async()=>{
+    await page.clock.runFor(16);
+    return finalBoard.isVisible();
+  },{intervals:[10],timeout:20000}).toBe(true);
+  await expect(advance).toBeDisabled();
+  await expect(page.getByTestId('history-status')).toHaveText('Loading game board');
+  await page.screenshot({path:info.outputPath('batch-human-board-pending.png')});
   await page.clock.resume();
   // Every accepted frame includes the package's settle/turn pause, so the
   // complete ordered batch can outlast the usual five-second UI assertion.
-  await expect(page.getByText('Accepted step 13',{exact:true})).toBeVisible({timeout:20000})
-    .then(()=>expect(advance).toBeEnabled());
+  await expect(advance).toBeEnabled({timeout:20000});
+  await expect(page.getByTestId('history-status')).toHaveText(/Current turn ·/);
   await expect(page.getByText('Reducer history 12',{exact:true})).toBeInViewport({ratio:1});
   await expect(page.getByTestId('history-hint')).toBeEnabled();
   // At phone size the final board can look like step zero in a layout sample.

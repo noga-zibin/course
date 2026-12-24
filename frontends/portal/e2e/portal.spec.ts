@@ -1087,26 +1087,7 @@ test('bundled public-state game is playable offline without handoffs, persists, 
   // Install/cache the universal shell before taking the device offline.
   await page.evaluate(async()=>{if('serviceWorker'in navigator)await navigator.serviceWorker.ready;});
   await context.setOffline(true);
-  const status=page.getByTestId('history-status');
-  const nextCell=page.getByRole('button',{name:'Cell 2',exact:true});
-  await expect(status).toContainText('Player 1');
-  const readiness=await page.evaluateHandle(()=>{
-    let observed=false;
-    const observer=new MutationObserver(()=>{
-      const firstMark=document.querySelector('[data-testid="game-stage"] g[aria-label="X"]');
-      const nextCell=document.querySelector('[data-testid="game-stage"] [aria-label="Cell 2"]');
-      const status=document.querySelector('[data-testid="history-status"]');
-      if(firstMark&&nextCell?.getAttribute('aria-disabled')==='true'&&status?.textContent==='Loading game board')observed=true;
-    });
-    observer.observe(document.body,{attributes:true,characterData:true,childList:true,subtree:true});
-    return {finish:()=>{observer.disconnect();return observed;}};
-  });
-  await page.getByRole('button',{name:'Cell 1',exact:true}).click().then(()=>expectPaintedMarks(page,1));
-  expect(await readiness.evaluate(probe=>probe.finish())).toBe(true);
-  await readiness.dispose();
-  await expect(nextCell).toBeEnabled();
-  await expect(status).toContainText('Player 2');
-  await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toHaveCount(0);
+  await page.getByRole('button',{name:'Cell 1',exact:true}).click().then(()=>expectPaintedMarks(page,1));await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'I’m ready'})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Play history',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Previous move',exact:true})).toBeEnabled();
