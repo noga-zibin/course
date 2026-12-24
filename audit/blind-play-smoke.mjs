@@ -149,8 +149,11 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog} = {}) 
         finished = true;
         break;
       }
+      const declineReports = mode === 'multiplayer' && view.text.includes('Send automatic error reports?')
+        && attempts.find(control => /^Don[’']t send$/.test(control.label));
       const handoff = attempts.find(control => /^(?:Pass the device|I.m ready)$/.test(control.label));
-      if (handoff) await tap(handoff);
+      if (declineReports) await tap(declineReports);
+      else if (handoff) await tap(handoff);
       else if (next) await tap(next);
       else if (mode === 'multiplayer') assert.equal(await switchTo(seat === 1 ? 2 : 1), true);
       await delay(325);
