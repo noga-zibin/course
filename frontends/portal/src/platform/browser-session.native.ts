@@ -1,3 +1,3 @@
 // Native credentials already use the OS secure store.
-export function backUpLogin() {}
+export async function backUpLogin(): Promise<undefined> { return undefined; }
 export function forgetLogin() {}
