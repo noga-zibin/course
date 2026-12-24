@@ -14,7 +14,7 @@ async function scenario(mode, mobile) {
   const evidence = path.join(output, mode);
   await writeFile(settings, JSON.stringify({
     catalog: path.resolve(catalog), mode, players: 2, width: mobile ? 390 : 1200,
-    height: mobile ? 844 : 960, mobile, allowed_seats: mode === 'multiplayer' ? [1, 2] : [1],
+    height: mobile ? 667 : 960, mobile, allowed_seats: mode === 'multiplayer' ? [1, 2] : [1],
   }));
   const child = spawn(process.execPath, ['audit/blind-play-host.mjs', settings, evidence],
     {stdio: ['pipe', 'pipe', 'inherit']});
@@ -69,6 +69,15 @@ async function scenario(mode, mobile) {
     assert.equal((await act({action: 'switch_seat', seat: 10})).ok, false);
     assert.equal((await act({action: 'tap', x: -2, y: 30})).ok, false);
     if (mode === 'pass_and_play') {
+      stage = 'reveal the below-fold pass and play button by touch scrolling';
+      await waitControl(/^Walkthrough$/);
+      const firstScreen = await observe();
+      assert(!firstScreen.controls.some(control => control.label === 'Pass and play'));
+      assert.equal((await act({action: 'scroll', x: 195, y: firstScreen.height - 104,
+        deltaX: 0, deltaY: 560})).ok, true);
+      await waitControl(/^Pass and play$/);
+      assert.equal((await act({action: 'scroll', x: 195, y: 105,
+        deltaX: 0, deltaY: -560})).ok, true);
       stage = 'walkthrough';
       await tap(await waitControl(/^Walkthrough$/));
       let complete = false;

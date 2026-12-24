@@ -166,9 +166,11 @@ async function perform({page, touch}, command) {
   } else if (command.action === 'key') {
     await page.keyboard.press(command.key);
   } else if (touch) {
-    await touch.send('Input.synthesizeScrollGesture', {
-      x: command.x, y: command.y, xDistance: -command.deltaX,
-      yDistance: -command.deltaY, gestureSourceType: 'touch',
+    const {width, height} = page.viewportSize();
+    const from = {x: command.x, y: command.y};
+    await drag(page, touch, from, {
+      x: Math.min(width - 1, Math.max(0, from.x - command.deltaX)),
+      y: Math.min(height - 1, Math.max(0, from.y - command.deltaY)),
     });
   } else {
     await page.mouse.move(command.x, command.y);
