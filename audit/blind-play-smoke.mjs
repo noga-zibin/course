@@ -9,12 +9,13 @@ import {setTimeout as delay} from 'node:timers/promises';
 
 const [catalog, output] = process.argv.slice(2);
 
-async function scenario(mode, mobile) {
-  const settings = path.join(output, `${mode}.json`);
-  const evidence = path.join(output, mode);
+async function scenario(mode, mobile, {scrollOnly = false} = {}) {
+  const name = scrollOnly ? 'mobile-scroll' : mode;
+  const settings = path.join(output, `${name}.json`);
+  const evidence = path.join(output, name);
   await writeFile(settings, JSON.stringify({
     catalog: path.resolve(catalog), mode, players: 2, width: mobile ? 390 : 1200,
-    height: mobile ? 667 : 960, mobile, allowed_seats: mode === 'multiplayer' ? [1, 2] : [1],
+    height: scrollOnly ? 667 : mobile ? 844 : 960, mobile, allowed_seats: mode === 'multiplayer' ? [1, 2] : [1],
   }));
   const child = spawn(process.execPath, ['audit/blind-play-host.mjs', settings, evidence],
     {stdio: ['pipe', 'pipe', 'inherit']});
@@ -68,7 +69,7 @@ async function scenario(mode, mobile) {
     assert.equal((await act({action: 'evaluate', source: 'window.location'})).ok, false);
     assert.equal((await act({action: 'switch_seat', seat: 10})).ok, false);
     assert.equal((await act({action: 'tap', x: -2, y: 30})).ok, false);
-    if (mode === 'pass_and_play') {
+    if (scrollOnly) {
       stage = 'reveal the below-fold pass and play button by touch scrolling';
       await waitControl(/^Walkthrough$/);
       const firstScreen = await observe();
@@ -76,8 +77,11 @@ async function scenario(mode, mobile) {
       assert.equal((await act({action: 'scroll', x: 195, y: firstScreen.height - 104,
         deltaX: 0, deltaY: 560})).ok, true);
       await waitControl(/^Pass and play$/);
-      assert.equal((await act({action: 'scroll', x: 195, y: 105,
-        deltaX: 0, deltaY: -560})).ok, true);
+      child.stdin.end();
+      assert.equal(await ended, 0);
+      return;
+    }
+    if (mode === 'pass_and_play') {
       stage = 'walkthrough';
       await tap(await waitControl(/^Walkthrough$/));
       let complete = false;
@@ -149,6 +153,7 @@ async function scenario(mode, mobile) {
   }
 }
 
+await scenario('pass_and_play', true, {scrollOnly: true});
 await scenario('pass_and_play', true);
 await scenario('computer', false);
 await scenario('multiplayer', false);
