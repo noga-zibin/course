@@ -812,6 +812,42 @@ def test_compaction_events_do_not_interrupt_direct_reviews(worker, tmp_path, mon
             agent.invoke(tmp_path, "proposal", contract, security_review=True)
 
 
+@pytest.mark.parametrize(("operation", "stage"), [
+    ("initialize", "session initialization"),
+    ("request", "thread startup"),
+    ("read", "turn processing"),
+])
+def test_retry_activity_identifies_codex_timeout_stage(worker, tmp_path, monkeypatch, capsys, operation, stage):
+    from unittest.mock import MagicMock
+
+    agent = worker.agent
+    monkeypatch.setattr(agent, "require_reference", Mock())
+    monkeypatch.setattr(agent, "agent_text", Mock(return_value="fixture"))
+    monkeypatch.setattr(agent.subprocess, "Popen", MagicMock())
+    monkeypatch.setattr(agent.subprocess, "run", Mock())
+    session = Mock()
+    monkeypatch.setattr(agent, "Session", Mock(return_value=session))
+    session.request.return_value = {"thread": {"id": "session"}}
+    getattr(session, operation).side_effect = agent.CodexTimeout("private diagnostic")
+    with pytest.raises(agent.CodexTimeout) as failure:
+        agent.invoke(tmp_path, "review", agent.schema({"answer": agent.STRING}))
+
+    with worker.queue.database(tmp_path) as db:
+        worker.queue.enqueue(db, "a" * 32, "one", "followup")
+        job = db.execute("SELECT * FROM jobs").fetchone()
+    worker.failed(tmp_path, job, "review", failure.value)
+
+    label = f"review: CodexTimeout ({stage})"
+    with worker.queue.database(tmp_path) as db:
+        event = db.execute("SELECT kind FROM activity ORDER BY id DESC LIMIT 1").fetchone()
+        saved = db.execute("SELECT error, attempts FROM jobs").fetchone()
+    assert event["kind"] == saved["error"] == label
+    assert saved["attempts"] == 1
+    log = capsys.readouterr().out
+    assert label in log
+    assert "private diagnostic" not in log
+
+
 def test_concurrent_related_approvals_keep_one_decision_and_private_duplicate_history(worker):
     from concurrent.futures import ThreadPoolExecutor
     import threading

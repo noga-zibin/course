@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT.parents[1]))
 from agent_content import REFERENCE, prompt as agent_text, require_reference
 from build_policy import CompactedReview, is_compaction, proposal_bytes
-from game_builder_codex import Session
+from game_builder_codex import CodexTimeout, Session
 
 MODEL = "gpt-6.2-sol"
 POLICY = "ops/bug-reports/report-instructions.md"
@@ -45,6 +45,14 @@ class ReviewTurnRejected(RuntimeError):
 
 class ReviewTurnIncomplete(RuntimeError):
     """The review turn ended before producing a usable answer."""
+
+
+class ReviewCodexTimeout(CodexTimeout):
+    """A Codex timeout tagged with the worker's fixed stage label."""
+
+    def __init__(self, stage):
+        super().__init__("The feedback review timed out.")
+        self.stage = stage
 
 
 class MonthlyBudgetExceeded(RuntimeError):
@@ -121,14 +129,17 @@ def invoke(repo, prompt, contract, *, thread_file=None, run=None, images=(), sec
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, **({"env": env} if env is not None else {})) as process:
         session = Session(process)
+        stage = "session initialization"
         try:
             session.initialize()
+            stage = "thread startup"
             started = session.request(2, "thread/start", {
                 "model": MODEL, "allowProviderModelFallback": False, "ephemeral": True,
                 "approvalPolicy": "never", "sandbox": "danger-full-access", "cwd": str(repo),
                 "developerInstructions": agent_text("shared/platform"),
             })
             thread_id = started["thread"]["id"]
+            stage = "turn processing"
             session.send({"id": 3, "method": "turn/start", "params": {
                 "threadId": thread_id, "effort": "medium", "outputSchema": contract,
                 "input": [{"type": "text", "text": prompt},
@@ -159,6 +170,8 @@ def invoke(repo, prompt, contract, *, thread_file=None, run=None, images=(), sec
                     if not isinstance(result, dict) or set(result) != set(contract["required"]):
                         raise ValueError("Incomplete agent result")
                     return result
+        except CodexTimeout as exc:
+            raise ReviewCodexTimeout(stage) from exc
         finally:
             session.selector.close()
             try:
