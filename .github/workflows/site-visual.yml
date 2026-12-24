@@ -99,7 +99,7 @@ jobs:
           fi
           case "$FOCUS" in
             smoke)
-              args=(--project mobile account-auth.spec.ts --grep 'login initially focuses the heading')
+              args=(--project=mobile --grep 'login initially focuses the heading' account-auth.spec.ts)
               ;;
             chat) args=(chat-compose.spec.ts chat-extra.spec.ts) ;;
             components) args=(components.spec.ts) ;;
