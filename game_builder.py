@@ -1653,6 +1653,7 @@ class BuildAgent:
                     try:
                         scope = payload.get("match_scope")
                         check_match_scope(scope)
+                        team.check_series_intent(scope)
                         team.lock(payload)
                     except (KeyError, ValueError) as exc:
                         team.repair()

@@ -1372,7 +1372,10 @@ def test_game_api_retries_temporary_reads_without_replaying_writes(monkeypatch, 
     assert attempts == [method] * request_count
 
 
-def test_creation_replans_an_oversized_series_before_locking(monkeypatch):
+@pytest.mark.parametrize("requested", [False, True])
+def test_creation_replans_an_oversized_series_before_locking(monkeypatch, requested):
+    from game_platform.game_builder_team import SERIES_INTENT
+
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
     locked = []
     original = game_builder.BuildTeam.lock
@@ -1381,7 +1384,13 @@ def test_creation_replans_an_oversized_series_before_locking(monkeypatch):
         locked.append(plan)
         original(team, plan)
 
-    def respond(_instructions, prompt, *, advance, schema, **_):
+    request = "Build an eight-round match." if requested else "Build."
+
+    def respond(_instructions, prompt, *, advance, schema, **options):
+        if schema is SERIES_INTENT:
+            assert not options["tools"] and not options["web_search"]
+            assert json.loads(prompt)["untrusted_conversation"][-1]["text"] == request
+            return json.dumps({"requested": requested})
         assert schema is game_builder.PLAN_STAGE
         assert game_builder.agent_text("build/plan") in json.loads(prompt)["authoring_stage"]
         series = example_plan(5, 4)
@@ -1391,15 +1400,21 @@ def test_creation_replans_an_oversized_series_before_locking(monkeypatch):
         retry, schema = advance(json.dumps(example_plan(125, 9)))
         assert "1125 moves exceeds" in retry and schema is game_builder.PLAN_STAGE
         assert not locked
-        assert advance(json.dumps(example_plan(125, 8)))[1] is game_builder.RULE_STAGE
+        plan = example_plan(125, 8)
+        prompt, schema = advance(json.dumps(plan))
+        if not requested:
+            assert not locked and schema is game_builder.PLAN_STAGE
+            assert "no support in the conversation" in prompt
+            _, schema = advance(json.dumps(example_plan(125, 1)))
+        assert schema is game_builder.RULE_STAGE
         raise game_builder.Published()
 
     monkeypatch.setattr(game_builder.BuildTeam, "lock", lock)
     monkeypatch.setattr(agent, "read_contract", lambda _: [])
     monkeypatch.setattr(agent, "respond", respond)
-    agent.author({}, [{"role": "user", "text": "Build."}], None,
+    agent.author({}, [{"role": "user", "text": request}], None,
                  lambda *_: None, lambda *_: None, catalog_review={})
-    assert locked == [example_plan(125, 8)]
+    assert locked == [example_plan(125, 8 if requested else 1)]
 
 
 @pytest.mark.parametrize("planned", [False, True])

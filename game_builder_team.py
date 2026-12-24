@@ -39,6 +39,7 @@ REPAIR_SETUPS = record(**SUITE["properties"],
 FIX_CASE = record(replacement=CASE, defect=TEXT, missing_evidence=TEXT)
 PATH_CHECK = record(invalidated={"type": "boolean"}, reason=TEXT)
 RULES_AUDIT = record(defect=TEXT)
+SERIES_INTENT = record(requested={"type": "boolean"})
 AUDIT_CASE = record(
     decision={"type": "string", "enum": ["current_game_defect", "stale_test", "uncertain"]},
     justification=TEXT,
@@ -236,6 +237,7 @@ class BuildTeam:
         self.path_baseline = None
         self.declined_dependencies = set()
         self.rules_audited = False
+        self.series_requested = None
 
     def refresh(self):
         with self._state_lock:
@@ -422,6 +424,20 @@ class BuildTeam:
         checks.validate_mechanics(plan["mechanics"])
         self.plan = json.loads(encode(plan))
         self.trace("mechanics_locked", count=len(plan["mechanics"]))
+
+    def check_series_intent(self, scope):
+        if scope["format"] != "requested_series":
+            return
+        if self.series_requested is None:
+            result = self.specialist("scope", agent_text("team/series-intent"), {
+                "untrusted_conversation": self.messages, "untrusted_scope": scope,
+            }, SERIES_INTENT)
+            self.series_requested = result.get("requested") is True
+            self.trace("series_intent_checked", requested=self.series_requested)
+        if not self.series_requested:
+            raise ValueError("The requested series has no support in the conversation. "
+                             "Use a complete scored unit if it has a genuine result, or explain "
+                             "why the rounds cannot be separated.")
 
     def audit_creation_rules(self, draft):
         """Raise early counterexamples without granting publication authority."""
