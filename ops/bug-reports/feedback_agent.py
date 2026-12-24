@@ -1,5 +1,5 @@
 """Run one ephemeral Codex session in a disposable checkout and a bounded cgroup."""
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -82,24 +82,22 @@ def invoke(repo, prompt, contract, *, thread_file=None, run=None, images=(), sec
     # saved evidence. In particular an approval cannot resume a player session.
     require_reference()
     unit = review_unit(run or str(uuid.uuid4()))
+    # Reviews use their supplied evidence and repository tools. Skip plugin
+    # discovery, which loads the shared account catalog inside the review cgroup.
     args = ["systemd-run", "--user", "--quiet", "--pipe", "--wait", "--collect", "--unit", unit,
             "--slice=buildplay-feedback.slice", "-p", "MemoryMax=1200M", "-p", "MemorySwapMax=0",
             "-p", "CPUQuota=75%", "-p", "TasksMax=128", "-p", "Nice=10", "-p", "UMask=0077",
             "-p", "RuntimeMaxSec=600", "-p", "TimeoutStopSec=3", "-p", "KillMode=control-group",
             "--working-directory", str(repo), "codex", "app-server", "--listen", "stdio://",
             "--disable", "multi_agent",
-            "--disable", "multi_agent_v2"]
+            "--disable", "multi_agent_v2",
+            "--disable", "plugins",
+            "--disable", "remote_plugin"]
     parent = os.environ.get("BUILDPLAY_FEEDBACK_PARENT")
     if parent in ("buildplay-feedback.service", "buildplay-feedback-evaluation.service"):
         args[1:1] = ["-p", "BindsTo=" + parent]
-    with ExitStack() as resources:
-        # Each ephemeral review writes its trace database locally. The shared
-        # Codex trace database otherwise competes with the review for its cgroup.
-        logs = resources.enter_context(tempfile.TemporaryDirectory(prefix="codex-logs-", dir=repo.parent))
-        args.extend(["-c", "log_dir=" + json.dumps(logs, ensure_ascii=False)])
-        process = resources.enter_context(subprocess.Popen(
-            args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-        ))
+    with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL) as process:
         session = Session(process)
         try:
             session.initialize()
