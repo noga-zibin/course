@@ -867,7 +867,8 @@ def evaluate(state, config):
         end = db.execute("SELECT coalesce(max(id), 0) FROM activity").fetchone()[0]
     if end <= after:
         print("No new feedback activity", flush=True)
-    batch_size = 32
+    # Keep the initial audit within the feedback agent's memory budget.
+    batch_size = 5
     while after < end:
         with queue.database(state) as db:
             snapshot_at = time.time()
@@ -886,7 +887,7 @@ def evaluate(state, config):
                     prompt, AUDIT_EVIDENCE_INSTRUCTIONS, "\n".join(known),
                 )), agent.AUDIT)
             except CodexSessionLost:
-                if len(packet) == 1:
+                if len(packet) <= 1:
                     raise
                 # A killed session leaves the audit cursor unchanged. Reduce
                 # the evidence per session and checkpoint only validated results.

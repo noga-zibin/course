@@ -78,7 +78,7 @@ def test_audit_can_revisit_a_review_that_finishes_after_packet_snapshot(
 
 def test_audit_retries_a_lost_session_with_smaller_batches(worker, tmp_path, monkeypatch):
     with worker.queue.database(tmp_path) as db:
-        for i in range(4):
+        for i in range(6):
             worker.queue.enqueue(db, f"{i:032x}", f"event-{i}", "submission")
 
     repo = tmp_path / "course"
@@ -102,10 +102,10 @@ def test_audit_retries_a_lost_session_with_smaller_batches(worker, tmp_path, mon
     monkeypatch.setattr(worker.agent, "invoke", audit)
     worker.evaluate(tmp_path, {})
 
-    assert attempts == [([1, 2, 3, 4], None), ([1, 2], None), ([3, 4], 2)]
+    assert attempts == [([1, 2, 3, 4, 5], None), ([1, 2], None), ([3, 4], 2), ([5, 6], 4)]
     with worker.queue.database(tmp_path) as db:
-        assert worker.queue.cursor(db, "audit") == 4
-        assert db.execute("SELECT count(*) FROM audits").fetchone()[0] == 2
+        assert worker.queue.cursor(db, "audit") == 6
+        assert db.execute("SELECT count(*) FROM audits").fetchone()[0] == 3
 
 
 def test_restart_after_report_write_finishes_outbox_without_another_agent(worker, tmp_path, monkeypatch):
