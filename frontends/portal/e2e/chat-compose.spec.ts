@@ -529,8 +529,13 @@ test('chat rows show last activity, own checks, unread count and mute state',asy
   await expect(page.getByRole('button',{name:'Mute chat',exact:true})).toBeVisible();
   expect(muted).toBe(false);
   await page.screenshot({path:info.outputPath('group-unmuted.png')});
-  await page.getByRole('textbox',{name:'Group name',exact:true}).fill('Friday games');
-  await page.getByRole('button',{name:'Save group name',exact:true}).click();
+  const groupName=page.getByRole('textbox',{name:'Group name',exact:true});
+  const saveName=page.getByRole('button',{name:'Save group name',exact:true});
+  title='Name from another device';
+  await expect(groupName).toHaveValue(title,{timeout:20000});
+  await expect(saveName).toBeDisabled();
+  await groupName.fill('Friday games');
+  await saveName.click();
   await expect(page.getByRole('heading',{name:'Friday games',exact:true})).toBeVisible();
   await page.screenshot({path:info.outputPath('group-renamed.png')});
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();

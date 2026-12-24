@@ -33,10 +33,13 @@ def test_chat_call_block_and_unblock(turn_secret, monkeypatch):
     assert not api.ok("GET", delta, as_user=bob)["items"]
     block = "/messenger/blocks/" + alice
     api.ok("PUT", block, as_user=bob)
+    assert api.ok("GET", path, as_user=bob)["communication"]["blocked_by_you"] == [alice]
+    assert "blocked_by_you" not in api.ok("GET", path, as_user=alice)["communication"]
     blocked = {**text, "nonce": str(uuid.uuid4())}
     assert api.request("POST", path, as_user=alice, json=blocked).status_code == 403
     assert not api.ok("GET", delta, as_user=bob)["items"]
     api.ok("PUT", block + "?blocked=false", as_user=bob)
+    assert "blocked_by_you" not in api.ok("GET", path, as_user=bob)["communication"]
     call_id = str(uuid.uuid4())
     api.ok("POST", path, as_user=alice, json={"kind": "video", "nonce": call_id})
     call = f"{path}/calls/{call_id}"
@@ -517,6 +520,8 @@ def test_renaming_a_group_updates_member_previews_without_a_new_message():
     updated = api.ok("PATCH", path + "/info", as_user=bob, json=title)
     assert updated["title"] == "Game night" and updated["muted"] and updated["unread"] == 1
     assert api.ok("GET", path + "/info", as_user=carol)["title"] == "Game night"
+    assert api.request("PATCH", path + "/info", as_user=carol,
+                       json={"title": "Stale draft", "expected_title": ""}).status_code == 409
     delta = api.ok("GET", f"/messenger/inbox?after={before['latest']}&summary_after={before['summaries']['cursor']}",
                    as_user=bob)
     assert delta["items"] == []

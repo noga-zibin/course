@@ -47,7 +47,7 @@ import {chatBubble,useChatDays,useToday} from './ChatTranscript';
 type Room={id:string;title:string;members:Record<string,string>};
 type Item={id:string;stamp:number;room:Room;sender:string;kind:'text'|'match'|'audio'|'video'|'photo'|'movie'|'file';text:string;match_event?:'joined'|'invited'|'rematch';match_id?:string;game_name?:string;pageIndex?:number;status?:'delivered'|'read'|'pending'|'sent'};
 type ListSummary={room:string;unread:number;muted:boolean;latest:string|null;sender:string|null;status?:Item['status'];title?:string};
-type Communication={allowed:boolean;peers:Record<string,boolean>};
+type Communication={allowed:boolean;peers:Record<string,boolean>;blocked_by_you?:string[]};
 type Page={communication?:Communication;summaries?:Record<string,ListSummary>;items:Item[];older:number|null;room?:Room};
 // Older join records use the server's deterministic UUIDv5. Client invites used UUIDv4.
 const joinedMatch=(i:Item)=>i.kind==='match'&&(i.match_event?i.match_event==='joined':i.id[14]==='5');
@@ -301,7 +301,7 @@ function PinnedGroupMatch({room,latestCard,readable,navigation}:{
   </View>;
 }
 
-function Thread({onPreview,onPageBack,matchReactionId,shared,removeShared,revealSharedDraft,endedCalls,room,me,scope,readable,onCall,openInvite,back,onPeople,pickGame,muted,setMuted,rename,fill,menu,matchNavigation}:ShareProps & {onPreview:(item:Item)=>void;fill:boolean;muted:boolean;setMuted:(muted:boolean)=>Promise<void>;rename:(title:string)=>Promise<void>;readable:boolean;pickGame:number;room:Room;me:string;scope:string;onCall:(v:Call)=>void;openInvite:(code:string)=>Promise<void>;back:()=>void;onPageBack?:()=>boolean;onPeople:()=>void;menu?:ChatMenu;matchNavigation?:MatchChatNavigation}){
+function Thread({onPreview,onPageBack,matchReactionId,shared,removeShared,revealSharedDraft,endedCalls,room,me,scope,readable,onCall,openInvite,back,onPeople,pickGame,muted,setMuted,rename,draft,setDraft,fill,menu,matchNavigation}:ShareProps & {onPreview:(item:Item)=>void;fill:boolean;muted:boolean;setMuted:(muted:boolean)=>Promise<void>;rename:(title:string,expectedTitle:string)=>Promise<void>;draft:string;setDraft:React.Dispatch<React.SetStateAction<string>>;readable:boolean;pickGame:number;room:Room;me:string;scope:string;onCall:(v:Call)=>void;openInvite:(code:string)=>Promise<void>;back:()=>void;onPageBack?:()=>boolean;onPeople:()=>void;menu?:ChatMenu;matchNavigation?:MatchChatNavigation}){
   const {p,run,openMatch,notify,callGame,openPlayerUrl,openAgent}=useApp();
   const interactions=usePlayerInteractions();
   const waitingForCallPlayer=callGame?.room===room.id&&!callGame.ready;
@@ -349,14 +349,18 @@ function Thread({onPreview,onPageBack,matchReactionId,shared,removeShared,reveal
       revealSharedDraft();
     });
   };
-  const [draft,setDraft]=useState(''),[games,setGames]=useState(false),[query,setQuery]=useState('');
+  const [games,setGames]=useState(false),[query,setQuery]=useState('');
   const [results,setResults]=useState<ChatGame[]>([]);
   useEffect(()=>{if(pickGame)setGames(true);},[pickGame]);
   const muteAction=usePendingAction();
   const [settings,setSettings]=useState(false);
-  const [groupName,setGroupName]=useState('');
-  const group=isGroup(room);
-  const showSettings=()=>{setGroupName(room.title||'');setSettings(true);};
+  const [groupEdit,setGroupEdit]=useState<{base:string;value:string}>();
+  const renameAction=usePendingAction();
+  const blockAction=usePendingAction();
+  const group=isGroup(room), currentTitle=room.title||'';
+  const groupName=groupEdit?.value??currentTitle;
+  const conflictingTitle=!!groupEdit&&groupEdit.base!==currentTitle;
+  const showSettings=()=>{setGroupEdit(undefined);setSettings(true);};
   const consentButton=(id:string,granted:boolean)=><Button compact secondary={granted} disabled={consentAction.pending}
     onPress={()=>changeConsent(id,!granted)}>{granted?copyText('Turn off chat'):copyText('Allow chat')}</Button>;
   const launchGame=usePendingAction();
@@ -656,23 +660,33 @@ function Thread({onPreview,onPageBack,matchReactionId,shared,removeShared,reveal
           onPress={()=>muteAction.perform(()=>run(()=>setMuted(!muted)))}>{copyText(muted?'Unmute chat':'Mute chat')}</Button>
       </Row>
       {group&&canChat&&<View style={s.section}>
-        <Field label={copyText('Group name')} value={groupName} maxLength={80} onChangeText={setGroupName}/>
-        <Button compact secondary disabled={!groupName.trim()||groupName.trim()===room.title}
-          onPress={()=>run(()=>rename(groupName.trim()))}>{copyText('Save group name')}</Button>
+        <Field label={copyText('Group name')} value={groupName} maxLength={80} onChangeText={value=>
+          setGroupEdit(previous=>value===currentTitle?undefined:{base:previous?.base??currentTitle,value})}/>
+        {conflictingTitle&&<Notice error>{copyText('The group name changed. Reopen conversation options and try again.')}</Notice>}
+        <Button compact secondary disabled={renameAction.pending||!groupEdit||conflictingTitle||!groupName.trim()||groupName.trim()===currentTitle}
+          onPress={()=>renameAction.perform(()=>run(async()=>{
+            if(!groupEdit||conflictingTitle)return;
+            await rename(groupEdit.value.trim(),groupEdit.base);
+            setGroupEdit(undefined);
+          }))}>{copyText('Save group name')}</Button>
       </View>}
       <Title small>{copyText('Participants')}</Title>
       {!!Object.keys(communication?.peers??{}).length&&<Copy small muted>{copyText('Random opponents must both agree to messages, attachments and calls.')}</Copy>}
-      {Object.entries(room.members).map(([id,label])=><Row key={id}>
+      {Object.entries(room.members).map(([id,label])=>{
+        const blocked=communication?.blocked_by_you?.includes(id)??false;
+        return <Row key={id}>
         <PlayerIdentity presence={id} profile={profileFor(id)} label={profileFor(id)?.display_name||label}
           style={{flex:1,minWidth:116}}/>
         {communication&&id in communication.peers&&consentButton(id,communication.peers[id])}
         {id!==me&&<SafetyReport reference={room.id} player={id}/>}
-        {id!==me&&<Button compact secondary onPress={()=>run(async()=>{
-          setSettings(false);
-          if(interactions)await interactions.block(id);
-          else await p.actions.messengerRequest('PUT','/messenger/blocks/'+encodeURIComponent(id));
-          onPeople();
-        })}>{copyText('Block')}</Button>}</Row>)}
+        {id!==me&&<Button compact secondary disabled={!communication||!p.network||blockAction.pending}
+          onPress={()=>blockAction.perform(()=>run(async()=>{
+            if(interactions)await interactions.block(id,!blocked);
+            else await p.actions.messengerRequest('PUT','/messenger/blocks/'+encodeURIComponent(id)+(blocked?'?blocked=false':''));
+            await feed.refresh();
+            if(!blocked){setSettings(false);onPeople();}
+          }))}>{copyText(blocked?'Unblock':'Block')}</Button>}</Row>;
+      })}
     </Dialog>
     {games&&(fill?<ScrollView style={s.threadOptions} contentContainerStyle={s.optionsContent} keyboardShouldPersistTaps="handled">{gameOptions}</ScrollView>:gameOptions)}
     {feed.error&&<Notice error>{feed.error}</Notice>}
@@ -966,8 +980,20 @@ function Inbox({onRoomChange,onPageBack,matchReactionId,initialMembers,shared,re
     const updated=await api('PUT','/messenger/rooms/'+target.id+'/mute?muted='+String(muted));
     inbox.acceptSummary(updated);
   };
-  const rename=async(target:Room,title:string)=>{
-    const updated=await api('PATCH','/messenger/rooms/'+target.id+'/info',{title});
+  const [roomDrafts,setRoomDrafts]=useState<Record<string,string>>({});
+  const updateDraft=(roomId:string,change:React.SetStateAction<string>)=>{
+    setRoomDrafts(previous=>{
+      const current=previous[roomId]??'';
+      const draft=typeof change==='function'?change(current):change;
+      if(draft===current)return previous;
+      if(draft)return {...previous,[roomId]:draft};
+      const remaining={...previous};
+      delete remaining[roomId];
+      return remaining;
+    });
+  };
+  const rename=async(target:Room,title:string,expectedTitle:string)=>{
+    const updated=await api('PATCH','/messenger/rooms/'+target.id+'/info',{title,expected_title:expectedTitle});
     inbox.acceptSummary(updated);
   };
   const currentRoom=(target:Room)=>{
@@ -1131,7 +1157,8 @@ function Inbox({onRoomChange,onPageBack,matchReactionId,initialMembers,shared,re
       }))}>{copyText(inbox.page.summaries?.[options.id]?.muted?'Unmute chat':'Mute chat')}</Button>
     </Dialog>}
     {activeRoom?<Thread key={activeRoom.id} onPreview={setConfirmed} matchReactionId={activeRoom.id===matchRoom.current?matchReactionId:undefined} muted={inbox.page.summaries?.[activeRoom.id]?.muted??false}
-      setMuted={muted=>changeMute(activeRoom,muted)} rename={title=>rename(activeRoom,title)} room={currentRoom(activeRoom)}
+      setMuted={muted=>changeMute(activeRoom,muted)} rename={(title,expected)=>rename(activeRoom,title,expected)} room={currentRoom(activeRoom)}
+      draft={roomDrafts[activeRoom.id]??''} setDraft={value=>updateDraft(activeRoom.id,value)}
       {...{shared,removeShared,revealSharedDraft,endedCalls,me,scope,onCall,openInvite,pickGame,readable,fill,menu,matchNavigation}} back={()=>{setRoom(null);onRoomChange?.('');}} onPageBack={onPageBack} onPeople={()=>setCompose(true)}/>:
      wide&&<View style={[s.panel,s.empty]}><Title small>{copyText('Choose a conversation')}</Title><Copy muted>{copyText('Messages, calls, and shared games appear here.')}</Copy></View>}
   </View>;

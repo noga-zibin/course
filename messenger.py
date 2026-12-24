@@ -34,6 +34,7 @@ class ChatConsent(BaseModel):
 
 class GroupName(BaseModel):
     title: str = Field(min_length=1, max_length=80)
+    expected_title: str | None = Field(default=None, max_length=80)
 
 
 class Message(BaseModel):
@@ -362,7 +363,11 @@ def chat_permissions(platform, room, caller):
         if caller in (a.id, b.id):
             peer = b if a.id == caller else a
             peers[peer.id] = peer.id in viewer.chat_consent_ids
-    return {"allowed": chat_allowed(pairs), "peers": peers}
+    result = {"allowed": chat_allowed(pairs), "peers": peers}
+    blocked = sorted(user.id for user in users if viewer.has_individual_block(user))
+    if blocked:
+        result["blocked_by_you"] = blocked
+    return result
 
 
 def thread(platform, members, title=""):
@@ -628,6 +633,8 @@ def install(app):
             require_chat(platform, participants(platform, room))
             if room.get("title") == title:
                 return previews.public(previews.load(store, caller_id, room_id))
+            if body.expected_title is not None and body.expected_title != (room.get("title") or ""):
+                raise HTTPException(409, "The group name changed. Reopen conversation options and try again.")
             store.raw_put(store.ref("messenger_rooms", room_id), dict(stored, title=title))
             for member in room["members"]:
                 if store.get_user(member):
@@ -767,6 +774,9 @@ def install(app):
                     user, blocked_user_ids=ids, chat_consent_ids=user.chat_consent_ids - aliases,
                     guest_block_prompt_seen=user.guest_block_prompt_seen or offer,
                 ))
+                store = platform._store
+                for uid in (user.id, target.id):
+                    live_updates.changed(store, ("user", uid), "chat")
             return {"blocked": blocked, "offer_guest_block": offer}
 
         if getattr(platform._store, "scalable", False):
