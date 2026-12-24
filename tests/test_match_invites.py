@@ -65,6 +65,18 @@ def test_invite_code_exists_at_match_creation_and_is_shared_by_players(api: Api)
     assert _invite(api, match_id, as_user=bob)["token"] == token
 
 
+def test_accepting_paid_match_invite_without_enough_tokens_returns_stable_reason(api: Api) -> None:
+    alice = api.new_user("alice", tokens=20)
+    bob = api.new_user("bob", tokens=0)
+    game = api.new_game(owner=alice, allowed_player_counts=(2,))
+    match = api.ok("POST", "/matches", as_user=alice, json={"game_id": game, "bet_per_player": 5})
+
+    response = api.request("POST", f"/invites/{match['invite_code']}/accept", as_user=bob)
+
+    assert error(response) == (409, "a player has insufficient tokens")
+    assert response.json()["code"] == "insufficient_tokens"
+
+
 def test_links_use_the_configured_public_address() -> None:
     # POST /games is deleted; create the game through the service directly.
     platform = GamePlatform(store=None)

@@ -310,6 +310,9 @@ test('invitation POST conflicts are reported once after parsing, with safe actio
     reportHttpError('POST','/invites/[redacted]',409,undefined,'invites');
     await assert.rejects(api.request('POST',accept),error=>error instanceof ApiError&&
       error.code==='invite_expired'&&error.message==='Ce lien d’invitation a expiré.');
+    body=JSON.stringify({code:'insufficient_tokens',detail:'Un joueur n’a pas assez de jetons.'});
+    await assert.rejects(api.request('POST',accept),error=>error instanceof ApiError&&
+      error.code==='insufficient_tokens'&&error.message==='Un joueur n’a pas assez de jetons.');
     assert.equal(reports.length,0);
 
     body=JSON.stringify({code:'private-unknown-code',detail:'private-response-body private-invite-proof'});

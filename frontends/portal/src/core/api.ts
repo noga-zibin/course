@@ -26,7 +26,7 @@ export class InactiveSignInError extends Error { name='InactiveSignInError'; }
 const inviteConflictReasons:Record<string,ReadonlySet<string>> = {
   invite_accept: new Set([
     'invite_revoked', 'invite_expired', 'invite_used_up', 'match_over',
-    'match_full', 'join_not_allowed', 'game_no_longer_published', 'not_enough_tokens',
+    'match_full', 'join_not_allowed', 'game_no_longer_published', 'insufficient_tokens',
     'legacy_computer_match_no_join', 'rematch_seats_held',
   ]),
   invite_opponent: new Set(['opponent_invite_lobby_required', 'match_full', 'game_no_longer_published']),
