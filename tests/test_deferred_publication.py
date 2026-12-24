@@ -60,26 +60,48 @@ def test_deferred_play_needs_explicit_release_and_does_not_replace_manual_eviden
     assert api.ok("GET", "/games/" + released["game_id"])["name"] == BODY["name"]
 
 
-def test_deferred_edit_rejects_stale_target_and_retries_after_success(api):
+def test_deferred_partial_edit_preserves_artifacts_and_rejects_a_stale_target(api):
     publish = "/game-test/publish"
     original = submit(api)
     complete(api, original)
     game = api.ok("POST", publish, json=original)
-    edit = deepcopy(BODY)
-    edit["game_id"] = game["game_id"]
+    stage = "/game-test/edits/" + game["game_id"]
+    edit = {field: deepcopy(BODY[field]) for field in ("declarative_ui", "translations")}
+    edit["description"] = BODY["description"] + "!"
+    for locale in edit["translations"].values():
+        locale["short_description"] += "!"
     edit["declarative_ui"]["piece_types"]["token"]["color"] = "#abcdef"
-    candidate = submit(api, edit)
+    assert api.client.post(stage, json=edit).status_code == 401
+    assert api.request("POST", stage, json={**edit, "game_id": "other"}).status_code == 422
+
+    def stage_candidate():
+        response = api.request("POST", stage, json=edit)
+        assert response.status_code == 201, response.text
+        return {key: response.json()[key] for key in ("submission_id", "inputs_hash")}
+
+    candidate = stage_candidate()
+    staged = api.ok("GET", "/game-test/submission", params={"submission_id": candidate["submission_id"]})["body"]
+    for key in ("unit_tests", "images"):
+        assert staged[key] == BODY[key]
+    assert staged["translations"] == edit["translations"]
     complete(api, candidate)
     path = "/games/" + game["game_id"]
+    assert api.request("PATCH", path, json=edit).status_code == 422
     assert api.ok("GET", path)["version"] == game["version"]
     api.ok("PATCH", path, json={"popularity_score": 35})
     assert api.request("POST", publish, json=candidate).status_code == 409
-    candidate = submit(api, {**edit, "popularity_score": 35})
+    candidate = stage_candidate()
     complete(api, candidate)
     released = api.ok("POST", publish, json=candidate)
     assert released["game_id"] == game["game_id"]
     assert api.ok("POST", publish, json=candidate) == released
     assert api.ok("GET", path)["declarative_ui"] == edit["declarative_ui"]
+    platform = api.client.app.state.platform
+    after = platform.find_game_by_id(game["game_id"])
+    assert after.popularity_score == 35
+    assert after.import_package["unit_tests"] == staged["unit_tests"]
+    assert after.import_package["images"] == staged["images"]
+    assert {key: after.import_package["translations"][key] for key in edit["translations"]} == edit["translations"]
 
 
 def test_stalled_guided_play_describes_failure_without_advancing(api, monkeypatch):

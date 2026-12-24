@@ -16,6 +16,7 @@ def host(respond):
     (True, "description", False),
     (True, "declarative_ui", True),
     (True, "server_code", True),
+    (True, "allows_join_mid_match", True),
 ])
 def test_trusted_gameplay_revision_requires_locked_mechanic_coverage(monkeypatch, delegated, field, required):
     mechanics = ["Choose a legal action", "Resolve the match"]

@@ -7,6 +7,7 @@ import json
 from threading import Lock
 
 from game_platform.agent_content import prompt as agent_text
+from game_platform.agent_import import LOGIC_FIELDS, PRESENTATION_FIELDS
 from game_platform import game_builder_mechanics as checks
 from game_platform.build_policy import BuildError, CompactedReview, DELEGATED_FIELDS, REVISION_FIELDS, TransientBuildError, verify_revision
 
@@ -17,10 +18,7 @@ SPECIALIST_INPUT_BYTES = 400_000
 REVIEW_EVIDENCE_BYTES = 320_000
 SPECIALIST_SECONDS = 300
 TESTER_SECONDS = 420
-REVISION_MECHANIC_FIELDS = frozenset({
-    "server_code", "unit_tests", "allowed_player_counts", "all_state_public",
-    "supported_match_kinds", "declarative_ui",
-})
+REVISION_MECHANIC_FIELDS = LOGIC_FIELDS | PRESENTATION_FIELDS | {"all_state_public"}
 
 CASE_INSTRUCTIONS = agent_text("mechanics/cases")
 PRIVATE_DECISIONS = agent_text("team/private-decisions")

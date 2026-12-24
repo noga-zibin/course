@@ -811,6 +811,34 @@ def make_router(platform_dependency, require_local):
             raise HTTPException(422, str(exc)) from exc
         return body, changed, target
 
+    @router.post('/game-test/edits/{game_id}', status_code=201,
+                 summary='Stage the merged package for deferred game edit verification',
+                 openapi_extra={'requestBody': {'required': True, 'content': {
+                     'application/json': {'schema': _request_schema(GameUpdate)}}}})
+    async def stage_edit(request: Request, game_id: str, platform=Depends(platform_dependency),
+                         slot=Depends(validation_slot)):
+        from game_platform import game_traces
+
+        store = platform._store
+        if not game_traces.traces_supported(store):
+            raise HTTPException(501, 'Game test traces require the Firestore query store')
+        merged, changed, target = await edit_candidate(request, platform, game_id)
+        if not changed:
+            raise HTTPException(422, 'The edit contains no changes')
+        try:
+            candidate = await run_in_threadpool(GameImport.model_validate, merged.model_dump())
+        except ValidationError as exc:
+            raise HTTPException(422, [{'loc': ['candidate', *e['loc']], 'msg': e['msg'], 'type': e['type']}
+                                      for e in exc.errors(include_input=False, include_context=False)]) from exc
+        verified = await run_in_threadpool(verify_submission, candidate)
+        row = await run_in_threadpool(
+            game_traces.record_submission, store, game_name=candidate.name, body_dict=candidate.model_dump(),
+            public_rules_state=verified.get('public_rules_state', False), ui_required=True,
+            defer_publication=True, target_revision=[target.version, target.updated_at.isoformat()],
+        )
+        return {'submission_id': row['id'], 'inputs_hash': row['inputs_hash'],
+                'created_at': row['created_at'].isoformat()}
+
     @router.patch('/games/{game_id}', response_model=GameOut,
                   summary='Update only supplied game fields over loopback',
                   openapi_extra={'requestBody': {'required': True, 'content': {
