@@ -1,6 +1,8 @@
 """Start the disposable loopback Playwright server."""
 
+import os
 import runpy
+import socket
 import sys
 from pathlib import Path
 
@@ -15,6 +17,22 @@ if (config.server.host != "127.0.0.1" or config.firestore.enabled
         or config.master_password != "e2e-test-master"
         or config.auth.google.client_id):
     raise RuntimeError("Expected a disposable loopback configuration")
+
+if ready_file := os.environ.get("E2E_READY_FILE"):
+    import uvicorn
+
+    def run_with_ready_port(app, **options):
+        # Keep the reserved socket open throughout startup. A different
+        # local server cannot take the port between discovery and launch.
+        with socket.create_server(("127.0.0.1", 0), backlog=256) as listener:
+            ready = Path(ready_file)
+            pending = ready.with_suffix(".pending")
+            options["port"] = listener.getsockname()[1]
+            pending.write_text(str(options["port"]), encoding="ascii")
+            pending.replace(ready)
+            uvicorn.Server(uvicorn.Config(app, **options)).run(sockets=[listener])
+
+    uvicorn.run = run_with_ready_port
 
 sys.argv = ["game_platform.main", "--config", str(config_path)]
 runpy.run_module("game_platform.main", run_name="__main__")

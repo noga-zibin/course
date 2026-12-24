@@ -29,6 +29,7 @@ def catalog_game(game: dict) -> Game:
             "rules_text": game["game_logic_rules"], "ui_text": game["game_ui_rules"],
             "tutorial": {"html": game["tutorial_html"], "text": game["tutorial_text"]},
             "translations": game["translations"],
+            "images": game.get("images", []),
         },
         created_at=dt.datetime.fromisoformat(game["created_at"]),
         updated_at=dt.datetime.fromisoformat(game["updated_at"]),

@@ -37,7 +37,8 @@ with tempfile.TemporaryDirectory() as tmp:
 
     store = JsonFileStore(Path(tmp) / "data.json")
     now = dt.datetime.now(dt.timezone.utc)
-    for project in ("chromium", "mobile"):
+    projects = () if os.environ.get("E2E_BLIND_PLAY") == "1" else ("chromium", "mobile")
+    for project in projects:
         # Match the two CI retries so each attempt gets an independent wallet.
         for attempt in range(3):
             # A retained verified session can claim a later visit day without

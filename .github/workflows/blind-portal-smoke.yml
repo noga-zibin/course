@@ -1,0 +1,64 @@
+name: Blind Portal playtest smoke
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    defaults:
+      run:
+        working-directory: game_platform
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: game_platform
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+          cache: pip
+          cache-dependency-path: game_platform/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: game_platform/frontends/portal/package-lock.json
+      - run: |
+          pip install -r requirements.txt
+          npm ci
+          npm --prefix frontends/portal ci
+          npm run build:portal
+          npx playwright install --with-deps chromium
+      - name: Load a disposable Tic-tac-toe catalog
+        run: |
+          mkdir "$RUNNER_TEMP/blind-portal"
+          PYTHONPATH=.. python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          from game_platform.declarative_ui import client_document
+
+          bundle = json.loads(Path("frontends/portal/src/core/bundled-tictactoe.json").read_text())
+          fixture = {
+              **bundle, "id": "blind-smoke-tictactoe",
+              "code": client_document(bundle["declarative_ui"]),
+              "allows_join_mid_match": False, "allows_leave_mid_match": False,
+              "tutorial_text": "", "tutorial_html": "",
+              "created_at": "2026-01-01T00:00:00+00:00", "updated_at": "2026-01-01T00:00:00+00:00",
+          }
+          output = Path(os.environ["RUNNER_TEMP"]) / "blind-portal" / "catalog.json"
+          output.write_text(json.dumps([fixture]))
+          PY
+      - run: node audit/blind-play-smoke.mjs "$RUNNER_TEMP/blind-portal/catalog.json" "$RUNNER_TEMP/blind-portal"
+      - uses: actions/upload-artifact@v4
+        if: '!cancelled()'
+        with:
+          name: blind-portal-tictactoe
+          path: |
+            ${{ runner.temp }}/blind-portal/*/events.jsonl
+            ${{ runner.temp }}/blind-portal/*/*.jpg
+          retention-days: 14

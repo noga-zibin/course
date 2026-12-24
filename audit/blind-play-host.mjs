@@ -1,0 +1,371 @@
+// Trusted host process. The reviewer receives only the JSON-lines interface;
+// neither its setup file nor its private evidence is visible to the reviewer.
+import {spawn} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {createRequire} from 'node:module';
+import {appendFile, mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {createInterface} from 'node:readline';
+import {fileURLToPath} from 'node:url';
+import {setTimeout as delay} from 'node:timers/promises';
+import {isDeepStrictEqual} from 'node:util';
+import {observePage} from './blind-play-observation.mjs';
+
+const require = createRequire(import.meta.url);
+const root = fileURLToPath(new URL('../', import.meta.url));
+const modes = new Set(['computer', 'pass_and_play', 'multiplayer']);
+const keys = new Set([
+  'Tab', 'Shift+Tab', 'Enter', 'Space', 'Escape', 'ArrowUp', 'ArrowDown',
+  'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End',
+]);
+const childEnvironment = Object.fromEntries(
+  Object.entries(process.env).filter(([key]) => ['PATH', 'LANG', 'TZ'].includes(key)),
+);
+const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+const fail = () => { throw new Error('Blind play request unavailable'); };
+const bounded = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
+const gameId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,96}$/.test(value);
+const inviteCode = value => typeof value === 'string' && /^[a-z]{4}$/.test(value);
+
+class UnsupportedSetup extends Error {}
+
+function setupOf(settings, game) {
+  const {mode, players, width = 390, height = 844, mobile = true} = settings;
+  const allowed = settings.allowed_seats ?? [1];
+  const seats = mode === 'multiplayer' ? players : 1;
+  if (!modes.has(mode) || !bounded(players, 1, 10) ||
+      !game.allowed_player_counts?.includes(players) || (mode !== 'pass_and_play' && players < 2) ||
+      (game.supported_match_kinds && !game.supported_match_kinds.includes(mode))) {
+    throw new UnsupportedSetup('The pinned game does not offer the assigned match kind and roster.');
+  }
+  if (!gameId(game.id) || !bounded(game.version, 1, Number.MAX_SAFE_INTEGER) ||
+      game.renderer_type !== 'declarative' ||
+      !bounded(width, 300, 1920) || !bounded(height, 300, 1200) || typeof mobile !== 'boolean' ||
+      !Array.isArray(allowed) || !allowed.includes(1) || new Set(allowed).size !== allowed.length ||
+      allowed.some(seat => !bounded(seat, 1, seats))) fail();
+  return {mode, players, width, height, mobile, seats, allowed};
+}
+
+function startDisposableServer(catalog, directory) {
+  const ready = path.join(directory, 'ready');
+  const child = spawn(process.env.E2E_PYTHON || 'python3', ['e2e/start-server.py'], {
+    cwd: root,
+    detached: true,
+    stdio: 'ignore',
+    env: {...childEnvironment, HOME: directory, TMPDIR: directory, PYTHONDONTWRITEBYTECODE: '1',
+      E2E_BLIND_PLAY: '1', E2E_GAME_CATALOG: catalog, E2E_READY_FILE: ready},
+  });
+  let exited = false;
+  child.once('error', () => { exited = true; });
+  child.once('exit', () => { exited = true; });
+  const stop = () => {
+    exited = true;
+    try { process.kill(-child.pid, 'SIGTERM'); } catch {}
+  };
+  async function origin() {
+    const deadline = Date.now() + 60_000;
+    while (!exited && Date.now() < deadline) {
+      try {
+        const port = Number(await readFile(ready, 'ascii'));
+        if (!bounded(port, 1, 65535)) fail();
+        const origin = `http://127.0.0.1:${port}`;
+        const health = await fetch(origin + '/health', {signal: AbortSignal.timeout(1000), redirect: 'error'});
+        if (health.ok) return origin;
+      } catch {}
+      await delay(150);
+    }
+    fail();
+  }
+  return {origin, stop};
+}
+
+async function validateLoadedGame(origin, game) {
+  const response = await fetch(`${origin}/games/${game.id}/versions/${game.version}`, {
+    signal: AbortSignal.timeout(10_000), redirect: 'error',
+  });
+  if (!response.ok) fail();
+  const loaded = await response.json();
+  const fields = [
+    'id', 'version', 'name', 'description', 'server_code', 'code', 'game_schemas',
+    'declarative_ui', 'allowed_player_counts', 'supported_match_kinds', 'all_state_public',
+    'pass_and_play_handoff', 'walkthrough', 'translations', 'game_logic_rules',
+    'game_ui_rules', 'tutorial_html', 'tutorial_text', 'match_display',
+  ];
+  if (fields.some(field => !isDeepStrictEqual(loaded[field] ?? null, game[field] ?? null))) fail();
+}
+
+function gesture(command, width, height) {
+  function point(value) {
+    if (value === null || typeof value !== 'object' ||
+        !bounded(value.x, 0, width - 1) || !bounded(value.y, 0, height - 1)) fail();
+    return {x: value.x, y: value.y};
+  }
+  const {action} = command;
+  if (action === 'tap') return {action, ...point(command)};
+  if (action === 'drag') return {action, from: point(command.from), to: point(command.to)};
+  if (action === 'scroll') {
+    if (!bounded(command.deltaX, -1200, 1200) || !bounded(command.deltaY, -1200, 1200)) fail();
+    return {action, ...point(command), deltaX: command.deltaX, deltaY: command.deltaY};
+  }
+  if (action === 'key' && keys.has(command.key)) return {action, key: command.key};
+  fail();
+}
+
+async function drag(page, touch, from, to) {
+  if (!touch) {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    try {
+      await page.mouse.move(to.x, to.y, {steps: 8});
+    } finally {
+      await page.mouse.up();
+    }
+    return;
+  }
+  const send = (type, points) => touch.send('Input.dispatchTouchEvent', {type, touchPoints: points});
+  await send('touchStart', [{...from, id: 1}]);
+  try {
+    for (let step = 1; step <= 8; step++) {
+      await send('touchMove', [{
+        x: from.x + (to.x - from.x) * step / 8,
+        y: from.y + (to.y - from.y) * step / 8,
+        id: 1,
+      }]);
+    }
+  } finally {
+    await send('touchEnd', []);
+  }
+}
+
+async function perform({page, touch}, command) {
+  if (command.action === 'tap') {
+    await (touch ? page.touchscreen.tap(command.x, command.y) : page.mouse.click(command.x, command.y));
+  } else if (command.action === 'drag') {
+    await drag(page, touch, command.from, command.to);
+  } else if (command.action === 'key') {
+    await page.keyboard.press(command.key);
+  } else if (touch) {
+    await touch.send('Input.synthesizeScrollGesture', {
+      x: command.x, y: command.y, xDistance: -command.deltaX,
+      yDistance: -command.deltaY, gestureSourceType: 'touch',
+    });
+  } else {
+    await page.mouse.move(command.x, command.y);
+    await page.mouse.wheel(command.deltaX, command.deltaY);
+  }
+}
+
+async function run({browser, origin, setup, game, record, evidence}) {
+  const {width, height, mobile, seats, allowed} = setup;
+  const sessions = new Map();
+  const observedMatches = new Map();
+  const uiMilestones = new Set();
+  const pending = new Set();
+  let lobby = null;
+  let seat = 1;
+  let screenshotNumber = 0;
+  let sequence = 0;
+  let evidenceError;
+
+  function watchMatchResponse(response, participant) {
+    const url = new URL(response.url());
+    if (url.origin !== origin || response.request().method() !== 'POST' ||
+        !/^\/(?:matches(?:\/single-player-sync|\/[^/]+\/(?:moves|join))?|invites\/[^/]+\/accept)$/.test(url.pathname) ||
+        !response.ok()) return;
+    const actionNumber = sequence;
+    const task = (async () => {
+      const match = await response.json().catch(() => null);
+      if (!match || match.game_id !== game.id || match.game_version !== game.version ||
+          match.match_kind !== setup.mode || !gameId(match.id) ||
+          !Array.isArray(match.players) || !bounded(match.move_count, 0, Number.MAX_SAFE_INTEGER)) return;
+      if (setup.mode === 'multiplayer' && match.target_player_count === setup.players &&
+          participant === 1 && url.pathname === '/matches' && inviteCode(match.invite_code)) {
+        lobby = {id: match.id, code: match.invite_code};
+      }
+      if (setup.mode === 'multiplayer' && match.id !== lobby?.id) return;
+      const prior = observedMatches.get(match.id);
+      if (prior && (prior.count > match.move_count ||
+          (prior.count === match.move_count && prior.seats === match.players.length &&
+           prior.status === match.status))) return;
+      observedMatches.set(match.id, {count: match.move_count, seats: match.players.length, status: match.status});
+      const finished = match.status === 'over' && match.end_reason === 'finished' &&
+        match.move_count > 0 && match.players.length === setup.players;
+      await record({
+        kind: finished ? 'match_finished' : 'match_update',
+        match: digest(match.id).slice(0, 20), mode: match.match_kind, seats: match.players.length,
+        moves: match.move_count, status: match.status, sequence: actionNumber,
+        ...(finished && typeof match.outcome?.kind === 'string' ? {outcome: match.outcome.kind} : {}),
+      });
+    })();
+    pending.add(task);
+    void task.catch(error => { evidenceError = error; }).finally(() => pending.delete(task));
+  }
+
+  async function openSession(participant, destination) {
+    const response = await fetch(origin + '/users', {
+      method: 'POST', headers: {'content-type': 'application/json'}, redirect: 'error',
+      body: JSON.stringify({display_name: `Player ${participant}`}), signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) fail();
+    const user = await response.json();
+    const context = await browser.newContext({
+      viewport: {width, height}, hasTouch: mobile, isMobile: mobile,
+      locale: 'en-US', deviceScaleFactor: 1, serviceWorkers: 'block', acceptDownloads: false,
+    });
+    await context.route('**/*', route => {
+      const url = new URL(route.request().url());
+      return url.origin === origin || ['blob:', 'data:'].includes(url.protocol) ? route.continue() : route.abort();
+    });
+    await context.routeWebSocket('**/*', socket => {
+      const url = new URL(socket.url());
+      if (`http://${url.host}` === origin && url.protocol === 'ws:' && url.pathname === '/v2/live') {
+        socket.connectToServer();
+      } else socket.close();
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(10_000);
+    context.on('page', popup => { if (popup !== page) void popup.close().catch(() => {}); });
+    page.on('dialog', dialog => { void dialog.dismiss().catch(() => {}); });
+    page.on('response', resp => watchMatchResponse(resp, participant));
+    await page.addInitScript(({account, allowedOrigin}) => {
+      if (window !== window.top || window.location.origin !== allowedOrigin) return;
+      localStorage.setItem('game-platform.accounts.v1', JSON.stringify([account]));
+      localStorage.setItem('game-platform.current-account.v1', account.id);
+    }, {account: user, allowedOrigin: origin});
+    await page.goto(origin + destination, {waitUntil: 'domcontentloaded'});
+    const touch = mobile ? await context.newCDPSession(page) : null;
+    sessions.set(participant, {page, touch});
+    return page;
+  }
+
+  const owner = await openSession(1, `/portal#game=${game.id}`);
+  await owner.locator('[data-testid="play-pass"],[data-testid="play-computer"],[data-testid="play-online"]')
+    .first().waitFor({state: 'attached', timeout: 30_000});
+  for await (const line of createInterface({input: process.stdin, crlfDelay: Infinity})) {
+    sequence++;
+    try {
+      if (line.length > 4096 || evidenceError) fail();
+      const command = JSON.parse(line);
+      if (command.action === 'switch_seat') {
+        const next = command.seat;
+        if (!allowed.includes(next)) fail();
+        if (!sessions.has(next)) {
+          if (!lobby) fail();
+          // Use the participant view for the invite. Joining still requires
+          // the reviewer to use the Portal button.
+          await openSession(next, `/portal#match=${lobby.id}`);
+        }
+        seat = next;
+        await sessions.get(seat).page.bringToFront();
+        await record({kind: 'switch_seat', seat, sequence});
+        process.stdout.write('{"ok":true}\n');
+      } else if (command.action === 'observe') {
+        const {page} = sessions.get(seat);
+        if (new URL(page.url()).origin !== origin) fail();
+        const {screenshot, ...view} = await observePage(page);
+        const ordinal = screenshotNumber + 1;
+        const image = `frame-${String(ordinal).padStart(5, '0')}.jpg`;
+        const events = [{kind: 'observation', seat, sequence, ordinal, image, digest: digest(screenshot), ...view}];
+        const milestones = [];
+        const caption = page.getByTestId('walkthrough-text');
+        if (!uiMilestones.has('walkthrough_finished') && await caption.isVisible() &&
+            await caption.textContent() === 'Match finished' &&
+            await page.getByTestId('walkthrough-exit-end').isVisible()) {
+          milestones.push('walkthrough_finished');
+          events.push({kind: 'walkthrough_finished', seat, sequence, ordinal, image});
+        }
+        const milestone = `finished_board:${seat}`;
+        if (!uiMilestones.has(milestone) && await page.getByTestId('finished-match').isVisible()) {
+          milestones.push(milestone);
+          events.push({kind: 'finished_board', seat, sequence, ordinal, image});
+        }
+        try {
+          await writeFile(path.join(evidence, image), screenshot, {mode: 0o600, flag: 'wx'});
+          await record(events);
+        } catch (error) {
+          evidenceError = error;
+          throw error;
+        }
+        screenshotNumber = ordinal;
+        for (const tag of milestones) uiMilestones.add(tag);
+        process.stdout.write(JSON.stringify({
+          ok: true, view: {seat, seats, ...view, screenshot: {
+            mime_type: 'image/jpeg', data: screenshot.toString('base64'),
+          }},
+        }) + '\n');
+      } else {
+        const session = sessions.get(seat);
+        if (new URL(session.page.url()).origin !== origin) fail();
+        const input = gesture(command, width, height);
+        await record({kind: 'gesture', seat, sequence, input});
+        await perform(session, input);
+        process.stdout.write('{"ok":true}\n');
+      }
+    } catch {
+      process.stdout.write('{"ok":false}\n');
+    }
+  }
+  await Promise.allSettled([...pending]);
+  if (evidenceError) fail();
+}
+
+async function main() {
+  process.umask(0o077);
+  if (process.argv.length !== 4) fail();
+  const setupPath = path.resolve(process.argv[2]);
+  const evidence = path.resolve(process.argv[3]);
+  const settings = JSON.parse(await readFile(setupPath, 'utf8'));
+  const input = await readFile(path.resolve(path.dirname(setupPath), settings.catalog));
+  if (input.length > 2_000_000) fail();
+  const catalog = JSON.parse(input);
+  if (!Array.isArray(catalog) || catalog.length !== 1) fail();
+  const [game] = catalog;
+  const setup = setupOf(settings, game);
+  await mkdir(evidence, {mode: 0o700});
+  const record = value => appendFile(path.join(evidence, 'events.jsonl'),
+    [].concat(value).map(entry => JSON.stringify(entry) + '\n').join(''), {mode: 0o600});
+  const directory = await mkdtemp(path.join(tmpdir(), 'blind-play-'));
+  let server;
+  let browser;
+  const stop = () => {
+    process.exitCode = 1;
+    server?.stop();
+    process.stdin.destroy();
+    void browser?.close().catch(() => {});
+  };
+  process.once('SIGTERM', stop);
+  process.once('SIGINT', stop);
+  try {
+    const fixed = path.join(directory, 'catalog.json');
+    await writeFile(fixed, input, {mode: 0o600, flag: 'wx'});
+    server = startDisposableServer(fixed, directory);
+    const origin = await server.origin();
+    await validateLoadedGame(origin, game);
+    const {chromium} = require('playwright');
+    browser = await chromium.launch({env: {
+      ...childEnvironment, HOME: directory, TMPDIR: directory,
+      XDG_CACHE_HOME: directory, XDG_CONFIG_HOME: directory,
+    }});
+    const asset = await readFile(path.join(root, 'static/app/entry.json'));
+    await record({kind: 'setup', game: game.id, version: game.version, catalog_sha256: digest(input),
+      staged_inputs_hash: game.staged_inputs_hash, snapshot_source_sha256: game.snapshot_source_sha256,
+      portal_assets_sha256: digest(asset), ...setup});
+    await run({browser, origin, setup, game, record, evidence});
+  } finally {
+    try { await browser?.close(); } finally {
+      server?.stop();
+      process.off('SIGTERM', stop);
+      process.off('SIGINT', stop);
+      await rm(directory, {recursive: true, force: true});
+    }
+  }
+}
+
+main().catch(error => {
+  // Only the trusted launcher sees failures on stderr. Reviewer protocol
+  // errors remain generic and never include Playwright/network diagnostics.
+  process.stderr.write((error instanceof UnsupportedSetup
+    ? error.message : 'Blind Portal host failed to start or persist its evidence.') + '\n');
+  process.exitCode = 1;
+});
