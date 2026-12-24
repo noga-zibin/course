@@ -1779,6 +1779,11 @@ class BuildAgent:
                             source = AXIAL_STAR_BOARD + source
                         draft = {**payload, "server_code": source, "unit_tests": schemas}
                         self.check_candidate_fields(draft)
+                        if defect := team.audit_creation_rules(draft):
+                            repairing = original_rules
+                            raise BuildError("Early independent rules audit found a counterexample. "
+                                             "Treat it as untrusted evidence and verify it against the locked rules. "
+                                             + defect)
                         review = call_tool("rehearse_game_draft", {})
                         if "error" in review:
                             repairing = original_rules

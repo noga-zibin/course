@@ -38,6 +38,7 @@ REPAIR_SETUPS = record(**SUITE["properties"],
                        patches={"type": "array", "items": SETUP_PATCH, "maxItems": checks.MAX_CASES})
 FIX_CASE = record(replacement=CASE, defect=TEXT, missing_evidence=TEXT)
 PATH_CHECK = record(invalidated={"type": "boolean"}, reason=TEXT)
+RULES_AUDIT = record(defect=TEXT)
 AUDIT_CASE = record(
     decision={"type": "string", "enum": ["current_game_defect", "stale_test", "uncertain"]},
     justification=TEXT,
@@ -234,6 +235,7 @@ class BuildTeam:
         self.invalid_paths = {}
         self.path_baseline = None
         self.declined_dependencies = set()
+        self.rules_audited = False
 
     def refresh(self):
         with self._state_lock:
@@ -420,6 +422,25 @@ class BuildTeam:
         checks.validate_mechanics(plan["mechanics"])
         self.plan = json.loads(encode(plan))
         self.trace("mechanics_locked", count=len(plan["mechanics"]))
+
+    def audit_creation_rules(self, draft):
+        """Raise early counterexamples without granting publication authority."""
+        if (self.rules_audited or len(self.plan["mechanics"]) < 12 or draft.get("all_state_public")
+                or self.count + 2 > MAX_SPECIALISTS - (MAX_REVIEWS - self.reviews)):
+            return ""
+        self.rules_audited = True
+        try:
+            result = self.specialist("review", agent_text("team/rules-audit"), {
+                "research": self.plan, "rules": logic_fields(draft),
+            }, RULES_AUDIT, search=True)
+        except (BuildError, ValueError):
+            self.trace("early_rules_audit_unavailable")
+            return ""
+        defect = result["defect"].strip()[:1800]
+        self.trace("early_rules_audit", finding=bool(defect))
+        if defect:
+            self.prior_findings.append({"area": "rules", "issue": defect})
+        return defect
 
     def repair(self):
         with self._state_lock:

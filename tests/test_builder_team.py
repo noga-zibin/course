@@ -111,6 +111,22 @@ def test_walkthrough_evidence_cannot_follow_a_category_change(monkeypatch):
     build.check_candidate(original, original, *args)
 
 
+def test_early_rules_audit_runs_once_without_granting_publication():
+    def respond(instructions, prompt, **options):
+        assert options["security_review"] and options["schema"] is team.RULES_AUDIT
+        assert json.loads(prompt)["rules"] == {"server_code": "before", "all_state_public": False}
+        return json.dumps({"defect": "The last legal choice ends without settlement."})
+
+    build = host(respond)
+    build.lock({"mechanics": [f"Check action {i}" for i in range(12)]})
+    original = {"server_code": "before", "all_state_public": False}
+    assert not build.audit_creation_rules({**original, "all_state_public": True})
+    assert build.audit_creation_rules(original) == "The last legal choice ends without settlement."
+    assert not build.audit_creation_rules({**original, "server_code": "after"})
+    assert build.count == 1 and build.reviews == 0 and build.authorized is None
+    assert build.prior_findings == [{"area": "rules", "issue": "The last legal choice ends without settlement."}]
+
+
 def test_specialists_cannot_delegate_or_consume_the_review_reserve():
     calls = []
 
