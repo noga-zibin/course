@@ -93,7 +93,7 @@ def reserve_response(client, payload, deadline, context, web_search_required):
     if web_search:
         payload["max_tool_calls"] = 1
     else:
-        fields = ("model", "instructions", "input", "tools", "text", "reasoning", "truncation",
+        fields = ("model", "instructions", "input", "tools", "tool_choice", "text", "reasoning", "truncation",
                   "parallel_tool_calls")
         count = client.post(f"{RESPONSES}/input_tokens",
                             json={field: payload[field] for field in fields if field in payload},

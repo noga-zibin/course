@@ -112,6 +112,7 @@ def invoke(repo, prompt, contract, *, thread_file=None, run=None, images=(), sec
             "-c", 'model_providers.buildplay_feedback.env_key="BUILDPLAY_FEEDBACK_MODEL_TOKEN"',
             "-c", 'model_providers.buildplay_feedback.wire_api="responses"',
             "-c", "model_providers.buildplay_feedback.supports_websockets=false",
+            "-c", 'shell_environment_policy.filters.BUILDPLAY_FEEDBACK_MODEL_TOKEN="exclude"',
             "-c", "model_auto_compact_token_limit=922000",
         ])
     parent = os.environ.get("BUILDPLAY_FEEDBACK_PARENT")

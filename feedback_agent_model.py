@@ -23,7 +23,7 @@ TERMINAL = {"response.completed", "response.incomplete", "response.failed"}
 TOKEN_LIFETIME = 660  # A feedback unit is bounded to ten minutes.
 MAX_BODY = 32 * 1024 * 1024
 CLIENT_FIELDS = ("input", "instructions", "tools", "tool_choice", "reasoning", "text", "parallel_tool_calls")
-LOCAL_TOOLS = {"function", "custom", "namespace"}
+LOCAL_TOOLS = {"function", "custom", "namespace", "apply_patch"}
 WEB_TOOLS = {"web_search", "web_search_preview"}
 
 
@@ -51,7 +51,7 @@ def model_error(status, message, code):
 def payload_for(body):
     if (not isinstance(body, dict) or body.get("model") != MODEL or not isinstance(body.get("input"), list)
             or any(not isinstance(item, dict) or item.get("type") in
-                   {"prompt_cache_breakpoint", "configuration_update"} for item in body["input"])):
+                   {"prompt_cache_breakpoint", "configuration_update", "item_reference"} for item in body["input"])):
         raise ValueError("Invalid model request")
     tools = body.get("tools", [])
     if not isinstance(tools, list) or any(not isinstance(tool, dict) or tool.get("type") not in
@@ -72,7 +72,8 @@ def relay(api_key, credit_monitor, payload, context):
                           timeout=httpx.Timeout(120, connect=10))
     reservation = None
     try:
-        payload, reservation = reserve_response(client, payload, deadline, context, True)
+        search_required = payload.get("tool_choice") not in (None, "auto")
+        payload, reservation = reserve_response(client, payload, deadline, context, search_required)
         remote = client.send(client.build_request("POST", RESPONSES, json=payload), stream=True)
         remote.raise_for_status()
     except BaseException as exc:
