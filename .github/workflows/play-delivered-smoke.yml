@@ -59,6 +59,56 @@ jobs:
           "$buildtools" verify "$RUNNER_TEMP/play.apk"
       - name: Enable emulator acceleration
         run: sudo chmod a+rw /dev/kvm
+      - name: Prepare the emulator smoke script
+        run: |
+          cat > "$RUNNER_TEMP/play-delivered-smoke.sh" <<'BASH'
+          set -euo pipefail
+          if [ "${{ inputs.connected_launch }}" = true ]; then
+            adb install --no-streaming "$RUNNER_TEMP/play.apk"
+            adb shell monkey -p fun.buildplay -c android.intent.category.LAUNCHER 1
+            python3 - <<'PY'
+          import os
+          import pathlib
+          import subprocess
+          import time
+          import xml.etree.ElementTree as ET
+
+          output = pathlib.Path(os.environ["RUNNER_TEMP"]) / "play-phone"
+          output.mkdir(exist_ok=True)
+          for _ in range(15):
+              dump = subprocess.run(
+                  ["adb", "shell", "uiautomator", "dump", "/sdcard/play-connected.xml"],
+                  capture_output=True, timeout=12, check=False,
+              )
+              if dump.returncode == 0:
+                  xml = subprocess.check_output(
+                      ["adb", "exec-out", "cat", "/sdcard/play-connected.xml"], timeout=10,
+                  )
+                  (output / "connected-launch.xml").write_bytes(xml)
+                  nodes = ET.fromstring(xml).iter("node")
+                  if any(
+                      node.get("package") == "fun.buildplay"
+                      and ({node.get("text"), node.get("content-desc")} & {"Play as guest", "Games", "Account"})
+                      for node in nodes
+                  ):
+                      print("The exact Play-signed APK reached BuildPlay with network enabled.")
+                      break
+              time.sleep(2)
+          else:
+              raise SystemExit("No BuildPlay home or sign-in controls on the connected emulator.")
+          PY
+            exit 0
+          fi
+          adb shell svc wifi disable
+          adb shell svc data disable
+          adb install --no-streaming "$RUNNER_TEMP/play.apk"
+          python3 scripts/native-smoke.py fun.buildplay "$RUNNER_TEMP/play-phone"
+          adb shell am force-stop fun.buildplay
+          adb shell pm clear fun.buildplay
+          adb shell wm size 1600x2560
+          adb shell wm density 240
+          python3 scripts/native-smoke.py fun.buildplay "$RUNNER_TEMP/play-tablet"
+          BASH
       - name: Exercise the delivered APK on phone and tablet layouts
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -68,53 +118,7 @@ jobs:
           profile: pixel_6
           emulator-options: -no-window -gpu swiftshader -feature -Vulkan -no-snapshot -noaudio -no-boot-anim
           working-directory: frontends/portal
-          script: |
-            set -euo pipefail
-            if [ "${{ inputs.connected_launch }}" = true ]; then
-              adb install --no-streaming "$RUNNER_TEMP/play.apk"
-              adb shell monkey -p fun.buildplay -c android.intent.category.LAUNCHER 1
-              python3 - <<'PY'
-            import os
-            import pathlib
-            import subprocess
-            import time
-            import xml.etree.ElementTree as ET
-
-            output = pathlib.Path(os.environ["RUNNER_TEMP"]) / "play-phone"
-            output.mkdir(exist_ok=True)
-            for _ in range(15):
-                dump = subprocess.run(
-                    ["adb", "shell", "uiautomator", "dump", "/sdcard/play-connected.xml"],
-                    capture_output=True, timeout=12, check=False,
-                )
-                if dump.returncode == 0:
-                    xml = subprocess.check_output(
-                        ["adb", "exec-out", "cat", "/sdcard/play-connected.xml"], timeout=10,
-                    )
-                    (output / "connected-launch.xml").write_bytes(xml)
-                    nodes = ET.fromstring(xml).iter("node")
-                    if any(
-                        node.get("package") == "fun.buildplay"
-                        and ({node.get("text"), node.get("content-desc")} & {"Play as guest", "Games", "Account"})
-                        for node in nodes
-                    ):
-                        print("The exact Play-signed APK reached BuildPlay with network enabled.")
-                        break
-                time.sleep(2)
-            else:
-                raise SystemExit("No BuildPlay home or sign-in controls on the connected emulator.")
-            PY
-              exit 0
-            fi
-            adb shell svc wifi disable
-            adb shell svc data disable
-            adb install --no-streaming "$RUNNER_TEMP/play.apk"
-            python3 scripts/native-smoke.py fun.buildplay "$RUNNER_TEMP/play-phone"
-            adb shell am force-stop fun.buildplay
-            adb shell pm clear fun.buildplay
-            adb shell wm size 1600x2560
-            adb shell wm density 240
-            python3 scripts/native-smoke.py fun.buildplay "$RUNNER_TEMP/play-tablet"
+          script: bash "$RUNNER_TEMP/play-delivered-smoke.sh"
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
