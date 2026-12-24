@@ -112,15 +112,20 @@ fi
 # Keep every completed checkpoint for diagnosis even on failure. Never
 # substitute an automatic failure screenshot for a missing named capture.
 xcrun xcresulttool export attachments --path "$result" --output-path "$work/proofs"
-python3 - "$work/proofs" "$shots" <<'PY'
-import json, pathlib, re, shutil, sys
-folder, shots = map(pathlib.Path, sys.argv[1:])
+python3 - "$work/proofs" "$shots" "$sim" "$status" <<'PY'
+import json, os, pathlib, re, shutil, subprocess, sys
+folder, shots = map(pathlib.Path, sys.argv[1:3])
+sim, status = sys.argv[3:]
 flow = pathlib.Path('scripts/chat-visual/flow.yaml').read_text()
 expected = set(re.findall(r'^\s*- takeScreenshot: (\S+)$', flow, re.M))
 saved = set()
+audio_ready = 0
 for test in json.loads((folder/'manifest.json').read_text()):
     for item in test['attachments']:
         name = item.get('suggestedHumanReadableName', '')
+        if name.startswith('chat-proof-tablet-audio-ready_'):
+            audio_ready += 1
+            continue
         if name.startswith('chat-frame-failure_'):
             shutil.copyfile(folder/item['exportedFileName'], shots/'failure.png')
             continue
@@ -133,6 +138,16 @@ for test in json.loads((folder/'manifest.json').read_text()):
         stage = matches[0]
         shutil.copyfile(folder/item['exportedFileName'], shots/(stage+'.png'))
         saved.add(stage)
+if status == '0' and os.environ['DEVICE'] == 'ipad' and os.environ.get('MATCHED_SIZES') == 'true':
+    stage = '07-audio-viewer'
+    if audio_ready != 1 or expected - saved != {stage}:
+        sys.exit('Expected one final Quick Look receipt and every earlier checkpoint')
+    # Capture the still-open player through CoreSimulator. Use the same
+    # required filename, size validation and approved pixel comparison.
+    pending = folder/(stage+'.png')
+    subprocess.run(['xcrun', 'simctl', 'io', sim, 'screenshot', str(pending)], check=True, timeout=30)
+    shutil.move(pending, shots/pending.name)
+    saved.add(stage)
 if saved != expected:
     print((folder/'manifest.json').read_text()[:1300])
     sys.exit('Missing checkpoints: '+str(sorted(expected-saved)))

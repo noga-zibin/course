@@ -620,6 +620,16 @@ final class ChatTests: XCTestCase {
         // Let it fade before the single full-screen capture.
         Thread.sleep(forTimeInterval: 12)
         XCTAssertTrue(title.exists, "Quick Look closed before the audio capture")
-        capture("07-audio-viewer", settle: 0)
+        if !standalone && profile == "ipad" {
+            // In 51487817566 Quick Look was ready, but XCTest's screen
+            // request timed out. This last step leaves the player open for
+            // a single capture from the host after the test succeeds.
+            let ready = XCTAttachment(string: "Quick Look is open for the final capture")
+            ready.name = "chat-proof-tablet-audio-ready"
+            ready.lifetime = .keepAlways
+            add(ready)
+        } else {
+            capture("07-audio-viewer", settle: 0)
+        }
     }
 }
