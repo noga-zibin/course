@@ -431,15 +431,15 @@ def checked_result(result, contactable, *, handled_reply=False, current_state=No
 
 def verify_authority(result, policy):
     if result["scope"] not in ("routine", "game_change", "substantial", "player_experience_concern", "no_change"):
-        raise ValueError("Unknown change scope")
+        raise ReviewResultError("Unknown change scope")
     if result["scope"] == "no_change" and result["commit"] and result["state"] != "verified":
-        raise ValueError("Unexpected implementation commit")
+        raise ReviewResultError("Unexpected implementation commit")
     approval_needed = (policy["authorization_declined"] or policy["authorization_pending"]
                        or (result["scope"] in ("player_experience_concern", "substantial")
                            and not (policy["explicitly_authorized"] or policy.get("preauthorized"))))
     if approval_needed and result["scope"] != "no_change" and (
             result["changes_summary"].strip() or result["commit"] or result["state"] in ("closed", "verified")):
-        raise ValueError("Implementation requires a trusted approver decision")
+        raise ReviewResultError("Implementation requires a trusted approver decision")
 
 
 def finish(state, job, delivery=None, *, event="review completed"):
@@ -540,7 +540,7 @@ def verify_publication(repo, result, api):
     if result["commit"]:
         agent.git(repo, "fetch", "origin", "main")
         if not review.includes_revision({"repository_path": str(repo)}, result["commit"], "origin/main"):
-            raise ValueError("Commit not on main")
+            raise ReviewResultError("Commit not on main")
     if result["state"] == "verified":
         live = review.live_web_revision(api)
         if not live or not review.includes_revision({"repository_path": str(repo)}, result["commit"], live):
