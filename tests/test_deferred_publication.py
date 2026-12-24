@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from dataclasses import replace
+import json
 
 import pytest
 
@@ -58,6 +59,77 @@ def test_deferred_play_needs_explicit_release_and_does_not_replace_manual_eviden
     assert released["status"] == "published"
     assert api.ok("POST", publish, json=candidate) == released
     assert api.ok("GET", "/games/" + released["game_id"])["name"] == BODY["name"]
+
+
+def test_deferred_replay_retains_accepted_attempts_with_the_published_version(api):
+    from game_platform.ui_authoring import progress_ref
+
+    candidate = submit(api)
+    common = {"submission_id": candidate["submission_id"]}
+    play = "/game-test/play"
+    store = api.client.app.state.platform._store
+    ref = progress_ref(store, candidate["submission_id"])
+    replay = ref.collection("replay")
+    add = {"type": "tap", "id": "add"}
+    assert api.ok("POST", "/game-test/server-check", json=common)["passed"]
+    report = api.ok("POST", play, json={**common, "suggest": True})
+    assert report["suggested_events"]
+    assert len(json.loads(store.raw_get(replay.document("00000000"))["text"])) == 1
+    start = {**common, "revision": report["revision"]}
+    rejected = {**start, "events": [add, {"type": "tap", "id": "unknown"}]}
+    assert api.request("POST", play, json=rejected).status_code == 422
+    assert store.raw_get(replay.document("00000001")) is None
+    report = api.ok("POST", play, json={**start, "events": [add]})
+    stale = api.ok("POST", play, json={**start, "events": [add]})
+    assert stale["stale_revision"]
+    assert store.raw_get(replay.document("00000002")) is None
+
+    report = api.ok("POST", play, json={**common, "revision": report["revision"], "restart": True})
+    for _ in traces.RESOLUTIONS:
+        report = api.ok("POST", play, json={**common, "revision": report["revision"], "events": [add] * 4})
+        assert report["events_applied"] == 3
+    assert report["status"] == "review"
+    first_scenario = []
+    for revision in range(report["revision"] + 1):
+        batch = store.raw_get(replay.document(f"{revision:08d}"))
+        assert not batch["truncated"]
+        first_scenario.extend(row for row in json.loads(batch["text"]) if row["scenario"] == 0)
+    initial = [row for row in first_scenario if row["attempt"] == 0]
+    assert [row["kind"] for row in initial] == ["start", "event", "move"]
+    finished = [row for row in first_scenario if row["attempt"] == 1]
+    assert [row["kind"] for row in finished] == ["start", "event", "move", "event", "move",
+                                                 "event", "move", "completed"]
+    assert finished[0]["seed"] != initial[0]["seed"]
+    assert finished[0]["players"][0]["id"] == "authoring-seat-0"
+    assert [row["move"] for row in finished if row["kind"] == "move"] == [{"add": 1}] * 3
+    assert finished[-1]["terminal"] is True and finished[-1]["outcome"] == report["completed"][0]["outcome"]
+    assert store.raw_get(ref).get("game_id") is None
+    released = api.ok("POST", "/game-test/publish", json=candidate)
+    saved = store.raw_get(ref)
+    assert saved["game_id"] == released["game_id"] and saved["version"] == released["version"]
+    assert saved["replay"]["format"] == 1 and not saved["replay"]["truncated"]
+
+
+def test_replay_records_automatic_computer_moves_before_the_first_human_event():
+    from game_platform.agent_import import GameImport
+    from game_platform.ui_authoring import Play, ReplayBatch
+
+    code = BODY["server_code"].replace(
+        "}:{state:{n},turn:[ctx.players[0].id]}", "}:{state:{n},turn:[ctx.players[n%2].id]}",
+    )
+    body = GameImport.model_validate({**BODY, "allowed_player_counts": [2],
+                                      "supported_match_kinds": ["computer"], "server_code": code})
+    replay = ReplayBatch(4096)
+    runner = Play(body, {"index": 1, "attempt": 0, "completed": []}, replay)
+    runner.start()
+    assert runner.events([{"type": "tap", "id": "add"}]) == 1
+    rows = [json.loads(line) for line in replay.entries]
+    assert rows[0]["players"][0]["kind"] == "computer"
+    assert rows[1] == {"kind": "move", "scenario": 1, "attempt": 0, "seat": 0, "ply": 0,
+                       "seed": rows[0]["seed"], "move": {"add": 1}, "source": "computer"}
+    assert rows[2]["kind"] == "event" and rows[2]["seat"] == 1
+    assert rows[3]["source"] == "ui" and rows[3]["ply"] == 1
+    assert rows[4]["kind"] == "completed" and rows[4]["terminal"] is False
 
 
 def test_deferred_partial_edit_preserves_artifacts_and_rejects_a_stale_target(api):

@@ -15,6 +15,44 @@ from game_platform.game_logic import GameLogicError, InvalidMoveError
 from game_platform.game_ui_actions import Action, check_event, exercise_opening_bid, scene_event, ui_message
 
 MAX_PLAY_EVENTS = 16
+MAX_REPLAY_BATCH_BYTES = 512 * 1024
+MAX_REPLAY_BYTES = 32 * 1024 * 1024
+
+
+class ReplayBatch:
+    """Append an ordered batch under the submission's private progress row.
+
+    Group entries by scenario and attempt. A start and completed marker
+    bracket a replay. Truncation disqualifies evidence that spans that batch.
+    The parent row records the game and version on explicit publication.
+    """
+
+    def __init__(self, remaining):
+        self.remaining = min(remaining, MAX_REPLAY_BATCH_BYTES)
+        self.entries = []
+        self.truncated = False
+
+    def record(self, entry):
+        if self.remaining < 3:
+            self.truncated = True
+            return
+        # ASCII JSON makes the length a UTF-8 byte count and keeps even nested
+        # move objects independent of Firestore's nested-field restrictions.
+        encoded = json.dumps(entry, separators=(",", ":"))
+        cost = len(encoded) + (1 if self.entries else 2)
+        if cost > self.remaining:
+            self.truncated = True
+            return
+        self.entries.append(encoded)
+        self.remaining -= cost
+
+    def write(self, store, ref, revision):
+        if not self.entries:
+            return 0
+        text = "[" + ",".join(self.entries) + "]"
+        store.raw_put(ref.collection("replay").document(f"{revision:08d}"),
+                      {"text": text, "truncated": self.truncated})
+        return len(text)
 
 
 class PlayIn(BaseModel):
@@ -68,16 +106,22 @@ def scenario_goal(item):
 
 
 class Play:
-    def __init__(self, body, progress):
+    def __init__(self, body, progress, replay=None):
         self.body = body
         self.progress = progress
         self.plan = scenarios(body)
         self.logic = ContractLogic(body.server_code, body.unit_tests)
         self.ui = DeclarativeLogic(body.declarative_ui)
+        self.replay = replay
 
     @property
     def current(self):
         return self.plan[self.progress["index"]]
+
+    def record(self, kind, **fields):
+        if self.replay is not None:
+            self.replay.record({"kind": kind, "scenario": self.progress["index"],
+                                "attempt": self.progress["attempt"], **fields})
 
     def start(self):
         self.progress.pop("retry_policy", None)
@@ -96,6 +140,8 @@ class Play:
         self.check_turn(result, -1)
         self.progress.update(ctx=ctx, seed=seed, result=result, locals=[None] * len(players),
                              failure=None, action_count=0)
+        self.record("start", seed=seed, players=players, pot=ctx["pot"],
+                    configuration=item, goal=scenario_goal(item))
         self.prepare_turn()
 
     def seat(self):
@@ -113,11 +159,14 @@ class Play:
     def apply_move(self, seat, move):
         p = self.progress
         ctx = p["ctx"]
+        seed = (p["seed"] + ctx["move_count"]) % 2**32
         result = self.logic.call(
             "applyMove", p["result"]["state"], ctx["players"][seat]["id"], move,
-            ctx=ctx, seed=(p["seed"] + ctx["move_count"]) % 2**32,
+            ctx=ctx, seed=seed,
         )
         self.check_turn(result, ctx["move_count"])
+        self.record("move", seat=seat, ply=ctx["move_count"], seed=seed, move=move,
+                    source="computer" if ctx["players"][seat]["kind"] == "computer" else "ui")
         p["result"] = result
         ctx["move_count"] += 1
 
@@ -158,6 +207,7 @@ class Play:
             frame = self.ui.reduce({"type": "ui_event", "event": event, "state_changed": p["message"]},
                                    p["locals"][seat])
             self.set_frame(seat, frame)
+            self.record("event", seat=seat, event=event)
             applied += 1
             p["action_count"] += 1
             if "make_move" in frame:
@@ -182,6 +232,8 @@ class Play:
                 if outcome.get("kind") != "win" or target not in outcome["winner_ids"]:
                     p["failure"] = f"The result did not meet the goal for player index {goal['player_index']}. Restart this scenario."
                     return True
+            self.record("completed", moves=p["ctx"]["move_count"], outcome=outcome or None,
+                        terminal=result["turn"] is None)
             p["completed"].append({"scenario": p["index"], "moves": p["ctx"]["move_count"],
                                    "outcome": outcome or None})
             p.update(index=p["index"] + 1, attempt=0)
@@ -389,6 +441,10 @@ def play(store, submission, body, payload, *, target_revision=None):
         policy = _long_retry_policy(store, ref, body, payload.revision)
     with store.atomic():
         row = store.raw_get(ref)
+        replay_info = row.get("replay") if row else None
+        if row is None and submission.get("defer_publication"):
+            replay_info = {"format": 1, "bytes": 0, "truncated": False}
+        replay = ReplayBatch(MAX_REPLAY_BYTES - replay_info["bytes"]) if replay_info else None
         if row is None:
             if payload.revision is not None or events or payload.restart:
                 raise ValueError("Start the test with no revision or events")
@@ -398,14 +454,14 @@ def play(store, submission, body, payload, *, target_revision=None):
                 raise ValueError("Run the server check and wait for it to pass first")
             progress = {"index": 0, "attempt": 0, "revision": 0, "completed": [],
                         "target_revision": target_revision}
-            runner = Play(body, progress)
+            runner = Play(body, progress, replay)
             runner.start()
         else:
             progress = json.loads(traces._read_chunks(store, ref, row["chunks"]))
             if row.get("game_id"):
                 return progress, {"status": "published", "game_id": row["game_id"], "name": body.name,
                                   "version": row["version"], "completed": progress["completed"]}
-            runner = Play(body, progress)
+            runner = Play(body, progress, replay)
             if (not events and not payload.restart) or progress["index"] == len(runner.plan):
                 return progress, runner.response()
             if payload.revision != progress["revision"]:
@@ -422,7 +478,12 @@ def play(store, submission, body, payload, *, target_revision=None):
             progress["revision"] += 1
         complete = progress["index"] == len(runner.plan)
         chunks = traces._write_chunks(store, ref, traces.canonical_json(progress))
-        store.raw_put(ref, {"chunks": chunks, "complete": complete})
+        updated = {"chunks": chunks, "complete": complete}
+        if replay is not None:
+            written = replay.write(store, ref, progress["revision"])
+            updated["replay"] = {**replay_info, "bytes": replay_info["bytes"] + written,
+                                 "truncated": replay_info["truncated"] or replay.truncated}
+        store.raw_put(ref, updated)
     response = runner.response()
     if events:
         response["events_applied"] = applied
