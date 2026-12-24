@@ -1373,8 +1373,8 @@ export class PortalStore {
     else if (selected.match_kind === 'multiplayer' && selected.status === 'waiting_for_players' && !selected.random_opponent) {
       try {
         const waiting = await this.readMatchForOpen(selected.id,stillSelected);
-        if (!waiting) return;
-        match = waiting;
+        if (!waiting || !stillSelected()) return;
+        match = await this.cache(`/matches/${encodeURIComponent(selected.id)}`, waiting);
       } catch (error) {
         guard();
         if (!stillSelected() || deletedMatch(this.data,selected.id)) return;

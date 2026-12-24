@@ -245,6 +245,26 @@ test('an open private lobby disappears with a notice when the host cancels it',a
   }finally{f.restore();}
 });
 
+test('an open private lobby retains the started board after refreshing',async()=>{
+  const f=await fixture();
+  try{
+    const waiting={...cloudMatch('waiting'),status:'waiting_for_players' as const,move_count:0};
+    f.registry.set(waiting.id,waiting);
+    await f.bootstrap();
+    await f.store.actions.selectMatch(waiting.id);
+    assert.equal(f.store.getSnapshot().selectedMatch?.status,'waiting_for_players');
+
+    const started={...waiting,status:'ongoing' as const,turn_of_player_indices:[0],updated_at:'2026-01-03T00:00:00Z'};
+    f.registry.set(waiting.id,started);
+    await f.store.actions.refreshMatch();
+
+    assert.equal(f.store.getSnapshot().selectedMatch?.status,'ongoing');
+    assert.deepEqual(f.store.getSnapshot().selectedMatch?.turn_of_player_indices,[0]);
+    const saved=await f.repository.read('alice');
+    assert.equal(saved.responses[`/matches/${waiting.id}`].status,'ongoing');
+  }finally{f.restore();}
+});
+
 test('leaving a finished match the server has lost purges it instead of failing',async()=>{
   const f=await fixture();
   try{
