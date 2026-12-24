@@ -757,6 +757,7 @@ def test_trusted_rules_revision_still_requires_independent_review_and_preserves_
                 "unit_tests": {"cases": ["old"]}, "rules": "old"}
     revised = {**original, "server_code": "new rules", "rules": "more than a local correction " * 10,
                "unit_tests": {"cases": ["old", "new"]}}
+    mechanics = ["Resolve the revised scoring boundary"]
 
     calls = []
     def verify(draft, mechanics, cases, *, ui=False):
@@ -769,8 +770,12 @@ def test_trusted_rules_revision_still_requires_independent_review_and_preserves_
         if options["schema"] is team.SUITE:
             assert context["original_rules"] == "old"
             assert context["rules"]["rules"] == revised["rules"]
+            assert context["plan"]["mechanics"] == mechanics
             assert team.agent_text("team/revision") in instructions and context["player_messages"]
-            assert options["advance"](json.dumps({"cases": [{"script": "boundary"}], "defect": ""})) is None
+            advance = options["advance"]
+            _, schema = advance(json.dumps({"cases": [{"script": "boundary"}], "defect": ""}))
+            assert schema is team.SUITE
+            assert advance(json.dumps({"cases": [], "defect": ""})) is None
             return "{}"
         assert context["coverage"]["evidence"][0]["ui_path"] == ["confirmed"]
         assert context["cases"] == [{"script": "boundary"}]
@@ -788,6 +793,7 @@ def test_trusted_rules_revision_still_requires_independent_review_and_preserves_
     with pytest.raises(ValueError, match="original identity"):
         build.set_revision(original, dict(revised, game_id="other"), delegated=True)
     build.set_revision(original, revised, delegated=True)
+    build.lock({"mechanics": mechanics})
     with pytest.raises(ValueError, match="Unrelated change"):
         build.review(revised, {}, revision=True)
     assert calls == [False, True]
