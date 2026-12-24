@@ -593,7 +593,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
   const previousInviteRoute=useRef<{id:string;code?:string|null}|null>(null);
   useEffect(()=>{
     const match=p.selectedMatch;
-    if(Platform.OS!=='web'||!p.ready||!match)return;
+    if(Platform.OS!=='web'||!p.ready||!match||matchChatRoom)return;
     const link=playerLink(window.location.href,routeBase);
     const previous=previousInviteRoute.current;
     previousInviteRoute.current={id:match.id,code:match.invite_code};
@@ -601,7 +601,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
       || link?.kind==='invite'&&previous?.id===match.id&&link.id===previous.code
       || !link&&['/','/portal','/static/portal.html'].includes(window.location.pathname)&&!window.location.search)
       replaceMatchRoute(match);
-  },[p.ready,p.selectedMatch?.id,p.selectedMatch?.match_kind,p.selectedMatch?.cloud_pending,p.selectedMatch?.invite_code,p.selectedMatch?.random_opponent]);
+  },[p.ready,p.selectedMatch?.id,p.selectedMatch?.match_kind,p.selectedMatch?.cloud_pending,p.selectedMatch?.invite_code,p.selectedMatch?.random_opponent,matchChatRoom]);
   useEffect(()=>{
     if(!p.ready)return;
     const match = p.selectedMatch;
