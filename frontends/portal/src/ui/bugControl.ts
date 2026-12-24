@@ -9,6 +9,7 @@ export type BugButtonProps={
   menuExpanded?:boolean;
   history?:MatchHistoryControls;
   matchStatus?:string;
+  matchPending?:ReactNode;
   compactTurnNames?:string;
   matchClock?:ReactNode;
   focused?:boolean;

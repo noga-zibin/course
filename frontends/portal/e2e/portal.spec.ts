@@ -1141,6 +1141,7 @@ test('a genuinely finished local draw stays translated offline in detail and mat
   await expect(page.getByTestId('match-outcome')).toHaveText('Draw');
   await showFully(page.getByTestId('match-outcome'));
   await ensureMatchDetailsClosed(page);
+  await expect(page.getByTestId('finished-board-outcome')).toHaveText('Draw');
   // Spanish has never been downloaded in this fresh browser context.
   let localeWrites=0;
   page.on('request',request=>{
@@ -1161,6 +1162,7 @@ test('a genuinely finished local draw stays translated offline in detail and mat
   for(const name of [sharedCopy['Play again'].es,sharedCopy['Share match'].es]){
     await expect(page.getByRole('button',{name,exact:true})).toBeInViewport({ratio:1});
   }
+  await expect(page.getByTestId('finished-board-outcome')).toHaveText('Empate');
   await page.screenshot({path:info.outputPath('offline-spanish-finish.png')});
   await ensureMatchDetailsOpen(page);
   const outcome=page.getByTestId('match-outcome');
@@ -1426,4 +1428,13 @@ test('Daily Challenge lets players learn and practice before reserving the ranke
   await expect(page.getByTestId('game-stage')).toBeVisible();
   await expect(page.getByTestId('history-hint')).toHaveCount(0);
   expect(reservations).toEqual([challenge.date]);
+  const finishedActions=page.getByTestId('finished-board-actions');
+  const nextCell=page.locator('[aria-label^="Cell "][role="button"]:not([aria-disabled="true"])').first();
+  for(let turn=0;turn<5;turn++){
+    await expect(nextCell.or(finishedActions).first()).toBeVisible();
+    if(await finishedActions.isVisible())break;
+    await nextCell.click();
+  }
+  await expect(finishedActions.getByTestId('daily-seed-banner')).toHaveCount(1);
+  await expect(finishedActions.getByTestId('finished-board-outcome')).toHaveCount(0);
 });

@@ -1,3 +1,4 @@
+import {LoadingSpinner} from './ui/LoadingSpinner';
 import {useDestinations,EmbeddedPreview} from './ui/destinations';
 import {live} from './core/live';
 import {foreground, useLiveUpdates} from './ui/useLiveUpdates';
@@ -1005,9 +1006,9 @@ export default function App() {
   const matchStatus=p.replayIndex!==null?copyText('Move {v0} of {v1}',{v0:history.controls.position,v1:history.controls.total}):
     match?.status==='over'?(match.end_reason==='timed_out'?copyText('Time expired'):undefined):
     !showTurn?copyText('Saved locally · waiting to sync'):
-    boardInputPending?copyText('Loading game board'):
     match?.matchmaking_paused||turnPlayer?.vacant?copyText('Waiting for opponents'):
     turnNames?(waitingForPlayer?copyText('Waiting for {v0}',{v0:turnNames}):`${copyText('Current turn')} · ${turnNames}`):copyText('Waiting for a move');
+  const matchPending=boardInputPending?<LoadingSpinner testID="board-input-pending" label={copyText('Loading game board')}/>:undefined;
   const centerToolbar=boardVisible&&width>=1160&&!matchMenuOpen;
   const turnClock=p.replayIndex===null&&match?.status==='ongoing'&&match.turn_deadline?
           <TurnClock deadline={match.turn_deadline} serverTime={match.server_time} compact/>:undefined;
@@ -1016,7 +1017,7 @@ export default function App() {
   // Embedded previews and the offline native UI fixtures run without a player session.
   const loginRequired=!embedded&&!localOnly&&!p.account;
   const toolbar=(navigation:PageNavigation)=>!embedded&&!loginRequired&&!threadHeader&&!matchChatOpen&&!dialogCount&&<BugButton toolbarLinks={(reportControls,safeWidth)=><ToolbarLinks safeWidth={safeWidth} inMatch={boardVisible} account={p.account} baseUrl={p.baseUrl} ready={p.ready} unread={p.unreadNotifications}
-        centered={centerToolbar} turnStatus={centerToolbar?matchStatus:undefined} clock={centerToolbar?turnClock:undefined}
+        centered={centerToolbar} turnStatus={centerToolbar?matchStatus:undefined} turnPending={centerToolbar?matchPending:undefined} clock={centerToolbar?turnClock:undefined}
         reportControls={reportControls}
         onAgent={p.personalAgent&&p.account?()=>headerNavigation.current?.agent():undefined}
         onMatchDetails={boardVisible?()=>{history.stopPlayback();setDetailsMatch(matchKey);}:undefined}
@@ -1024,7 +1025,8 @@ export default function App() {
         navigation={navigation} onGames={()=>headerNavigation.current?.games()}
         onAccount={()=>headerNavigation.current?.account()} onNotifications={()=>headerNavigation.current?.notifications()} onStore={()=>headerNavigation.current?.store()}/>} menuLabel={copyText(boardVisible?'Match menu':'Menu')} onMenuPress={p.ready?toggleMatchMenu:undefined} menuExpanded={matchMenuOpen} menuCount={menuBadgeCount(p)}
         focused={matchFocused} matchStatus={boardVisible&&!centerToolbar?matchStatus:undefined}
-        compactTurnNames={showTurn&&!boardInputPending?turnNames:undefined}
+        compactTurnNames={showTurn?turnNames:undefined}
+        matchPending={boardVisible&&!centerToolbar?matchPending:undefined}
         matchClock={centerToolbar?undefined:turnClock}
         onToggleFocus={boardVisible?toggleMatchFocus:undefined}
         history={boardVisible?{...history.controls,onHint:hintReady&&!matchMenuOpen?history.controls.onHint:undefined,disabled:history.controls.disabled||matchMenuOpen}:undefined}/>;

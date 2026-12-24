@@ -12,7 +12,7 @@ import {copyText} from '../platform/i18n';
 import {needsThirdStatusLine,bugButtonLabel,focusButtonLabel,openBugReport,type BugButtonProps} from './bugControl';
 import {bugControlOrigin,clampOffset,fullscreenTravel,type BugPoint,DOCKED_REPORT_BUTTON_WIDTH,MATCH_DOCK_HEIGHT,matchControlsSize,matchDockButtonWidth,matchDockSize} from './bugPosition';
 import {recordDiagnosticEvent} from '../core/diagnostics';
-export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuCount=0,menuExpanded=false,history,matchStatus,compactTurnNames,matchClock,focused=false,onToggleFocus}:BugButtonProps){
+export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuCount=0,menuExpanded=false,history,matchStatus,matchPending,compactTurnNames,matchClock,focused=false,onToggleFocus}:BugButtonProps){
   const insets=useSafeAreaInsets(),{width,height}=useWindowDimensions();
   const grouped=Boolean(onToggleFocus),docked=!(focused&&grouped),compact=matchControlsSize(width,insets);
   const size=docked?matchDockSize(width,insets,Boolean(history)):compact;
@@ -45,7 +45,7 @@ export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuCount=0,menuEx
     {buttons.map((control,index)=><Pressable android_ripple={{color:'#465572'}} key={control.id} accessibilityRole="button" accessibilityLabel={control.label} accessibilityState={{disabled:control.disabled,busy:control.busy}} disabled={control.disabled}
       onPress={()=>{if(!control.disabled){recordDiagnosticEvent('press',{label:control.label});control.onPress();}}} style={state=>[buttonStyle(state),split&&{position:'absolute',left:index*slotWidth,top:45},control.disabled&&styles.disabled]} testID={control.id}>{control.busy?<LoadingSpinner decorative color="#eef0f5"/>:<HistoryGlyph kind={control.kind}/>}</Pressable>)}
     {(matchStatus||matchClock)&&<View pointerEvents="none" style={[styles.historySummary,split&&{position:'absolute',left:44*buttons.length,right:0,top:47}]}>
-      {matchStatus&&<Text testID="history-status" accessibilityLabel={matchStatus} accessibilityLiveRegion="polite" numberOfLines={timedRow?2:matchClock?1:threeLines?3:2} adjustsFontSizeToFit={timedRow} minimumFontScale={0.9} style={[styles.historyStatus,threeLines&&{fontSize:12,lineHeight:14},timedRow&&{fontSize:12,lineHeight:13}]}>{statusText}</Text>}
+      {matchStatus&&<View style={styles.statusLine}>{matchPending}<Text testID="history-status" accessibilityLabel={matchStatus} accessibilityLiveRegion="polite" numberOfLines={timedRow?2:matchClock?1:threeLines?3:2} adjustsFontSizeToFit={timedRow} minimumFontScale={0.9} style={[styles.historyStatus,threeLines&&{fontSize:12,lineHeight:14},timedRow&&{fontSize:12,lineHeight:13}]}>{statusText}</Text></View>}
       {matchClock}
     </View>}
     {toolbarLinks(reportControls,width-insets.left-insets.right)}
@@ -54,7 +54,8 @@ export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuCount=0,menuEx
 const styles=StyleSheet.create({position:{position:'absolute',flexDirection:'row',direction:'ltr',backgroundColor:'#171c2a',borderWidth:1,borderColor:'#3b4760',borderRadius:8,zIndex:2147483647,elevation:100},
   button:{flex:1,minWidth:0,alignItems:'center',justifyContent:'center',borderRadius:7},disabled:{opacity:.35},
   historySummary:{flex:1,minWidth:0,alignSelf:'center',alignItems:'flex-end',marginHorizontal:8},
-  historyStatus:{maxWidth:'100%',fontSize:14,fontWeight:'600',textAlign:'right',color:'#d7e0ed'}});
+  statusLine:{flexDirection:'row',alignItems:'center',justifyContent:'flex-end',gap:4,maxWidth:'100%'},
+  historyStatus:{maxWidth:'100%',flexShrink:1,fontSize:14,fontWeight:'600',textAlign:'right',color:'#d7e0ed'}});
 
 function FullscreenControls({frame,travel,children}:{
   frame:{left:number;top:number;width:number;height:number};travel:BugPoint;children:React.ReactNode;

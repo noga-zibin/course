@@ -7,7 +7,7 @@ import {text,useApp} from './context';
 import {DailySeedBanner} from './DailySeed';
 import {matchKind} from './match-kind';
 
-export function MatchOutcome({match,testID='match-outcome'}:{match:Match;testID?:string}) {
+export function MatchOutcome({match,testID='match-outcome',compact=false}:{match:Match;testID?:string;compact?:boolean}) {
   const {p}=useApp();
   // A shared local device names the winner. A computer practice has one human
   // viewer even when that player is using the app without an account.
@@ -26,5 +26,5 @@ export function MatchOutcome({match,testID='match-outcome'}:{match:Match;testID?
     ?copyText('Time expired'):text(p,key,fallback,{name});
   if(match.outcome?.kind==='win'&&outcome.kind==='loss')label+=' · '+text(p,'ui.match.won','{name} won',{name});
   if(match.pending||match.conflict)label+=' · '+text(p,'ui.match.awaiting_sync','awaiting sync');
-  return <><Copy testID={testID} accessibilityLiveRegion="polite" style={{fontWeight:'700',color:outcome.kind==='win'?colors.accent:outcome.kind==='loss'||outcome.kind==='defeat'?colors.error:outcome.kind==='draw'?colors.purple:colors.muted}}>{label}</Copy><DailySeedBanner match={match}/></>;
+  return <><Copy testID={testID} accessibilityLiveRegion="polite" numberOfLines={compact?2:undefined} style={{...(compact?{lineHeight:19}:{}),fontWeight:'700',color:outcome.kind==='win'?colors.accent:outcome.kind==='loss'||outcome.kind==='defeat'?colors.error:outcome.kind==='draw'?colors.purple:colors.muted}}>{label}</Copy><DailySeedBanner match={match}/></>;
 }

@@ -97,8 +97,8 @@ export function Choices<T extends string | number>({label, value, options, onCha
   return <View style={styles.fieldGroup}><Copy small style={{fontWeight: '600'}}>{label}</Copy><Row>{options.map(option => <Button key={option.value} compact secondary selected={value === option.value} onPress={() => onChange(option.value)} label={`${label}: ${option.label}`}>{option.label}</Button>)}</Row></View>;
 }
 
-export function Row({children, style}: {children?: ReactNode; style?: ViewStyle | ViewStyle[]}) {
-  return <View style={[styles.row, style]}>{children}</View>;
+export function Row({children, style, testID}: {children?: ReactNode; style?: ViewStyle | ViewStyle[]; testID?:string}) {
+  return <View testID={testID} style={[styles.row, style]}>{children}</View>;
 }
 
 export function Card({children, style, testID}: {children: ReactNode; style?: ViewStyle | ViewStyle[]; testID?: string}) {

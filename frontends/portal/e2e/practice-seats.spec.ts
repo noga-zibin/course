@@ -404,12 +404,20 @@ test('computer batch playback keeps the full host queue outside the twelve-entry
     return finalBoard.isVisible();
   },{intervals:[10],timeout:20000}).toBe(true);
   await expect(advance).toBeDisabled();
-  await expect(page.getByTestId('history-status')).toHaveText('Loading game board');
+  const pending=page.getByTestId('board-input-pending');
+  await expect(page.getByTestId('history-status')).toHaveText(/Current turn ·/);
+  await expect(page.getByTestId('history-status')).not.toContainText('Computer');
+  await expect(pending).toHaveAccessibleName('Loading game board');
+  const position=await advance.boundingBox();
+  if(!position)throw new Error('Expected the pending action to retain its touch target');
+  await page.mouse.click(position.x+position.width/2,position.y+position.height/2);
+  await expect(finalBoard).toBeVisible();
   await page.screenshot({path:info.outputPath('batch-human-board-pending.png')});
   await page.clock.resume();
   // Every accepted frame includes the package's settle/turn pause, so the
   // complete ordered batch can outlast the usual five-second UI assertion.
   await expect(advance).toBeEnabled({timeout:20000});
+  await expect(pending).toHaveCount(0);
   await expect(page.getByTestId('history-status')).toHaveText(/Current turn ·/);
   await expect(page.getByText('Reducer history 12',{exact:true})).toBeInViewport({ratio:1});
   await expect(page.getByTestId('history-hint')).toBeEnabled();
@@ -485,6 +493,7 @@ test('pass-and-play replay keeps each private hand attributed to its frame viewe
       ? expect(page.getByTestId('game-vote-card')).toBeInViewport({ratio:1})
       : expect(ready).toBeInViewport({ratio:1}));
   }
+  await expect(page.getByTestId('finished-board-outcome')).toHaveText('Player 4 won');
   await page.screenshot({path:info.outputPath('private-finish.png')});
   await ensureMatchDetailsOpen(page);
   await expect(page.getByTestId('match-outcome')).toHaveText('Player 4 won');await reloadMatch(page,id,4);
@@ -540,9 +549,8 @@ for(const count of [2,4])for(const humanSeat of [0,count-1])test(`computer pract
     const observed={early:false};
     function inspect(){
       const text=document.querySelector('[data-testid="game-stage"]')?.textContent||'';
-      const again=[...document.querySelectorAll<HTMLElement>('[role="button"],button')].some(button=>
-        button.textContent==='Play again'&&button.getBoundingClientRect().height>0);
-      if(again&&/Painted move [0-3]/.test(text))observed.early=true;
+      const result=document.querySelector('[data-testid="finished-board-outcome"]');
+      if(result&&/Painted move [0-3]/.test(text))observed.early=true;
       if(!text.includes('Painted move 4'))requestAnimationFrame(inspect);
     }
     inspect();return observed;
@@ -554,6 +562,7 @@ for(const count of [2,4])for(const humanSeat of [0,count-1])test(`computer pract
     expect(await resultTiming.jsonValue()).toEqual({early:false});
     await resultTiming.dispose();
   }
+  await expect(page.getByTestId('finished-board-outcome')).toHaveText(humanSeat===count-1?'You won':'You lost');
   await ensureMatchDetailsOpen(page);
   const outcome=page.getByTestId('match-outcome');
   await expect(outcome).toHaveText(humanSeat===count-1?'You won':'You lost');
@@ -594,13 +603,14 @@ for(const portable of [false,true])test(`Play again from a finished cloud comput
   await randomSeat(page,0.999999);
   const originalId='finished-cloud-computer',created='2026-01-01T00:00:00Z';
   let original:any;const rematchRequests:string[]=[];
+  const longName='المتنافسة صاحبة المركز الأول · 世界選手権 '.repeat(4).trim();
   await page.route(url=>/^\/games\/practice-seat-fixture(?:\/versions\/1)?$/.test(url.pathname),route=>route.fulfill({json:fixture}));
   const originalFor=(owner:string)=>{
     const players=[{id:owner,user_id:owner,player_index:0,kind:'human',active:true,name:'Original owner'},
-      {id:'original-computer',user_id:null,player_index:1,kind:'computer',active:true,name:'Computer 2'}];
+      {id:'original-computer',user_id:null,player_index:1,kind:'computer',active:true,name:portable?longName:'Computer 2'}];
     const state={turn:2,winner:1,done:true,private_for:owner};
     const snapshot={id:originalId,game_id:fixture.id,game_version:1,owner_user_id:owner,match_kind:'computer',localMode:'computer',
-      players,status:'over',state,logicState:state,practiceSeed:1,moves:[],initialState:state,initialTurn:[0],
+      players,status:'over',...(portable?{outcome:{kind:'win',winner_indices:[1]}}:{}),state,logicState:state,practiceSeed:1,moves:[],initialState:state,initialTurn:[0],
       turn_of_player_indices:null,move_count:0,created_at:created,awaitingHandoff:false};
     return {...snapshot,localMode:undefined,cloud_revision:portable?1:0,single_player_state:portable?snapshot:null};
   };
@@ -626,6 +636,32 @@ for(const portable of [false,true])test(`Play again from a finished cloud comput
     const text=node.getBoundingClientRect(),board=node.closest('svg')!.getBoundingClientRect();
     return text.left>=board.left && text.right<=board.right;
   })).toBe(true);
+  const localResult=page.getByTestId('finished-board-outcome');
+  await expect(localResult).toHaveText(portable?'You lost · '+longName+' won':'You lost');
+  if(portable){
+    const viewport=page.viewportSize()!;
+    for(const size of [{width:320,height:640},{width:390,height:844},{width:844,height:390}]){
+      await page.setViewportSize(size);
+      const actions=page.getByTestId('finished-board-actions');
+      await expect(actions.getByRole('button',{name:'Play again',exact:true})).toBeInViewport({ratio:1});
+      await expect(actions.getByRole('button',{name:'Share match',exact:true})).toBeInViewport({ratio:1});
+      await expect(localResult).toBeInViewport({ratio:1});
+      const bounds=await actions.boundingBox();
+      expect(bounds?.height).toBeLessThanOrEqual(54);
+      const board=page.getByTestId('game-stage').locator('svg').first();
+      const fitted=await board.boundingBox();
+      expect(fitted?.width).toBeGreaterThan(0);
+      const display=await localResult.evaluate(async node=>{
+        const previous=node.style.display;
+        node.style.display='none';
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        return previous;
+      });
+      expect(await board.boundingBox()).toEqual(fitted);
+      await localResult.evaluate((node,display)=>{node.style.display=display;},display);
+    }
+    await page.setViewportSize(viewport);
+  }
   await expect(page.getByRole('button',{name:'Play again',exact:true})).toBeVisible();
   const opener=page.getByRole('status').filter({hasText:'Computer 1 opens the rematch.'});
   await page.getByRole('button',{name:'Play again',exact:true}).click()

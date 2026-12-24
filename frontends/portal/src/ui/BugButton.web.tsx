@@ -9,7 +9,7 @@ import {copyText} from '../platform/i18n';
 import {needsThirdStatusLine,bugButtonLabel,focusButtonLabel,openBugReport,type BugButtonProps} from './bugControl';
 import {bugControlOrigin,clampOffset,fullscreenTravel,type BugPoint,DOCKED_REPORT_BUTTON_WIDTH,MATCH_DOCK_HEIGHT,matchControlsSize,matchDockButtonWidth,matchDockSize} from './bugPosition';
 import {recordDiagnosticEvent} from '../core/diagnostics';
-export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuCount=0,menuExpanded=false,history,matchStatus,compactTurnNames,matchClock,focused=false,onToggleFocus}:BugButtonProps){
+export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuCount=0,menuExpanded=false,history,matchStatus,matchPending,compactTurnNames,matchClock,focused=false,onToggleFocus}:BugButtonProps){
   const insets=useSafeAreaInsets();
   const viewport=()=>({width:Math.min(window.visualViewport?.width??window.innerWidth,document.documentElement.clientWidth||window.innerWidth),height:window.visualViewport?.height??window.innerHeight,
     x:window.visualViewport?.offsetLeft??0,y:window.visualViewport?.offsetTop??0});
@@ -46,7 +46,7 @@ export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuCount=0,menuEx
     {buttons.map((control,index)=><button key={control.id} type="button" data-testid={control.id} aria-label={control.label} title={control.label} aria-busy={control.busy} disabled={control.disabled}
       onClick={()=>{recordDiagnosticEvent('press',{label:control.label});control.onPress();}} style={{...buttonStyle,...(split?{position:'absolute' as const,top:45,left:index*44}:{}),opacity:control.disabled?.35:1,cursor:control.disabled?'default':'pointer'}}>{control.busy?<LoadingSpinner decorative color="#eef0f5"/>:<HistoryGlyph kind={control.kind}/>}</button>)}
     {(matchStatus||matchClock)&&<div style={{flex:1,alignSelf:'center',...(split?{position:'absolute',left:44*buttons.length,right:0,top:47}:{}),minWidth:0,marginInline:6,textAlign:'right'}}>
-      {matchStatus&&<span data-testid="history-status" aria-live="polite" title={matchStatus} aria-label={matchStatus} dir="auto" style={{fontSize:timedRow||threeLines?12:14,fontWeight:600,lineHeight:timedRow?'13px':threeLines?'14px':'18px',wordBreak:timedRow?'break-all':'normal',color:'#d7e0ed',display:'-webkit-box',WebkitLineClamp:timedRow?2:matchClock?1:threeLines?3:2,WebkitBoxOrient:'vertical',overflow:'hidden',overflowWrap:'anywhere'}}>{statusText}</span>}
+      {matchStatus&&<div style={{display:'flex',alignItems:'center',justifyContent:'flex-end',gap:4}}>{matchPending}<span data-testid="history-status" aria-live="polite" title={matchStatus} aria-label={matchStatus} dir="auto" style={{fontSize:timedRow||threeLines?12:14,fontWeight:600,lineHeight:timedRow?'13px':threeLines?'14px':'18px',wordBreak:timedRow?'break-all':'normal',color:'#d7e0ed',display:'-webkit-box',WebkitLineClamp:timedRow?2:matchClock?1:threeLines?3:2,WebkitBoxOrient:'vertical',overflow:'hidden',overflowWrap:'anywhere'}}>{statusText}</span></div>}
       {matchClock}
     </div>}
     {toolbarLinks(reportControls,screen.width-insets.left-insets.right)}

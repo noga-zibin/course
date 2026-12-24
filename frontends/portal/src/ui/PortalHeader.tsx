@@ -36,8 +36,8 @@ function AccountActions({account,baseUrl,unread,ready,onAccount,onNotifications,
     </Pressable>;
   })}</>;
 }
-export function ToolbarLinks({safeWidth,inMatch,onAgent,onMatchChat,onMatchDetails,onGames,navigation,centered,turnStatus,clock,reportControls,...actions}:Actions&{
-  safeWidth:number;inMatch:boolean;onAgent?:()=>void;onMatchChat?:()=>void;onMatchDetails?:()=>void;onGames:()=>void;navigation:PageNavigation;centered:boolean;turnStatus?:string;clock?:React.ReactNode;reportControls:React.ReactNode;
+export function ToolbarLinks({safeWidth,inMatch,onAgent,onMatchChat,onMatchDetails,onGames,navigation,centered,turnStatus,turnPending,clock,reportControls,...actions}:Actions&{
+  safeWidth:number;inMatch:boolean;onAgent?:()=>void;onMatchChat?:()=>void;onMatchDetails?:()=>void;onGames:()=>void;navigation:PageNavigation;centered:boolean;turnStatus?:string;turnPending?:React.ReactNode;clock?:React.ReactNode;reportControls:React.ReactNode;
 }){
   const {onBack,canGoBack,onForward}=navigation;
   const tight=safeWidth<(onAgent?380:336);
@@ -84,10 +84,10 @@ export function ToolbarLinks({safeWidth,inMatch,onAgent,onMatchChat,onMatchDetai
     {centered&&<View pointerEvents="box-none" style={s.centerNavigation}>{historyButtons}</View>}
     {centered?<View pointerEvents="box-none" style={s.toolbarCenter}>
       {brand}
-      {turnStatus&&(Platform.OS==='web'
+      {turnStatus&&<View style={s.turnStatusLine}>{turnPending}{Platform.OS==='web'
         ? <span data-testid="history-status" aria-live="polite" title={turnStatus} dir="auto"
             style={{...s.turnStatus,lineHeight:'13px',display:'-webkit-box',WebkitLineClamp:2,WebkitBoxOrient:'vertical',overflow:'hidden',overflowWrap:'anywhere'}}>{turnStatus}</span>
-        : <Text testID="history-status" accessibilityLiveRegion="polite" numberOfLines={2} style={s.turnStatus}>{turnStatus}</Text>)}
+        : <Text testID="history-status" accessibilityLiveRegion="polite" numberOfLines={2} style={s.turnStatus}>{turnStatus}</Text>}</View>}
     </View>:<>{historyButtons}{brand}{agent}</>}
     {centered?clock:<View style={{flex:1}}/>}
     {centered&&agent}
@@ -165,7 +165,8 @@ const s=StyleSheet.create({
   toolbarCenter:{position:'absolute',left:'50%',marginLeft:-centerHalfWidth,width:2*centerHalfWidth,height:44,alignItems:'center',justifyContent:'center'},
   centerNavigation:{position:'absolute',right:'50%',marginRight:centerHalfWidth,top:0,flexDirection:'row'},
   centerBrand:{height:18,width:'100%',justifyContent:'center'},
-  turnStatus:{fontSize:13,lineHeight:13,fontWeight:'600',color:colors.text,maxWidth:'100%',textAlign:'center'},
+  turnStatusLine:{flexDirection:'row',alignItems:'center',justifyContent:'center',gap:4,maxWidth:'100%'},
+  turnStatus:{flexShrink:1,fontSize:13,lineHeight:13,fontWeight:'600',color:colors.text,maxWidth:'100%',textAlign:'center'},
   brandReturn:{position:'absolute',right:0,maxWidth:centerHalfWidth-54,fontSize:12,color:colors.text,textDecorationLine:'underline'},
   brand:{height:44,flexDirection:'row',alignItems:'center',gap:5,paddingHorizontal:4,flexShrink:1},
   description:{position:'absolute',width:1,height:1,overflow:'hidden',opacity:0},
