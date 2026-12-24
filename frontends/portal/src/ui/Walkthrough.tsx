@@ -65,6 +65,7 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
   const [current, setCurrent] = useState<WalkthroughCurrent | null>(null);
   const [busy, setBusy] = useState(true);
   const [animating, setAnimating] = useState(false);
+  const [paintedMove, setPaintedMove] = useState<number | null>(null);
   const [speed, setSpeed] = useState(1);
   const [error, setError] = useState('');
   const paint = useRef<WalkthroughPaint>({move: null, animating: false, notify: null});
@@ -104,6 +105,9 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
   };
   const range = current && machine.silentRange(current.index);
   const finished = current?.isLast && current.status === 'over';
+  // Seeking updates the script index before the renderer reaches that
+  // position. In particular, Skip still lets a move already in motion finish.
+  const positionReady = current !== null && paintedMove === current.moveCount && !animating;
   const message = current
     ? walkthroughMessage(players, current,
         gameTexts(game)?.strings || game.declarative_ui?.strings || {}, getLocale(), getDirection())
@@ -114,13 +118,17 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
           frameHeight={dockNavigation && bodyHeight > 0
             ? Math.max(96, bodyHeight - (range ? 0 : captionHeight)) : undefined}
           contextKey={`walkthrough:${game.id}:${game.version}`}
-          onScene={(_scene, applied) => {paint.current.move = applied.move_count ?? null; paint.current.notify?.();}}
+          onScene={(_scene, applied) => {
+            paint.current.move = applied.move_count ?? null;
+            setPaintedMove(paint.current.move);
+            paint.current.notify?.();
+          }}
           onAnimationStateChange={(busy) => {paint.current.animating = busy; setAnimating(busy); paint.current.notify?.();}}
           onMove={() => { /* a walkthrough is watched, not played */ }}
           onError={(failure) => { setError(failure.message); reportClientIssue('game_error', failure); }}/>
       </View>
     : <Copy muted>{t('ui.state.loading', 'Loading…')}</Copy>;
-  const caption = !range && <Copy accessibilityLiveRegion="polite" testID="walkthrough-text">
+  const caption = !range && (!current || positionReady) && <Copy accessibilityLiveRegion="polite" testID="walkthrough-text">
     {finished ? t('ui.match.finished', 'Match finished') : current ? current.text : t('ui.state.loading', 'Loading…')}
   </Copy>;
   const navigationControls = range && current
@@ -138,21 +146,21 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
           {t('ui.walkthrough.back', '← Back')}
         </Button>
         <Copy small muted testID="walkthrough-position">
-          {current ? t('ui.walkthrough.step', 'Step {n} of {total}', {n: current.index + 1, total: current.total}) : ''}
+          {current && positionReady ? t('ui.walkthrough.step', 'Step {n} of {total}', {n: current.index + 1, total: current.total}) : ''}
         </Copy>
         <View style={{flex: 1}}/>
         {current?.isLast ? <>
-          <Button compact secondary testID="walkthrough-replay" disabled={busy || animating}
+          <Button compact secondary testID="walkthrough-replay" disabled={busy || !positionReady}
             onPress={() => { autoplay.current = false; void seek(0).catch(() => {}); }}>
             {copyText('Replay walkthrough')}
           </Button>
           <Button compact secondary testID="walkthrough-exit-end" onPress={onExit}>
             {t('ui.walkthrough.exit', 'Exit walkthrough')}
           </Button>
-          <Button compact testID="walkthrough-begin-play" onPress={onBeginPlay ?? onExit}>
+          <Button compact testID="walkthrough-begin-play" disabled={busy || !positionReady} onPress={onBeginPlay ?? onExit}>
             {copyText('Begin play')}
           </Button>
-        </> : <Button compact testID="walkthrough-next" disabled={busy || animating || !current}
+        </> : <Button compact testID="walkthrough-next" disabled={busy || !positionReady}
           onPress={() => stepBy(1)}>
           {t('ui.walkthrough.next', 'Next →')}
         </Button>}
@@ -172,8 +180,9 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
           {board}
           {/* The board shrinks when a caption replaces the playback controls.
               Paint the spacing too, so the previous SVG cannot show through above the text. */}
-          {caption && <View style={{backgroundColor: colors.background, paddingTop: 16}}
-              onLayout={event => setCaptionHeight(Math.ceil(event.nativeEvent.layout.height))}>
+          {!range && <View style={{backgroundColor: colors.background, paddingTop: 16,
+                ...(caption ? {} : {height: captionHeight})}}
+              onLayout={caption ? event => setCaptionHeight(Math.ceil(event.nativeEvent.layout.height)) : undefined}>
             {caption}
           </View>}
         </ScrollView>
