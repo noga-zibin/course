@@ -72,3 +72,12 @@ jobs:
             adb shell wm size 1600x2560
             adb shell wm density 240
             python3 scripts/native-smoke.py fun.buildplay "$RUNNER_TEMP/play-tablet"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: play-delivered-offline-smoke-diagnostics
+          path: |
+            ${{ runner.temp }}/play-phone/
+            ${{ runner.temp }}/play-tablet/
+          retention-days: 7
+          if-no-files-found: warn
