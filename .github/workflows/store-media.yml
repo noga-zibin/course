@@ -32,6 +32,7 @@ jobs:
           github-token: ${{ github.token }}
           run-id: ${{ matrix.source }}
           artifact-ids: ${{ matrix.id }}
+          merge-multiple: true
           path: host
       - if: inputs.platform == 'both' || inputs.platform == matrix.platform
         uses: actions/setup-node@v4
