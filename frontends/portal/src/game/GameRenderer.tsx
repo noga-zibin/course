@@ -10,7 +10,7 @@ import Svg, { Circle, Defs, Ellipse, Image as SvgImage, Line, Polygon, Polyline,
 import G from './SceneGroup';
 import type { Board, Control, GameSpec, Json, Motion, Piece, PieceType, Point, PresentationResult, Scene, StateMessage, Target, UIEvent } from './types';
 import { assetURI, boardCell, cameraLimits, contentBounds, pieceActions, position, validateSpec } from './validation';
-import { animateUpdate, canMove, historyChanges, hitPiece, hitTarget, hitTouchGridTarget, pieceName, pieceSize, presentationSteps, targetBox, targetShape, targetThickness, validNumber, controlEnabled, eventAllowed, localOnlyControl, maySubmitMove } from './interactions';
+import { animateUpdate, canMove, historyChanges, hitPiece, hitTarget, hitTouchGridTarget, implicitPieceTap, pieceName, pieceSize, presentationSteps, targetBox, targetShape, targetThickness, validNumber, controlEnabled, eventAllowed, localOnlyControl, maySubmitMove } from './interactions';
 import { AutoAdvanceController } from './autoAdvance';
 import { sceneFontFamily } from './fonts';
 import { runPreparedPresentation } from './runtime';
@@ -773,7 +773,7 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
       const target=hitVisibleTarget(scene,point,chosen);
       // A placement's declared artwork can itself be clicked, and selected
       // pieces always use the matching legal destination.
-      if(target&&target.id===g.target&&(!piece||chosen?.move_targets?.includes(target.id)))actions.current.activateTarget(target,g.touch);
+      if(target&&target.id===g.target&&(!piece||implicitPieceTap(piece)||chosen?.move_targets?.includes(target.id)))actions.current.activateTarget(target,g.touch);
       else if(piece&&hitPiece(spec,scene,point,paintOrder.current)?.id===piece.id)actions.current.activatePiece(piece,g.toolbarPiece);
       else if(target&&target.id===g.target)actions.current.activateTarget(target,g.touch);
     },

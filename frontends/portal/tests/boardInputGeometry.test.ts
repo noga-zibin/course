@@ -44,6 +44,11 @@ test('native hit geometry selects a rotated group member and prefers a selected 
   assert.deepEqual(tapChoice(selected,selected,'source'),{kind:'target',id:'destination'});
   const unselected=boardHit(geometry,at,null,true);
   assert.deepEqual(tapChoice(unselected,unselected,null),{kind:'piece',id:'occupied'});
+  const direct=boardHit(geometry,at,null,false);
+  assert.ok(direct.target);
+  assert.deepEqual(tapChoice(direct,direct,null),{kind:'target',id:direct.target.id});
+  const explicit={...direct,piece:direct.piece&&{...direct.piece,implicitTap:false}};
+  assert.deepEqual(tapChoice(explicit,explicit,null),{kind:'piece',id:'occupied'});
   assert.equal(tapChoice(selected,boardHit(geometry,{x:180,y:180},'source',true),'source'),undefined);
 });
 

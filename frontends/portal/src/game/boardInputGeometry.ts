@@ -69,7 +69,7 @@ export function projectPiece(canvas:Projection,at:Point,grab:Point,piece:InputPi
 export function tapChoice(first:ReturnType<typeof boardHit>,last:ReturnType<typeof boardHit>,source:string|null) {
   'worklet';
   const target=last.target&&last.target.id===first.target?.id?last.target:undefined;
-  if(target&&(!first.piece||source!==null))return {kind:'target' as const,id:target.id};
+  if(target&&(!first.piece||first.piece.implicitTap||source!==null))return {kind:'target' as const,id:target.id};
   if(first.piece&&first.piece.id===last.piece?.id)return {kind:'piece' as const,id:first.piece.id};
   if(target)return {kind:'target' as const,id:target.id};
 }

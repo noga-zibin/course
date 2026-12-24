@@ -83,11 +83,15 @@ export function pieceHitOrder(scene:Scene,paintOrder?:ReadonlyMap<string,number>
     (b.z||0)-(a.z||0)||scene.pieces!.indexOf(b)-scene.pieces!.indexOf(a));
 }
 
+export function implicitPieceTap(piece:Piece):boolean {
+  return piece.actions===undefined&&!piece.move_targets?.length;
+}
+
 export function pieceGeometry(spec:GameSpec,piece:Piece) {
   const {x,y}=position(spec,piece),size=pieceSize(spec,piece);
   const angle=-(piece.rotation||0)*Math.PI/180;
   return {id:piece.id,root:piece.parent??piece.id,center:{x,y},size,scale:piece.scale||1,
-    cos:Math.cos(angle),sin:Math.sin(angle),shape:spec.piece_types[piece.type].shape};
+    cos:Math.cos(angle),sin:Math.sin(angle),shape:spec.piece_types[piece.type].shape,implicitTap:implicitPieceTap(piece)};
 }
 
 export function pieceContains(piece:ReturnType<typeof pieceGeometry>,at:Point) {

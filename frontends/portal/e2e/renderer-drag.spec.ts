@@ -26,6 +26,19 @@ async function mount(page:Page,request:APIRequestContext,pkg:object=spec(`const 
   await page.evaluate(message=>window.postMessage(message,'*'),initial);
 }
 
+test('pointer taps activate an explicit target over a legacy tappable piece',async({page,request})=>{
+  await mount(page,request,spec(`const gameUI={reduce(m){return {scene:{
+    pieces:[{id:'token',type:'token',board:'board',position:{cell:'0'},aria_label:'Existing token'}],
+    targets:[{id:'action',board:'board',position:{cell:'0'},aria_label:'Mark cell'}]},
+    ...(m.type==='ui_event'&&m.event.id==='action'?{make_move:m.event}:{})}}};`));
+  const target=page.getByRole('button',{name:'Mark cell',exact:true});
+  await expect(target).toBeEnabled();
+  const cell=await target.locator('rect').first().boundingBox();
+  expect(cell).not.toBeNull();
+  await page.mouse.click(cell!.x+cell!.width/2,cell!.y+cell!.height/2);
+  await expect.poll(()=>page.evaluate(()=>(window as any).__moves)).toEqual([{type:'tap',id:'action'}]);
+});
+
 test('real touch drag keeps its origin mounted, hovers above the finger and survives identical deliveries',async({page,request,browserName})=>{
   test.skip(browserName!=='chromium','Real multi-event touch input uses Chromium CDP.');
   await mount(page,request);
