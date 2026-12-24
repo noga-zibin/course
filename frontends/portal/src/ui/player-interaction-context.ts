@@ -10,7 +10,7 @@ export type PlayerSummary = {
 
 type Interactions = {
   open: (player: PlayerSummary) => void;
-  block: (id: string) => Promise<void>;
+  block: (id: string, blocked?: boolean) => Promise<void>;
 };
 
 export const PlayerInteractionContext = createContext<Interactions | null>(null);
