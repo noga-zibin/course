@@ -1776,7 +1776,7 @@ export class PortalStore {
     // Follow any older selection write; it must not resurrect another login.
     await this.writeSelection('visitor',guard).catch(warning);guard();const { ready, baseUrl, authConfig, locale,storageError,presentation } = this.state;
     this.unknownOnlineMoves.clear(); this.sendingMoves.clear(); this.deletingMatches.clear();
-    this.data = emptyAccountData(); this.patch({ ...initial(), ready, baseUrl, accounts,authConfig, authConfigReady:true, locale,storageError, presentation, network: !this.localOnly && isOnline() }); await this.reloadData();guard();this.patch(cachedCarousels(this.data.responses, false));await this.refresh();guard();
+    this.data = emptyAccountData(); this.patch({ ...initial(), ready, baseUrl, accounts,authConfig, authConfigReady:true, locale,storageError, presentation, browserRecoveryFailed:undefined, network: !this.localOnly && isOnline() }); await this.reloadData();guard();this.patch(cachedCarousels(this.data.responses, false));await this.refresh();guard();
   }
   private async attribution(): Promise<MatchAttribution> {if(this.bootstrapPromise&&!this.state.ready)await this.bootstrapPromise;return newAccountAttribution(this.state.accounts);}
   private async signupAttribution():Promise<MatchAttribution> {

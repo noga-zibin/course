@@ -1023,8 +1023,13 @@ test('browser recovery failure leaves a successful guest sign-in active', async 
   await login.getByRole('textbox', {name:/Your name|Display name/}).fill('Recovery notice fixture');
   await login.getByRole('button', {name:'Continue as guest', exact:true}).click();
   await expect(login).toHaveCount(0);
-  await expect(page.getByText('You’re signed in. Browser recovery could not be saved.')).toBeVisible();
+  const notice = page.getByText('You’re signed in. Browser recovery could not be saved.');
+  await expect(notice).toBeVisible();
   await checkDrawer(page, () => expect(page.getByRole('button', {name:'Account menu', exact:true})).toHaveAccessibleDescription('Recovery notice fixture'));
+  await selectDrawerItem(page, 'account');
+  await page.getByRole('button', {name:'Log out', exact:true}).click();
+  await expect(login).toBeVisible();
+  await expect(notice).toHaveCount(0);
 });
 
 test('profile storage cleanup keeps login and cookie recovery survives local storage loss until logout',async({page,request,context},info)=>{
