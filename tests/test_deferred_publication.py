@@ -85,15 +85,19 @@ def test_deferred_replay_retains_accepted_attempts_with_the_published_version(ap
     assert store.raw_get(replay.document("00000002")) is None
 
     report = api.ok("POST", play, json={**common, "revision": report["revision"], "restart": True})
-    for _ in traces.RESOLUTIONS:
+    # The legacy one-seat fixture includes a computer scenario whose goal is
+    # one accepted human move. The other scenarios require a terminal match.
+    for goal, moves in (("win", 3), ("human_move", 1), ("finish", 3), ("finish", 3), ("finish", 3)):
+        assert report["goal"]["type"] == goal
         report = api.ok("POST", play, json={**common, "revision": report["revision"], "events": [add] * 4})
-        assert report["events_applied"] == 3
+        assert report["events_applied"] == moves
     assert report["status"] == "review"
-    first_scenario = []
+    entries = []
     for revision in range(report["revision"] + 1):
         batch = store.raw_get(replay.document(f"{revision:08d}"))
         assert not batch["truncated"]
-        first_scenario.extend(row for row in json.loads(batch["text"]) if row["scenario"] == 0)
+        entries.extend(json.loads(batch["text"]))
+    first_scenario = [row for row in entries if row["scenario"] == 0]
     initial = [row for row in first_scenario if row["attempt"] == 0]
     assert [row["kind"] for row in initial] == ["start", "event", "move"]
     finished = [row for row in first_scenario if row["attempt"] == 1]
@@ -103,6 +107,10 @@ def test_deferred_replay_retains_accepted_attempts_with_the_published_version(ap
     assert finished[0]["players"][0]["id"] == "authoring-seat-0"
     assert [row["move"] for row in finished if row["kind"] == "move"] == [{"add": 1}] * 3
     assert finished[-1]["terminal"] is True and finished[-1]["outcome"] == report["completed"][0]["outcome"]
+    computer = [row for row in entries if row["scenario"] == 1]
+    assert [row["kind"] for row in computer] == ["start", "event", "move", "completed"]
+    assert computer[2]["move"] == {"add": 1}
+    assert computer[-1]["moves"] == 1 and computer[-1]["terminal"] is False
     assert store.raw_get(ref).get("game_id") is None
     released = api.ok("POST", "/game-test/publish", json=candidate)
     saved = store.raw_get(ref)
