@@ -67,27 +67,56 @@ def costs(client, start, end, project_id):
 class CreditMonitor:
     def __init__(self, directory, settings):
         self.directory = directory
-        self.start = timestamp(settings["grant_start"])
-        self.end = timestamp(settings["grant_end"])
-        self.amount = Decimal(str(settings["grant_amount_usd"]))
+        self.start = timestamp(settings["balance_observed_at"])
+        self.grants = sorted((timestamp(grant["expires_at"]), Decimal(str(grant["available_usd"])))
+                             for grant in settings["available_grants"])
+        self.end = self.grants[-1][0]
         self.renewal_amount = Decimal(str(settings.get("renewal_amount_usd", 500)))
         self.project_id = settings.get("project_id")
         self.report_start = timestamp(settings["report_start"])
         self.report_at = timestamp(settings["report_at"])
         if (self.start >= self.end or self.report_start >= self.report_at
-                or not self.amount.is_finite() or self.amount <= 0
+                or any(end <= self.start or not amount.is_finite() or amount <= 0
+                       for end, amount in self.grants)
                 or not self.renewal_amount.is_finite() or self.renewal_amount <= 0):
             raise ValueError("Invalid OpenAI credit monitoring period or amount")
 
     def cycle_at(self, now):
-        if now < self.end:
-            return self.start, self.end, self.amount
         anchor = datetime.fromtimestamp(self.end, timezone.utc)
         current = datetime.fromtimestamp(now, timezone.utc)
         months = (current.year - anchor.year) * 12 + current.month - anchor.month
         if next_renewal(anchor, months) > now:
             months -= 1
         return next_renewal(anchor, months), next_renewal(anchor, months + 1), self.renewal_amount
+
+    def window(self, now):
+        if now < self.end:
+            return max([self.start, *(end for end, _ in self.grants if end <= now)])
+        return self.cycle_at(now)[0]
+
+    def credit_estimate(self, client, now):
+        if now >= self.end:
+            start, end, grant = self.cycle_at(now)
+            spent, _ = costs(client, start, now, None) if now > start else (Decimal(0), Decimal(0))
+            return grant, min(grant, max(Decimal(0), spent)), end
+
+        # Start from the observed grant balances, and estimate that spend uses
+        # the soonest-expiring balance first. Expired balances are left out of
+        # the active grant total even if they still had credits at expiry.
+        remaining = [amount for _, amount in self.grants]
+        boundaries = sorted({self.start, now, *(end for end, _ in self.grants if end < now)})
+        for start, end in zip(boundaries, boundaries[1:]):
+            spent, _ = costs(client, start, end, None)
+            spent = max(Decimal(0), spent)
+            for i, (expires, _) in enumerate(self.grants):
+                if expires > start:
+                    applied = min(remaining[i], spent)
+                    remaining[i] -= applied
+                    spent -= applied
+        active = [(end, amount, remaining[i]) for i, (end, amount) in enumerate(self.grants) if end > now]
+        grant = sum(amount for _, amount, _ in active)
+        used = sum(amount - balance for _, amount, balance in active)
+        return grant, used, active[0][0]
 
     def sent(self, key):
         return (self.directory / f"openai-credit-{key}.sent").exists()
@@ -111,10 +140,10 @@ class CreditMonitor:
             pending.replace(sent)
 
     def check(self, sender, recipient, now):
-        start, end, grant = self.cycle_at(now)
-        alert_key = f"alert-{start}"
+        window = self.window(now)
+        alert_key = f"alert-{window}"
         report_key = f"report-{self.report_at}"
-        check_alert = now > start and not self.sent(alert_key)
+        check_alert = now > self.start and not self.sent(alert_key)
         report_due = now >= self.report_at and not self.sent(report_key)
         if not check_alert and not report_due:
             return
@@ -123,13 +152,12 @@ class CreditMonitor:
             raise ValueError("OpenAI credit monitor key is empty")
         with httpx.Client(headers={"Authorization": f"Bearer {key}"}, timeout=20, trust_env=False) as client:
             if check_alert:
-                spent, _ = costs(client, start, min(now, end), self.project_id)
-                if spent >= grant * Decimal("0.8"):
-                    remaining = max(Decimal(0), grant - spent)
-                    body = (f"Reported organization API costs since {format_date(start)} reached "
-                            f"${spent:,.2f} against a ${grant:,.2f} grant. Estimated remaining: "
-                            f"${remaining:,.2f}.\n"
-                            f"The grant period ends {format_date(end)}. Confirm the balance at {BILLING}.")
+                grant, used, expires = self.credit_estimate(client, now)
+                if used >= grant * Decimal("0.8"):
+                    body = (f"Estimated API credits used: ${used:,.2f} of ${grant:,.2f}. "
+                            f"Estimated remaining: ${grant - used:,.2f}.\n"
+                            f"The next estimated expiration is {format_date(expires)}. "
+                            f"Confirm the balance at {BILLING}.")
                     self.send_once(sender, recipient, alert_key, "BuildPlay API credits at 80% used", body)
             if report_due:
                 spent, project = costs(client, self.report_start, self.report_at, self.project_id)
@@ -166,7 +194,7 @@ def load_openai_build_settings(config_path):
         monitor = CreditMonitor(directory, settings)
     except FileNotFoundError:
         monitor = None
-    except (OSError, ValueError, KeyError, ArithmeticError, TypeError):
+    except (OSError, ValueError, KeyError, IndexError, ArithmeticError, TypeError):
         LOGGER.error("Could not load the private OpenAI credit monitor settings")
         monitor = None
     return key, monitor

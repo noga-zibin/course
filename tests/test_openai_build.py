@@ -58,9 +58,11 @@ def test_responses_stateless_tool_round_trip(monkeypatch):
 
 def test_credit_monitor_applies_prorated_threshold_and_queues_once(tmp_path, monkeypatch):
     monitor = openai_credit_monitor.CreditMonitor(tmp_path, {
-        "grant_start": "2026-12-20T00:00:00Z",
-        "grant_end": "2027-01-10T00:00:00Z",
-        "grant_amount_usd": 250,
+        "balance_observed_at": "2026-12-20T00:00:00Z",
+        "available_grants": [
+            {"expires_at": "2027-01-10T00:00:00Z", "available_usd": 100},
+            {"expires_at": "2027-01-15T00:00:00Z", "available_usd": 150},
+        ],
         "report_start": "2026-12-24T00:00:00Z",
         "report_at": "2027-01-07T00:00:00Z",
         "project_id": "proj_test",
@@ -82,4 +84,6 @@ def test_credit_monitor_applies_prorated_threshold_and_queues_once(tmp_path, mon
     assert len(messages) == 2
     assert "$50.00" in messages[0][2]
     assert "BuildPlay accounted for $25.00" in messages[1][2]
+    first_expiry = monitor.grants[0][0]
+    assert monitor.credit_estimate(None, first_expiry) == (Decimal(150), Decimal(100), monitor.end)
     assert monitor.cycle_at(monitor.end)[2] == Decimal(500)
