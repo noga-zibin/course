@@ -40,6 +40,7 @@ FIX_CASE = record(replacement=CASE, defect=TEXT, missing_evidence=TEXT)
 PATH_CHECK = record(invalidated={"type": "boolean"}, reason=TEXT)
 RULES_AUDIT = record(defect=TEXT)
 SERIES_INTENT = record(requested={"type": "boolean"})
+EXPECTATION_CHECK = record(stale={"type": "boolean"}, reason=TEXT)
 AUDIT_CASE = record(
     decision={"type": "string", "enum": ["current_game_defect", "stale_test", "uncertain"]},
     justification=TEXT,
@@ -236,6 +237,7 @@ class BuildTeam:
         self.invalid_paths = {}
         self.path_baseline = None
         self.declined_dependencies = set()
+        self.expectation_checked = False
         self.rules_audited = False
         self.series_requested = None
 
@@ -725,7 +727,7 @@ class BuildTeam:
         paths = set(self.invalid_paths)
         if not self.path_baseline or self.revision:
             return paths, reason
-        original, case_hash, recorded = self.path_baseline
+        original, case_hash, recorded, _ = self.path_baseline
         if case_hash != digest(self.cases):
             raise ValueError("The reviewed suite changed before the path repair.")
         retained = [i for i in range(1, len(self.cases) + 1) if i not in paths]
@@ -770,6 +772,33 @@ class BuildTeam:
                                     "schema_dependency": explanation})
         return paths | {number}, reason + "\n" + explanation
 
+    def _missed_expectation(self, draft, report, index):
+        if (not self.path_baseline or self.expectation_checked or index in self.invalid_fixtures
+                or self.reviews + 1 >= MAX_REVIEWS
+                or self.count + 2 > MAX_SPECIALISTS - (MAX_REVIEWS - self.reviews - 1)):
+            return None
+        original, case_hash, recorded, finding = self.path_baseline
+        trace = recorded.get(index)
+        if (case_hash != digest(self.cases) or self.rules_key(original) == self.rules_key(draft)
+                or not trace or report.get("failed_requests_hash") != trace
+                or report.get("accepted_rejection_key")):
+            return None
+        case = self.cases[index - 1]
+        self.expectation_checked = True
+        self.reviews += 1
+        decision = self.specialist("review", agent_text("team/missed-expectation"), {
+            "original": original, "candidate": logic_fields(draft), "research": self.plan,
+            "case": case, "finding": finding, "failure": diagnostic(report),
+        }, EXPECTATION_CHECK)
+        reason = decision["reason"].strip()[:1200]
+        if decision["stale"] is not True or not reason:
+            return None
+        self.trace("missed_expectation_confirmed", case=index)
+        authorization = {"case": digest(case), "rules": self.rules_key(original),
+                         "trace": trace, "reason": finding + "\n" + reason}
+        self.wrong_expectations[index] = authorization
+        return authorization
+
     def _audit_failure(self, draft, report, *, retained=False):
         """Audit stale provisional cases or a specific expectation disputed in review."""
         index = report.get("case")
@@ -791,6 +820,8 @@ class BuildTeam:
             self.wrong_expectations.clear()
             self.path_baseline = None
             return self.results[False][1]
+        if not disputed:
+            disputed = self._missed_expectation(draft, report, index)
         newly_legal = None
         if disputed:
             if disputed["rules"] == rules or disputed["case"] != digest(case):
@@ -904,8 +935,8 @@ class BuildTeam:
         self.wrong_expectations.pop(index, None)
         self.cases = revised
         if self.path_baseline:
-            original, _, recorded = self.path_baseline
-            self.path_baseline = (original, digest(revised), recorded)
+            original, _, recorded, finding = self.path_baseline
+            self.path_baseline = (original, digest(revised), recorded, finding)
         self.results.clear()
         return replay
 
@@ -1121,12 +1152,13 @@ class BuildTeam:
         self.wrong_expectations.clear()
         self.invalid_paths.clear()
         self.path_baseline = None
+        self.expectation_checked = False
         if not approved:
             reason = " ".join(decision["findings"])[:3000] or more or "Incomplete evidence for the checklist."
             self.rejected[evidence_key] = reason
             disputed = decision.get("wrong_expectations", [])
             paths = decision.get("invalid_paths", [])
-            if (disputed or paths) and not revision and decision["repair"] == "rules" and decision["findings"]:
+            if not revision and decision["repair"] == "rules" and decision["findings"]:
                 traces = {e["case"]: e["requests_hash"] for e in report.get("evidence", [])
                           if e.get("requests_hash")}
                 rejection_keys = {e["case"]: e["rejection_keys"] for e in report.get("evidence", [])
@@ -1139,7 +1171,7 @@ class BuildTeam:
                     self.wrong_expectations = {i: {**authorized[i], "rejection_keys": rejection_keys.get(i, [])}
                                                for i in disputed}
                     self.invalid_paths = {i: authorized[i] for i in paths}
-                    self.path_baseline = (json.loads(encode(logic_fields(draft))), digest(self.cases), set(traces))
+                    self.path_baseline = (json.loads(encode(logic_fields(draft))), digest(self.cases), traces, reason)
             if flagged and not revision:
                 actual = {item["case"] for item in report.get("evidence", []) if "fixture" in item}
                 if all(type(i) is int and i in actual for i in flagged):

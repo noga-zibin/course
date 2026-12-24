@@ -1098,6 +1098,52 @@ def test_only_disputed_assertion_on_identical_requests_can_change(monkeypatch, m
     assert build.authorized == team.digest(draft)
 
 
+@pytest.mark.parametrize("mode", ["confirmed", "regression", "changed_path"])
+def test_omitted_expectation_needs_review_and_the_same_requests(monkeypatch, mode):
+    cases = [dict(mechanic=1, players=2, seed=7, kind=k, script=k) for k in ("positive", "negative", "edge")]
+    calls = []
+    original = {"server_code": "old", "declarative_ui": {}}
+
+    def respond(_instructions, prompt, **options):
+        data = json.loads(prompt)
+        calls.append(options["schema"])
+        if options["schema"] is team.EXPECTATION_CHECK:
+            assert options["security_review"]
+            assert data["case"] == cases[0] and data["original"] == {"server_code": "old"}
+            assert data["candidate"] == {"server_code": "new"} and data["finding"] == "Wrong available options"
+            return json.dumps({"stale": mode == "confirmed", "reason": "The removed option was the reported defect."})
+        if options["schema"] is team.AUDIT_ASSERTION:
+            assert "removed option" in data["finding"]
+            return json.dumps({"decision": "stale_test", "justification": "The invalid option disappeared.",
+                               "edits": [{"find": "positive", "replace": "corrected"}]})
+        return json.dumps({"approved": False, "findings": ["Wrong available options"], "repair": "rules"})
+
+    def verify(draft, mechanics, suite, *, ui=False):
+        if draft["server_code"] == "new" and suite[0] == cases[0]:
+            return {"ok": False, "case": 1, "error": "old expectation",
+                    "failed_requests_hash": "changed" if mode == "changed_path" else "same"}
+        return {"ok": True, "evidence": [{"case": 1, "requests_hash": "same"}]}
+
+    build = host(respond)
+    build.lock({"mechanics": ["Available options"]})
+    build.cases = cases.copy()
+    monkeypatch.setattr(team.checks, "verify", verify)
+    with pytest.raises(ValueError, match="Wrong available options"):
+        build.review(original, {})
+    new = {"server_code": "new", "declarative_ui": {}}
+    if mode == "confirmed":
+        assert build.validate(new)["ok"]
+        assert calls == [team.VERDICT, team.EXPECTATION_CHECK, team.AUDIT_ASSERTION]
+        assert build.cases[0] == {**cases[0], "script": "corrected"}
+    else:
+        for _ in range(2):
+            with pytest.raises(ValueError, match="old expectation"):
+                build.validate(new)
+        assert build.cases == cases
+        assert calls == [team.VERDICT] + ([team.EXPECTATION_CHECK] if mode == "regression" else [])
+    assert build.authorized is None
+
+
 def test_disputed_assertions_on_both_sides_of_a_broken_path_are_audited(monkeypatch):
     cases = [dict(mechanic=1, players=2, seed=7, kind=k, script=k) for k in ("positive", "negative", "edge")]
     fixed = [{**case, "script": case["kind"] + "-fixed"} for case in cases]
