@@ -208,10 +208,10 @@ function bindMetadata(page, {width, height, screenshot, before, after}) {
     const seen = prior[key];
     const matches = Boolean(sameFrame && isDeepStrictEqual(before[key], after[key]) &&
       (seen === undefined || isDeepStrictEqual(seen, after[key])));
+    // Leave a disputed first capture unbound. A subsequent stable bracket
+    // can corroborate it, but cannot replace an earlier corroborated value
+    // while the pixels stay the same.
     if (matches) prior[key] = after[key];
-    // With no previously corroborated value, one disagreement is enough to
-    // leave the field unknown until we see different pixels.
-    else if (seen === undefined) prior[key] = null;
     return matches;
   }
   const textMatches = corroborate('text');

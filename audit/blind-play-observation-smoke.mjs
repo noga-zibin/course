@@ -78,26 +78,28 @@ try {
   assert.deepEqual(stalePaint.controls, settled.controls);
   assert.equal(stalePaint.milestones, null);
   assert.match((await observe()).text, /Match finished in a draw/);
-  const unbound = await reviewerPage('Uncorroborated board');
+  const unbound = await reviewerPage('New board action');
   const captureUnbound = unbound.screenshot.bind(unbound);
-  let previousPixels;
+  // The first retained pixels can already show the new board even though
+  // the DOM changed while taking them. Keep the screenshot, and allow a
+  // later agreeing bracket to corroborate those pixels for the first time.
   unbound.screenshot = async options => {
-    previousPixels = await captureUnbound(options);
-    await unbound.locator('button').evaluate(button => button.setAttribute('aria-disabled', 'true'));
-    return previousPixels;
+    await unbound.evaluate(() => {
+      document.querySelector('#turn').textContent = 'New board ready';
+      document.querySelector('button').setAttribute('aria-disabled', 'true');
+    });
+    return captureUnbound(options);
   };
-  const firstDisabledRead = await observePage(unbound);
-  assert.match(firstDisabledRead.text, /Your turn/);
-  assert.deepEqual(firstDisabledRead.controls, []);
-  assert.equal(firstDisabledRead.synchronized, false);
-  unbound.screenshot = async () => previousPixels;
-  const stillStale = await observePage(unbound);
-  assert.deepEqual(stillStale.controls, [], 'A stale first frame must not acquire disputed availability');
+  const firstReadyImage = await observePage(unbound);
+  assert.equal(firstReadyImage.text, '');
+  assert.deepEqual(firstReadyImage.controls, []);
+  assert.equal(firstReadyImage.synchronized, false);
   unbound.screenshot = captureUnbound;
-  await unbound.locator('button').evaluate(button => { button.style.backgroundColor = 'yellow'; });
-  const disabled = await observePage(unbound);
-  assert.equal(disabled.controls[0].disabled, true);
-  assert.equal(disabled.synchronized, true);
+  const settledReadyImage = await observePage(unbound);
+  assert(settledReadyImage.screenshot.equals(firstReadyImage.screenshot));
+  assert.match(settledReadyImage.text, /New board ready/);
+  assert.equal(settledReadyImage.controls[0].disabled, true);
+  assert.equal(settledReadyImage.synchronized, true);
 } finally {
   await browser.close();
 }
