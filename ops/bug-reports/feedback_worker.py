@@ -162,7 +162,7 @@ def cancel_report(state, identifier):
     with queue.database(state) as db:
         unfinished = db.execute("SELECT seq FROM jobs WHERE report=? AND finished IS NULL", (identifier,)).fetchall()
         for job in unfinished:
-            log_event(db, job["seq"], "cancelled by reporter")
+            queue.log_event(db, job["seq"], "cancelled by reporter")
         db.execute("UPDATE jobs SET finished=?,error=NULL WHERE report=? AND finished IS NULL",
                    (time.time(), identifier))
 
@@ -270,6 +270,12 @@ AUDIT_EVIDENCE_INSTRUCTIONS = (
     "attempts, due, priority, finished and delivered are job values as of snapshot_at. "
     "A snapshot due later than a recorded start does not establish early dispatch. "
     "Use event-time eligibility evidence to assess ordering or calculate a dispatch delay. "
+    "On a worker attempt started event, eligible_at is the due time observed at dispatch. "
+    "Compare created with that timestamp to measure time from scheduled eligibility to "
+    "processing. On enqueue, retry or poll scheduling events, eligible_at is the due time "
+    "set by that event. A later event may replace that schedule. Missing eligible_at means "
+    "the event did not record a due time. Eligibility alone does not establish that a slot "
+    "was available or which other jobs were eligible. "
     "If an enqueue and an attempt are visible, report the observed queue-to-attempt "
     "interval. For a scheduled follow-up, compare it with the applicable scheduling "
     "rule when the evidence supports that comparison. Use event-time scheduling "
@@ -437,7 +443,7 @@ def finish(state, job, delivery=None, *, event="review completed"):
     with queue.database(state) as db:
         db.execute("UPDATE jobs SET finished=?, error=NULL, delivery=?, delivered=? WHERE seq=?",
                    (time.time(), json.dumps(delivery) if delivery else None, None if delivery else time.time(), job["seq"]))
-        log_event(db, job["seq"], event)
+        queue.log_event(db, job["seq"], event)
 
 
 def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, images=(), security_review=False,
@@ -602,24 +608,26 @@ def restricted_turn(state, config, job, row, api, policy, *, delegated=False):
         if job["attempts"] >= 40:
             raise BuildRouteUnavailable() from None
         with queue.database(state) as db:
+            eligible_at = time.time() + 30
             changed = db.execute(
                 """UPDATE jobs SET due=?,attempts=attempts+1,error=?
                    WHERE seq=? AND finished IS NULL""",
-                (time.time() + 30, "Build poll: HTTP 404", job["seq"]),
+                (eligible_at, "Build poll: HTTP 404", job["seq"]),
             )
             if changed.rowcount and job["error"] != "Build poll: HTTP 404":
-                log_event(db, job["seq"], "Build poll: HTTP 404, retry in 30s")
+                queue.log_event(db, job["seq"], "Build poll: HTTP 404, retry in 30s", eligible_at=eligible_at)
         return None
     stage = reply["stage"]
     if stage == "running":
         # Release the dispatch slot while the existing builder handles its lease.
         with queue.database(state) as db:
+            eligible_at = time.time() + 10
             changed = db.execute("UPDATE jobs SET due=? WHERE seq=? AND finished IS NULL",
-                                 (time.time() + 10, job["seq"]))
+                                 (eligible_at, job["seq"]))
             if changed.rowcount and not db.execute(
                     "SELECT 1 FROM activity WHERE job=? AND kind='Build poll: running'", (job["seq"],)
             ).fetchone():
-                log_event(db, job["seq"], "Build poll: running")
+                queue.log_event(db, job["seq"], "Build poll: running", eligible_at=eligible_at)
         return None
     if stage == "superseded":
         finish(state, job, event="review superseded")
@@ -670,7 +678,7 @@ def investigate(state, config, job, row, evidence, api):
                                      (json.dumps(payload), job["seq"], row["id"]))
                 if not changed.rowcount:
                     return None
-                log_event(db, job["seq"], "game delegated")
+                queue.log_event(db, job["seq"], "game delegated")
             delegated = True
             result = restricted_turn(state, config, job, row, api, policy, delegated=True)
     else:
@@ -735,7 +743,7 @@ def trusted_turn(state, config, job, row, evidence, api, policy):
 def process(state, config, job):
     with queue.database(state) as db:
         # Time each worker attempt, including failures before review preparation.
-        log_event(db, job["seq"], "worker attempt started")
+        queue.log_event(db, job["seq"], "worker attempt started", eligible_at=job["due"])
     api = review.BugAPI(config)
     row = api.get(job["report"], include_deleted=True)
     if row.get("status") == "deleted":
@@ -754,7 +762,7 @@ def process(state, config, job):
         return
     with queue.database(state) as db:
         if not db.execute("SELECT 1 FROM activity WHERE job=? AND kind='review started'", (job["seq"],)).fetchone():
-            log_event(db, job["seq"], "review started")
+            queue.log_event(db, job["seq"], "review started")
     if not saved:
         if row.get("reporter_user_id") and not row.get("automatic") and row["status"] == "open" and not row.get("feedback_state"):
             api.request("/admin/bug-reports/" + row["id"] + "/investigation",
@@ -845,10 +853,6 @@ def process(state, config, job):
     finish(state, job)
 
 
-def log_event(db, seq, kind):
-    db.execute("INSERT INTO activity(job,kind,created) VALUES(?,?,?)", (seq, kind, time.time()))
-
-
 def failed(state, job, phase, exc):
     error = phase + ": " + type(exc).__name__
     if isinstance(exc, ReviewResultError):
@@ -863,11 +867,12 @@ def failed(state, job, phase, exc):
         error += " " + str(exc).split()[-1]
     delay = min(1800, 15 * 2 ** min(job["attempts"], 7))
     with queue.database(state) as db:
+        eligible_at = time.time() + delay
         changed = db.execute("UPDATE jobs SET attempts=attempts+1,error=?,due=? WHERE seq=? AND finished IS NULL",
-                             (error, time.time() + delay, job["seq"]))
+                             (error, eligible_at, job["seq"]))
         if not changed.rowcount:
             return
-        log_event(db, job["seq"], error)
+        queue.log_event(db, job["seq"], error, eligible_at=eligible_at)
     print(f"feedback {job['run']} {error}, retry in {delay}s", flush=True)
 
 
@@ -932,7 +937,7 @@ def evaluate(state, config):
     while after < end:
         with queue.database(state) as db:
             snapshot_at = time.time()
-            packet = [dict(r) for r in db.execute("""SELECT a.id AS event_id,a.kind,a.created,j.run,j.report,
+            packet = [dict(r) for r in db.execute("""SELECT a.id AS event_id,a.kind,a.created,a.eligible_at,j.run,j.report,
                 j.source,j.attempts,j.finished,j.delivered,j.due,j.priority,? AS snapshot_at
                 FROM activity a JOIN jobs j ON j.seq=a.job WHERE a.id>? AND a.id<=? ORDER BY a.id LIMIT ?""",
                 (snapshot_at, after, end, batch_size))]

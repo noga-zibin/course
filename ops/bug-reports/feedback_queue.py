@@ -20,6 +20,8 @@ def database(state):
 def initialize(state):
     with database(state) as db:
         db.execute("PRAGMA journal_mode=WAL")
+        # Serving and evaluation can start together against an older database.
+        db.execute("BEGIN IMMEDIATE")
         db.execute("""CREATE TABLE IF NOT EXISTS jobs (
             seq INTEGER PRIMARY KEY, event TEXT UNIQUE NOT NULL, run TEXT UNIQUE NOT NULL,
             report TEXT NOT NULL, source TEXT NOT NULL, input TEXT NOT NULL, priority INTEGER NOT NULL,
@@ -28,16 +30,25 @@ def initialize(state):
         db.execute("CREATE INDEX IF NOT EXISTS jobs_ready ON jobs(finished, due, priority)")
         db.execute("CREATE TABLE IF NOT EXISTS cursors (name TEXT PRIMARY KEY, value TEXT NOT NULL)")
         db.execute("""CREATE TABLE IF NOT EXISTS activity (id INTEGER PRIMARY KEY, job INTEGER NOT NULL,
-                      kind TEXT NOT NULL, created REAL NOT NULL)""")
+                      kind TEXT NOT NULL, created REAL NOT NULL, eligible_at REAL)""")
+        if not any(row["name"] == "eligible_at" for row in db.execute("PRAGMA table_info(activity)")):
+            db.execute("ALTER TABLE activity ADD COLUMN eligible_at REAL")
         db.execute("CREATE TABLE IF NOT EXISTS audits (created REAL, result TEXT)")
 
 
 def enqueue(db, identifier, event, source, data=None, *, priority=0, delay=0):
+    eligible_at = time.time() + delay
     inserted = db.execute("""INSERT OR IGNORE INTO jobs(event,run,report,source,input,priority,due)
                   VALUES(?,?,?,?,?,?,?)""", (event, str(uuid.uuid4()), identifier, source,
-                  json.dumps(data or {}), priority, time.time() + delay))
+                  json.dumps(data or {}), priority, eligible_at))
     if inserted.rowcount:
-        db.execute("INSERT INTO activity(job,kind,created) VALUES(?,?,?)", (inserted.lastrowid, "queued", time.time()))
+        log_event(db, inserted.lastrowid, "queued", eligible_at=eligible_at)
+
+
+def log_event(db, seq, kind, *, eligible_at=None):
+    """Record when this attempt was due or when this event scheduled the next one."""
+    db.execute("INSERT INTO activity(job,kind,created,eligible_at) VALUES(?,?,?,?)",
+               (seq, kind, time.time(), eligible_at))
 
 
 def cursor(db, name):

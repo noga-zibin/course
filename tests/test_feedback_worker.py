@@ -39,6 +39,22 @@ def test_audit_only_attaches_approved_snapshots_once_per_batch(worker, tmp_path)
     assert later == [{}]
 
 
+def test_activity_schema_upgrade_preserves_existing_events(worker, tmp_path):
+    legacy_state = tmp_path / "legacy"
+    legacy_state.mkdir()
+    with worker.queue.database(legacy_state) as db:
+        db.execute("""CREATE TABLE activity (id INTEGER PRIMARY KEY, job INTEGER NOT NULL,
+                      kind TEXT NOT NULL, created REAL NOT NULL)""")
+        db.execute("INSERT INTO activity VALUES (1, 1, 'queued', 100)")
+
+    worker.queue.initialize(legacy_state)
+    worker.queue.initialize(legacy_state)
+
+    with worker.queue.database(legacy_state) as db:
+        old = db.execute("SELECT kind, created, eligible_at FROM activity").fetchone()
+    assert tuple(old) == ("queued", 100, None)
+
+
 def test_audit_can_revisit_a_review_that_finishes_after_packet_snapshot(
         worker, tmp_path, monkeypatch):
     identifier = "a" * 32
@@ -59,6 +75,7 @@ def test_audit_can_revisit_a_review_that_finishes_after_packet_snapshot(
         assert "trusted_report_file" not in packet[0]
         assert packet[0]["finished"] is None
         assert packet[0]["due"] == job["due"]
+        assert packet[0]["eligible_at"] == job["due"]
         assert packet[0]["priority"] == job["priority"]
         assert packet[0]["snapshot_at"] >= packet[0]["created"]
         worker.finish(tmp_path, job)
@@ -277,17 +294,25 @@ def test_retry_activity_distinguishes_wrapped_timeouts(worker, tmp_path, monkeyp
                            URLError(OSError("private error detail"))]
     monkeypatch.setattr(worker.review, "BugAPI", lambda *_: api)
 
+    initial_due = job["due"]
+    scheduled_due = []
     for _ in range(2):
         with pytest.raises(URLError) as failure:
             worker.process(tmp_path, {}, job)
         worker.failed(tmp_path, job, "review", failure.value)
         with worker.queue.database(tmp_path) as db:
             job = db.execute("SELECT * FROM jobs").fetchone()
+            scheduled_due.append(job["due"])
 
     with worker.queue.database(tmp_path) as db:
-        events = [row["kind"] for row in db.execute("SELECT kind FROM activity ORDER BY id")]
-    assert events == ["queued", "worker attempt started", "review: URLError (timeout)",
-                      "worker attempt started", "review: URLError"]
+        events = [tuple(row) for row in db.execute("SELECT kind, eligible_at FROM activity ORDER BY id")]
+    assert events == [
+        ("queued", initial_due),
+        ("worker attempt started", initial_due),
+        ("review: URLError (timeout)", scheduled_due[0]),
+        ("worker attempt started", scheduled_due[0]),
+        ("review: URLError", scheduled_due[1]),
+    ]
     assert job["attempts"] == 2
     assert "private error detail" not in capsys.readouterr().out
 
