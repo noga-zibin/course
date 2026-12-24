@@ -522,7 +522,7 @@ test('match menu opens inbox and account while the bug form opens from the heade
   await expect(portrait).toHaveAttribute('aria-expanded','true');
   await expect(avatars.getByRole('heading',{name:'Change profile picture',exact:true})).toBeVisible();
   const choices = avatars.locator('[data-testid^="avatar-choice-"]');
-  await expect(avatars.getByRole('button',{name:'Puppy with a bow tie',exact:true})).toHaveAttribute('aria-selected','true');
+  await expect(avatars.getByRole('button',{name:'Puppy with a bow tie',exact:true})).toHaveAttribute('aria-pressed','true');
   await expect(avatars.getByTestId('avatar-choice-'+avatar+'#locked')).toHaveCount(0);
   await expect(choices).toHaveCount(9);
   await expect(avatars.getByRole('button', {name: /^(Next|Previous) page$/})).toHaveCount(0);
@@ -534,7 +534,7 @@ test('match menu opens inbox and account while the bug form opens from the heade
   expect(labels[1]).toMatch(/^Avatar \d+$/);
   await choices.nth(1).click();
   await expect(choices.nth(1)).toHaveAccessibleName(labels[1]!);
-  await expect(choices.nth(1)).toHaveAttribute('aria-selected','true');
+  await expect(choices.nth(1)).toHaveAttribute('aria-pressed','true');
   expect(await choiceIds()).toEqual(initialChoices);
   await expect(portrait.locator('img')).toHaveAttribute('src',initialChoices[1]!.replace('avatar-choice-',''));
   await expect(page.getByTestId('bug-report-button')).toHaveCount(0);

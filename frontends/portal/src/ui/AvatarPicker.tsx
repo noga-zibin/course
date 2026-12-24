@@ -104,6 +104,7 @@ function PictureGrid({choices, absolute, choose}: {
         accessibilityLabel={label}
         accessibilityHint={retry ? copyText('Retry') : undefined}
         accessibilityState={{selected: entry.selected, disabled}}
+        {...(Platform.OS==='web'?{'aria-pressed':entry.selected}:{})}
         disabled={disabled}
         onPress={() => {
           if (!retry) return choose(entry.picture_url);
