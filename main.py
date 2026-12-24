@@ -271,7 +271,10 @@ def main() -> None:
         builder_key, credit_monitor = load_openai_build_settings(args.config if config.firestore.enabled else None)
         # Budget admissions must serialize in Firestore even while two release
         # slots are alive. The platform's RAM-first transaction is local.
-        agent_usage = AgentUsage(QueryStore(client, namespace=config.firestore.namespace)) if config.firestore.enabled else None
+        agent_usage = None
+        if config.firestore.enabled:
+            budget_store = QueryStore(client, namespace=config.firestore.namespace) if ram_client is not None else store
+            agent_usage = AgentUsage(budget_store)
         app = create_app(
             platform,
             debug_tools=config.debug_tools,

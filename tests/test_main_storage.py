@@ -3,7 +3,7 @@ project and namespace (there is no other Firestore mode), and the data-file
 server must not grow the isolated scaling demo's routes."""
 
 import json
-from unittest.mock import patch
+from unittest.mock import call, patch
 import pytest
 
 from fastapi.testclient import TestClient
@@ -85,11 +85,13 @@ def test_firestore_in_default_database_needs_deliberate_opt_in(
     ):
         if allow_production:
             main.main()
-            assert query.call_args.kwargs["namespace"] == "production_v1"
             assert client.call_args.kwargs["database"] == "(default)"
             assert startup == ['warm', 'languages', 'serve']
             write_back.assert_called_once_with(client.return_value, durable=True, background_indexes=False)
-            assert query.call_args.args[0] is write_back.return_value
+            assert query.call_args_list == [
+                call(write_back.return_value, namespace="production_v1"),
+                call(client.return_value, namespace="production_v1"),
+            ]
             write_back.return_value.close.assert_called_once_with()
         else:
             with pytest.raises(ValueError, match="opt-in"):
