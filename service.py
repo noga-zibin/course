@@ -1179,7 +1179,7 @@ class GamePlatform:
     ) -> User:
         """Changes the given fields of a user; [None] leaves a field as it is."""
         with self._lock:
-            user = self._require_user(user_id)
+            user = self._resolve_replaced(self._require_user(user_id))
             if user.id != caller_id:
                 raise ForbiddenError("users can only change themselves")
             changes: dict[str, Any] = {}

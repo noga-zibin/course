@@ -179,6 +179,28 @@ def test_users_can_change_their_own_display_name(api: Api) -> None:
     ) == ["Value error, give at least one profile field"]
 
 
+def test_profile_edit_through_merged_account_id_updates_survivor(api: Api) -> None:
+    alias = api.new_user("Original login")
+    survivor = api.new_user("Surviving account")
+    other = api.new_user("Other account")
+    api.ok(
+        "POST", f"/users/{alias}/merge", as_user=alias,
+        json={"into_user_id": survivor, "into_password": api.passwords_by_user_id[survivor]},
+    )
+
+    alias_path = f"/users/{alias}"
+    patch = {"display_name": "Updated display name"}
+    response = api.ok("PATCH", alias_path, as_user=alias, json=patch)
+    assert response["id"] == survivor
+    assert response["display_name"] == patch["display_name"]
+    assert api.ok("GET", f"/users/{survivor}", as_user=survivor)["display_name"] == patch["display_name"]
+    assert api.platform._store.get_user(alias).display_name == "Original login"
+
+    refusal = api.request("PATCH", alias_path, as_user=other, json={"display_name": "Unauthorized name"})
+    assert error(refusal) == (403, "users can only change themselves")
+    assert api.ok("GET", alias_path, as_user=alias)["display_name"] == patch["display_name"]
+
+
 def test_passwords_survive_restart_but_stay_out_of_public_profiles(
     api: Api, tmp_path: Path
 ) -> None:
