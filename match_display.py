@@ -74,7 +74,8 @@ class MatchDisplay(DisplayOptions):
     instructions_piece: Key | None = None
     menu_action: Key | None = Field(
         default=None,
-        description="Scene button ID to show in the live Portal Match menu. The normal board control is used when the menu is unavailable.",
+        description=("Scene button ID to show in the live Portal Match menu. In full-screen focus a fixed-frame "
+                     "match keeps the action in the menu after exiting focus; other matches keep the board control."),
     )
     hidden_boards: Keys = Field(default_factory=list)
     hide_labels: bool = False

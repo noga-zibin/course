@@ -49,7 +49,9 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
   const [confirm,setConfirm]=useState(''),[rendererError,setRendererError]=useState('');
   const [help,setHelp]=useState(false);
   const [menuAction,setMenuAction]=useState<MatchMenuAction>();
-  const menuActionId=focused||!onCloseMenu?undefined:display?.menu_action;
+  // A fixed board keeps the menu action out of its fitted canvas in focus.
+  // Leaving focus restores the existing Match menu for the same live turn.
+  const menuActionId=onCloseMenu&&(!focused||display?.fixed_frame)?display?.menu_action:undefined;
   const [soundEnabled,setSoundEnabled]=useState(false),[soundPreferenceLoaded,setSoundPreferenceLoaded]=useState(false);
   const [rematching,setRematching]=useState(false);
   const rematchInFlight=useRef(false);

@@ -145,6 +145,44 @@ test('an authored live match action fits in the menu without resizing the board'
   await expect(boardAction).toHaveCount(0);
 });
 
+test('a fixed focus board keeps its exact fit when a match menu action becomes available',async({page})=>{
+  await page.setViewportSize({width:844,height:390});
+  const game={...fixture,allowed_player_counts:[2],all_state_public:true,
+    match_display:{fixed_frame:true,compact_landscape:true,landscape_max_aspect:3,menu_action:'advance'},
+    declarative_ui:{...fixture.declarative_ui,ui_code:fixture.declarative_ui.ui_code
+      .replace('scene:{labels:',"scene:{pieces:[{id:'opening_token',type:'token',board:'board',position:{x:200,y:150},aria_label:'Opening token',actions:m.state.turn===0?['tap']:[]}],labels:")
+      .replace("controls:active?[{id:'advance',kind:'button',label:'Advance'}]:[]",
+        "controls:active&&m.state.turn===1?[{id:'advance',kind:'button',label:'Advance'}]:[]")}};
+  await page.route(url=>/^\/games\/practice-seat-fixture(?:\/versions\/1)?$/.test(url.pathname),route=>route.fulfill({json:game}));
+  await page.goto('/portal#game=practice-seat-fixture');
+  const start=page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true});
+  await showFully(start);
+  await start.click();
+  const stage=page.getByTestId('game-stage');
+  const token=stage.getByRole('button',{name:'Opening token: Select',exact:true});
+  await expect(token).toBeEnabled();
+  const focus=page.getByTestId('match-focus-button');
+  await focus.click();
+  await expect(focus).toHaveAccessibleName('Exit full screen');
+  await expect(token).toBeInViewport({ratio:1});
+  const canvas=stage.locator('svg').first();
+  const bounds=await canvas.boundingBox();
+  const viewBox=await canvas.getAttribute('viewBox');
+  await token.click();
+  await expect(stage.getByText('Painted move 1',{exact:true})).toBeVisible();
+  await expect(stage.getByRole('button',{name:'Advance',exact:true})).toHaveCount(0);
+  expect(await canvas.boundingBox()).toEqual(bounds);
+  expect(await canvas.getAttribute('viewBox')).toBe(viewBox);
+
+  await focus.click();
+  await ensureMatchMenuOpen(page);
+  const action=page.getByTestId('match-game-action');
+  await expect(action).toHaveAccessibleName('Advance');
+  await expect(stage.getByText('Painted move 1',{exact:true})).toBeAttached();
+  await action.click();
+  await expect(page.getByTestId('finished-match')).toBeVisible();
+});
+
 test('a rejected local move shows feedback without filing a game report',async({page},info)=>{
   let reports=0;
   await page.route('**/bug-reports',route=>{
