@@ -109,6 +109,24 @@ def test_ci_checks_the_visual_job_on_descendant_after_cancellation(review, tmp_p
     assert q["history"][0]["check"]["run"]["id"] == 3
 
 
+@pytest.mark.parametrize("result", ["failure", "timed_out"])
+def test_blocked_web_release_reopens_waiting_review_once(review, tmp_path, result):
+    q = pending(review)
+    api = Mock(return_value={"jobs": [{"name": "Visual expectations", "conclusion": result}]})
+    blocked = run(2, "push")
+    review.discover(q, review.GATE, [blocked], tmp_path, api)
+    assert "check" not in q and q["due"] == 0
+    assert q["last_check"]["revision"] == "a" * 40
+    assert [r["id"] for r in q["open"]] == [1, 2] and not q["history"]
+    assert review.url(q["open"][-1]) in q["notice"]
+
+    # A second scan and a green web gate cannot clear a pending device review.
+    q["check"] = pending(review)["check"]
+    api.return_value["jobs"][0]["conclusion"] = "success"
+    review.discover(q, review.GATE, [run(3, "push", "success"), blocked], tmp_path, api)
+    assert q["check"] and len(q["open"]) == 2 and not q["history"]
+
+
 def test_recheck_waits_past_reviewed_attempt_for_new_deployment(review, tmp_path, monkeypatch):
     q = pending(review, ready=False)
     monkeypatch.setattr(review.time, "time", lambda: 60)

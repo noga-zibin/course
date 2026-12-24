@@ -103,6 +103,12 @@ def discover(queue, workflow, runs, state, api, *, workspace=None):
             if result != "advisory" and (legacy_success or result not in ("failure", "timed_out")):
                 queue["seen"].append(k)
                 continue
+            # A blocked push cannot produce the post-release evidence we
+            # are waiting for. Reopen the work without closing any reviews.
+            if not run.get("post_release") and result in ("failure", "timed_out") and queue.get("check"):
+                queue["last_check"] = queue.pop("check")
+                queue["last_check"]["result"] = "interrupted by web failure"
+                queue["notice"] = f"Web screenshots blocked {url(record(run))}. Inspect the CI artifacts first."
         elif run["conclusion"] == "success":
             queue["latest_success"] = record(run)
             queue["seen"].append(k)
@@ -387,7 +393,7 @@ def tick(workspace, state, api, *, poll_only=False):
             runs = recent(api, workflow, 14 if full else 1)
             discover(q, workflow, runs, state, api)
             if workflow == GATE:
-                # Legacy failures still need review. Only deployed captures verify new fixes.
+                # Both checks need review. Only deployed captures verify new fixes.
                 runs = list(release_runs(recent(api, RELEASE, 14 if full else 1)))
                 discover(q, workflow, runs, state, api, workspace=workspace)
             if full:
