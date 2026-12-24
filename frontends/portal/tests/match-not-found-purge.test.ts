@@ -221,6 +221,30 @@ test('opening a match retries a transient 404 without removing the match',async(
   }finally{f.restore();}
 });
 
+test('an open private lobby disappears with a notice when the host cancels it',async()=>{
+  const f=await fixture();
+  try{
+    const waiting={...cloudMatch('waiting'),status:'waiting_for_players' as const,move_count:0};
+    f.registry.set(waiting.id,waiting);
+    await f.bootstrap();
+    await f.store.actions.selectMatch(waiting.id);
+    assert.equal(f.store.getSnapshot().selectedMatch?.id,waiting.id);
+
+    f.missingOnce.add(waiting.id);
+    await f.store.actions.refreshMatch();
+    assert.equal(f.store.getSnapshot().selectedMatch?.id,waiting.id);
+    assert.equal(f.store.getSnapshot().missingMatchWarning,undefined);
+
+    f.gone.add(waiting.id);
+    await f.store.actions.refreshMatch();
+    const state=f.store.getSnapshot();
+    assert.equal(state.selectedMatch,null);
+    assert.equal(state.myMatches.some(match=>match.id===waiting.id),false);
+    assert.equal(state.missingMatchWarning?.id,waiting.id);
+    assert.match(state.missingMatchWarning?.message??'',/no longer exists/);
+  }finally{f.restore();}
+});
+
 test('leaving a finished match the server has lost purges it instead of failing',async()=>{
   const f=await fixture();
   try{

@@ -1370,6 +1370,25 @@ export class PortalStore {
     }
     let match: Match;
     if (this.data.queues[selected.id]?.length) { await this.sync().catch(() => {}); guard(); match = this.data.responses[`/matches/${selected.id}`] || selected; }
+    else if (selected.match_kind === 'multiplayer' && selected.status === 'waiting_for_players' && !selected.random_opponent) {
+      try {
+        const waiting = await this.readMatchForOpen(selected.id,stillSelected);
+        if (!waiting) return;
+        match = waiting;
+      } catch (error) {
+        guard();
+        if (!stillSelected() || deletedMatch(this.data,selected.id)) return;
+        if (!(error instanceof MatchNoLongerExistsError)) throw error;
+        this.clearMatch();
+        const warningSelection = this.selection;
+        await this.purgeMissingMatch(selected.id);
+        guard();
+        if (warningSelection === this.selection && !deletedMatch(this.data,selected.id)) {
+          this.patch({missingMatchWarning:{id:selected.id,message:error.message}});
+        }
+        return;
+      }
+    }
     else {
       try {
         match = await this.read(`/matches/${encodeURIComponent(selected.id)}`);
