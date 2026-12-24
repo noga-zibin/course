@@ -67,7 +67,7 @@ async function fakeWebPush(page:Page) {
 
 test.beforeEach(async({baseURL})=>{if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Notification acceptance uses only a disposable loopback server.');});
 
-test('the open multiplayer board plays a cue each time the local player gains the turn',async({page,request})=>{
+test('the open multiplayer board plays a cue each time the local player gains the turn',async({page,request},info)=>{
   const opponent=await createUser(request,uniqueName('Turn cue opponent'));
   const player=await createUser(request,uniqueName('Turn cue player'));
   const match=await createMatch(request,player,await createGame(request,uniqueName('Turn cue')));
@@ -83,7 +83,8 @@ test('the open multiplayer board plays a cue each time the local player gains th
     };
   });
   const soundCount=()=>page.locator('html').evaluate(node=>Number(node.dataset.turnSounds??0));
-  await page.goto('/match/'+match.invite_code);
+  const waiting=()=>expect(page.getByTestId('history-status')).toHaveText(`Waiting for ${opponent.display_name}`);
+  await page.goto('/match/'+match.invite_code).then(waiting);
   await expectPaintedMarks(page,0);
   await page.keyboard.press('u');
   expect(await soundCount()).toBe(0);
@@ -91,17 +92,19 @@ test('the open multiplayer board plays a cue each time the local player gains th
   await move(request,opponent,match.id,0,0);
   await expectPaintedMarks(page,1);
   await expect.poll(soundCount).toBe(1);
-  await page.getByTestId('game-stage').getByRole('button',{name:'Cell 4',exact:true}).click();
-  await expectPaintedMarks(page,2);
+  await page.screenshot({path:info.outputPath('first-cued-turn.png')});
+  await page.getByTestId('game-stage').getByRole('button',{name:'Cell 4',exact:true}).click()
+    .then(()=>expectPaintedMarks(page,2)).then(waiting);
   expect(await soundCount()).toBe(1);
 
   await move(request,opponent,match.id,1,2);
   await expectPaintedMarks(page,3);
   await expect.poll(soundCount).toBe(2);
-  await page.reload();
-  await expectPaintedMarks(page,3);
+  await page.screenshot({path:info.outputPath('second-cued-turn.png')});
+  await page.reload().then(()=>expectPaintedMarks(page,3));
   await page.keyboard.press('u');
   expect(await soundCount()).toBe(0);
+  await page.screenshot({path:info.outputPath('quiet-turn-cue-reload.png')});
 });
 
 test('notification cards use the chat activity timestamp format',async({page,request})=>{
@@ -224,7 +227,7 @@ test('a turn update appears in-app with push disabled and opens its match',async
   expect((await inbox(request,bob)).items.some((item:any)=>item.id===entry.id)).toBe(false);
 });
 
-test('a group chat notification opens over its latest ongoing match',async({page,request})=>{
+test('a group chat notification opens over its latest ongoing match',async({page,request},info)=>{
   const host=await createUser(request,uniqueName('Group host'));
   const opponent=await createUser(request,uniqueName('Group opponent'));
   const reader=await createUser(request,uniqueName('Group reader'));
@@ -236,6 +239,8 @@ test('a group chat notification opens over its latest ongoing match',async({page
   const older=await createMatch(request,host,game);
   const latest=await createMatch(request,host,game);
   for(const match of [older,latest])await acceptInvite(request,host,opponent,match.id);
+  // Distinguish the latest board from the earlier invitation in the transcript.
+  await move(request,opponent,latest.id,0,0);
   const stamp=Date.now();
   const messages=[older,latest].map((match,index)=>({
     id:randomUUID(),room,sender:host.id,kind:'match',match_id:match.id,text:match.invite_code,stamp:stamp+index,
@@ -257,7 +262,10 @@ test('a group chat notification opens over its latest ongoing match',async({page
     const after=Number(new URL(route.request().url()).searchParams.get('after'));
     return route.fulfill({json:{items:messages.filter(message=>message.stamp>after),older:null,room}});
   });
-  await page.route('**/messenger/inbox?*',route=>route.fulfill({json:{items:[],older:null}}));
+  await page.route('**/messenger/inbox?*',route=>{
+    const after=Number(new URL(route.request().url()).searchParams.get('after'));
+    return route.fulfill({json:{items:messages.slice(-1).filter(message=>message.stamp>after),older:null}});
+  });
   await page.route('**/messenger/acknowledge',route=>route.fulfill({json:{ok:true}}));
   await page.route('**/users/me/notifications?*',route=>route.fulfill({json:{
     items:notifications,next_cursor:null,unread_count:notifications.length,
@@ -273,25 +281,37 @@ test('a group chat notification opens over its latest ongoing match',async({page
   await stubAccountCatalog(page.context());
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await selectDrawerItem(page,'notifications');
-  await openInboxEntry(page,active.id);
   const bar=page.getByTestId('chat-bar');
-  await expect(bar.getByRole('button',{name:title,exact:true})).toBeVisible();
-  await expect(page.getByTestId('chat-transcript').getByText('Ready for another turn?',{exact:true})).toBeVisible();
-  await expect(page).toHaveURL(new RegExp('/match/'+latest.invite_code+'$'));
+  const conversation=bar.getByRole('button',{name:title,exact:true});
+  const transcript=page.getByTestId('chat-transcript');
   const pinned=page.getByTestId('chat-pinned-match');
-  await expect(pinned).toBeInViewport({ratio:1});
-  await pinned.click();
-  await expect(bar).toHaveCount(0);
-  await expect(page.getByTestId('game-stage')).toBeVisible();
+  const matchUrl=new RegExp('/match/'+latest.invite_code+'$');
+  const expectPinned=()=>expect(pinned).toBeInViewport({ratio:1});
+  const expectSplitInbox=async()=>{
+    if(info.project.name==='chromium'){
+      await expect(page.getByText(title,{exact:true})).toHaveCount(2);
+    }
+  };
+  const expectLatestBoard=async()=>{
+    await expect(page).toHaveURL(matchUrl);
+    await expectPaintedMarks(page,1);
+    await expect(page.getByTestId('game-stage')).toBeVisible();
+    await expect(bar).toHaveCount(0);
+  };
+  await openInboxEntry(page,active.id,async()=>{
+    await expect(conversation).toBeVisible();
+    await expect(transcript.getByText('Ready for another turn?',{exact:true})).toBeVisible();
+    await expect(page).toHaveURL(matchUrl);
+    await expectPinned();
+  });
+  await page.screenshot({path:info.outputPath('group-chat-notification-with-pinned-match.png')});
+  await pinned.click().then(expectLatestBoard);
+  await page.screenshot({path:info.outputPath('latest-board-from-notification.png')});
 
-  await page.goto('/portal#chat='+room.id);
-  await expect(pinned).toBeInViewport({ratio:1});
-  await pinned.click();
-  await expect(page).toHaveURL(new RegExp('/match/'+latest.invite_code+'$'));
-  await expect(page.getByTestId('game-stage')).toBeVisible();
-  await page.goto('/portal#chat='+room.id);
-  await expect(pinned).toBeVisible();
-  await move(request,opponent,latest.id,0,0);
+  await page.goto('/portal#chat='+room.id).then(expectPinned).then(expectSplitInbox);
+  await page.screenshot({path:info.outputPath('group-chat-with-pinned-match.png')});
+  await pinned.click().then(expectLatestBoard);
+  await page.goto('/portal#chat='+room.id).then(expectPinned).then(expectSplitInbox);
   await move(request,host,latest.id,3,1);
   await move(request,opponent,latest.id,1,2);
   await move(request,host,latest.id,4,3);
@@ -299,12 +319,15 @@ test('a group chat notification opens over its latest ongoing match',async({page
   expect(finished.status).toBe('over');
   await expect(pinned).toHaveCount(0,{timeout:15_000});
   const after=notification('Good game!');
-  await page.goto(after.url);
-  await expect(bar.getByRole('button',{name:title,exact:true})).toBeVisible();
-  await expect(page.getByTestId('chat-transcript').getByText('Good game!',{exact:true})).toBeVisible();
-  await expect(page.getByTestId('game-stage')).toHaveCount(0);
-  await expect(pinned).toHaveCount(0);
-  await expect(page).toHaveURL(new RegExp('#chat='+room.id+'$'));
+  await page.goto(after.url).then(async()=>{
+    await expect(conversation).toBeVisible();
+    await expect(transcript.getByText('Good game!',{exact:true})).toBeVisible();
+    await expect(page.getByTestId('game-stage')).toHaveCount(0);
+    await expect(pinned).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp('#chat='+room.id+'$'));
+    await expectSplitInbox();
+  });
+  await page.screenshot({path:info.outputPath('group-chat-after-match-ended.png')});
 });
 
 test('visiting a match clears its updates, including a later turn on the open board',async({page,request},info)=>{
