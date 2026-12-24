@@ -35,8 +35,9 @@ def test_web_comparisons_gate_both_deployments_before_nonblocking_device_checks(
         assert "continue-on-error: true" in dispatch
         assert "gh workflow run post-release-visuals.yml" in dispatch
     review = (workflows / "post-release-visuals.yml").read_text()
-    assert "group: post-release-visuals-${{ github.ref }}-${{ inputs.benchmark && github.run_id || 'release' }}" in review
-    assert "cancel-in-progress: false" in review
+    concurrency = review.split("\nconcurrency:\n", 1)[1].split("\npermissions:", 1)[0]
+    assert "group: post-release-visuals-${{ github.ref }}-${{ inputs.benchmark && 'benchmark' || 'release' }}" in concurrency
+    assert "cancel-in-progress: false" in concurrency and "queue: max" not in concurrency
     assert "needs: [paired, chat, sheets, compare]" in review
     assert "matched_sizes: true" in review and "sizes: all" in review
     for flag in ("share_simulators", "xctest"):

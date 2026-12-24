@@ -24,10 +24,10 @@ on:
         required: true
         type: string
 
-# Finish the active inspection and keep only the newest waiting deployment.
-# Timing experiments must neither displace nor be displaced by releases.
+# Finish the active inspection and keep only the newest pending revision
+# in each group. A diagnostic must never replace a deployment review.
 concurrency:
-  group: post-release-visuals-${{ github.ref }}-${{ inputs.benchmark && github.run_id || 'release' }}
+  group: post-release-visuals-${{ github.ref }}-${{ inputs.benchmark && 'benchmark' || 'release' }}
   cancel-in-progress: false
 
 permissions:
