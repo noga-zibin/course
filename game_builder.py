@@ -32,6 +32,7 @@ from game_platform.resource_events import limit_hit
 from game_platform.game_builder_catalog import (
     CARD_CATEGORIES, MAX_QUERIES, MAX_QUERY_LENGTH, CatalogFile, categories, normalized,
 )
+from game_platform.game_builder_responses import run_responses
 from game_platform.game_builder_codex import CREATION_SECONDS, CodexError, CodexInterrupted, ReviewTurn, run_codex
 from game_platform import agent_reference, game_builder_diagnostics as diagnostics
 from game_platform import agent_scratch
@@ -798,8 +799,9 @@ def read_core(core, name, args):
 
 
 class BuildAgent:
-    def __init__(self, codex_user, origin, *, cache_dir=None, namespace="default", current_games=None):
+    def __init__(self, codex_user, origin, *, cache_dir=None, namespace="default", current_games=None, api_key=None):
         self.codex_user = codex_user
+        self.api_key = api_key
         self.origin = origin
         self.core_repository = CoreRepository(cache_dir / "core.git") if cache_dir else None
         self.catalog = CatalogFile(cache_dir / f"catalog-{namespace}" if cache_dir else None, current_games=current_games)
@@ -1141,9 +1143,14 @@ class BuildAgent:
                 options["creation_deadline"] = creation_deadline
             return self.respond(*args, **options)
 
+        def respond_via_api(*args, **options):
+            check_time()
+            return run_responses(self.api_key, *args, creation_deadline=creation_deadline, **options)
+
         team = BuildTeam(respond, ISOLATION + "\n" + agent_text("shared/platform") + "\n" + agent_text("shared/reference"), context["conversation"],
                          lambda event, **kw: trace_build(row, event, **kw),
-                         lambda: stage("refining" if attempts else "designing"))
+                         lambda: stage("refining" if attempts else "designing"),
+                         respond_via_api=respond_via_api if self.api_key else None)
 
         if not game_id:
             context["categories"] = self.read_contract("categories")
@@ -2322,7 +2329,7 @@ def run_turn(agent, platform, store, row):
         trace_build(row, "finished", elapsed_ms=round((time.monotonic() - started) * 1000))
 
 
-def install(app, *, codex_user="", origin=""):
+def install(app, *, codex_user="", origin="", api_key=None, credit_monitor=None):
     platform = app.state.platform
     store = ReportBuild(platform._store)
     available = bool(codex_user and origin and getattr(platform._store, "scalable", False)
@@ -2346,7 +2353,8 @@ def install(app, *, codex_user="", origin=""):
     def worker():
         agent = BuildAgent(codex_user, origin,
                            cache_dir=Path.home() / ".cache" / "buildplay",
-                           namespace=platform._store.namespace, current_games=platform._store.builder_games)
+                           namespace=platform._store.namespace, current_games=platform._store.builder_games,
+                           api_key=api_key)
         creators_backfilled = False
         while not stopped.is_set():
             wake.clear()
@@ -2372,16 +2380,20 @@ def install(app, *, codex_user="", origin=""):
                 logger.warning("Game builder queue is unavailable (%s)", type(exc).__name__)
                 wake.wait(30)
 
-    if available:
+    if available or credit_monitor is not None:
         previous_lifespan = app.router.lifespan_context
 
         @asynccontextmanager
         async def lifespan(application):
             async with previous_lifespan(application) as state:
                 stopped.clear()
-                threading.Thread(target=worker, name="game-builder", daemon=True).start()
-                threading.Thread(target=watchdog, name="game-builder-watchdog", daemon=True).start()
-                logger.info("Portal game builder worker started")
+                if available:
+                    threading.Thread(target=worker, name="game-builder", daemon=True).start()
+                    threading.Thread(target=watchdog, name="game-builder-watchdog", daemon=True).start()
+                    logger.info("Portal game builder worker started")
+                if credit_monitor is not None:
+                    threading.Thread(target=credit_monitor.run, name="openai-credit-monitor", daemon=True,
+                                     args=(stopped, app.state.email_sender, BUILD_ALERT_EMAIL)).start()
                 try:
                     yield state
                 finally:

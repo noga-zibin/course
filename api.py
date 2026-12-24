@@ -3803,6 +3803,8 @@ def create_app(
     public_base_url: str = "",
     browser_audit_enabled: bool = False,
     game_builder_codex_user: str = "",
+    game_builder_api_key: str | None = None,
+    game_builder_credit_monitor=None,
     game_builder_origin: str = "",
     monitor: observability.Monitor | None = None,
 ) -> FastAPI:
@@ -3867,7 +3869,8 @@ def create_app(
     from game_platform.safety_reports import install as install_safety_reports
     install_safety_reports(app)
     from game_platform.game_builder import install as install_game_builder
-    install_game_builder(app, codex_user=game_builder_codex_user, origin=game_builder_origin)
+    install_game_builder(app, codex_user=game_builder_codex_user, origin=game_builder_origin,
+                         api_key=game_builder_api_key, credit_monitor=game_builder_credit_monitor)
     from game_platform.personal_agent import install as install_personal_agent
     install_personal_agent(app, game_builder_codex_user)
     app.include_router(router)

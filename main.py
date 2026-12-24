@@ -13,6 +13,7 @@ import uvicorn
 from game_platform import metrics, observability
 from game_platform.api import create_app, preload_language_bundles, preload_legacy_catalog
 from game_platform.config import Config, load_server
+from game_platform.openai_credit_monitor import load_openai_build_settings
 from game_platform.deploy.retain_portal_entry_scripts import ASSET_ARCHIVE
 from game_platform.json_file_store import JsonFileStore
 from game_platform.saving_store import SavingStore
@@ -266,6 +267,7 @@ def main() -> None:
             return
         # Published community games live in the data store, not in games/.
         warn_about_insecure_setup(config, platform)
+        builder_key, credit_monitor = load_openai_build_settings(args.config if config.firestore.enabled else None)
         app = create_app(
             platform,
             debug_tools=config.debug_tools,
@@ -282,6 +284,8 @@ def main() -> None:
             email_sender=make_email_sender(config.auth.email),
             cors_allow_origins=config.server.cors_allow_origins,
             public_base_url=config.server.public_base_url,
+            game_builder_api_key=builder_key,
+            game_builder_credit_monitor=credit_monitor,
             game_builder_codex_user=configured_game_builder_user(args.config) if config.firestore.enabled else "",
             game_builder_origin=f"http://127.0.0.1:{8003 if args.slot_port else config.server.port}",
             monitor=monitor,

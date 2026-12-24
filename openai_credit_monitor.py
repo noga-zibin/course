@@ -1,0 +1,172 @@
+"""Estimate use of the linked organization’s API grant and queue owner emails."""
+from calendar import monthrange
+from datetime import datetime, timezone
+from decimal import Decimal
+from pathlib import Path
+import fcntl
+import json
+import logging
+import os
+import tempfile
+import time
+from zoneinfo import ZoneInfo
+
+import httpx
+
+from game_platform.game_builder_responses import read_private_file
+from game_platform.senders import SenderError
+
+LOGGER = logging.getLogger(__name__)
+HOUR = 3600
+ET = ZoneInfo("America/New_York")
+BILLING = "https://platform.openai.com/settings/organization/billing/credit-grants"
+COSTS = "https://api.openai.com/v1/organization/costs"
+
+
+def timestamp(value):
+    date = datetime.fromisoformat(value)
+    if date.utcoffset() is None:
+        raise ValueError("OpenAI credit dates need a timezone")
+    return int(date.timestamp())
+
+
+def next_renewal(anchor, month):
+    year, month = anchor.year + (anchor.month - 1 + month) // 12, (anchor.month - 1 + month) % 12 + 1
+    return int(anchor.replace(year=year, month=month,
+                              day=min(anchor.day, monthrange(year, month)[1])).timestamp())
+
+
+def format_date(unix):
+    return datetime.fromtimestamp(unix, ET).strftime("%b %d, %Y %H:%M %Z")
+
+
+def costs(client, start, end, project_id):
+    total = project = Decimal(0)
+    params = {"start_time": start, "end_time": end, "limit": 62, "group_by": "project_id"}
+    while True:
+        response = client.get(COSTS, params=params)
+        response.raise_for_status()
+        page = response.json()
+        for bucket in page["data"]:
+            for result in bucket["results"]:
+                amount = result["amount"]
+                if amount["currency"].lower() != "usd":
+                    raise ValueError("Unexpected OpenAI costs currency")
+                amount_usd = Decimal(str(amount["value"]))
+                total += amount_usd
+                if project_id and result["project_id"] == project_id:
+                    project += amount_usd
+        if not page["has_more"]:
+            return total, project
+        cursor = page["next_page"]
+        if not cursor or cursor == params.get("page"):
+            raise ValueError("Invalid OpenAI costs cursor")
+        params["page"] = cursor
+
+
+class CreditMonitor:
+    def __init__(self, directory, settings):
+        self.directory = directory
+        self.start = timestamp(settings["grant_start"])
+        self.end = timestamp(settings["grant_end"])
+        self.amount = Decimal(str(settings["grant_amount_usd"]))
+        self.renewal_amount = Decimal(str(settings.get("renewal_amount_usd", 500)))
+        self.project_id = settings.get("project_id")
+        self.report_start = timestamp(settings["report_start"])
+        self.report_at = timestamp(settings["report_at"])
+        if (self.start >= self.end or self.report_start >= self.report_at
+                or not self.amount.is_finite() or self.amount <= 0
+                or not self.renewal_amount.is_finite() or self.renewal_amount <= 0):
+            raise ValueError("Invalid OpenAI credit monitoring period or amount")
+
+    def cycle_at(self, now):
+        if now < self.end:
+            return self.start, self.end, self.amount
+        anchor = datetime.fromtimestamp(self.end, timezone.utc)
+        current = datetime.fromtimestamp(now, timezone.utc)
+        months = (current.year - anchor.year) * 12 + current.month - anchor.month
+        if next_renewal(anchor, months) > now:
+            months -= 1
+        return next_renewal(anchor, months), next_renewal(anchor, months + 1), self.renewal_amount
+
+    def sent(self, key):
+        return (self.directory / f"openai-credit-{key}.sent").exists()
+
+    def send_once(self, sender, recipient, key, subject, body):
+        # Freeze the exact mail payload before enqueueing so outbox retries use
+        # the same dedupe key and content even if costs are revised.
+        lock = self.directory / "openai-credit-monitor.lock"
+        pending = self.directory / f"openai-credit-{key}.pending"
+        sent = self.directory / f"openai-credit-{key}.sent"
+        fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
+        with os.fdopen(fd), tempfile.TemporaryDirectory(dir=self.directory) as temporary:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            if sent.exists():
+                return
+            if not pending.exists():
+                staged = Path(temporary) / "message"
+                staged.write_text(body)
+                staged.replace(pending)
+            sender.send_message(recipient, subject, pending.read_text(), dedupe=f"openai-credit/{key}")
+            pending.replace(sent)
+
+    def check(self, sender, recipient, now):
+        start, end, grant = self.cycle_at(now)
+        alert_key = f"alert-{start}"
+        report_key = f"report-{self.report_at}"
+        check_alert = now > start and not self.sent(alert_key)
+        report_due = now >= self.report_at and not self.sent(report_key)
+        if not check_alert and not report_due:
+            return
+        key = read_private_file(self.directory / "openai-credit-admin.key")
+        if not key:
+            raise ValueError("OpenAI credit monitor key is empty")
+        with httpx.Client(headers={"Authorization": f"Bearer {key}"}, timeout=20, trust_env=False) as client:
+            if check_alert:
+                spent, _ = costs(client, start, min(now, end), self.project_id)
+                if spent >= grant * Decimal("0.8"):
+                    remaining = max(Decimal(0), grant - spent)
+                    body = (f"Reported organization API costs since {format_date(start)} reached "
+                            f"${spent:,.2f} against a ${grant:,.2f} grant. Estimated remaining: "
+                            f"${remaining:,.2f}.\n"
+                            f"The grant period ends {format_date(end)}. Confirm the balance at {BILLING}.")
+                    self.send_once(sender, recipient, alert_key, "BuildPlay API credits at 80% used", body)
+            if report_due:
+                spent, project = costs(client, self.report_start, self.report_at, self.project_id)
+                body = (f"From {format_date(self.report_start)} to {format_date(self.report_at)}, "
+                        f"the linked organization reported ${spent:,.2f} in API costs.")
+                if self.project_id:
+                    body += f" BuildPlay accounted for ${project:,.2f}."
+                body += (f"\n\nReported costs estimate credit use and may lag. "
+                         f"Confirm available promotional credits at {BILLING}.")
+                self.send_once(sender, recipient, report_key, "BuildPlay two-week API credit report", body)
+
+    def run(self, stopped, sender, recipient):
+        while not stopped.is_set():
+            try:
+                self.check(sender, recipient, int(time.time()))
+            except (OSError, httpx.HTTPError, ValueError, KeyError, ArithmeticError, SenderError) as exc:
+                LOGGER.warning("OpenAI credit monitor check failed (%s)", type(exc).__name__)
+            stopped.wait(HOUR)
+
+
+def load_openai_build_settings(config_path):
+    if config_path is None:
+        return None, None
+    directory = config_path.expanduser().resolve().parent
+    try:
+        key = read_private_file(directory / "openai-build-project.key") or None
+    except FileNotFoundError:
+        key = None
+    except (OSError, ValueError):
+        LOGGER.error("Could not load the private BuildPlay API key")
+        key = None
+    try:
+        settings = json.loads(read_private_file(directory / "openai-credit-monitor.json"))
+        monitor = CreditMonitor(directory, settings)
+    except FileNotFoundError:
+        monitor = None
+    except (OSError, ValueError, KeyError, ArithmeticError, TypeError):
+        LOGGER.error("Could not load the private OpenAI credit monitor settings")
+        monitor = None
+    return key, monitor
