@@ -226,6 +226,7 @@ function bindMetadata(page, {width, height, screenshot, before, after}) {
     text: textMatches ? after.text : '',
     controls: controlsMatch ? after.controls : [],
     milestones: synchronized ? after.position.milestones : null,
+    disputedFinishedMatch: synchronized ? null : after?.position.milestones?.finishedMatch ?? null,
   };
 }
 
@@ -237,4 +238,27 @@ export async function observePage(page, scrollPoint, readMilestones = () => null
     if (before === await page.evaluate(viewportLayout, scrollPoint)) return bindMetadata(page, observation);
   }
   throw new Error('Mobile scroll layout changed during observation');
+}
+
+export async function recheckTerminalObservation(page, initial, readMilestones, verifiedFinish) {
+  const match = initial.disputedFinishedMatch;
+  if (!match || !verifiedFinish(match)) return null;
+  // A slow additional capture must not delay delivery of the original frame
+  // or update its metadata after the reviewer receives it.
+  const cancelTimeout = new AbortController();
+  let capture;
+  try {
+    capture = await Promise.race([
+      capturePage(page, readMilestones),
+      delay(600, null, {signal: cancelTimeout.signal}),
+    ]);
+  } catch {
+    return null;
+  } finally {
+    cancelTimeout.abort();
+  }
+  if (!capture || capture.before?.position.milestones?.finishedMatch !== match ||
+      capture.after?.position.milestones?.finishedMatch !== match) return null;
+  const checked = bindMetadata(page, capture);
+  return checked.milestones?.finishedMatch === match ? checked : null;
 }

@@ -10,7 +10,7 @@ import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 import {isDeepStrictEqual} from 'node:util';
-import {observePage, waitForScrollLayout} from './blind-play-observation.mjs';
+import {observePage, recheckTerminalObservation, waitForScrollLayout} from './blind-play-observation.mjs';
 
 const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -185,6 +185,7 @@ async function run({browser, origin, setup, game, record, evidence}) {
   const {width, height, mobile, seats, allowed} = setup;
   const sessions = new Map();
   const observedMatches = new Map();
+  const verifiedFinishes = new Set();
   const savedMoves = new Set();
   const uiMilestones = new Set();
   const pending = new Set();
@@ -249,6 +250,7 @@ async function run({browser, origin, setup, game, record, evidence}) {
         moves: match.move_count, status: match.status, sequence: actionNumber, seat: participant, operation,
         ...(finished && typeof match.outcome?.kind === 'string' ? {outcome: match.outcome.kind} : {}),
       });
+      if (finished && typeof match.outcome?.kind === 'string') verifiedFinishes.add(match.id);
     })();
     pending.add(task);
     void task.catch(error => { evidenceError = error; }).finally(() => pending.delete(task));
@@ -276,6 +278,38 @@ async function run({browser, origin, setup, game, record, evidence}) {
     if (!board || board.x + board.width <= 0 || board.x >= width ||
         board.y + board.height <= 0 || board.y >= height) return null;
     return displayedMatch(page);
+  }
+
+  async function saveObservation(observation, delivered = true) {
+    const {screenshot, synchronized, milestones: position, disputedFinishedMatch, ...view} = observation;
+    const ordinal = screenshotNumber + 1;
+    const image = `frame-${String(ordinal).padStart(5, '0')}.jpg`;
+    const events = [{kind: 'observation', seat, sequence, ordinal, image, digest: digest(screenshot),
+      metadata_synchronized: synchronized, ...(delivered ? {} : {delivered: false}), ...view}];
+    const milestones = [];
+    const walkthroughTag = `walkthrough_finished:${seat}`;
+    if (delivered && position?.walkthroughFinished && !uiMilestones.has(walkthroughTag)) {
+      milestones.push(walkthroughTag);
+      events.push({kind: 'walkthrough_finished', seat, sequence, ordinal, image});
+    }
+    const finishedMatch = position?.finishedMatch;
+    const milestone = `finished_board:${seat}:${finishedMatch}`;
+    if (delivered && finishedMatch && !uiMilestones.has(milestone)) {
+      milestones.push(milestone);
+      events.push({kind: 'finished_board', match: digest(finishedMatch).slice(0, 20), seat, sequence, ordinal, image});
+    }
+    try {
+      await writeFile(path.join(evidence, image), screenshot, {mode: 0o600, flag: 'wx'});
+      await record(events);
+    } catch (error) {
+      evidenceError = error;
+      throw error;
+    }
+    screenshotNumber = ordinal;
+    for (const tag of milestones) uiMilestones.add(tag);
+    if (delivered) {
+      return {seat, seats, ordinal, ...view, screenshot: {mime_type: 'image/jpeg', data: screenshot.toString('base64')}};
+    }
   }
 
   async function openSession(participant, destination) {
@@ -367,44 +401,20 @@ async function run({browser, origin, setup, game, record, evidence}) {
         const session = sessions.get(seat);
         const {page} = session;
         if (new URL(page.url()).origin !== origin) fail();
-        const walkthroughTag = `walkthrough_finished:${seat}`;
-        const {screenshot, synchronized, milestones: position, ...view} = await observePage(page, session.scrollPoint, async () => {
+        const readMilestones = async () => {
           const caption = page.getByTestId('walkthrough-text');
           const walkthroughFinished = await caption.isVisible() &&
             await caption.textContent() === 'Match finished' && await page.getByTestId('walkthrough-exit-end').isVisible();
           return {walkthroughFinished, finishedMatch: await settledMatch(page)};
-        });
+        };
+        const observation = await observePage(page, session.scrollPoint, readMilestones);
+        const settled = await recheckTerminalObservation(page, observation, readMilestones,
+          match => verifiedFinishes.has(match) && !uiMilestones.has(`finished_board:${seat}:${match}`));
         session.scrollPoint = undefined;
         if (new URL(page.url()).origin !== origin) fail();
-        const ordinal = screenshotNumber + 1;
-        const image = `frame-${String(ordinal).padStart(5, '0')}.jpg`;
-        const events = [{kind: 'observation', seat, sequence, ordinal, image, digest: digest(screenshot),
-          metadata_synchronized: synchronized, ...view}];
-        const milestones = [];
-        if (position?.walkthroughFinished && !uiMilestones.has(walkthroughTag)) {
-          milestones.push(walkthroughTag);
-          events.push({kind: 'walkthrough_finished', seat, sequence, ordinal, image});
-        }
-        const finishedMatch = position?.finishedMatch;
-        const milestone = `finished_board:${seat}:${finishedMatch}`;
-        if (finishedMatch && !uiMilestones.has(milestone)) {
-          milestones.push(milestone);
-          events.push({kind: 'finished_board', match: digest(finishedMatch).slice(0, 20), seat, sequence, ordinal, image});
-        }
-        try {
-          await writeFile(path.join(evidence, image), screenshot, {mode: 0o600, flag: 'wx'});
-          await record(events);
-        } catch (error) {
-          evidenceError = error;
-          throw error;
-        }
-        screenshotNumber = ordinal;
-        for (const tag of milestones) uiMilestones.add(tag);
-        process.stdout.write(JSON.stringify({
-          ok: true, view: {seat, seats, ordinal, ...view, screenshot: {
-            mime_type: 'image/jpeg', data: screenshot.toString('base64'),
-          }},
-        }) + '\n');
+        if (settled) await saveObservation(observation, false);
+        const view = await saveObservation(settled ?? observation);
+        process.stdout.write(JSON.stringify({ok: true, view}) + '\n');
       } else {
         const session = sessions.get(seat);
         if (new URL(session.page.url()).origin !== origin) fail();

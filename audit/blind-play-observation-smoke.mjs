@@ -1,7 +1,7 @@
 // Deterministic real-browser capture boundaries for the trusted observation host.
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
-import {observePage} from './blind-play-observation.mjs';
+import {observePage, recheckTerminalObservation} from './blind-play-observation.mjs';
 
 const browser = await chromium.launch({args: ['--no-sandbox']});
 try {
@@ -46,8 +46,25 @@ try {
   assert.deepEqual(transition.controls, []);
   assert.equal(transition.synchronized, false);
   assert.equal(transition.milestones, null);
+  assert.equal(transition.disputedFinishedMatch, 'synthetic-match');
 
-  const settled = await observe();
+  let recheckCaptures = 0;
+  first.screenshot = async options => {
+    recheckCaptures++;
+    return capture(options);
+  };
+  const verified = id => id === 'synthetic-match';
+  assert.equal(await recheckTerminalObservation(first, transition, milestones, () => false), null);
+  assert.equal(recheckCaptures, 0, 'A natural server result is required before recapturing');
+  const otherMatch = async () => ({finishedMatch: 'another-match', walkthroughFinished: false});
+  assert.equal(await recheckTerminalObservation(first, transition, otherMatch, verified), null);
+  assert.equal(recheckCaptures, 1, 'Do not recapture again when the displayed match changes');
+  const settled = await recheckTerminalObservation(first, transition, milestones, verified);
+  assert.equal(recheckCaptures, 2, 'A verified disputed terminal frame gets one fresh bracket');
+  first.screenshot = capture;
+  assert(transition.screenshot.equals(initial.screenshot), 'The disputed frame remains unchanged');
+  assert.equal(transition.synchronized, false);
+
   assert(!settled.screenshot.equals(initial.screenshot));
   assert.match(settled.text, /Match finished/);
   assert.equal(settled.controls[0].label, 'Review result');
@@ -63,6 +80,8 @@ try {
   assert.deepEqual(repeated.controls, []);
   assert.equal(repeated.synchronized, false);
   assert.equal(repeated.milestones, null);
+  assert.equal(await recheckTerminalObservation(first, repeated, milestones, verified), null,
+    'An existing metadata conflict remains a gap when the recheck cannot corroborate it');
   assert.deepEqual(await observe(), repeated, 'Repeated conflicts must not become trusted');
   assert.equal((await observePage(second)).controls[0].label, 'Act as seat two');
 
