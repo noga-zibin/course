@@ -1,0 +1,222 @@
+"""Run one blind Portal playtest using the isolated Build Codex transport."""
+from __future__ import annotations
+
+import base64
+from dataclasses import dataclass
+import json
+import os
+import selectors
+import time
+
+from jsonschema import Draft202012Validator
+
+from .game_builder_codex import ToolImage, run_codex
+
+MODES = ("computer", "pass_and_play", "multiplayer")
+KEYS = ("Enter", "Escape", "Tab", "Shift+Tab", "Space",
+        "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
+        "PageUp", "PageDown", "Home", "End")
+MAX_REPLY_BYTES = 2_000_000
+MAX_IMAGE_BYTES = 1_200_000
+MAX_VISIBLE_TEXT = 12_000
+MAX_ACTIONS = 800
+
+
+class PlaytestError(RuntimeError):
+    pass
+
+
+def record(**fields):
+    return {"type": "object", "properties": fields, "required": list(fields),
+            "additionalProperties": False}
+
+
+def integer(minimum, maximum):
+    return {"type": "integer", "minimum": minimum, "maximum": maximum}
+
+
+def string(maximum):
+    return {"type": "string", "maxLength": maximum}
+
+
+POINT = record(x=integer(0, 4095), y=integer(0, 4095))
+ACTION_SCHEMAS = {
+    "observe": ("Read the current Portal screenshot and the text visible in this viewport.", record()),
+    "tap": ("Tap a point in the current viewport using its screenshot coordinates.", POINT),
+    "drag": ("Drag a visible game object between two points in the current viewport.",
+             record(**{"from": POINT, "to": POINT})),
+    "scroll": ("Scroll from a point in the current viewport.",
+               record(**POINT["properties"], deltaX=integer(-1600, 1600), deltaY=integer(-1600, 1600))),
+    "key": ("Press a navigation or activation key in the current Portal view.",
+            record(key={"type": "string", "enum": list(KEYS)})),
+    "switch_seat": ("Switch between entitled Portal views in a multiplayer review. "
+                    "Use the ordinary on-screen pass-and-play handoff in a shared view.",
+                    record(seat=integer(1, 10))),
+}
+ACTION_VALIDATORS = {name: Draft202012Validator(schema) for name, (_, schema) in ACTION_SCHEMAS.items()}
+
+OBSERVATIONS = {"type": "array", "items": integer(1, MAX_ACTIONS), "maxItems": 12}
+SCORE = record(grade={"anyOf": [integer(1, 5), {"type": "null"}]}, evidence=string(600),
+               observations=OBSERVATIONS)
+FINDING = record(
+    severity={"type": "string", "enum": ["blocker", "major", "polish"]},
+    action=string(500), observed=string(700), expected=string(700),
+    observations={**OBSERVATIONS, "minItems": 1},
+)
+REPORT = record(
+    grades=record(onboarding=SCORE, control_clarity=SCORE, feedback=SCORE, match_flow=SCORE),
+    findings={"type": "array", "items": FINDING, "maxItems": 20},
+    rules={"type": "string", "enum": ["used", "skipped", "unavailable"]},
+    walkthrough={"type": "string", "enum": ["finished", "partly_used", "skipped", "unavailable"]},
+    result=string(500),
+    incomplete_reason=string(600),
+)
+REPORT_VALIDATOR = Draft202012Validator(REPORT)
+
+
+class BrowserPipe:
+    """Bound the trusted host's line protocol. Nothing here is a model tool."""
+
+    def __init__(self, reader, writer, *, timeout=30):
+        self.reader = reader
+        self.writer = writer
+        self.timeout = timeout
+        self.buffer = bytearray()
+
+    def __call__(self, command):
+        try:
+            self.writer.write(json.dumps(command).encode() + b"\n")
+            self.writer.flush()
+            deadline = time.monotonic() + self.timeout
+            with selectors.DefaultSelector() as selector:
+                selector.register(self.reader, selectors.EVENT_READ)
+                while True:
+                    end = self.buffer.find(b"\n")
+                    if end > MAX_REPLY_BYTES or len(self.buffer) > MAX_REPLY_BYTES:
+                        raise PlaytestError("Browser reply exceeded its limit.")
+                    if end >= 0:
+                        response = json.loads(self.buffer[:end])
+                        del self.buffer[:end + 1]
+                        return response
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0 or not selector.select(remaining):
+                        raise PlaytestError("Browser reply timed out.")
+                    chunk = os.read(self.reader.fileno(), 65536)
+                    if not chunk:
+                        raise PlaytestError("Browser closed before providing a reply.")
+                    self.buffer.extend(chunk)
+        except (OSError, UnicodeError, ValueError) as exc:
+            raise PlaytestError("Browser protocol failed.") from exc
+
+
+@dataclass(frozen=True)
+class BrowserObservation:
+    width: int
+    height: int
+    seat: int
+    seats: int
+    text: str
+    screenshot: str
+
+    @classmethod
+    def from_reply(cls, reply):
+        try:
+            view = reply["view"]
+            width, height, seat, seats = (view[key] for key in ("width", "height", "seat", "seats"))
+            if (not all(type(value) is int for value in (width, height, seat, seats))
+                    or not (1 <= width <= 4096 and 1 <= height <= 4096 and 1 <= seat <= seats <= 10)):
+                raise ValueError("Invalid viewport")
+            text = view["text"]
+            image = view["screenshot"]
+            mime, encoded = image["mime_type"], image["data"]
+            if not isinstance(text, str) or not isinstance(encoded, str) or len(encoded) > 4 * MAX_IMAGE_BYTES // 3:
+                raise ValueError("Invalid observation")
+            magic = {"image/png": b"\x89PNG\r\n\x1a\n", "image/jpeg": b"\xff\xd8\xff"}[mime]
+            decoded = base64.b64decode(encoded, validate=True)
+            if len(decoded) > MAX_IMAGE_BYTES or not decoded.startswith(magic):
+                raise ValueError("Invalid screenshot")
+        except (KeyError, TypeError, ValueError) as exc:
+            raise PlaytestError("Browser did not provide a supported player observation.") from exc
+        return cls(width, height, seat, seats, text[:MAX_VISIBLE_TEXT], f"data:{mime};base64,{encoded}")
+
+    def model_content(self, number):
+        # Deliberately rebuild the boundary. Do not pass a renderer reply or
+        # browser diagnostic through, even when a trusted host produced it.
+        return ToolImage({
+            "observation": number, "viewport": {"width": self.width, "height": self.height},
+            "visible_text": self.text, "view": self.seat, "views": self.seats,
+        }, self.screenshot)
+
+
+class PlayerControls:
+    def __init__(self, browser, mode):
+        self.browser = browser
+        self.mode = mode
+        self.actions = self.observations = 0
+        self.view = None
+        self.names = tuple(name for name in ACTION_SCHEMAS
+                           if mode == "multiplayer" or name != "switch_seat")
+
+    def tools(self):
+        return [{"type": "function", "name": name, "description": ACTION_SCHEMAS[name][0],
+                 "inputSchema": ACTION_SCHEMAS[name][1]} for name in self.names]
+
+    def call(self, name, args):
+        if name not in self.names or not ACTION_VALIDATORS[name].is_valid(args):
+            return {"error": "Choose one of the listed Portal actions and its supported arguments."}
+        if self.actions >= MAX_ACTIONS:
+            return {"error": "The action limit was reached. Record any gaps in the review."}
+        if name != "observe" and self.view is None:
+            return {"error": "Observe the current Portal view before interacting."}
+        if name in {"tap", "scroll", "drag"}:
+            points = (args["from"], args["to"]) if name == "drag" else (args,)
+            if any(point["x"] >= self.view.width or point["y"] >= self.view.height for point in points):
+                return {"error": "Choose points inside the current viewport."}
+        if name == "switch_seat" and args["seat"] > self.view.seats:
+            return {"error": "That Portal view is unavailable."}
+        self.actions += 1
+        result = self.browser({"action": name, **args})
+        if not isinstance(result, dict) or result.get("ok") is not True:
+            return {"error": "The Portal did not accept that interaction. Observe the current view."}
+        if name == "observe":
+            self.view = BrowserObservation.from_reply(result)
+            self.observations += 1
+            return self.view.model_content(self.observations)
+        if name == "switch_seat":
+            self.view = None
+        return {"ok": True}
+
+
+@dataclass(frozen=True)
+class PlayerReview:
+    mode: str
+    players: int
+    observations: int
+    assessment: dict
+
+
+def review_lane(codex_user, browser, *, mode, players, instructions):
+    """Assess one lane. The host independently verifies completed real play."""
+    if mode not in MODES or type(players) is not int or not 1 <= players <= 10:
+        raise ValueError("Choose a supported playtest mode and roster.")
+    if not isinstance(instructions, str) or not instructions.strip():
+        raise ValueError("The operator must configure the blind player instructions.")
+    controls = PlayerControls(browser, mode)
+    text = run_codex(
+        codex_user, instructions, json.dumps({"mode": mode, "players": players}),
+        schema=REPORT, tools=controls.tools(), call_tool=controls.call,
+        web_search=False, security_review=True, timeout_seconds=900,
+    )
+    try:
+        assessment = json.loads(text)
+    except (TypeError, ValueError) as exc:
+        raise PlaytestError("Reviewer did not return a structured assessment.") from exc
+    if not REPORT_VALIDATOR.is_valid(assessment):
+        raise PlaytestError("Reviewer did not return a structured assessment.")
+    grades = list(assessment["grades"].values())
+    citations = grades + assessment["findings"]
+    if (not controls.observations
+            or any(grade["grade"] is not None and not grade["observations"] for grade in grades)
+            or any(number > controls.observations for entry in citations for number in entry["observations"])):
+        raise PlaytestError("Reviewer did not provide valid observed Portal evidence.")
+    return PlayerReview(mode, players, controls.observations, assessment)
