@@ -766,13 +766,21 @@ def test_compaction_events_do_not_interrupt_direct_reviews(worker, tmp_path, mon
     agent.subprocess.Popen.assert_not_called()
     content.install({"prompts/shared/platform.txt": "fixture"})
     session.read.side_effect = events
-    assert agent.invoke(tmp_path, "review", contract) == {"answer": "ok"}
+    repo = tmp_path / "course"
+    assert agent.invoke(repo, "review", contract) == {"answer": "ok"}
+    args = agent.subprocess.Popen.call_args.args[0]
+    config = args[args.index("-c") + 1]
+    key, path = config.split("=", 1)
+    assert key == "log_dir"
+    logs = Path(json.loads(path))
+    assert logs.parent == tmp_path and not logs.exists()
+    assert "MemoryMax=1200M" in args
     session.read.side_effect = events[:1] + events[4:]
-    assert agent.invoke(tmp_path, "proposal", contract, security_review=True) == {"answer": "ok"}
+    assert agent.invoke(repo, "proposal", contract, security_review=True) == {"answer": "ok"}
     for event in events[1:4]:
         session.read.side_effect = [event]
         with pytest.raises(agent.CompactedReview):
-            agent.invoke(tmp_path, "proposal", contract, security_review=True)
+            agent.invoke(repo, "proposal", contract, security_review=True)
 
 
 def test_concurrent_related_approvals_keep_one_decision_and_private_duplicate_history(worker):

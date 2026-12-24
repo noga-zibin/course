@@ -1,5 +1,5 @@
 """Run one ephemeral Codex session in a disposable checkout and a bounded cgroup."""
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import json
 import os
 from pathlib import Path
@@ -92,8 +92,14 @@ def invoke(repo, prompt, contract, *, thread_file=None, run=None, images=(), sec
     parent = os.environ.get("BUILDPLAY_FEEDBACK_PARENT")
     if parent in ("buildplay-feedback.service", "buildplay-feedback-evaluation.service"):
         args[1:1] = ["-p", "BindsTo=" + parent]
-    with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL) as process:
+    with ExitStack() as resources:
+        # Each ephemeral review writes its trace database locally. The shared
+        # Codex trace database otherwise competes with the review for its cgroup.
+        logs = resources.enter_context(tempfile.TemporaryDirectory(prefix="codex-logs-", dir=repo.parent))
+        args.extend(["-c", "log_dir=" + json.dumps(logs, ensure_ascii=False)])
+        process = resources.enter_context(subprocess.Popen(
+            args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        ))
         session = Session(process)
         try:
             session.initialize()
