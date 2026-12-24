@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Used by the frozen artifact-only workflows after their source check.
 set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
 test "$(git rev-parse HEAD)" = ee125daf65e632d4abc1f22855ebe3eb769e1593
 notice_revision=b67441929c419c01ae1705270513d9a7f972860a
 git fetch --no-tags --depth=1 origin "$notice_revision"
