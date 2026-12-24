@@ -60,6 +60,9 @@ final class ChatTests: XCTestCase {
             let retracting = CGRect(x: mid - 220, y: 42, width: 440, height: 24)
             if brightBanner(in: frame, strip: retracting) { return true }
             strip = CGRect(x: mid - 360, y: 165, width: 720, height: 21)
+            // The Apple Intelligence banner in 51669328618 started below
+            // the safe-area sample and covered the conversation controls.
+            if brightBanner(in: frame, strip: strip.offsetBy(dx: 0, dy: 27)) { return true }
         case 1639...1641, 2751...2753:
             strip = CGRect(x: mid - 360, y: 24, width: 720, height: 16)
         case 2063...2065 where abs(frame.height - 2752) <= 1:
@@ -112,6 +115,12 @@ final class ChatTests: XCTestCase {
                 XCTAssertFalse(bannerInHeader(try XCTUnwrap(frame.makeImage())))
                 frame.setFillColor(gray: 0.6, alpha: 1)
                 frame.fill(CGRect(x: width / 2 - 220, y: height - 66, width: 440, height: 24))
+                XCTAssertTrue(bannerInHeader(try XCTUnwrap(frame.makeImage())))
+
+                frame.setFillColor(gray: 0, alpha: 1)
+                frame.fill(CGRect(x: 0, y: 0, width: width, height: height))
+                frame.setFillColor(gray: 0.7, alpha: 1)
+                frame.fill(CGRect(x: width / 2 - 360, y: height - 213, width: 720, height: 21))
                 XCTAssertTrue(bannerInHeader(try XCTUnwrap(frame.makeImage())))
             }
         }
