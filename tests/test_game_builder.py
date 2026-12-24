@@ -2040,19 +2040,20 @@ def test_scene_search_follows_integer_selection_masks_within_normal_budget(initi
 def test_creation_unit_extends_only_wall_time():
     original = command("test.service", web_search=True)
     creation = command("test.service", web_search=True, creation=True)
-    assert "RuntimeMaxSec=3660" in creation
-    assert creation == ["RuntimeMaxSec=3660" if arg == "RuntimeMaxSec=2700" else arg for arg in original]
+    assert "RuntimeMaxSec=7260" in creation
+    assert creation == ["RuntimeMaxSec=7260" if arg == "RuntimeMaxSec=2700" else arg for arg in original]
 
 
 @pytest.mark.parametrize(("author", "deadline", "timeout", "expected"), [
-    (True, 3700, None, [3700, 3700]),
+    (True, 7300, None, [7300, 7300]),
+    (True, 9000, None, [7300, 7300]),
     (True, 125, None, [125, 125]),
     (True, None, None, [1900, 2080]),
     (False, 3700, 420, [520, 520]),
     (False, 125, 300, [125, 125]),
     (False, None, None, [1000, 1000]),
 ])
-def test_creation_sessions_share_the_hour_while_shorter_limits_still_apply(
+def test_creation_sessions_share_the_two_hours_while_shorter_limits_still_apply(
         monkeypatch, author, deadline, timeout, expected):
     from game_platform import game_builder_codex as cli
 
@@ -2084,17 +2085,17 @@ def test_creation_recovery_cannot_reset_the_authoring_deadline(monkeypatch):
 
     def respond(*args, **options):
         deadlines.append(options["creation_deadline"])
-        now[0] += 1800
+        now[0] += 3600
         if len(deadlines) == 2:
             options["call_tool"]("read_contract", {"document": "categories"})
             pytest.fail("Expired sessions must not dispatch tools")
         raise game_builder.TransientBuildError("Lost session")
 
     monkeypatch.setattr(agent, "respond", respond)
-    with pytest.raises(game_builder.BuildError, match="one-hour"):
+    with pytest.raises(game_builder.BuildError, match="two-hour"):
         agent.author({}, [{"role": "user", "text": "Build."}], None,
                      lambda *_: None, lambda *_: pytest.fail("Unexpected publication"), catalog_review={})
-    assert deadlines == [3700, 3700]
+    assert deadlines == [7300, 7300]
 
 
 def test_only_real_generation_progress_can_renew_within_the_shared_hour(monkeypatch):

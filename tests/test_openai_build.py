@@ -67,6 +67,31 @@ def test_responses_stateless_tools_images_and_follow_up(monkeypatch):
     assert len(payloads) == 3
 
 
+def test_responses_creation_reuses_absolute_deadline_after_an_hour(monkeypatch):
+    from types import SimpleNamespace
+
+    now = [100]
+    deadlines = []
+    monkeypatch.setattr(game_builder_responses, "time", SimpleNamespace(monotonic=lambda: now[0]))
+
+    def turn(client, payload, allowed, call_tool, schema, deadline, renew, security_review, usage_callback):
+        deadlines.append(deadline)
+        return "continue"
+
+    def advance(_):
+        if len(deadlines) == 1:
+            now[0] += 3700
+            return "Continue the same build", None
+        return None
+
+    tool = {"name": "test_game_draft", "description": "Test draft", "inputSchema": {"type": "object"}}
+    monkeypatch.setattr(game_builder_responses, "run_turn", turn)
+    assert game_builder_responses.run_responses(
+        "fake", "instructions", "build", tools=[tool], creation_deadline=7300, advance=advance,
+    ) == "continue"
+    assert deadlines == [7300, 7300]
+
+
 def test_credit_monitor_applies_prorated_threshold_and_queues_once(tmp_path, monkeypatch):
     monitor = openai_credit_monitor.CreditMonitor(tmp_path, {
         "balance_observed_at": "2026-12-20T00:00:00Z",

@@ -2175,7 +2175,7 @@ class BuildAgent:
                 return {"outcome": "incomplete", "message": "The build ended before the game was published."}
             return reply
         except CreationExpired:
-            raise BuildError("The new game reached its one-hour authoring limit before publication.") from None
+            raise BuildError("The new game reached its two-hour authoring limit before publication.") from None
         except ReviewFailed as exc:
             raise BuildError("Build validation still found problems: " + str(exc)[:1500]) from None
         except Published:
