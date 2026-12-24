@@ -2,13 +2,15 @@ name: Trigger backup sync
 
 on:
   schedule:
-    - cron: '17 9 * * *'
+    - cron: '17 9 * * 1'
+    - cron: '17 9 * * 0,2-6'
 
 permissions:
   contents: read
 
 jobs:
   dispatch:
+    if: vars.BACKUP_SYNC_CADENCE != 'weekly' || github.event.schedule == '17 9 * * 1'
     name: Dispatch backup sync
     runs-on: ubuntu-latest
     timeout-minutes: 5
