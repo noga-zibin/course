@@ -1429,11 +1429,18 @@ test('Daily Challenge lets players learn and practice before reserving the ranke
   await expect(page.getByTestId('history-hint')).toHaveCount(0);
   expect(reservations).toEqual([challenge.date]);
   const finishedActions=page.getByTestId('finished-board-actions');
-  const nextCell=page.locator('[aria-label^="Cell "][role="button"]:not([aria-disabled="true"])').first();
   for(let turn=0;turn<5;turn++){
-    await expect(nextCell.or(finishedActions).first()).toBeVisible();
-    if(await finishedActions.isVisible())break;
-    await nextCell.click();
+    const ready=await page.waitForFunction(()=>{
+      if(document.querySelector('[data-testid="finished-board-actions"]'))return {finished:true};
+      const cell=document.querySelector('[data-testid="game-stage"] [aria-label^="Cell "][role="button"]:not([aria-disabled="true"])');
+      return cell?{label:cell.getAttribute('aria-label')}:null;
+    });
+    const state=await ready.jsonValue();
+    await ready.dispose();
+    if(!state.label)break;
+    const cell=page.getByRole('button',{name:state.label,exact:true});
+    await cell.click();
+    await expect(cell).toHaveCount(0);
   }
   await expect(finishedActions.getByTestId('daily-seed-banner')).toHaveCount(1);
   await expect(finishedActions.getByTestId('finished-board-outcome')).toHaveCount(0);
