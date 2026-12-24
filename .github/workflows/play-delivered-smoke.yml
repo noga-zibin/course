@@ -1,0 +1,74 @@
+name: Play delivered release smoke
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  smoke:
+    if: github.ref == 'refs/heads/main' && github.repository == 'yoav-zibin/course'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ee125daf65e632d4abc1f22855ebe3eb769e1593
+          persist-credentials: false
+      - name: Fetch the verified Play-signed APK
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          python3 -m pip install -q 'google-auth>=2.38,<3' 'requests>=2.32,<3'
+          python3 - <<'PYTHON'
+          import hashlib, os, pathlib, sys, urllib.parse
+          sys.path.insert(0, 'scripts')
+          from google.auth.transport.requests import AuthorizedSession
+          from google.oauth2 import service_account
+          import json
+          account = service_account.Credentials.from_service_account_info(
+              json.loads(os.environ['GOOGLE_PLAY_SERVICE_ACCOUNT_JSON']),
+              scopes=['https://www.googleapis.com/auth/androidpublisher'],
+          )
+          session = AuthorizedSession(account)
+          base = 'https://androidpublisher.googleapis.com/androidpublisher/v3/applications/fun.buildplay/generatedApks/134101'
+          try:
+              r = session.get(base, timeout=30)
+              r.raise_for_status()
+              item, = [x for x in r.json()['generatedApks'] if x.get('generatedUniversalApk')]
+              assert item['certificateSha256Hash'].replace(':', '').lower() == '25a51fe0b2376c382bdb5085b5198e1556a2520f715da1e067ebee185b8ff1f8'
+              key = urllib.parse.quote(item['generatedUniversalApk']['downloadId'], safe='')
+              with session.get(base + '/downloads/' + key + ':download', params={'alt':'media'},
+                               stream=True, timeout=90, allow_redirects=False) as apk:
+                  assert apk.status_code == 200
+                  path = pathlib.Path(os.environ['RUNNER_TEMP']) / 'play.apk'
+                  with path.open('wb') as f:
+                      for chunk in apk.iter_content(1048576):
+                          f.write(chunk)
+                  assert hashlib.sha256(path.read_bytes()).hexdigest() == 'e0aa13fd3d279020111d1942243d805bfb7ca77fe283eb80eba8b6c53e047620'
+          except Exception:
+              raise SystemExit('Play APK delivery verification failed') from None
+          PYTHON
+      - name: Verify the Play APK signature
+        run: |
+          buildtools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$buildtools" verify "$RUNNER_TEMP/play.apk"
+      - name: Enable emulator acceleration
+        run: sudo chmod a+rw /dev/kvm
+      - name: Exercise the delivered APK on phone and tablet layouts
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader -feature -Vulkan -no-snapshot -noaudio -no-boot-anim
+          working-directory: frontends/portal
+          script: |
+            adb shell svc wifi disable
+            adb shell svc data disable
+            adb install --no-streaming "$RUNNER_TEMP/play.apk"
+            python3 scripts/native-smoke.py fun.buildplay "$RUNNER_TEMP/play-phone"
+            adb shell am force-stop fun.buildplay
+            adb shell pm clear fun.buildplay
+            adb shell wm size 1600x2560
+            adb shell wm density 240
+            python3 scripts/native-smoke.py fun.buildplay "$RUNNER_TEMP/play-tablet"
