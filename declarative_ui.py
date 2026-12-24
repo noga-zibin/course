@@ -48,6 +48,14 @@ _SPEC_VALIDATOR = Draft202012Validator(SCHEMA, registry=Registry())
 _RESPONSE_VALIDATOR = Draft202012Validator(
     {"$ref": "#/$defs/response", "$defs": SCHEMA["$defs"]}, registry=Registry()
 )
+# Only the scene property can reuse a successful check. Other response fields
+# (including animations) and constraints on their combinations can still change.
+_RESPONSE_SCHEMA = SCHEMA["$defs"]["response"]
+_REPEATED_SCENE_VALIDATOR = Draft202012Validator(
+    {**_RESPONSE_SCHEMA, "$defs": SCHEMA["$defs"],
+     "properties": {**_RESPONSE_SCHEMA["properties"], "scene": True}},
+    registry=Registry(),
+)
 _MESSAGE_VALIDATOR = Draft202012Validator(
     {"$ref": "#/$defs/message", "$defs": SCHEMA["$defs"]}, registry=Registry()
 )
@@ -152,8 +160,20 @@ def validate_spec(spec):
 
 
 def validate_response(spec, response):
+    _validate_response(spec, response, previous_scene=None)
+    return response
+
+
+def _validate_response(spec, response, *, previous_scene):
     _encoded(response, MAX_RESULT_BYTES, "Reducer response")
-    _validate(_RESPONSE_VALIDATOR, response, "Reducer response")
+    # Action searches often try many events on the same board. Compare exact
+    # JSON so caller mutations and Python's True == 1 cannot mask a change.
+    scene_json = None
+    if isinstance(response, dict) and "scene" in response:
+        scene_json = json.dumps(response["scene"], ensure_ascii=False, separators=(",", ":")).encode()
+    repeated = previous_scene is not None and scene_json == previous_scene
+    validator = _REPEATED_SCENE_VALIDATOR if repeated else _RESPONSE_VALIDATOR
+    _validate(validator, response, "Reducer response")
     scene = response["scene"]
     ids = set()
     for kind in ("pieces", "targets", "labels", "controls", "paths"):
@@ -205,7 +225,7 @@ def validate_response(spec, response):
         validate_timeline(spec, scene, response["timeline"])
     validate_move_animations(spec, scene, response.get("last_move_animations"))
     validate_scene_animations(spec, scene, response.get("animations", []))
-    return response
+    return scene_json
 
 
 def validate_auto_advance(scene, auto):
@@ -393,6 +413,7 @@ class DeclarativeLogic:
         self._draft_diagnostics = draft_diagnostics
         # Detach caller mutations so validation and execution use the same source.
         self.spec = json.loads(_encoded(spec, MAX_SPEC_BYTES, "Declarative package"))
+        self._validated_scene = None
 
     @staticmethod
     def _context():
@@ -495,12 +516,13 @@ class DeclarativeLogic:
                     f"Draft reducer failed for {message['type']}: {str(exc)[:600]}"
                 ) from exc
             raise DeclarativeUIError("Presentation reducer failed or exceeded its time/memory limit") from exc
-        validate_response(self.spec, response)
+        scene_json = _validate_response(self.spec, response, previous_scene=self._validated_scene)
         if "make_move" in response:
             state = message if message["type"] == "state_changed" else message.get("state_changed", {})
             if (message["type"] != "ui_event" or state.get("acting_for_player_index") is None
                     or state.get("status") != "ongoing" or state.get("replay") is not None):
                 raise DeclarativeUIError("Only a current player UI event may emit make_move")
+        self._validated_scene = scene_json
         return response
 
 

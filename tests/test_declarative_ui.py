@@ -68,6 +68,39 @@ def test_schema_is_valid_and_reducer_returns_json_without_browser_apis():
     assert result["local_state"] == {"selected": "add"}
 
 
+def test_repeated_scene_rechecks_changed_fields_and_move_permission():
+    logic = DeclarativeLogic(spec("""
+        const gameUI = {reduce(m, extra) { return {scene:{}, ...extra}; }};
+    """))
+    message = state_changed()
+    assert logic.reduce(message) == {"scene": {}}
+    assert logic.reduce(message, {"local_state": 2})["local_state"] == 2
+    with pytest.raises(DeclarativeUIError, match="animations"):
+        logic.reduce(message, {"animations": "invalid"})
+    with pytest.raises(DeclarativeUIError, match="visible final scene piece"):
+        logic.reduce(message, {"animations": [{"piece_id": "missing", "key": "a", "from": {"rotation": 0}}]})
+    timeline = {"key": "turn", "steps": [[{"piece_id": "token"}]]}
+    with pytest.raises(DeclarativeUIError, match="violates not"):
+        logic.reduce(message, {"timeline": timeline, "animations": []})
+    with pytest.raises(DeclarativeUIError, match="current player UI event"):
+        logic.reduce(message, {"make_move": {"add": 1}})
+
+
+def test_scene_check_is_detached_and_distinguishes_booleans_from_numbers():
+    logic = DeclarativeLogic(spec("""
+        const gameUI = {reduce(m, rotation) { return {scene:{pieces:[
+            {id:'p', type:'token', board:'board', position:{cell:'0'}, rotation}
+        ]}}; }};
+    """))
+    message = state_changed()
+    result = logic.reduce(message, 1)
+    result["scene"]["pieces"][0]["rotation"] = True
+    for _ in range(2):
+        with pytest.raises(DeclarativeUIError, match="rotation"):
+            logic.reduce(message, True)
+    assert logic.reduce(message, 1)["scene"]["pieces"][0]["rotation"] == 1
+
+
 def test_missing_return_identifies_event_instead_of_reporting_a_size_limit():
     logic = DeclarativeLogic(spec("""const gameUI = {reduce(message) {
         if (message.type === 'state_changed') return {scene:{}};
