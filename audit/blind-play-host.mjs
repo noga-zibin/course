@@ -298,6 +298,15 @@ async function run({browser, origin, setup, game, record, evidence}) {
     page.setDefaultTimeout(10_000);
     context.on('page', popup => { if (popup !== page) void popup.close().catch(() => {}); });
     page.on('dialog', dialog => { void dialog.dismiss().catch(() => {}); });
+    const setupPage = origin + '/__blind_play_account_setup__';
+    await page.route(setupPage, route => route.fulfill({contentType: 'text/html', body: '<!doctype html>'}),
+      {times: 1});
+    await page.goto(setupPage, {waitUntil: 'domcontentloaded'});
+    await page.addScriptTag({url: origin + '/static/shared/device-storage.js'});
+    await page.evaluate(async account => {
+      await window.BuildPlayStorage.setItem('game-platform.accounts.v1', JSON.stringify([account]));
+      await window.BuildPlayStorage.setItem('game-platform.current-account.v1', account.id);
+    }, user);
     page.on('response', resp => {
       if (participant === 1) captureStartupRequest(resp.request(), resp.status());
       watchMatchResponse(resp, participant);
@@ -305,11 +314,6 @@ async function run({browser, origin, setup, game, record, evidence}) {
     page.on('requestfailed', request => {
       if (participant === 1) captureStartupRequest(request, 'failed');
     });
-    await page.addInitScript(({account, allowedOrigin}) => {
-      if (window !== window.top || window.location.origin !== allowedOrigin) return;
-      localStorage.setItem('game-platform.accounts.v1', JSON.stringify([account]));
-      localStorage.setItem('game-platform.current-account.v1', account.id);
-    }, {account: user, allowedOrigin: origin});
     await page.goto(origin + destination, {waitUntil: 'domcontentloaded'});
     const touch = mobile ? await context.newCDPSession(page) : null;
     sessions.set(participant, {page, touch});
