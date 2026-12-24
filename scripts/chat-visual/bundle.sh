@@ -84,9 +84,25 @@ else
   # Observe the real draft and Menu release in the standalone iOS fixture.
   # A leading space passes a substring lookup, and the attachment can be
   # ready while Pressable still paints the pressed background.
+  # Record input events after the current turn so diagnostic I/O does not
+  # run inside the touch or focus handler.
   sed -i '
+    1i\
+import {File as VisualReceipt,Paths as VisualPaths} from "expo-file-system";
+    /^function ChatIcon(/i\
+function recordComposerEvent(event: "touch" | "focus" | "blur") {\
+  setTimeout(()=>{\
+    try { new VisualReceipt(VisualPaths.cache,"chat-composer-"+event).create({overwrite:true}); }\
+    catch { console.warn("Could not record composer event",event); }\
+  },0);\
+}
     /value={draft} maxLength={2000}/i\
-        testID={Platform.OS==="ios" && draft==="Typing a reply"?"chat-draft-exact":undefined}
+        testID={Platform.OS==="ios" && draft==="Typing a reply"?"chat-draft-exact":undefined}\
+        {...(Platform.OS==="ios"?{\
+          onTouchStart:()=>recordComposerEvent("touch"),\
+          onFocus:()=>recordComposerEvent("focus"),\
+          onBlur:()=>recordComposerEvent("blur"),\
+        }:{})}
     /^function ChatIcon(/a\
   const [menuReleased,setMenuReleased]=useState(false);
     /accessibilityLabel={copyText(label)} accessibilityHint={hint}/a\
@@ -97,6 +113,7 @@ else
   ' src/ui/Chats.tsx
   grep -q 'const \[menuReleased,setMenuReleased\]' src/ui/Chats.tsx
   grep -q chat-draft-exact src/ui/Chats.tsx
+  grep -q 'onFocus:()=>recordComposerEvent("focus")' src/ui/Chats.tsx
   grep -q chat-menu-released src/ui/Chats.tsx
 fi
 CI=1 npx --no-install expo export --platform all --output-dir "$tmp/dist"

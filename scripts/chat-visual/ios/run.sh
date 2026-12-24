@@ -71,6 +71,18 @@ if (( status != 0 )); then
   # just the test errors with the frames, even if attachment export fails.
   grep -E 'ChatTests\.swift:[0-9]+(:[0-9]+)?: error:|error: -\[ChatTests\.ChatTests testConversation\]|Screenshot interrupted at |Screenshot request failed for ' \
     "$work/xctest.log" > "$shots/xctest-errors.log" || true
+  if grep -q 'Composer keyboard did not open' "$shots/xctest-errors.log"; then
+    grep '^CHAT_COMPOSER_FOCUS ' "$work/xctest.log" >> "$shots/xctest-errors.log" || true
+    if data=$(xcrun simctl get_app_container "$sim" edu.columbia.gameportal.starter data); then
+      for event in touch focus blur; do
+        if [[ -f "$data/Library/Caches/chat-composer-$event" ]]; then
+          echo "Composer $event callback recorded."
+        else
+          echo "No composer $event callback receipt found."
+        fi
+      done | tee -a "$shots/xctest-errors.log"
+    fi
+  fi
   if grep -q 'iPhone photo viewer stayed open after Close' "$shots/xctest-errors.log"; then
     grep '^CHAT_PHOTO_CLOSE ' "$work/xctest.log" >> "$shots/xctest-errors.log" || true
     if data=$(xcrun simctl get_app_container "$sim" edu.columbia.gameportal.starter data); then

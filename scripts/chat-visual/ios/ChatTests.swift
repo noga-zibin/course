@@ -276,7 +276,12 @@ final class ChatTests: XCTestCase {
             print("Restoring composer focus after missed tap")
             tap(message)
         }
-        require(opened, timeout: standalone ? 180 : 30)
+        if standalone {
+            XCTAssertTrue(opened.exists || opened.waitForExistence(timeout: 180),
+                          "Composer keyboard did not open after the initial press")
+        } else {
+            require(opened)
+        }
         let keyboard = require(app.keyboards.firstMatch)
         message.typeText("T")
         // A cold keyboard can acknowledge the first character while the
