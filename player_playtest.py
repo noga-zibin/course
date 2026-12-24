@@ -46,7 +46,7 @@ ACTION_SCHEMAS = {
     "drag": ("Drag a visible game object between two points in the current viewport.",
              record(**{"from": POINT, "to": POINT})),
     "scroll": ("Scroll from a point in the current viewport.",
-               record(**POINT["properties"], deltaX=integer(-1600, 1600), deltaY=integer(-1600, 1600))),
+               record(**POINT["properties"], deltaX=integer(-1200, 1200), deltaY=integer(-1200, 1200))),
     "key": ("Press a navigation or activation key in the current Portal view.",
             record(key={"type": "string", "enum": list(KEYS)})),
     "switch_seat": ("Switch between entitled Portal views in a multiplayer review. "
