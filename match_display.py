@@ -72,6 +72,10 @@ class MatchDisplay(DisplayOptions):
     show_destinations: bool = False
     destinations_from_version: int | None = Field(default=None, ge=1)
     instructions_piece: Key | None = None
+    menu_action: Key | None = Field(
+        default=None,
+        description="Scene button ID to show in the live Portal Match menu. The normal board control is used when the menu is unavailable.",
+    )
     hidden_boards: Keys = Field(default_factory=list)
     hide_labels: bool = False
     hidden_labels: Keys = Field(default_factory=list)

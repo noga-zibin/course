@@ -157,10 +157,13 @@ def test_match_display_can_be_changed_on_a_pinned_package(api):
 
     rejected = api.local.patch(path, json={'match_display': {'unsupported_option': True}})
     assert rejected.status_code == 422
-    updated = api.ok('PATCH', path, json={'match_display': {'controls_below_board': True}})
+    rejected = api.local.patch(path, json={'match_display': {'menu_action': True}})
+    assert rejected.status_code == 422
+    changed_display = {'controls_below_board': True, 'menu_action': 'advance'}
+    updated = api.ok('PATCH', path, json={'match_display': changed_display})
     assert updated['version'] == game['version'] + 1
     loaded = api.ok('GET', pinned)
-    assert loaded['match_display'] == {'controls_below_board': True}
+    assert loaded['match_display'] == changed_display
     assert api.ok('GET', f'{path}/match-display') == {
         'game_id': game['id'], 'match_display': updated['match_display'],
     }

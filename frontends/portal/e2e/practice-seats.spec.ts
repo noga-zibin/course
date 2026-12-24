@@ -94,6 +94,57 @@ async function randomSeat(page:Page,value:number){
   await page.addInitScript(value=>{if(window===window.top)Math.random=()=>value;},value);
 }
 
+test('an authored live match action fits in the menu without resizing the board',async({page})=>{
+  await page.setViewportSize({width:320,height:600});
+  const game={...fixture,allowed_player_counts:[2],match_display:{menu_action:'advance'},
+    declarative_ui:{...fixture.declarative_ui,ui_code:fixture.declarative_ui.ui_code.replace(
+      "controls:active?[{id:'advance',kind:'button',label:'Advance'}]:[]",
+      "controls:[{id:'advance',kind:'button',label:'Advance'}]",
+    )}};
+  await page.route(url=>/^\/games\/practice-seat-fixture(?:\/versions\/1)?$/.test(url.pathname),route=>route.fulfill({json:game}));
+  await page.goto('/portal#game=practice-seat-fixture');
+  const start=page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true});
+  await showFully(start);
+  await start.click();
+  const ready=page.getByRole('button',{name:'I’m ready',exact:true});
+  const action=page.getByTestId('match-game-action');
+  const stage=page.getByTestId('game-stage');
+  const boardAction=stage.getByRole('button',{name:'Advance',exact:true});
+  await expect(ready).toBeVisible();
+  await ensureMatchMenuOpen(page);
+  await expect(action).toHaveCount(0);
+  await ensureMatchMenuClosed(page);
+  await ready.click();
+  await expect(stage.getByText('Painted move 0',{exact:true})).toBeVisible();
+  await expect(boardAction).toHaveCount(0);
+  const bounds=await stage.locator('svg').first().boundingBox();
+  await ensureMatchMenuOpen(page);
+  await expect(action).toHaveAccessibleName('Advance');
+  await expect(action).toBeInViewport({ratio:1});
+  expect((await action.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  expect(await stage.locator('svg').first().boundingBox()).toEqual(bounds);
+  await ensureMatchMenuClosed(page);
+
+  const focus=page.getByTestId('match-focus-button');
+  await focus.click();
+  await expect(boardAction).toBeEnabled();
+  await focus.click();
+  await expect(boardAction).toHaveCount(0);
+  await ensureMatchMenuOpen(page);
+  await action.click();
+  await expect(ready).toBeVisible();
+  await ensureMatchMenuOpen(page);
+  await expect(action).toHaveCount(0);
+  await ensureMatchMenuClosed(page);
+  await ready.click();
+  await expect(stage.getByText('Painted move 1',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Previous move',exact:true}).click();
+  await expect(page.getByTestId('history-status')).toHaveText('Move 0 of 1');
+  await ensureMatchMenuOpen(page);
+  await expect(action).toHaveCount(0);
+  await expect(boardAction).toHaveCount(0);
+});
+
 test('a rejected local move shows feedback without filing a game report',async({page},info)=>{
   let reports=0;
   await page.route('**/bug-reports',route=>{

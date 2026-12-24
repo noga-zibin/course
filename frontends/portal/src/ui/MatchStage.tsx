@@ -12,7 +12,7 @@ import {shareInvite} from '../platform/share';
 import {playTurnSound} from '../platform/alert-sound';
 import {matchInviteUrl} from '../core/links';
 import {performInviteShare,type InviteShareChannel} from '../core/invite-sharing';
-import {GameRenderer} from '../game/GameRenderer';
+import {GameRenderer,type MatchMenuAction} from '../game/GameRenderer';
 import {GAME_SOUND_PREFERENCE_KEY,unlockGameSounds} from '../game/gameSound';
 import * as storage from '../platform/storage';
 import {preparePresentationRuntime} from '../game/preparePresentationResponse';
@@ -48,6 +48,8 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
   const sharingScope=JSON.stringify([p.baseUrl,p.account?.id,match.id]),currentSharingScope=useRef(sharingScope);currentSharingScope.current=sharingScope;
   const [confirm,setConfirm]=useState(''),[rendererError,setRendererError]=useState('');
   const [help,setHelp]=useState(false);
+  const [menuAction,setMenuAction]=useState<MatchMenuAction>();
+  const menuActionId=focused||!onCloseMenu?undefined:display?.menu_action;
   const [soundEnabled,setSoundEnabled]=useState(false),[soundPreferenceLoaded,setSoundPreferenceLoaded]=useState(false);
   const [rematching,setRematching]=useState(false);
   const rematchInFlight=useRef(false);
@@ -291,7 +293,7 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
       :(game?.declarative_ui&&message||sendingMove)?<View testID={game?.declarative_ui&&message?'game-stage':undefined} style={[{backgroundColor:colors.surface,width:'100%',minWidth:0},fittedBoard&&{flex:1,minHeight:0}]} onLayout={event=>{if(fittedBoard){const {width,height}=event.nativeEvent.layout;setFrame({width,height});}}}>
         <View ref={boardInput} pointerEvents={locked?'none':'auto'} accessibilityElementsHidden={locked}
           importantForAccessibility={locked?'no-hide-descendants':'auto'} style={!game?.declarative_ui||!message?undefined:boardFrame?{...boardFrame,alignSelf:'center',marginVertical:'auto'}:fittedBoard?{flex:1,minHeight:0}:undefined}>
-          {game?.declarative_ui&&message?<GameRenderer movePreview={!!preview} suppressAutoAdvance={!!hint} identity={game} spec={game.declarative_ui} movePulse={game.match_display?.move_pulse} message={message} showToolbar={false} showDestinationsAfterSelection={showDestinations} publicView={game.all_state_public===true} omitPieceId={hasInstructions?display?.instructions_piece:undefined} boardPresentation={boardPresentation} frameHeight={fittedBoard?(boardFrame?.height??frame?.height):undefined} fillFrame={Boolean(boardFrame)} fullscreen={focused} soundEnabled={Platform.OS==='web'&&soundEnabled} presentationHistory={p.actions.presentationHistory()} contextKey={`${p.account?.id||'visitor'}:${match.id}:${game.version}`} onMove={submit} onAnimationStateChange={history.onAnimationStateChange} onInputPendingChange={history.onInputPendingChange} onScene={onBoardScene} onError={error=>{if(hint)cancel();history.stopPlayback();setRendererError(error.message);reportClientIssue('game_error',error);}}/>
+          {game?.declarative_ui&&message?<GameRenderer movePreview={!!preview} suppressAutoAdvance={!!hint} identity={game} spec={game.declarative_ui} movePulse={game.match_display?.move_pulse} message={message} showToolbar={false} menuActionId={menuActionId} onMenuActionChange={menuActionId?setMenuAction:undefined} showDestinationsAfterSelection={showDestinations} publicView={game.all_state_public===true} omitPieceId={hasInstructions?display?.instructions_piece:undefined} boardPresentation={boardPresentation} frameHeight={fittedBoard?(boardFrame?.height??frame?.height):undefined} fillFrame={Boolean(boardFrame)} fullscreen={focused} soundEnabled={Platform.OS==='web'&&soundEnabled} presentationHistory={p.actions.presentationHistory()} contextKey={`${p.account?.id||'visitor'}:${match.id}:${game.version}`} onMove={submit} onAnimationStateChange={history.onAnimationStateChange} onInputPendingChange={history.onInputPendingChange} onScene={onBoardScene} onError={error=>{if(hint)cancel();history.stopPlayback();setRendererError(error.message);reportClientIssue('game_error',error);}}/>
             :<Empty>{copyText("Loading the match’s saved game version…")}</Empty>}
         </View>
         {sendingMove&&<View testID="sending-move" style={[styles.moveOverlay,Boolean(game?.declarative_ui&&message)&&StyleSheet.absoluteFill]} accessible accessibilityRole="progressbar"
@@ -303,6 +305,8 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
     {rendererError&&<Notice error>{rendererError}</Notice>}
     {history.error&&history.error!==p.error&&<Notice error>{history.error}</Notice>}
     <Dialog drawer instant drawerFooter={menuFooter} visible={menuOpen} title={copyText('Match menu')} onClose={onCloseMenu} onDismiss={onMenuDismissed} wide>
+      {menuActionId&&menuAction&&!locked&&p.replayIndex===null&&match.status==='ongoing'&&!match.awaitingHandoff&&
+        <Button secondary testID="match-game-action" onPress={()=>{onCloseMenu?.();menuAction.press();}}>{menuAction.label}</Button>}
       {menuHeader}{menuExtras}
     </Dialog>
     <Dialog instant compact={width<400||height<500} visible={detailsOpen||help||Boolean(confirm)} title={confirm

@@ -21,6 +21,7 @@ export type MatchDisplay = {
   show_destinations?: boolean;
   destinations_from_version?: number;
   instructions_piece?: string;
+  menu_action?: string;
   hidden_boards?: string[];
   hide_labels?: boolean;
   hidden_labels?: string[];

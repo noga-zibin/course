@@ -26,6 +26,8 @@ import {animateMoveScene,moveSoundForScene} from './moveFeedback';
 import {playGameMoveSound,unlockGameSounds} from './gameSound';
 import type {MovePulse} from './matchBoardLayout';
 
+export type MatchMenuAction = {label:string; press:()=>void};
+
 export type GameRendererProps = {
   identity?: Parameters<typeof gameCopy>[0];
   spec: unknown;
@@ -40,6 +42,8 @@ export type GameRendererProps = {
   onScene?: (scene:Scene,message:StateMessage)=>void;
   movePreview?: boolean;
   showToolbar?: boolean;
+  menuActionId?: string;
+  onMenuActionChange?: (action?:MatchMenuAction)=>void;
   showDestinationsAfterSelection?: boolean;
   publicView?: boolean;
   omitPieceId?: string;
@@ -100,7 +104,7 @@ type Gesture = {
 };
 type Display = {scene: Scene; previous: Scene; animate: boolean; feedback?:boolean; serial: number; replay:boolean;ghosts:Piece[];inferGroups?:boolean;moves?:Map<string,MoveTrack>;tracks?:Map<string,SceneTrack>;started?:number};
 
-function Renderer({spec, identity, message, presentationHistory, onMove, onError, deliveryKey,onAnimationStateChange,onInputPendingChange,onScene,movePreview=false,showToolbar=true,showDestinationsAfterSelection=false,publicView=false,omitPieceId,boardPresentation,movePulse,frameHeight,fillFrame=false,fullscreen=false,soundEnabled=false,suppressAutoAdvance=false}: GameRendererProps & {spec: GameSpec}) {
+function Renderer({spec, identity, message, presentationHistory, onMove, onError, deliveryKey,onAnimationStateChange,onInputPendingChange,onScene,movePreview=false,showToolbar=true,menuActionId,onMenuActionChange,showDestinationsAfterSelection=false,publicView=false,omitPieceId,boardPresentation,movePulse,frameHeight,fillFrame=false,fullscreen=false,soundEnabled=false,suppressAutoAdvance=false}: GameRendererProps & {spec: GameSpec}) {
   const [display, setDisplay] = useState<Display>({scene: {}, previous: {}, animate: false, serial: 0,replay:false,ghosts:[]});
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
@@ -503,6 +507,26 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
     return submitted;
   },[apply,report,autoAdvance,stateContext]);
   autoFire.current=(eventId,context)=>{dispatch({type:'tap',id:eventId},context);};
+
+  const menuControl = onMenuActionChange && menuActionId
+    ? display.scene.controls?.find(control=>control.id===menuActionId&&control.kind==='button'
+        &&!control.local_only&&control.clock_deadline_ms===undefined)
+    : undefined;
+  const menuLabel = menuControl ? playerText(menuControl.label).trim() : '';
+  const menuRevision = renderedRevision.current;
+  const menuLive = ready && !error && active && canMove(message);
+  useLayoutEffect(()=>{
+    if(!onMenuActionChange||!menuControl||!menuLabel||!menuLive||menuControl.disabled)return;
+    onMenuActionChange({
+      label:menuLabel,
+      press:()=>{
+        // The drawer can outlive the offered scene during a turn update.
+        if(revision.current===menuRevision&&sceneRef.current.controls?.includes(menuControl))
+          dispatch({type:'tap',id:menuControl.id});
+      },
+    });
+    return ()=>onMenuActionChange(undefined);
+  },[onMenuActionChange,menuControl,menuLabel,menuRevision,menuLive,dispatch]);
 
   function fitGeometry() {
     const c=current.current;
@@ -936,9 +960,10 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
       {boardInput.feedback}
     </View>;
   // Leave the browser focus outline inside the board at either edge.
-  const insetFields=Platform.OS==='web'&&display.scene.controls?.some(control=>control.kind==='text'||control.kind==='number');
-  const controls=display.scene.controls?.length ? <View style={[styles.controls,insetFields&&{paddingHorizontal:4}]}>
-    {renderControls(display.scene.controls,active,localActive,dispatch,fontOf(spec))}
+  const boardControls=menuControl&&menuLabel?display.scene.controls?.filter(control=>control!==menuControl):display.scene.controls;
+  const insetFields=Platform.OS==='web'&&boardControls?.some(control=>control.kind==='text'||control.kind==='number');
+  const controls=boardControls?.length ? <View style={[styles.controls,insetFields&&{paddingHorizontal:4}]}>
+    {renderControls(boardControls,active,localActive,dispatch,fontOf(spec))}
   </View> : null;
   const cameraControlsEnabled=spec.viewport.camera_controls===true&&cameraEnabled;
   const focusedCameraControls=!showToolbar&&cameraControlsEnabled&&framed;
