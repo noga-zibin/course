@@ -88,7 +88,8 @@ def match_row(match, user_id):
     if match.status == "waiting_for_players":
         return "waiting"
     seat = match.seat_of(user_id)
-    return ("your-turn" if seat and seat.active and seat.player_index in (match.turn_of_player_indices or ())
+    return ("your-turn" if seat and seat.active and not match.matchmaking_paused
+            and seat.player_index in (match.turn_of_player_indices or ())
             else "opponent-turn")
 
 

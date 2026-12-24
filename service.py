@@ -3206,9 +3206,15 @@ class GamePlatform:
                 target_player_count not in game.rules.allowed_player_counts
             ):
                 raise InvalidRequestError("the target player count must be supported by the game")
+            opening = self._store.get_random_opening_for_user(user.id, game_id, target_player_count)
+            if opening is not None:
+                return opening
             elo_floor = self._matchmaking_elo_floor(user, game_id)
-            lobby = self._store.get_random_lobby(game_id, target_player_count, elo_floor)
+            lobby = self._store.get_random_lobby(game_id, target_player_count, elo_floor, caller_id=user.id)
             if lobby is not None:
+                if lobby.random_join_seat is not None:
+                    # Keep the original rating bracket once play has begun.
+                    return self._join(lobby, caller_id=user.id, random_opponent=True)
                 # Other matches may change Elo while a player waits. Recheck
                 # each seat in the same transaction that fills the lobby.
                 eligible = []
@@ -3299,6 +3305,18 @@ class GamePlatform:
         )
         if game.server_code and bet_per_player:
             self._check_can_stake(caller_id, bet_per_player)
+        if matchmaking_elo_floor is not None and target_player_count is not None:
+            opening_seats = tuple(
+                Seat(player_index=index, kind="human", user_id=None,
+                     logic_player_id=f"{match.id}:seat:{index}")
+                for index in range(target_player_count)
+            )
+            opening = self._begin_match(replace(match, seats=opening_seats), game, random_opening=True)
+            if opening is not None:
+                self.record_match_start(
+                    user_id=caller_id, match_id=opening.id, occurred_at=opening.updated_at,
+                )
+                return opening
         match = self._assign_match_invite(match)
         if game.server_code and bet_per_player:
             # A v2 match takes each human's stake as they join — the
@@ -4124,7 +4142,7 @@ class GamePlatform:
 
         def actionable(match: Match) -> bool:
             if (match.id not in unread or match.status != "ongoing" or match.effective_match_kind != "multiplayer"
-                    or caller_id in match.hidden_for_user_ids):
+                    or match.matchmaking_paused or caller_id in match.hidden_for_user_ids):
                 return False
             seat = match.seat_of(caller_id)
             deadline = match.turn_deadline
@@ -4205,7 +4223,10 @@ class GamePlatform:
         assert game is not None
         auto_start = False
         clock_restart = None
-        if match.status == "ongoing":
+        opening_seat = match.random_join_seat if random_opponent else None
+        if opening_seat is not None:
+            seats = _replace_seat(match.seats, replace(opening_seat, user_id=caller_id))
+        elif match.status == "ongoing":
             seats = self._take_seat_mid_match(match, user_id=caller_id)
             # Taking a seat that has the turn gives its new player a full turn.
             joined = next(seat for seat in seats if seat.user_id == caller_id)
@@ -4220,7 +4241,7 @@ class GamePlatform:
             auto_start = len(match.seats) + 1 == target_count
             human_user_ids = match.human_user_ids
             seats = _waiting_seats(
-                human_user_ids=([caller_id, *human_user_ids] if auto_start and not added_by_owner
+                human_user_ids=([caller_id, *human_user_ids] if auto_start and not (added_by_owner or random_opponent)
                                 else [*human_user_ids, caller_id]),
                 num_computer_opponents=0,
             )
@@ -4246,6 +4267,7 @@ class GamePlatform:
             if not game.server_code:
                 raise ConflictError("the match's game has no server code")
             saved = self._begin_match(joined_match, game, joining_user_id=caller_id)
+            assert saved is not None
             self.record_match_start(
                 user_id=caller_id, match_id=saved.id, occurred_at=saved.updated_at,
             )
@@ -4255,7 +4277,8 @@ class GamePlatform:
             saved = self._save(replace(joined_match, token_pot=match.token_pot + stake))
         if match.status == "ongoing":
             if (
-                game.server_code
+                opening_seat is None
+                and game.server_code
                 and self._has_logic_function(game, match, "playerJoined")
             ):
                 # The game decides what a mid-match join does to its state
@@ -4280,6 +4303,10 @@ class GamePlatform:
                 )
             self._record_recent_game_for_user(caller_id, saved.game_id, occurred_at=saved.updated_at)
             self._record_previous_opponents(joined_match.active_human_user_ids, friends=joined_match.matchmaking_elo_floor is None, joining_user_id=caller_id)
+            if opening_seat is not None:
+                self.record_match_start(
+                    user_id=caller_id, match_id=saved.id, occurred_at=saved.updated_at,
+                )
         elif not auto_start and match.matchmaking_elo_floor is not None:
             # A larger random lobby has a conversation even before it fills.
             for uid in saved.active_human_user_ids:
@@ -4410,6 +4437,8 @@ class GamePlatform:
                 raise ConflictError(
                     "a rematch can only be requested after the match ends"
                 )
+            if match.vacant_random_seats:
+                raise ConflictError("the original roster never filled")
 
             # The pot can be zero after payouts or refunds.
             stake = match.bet_per_player
@@ -4478,6 +4507,7 @@ class GamePlatform:
                 self._store.put_match(rematch)
             else:
                 rematch = self._begin_match(rematch, game_version)
+                assert rematch is not None
                 rematch = self._ensure_match_invite(rematch)
                 from game_platform.messenger import record_roster_match
                 record_roster_match(self, rematch, caller_id, "rematch")
@@ -4729,7 +4759,7 @@ class GamePlatform:
         for seat in match.seats:
             player_id = match.player_id_of(seat)
             if seat.kind == "human":
-                user = self._store.get_user(seat.user_id or "")
+                user = self._store.get_user(seat.user_id) if seat.user_id is not None else None
                 players.append(
                     {
                         "id": player_id,
@@ -5107,7 +5137,7 @@ class GamePlatform:
                 ], actor_id=mover_user_id,
                 tag_suffix="over",
             )
-        else:
+        elif not saved.matchmaking_paused:
             mover = self._store.get_user(mover_user_id) if mover_user_id else None
             gained = (saved.turn_of_player_indices or frozenset()) - (
                 before.turn_of_player_indices or frozenset()
@@ -5127,8 +5157,9 @@ class GamePlatform:
             )
 
     def _begin_match(
-        self, match: Match, game: Game, *, joining_user_id: str | None = None
-    ) -> Match:
+        self, match: Match, game: Game, *, joining_user_id: str | None = None,
+        random_opening: bool = False,
+    ) -> Match | None:
         """Starts a match: runs newMatch, saves the result, and lets any
         computer with the first turn move. The pot is already staked —
         matches take each human's stake as they join (see [_new_match]
@@ -5153,6 +5184,17 @@ class GamePlatform:
                 # Initialization must not reveal/reuse the first move's RNG.
                 **invocation,
             )
+            turn_indices = self._turn_indices(match, result)
+            if random_opening:
+                if turn_indices is None or len(turn_indices) != 1:
+                    return None
+                # Claim the seat chosen by newMatch and preserve its rules ID.
+                (first_index,) = turn_indices
+                first_seat = replace(match.seats[first_index], user_id=match.owner_user_id)
+                match = self._assign_match_invite(
+                    replace(match, seats=_replace_seat(match.seats, first_seat))
+                )
+                funded_view = replace(match, token_pot=pot)
             # Initialize and validate the game before charging anyone. Stores
             # backed by a local file do not roll back a failed operation.
             if fund_legacy_pot:
@@ -5165,7 +5207,6 @@ class GamePlatform:
             raise PlatformError(
                 "the game's server code failed in newMatch"
             ) from error
-        turn_indices = self._turn_indices(match, result)
         saved = self._save(
             replace(
                 match,
@@ -5474,6 +5515,7 @@ class GamePlatform:
             # The match starts itself: the game's newMatch decides the
             # state and the first turn.
             started = self._begin_match(match, game)
+            assert started is not None
             self.record_match_start(
                 user_id=caller_id,
                 match_id=started.id,
@@ -5591,7 +5633,10 @@ class GamePlatform:
         match and what leaving applies, so a confirmed leave pays exactly
         what was previewed. A game bug is recorded and answered 500; a
         game refusing the leave with InvalidMove is answered 400."""
-        has_leave_hook = self._has_logic_function(game, match, "playerLeft")
+        # The rules see the full roster. An unfilled opening with only one
+        # other account ends when either account leaves.
+        ends_opening = bool(match.vacant_random_seats and len(match.active_human_user_ids) < 3)
+        has_leave_hook = not ends_opening and self._has_logic_function(game, match, "playerLeft")
         if has_leave_hook:
             try:
                 result = self._call_logic(
@@ -5839,6 +5884,8 @@ class GamePlatform:
         on their own turn — nobody acts on behalf of another seat, because
         computer opponents move on the server."""
         match = self._rekey_seed(match)
+        if match.matchmaking_paused:
+            raise ConflictError("waiting for the remaining random opponents")
         if seat.player_index not in (match.turn_of_player_indices or frozenset()):
             raise ForbiddenError("it is not your turn")
         try:
@@ -7530,6 +7577,8 @@ class GamePlatform:
     def _update_match_ratings(
         self, match: Match, payout_order: dict[int, int | Fraction] | None,
     ) -> None:
+        if match.vacant_random_seats:
+            return
         if match.end_reason == "timed_out" and not self._enough_mission_moves(match):
             return
         order = ratings.result_order(match, payout_order)
@@ -7601,7 +7650,7 @@ class GamePlatform:
         self, previous: Match, match: Match, payout_order: dict[int, int | Fraction] | None,
     ) -> None:
         """Credit moves and, on completion, the remaining players and winners."""
-        people = match.effective_match_kind == "multiplayer"
+        people = match.effective_match_kind == "multiplayer" and not match.vacant_random_seats
         humans = [s.user_id for s in match.seats if s.kind == "human" and s.user_id]
         made: dict[str, int] = {}
         for move in match.moves[len(previous.moves):]:
@@ -7860,7 +7909,7 @@ class GamePlatform:
         matches never mint: their rewards accrue as unminted balance and
         are paid when the account verifies (see _grant_verified_login_bonus).
         """
-        if match.end_reason != "finished":
+        if match.end_reason != "finished" or match.vacant_random_seats:
             return
         humans = [seat for seat in match.seats if seat.kind == "human" and seat.user_id]
         if len({seat.user_id for seat in humans}) < 2:

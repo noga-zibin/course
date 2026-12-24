@@ -38,7 +38,7 @@ export type MatchSection = 'your-turn' | 'opponent-turn' | 'finished' | 'waiting
 export function matchSection(match: Match, identity: string): MatchSection {
   if (match.status === 'over') return 'finished';
   if (match.status === 'waiting_for_players') return 'waiting';
-  const yourTurn = match.players.some(player => player.user_id === identity && player.active !== false &&
+  const yourTurn = !match.matchmaking_paused && match.players.some(player => player.user_id === identity && player.active !== false &&
     match.turn_of_player_indices?.includes(player.player_index));
   return yourTurn ? 'your-turn' : 'opponent-turn';
 }

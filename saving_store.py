@@ -330,9 +330,13 @@ class SavingStore:
         with self._lock:
             return self._inner.get_match(match_id)
 
-    def get_random_lobby(self, game_id: str, player_count: int, elo_floor: int) -> Match | None:
+    def get_random_lobby(self, game_id: str, player_count: int, elo_floor: int, *, caller_id: str) -> Match | None:
         with self._lock:
-            return self._inner.get_random_lobby(game_id, player_count, elo_floor)
+            return self._inner.get_random_lobby(game_id, player_count, elo_floor, caller_id=caller_id)
+
+    def get_random_opening_for_user(self, user_id: str, game_id: str, player_count: int) -> Match | None:
+        with self._lock:
+            return self._inner.get_random_opening_for_user(user_id, game_id, player_count)
 
     def list_matches_involving(self, user_id: str) -> list[Match]:
         with self._lock:

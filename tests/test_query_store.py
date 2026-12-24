@@ -686,13 +686,13 @@ def test_concurrent_rematch_requests_reuse_one_match(store):
         first.close_workers()
 
 
-def test_concurrent_random_matchmaking_reuses_one_lobby_and_replays_request(store):
+def test_concurrent_random_matchmaking_claims_a_turn_once_and_replays_request(store):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier
 
     api = api_for(store)
     first = api.client.app.state.platform
-    alice, bob = api.new_user("Alice"), api.new_user("Bob")
+    alice, bob, carol = [api.new_user(name) for name in ("Alice", "Bob", "Carol")]
     with first._lock:
         first._ensure_bundled_game(2)
     cold = QueryStore(store.client, namespace=store.namespace)
@@ -710,14 +710,25 @@ def test_concurrent_random_matchmaking_reuses_one_lobby_and_replays_request(stor
         return find(platform, user_id)
 
     try:
+        opening = find(first, alice)
+        assert first.match_random_opponent(
+            caller_id=alice, game_id="bundled-tictactoe", target_player_count=2,
+        ).id == opening.id
+        first.make_move(caller_id=alice, match_id=opening.id,
+                        move={"cell": 0}, expected_move_count=0)
         with ThreadPoolExecutor(max_workers=2) as pool:
-            a = pool.submit(concurrent_find, first, alice)
-            b = pool.submit(concurrent_find, second, bob)
-            match_id = a.result().id
-            assert b.result().id == match_id
-        assert find(second, alice).id == match_id
-        assert find(first, bob).status == "ongoing"
-        assert [match.id for match in store.list_all_matches()] == [match_id]
+            b = pool.submit(concurrent_find, first, bob)
+            c = pool.submit(concurrent_find, second, carol)
+            bob_match, carol_match = b.result(), c.result()
+        assert bob_match.id != carol_match.id
+        assert opening.id in {bob_match.id, carol_match.id}
+        joined = bob_match if bob_match.id == opening.id else carol_match
+        assert len(joined.moves) == 1 and joined.turn_of_player_indices == frozenset({1})
+        assert not joined.vacant_random_seats
+        assert find(second, alice).id == opening.id
+        assert find(second, bob).id == bob_match.id
+        assert find(first, carol).id == carol_match.id
+        assert {match.id for match in store.list_all_matches()} == {bob_match.id, carol_match.id}
     finally:
         second.close_workers()
         cold.close()

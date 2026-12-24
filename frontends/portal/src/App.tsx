@@ -1006,6 +1006,7 @@ export default function App() {
     match?.status==='over'?(match.end_reason==='timed_out'?copyText('Time expired'):undefined):
     !showTurn?copyText('Saved locally · waiting to sync'):
     boardInputPending?copyText('Loading game board'):
+    match?.matchmaking_paused||turnPlayer?.vacant?copyText('Waiting for opponents'):
     turnNames?(waitingForPlayer?copyText('Waiting for {v0}',{v0:turnNames}):`${copyText('Current turn')} · ${turnNames}`):copyText('Waiting for a move');
   const centerToolbar=boardVisible&&width>=1160&&!matchMenuOpen;
   const turnClock=p.replayIndex===null&&match?.status==='ongoing'&&match.turn_deadline?

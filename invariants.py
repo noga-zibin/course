@@ -34,6 +34,7 @@ class SeatRecord(Record):
     player_index: StrictInt
     kind: Literal["human", "computer"]
     user_id: str | None = None
+    logic_player_id: str | None = None
 
 
 class MoveRecord(Record):
@@ -58,6 +59,7 @@ class MatchRecord(Record):
     moves: list[MoveRecord] = Field(max_length=10000)
     turn_of_player_indices: list[StrictInt] | None
     initial_turn_player_indices: list[StrictInt] | None = None
+    matchmaking_elo_floor: StrictInt | None = None
     end_reason: str | None = None
     timeouts: list[TimeoutRecord] = Field(default_factory=list)
     hidden_for_user_ids: list[str] = Field(default_factory=list)
@@ -166,14 +168,19 @@ def check_invariants(data: InvariantRequest) -> InvariantReport:
         indices = [s.player_index for s in m.seats]
         if indices != list(range(len(indices))):
             add("seat_indices", p + ".seats", "Seats must have contiguous ordered indices starting at zero.")
-        humans = [s.user_id for s in m.seats if s.kind == "human"]
+        def vacant(seat):
+            return (m.matchmaking_elo_floor is not None and m.status != "waiting_for_players"
+                    and seat.user_id is None and seat.logic_player_id is not None)
+
+        humans = [s.user_id for s in m.seats if s.kind == "human" and not vacant(s)]
         # Merging two former players in a completed match intentionally duplicates ownership.
         if m.status != "over" and len(set(humans)) != len(humans):
             add("duplicate_human", p + ".seats", "An active user occupies multiple human seats.")
         for j, seat in enumerate(m.seats):
             sp = f"{p}.seats[{j}]"
             if seat.kind == "human":
-                user_ref(seat.user_id, sp + ".user_id")
+                if not vacant(seat):
+                    user_ref(seat.user_id, sp + ".user_id")
             elif seat.user_id is not None:
                 add("computer_user", sp, "Computer seats cannot have an account owner.")
         for j, timeout in enumerate(m.timeouts):

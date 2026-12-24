@@ -627,8 +627,8 @@ class GameTestSeeds:
 class Seat:
     player_index: int
     kind: SeatKind
-    # Account for a human seat. Other pass-and-play seats are human placeholders
-    # with no account; their stable local identity is logic_player_id.
+    # Pass-and-play guests and unclaimed random-opponent seats have no account.
+    # Their identity in the rules comes from logic_player_id.
     user_id: str | None
     # Account ownership can change on merge; a game's opaque state may still
     # contain the original player ID. Keep that game identity stable.
@@ -763,6 +763,26 @@ class Match:
     # Query-store encoding only; never included in API responses. Keeping the
     # encoding separate prevents game-defined dictionaries being mistaken for it.
     single_player_state_compressed: str | None = None
+
+    @property
+    def vacant_random_seats(self) -> tuple[Seat, ...]:
+        if self.matchmaking_elo_floor is None:
+            return ()
+        return tuple(seat for seat in self.seats
+                     if seat.kind == "human" and seat.user_id is None and seat.logic_player_id is not None)
+
+    @property
+    def random_join_seat(self) -> Seat | None:
+        if self.status != "ongoing" or not self.turn_of_player_indices:
+            return None
+        vacancies = self.vacant_random_seats
+        if len(self.turn_of_player_indices) > 1:
+            return next(iter(vacancies), None)
+        return next((seat for seat in vacancies if seat.player_index in self.turn_of_player_indices), None)
+
+    @property
+    def matchmaking_paused(self) -> bool:
+        return bool(self.vacant_random_seats and len(self.turn_of_player_indices or ()) > 1)
 
     @property
     def effective_match_kind(self) -> MatchKind:

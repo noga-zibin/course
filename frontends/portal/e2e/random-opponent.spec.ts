@@ -1,5 +1,5 @@
 import {expect, test, type Route} from '@playwright/test';
-import {expectPaintedMarks, expectTurnName, showFully, createGame, createUser, loginAs, uniqueName} from './helpers';
+import {expectPaintedMarks, expectTurnName, showFully, createGame, createUser, ensureMatchMenuOpen, loginAs, uniqueName} from './helpers';
 
 test('Random opponent plays and rematches in viewable matches', async ({page, request}, info) => {
   const first = await createUser(request, uniqueName('First player'));
@@ -15,37 +15,41 @@ test('Random opponent plays and rematches in viewable matches', async ({page, re
   const queued = await waiting;
   expect(queued.ok(), await queued.text()).toBeTruthy();
   const lobby = await queued.json();
-  await expect(page.getByText('Waiting for opponents', {exact: true})).toBeVisible();
-  await expect(page.getByRole('button', {name: 'Share link', exact: true})).toHaveCount(0);
-  await expect(page.getByRole('button', {name: 'Start match', exact: true})).toHaveCount(0);
-  const practice=page.getByRole('button', {name: 'Play against the computer', exact: true});
-  const browse=page.getByRole('button', {name: 'Play another game', exact: true});
-  await expect(practice).toBeEnabled();
-  await browse.scrollIntoViewIfNeeded();
-  await expect(browse).toBeInViewport({ratio:1});
-  await expect(practice).toBeInViewport({ratio:1});
+  expect(lobby).toMatchObject({status:'ongoing', move_count:0, turn_of_player_indices:[0]});
+  expect(lobby.players[0].user_id).toBe(first.id);
+  expect(lobby.players[1]).toMatchObject({vacant:true, user_id:null});
   await expect(page).toHaveURL(/\/match\/[a-z]+$/);
+  await expectTurnName(page,first.display_name);
+  const board=page.getByTestId('game-stage').locator('svg').first();
+  await expect(board).toBeInViewport({ratio:1});
+  await expectPaintedMarks(page,0);
+  await page.screenshot({path:info.outputPath('random-opponent-opening.png')});
+
+  const opening = page.waitForResponse(response => response.request().method() === 'POST'
+    && new URL(response.url()).pathname === `/matches/${lobby.id}/moves`);
+  await page.getByRole('button', {name:'Cell 1', exact:true}).click();
+  const movedFirst = await opening;
+  expect(movedFirst.ok(), await movedFirst.text()).toBeTruthy();
+  await expectPaintedMarks(page,1);
+  await expect(page.getByTestId('history-status')).toHaveText('Waiting for opponents');
 
   const started = await request.post('/matches/random-opponent', {
     headers: {'X-User-Id': second.id, 'X-User-Password': second.password},
     data: {game_id: gameId, target_player_count: 2},
   });
   expect(started.ok(), await started.text()).toBeTruthy();
-  expect(await started.json()).toMatchObject({id: lobby.id, status: 'ongoing', invite_code: lobby.invite_code});
-  await expect(page.getByText('Waiting for opponents', {exact: true})).toHaveCount(0);
+  expect(await started.json()).toMatchObject({
+    id: lobby.id, status: 'ongoing', invite_code: lobby.invite_code,
+    move_count: 1, turn_of_player_indices: [1],
+  });
   await expect(page.getByTestId('match-menu-button')).toBeVisible();
-  await expect(page).toHaveURL(/\/match\/[a-z]+$/);
-
   await expectTurnName(page,second.display_name);
-  const board=page.getByTestId('game-stage').locator('svg').first();
-  await expect(board).toBeInViewport({ratio:1});
-  await expectPaintedMarks(page,0);
-  await page.screenshot({path:info.outputPath('random-opponent-opening.png')});
-  for (const [index, cell] of [0, 3, 1, 4, 2].entries()) {
+  await expectPaintedMarks(page,1);
+  for (const [index, cell] of [3, 1, 4, 2].entries()) {
     const player = index % 2 ? first : second;
     const moved = await request.post(`/matches/${lobby.id}/moves`, {
       headers: {'X-User-Id': player.id, 'X-User-Password': player.password},
-      data: {move: {cell}, expected_move_count: index},
+      data: {move: {cell}, expected_move_count: index + 1},
     });
     expect(moved.ok(), await moved.text()).toBeTruthy();
   }
@@ -100,6 +104,7 @@ test('practice leaves an existing random-opponent request waiting', async ({page
   await showFully(random);
   await random.click();
   const lobby = await (await queued).json();
+  await ensureMatchMenuOpen(page);
   const browse = page.getByRole('button', {name: 'Play another game', exact: true});
   const practice = page.getByRole('button', {name: 'Play against the computer', exact: true});
   await browse.scrollIntoViewIfNeeded();
@@ -119,10 +124,11 @@ test('practice leaves an existing random-opponent request waiting', async ({page
     headers: {'X-User-Id': player.id, 'X-User-Password': player.password},
   });
   expect(stillWaiting.ok()).toBeTruthy();
-  expect(await stillWaiting.json()).toMatchObject({status: 'waiting_for_players', random_opponent: true});
+  expect(await stillWaiting.json()).toMatchObject({status: 'ongoing', random_opponent: true,
+    move_count: 0, turn_of_player_indices:[0]});
 });
 
-test('multiplayer-only games omit private starts on the game page and in the waiting lobby', async ({page, request}) => {
+test('multiplayer-only games omit private starts on the game page and on the opening board', async ({page, request}) => {
   const player = await createUser(request, uniqueName('Multiplayer player'));
   const gameId = await createGame(request, uniqueName('Online Tic-tac-toe'), false, ['multiplayer']);
   await loginAs(page, player);
@@ -133,7 +139,8 @@ test('multiplayer-only games omit private starts on the game page and in the wai
   const random=page.getByTestId('play-random').getByRole('button', {name:'Random opponent',exact:true});
   await showFully(random);
   await random.click();
-  await expect(page.getByText('Waiting for opponents', {exact: true})).toBeVisible();
+  await expectTurnName(page,player.display_name);
+  await ensureMatchMenuOpen(page);
   await expect(page.getByRole('button', {name: 'Play against the computer', exact: true})).toHaveCount(0);
   await showFully(page.getByRole('button', {name: 'Play another game', exact: true}));
 });

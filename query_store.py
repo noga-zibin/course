@@ -1438,6 +1438,10 @@ class QueryStore:
                 slot = self._random_lobby_ref(
                     match.game_id, match.target_player_count, match.matchmaking_elo_floor)
                 self.raw_put(slot, {"match_id": match.id})
+            random_opening = bool(match.status == "ongoing" and match.vacant_random_seats)
+            if random_opening or old.get("random_opening"):
+                before = self._decode("matches", old, ref) if old.get("random_opening") else None
+                self._sync_random_opening(before, match if random_opening else None)
             if match.single_player_state is not None:
                 # A complete offline session is one atomic save, regardless of
                 # how many turns happened offline. The portable snapshot is the
@@ -1479,6 +1483,7 @@ class QueryStore:
                 last_move_player_index=(new_moves[-1].player_index if new_moves
                                         else old.get("last_move_player_index")),
                 participants=participants,
+                **({"random_opening": True} if random_opening else {}),
                 historical_participants=sorted(
                     set(old.get("historical_participants", ()))
                     | set(participants)
@@ -1497,7 +1502,55 @@ class QueryStore:
     def _random_lobby_ref(self, game_id, player_count, elo_floor):
         return self.ref("matchmaking", json.dumps(["random", game_id, player_count, elo_floor]))
 
-    def get_random_lobby(self, game_id, player_count, elo_floor):
+    def _random_ready_prefix(self, game_id, player_count, elo_floor):
+        return "ready-" + self._random_lobby_ref(game_id, player_count, elo_floor).id + "-"
+
+    def _random_opening_user_ref(self, user_id, game_id, player_count):
+        return self.ref("matchmaking", json.dumps(["opening", user_id, game_id, player_count]))
+
+    def _sync_random_opening(self, before, after):
+        match = after or before
+        was_ready = before is not None and before.random_join_seat is not None
+        is_ready = after is not None and after.random_join_seat is not None
+        if was_ready != is_ready:
+            prefix = self._random_ready_prefix(match.game_id, match.target_player_count, match.matchmaking_elo_floor)
+            # Bracket and opening time sort in the document ID. The ready
+            # queue needs no additional Firestore index.
+            opened = match.created_at.astimezone(dt.UTC).strftime("%Y%m%d%H%M%S%f")
+            queue_ref = self.collection("matchmaking").document(prefix + opened + "-" + key(match.id))
+            self.raw_put(queue_ref, {"match_id": match.id} if is_ready else None)
+        old_players = set(before.active_human_user_ids) if before else set()
+        new_players = set(after.active_human_user_ids) if after else set()
+        for user_id in sorted(old_players ^ new_players):
+            user_ref = self._random_opening_user_ref(user_id, match.game_id, match.target_player_count)
+            if user_id in new_players:
+                self.raw_put(user_ref, {"user_id": user_id, "match_id": match.id})
+            elif (self.raw_get(user_ref) or {}).get("match_id") == match.id:
+                self.raw_put(user_ref, None)
+
+    def get_random_opening_for_user(self, user_id, game_id, player_count):
+        slot = self.raw_get(self._random_opening_user_ref(user_id, game_id, player_count))
+        if slot is not None:
+            match = self.get_match(slot["match_id"])
+            if (match is not None and match.status == "ongoing" and match.vacant_random_seats
+                    and user_id in match.active_human_user_ids):
+                return match
+        return None
+
+    def get_random_lobby(self, game_id, player_count, elo_floor, *, caller_id):
+        prefix = self._random_ready_prefix(game_id, player_count, elo_floor)
+        after = prefix
+        while rows := self._query("matchmaking", limit=1, after=after):
+            row = rows[0]
+            if not row.id.startswith(prefix):
+                break
+            match = self.get_match(row.to_dict()["match_id"])
+            if match is None or match.random_join_seat is None:
+                # Account and game cleanup can delete a match independently of this queue.
+                self.raw_put(row.reference, None)
+            elif match.seat_of(caller_id) is None:
+                return match
+            after = row.id
         slot = self.raw_get(self._random_lobby_ref(game_id, player_count, elo_floor))
         if slot is None:
             return None
@@ -1518,7 +1571,10 @@ class QueryStore:
 
     def delete_match(self, match_id):
         with self.atomic():
-            record_match_deletion(self, self.get_match(match_id))
+            match = self.get_match(match_id)
+            record_match_deletion(self, match)
+            if match is not None and match.status == "ongoing" and match.vacant_random_seats:
+                self._sync_random_opening(match, None)
             self._delete("matches", match_id)
 
     def list_matches_involving(self, user_id):

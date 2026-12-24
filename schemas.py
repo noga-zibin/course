@@ -1028,12 +1028,13 @@ class PlayerOut(BaseModel):
     id: str = ""
     active: bool = True
     rating: int | None = None
+    vacant: bool = Field(default=False, exclude_if=lambda vacant: not vacant)
 
     @classmethod
-    def of(cls, seat: Seat, player_id: str = "") -> "PlayerOut":
+    def of(cls, seat: Seat, player_id: str = "", *, vacant: bool = False) -> "PlayerOut":
         return cls(
             player_index=seat.player_index, kind=seat.kind,
-            user_id=seat.user_id, id=player_id, active=seat.active,
+            user_id=seat.user_id, id=player_id, active=seat.active, vacant=vacant,
         )
 
 
@@ -1045,6 +1046,7 @@ class MatchOut(BaseModel):
     match_kind: MatchKind = "multiplayer"
     target_player_count: int | None = None
     random_opponent: bool = Field(default=False, exclude_if=lambda enabled: not enabled)
+    matchmaking_paused: bool = Field(default=False, exclude_if=lambda paused: not paused)
     cloud_revision: int = 0
     single_player_state: dict[str, JsonValue] | None = None
     status: MatchStatus
@@ -1097,6 +1099,7 @@ class MatchOut(BaseModel):
            include_last_move: bool = True) -> "MatchOut":
         from game_platform.move_history import last_move_player_index
 
+        vacancies = match.vacant_random_seats
         return cls(
             turn_seconds=match.turn_seconds,
             turn_deadline=match.turn_deadline,
@@ -1112,6 +1115,7 @@ class MatchOut(BaseModel):
             match_kind=match.effective_match_kind,
             target_player_count=match.target_player_count,
             random_opponent=match.matchmaking_elo_floor is not None,
+            matchmaking_paused=match.matchmaking_paused,
             cloud_revision=match.cloud_revision,
             single_player_state=match.single_player_state,
             status=match.status,
@@ -1120,7 +1124,7 @@ class MatchOut(BaseModel):
             end_reason=match.end_reason,
             outcome=match.outcome,
             players=[
-                PlayerOut.of(seat, player_id=match.player_id_of(seat))
+                PlayerOut.of(seat, player_id=match.player_id_of(seat), vacant=seat in vacancies)
                 for seat in match.seats
             ],
             turn_of_player_indices=None
@@ -1196,6 +1200,7 @@ class MatchSummaryOut(BaseModel):
     match_kind: MatchKind = "multiplayer"
     target_player_count: int | None = None
     random_opponent: bool = Field(default=False, exclude_if=lambda enabled: not enabled)
+    matchmaking_paused: bool = Field(default=False, exclude_if=lambda paused: not paused)
     cloud_revision: int = 0
     status: MatchStatus
     invite_code: str | None = None

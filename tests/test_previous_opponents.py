@@ -88,8 +88,11 @@ def test_backfill_and_invite_resolve_aliases_and_skip_missing_accounts(api):
 def test_friend_code_promotes_random_opponent_and_survives_repeated_open(api):
     host, other = (api.new_user(name) for name in ("Host", "Other"))
     game_id = api.new_game(owner=host, allowed_player_counts=(2,))
-    for player in (host, other):
-        api.ok("POST", "/matches/random-opponent", as_user=player, json={"game_id": game_id, "target_player_count": 2})
+    options = {"game_id": game_id, "target_player_count": 2}
+    opening = api.ok("POST", "/matches/random-opponent", as_user=host, json=options)
+    api.ok("POST", f"/matches/{opening['id']}/moves", as_user=host,
+           json={"move": {"turn_indices": [1]}, "expected_move_count": 0})
+    assert api.ok("POST", "/matches/random-opponent", as_user=other, json=options)["id"] == opening["id"]
     path, _ = lobby(api, host, game_id)
     [opponent] = api.ok("GET", path + "/previous-opponents", as_user=host)
     assert opponent["user_id"] == other and not opponent["is_friend"]

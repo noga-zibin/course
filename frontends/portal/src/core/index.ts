@@ -49,6 +49,7 @@ type ListFormat = 'paged' | 'array';
 function sameTurn(previous: Match | null, current: Match | null | undefined) {
   return previous?.status === 'ongoing' && current?.status === 'ongoing'
     && previous.id === current.id && previous.move_count === current.move_count
+    && Boolean(previous.matchmaking_paused) === Boolean(current.matchmaking_paused)
     && equal(previous.turn_of_player_indices, current.turn_of_player_indices);
 }
 const validList = (value: any, format: ListFormat) => {
@@ -2239,7 +2240,7 @@ export class PortalStore {
     if (unknown) throw new Error(unknown.message);
     if (this.state.replayIndex !== null) throw new Error('Return to the live match before moving');
     const seat = match.players.find(p => p.user_id === account.id && p.active !== false);
-    if (!seat || match.status !== 'ongoing' || !match.turn_of_player_indices?.includes(seat.player_index)) throw new Error('It is not your turn');
+    if (!seat || match.status !== 'ongoing' || match.matchmaking_paused || !match.turn_of_player_indices?.includes(seat.player_index)) throw new Error('It is not your turn');
     const guard = this.capture(); const entry = { requestId: requestId(), body: { move, expected_move_count: match.move_count }, baseState: match.state, baseTurn: match.turn_of_player_indices, savedAt: new Date().toISOString() };
     this.requireNoSendingMove(match.id);
     const finishMove = singlePlayerKind(match) ? () => {} : this.startSendingMove(match.id);
@@ -2763,7 +2764,7 @@ export class PortalStore {
     // Local pass-and-play snapshots contain the next human's private view.
     // During replay its viewer must follow that frame, not the live match turn.
     const local = this.data.local[match.id]; const seat = local ? local.localMode === 'pass' ? view.turn_of_player_indices?.find(i => match.players[i].kind === 'human') ?? localHumanSeat(match) : localHumanSeat(match) : match.players.find(p => p.user_id === this.state.account?.id && p.active !== false)?.player_index ?? null;
-    const allowed = replay === null && !this.sendingMoves.has(match.id) && !match.pending && (local || !match.conflict) && (!local || this.state.account || this.localOnly) && !this.awaitingLocalHandoff(local) && view.status === 'ongoing' && seat !== null && view.turn_of_player_indices?.includes(seat);
+    const allowed = replay === null && !match.matchmaking_paused && !this.sendingMoves.has(match.id) && !match.pending && (local || !match.conflict) && (!local || this.state.account || this.localOnly) && !this.awaitingLocalHandoff(local) && view.status === 'ongoing' && seat !== null && view.turn_of_player_indices?.includes(seat);
     // A departed player still saw their own projection after settlement.
     const viewer = seat ?? (match.status === 'over' && this.state.game && usesPublicRulesState(this.state.game)
       ? match.players.find(p => p.user_id === this.state.account?.id)?.player_index ?? null : null);

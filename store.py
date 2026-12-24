@@ -173,7 +173,8 @@ class Store(Protocol):
 
     def get_match(self, match_id: str) -> Match | None: ...
 
-    def get_random_lobby(self, game_id: str, player_count: int, elo_floor: int) -> Match | None: ...
+    def get_random_lobby(self, game_id: str, player_count: int, elo_floor: int, *, caller_id: str) -> Match | None: ...
+    def get_random_opening_for_user(self, user_id: str, game_id: str, player_count: int) -> Match | None: ...
 
     def list_matches_involving(self, user_id: str) -> list[Match]:
         """Matches that [user_id] owns or holds a seat in, oldest first."""
@@ -969,11 +970,18 @@ class InMemoryStore:
     def get_match(self, match_id: str) -> Match | None:
         return self._matches.get(match_id)
 
-    def get_random_lobby(self, game_id: str, player_count: int, elo_floor: int) -> Match | None:
+    def get_random_lobby(self, game_id: str, player_count: int, elo_floor: int, *, caller_id: str) -> Match | None:
         return next((match for match in self._matches.values()
-                     if match.status == "waiting_for_players"
+                     if (match.status == "waiting_for_players"
+                         or (match.random_join_seat is not None and match.seat_of(caller_id) is None))
                      and (match.game_id, match.target_player_count, match.matchmaking_elo_floor)
                      == (game_id, player_count, elo_floor)), None)
+
+    def get_random_opening_for_user(self, user_id: str, game_id: str, player_count: int) -> Match | None:
+        return next((match for match in self.list_matches_involving(user_id)
+                     if match.status == "ongoing" and match.vacant_random_seats
+                     and (match.game_id, match.target_player_count) == (game_id, player_count)
+                     and user_id in match.active_human_user_ids), None)
 
     def list_matches_involving(self, user_id: str) -> list[Match]:
         return [

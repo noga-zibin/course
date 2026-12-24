@@ -999,10 +999,13 @@ def test_random_chat_requires_both_players_even_before_lobby_fills(capacity, tur
     game = api.new_game(owner=alice, allowed_player_counts=(2, 3))
     room = api.ok("POST", "/messenger/rooms", as_user=alice, json={"members": [bob]})
     path = "/messenger/rooms/" + room["id"]
-    for player in (alice, bob):
-        match = api.ok("POST", "/matches/random-opponent", as_user=player,
-                       json={"game_id": game, "target_player_count": capacity})
-    assert match["random_opponent"]
+    match = api.ok("POST", "/matches/random-opponent", as_user=alice,
+                   json={"game_id": game, "target_player_count": capacity})
+    api.ok("POST", f"/matches/{match['id']}/moves", as_user=alice,
+           json={"move": {"turn_indices": [1]}, "expected_move_count": 0})
+    joined = api.ok("POST", "/matches/random-opponent", as_user=bob,
+                    json={"game_id": game, "target_player_count": capacity})
+    assert joined["id"] == match["id"] and joined["random_opponent"]
     assert api.ok("GET", path, as_user=alice)["communication"] == {"allowed": False, "peers": {bob: False}}
     api.ok("POST", "/matches/" + match["id"] + "/reactions", as_user=alice, json={"emote": "🐼"})
 
