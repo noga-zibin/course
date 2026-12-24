@@ -96,16 +96,26 @@ export async function observePage(page) {
   // Old compatibility games can render in a Portal-controlled iframe. Prefer
   // the parent screenshot, and extract child accessibility only from that
   // visible game frame, in top-level CSS coordinates.
-  for (const frame of page.mainFrame().childFrames()) {
-    const element = await frame.frameElement();
-    const bounds = await element.boundingBox();
-    if (!bounds || !await element.evaluate(node => {
-      if (!node.closest('[data-testid="game-stage"],[data-testid="walkthrough-stage"]')) return false;
-      const {x, y, width, height} = node.getBoundingClientRect();
-      const target = document.elementFromPoint(x + width / 2, y + height / 2);
-      return target === node;
-    })) continue;
-    frames.push(await frame.evaluate(visibleFrame, {offsetX: bounds.x, offsetY: bounds.y, width, height}));
+  const gameFrames = '[data-testid="game-stage"] iframe,[data-testid="walkthrough-stage"] iframe';
+  for (const element of await page.locator(gameFrames).elementHandles()) {
+    try {
+      const bounds = await element.boundingBox();
+      if (!bounds || !await element.evaluate(node => {
+        const {x, y, width, height} = node.getBoundingClientRect();
+        return document.elementFromPoint(x + width / 2, y + height / 2) === node;
+      })) continue;
+      const frame = await element.contentFrame();
+      if (frame && !frame.isDetached()) {
+        frames.push(await frame.evaluate(visibleFrame, {offsetX: bounds.x, offsetY: bounds.y, width, height}));
+      }
+    } catch (error) {
+      // The Portal can replace its compatibility frame while a guided
+      // walkthrough is mounting. Keep the top-level screenshot and read the
+      // new compatibility frame on the next observation.
+      if (!/detached|execution context was destroyed/i.test(error.message)) throw error;
+    } finally {
+      await element.dispose().catch(() => {});
+    }
   }
   const screenshot = await page.screenshot({type: 'jpeg', scale: 'css', quality: 76, timeout: 10000});
   if (screenshot.length > 1_000_000) throw new Error('Screenshot exceeds the observation limit');

@@ -403,7 +403,7 @@ async function run({browser, origin, setup, game, record, evidence}) {
         process.stdout.write('{"ok":true}\n');
       }
     } catch (error) {
-      if (diagnostics) process.stderr.write(`Smoke browser command failed: ${error.name}\n`);
+      if (diagnostics) process.stderr.write(`Smoke browser command failed: ${error.stack || error}\n`);
       process.stdout.write('{"ok":false}\n');
     }
   }
