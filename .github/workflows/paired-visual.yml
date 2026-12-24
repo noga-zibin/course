@@ -82,15 +82,14 @@ jobs:
         # Keep independent WebKit coverage when native dependencies changed.
         # A standalone run must still fail on an incompatible requested build.
         continue-on-error: ${{ inputs.revision != '' }}
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ inputs.benchmark_build || inputs.build_run }}
           CHECK_BUILDS: ${{ inputs.bundle_only && inputs.benchmark_build != '' }}
         run: |
-          if [[ -z "$RUN" ]]; then
-            RUN=$(gh run list -w portal-apps.yml -b main --status success -L 1 --json databaseId -q '.[0].databaseId')
-          fi
-          [[ "$RUN" =~ ^[0-9]+$ ]]
+          # Use the resolver from the workflow revision when reviewing an older deployment.
+          RUN=$(git show "$GITHUB_SHA:scripts/visual-expect/portal-build.sh" | bash -s -- "$RUN")
           base=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq 'select(.head_branch=="main" and .path==".github/workflows/portal-apps.yml")|.head_sha')
           target=$(git rev-parse HEAD)
           echo "Checking Portal apps $RUN at $base against $target"
