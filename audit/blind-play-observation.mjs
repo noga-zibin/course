@@ -1,4 +1,10 @@
 import {setTimeout as delay} from 'node:timers/promises';
+import {isDeepStrictEqual} from 'node:util';
+
+// Every reviewer is pinned to a distinct Playwright page. Keep the most
+// recent corroborated metadata for repeated pixels private to that page.
+const previousFrames = new WeakMap();
+const replacedFrame = error => /detached|execution context was destroyed/i.test(error.message);
 
 function viewportLayout(point) {
   const viewport = window.visualViewport;
@@ -127,51 +133,108 @@ export function visibleFrame({offsetX, offsetY, width, height}) {
       range.selectNodeContents(node);
     }
   }
-  return {text: lines.join('\n').slice(0, 6000), controls};
+  const viewport = window.visualViewport;
+  const layout = [viewport?.pageLeft, viewport?.pageTop, viewport?.width, viewport?.height];
+  return {text: lines.join('\n').slice(0, 6000), controls, documentEpoch: performance.timeOrigin, layout};
 }
 
-async function capturePage(page) {
-  const {width, height} = page.viewportSize();
-  const frames = [await page.evaluate(visibleFrame, {offsetX: 0, offsetY: 0, width, height})];
-  // Old compatibility games can render in a Portal-controlled iframe. Prefer
-  // the parent screenshot, and extract child accessibility only from that
-  // visible game frame, in top-level CSS coordinates.
-  const gameFrames = '[data-testid="game-stage"] iframe,[data-testid="walkthrough-stage"] iframe';
-  for (const element of await page.locator(gameFrames).elementHandles()) {
-    try {
-      const bounds = await element.boundingBox();
-      if (!bounds || !await element.evaluate(node => {
-        const {x, y, width, height} = node.getBoundingClientRect();
-        return document.elementFromPoint(x + width / 2, y + height / 2) === node;
-      })) continue;
-      const frame = await element.contentFrame();
-      if (frame && !frame.isDetached()) {
-        frames.push(await frame.evaluate(visibleFrame, {offsetX: bounds.x, offsetY: bounds.y, width, height}));
-      }
-    } catch (error) {
-      // The Portal can replace its compatibility frame while a guided
-      // walkthrough is mounting. Keep the top-level screenshot and read the
-      // new compatibility frame on the next observation.
-      if (!/detached|execution context was destroyed/i.test(error.message)) throw error;
-    } finally {
-      await element.dispose().catch(() => {});
+async function samplePage(page, width, height, readMilestones) {
+  try {
+    const route = page.url();
+    const main = page.mainFrame();
+    const frames = [];
+    async function sample(frame, offsetX, offsetY, box) {
+      const url = frame.url();
+      const visible = await frame.evaluate(visibleFrame, {offsetX, offsetY, width, height});
+      if (frame.isDetached() || frame.url() !== url) return false;
+      const {documentEpoch, layout, text, controls} = visible;
+      frames.push({frame, position: {url, box, documentEpoch, layout}, text, controls});
+      return true;
     }
+    if (!await sample(main, 0, 0, null)) return null;
+    // Compatibility games can render in a Portal-controlled iframe. Keep
+    // extraction inside its visible bounds in top-level CSS coordinates.
+    const gameFrames = '[data-testid="game-stage"] iframe,[data-testid="walkthrough-stage"] iframe';
+    const elements = await page.locator(gameFrames).elementHandles();
+    try {
+      for (const element of elements) {
+        const bounds = await element.boundingBox();
+        if (!bounds || !await element.evaluate(node => {
+          const {x, y, width, height} = node.getBoundingClientRect();
+          return document.elementFromPoint(x + width / 2, y + height / 2) === node;
+        })) continue;
+        const frame = await element.contentFrame();
+        if (!frame || frame.isDetached() || !await sample(frame, bounds.x, bounds.y, bounds)) return null;
+      }
+    } finally {
+      await Promise.all(elements.map(element => element.dispose().catch(() => {})));
+    }
+    const milestones = await readMilestones();
+    const viewport = page.viewportSize();
+    if (page.url() !== route || viewport.width !== width || viewport.height !== height) return null;
+    return {
+      frames: frames.map(({frame}) => frame),
+      position: {route, frames: frames.map(({position}) => position), milestones},
+      text: frames.map(frame => frame.text).filter(Boolean).join('\n').slice(0, 6000),
+      controls: frames.flatMap(frame => frame.controls).slice(0, 100),
+    };
+  } catch (error) {
+    // A replaced compatibility frame invalidates metadata, not the pixels
+    // already captured from its parent page.
+    if (!replacedFrame(error)) throw error;
+    return null;
   }
+}
+
+async function capturePage(page, readMilestones) {
+  const {width, height} = page.viewportSize();
+  const before = await samplePage(page, width, height, readMilestones);
   const screenshot = await page.screenshot({type: 'jpeg', scale: 'css', quality: 76, timeout: 10000});
   if (screenshot.length > 1_000_000) throw new Error('Screenshot exceeds the observation limit');
+  const after = await samplePage(page, width, height, readMilestones);
+  return {width, height, screenshot, before, after};
+}
+
+function samePosition(first, second) {
+  return first.frames.length === second.frames.length && first.frames.every((frame, index) => frame === second.frames[index]) &&
+    isDeepStrictEqual(first.position, second.position);
+}
+
+function bindMetadata(page, {width, height, screenshot, before, after}) {
+  const preceding = previousFrames.get(page);
+  const prior = preceding?.screenshot.equals(screenshot) ? preceding : {screenshot};
+  const sameFrame = before && after && samePosition(before, after) && (!prior.sample || samePosition(prior.sample, after));
+  function corroborate(key) {
+    const seen = prior[key];
+    const matches = Boolean(sameFrame && isDeepStrictEqual(before[key], after[key]) &&
+      (seen === undefined || isDeepStrictEqual(seen, after[key])));
+    if (matches) prior[key] = after[key];
+    // With no previously corroborated value, one disagreement is enough to
+    // leave the field unknown until we see different pixels.
+    else if (seen === undefined) prior[key] = null;
+    return matches;
+  }
+  const textMatches = corroborate('text');
+  const controlsMatch = corroborate('controls');
+  const synchronized = textMatches && controlsMatch;
+  if (sameFrame && !prior.sample && (textMatches || controlsMatch)) {
+    prior.sample = {frames: after.frames, position: after.position};
+  }
+  previousFrames.set(page, prior);
   return {
-    width, height, screenshot,
-    text: frames.map(frame => frame.text).filter(Boolean).join('\n').slice(0, 6000),
-    controls: frames.flatMap(frame => frame.controls).slice(0, 100),
+    width, height, screenshot, synchronized,
+    text: textMatches ? after.text : '',
+    controls: controlsMatch ? after.controls : [],
+    milestones: synchronized ? after.position.milestones : null,
   };
 }
 
-export async function observePage(page, scrollPoint) {
-  if (!scrollPoint) return capturePage(page);
+export async function observePage(page, scrollPoint, readMilestones = () => null) {
+  if (!scrollPoint) return bindMetadata(page, await capturePage(page, readMilestones));
   for (let attempt = 0; attempt < 2; attempt++) {
     const before = await waitForScrollLayout(page, scrollPoint);
-    const observation = await capturePage(page);
-    if (before === await page.evaluate(viewportLayout, scrollPoint)) return observation;
+    const observation = await capturePage(page, readMilestones);
+    if (before === await page.evaluate(viewportLayout, scrollPoint)) return bindMetadata(page, observation);
   }
   throw new Error('Mobile scroll layout changed during observation');
 }

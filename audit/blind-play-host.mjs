@@ -367,21 +367,25 @@ async function run({browser, origin, setup, game, record, evidence}) {
         const session = sessions.get(seat);
         const {page} = session;
         if (new URL(page.url()).origin !== origin) fail();
-        const caption = page.getByTestId('walkthrough-text');
         const walkthroughTag = `walkthrough_finished:${seat}`;
-        const walkthroughFinished = !uiMilestones.has(walkthroughTag) && await caption.isVisible() &&
-          await caption.textContent() === 'Match finished' && await page.getByTestId('walkthrough-exit-end').isVisible();
-        const finishedMatch = await settledMatch(page);
-        const {screenshot, ...view} = await observePage(page, session.scrollPoint);
+        const {screenshot, synchronized, milestones: position, ...view} = await observePage(page, session.scrollPoint, async () => {
+          const caption = page.getByTestId('walkthrough-text');
+          const walkthroughFinished = await caption.isVisible() &&
+            await caption.textContent() === 'Match finished' && await page.getByTestId('walkthrough-exit-end').isVisible();
+          return {walkthroughFinished, finishedMatch: await settledMatch(page)};
+        });
         session.scrollPoint = undefined;
+        if (new URL(page.url()).origin !== origin) fail();
         const ordinal = screenshotNumber + 1;
         const image = `frame-${String(ordinal).padStart(5, '0')}.jpg`;
-        const events = [{kind: 'observation', seat, sequence, ordinal, image, digest: digest(screenshot), ...view}];
+        const events = [{kind: 'observation', seat, sequence, ordinal, image, digest: digest(screenshot),
+          metadata_synchronized: synchronized, ...view}];
         const milestones = [];
-        if (walkthroughFinished) {
+        if (position?.walkthroughFinished && !uiMilestones.has(walkthroughTag)) {
           milestones.push(walkthroughTag);
           events.push({kind: 'walkthrough_finished', seat, sequence, ordinal, image});
         }
+        const finishedMatch = position?.finishedMatch;
         const milestone = `finished_board:${seat}:${finishedMatch}`;
         if (finishedMatch && !uiMilestones.has(milestone)) {
           milestones.push(milestone);

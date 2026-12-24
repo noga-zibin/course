@@ -24,6 +24,7 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog} = {}) 
   let stage = 'launch';
   let seat = 1;
   let activeCommand;
+  let observationOrdinal = 0;
   const eventsFrom = async () => (await readFile(path.join(evidence, 'events.jsonl'), 'utf8'))
     .trim().split('\n').map(JSON.parse);
   const terminal = events => events.find(event => event.kind === 'match_finished' && event.mode === mode && event.seats === 2);
@@ -40,6 +41,8 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog} = {}) 
     const result = await act({action: 'observe'});
     assert(result.ok, `Observation failed at ${stage}`);
     assert.equal(result.view.seat, seat);
+    assert.equal(result.view.ordinal, ++observationOrdinal);
+    assert(!Object.hasOwn(result.view, 'metadata_synchronized'));
     assert.equal(result.view.screenshot.mime_type, 'image/jpeg');
     assert.equal(Buffer.from(result.view.screenshot.data, 'base64').subarray(0, 2).toString('hex'), 'ffd8');
     return result.view;
@@ -169,6 +172,11 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog} = {}) 
     assert.equal(await ended, 0);
     const events = await eventsFrom();
     if (mode === 'pass_and_play') assert(events.some(event => event.kind === 'walkthrough_finished'));
+    const snapshots = new Map(events.filter(event => event.kind === 'observation').map(event => [event.ordinal, event]));
+    for (const event of events.filter(event => ['finished_board', 'walkthrough_finished'].includes(event.kind))) {
+      const snapshot = snapshots.get(event.ordinal);
+      assert(snapshot?.metadata_synchronized && snapshot.seat === event.seat && snapshot.image === event.image);
+    }
   } catch (error) {
     child.kill('SIGTERM');
     console.error(`Blind Portal smoke failed at ${stage}, last action ${activeCommand}`);
