@@ -3,6 +3,30 @@ set -euo pipefail
 tmp="$RUNNER_TEMP"
 export MAESTRO_CLI_NO_ANALYTICS=1 MAESTRO_DRIVER_STARTUP_TIMEOUT=360000
 mkdir -p "$GITHUB_WORKSPACE/shots"
+
+record_android_failure() {
+  local status=$?
+  if (( status == 0 )); then
+    return
+  fi
+  # A focused AudioPreview can still leave the chat on screen. Keep window
+  # visibility and platform player errors before the action stops the emulator.
+  # Limit the log to system media tags and redact URIs in their messages.
+  {
+    timeout 10s adb shell dumpsys window windows | awk '
+      /^[[:space:]]*Window #[0-9]+ Window\{/ {
+        viewer = /com[.]android[.]music\//
+        if (viewer) print
+      }
+      /mCurrentFocus=/ || (viewer && /mViewVisibility=|mHasSurface=|mDrawState=/) { print }
+    ' || true
+    timeout 10s adb logcat -d -v brief -s AudioPreview MediaPlayer MediaPlayerNative \
+      NuPlayer NuPlayerDriver GenericSource AudioTrack AudioFlinger MediaFocusControl |
+      sed -E 's@[[:alnum:]+.-]+://[^[:space:]]+@[uri]@g' | tail -n 200 || true
+  } > "$GITHUB_WORKSPACE/shots/device-logcat.txt" 2>&1 || true
+  return "$status"
+}
+
 case "$DEVICE" in
   iphone|ipad|wide)
     source scripts/paired-visual/simulator.sh
@@ -26,6 +50,7 @@ case "$DEVICE" in
     fi
     ;;
   pixel*)
+    trap record_android_failure EXIT
     device=emulator-5554
     case "$DEVICE" in
       pixel)
