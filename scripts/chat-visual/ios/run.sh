@@ -145,7 +145,15 @@ if status == '0' and os.environ['DEVICE'] == 'ipad' and os.environ.get('MATCHED_
     # Capture the still-open player through CoreSimulator. Use the same
     # required filename, size validation and approved pixel comparison.
     pending = folder/(stage+'.png')
-    subprocess.run(['xcrun', 'simctl', 'io', sim, 'screenshot', str(pending)], check=True, timeout=30)
+    # In 51645086152 display selection alone took more than 20 seconds.
+    # Give the single capture time to finish on a busy hosted Mac.
+    timeout = 90
+    try:
+        subprocess.run(['xcrun', 'simctl', 'io', sim, 'screenshot', str(pending)], check=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        message = f"CoreSimulator timed out after {timeout}s capturing {stage}\n"
+        (shots/'xctest-errors.log').write_text(message)
+        sys.exit(message.strip())
     shutil.move(pending, shots/pending.name)
     saved.add(stage)
 if saved != expected:

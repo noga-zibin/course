@@ -242,6 +242,22 @@ def test_ipad_host_capture_requires_a_complete_successful_journey(tmp_path, monk
     assert len(captures) == 1
     assert (shots / "07-audio-viewer.png").read_bytes() == b"audio viewer"
 
+    (shots / "07-audio-viewer.png").unlink()
+    captures.clear()
+
+    def timed_out(command, **kwargs):
+        captures.append(command)
+        Path(command[-1]).write_bytes(b"incomplete frame")
+        raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+
+    monkeypatch.setattr(subprocess, "run", timed_out)
+    with pytest.raises(SystemExit, match="CoreSimulator timed out .* capturing 07-audio-viewer"):
+        collect(early + [receipt])
+    assert len(captures) == 1
+    assert not (shots / "07-audio-viewer.png").exists()
+    assert sorted(p.stem for p in shots.glob("*.png")) == sorted(stages[:-1])
+    assert "07-audio-viewer" in (shots / "xctest-errors.log").read_text()
+
 
 def test_xctest_cache_only_reuses_matching_test_products():
     workflow = (ROOT / ".github/workflows/chat-visual.yml").read_text()
