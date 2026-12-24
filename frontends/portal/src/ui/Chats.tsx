@@ -528,20 +528,20 @@ function Thread({onPreview,onPageBack,matchReactionId,shared,removeShared,reveal
       </View>;
     }
     const i=row.item;
-    const own=i.sender===me,sender=profileFor(i.sender);
+    const own=i.sender===me||p.profile?.replaced_user_ids?.includes(i.sender),sender=profileFor(i.sender);
     const message=i.kind==='text'&&i.text.split(/(https?:\/\/[^\s]+)/gi).map((part,index)=>/^https?:\/\//i.test(part)
       ? <Text accessibilityRole="link" key={index} onPress={()=>run(()=>Platform.OS!=='web'&&openPlayerUrl?openPlayerUrl(part):Linking.openURL(part))} style={{textDecorationLine:'underline'}}>{part}</Text>
       : part);
     return <View collapsable={false} onLayout={own&&i.id===followAttachment.current?()=>revealAttachment(i.id):undefined}
       ref={view=>{if(view)bubbles.current.set(messageKey(i),view);else bubbles.current.delete(messageKey(i));}} style={chatBubble(own)}>
-        {group&&!own&&<PlayerName singleLine profile={sender} label={sender?.display_name||room.members[i.sender]}
+        {group&&!own&&<PlayerName singleLine profile={sender} label={sender?.display_name||room.members[i.sender]||i.room.members[i.sender]}
           style={{fontSize:13,...(!sender?.name_color&&!sender?.name_effect&&{color:colors.blue})}}/>}
         {['photo','movie','file'].includes(i.kind)?<ChatAttachment name={i.text} kind={i.kind} url={p.baseUrl+path+'/attachments/'+encodeURIComponent(i.sender)+'/'+i.id}/>:
         i.kind==='text'?<Copy selectable style={{writingDirection:'auto',textAlign:'auto'}}>
           {Platform.OS==='web'?<span dir="auto" style={{display:'block',textAlign:'start',overflowWrap:'anywhere'}}>{message}</span>:message}
         </Copy>:i.kind==='match'?renderMatchEvent(i):
         <View style={{gap:4}}><Row><NavigationGlyph kind={i.kind==='video'?'video':'calls'} size={18}/>
-          <Copy>{copyText(i.sender===me?'Outgoing':'Incoming')} · {copyText(summary(i))}</Copy></Row>
+          <Copy>{copyText(own?'Outgoing':'Incoming')} · {copyText(summary(i))}</Copy></Row>
           {canChat&&(Date.now()-i.stamp<180000&&!endedCalls?.has(room.id+'/'+i.id)?<Button compact secondary onPress={()=>onCall({room:room.id,id:i.id,video:i.kind==='video',members:room.members})}>{copyText('Join call')}</Button>:
             <Button compact secondary onPress={()=>run(()=>send(i.kind))}>{copyText('Call again')}</Button>)}</View>}
         {(time||(own&&i.status!=='pending'))&&<View style={s.messageMeta}>

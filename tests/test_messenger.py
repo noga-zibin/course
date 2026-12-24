@@ -56,6 +56,60 @@ def test_chat_call_block_and_unblock(turn_secret, monkeypatch):
     assert [i["kind"] for i in api.ok("GET", delta, as_user=bob)["items"]] == ["video"]
 
 
+def test_group_chat_notification_and_history_survive_account_merge():
+    api = Api(store=query_store("merged_room"))
+    former, survivor, first, second, outsider = [
+        api.new_user(name) for name in ("Former", "Survivor", "First", "Second", "Outsider")
+    ]
+    room = api.ok("POST", "/messenger/rooms", as_user=former, json={"members": [first, second]})
+    path = "/messenger/rooms/" + room["id"]
+
+    def send(user, text):
+        nonce = str(uuid.uuid4())
+        api.ok("POST", path, as_user=user, json={"text": text, "nonce": nonce})
+        return nonce
+
+    oldest = send(former, "Before the merge")
+    for index in range(PAGE):
+        notified = send(first, f"Message {index}")
+    merged = api.ok("POST", f"/users/{former}/merge", as_user=former, json={
+        "into_user_id": survivor, "into_password": api.passwords_by_user_id[survivor],
+    })
+    assert merged["id"] == survivor
+    notice = api.ok("GET", "/users/me/notifications", as_user=survivor)["items"][0]
+    assert notice["url"] == f"/portal#chat={room['id']}&sender={first}&message={notified}"
+    assert set(api.ok("GET", path + "/info", as_user=survivor)["members"]) == {survivor, first, second}
+    assert api.request("GET", path + "/info", as_user=outsider).status_code == 404
+    assert api.request("GET", path, as_user=outsider).status_code == 404
+
+    api.ok("POST", "/messenger/acknowledge", as_user=survivor, json={
+        "state": "read", "messages": [{"room": room["id"], "sender": first, "id": notified}],
+    })
+    marked = api.ok("POST", f"/users/me/notifications/{notice['id']}/read", as_user=survivor)
+    assert marked["id"] == notice["id"] and marked["read_at"]
+    assert api.ok("GET", path, as_user=first)["items"][-1]["status"] == "read"
+    before = api.ok("GET", path, as_user=survivor)
+    assert [item["id"] for item in before["items"]] == [notified]
+    replied = send(survivor, "Reply after merge")
+    returned = send(second, "Back to the survivor")
+    live = api.ok("GET", f"{path}?after={before['latest']}", as_user=survivor)
+    assert [item["id"] for item in live["items"]] == [replied, returned]
+    fresh_notice = api.ok("GET", "/users/me/notifications", as_user=survivor)["items"][0]
+    assert fresh_notice["url"] == f"/portal#chat={room['id']}&sender={second}&message={returned}"
+    assert api.ok("GET", path, as_user=first)["items"][-2]["sender"] == survivor
+    recent = api.ok("GET", path, as_user=survivor)
+    archived = api.ok("GET", f"{path}?before={recent['older']}", as_user=survivor)
+    assert [item["id"] for item in archived["items"]] == [notified]
+    oldest_page = api.ok("GET", f"{path}?before={archived['older']}", as_user=survivor)
+    assert oldest_page["items"][0]["id"] == oldest
+    api.ok("PUT", f"/messenger/blocks/{survivor}", as_user=second)
+    assert api.request("POST", path, as_user=outsider, json={
+        "text": "Outside the room", "nonce": str(uuid.uuid4()),
+    }).status_code == 404
+    hidden = send(survivor, "A blocked group recipient cannot receive this")
+    assert all(item["id"] != hidden for item in api.ok("GET", path, as_user=second)["items"])
+
+
 def test_declined_direct_call_stops_ringing_and_ends_callers_session(turn_secret):
     api = Api(store=query_store("declined_call"))
     alice, bob = [api.new_user(name) for name in ("Alice", "Bob")]

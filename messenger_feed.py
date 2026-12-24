@@ -60,7 +60,42 @@ def append(store, stream, item):
 
 
 def read(store, stream, after=None, before=None):
-    head = store.raw_get(ref(store, stream)) or {"page": 0, "items": []}
+    return _read(store, stream, store.raw_get(ref(store, stream)), after, before)
+
+
+def read_with_history(store, stream, archives, after, before):
+    """Read a retired member's thread as a prefix of the survivor's thread."""
+    if not archives:
+        return read(store, stream, after, before)
+    heads = [store.raw_get(ref(store, key)) for key in (stream, *archives)]
+    current = heads[0]
+    # Two seats can belong to the same account after a merge. Use the most
+    # recent copy of the conversation instead of displaying both copies.
+    histories = [(key, head) for key, head in zip(archives, heads[1:]) if head and head["items"]]
+    if not histories:
+        return _read(store, stream, current, after, before)
+    archive, old = max(histories, key=lambda pair: pair[1]["items"][-1]["stamp"])
+    offset = old["page"] + 1
+    old_latest = old["items"][-1]["stamp"]
+    current_latest = current["items"][-1]["stamp"] if current and current["items"] else 0
+    use_history = (after < old_latest if after is not None else
+                   not current_latest or (before is not None and before <= offset + current.get("first", 0)))
+    if use_history:
+        cursor = min(before, offset) if before is not None else None
+        result = _read(store, archive, old, after, cursor)
+        if after is not None and current_latest > old_latest:
+            result["more"] = True
+    else:
+        cursor = before - offset if before is not None else None
+        result = _read(store, stream, current, after, cursor)
+        if result["items"]:
+            result["older"] = offset + (result["older"] if result["older"] is not None else current.get("first", 0))
+    result["latest"] = max(old_latest, current_latest)
+    return result
+
+
+def _read(store, stream, head, after, before):
+    head = head or {"page": 0, "items": []}
     def page(i):
         return head if i == head["page"] else store.raw_get(ref(store, stream, i))
     first = head.get("first", 0)

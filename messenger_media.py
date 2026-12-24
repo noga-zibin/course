@@ -88,7 +88,9 @@ def install(app):
         store = ensure_store(platform)
         with store.atomic():
             receipt = store.raw_get(store.ref("messenger_receipts", json.dumps([room_id, sender, str(nonce)]))) or {}
-            if not receipt.get("attachment") or caller_id not in [sender, *receipt["recipients"]]:
+            caller = platform._require_user(caller_id)
+            if (not receipt.get("attachment") or
+                    {caller.id, *caller.replaced_user_ids}.isdisjoint([sender, *receipt["recipients"]])):
                 raise HTTPException(404, "Attachment unavailable")
         media = receipt["attachment"]
         start, stop = 0, None

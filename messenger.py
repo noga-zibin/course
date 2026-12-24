@@ -107,8 +107,16 @@ def clear_notification_badges(store, caller, entries):
 def acknowledge(store, caller, room, sender, nonce, state, *, proof=None):
     ref = message_ref(store, room, sender, nonce)
     receipt = store.raw_get(ref)
-    if not receipt or caller not in receipt.get("recipients", ()):
+    if not receipt:
         return
+    recipients = receipt.get("recipients", ())
+    if caller not in recipients:
+        # A signed, accountless push receipt remains tied to its original
+        # recipient. Only an authenticated account can use its merge history.
+        user = store.get_user(caller) if proof is None else None
+        caller = next((uid for uid in recipients if user and uid in user.replaced_user_ids), None)
+        if caller is None:
+            return
     if proof is not None and not secrets.compare_digest(
             receipt.get("push_proofs", {}).get(caller, ""), hashlib.sha256(proof.encode()).hexdigest()):
         return
@@ -230,12 +238,29 @@ def update_google_contact(platform, uid, subject, email):
             store.raw_put(store.ref("messenger_discovery", "email/" + email), {"owner": uid, "subject": subject})
 
 
-def room_for(platform, caller, room_id):
+def room_access(platform, caller, room_id):
     store = platform._store
-    room = store.raw_get(store.ref("messenger_rooms", room_id))
-    if not room or caller not in room["members"]:
+    stored = store.raw_get(store.ref("messenger_rooms", room_id))
+    if not stored:
         raise HTTPException(404, "Conversation unavailable")
-    return feed.public_room(room)
+    members = {}
+    former = []
+    for uid, name in stored["members"].items():
+        user = platform._opponent_account(uid)
+        if user is None:
+            continue
+        if user.id == uid or user.id not in members:
+            members[user.id] = name if user.id == uid else user.display_name
+        if user.id == caller and uid != caller:
+            former.append(uid)
+    if caller not in members:
+        raise HTTPException(404, "Conversation unavailable")
+    return feed.public_room(dict(stored, members=members)), stored, former
+
+
+def room_for(platform, caller, room_id):
+    room, _, _ = room_access(platform, caller, room_id)
+    return room
 
 
 def ensure_store(platform):
@@ -580,13 +605,13 @@ def install(app):
             raise HTTPException(400, "Enter a group name")
 
         def rename():
-            room = room_for(platform, caller_id, room_id)
+            room, stored, _ = room_access(platform, caller_id, room_id)
             if len(room["members"]) < 3:
                 raise HTTPException(400, "Only group chats can be renamed")
             require_chat(platform, participants(platform, room))
             if room.get("title") == title:
                 return previews.public(previews.load(store, caller_id, room_id))
-            store.raw_put(store.ref("messenger_rooms", room_id), dict(room, title=title))
+            store.raw_put(store.ref("messenger_rooms", room_id), dict(stored, title=title))
             for member in room["members"]:
                 if store.get_user(member):
                     previews.save(store, dict(previews.load(store, member, room_id), title=title))
@@ -634,11 +659,13 @@ def install(app):
     def messages(room_id: str, platform: Platform, caller_id: CallerId,
                  after: int | None = None, before: int | None = None, status_after: int | None = None):
         store = ensure_store(platform)
-        room = room_for(platform, caller_id, room_id)
+        room, stored, former = room_access(platform, caller_id, room_id)
         receipts = None
         if before is None and (after is None or status_after is not None):
             receipts = feed.read(store, f"status/{caller_id}/{room_id}", status_after)
-        page = feed.read(store, f"thread/{caller_id}/{room_id}", after, before)
+        stream = f"thread/{caller_id}/{room_id}"
+        archived = [f"thread/{uid}/{room_id}" for uid in former if caller_id not in stored["members"]]
+        page = feed.read_with_history(store, stream, archived, after, before)
         if receipts is not None:
             page["receipts"] = receipts
         if before is None:
