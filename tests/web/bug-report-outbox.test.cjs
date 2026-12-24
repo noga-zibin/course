@@ -135,6 +135,35 @@ const automatic = {
 const review = {ask: async () => true, current: () => true};
 const unexpected = () => assert.fail('Unexpected request');
 
+test('a queued game report keeps its original bundle and only an allowed stage', async t => {
+  const {outbox, goOnline} = fixture({online: false});
+  const previous = 'a'.repeat(32);
+  let bundle = previous;
+  const before = globalThis.document;
+  globalThis.document = {querySelector: () => ({getAttribute: () => `/static/app/_expo/static/js/web/index-${bundle}.js`})};
+  t.after(() => { if (before === undefined) delete globalThis.document; else globalThis.document = before; });
+  const report = stage => ({...automatic, diagnostics: {
+    ...automatic.diagnostics,
+    context: {platform: 'web', matchId: 'private-match', accountId: 'private-account'},
+    automatic_error: {
+      kind: 'game_error', gameFailureStage: stage, message: 'private-error',
+      stack: 'TypeError: private-error\n at https://example.test/private-url:15:8',
+    },
+  }});
+  await outbox.submit('a', report('scene_preparation'), unexpected, review);
+  await outbox.submit('a', report('private-invalid-stage'), unexpected, review);
+  await outbox.submit('a', report(undefined), unexpected, review);
+  bundle = 'b'.repeat(32);
+  goOnline();
+  const sent = [];
+  await outbox.flush(() => async report => { sent.push(report); });
+  assert.deepEqual(sent.map(report => report.diagnostics.context.portalBundle), [previous, previous, previous]);
+  assert.deepEqual(sent.map(report => report.diagnostics.automatic_error.gameFailureStage),
+    ['scene_preparation', undefined, undefined]);
+  assert.ok(sent.every(report => report.diagnostics.automatic_error.stack === '15:8'));
+  assert.doesNotMatch(JSON.stringify(sent), /private-|example\.test/);
+});
+
 test('concurrent errors wait in memory for one decision and remember a refusal', async () => {
   const {outbox, entries} = fixture();
   let answer, asks = 0;

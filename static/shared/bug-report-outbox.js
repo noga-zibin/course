@@ -9,6 +9,10 @@
 
   const consentKey = scope => "buildplay.automatic-consent.v1." + scope;
   const transientStatus = status => [408, 502, 503, 504].includes(status);
+  const gameFailureStages = new Set(["presentation_evaluation", "scene_preparation", "move_handling"]);
+  function safeGameFailureStage(kind, stage) {
+    return kind === "game_error" && gameFailureStages.has(stage) ? stage : undefined;
+  }
   // Accept raw stack frames and the offset-only format of queued reports.
   function sourceOffsets(stack) {
     return Array.from(String(stack || "").matchAll(/(?:^|:)([1-9]\d{0,8}):(\d{1,9})\)?\s*$/gm),
@@ -115,9 +119,11 @@
     const locations = failure ? [] : sourceOffsets(error.stack);
     const bundle = typeof document !== "undefined" && document.querySelector?.("script[data-portal-entry]")?.getAttribute("src")
       ?.match(/^\/static\/app\/_expo\/static\/js\/web\/index-([0-9a-f]{32})\.js$/)?.[1];
+    const gameFailureStage = context.platform === "web" ? safeGameFailureStage(kind, error.gameFailureStage) : undefined;
     const diagnostics = {
       version: 1, capturedAt: new Date().toISOString(),
-      automatic_error: {kind, message, stack: locations.join("\n"), ...failure},
+      automatic_error: {kind, message, stack: locations.join("\n"), ...failure,
+        ...(gameFailureStage ? {gameFailureStage} : {})},
       context: {platform: ["web","android","ios"].includes(context.platform) ? context.platform : "unknown",
         online: (context.online ?? context.network) === true, embedded: !!context.frame,
         ...(bundle ? {portalBundle: bundle} : {})},
@@ -279,7 +285,7 @@
 
     return {submit, flush, decision, setDecision};
   }
-  const api = {createOutbox, ignoreAutomaticError, transientStatus, classifyHttpFailure, safeHttpFailure};
+  const api = {createOutbox, ignoreAutomaticError, transientStatus, classifyHttpFailure, safeGameFailureStage, safeHttpFailure};
   if (typeof module !== "undefined" && module.exports) module.exports = {
     ...api, operations, signInSteps, httpMethods, operationLabels, signInStepLabels, safeRequestId,
   };

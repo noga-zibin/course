@@ -2,22 +2,30 @@ import { evaluate } from './executor';
 import { decodeResult, presentationSource, rulesSource } from './runtimeSource';
 import { preparePresentationResponse } from './preparePresentationResponse';
 import { InvalidLocalMoveError } from './invalidLocalMove';
+import type { GameFailureStage } from '../core/reporting';
 import type { GameSpec, Json, PresentationResult } from './types';
 
 export async function runPresentation(code: string, message: unknown, localState: Json = null): Promise<PresentationResult> {
   return decodeResult(await evaluate(presentationSource(code, message, localState)));
 }
 
-export async function runPreparedPresentation(spec: GameSpec, message: unknown, localState: Json, isCurrent: () => boolean) {
+export async function runPreparedPresentation(spec: GameSpec, message: unknown, localState: Json, isCurrent: () => boolean,
+  onFailure: (error: unknown, stage: GameFailureStage) => void) {
   const start=performance.now();
-  const text = await evaluate(presentationSource(spec.ui_code, message, localState));
+  let text: string;
+  try {
+    text = await evaluate(presentationSource(spec.ui_code, message, localState));
+  } catch (error) {
+    onFailure(error, 'presentation_evaluation');
+    return;
+  }
   const evaluated=performance.now();
   if (!isCurrent()) return;
   try {
     const prepared=await preparePresentationResponse(spec,text);
     return {...prepared,gameUiMs:evaluated-start,prepareSceneMs:performance.now()-evaluated};
   }
-  catch (error) { if (isCurrent()) throw error; }
+  catch (error) { if (isCurrent()) onFailure(error, 'scene_preparation'); }
 }
 
 export async function executeGame(game: {server_code: string; game_schemas?: unknown}, name: string,

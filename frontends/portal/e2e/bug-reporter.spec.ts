@@ -1,10 +1,52 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
-import {showFully,selectDrawerItem,checkDrawer,createUser,E2E_ADMIN_HEADERS,loginAs,uniqueName} from './helpers';
+import {showFully,selectDrawerItem,checkDrawer,createGame,createUser,E2E_ADMIN_HEADERS,loginAs,uniqueName} from './helpers';
 import {test,expect} from '@playwright/test';
 import {verifiedSignInFixtures,logoutAndSignIn} from './auth-fixtures';
 
 test.beforeEach(async({baseURL})=>{if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Bug reporter tests require a disposable loopback server.');});
 const label='Report a bug or request a feature';
+
+const gameFailures = {
+  presentation_evaluation: 'throw new Error("https://example.test/private-error-message");',
+  scene_preparation: 'return {scene:{pieces:"private-game-state"}};',
+  move_handling: 'return {...reduce.call(this,input,local),make_move:{fixture:"private-move"}};',
+};
+
+for (const [stage, failure] of Object.entries(gameFailures)) {
+  test(`automatic game reports identify ${stage} without private diagnostics`,async({page,request})=>{
+    const gameId=await createGame(request,uniqueName('Automatic game report'));
+    const host=await createUser(request,uniqueName('Report host'));
+    const guest=await createUser(request,uniqueName('Report guest'));
+    const created=await request.post('/matches',{headers:{'X-User-Id':host.id,'X-User-Password':host.password},data:{game_id:gameId}});
+    expect(created.ok()).toBeTruthy();
+    const match=await created.json();
+    const joined=await request.post(`/matches/${match.id}/join`,{headers:{'X-User-Id':guest.id,'X-User-Password':guest.password},data:{}});
+    expect(joined.ok()).toBeTruthy();
+    await page.route(url=>[`/matches/${match.id}/game`,`/games/${gameId}`,`/games/${gameId}/versions/${match.game_version}`].includes(url.pathname),async route=>{
+      const response=await route.fetch();
+      const game=await response.json();
+      game.declarative_ui.ui_code+=`\n{const reduce=gameUI.reduce;gameUI.reduce=function(input,local){${failure}};}`;
+      await route.fulfill({response,json:game});
+    });
+    const sent:any[]=[];
+    await page.route('**/bug-reports',route=>{
+      sent.push(route.request().postDataJSON());
+      return route.fulfill({status:201,json:{id:'automatic-game-fixture',status:'open'}});
+    });
+    await loginAs(page,host);
+    await page.goto(`/portal#match=${match.id}`);
+    await page.getByRole('button',{name:'Allow automatic reports',exact:true}).click();
+    const gameReport=()=>sent.find(body=>body.diagnostics.automatic_error.kind==='game_error');
+    await expect.poll(()=>gameReport()?.diagnostics.automatic_error.gameFailureStage).toBe(stage);
+    const report=gameReport();
+    expect(report.diagnostics.context.portalBundle).toMatch(/^[0-9a-f]{32}$/);
+    expect(report.diagnostics.automatic_error.stack.split('\n').filter(Boolean).every((offset:string)=>/^\d+:\d+$/.test(offset))).toBe(true);
+    const body=JSON.stringify(report);
+    for (const privateValue of ['private-error-message','private-game-state','private-move','https://example.test',match.id,host.id,guest.id]) {
+      expect(body).not.toContain(privateValue);
+    }
+  });
+}
 
 test('the report composer and send button stay visible below the preview on a short screen',async({page,request})=>{
   await loginAs(page,await createUser(request,uniqueName('Report player')));

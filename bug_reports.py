@@ -38,6 +38,8 @@ MAX_DIAGNOSTIC_BYTES = 100_000
 # Installed clients can still send their previous snapshot size. Trim before saving.
 MAX_INCOMING_DIAGNOSTIC_BYTES = 180_000
 _HISTORY_FIELDS = ("logs", "apiCalls", "events", "pages")
+# Keep in sync with the shared outbox's game failure stages.
+_GAME_FAILURE_STAGES = frozenset({"presentation_evaluation", "scene_preparation", "move_handling"})
 # Automatic HTTP errors may attach one fixed operation label. Keep in sync
 # with the route categories in static/shared/bug-report-outbox.js.
 _FORBIDDEN_WRITE = re.compile(r"HTTP 403 (?:POST|PUT|PATCH|DELETE)")
@@ -293,6 +295,8 @@ def prepare_report_limits(previous_by_key, row):
         error = error if isinstance(error, dict) else {}
         stable = [row.get("reporter_user_id"), row["text"],
                   *[error.get(key) for key in ("kind", "message", "stack", "url")]]
+        if error.get("gameFailureStage"):
+            stable.append(error["gameFailureStage"])
         message, operation = error.get("message"), error.get("operation")
         if (error.get("kind") == "http_error" and isinstance(message, str) and _FORBIDDEN_WRITE.fullmatch(message)
                 and isinstance(operation, str) and operation in _HTTP_OPERATIONS and operation != "unknown"):
@@ -709,6 +713,11 @@ def report_diagnostics(report):
     error = value.get("automatic_error")
     if report.automatic and isinstance(error, dict):
         error = dict(error)
+        stage = error.pop("gameFailureStage", None)
+        context = value.get("context")
+        if (error.get("kind") == "game_error" and isinstance(context, dict) and context.get("platform") == "web"
+                and isinstance(stage, str) and stage in _GAME_FAILURE_STAGES):
+            error["gameFailureStage"] = stage
         operation = error.get("operation")
         step = error.pop("signInStep", None)
         request_id = error.pop("requestId", None)

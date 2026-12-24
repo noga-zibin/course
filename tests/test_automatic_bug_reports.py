@@ -62,6 +62,32 @@ def test_repeated_automatic_error_is_suppressed_without_spending_slots(api):
     assert api.client.post("/bug-reports", json=payload()).status_code == 429
 
 
+def test_web_game_failure_stages_are_allowlisted_and_deduplicate_independently(api):
+    report = payload(automatic=True, text="Automatic client error (game_error): TypeError", diagnostics={
+        "automatic_error": {"kind": "game_error", "message": "TypeError", "stack": "12:34"},
+        "context": {"platform": "web", "portalBundle": "a" * 32},
+    })
+    error = report["diagnostics"]["automatic_error"]
+    for stage in ("presentation_evaluation", "scene_preparation", "move_handling", "private-stage", None):
+        if stage is None:
+            error.pop("gameFailureStage")
+        else:
+            error["gameFailureStage"] = stage
+        result = api.client.post("/bug-reports", json=report)
+        if stage is None:
+            assert result.json() == {"status": "duplicate"}
+            continue
+        assert result.status_code == 201
+        detail = api.local.get("/admin/bug-reports/" + result.json()["id"],
+                               headers={"X-Automation-Name": "codex-reviewer"}).json()
+        stored_error = detail["diagnostics"]["automatic_error"]
+        if stage == "private-stage":
+            assert "gameFailureStage" not in stored_error
+        else:
+            assert stored_error["gameFailureStage"] == stage
+        assert api.client.post("/bug-reports", json=report).json() == {"status": "duplicate"}
+
+
 def test_automatic_and_manual_daily_quotas_are_independent(api):
     for automatic in (True, False):
         for index in range(REPORTS_PER_DAY):

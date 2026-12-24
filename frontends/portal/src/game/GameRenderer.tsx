@@ -1,6 +1,7 @@
 import {gameCopy, sceneCopy} from '../core/game-copy';
 import {AccountScopeChangedError} from '../core/account-scope';
 import {recordDiagnosticLog,recordDiagnosticEvent} from '../core/diagnostics';
+import type {GameFailureStage} from '../core/reporting';
 import {createDragFrames} from '../core/dragFrames';
 import {copyText,playerText} from '../platform/i18n';
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -34,7 +35,7 @@ export type GameRendererProps = {
   message: StateMessage;
   presentationHistory?: {view:Json;move_count:number;last_move_player_index?:number|null}[];
   onMove: (move: Json) => unknown | Promise<unknown>;
-  onError?: (error: Error) => void;
+  onError?: (error: Error, stage?: GameFailureStage) => void;
   contextKey?: string;
   deliveryKey?: number;
   onAnimationStateChange?: (busy:boolean)=>void;
@@ -188,9 +189,9 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
 
   useLayoutEffect(()=>{fitGeometry();},[width,frameHeight,dimensions.width,dimensions.height,fill,fullscreen,fitBoard]);
 
-  const report = useCallback((reason: unknown) => {
+  const report = useCallback((reason: unknown, stage?: GameFailureStage) => {
     if (!alive.current || reason instanceof AccountScopeChangedError) return;
-    const failure = errorOf(reason); recordDiagnosticLog('error','visible_game_error',failure); setError(failure.message); callbacks.current.onError?.(failure);
+    const failure = errorOf(reason); recordDiagnosticLog('error','visible_game_error',failure); setError(failure.message); callbacks.current.onError?.(failure,stage);
   }, []);
 
   useEffect(()=>{
@@ -257,7 +258,7 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
   const apply = useCallback(async (input: StateMessage | {type:'ui_event';event:UIEvent;state_changed:StateMessage|null}, atRevision: number, stateChange: boolean, queuedAt?:number, localOnly = false) => {
     const started=performance.now();
     const prepared = await runPreparedPresentation(spec,input,local.current,()=>
-      alive.current && atRevision === revision.current);
+      alive.current && atRevision === revision.current,report);
     if (!prepared || !alive.current || atRevision !== revision.current) return;
     const {result,resolved} = prepared;
     const raw = result.scene;
@@ -301,7 +302,10 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
     // A local-only control, tapped by the player or by the auto-advance
     // timer, can never submit a move or cause any other server effect: the
     // whole response is refused before the scene or local state changes.
-    if (result.make_move !== undefined && !maySubmitMove(stateChange, localOnly, latest.current, sent.current)) throw new Error(copyText("Only a current player interaction may submit a move"));
+    if (result.make_move !== undefined && !maySubmitMove(stateChange, localOnly, latest.current, sent.current)) {
+      report(new Error(copyText("Only a current player interaction may submit a move")),'move_handling');
+      return;
+    }
     const previous=lastResponse.current;
     const historyStep=stateChange && !!message.replay && !!lastPaint.current?.replay &&
       Math.abs((message.move_count??NaN)-(lastPaint.current.move_count??NaN))===1;
@@ -416,7 +420,7 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
         if(atRevision===revision.current){sent.current=false;setBusy(false);}
         if (reason instanceof InvalidLocalMoveError) {
           if (alive.current && atRevision===revision.current) setError(reason.message);
-        } else report(reason);
+        } else report(reason,'move_handling');
       }
     }
   },[spec,report,omitPieceId,boardPresentation,movePulse,movePreview,publicView,autoAdvance,stateContext,suppressAutoAdvance]);

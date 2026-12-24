@@ -3,7 +3,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {ScrollView, View, useWindowDimensions} from 'react-native';
 import {usesPublicRulesState} from '../core/public-game-state';
 import type {Game} from '../core/types';
-import {reportClientIssue} from '../core/reporting';
+import {reportGameFailure} from '../core/reporting';
 import {WalkthroughRemote, type WalkthroughPaint} from './WalkthroughRemote';
 import {executeGame} from '../game/runtime';
 import {GameRenderer} from '../game/GameRenderer';
@@ -125,7 +125,7 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
           }}
           onAnimationStateChange={(busy) => {paint.current.animating = busy; setAnimating(busy); paint.current.notify?.();}}
           onMove={() => { /* a walkthrough is watched, not played */ }}
-          onError={(failure) => { setError(failure.message); reportClientIssue('game_error', failure); }}/>
+          onError={(failure, stage) => { setError(failure.message); reportGameFailure(failure, stage); }}/>
       </View>
     : <Copy muted>{t('ui.state.loading', 'Loading…')}</Copy>;
   const caption = !range && (!current || positionReady) && <Copy accessibilityLiveRegion="polite" testID="walkthrough-text">
