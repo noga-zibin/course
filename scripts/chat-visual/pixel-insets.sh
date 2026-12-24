@@ -32,9 +32,9 @@ pixel_overlays
 # window named NavigationBar. Check the provider and its own surface in
 # the same WindowManager snapshot, including the current portrait height.
 system_bars_ready() {
-  awk '
+  awk -v status_height="$1" '
     /Window #[0-9]+ Window\{/ { status = navigation = 0 }
-    /mAttrs=.*fillx136.*ty=STATUS_BAR / { status = 1 }
+    /mAttrs=.*ty=STATUS_BAR / && $0 ~ ("fillx" status_height "([^0-9]|$)") { status = 1 }
     /mAttrs=.*ty=NAVIGATION_BAR |InsetsFrameProvider: .*type=navigationBars,/ { navigation = 1 }
     /mHasSurface=true isReadyForDisplay\(\)=true/ {
       if (status) haveStatus = 1
@@ -104,7 +104,7 @@ refresh_standalone_system_ui() {
       if adb shell input keyevent KEYCODE_WAKEUP &&
           adb shell wm dismiss-keyguard &&
           windows=$(adb shell dumpsys window -a windows) &&
-          system_bars_ready <<< "$windows" &&
+          system_bars_ready 136 <<< "$windows" &&
           adb shell dumpsys window | grep 'mCurrentFocus=.*com.android.launcher3'; then
         echo 'Standalone Pixel SystemUI restarted with the final display cutout'
         return 0
@@ -115,6 +115,48 @@ refresh_standalone_system_ui() {
   echo 'Standalone Pixel SystemUI did not restore its system bars' >&2
   adb shell dumpsys window -a windows |
     grep -E 'Window #|mAttrs=|InsetsFrameProvider: .*type=(status|navigation)Bars,|mHasSurface=' || true
+  return 1
+}
+
+matched_system_bars_ready() {
+  local display windows
+  display=$(adb shell dumpsys window displays) &&
+    grep -qF 'type=statusBars frame=[0,0][1179,84] visible=true' <<< "$display" &&
+    grep -qF 'type=navigationBars frame=[0,2412][1179,2556] visible=true' <<< "$display" &&
+    windows=$(adb shell dumpsys window -a windows) &&
+    system_bars_ready 84 <<< "$windows"
+}
+
+refresh_matched_system_ui() {
+  local attempt old_pid current_pid
+  for attempt in {1..10}; do
+    if matched_system_bars_ready; then return 0; fi
+    sleep 1
+  done
+
+  # In 51526063275 Quickstep gained focus with an 84px status inset
+  # but the 144px navigation bar was absent throughout the paired run.
+  # Restart SystemUI once before launching BuildPlay so its first layout
+  # receives both insets from the final portrait display.
+  echo 'Matched Pixel system bars are incomplete. Restarting SystemUI before capture.'
+  adb shell dumpsys window displays | grep -E 'InsetsSource .*type=(status|navigation)Bars ' || true
+  old_pid=$(adb shell pidof -s com.android.systemui | tr -d '\r')
+  [[ $old_pid =~ ^[0-9]+$ ]]
+  adb shell kill -TERM "$old_pid"
+  for attempt in {1..30}; do
+    current_pid=$(adb shell pidof -s com.android.systemui | tr -d '\r' || true)
+    if [[ $current_pid =~ ^[0-9]+$ && $current_pid != "$old_pid" ]] &&
+        adb shell input keyevent KEYCODE_WAKEUP &&
+        adb shell wm dismiss-keyguard &&
+        adb shell dumpsys window | grep 'mCurrentFocus=.*com.android.launcher3' &&
+        matched_system_bars_ready; then
+      echo 'Matched Pixel SystemUI restored both system bars'
+      return 0
+    fi
+    sleep 1
+  done
+  echo 'Matched Pixel SystemUI did not restore its system bars' >&2
+  adb shell dumpsys window displays
   return 1
 }
 
@@ -135,8 +177,11 @@ for attempt in {1..60}; do
     pixel_overlays
     if [[ ${1:-} == standalone ]]; then
       refresh_standalone_system_ui
+    else
+      refresh_matched_system_ui
     fi
-    adb shell dumpsys window displays | grep -Ei 'statusBars|displayCutout' | head -c 1500 || true
+    adb shell dumpsys window displays |
+      grep -E 'InsetsSource .*type=(statusBars|navigationBars|displayCutout) ' || true
     exit 0
   fi
   sleep 2

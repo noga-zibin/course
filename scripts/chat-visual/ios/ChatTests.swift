@@ -410,10 +410,10 @@ final class ChatTests: XCTestCase {
     }
 
     private func sendVideo() {
-        if standalone && !split {
+        if !split {
             // Element-relative gestures left the fitted modal open in
-            // 51330684904 and 51443552075. Use the measured screen position
-            // of the modal's button without resolving it during the gesture.
+            // standalone runs and in matched run 51522960559. Use the
+            // measured screen position of the modal's button.
             let close = require(app.buttons["Close dialog"].firstMatch)
             XCTAssertTrue(close.isEnabled && close.isHittable)
             let frame = close.frame
