@@ -39,6 +39,12 @@ def has_decision(row):
         datetime.fromisoformat(decision["decided_at"]) >= datetime.fromisoformat(requested)))
 
 
+def auto_approves(row):
+    consistent, reporter = review.reporter_identity(row)
+    return (row.get("automatic") is True and row.get("trusted_reporter") is True
+            and consistent and reporter is not None and row["user"].get("is_guest") is False)
+
+
 # The service holds feedback-serve.lock. Serialize just the check and write
 # across its review threads, including retries of already prepared results.
 approval_lock = threading.Lock()
@@ -129,7 +135,8 @@ def overdue_approvals(state, config, api, mail, owner, *, now=None):
                     continue
             current = api.get(identifier, include_deleted=True)
             if (current["status"] != "escalated" or has_decision(current)
-                    or approval_requested_at(current) != requested):
+                    or approval_requested_at(current) != requested
+                    or (current.get("platform_proposal") and auto_approves(current))):
                 continue
             link = f"{config['api_base']}/portal#approvals={identifier}"
             mail.enqueue("Overdue feedback approval", {"to": [owner],
@@ -173,9 +180,11 @@ def schedule_report(state, row):
         return
     if row["status"] == "handled":
         return
-    if row["status"] == "escalated" and not has_decision(row):
+    resume_automatic = (row["status"] == "escalated" and not has_decision(row)
+                        and row.get("platform_proposal") and auto_approves(row))
+    if row["status"] == "escalated" and not has_decision(row) and not resume_automatic:
         return
-    if row.get("feedback_run") and row.get("changed_by") == "bug-report-review":
+    if row.get("feedback_run") and row.get("changed_by") == "bug-report-review" and not resume_automatic:
         return  # process() persists its next step before completing the current job.
     source = "reply" if row.get("changed_by") == "reporter" else "submission"
     version = row["updated_at"]
@@ -187,7 +196,9 @@ def reconcile(state, api):
     for status in ("open", "handling", "escalated"):
         for page in api.pages(status=status):
             for row in page:
-                if not row.get("feedback_run") or row.get("changed_by") != "bug-report-review":
+                if (not row.get("feedback_run") or row.get("changed_by") != "bug-report-review"
+                        or (status == "escalated" and row.get("automatic") and row.get("platform_proposal")
+                            and not has_decision(row))):
                     schedule_report(state, api.get(row["id"], include_deleted=True))
 
 
@@ -564,7 +575,9 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
     # Never put the report, reporter identity, ledger, transcript or attachments
     # in this checkout. A reviewer only needs the small, independently validated file.
     data = agent.proposal_bytes(proposal)
-    approved = delegated or bool(policy["explicitly_authorized"] and row.get("platform_proposal") == proposal)
+    automatic_approval = auto_approves(row)
+    approved = (delegated or automatic_approval
+                or bool(policy["explicitly_authorized"] and row.get("platform_proposal") == proposal))
     if proposal["major"] and not approved:
         return disposition("A trusted reviewer needs to approve this platform change.",
                            state="pending_owner", next_steps=proposal["summary"][:500],
@@ -581,14 +594,22 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
                    "platform work. The worker handles any applicable return to isolated Build.")
         if delegated:
             prompt += agent.agent_text("feedback/delegated")
+        if automatic_approval:
+            prompt += (" Standing approval covers this exact validated proposal. If more work is needed outside"
+                       " this scope, close with the findings and explain the remaining work. Do not request approval.")
         result = checked_result(conversation_turn(repo, prompt, None, row, job, api, False, security_review=True), True,
                                 current_state=row.get("feedback_state"))
         if result.get("game_id") or result["scope"] == "game_change":
             raise ReviewResultError("Platform review cannot change a game")
-        verify_authority(result, {**policy, "preauthorized": False, "explicitly_authorized": approved})
+        verify_authority(result, {**policy, "preauthorized": False, "explicitly_authorized": approved,
+                                  "authorization_pending": policy["authorization_pending"] and not automatic_approval})
         verify_publication(repo, result, api)
         if delegated and result["state"] == "pending_owner":
             raise ReviewResultError("Delegated platform review requested an owner decision")
+        if automatic_approval and result["state"] == "pending_owner":
+            result = {**disposition("Review found work outside the approved proposal."),
+                      "investigation": result["investigation"], "rationale": result["rationale"],
+                      "next_steps": result["next_steps"]}
         result.update(platform_proposal=proposal, resume_game=resume_game)
         return result
 
@@ -596,7 +617,7 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
 def restricted_turn(state, config, job, row, api, policy, *, delegated=False):
     if policy["authorization_declined"]:
         return disposition("The proposed change was declined. No changes were made.")
-    if policy["authorization_pending"]:
+    if policy["authorization_pending"] and not auto_approves(row):
         return disposition("A trusted decision is still pending.", state="pending_owner",
                            next_steps=row.get("approval_question") or "Review the proposed change.")
     if row.get("platform_proposal") and row.get("feedback_state") in (
@@ -765,7 +786,8 @@ def process(state, config, job):
     if job["source"] == "owner_reply":
         finish(state, job)
         return
-    if row.get("status") == "escalated" and not has_decision(row) and row.get("feedback_run") != job["run"]:
+    if (row.get("status") == "escalated" and not has_decision(row) and row.get("feedback_run") != job["run"]
+            and not (row.get("platform_proposal") and auto_approves(row))):
         finish(state, job, event="awaiting approval")
         return
     saved = json.loads(job["prepared"]) if job["prepared"] else None

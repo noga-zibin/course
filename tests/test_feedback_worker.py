@@ -505,6 +505,21 @@ def test_submissions_and_replies_share_the_immediate_queue(worker, tmp_path, mon
     assert jobs == [("new", "submission", stamp, 0), ("reply", "reply", stamp, 0)]
 
 
+def test_reconcile_resumes_waiting_trusted_automatic_proposal_once(worker, tmp_path):
+    row = {"id": "a" * 32, "status": "escalated", "updated_at": "v2", "automatic": True,
+           "reporter_user_id": "reporter", "user": {"id": "reporter", "is_guest": False},
+           "platform_proposal": {"kind": "bug", "major": True, "summary": "Fix the shared renderer."},
+           "feedback_run": "prior", "changed_by": "bug-report-review"}
+    api = Mock()
+    api.pages.side_effect = lambda *, status: [[row]] if status == "escalated" else []
+    api.get.return_value = {**row, "trusted_reporter": True}
+    worker.reconcile(tmp_path, api)
+    worker.reconcile(tmp_path, api)
+    with worker.queue.database(tmp_path) as db:
+        jobs = db.execute("SELECT report, input FROM jobs").fetchall()
+    assert [(job["report"], json.loads(job["input"])) for job in jobs] == [(row["id"], {"version": "v2"})]
+
+
 def test_release_jobs_deferred_by_the_daily_schedule(worker, tmp_path, monkeypatch):
     monkeypatch.setattr(worker.time, "time", lambda: 1000)
     with worker.queue.database(tmp_path) as db:
@@ -695,6 +710,32 @@ def test_platform_reviewer_gets_only_bounded_file_and_no_session(worker, tmp_pat
     assert not (tmp_path / "evidence.json").exists()
     assert row["text"] not in call.call_args.args[1]
     assert "private trace" not in call.call_args.args[1]
+
+
+@pytest.mark.parametrize(("trusted", "snapshot_id", "expected"), [
+    (True, "reporter", "closed"),
+    (False, "reporter", "pending_owner"),
+    (True, "different", "pending_owner"),
+])
+def test_automatic_platform_approval_uses_current_trust(worker, tmp_path, monkeypatch, trusted, snapshot_id, expected):
+    repo = tmp_path / "course"
+    repo.mkdir()
+    monkeypatch.setattr(worker.agent, "checkout", lambda *_: nullcontext(repo))
+    prompt = Mock(wraps=worker.agent.agent_text)
+    monkeypatch.setattr(worker.agent, "agent_text", prompt)
+    review = Mock(return_value=worker.disposition("No change required."))
+    monkeypatch.setattr(worker, "conversation_turn", review)
+    row = {"id": "a" * 32, "status": "escalated", "feedback_state": "pending_owner",
+           "automatic": True, "reporter_user_id": "reporter", "trusted_reporter": trusted,
+           "user": {"id": snapshot_id, "is_guest": False},
+           "platform_proposal": {"kind": "bug", "major": True, "summary": "Fix the shared renderer."}}
+    policy = {"explicitly_authorized": False, "authorization_declined": False, "authorization_pending": True}
+    assert worker.restricted_turn(tmp_path, {}, {}, row, Mock(), policy)["state"] == expected
+    if expected == "closed":
+        assert review.call_args.kwargs["security_review"] is True
+        assert prompt.call_args.kwargs["approved"] is True
+    else:
+        review.assert_not_called()
 
 
 @pytest.mark.parametrize(("stage", "message", "expected"), [

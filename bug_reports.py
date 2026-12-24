@@ -1106,12 +1106,18 @@ def make_router(platform_dependency, automation_dependency, caller_dependency):
                 "next_cursor": encode_cursor(scope, next_after) if next_after else None}
 
     @private.get("/admin/bug-reports/{report_id}")
-    def get_report(report_id: str, platform=Depends(platform_dependency)):
+    def get_report(report_id: str, request: Request, platform=Depends(platform_dependency)):
         row = platform._store.get_bug_report(report_id)
         if row is None:
             raise HTTPException(404, "no bug report with that id")
-        user = platform._store.get_user(row["reporter_user_id"]) if row.get("reporter_user_id") else None
-        result = {**reviewed_report(row), "trusted_reporter": user.trusted_reporter if user and not user.replaced_by_user_id else False}
+        reporter = row.get("reporter_user_id")
+        with platform._lock:
+            user = platform._store.get_user(reporter) if reporter else None
+        trusted = user.trusted_reporter if user and not user.replaced_by_user_id else False
+        if row.get("automatic") is True:
+            trusted = bool(user and user.id == reporter and user.linked_accounts and not user.deletion_started_at
+                           and can_review_feedback(user, request.app.state.bug_report_config))
+        result = {**reviewed_report(row), "trusted_reporter": trusted}
         # Older email-code logins kept the verified email in linked_accounts.
         # Resolve only credential links already present at submission.
         if (not row.get("contact_email") and row.get("automatic") is False
