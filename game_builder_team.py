@@ -17,6 +17,10 @@ SPECIALIST_INPUT_BYTES = 400_000
 REVIEW_EVIDENCE_BYTES = 320_000
 SPECIALIST_SECONDS = 300
 TESTER_SECONDS = 420
+REVISION_MECHANIC_FIELDS = frozenset({
+    "server_code", "unit_tests", "allowed_player_counts", "all_state_public",
+    "supported_match_kinds", "declarative_ui",
+})
 
 CASE_INSTRUCTIONS = agent_text("mechanics/cases")
 PRIVATE_DECISIONS = agent_text("team/private-decisions")
@@ -1045,14 +1049,10 @@ class BuildTeam:
                 if field in ("translations", "tutorial", "images"):
                     self.revision[field] = proposed[field]
 
-    def revision_checks(self, draft):
-        """Replay the actual new actions and boundaries for changes to a game's rules contract."""
-        if self.plan is None:
-            self.lock({"mechanics": [
-                agent_text("team/legal-paths")]})
-        if not self.cases:
-            self._write_tests(draft, additions=agent_text("team/revised-suite"))
-        return self.validate(draft, ui=True)
+    def require_revision_checklist(self):
+        if (self.revision.get("delegated") and not self.plan
+                and REVISION_MECHANIC_FIELDS.intersection(self.revision["changed_fields"])):
+            raise ValueError("Use lock_revision_mechanics to list the intended mechanics before testing this revision.")
 
     def require_repair(self, candidate):
         key = (digest(candidate), digest(self.cases))
@@ -1068,11 +1068,13 @@ class BuildTeam:
         self.authorized = None
         if self.reviews >= MAX_REVIEWS:
             raise ValueError("Independent review limit reached. No game was published.")
+        revision_suite = False
         if revision:
-            changed = set(self.revision["changed_fields"])
-            needs_tests = self.revision.get("delegated") and changed.intersection(
-                {"server_code", "unit_tests", "allowed_player_counts", "all_state_public", "supported_match_kinds"})
-            report = self.revision_checks(draft) if needs_tests or self.plan else {}
+            self.require_revision_checklist()
+            revision_suite = self.revision.get("delegated") is True and self.plan is not None
+            if revision_suite:
+                self.validate(draft)
+            report = self.validate(draft, ui=True) if self.plan else {}
         else:
             report = self.validate(draft, ui=True)
         evidence_key = self.require_repair(draft)
@@ -1086,7 +1088,7 @@ class BuildTeam:
             package["declarative_ui"] = {k: v for k, v in package["declarative_ui"].items() if k != "assets"}
         frames, images = self.frames or ([], [])
         self.reviews += 1
-        expected = 1 if revision else len(self.plan["mechanics"])
+        expected = 1 if revision and not revision_suite else len(self.plan["mechanics"])
         instructions = REVIEW + f" Provide exactly {expected} evidence entries."
         if finish_play:
             instructions += agent_text("team/review-order")
@@ -1197,3 +1199,12 @@ class BuildTeam:
                 self.repair_request = (decision["repair"], reason)
             raise ValueError("Independent review requires a repair. " + reason)
         self.authorized = fingerprint
+        if revision_suite:
+            return {
+                "original_hash": self.revision["original_hash"],
+                "mechanics": self.plan["mechanics"],
+                "cases": self.cases,
+                "server": self.results[False][1],
+                "presentation": report,
+                "review": decision["evidence"],
+            }

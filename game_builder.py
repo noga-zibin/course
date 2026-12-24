@@ -37,11 +37,12 @@ from game_platform.game_builder_codex import CREATION_SECONDS, CodexError, Codex
 from game_platform import agent_reference, game_builder_diagnostics as diagnostics
 from game_platform import agent_scratch
 from game_platform.game_builder_javascript import MAX_SOURCE_BYTES
+from game_platform.game_builder_mechanics import MAX_MECHANICS
 from game_platform.game_builder_preview import review_input
 from game_platform.game_builder_source import CORE_TOOLS, CoreRepository, CoreSourceError
 from game_platform.game_builder_team import MAX_REVIEWS, MAX_SPECIALISTS, PRIVATE_DECISIONS, BuildTeam, digest
 from game_platform.game_builder_worker import environment as worker_environment
-from game_platform.game_traces import MAX_MOVES_PER_MATCH, traces_supported
+from game_platform.game_traces import MAX_MOVES_PER_MATCH, record_revision_evidence, traces_supported
 from game_platform.game_ui_actions import offered_events
 from game_platform.i18n import LOCALE_CODES
 from game_platform.match_display import MatchDisplay
@@ -1118,6 +1119,14 @@ class BuildAgent:
             instructions += agent_text("build/authorization")
         if game_id and delegated:
             instructions += agent_text("build/trusted-revision")
+            author_tools.append(tool(
+                "lock_revision_mechanics",
+                "Before editing rules or the board, lock observable mechanics for independent testing. "
+                "Include the intended changes and retained setup, legal choices, special actions, scoring "
+                "and endings. A catalog-wide audit needs all essential mechanics of this game.",
+                {"mechanics": {"type": "array", "minItems": 1, "maxItems": MAX_MECHANICS,
+                               "items": {"type": "string", "minLength": 1, "maxLength": 500}}},
+            ))
         elif game_id:
             instructions += agent_text("build/isolated-revision")
             author_tools.append(tool("request_game_approval", "Pause for a trusted decision.",
@@ -1259,6 +1268,9 @@ class BuildAgent:
                         raise BuildError("Choose a case in the combined suite.")
                     case = team.cases[index - 1]
                     return {"test": case, "requirement": team.plan["mechanics"][case["mechanic"] - 1]}
+                if name == "lock_revision_mechanics" and name in tool_names:
+                    team.lock({"mechanics": args["mechanics"]})
+                    return {"mechanics_locked": len(team.plan["mechanics"])}
                 if name == "set_mechanic_path" and name in tool_names:
                     return team.set_path(args["case"], args["events"])
                 if name in {"search_catalog", "read_reference"} and self.catalog.games is not None:
@@ -1454,6 +1466,7 @@ class BuildAgent:
                                 raise BuildError("The original game is no longer available.")
                             original, _ = merge_update(target, GameUpdate())
                             team.set_revision(original.model_dump(), body.model_dump(), delegated=delegated)
+                            team.require_revision_checklist()
                         if not game_id and self.catalog.games is not None:
                             if normalized(payload["name"]) != normalized(row["title"]):
                                 raise BuildError("Use the game name checked in the catalog review.")
@@ -1526,10 +1539,11 @@ class BuildAgent:
                         if collecting:
                             return report
                     try:
+                        revision_evidence = None
                         if report is None or report["status"] == "playing":
                             team.review(candidate, {}, finish_play=finish_play)
                         else:
-                            team.review(candidate, report, revision=bool(game_id))
+                            revision_evidence = team.review(candidate, report, revision=bool(game_id))
                     except PlayPending:
                         return report
                     except (ValueError, BuildError) as exc:
@@ -1543,6 +1557,8 @@ class BuildAgent:
                     check_time()
                     stage("play_tests", submission_id=binding["submission_id"], reviewed_hash=binding["inputs_hash"],
                           **({"original_hash": team.revision["original_hash"]} if game_id else {}))
+                    if revision_evidence is not None:
+                        record_revision_evidence(platform._store, binding, row["id"], revision_evidence)
                     try:
                         report = self.game_api("/game-test/publish", body=binding)
                     except TransientBuildError:

@@ -11,6 +11,55 @@ def host(respond):
                           lambda *a, **kw: None, lambda: None)
 
 
+@pytest.mark.parametrize(("delegated", "field", "required"), [
+    (False, "declarative_ui", False),
+    (True, "description", False),
+    (True, "declarative_ui", True),
+    (True, "server_code", True),
+])
+def test_trusted_gameplay_revision_requires_locked_mechanic_coverage(monkeypatch, delegated, field, required):
+    mechanics = ["Choose a legal action", "Resolve the match"]
+    runs = []
+    calls = []
+
+    def respond(instructions, prompt, **options):
+        context = json.loads(prompt)
+        assert context["research"] == ({"mechanics": mechanics} if required else {})
+        evidence = ["Verified action", "Verified finish"] if required else ["Verified revision"]
+        calls.append(instructions)
+        return json.dumps({"approved": True, "repair": "none", "findings": [], "evidence": evidence})
+
+    def verify(draft, checklist, cases, *, ui=False):
+        assert checklist == mechanics
+        assert cases == [{"script": "accepted"}]
+        runs.append(ui)
+        return {"ok": True, "evidence": [{"case": 1}]}
+
+    monkeypatch.setattr(team.checks, "verify", verify)
+    build = host(respond)
+    draft = {"declarative_ui": {"ui_code": "current"}}
+    build.revision = {"delegated": delegated, "changed_fields": [field],
+                      "original_hash": "original", "candidate_hash": team.digest(draft)}
+    if required:
+        with pytest.raises(ValueError, match="lock_revision_mechanics"):
+            build.review(draft, {}, revision=True)
+        assert not calls and not runs and build.authorized is None
+        build.lock({"mechanics": mechanics})
+        build.cases = [{"script": "accepted"}]
+    evidence = build.review(draft, {}, revision=True)
+    assert build.authorized == team.digest(draft)
+    assert len(calls) == 1
+    assert runs == ([False, True] if required else [])
+    if required:
+        assert evidence["mechanics"] == mechanics
+        assert evidence["cases"] == build.cases
+        for mode in ("server", "presentation"):
+            assert evidence[mode] == {"ok": True, "evidence": [{"case": 1}]}
+        assert evidence["review"] == ["Verified action", "Verified finish"]
+    else:
+        assert evidence is None
+
+
 @pytest.mark.parametrize("overlap", [False, True])
 def test_long_translation_splits_exact_locales_without_exposing_tools_or_spending_review_slots(overlap):
     from threading import Barrier

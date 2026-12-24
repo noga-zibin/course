@@ -38,6 +38,25 @@ def test_inputs_hash_ignores_the_game_id_targeting_hint():
     assert gt.inputs_hash(base) == gt.inputs_hash({**base, "game_id": None})
 
 
+def test_private_revision_evidence_is_bound_to_the_exact_build_submission(store, body):
+    package = {**body.model_dump(), "game_id": "existing-game"}
+    row = gt.record_submission(store, game_name=body.name, body_dict=package,
+                               defer_publication=True, build_id="build")
+    ref = store.ref(gt.TRACE_KIND, "revision-evidence:" + row["id"])
+    binding = {"submission_id": row["id"], "inputs_hash": row["inputs_hash"]}
+    evidence = {"mechanics": ["Choose an action"], "cases": [{"script": "verified"}]}
+    for invalid_binding, invalid_job in ((binding, "other"),
+                                         ({**binding, "inputs_hash": "other"}, "build")):
+        with pytest.raises(ValueError, match="different submission"):
+            gt.record_revision_evidence(store, invalid_binding, invalid_job, evidence)
+    assert store.raw_get(ref) is None
+    gt.record_revision_evidence(store, binding, "build", evidence)
+    saved = store.raw_get(ref)
+    assert saved["game_id"] == "existing-game"
+    assert saved["submission_id"] == row["id"] and saved["inputs_hash"] == row["inputs_hash"]
+    assert json.loads(gt._read_chunks(store, ref, saved["chunks"])) == evidence
+
+
 def submit(store, body):
     return gt.record_submission(
         store, game_name=body.name, body_dict=body.model_dump()
