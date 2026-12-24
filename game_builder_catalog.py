@@ -13,6 +13,7 @@ from game_platform.game_catalog import COMPUTED_CATEGORIES, game_categories
 PAGE_SIZE = 12
 MAX_QUERIES = 16
 MAX_QUERY_LENGTH = 160
+CARD_CATEGORIES = frozenset({"cards", "trick-taking", "trick-taking-duels", "card-shedding", "rummy-matching"})
 
 
 def normalized(text):

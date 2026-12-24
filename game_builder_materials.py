@@ -10,6 +10,7 @@ from html import escape
 from game_platform.build_policy import static_tutorial
 from game_platform.declarative_ui import DeclarativeLogic, visible_pieces
 from game_platform.game_artifacts import validate_cover
+from game_platform.game_builder_catalog import CARD_CATEGORIES
 from game_platform.game_logic import GameLogic, GameLogicError, InvalidMoveError
 from game_platform.game_testing import remember_path
 from game_platform.game_traces import MAX_MOVES_PER_MATCH
@@ -18,7 +19,6 @@ from game_platform.game_ui_actions import exercise_opening_bid, replay_actions, 
 
 
 MAX_REHEARSAL_VISITS = 24
-CARD_CATEGORIES = {"cards", "trick-taking", "trick-taking-duels", "card-shedding", "rummy-matching"}
 
 
 def require_visible_cards(spec, scene, context):

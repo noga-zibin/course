@@ -1054,6 +1054,8 @@ def test_builder_passes_scene_events_to_the_tested_submission(monkeypatch):
         assert context["catalog_review"] == catalog_review
         categories = {category["id"]: category["assignable"] for category in context["categories"]}
         assert categories["abstract-strategy"] and not categories["new"] and not categories["popular"]
+        assert set(context["categories_requiring_visible_cards"]) == game_builder_materials.CARD_CATEGORIES
+        assert all(categories[k] for k in context["categories_requiring_visible_cards"])
         assert call_tool("read_contract", {"document": "categories"}) == context["categories"]
         assert call_tool("check_json", {"source": '{"a":[1,2]}'}) == {"ok": True}
         problem = call_tool("check_json", {"source": '{\n"a":[1,?]}'})

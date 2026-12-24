@@ -26,7 +26,9 @@ from game_platform.build_policy import (
 )
 from game_platform.agent_import import GameCategoryId, GameSubmission, GameUpdate, PRESENTATION_FIELDS, merge_update
 from game_platform.resource_events import limit_hit
-from game_platform.game_builder_catalog import MAX_QUERIES, MAX_QUERY_LENGTH, CatalogFile, categories, normalized
+from game_platform.game_builder_catalog import (
+    CARD_CATEGORIES, MAX_QUERIES, MAX_QUERY_LENGTH, CatalogFile, categories, normalized,
+)
 from game_platform.game_builder_codex import CREATION_SECONDS, CodexError, CodexInterrupted, ReviewTurn, run_codex
 from game_platform import agent_reference, game_builder_diagnostics as diagnostics
 from game_platform import agent_scratch
@@ -1139,6 +1141,7 @@ class BuildAgent:
 
         if not game_id:
             context["categories"] = self.read_contract("categories")
+            context["categories_requiring_visible_cards"] = sorted(CARD_CATEGORIES)
         if self.catalog.games is not None:
             author_tools.extend((CATALOG_TOOL, REFERENCE_TOOL))
         core = None
@@ -1212,7 +1215,7 @@ class BuildAgent:
                                 ("server_code", "allowed_player_counts", "unit_tests", "all_state_public", "supported_match_kinds"))
             if rules_changed:
                 rehearsal = rehearsed_key = None
-            if rules_changed or draft.get("declarative_ui") != updated.get("declarative_ui"):
+            if rules_changed or any(draft.get(k) != updated.get(k) for k in ("category", "declarative_ui")):
                 team.frames = visual_key = None
                 snapshots = {}
             draft = updated
@@ -1379,7 +1382,7 @@ class BuildAgent:
                             team.prepare_repair(draft, delta.pending, delta.language, updated["name"],
                                                 localization_stage(updated, delta.pending), batch_key=delta.key)
                         team.validate(draft, ui=True)
-                    visual_key = digest(package["declarative_ui"])
+                    visual_key = team.visual_key(package)
                     team.frames = None
                     tested = None
                     draft = updated

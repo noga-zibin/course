@@ -928,13 +928,18 @@ class BuildTeam:
     def rules_key(fields):
         return digest([fields.get(k) for k in ("server_code", "allowed_player_counts", "all_state_public", "supported_match_kinds")])
 
+    @staticmethod
+    def visual_key(fields):
+        # Opening scene requirements depend on the draft's catalog category.
+        return digest([fields.get("category"), fields.get("declarative_ui")])
+
     def check_candidate(self, candidate, draft, call_tool, rehearsed_key, visual_key, preview):
         if rehearsed_key != self.rules_key(candidate):
             result = call_tool("rehearse_game_draft", {})
             if "error" in result:
                 raise ValueError(result["error"])
         self.validate(candidate, ui=True)
-        if visual_key != digest(draft["declarative_ui"]):
+        if visual_key != self.visual_key(draft) or draft.get("category") != candidate.get("category"):
             raise ValueError("Recreate the walkthrough and preview with make_game_materials for this UI.")
         if not self.frames:
             self.frames = preview()
@@ -1003,7 +1008,7 @@ class BuildTeam:
         else:
             report = self.validate(draft, ui=True)
         evidence_key = self.require_repair(draft)
-        package = {k: draft[k] for k in ("name", "rules", "description", "server_code", "allowed_player_counts",
+        package = {k: draft[k] for k in ("name", "category", "rules", "description", "server_code", "allowed_player_counts",
                                          "all_state_public", "supported_match_kinds", "ui_instructions", "declarative_ui", "walkthrough")
                    if k in draft}
         if isinstance(draft.get("unit_tests"), dict):

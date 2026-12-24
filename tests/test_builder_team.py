@@ -98,6 +98,19 @@ def test_repair_translation_and_evidence_share_a_budget_and_join_before_review(m
     assert build.translate(*args, batch_key="key") is None
 
 
+def test_walkthrough_evidence_cannot_follow_a_category_change(monkeypatch):
+    build = host(None)
+    monkeypatch.setattr(build, "validate", lambda *a, **kw: {})
+    original = {"category": "board", "declarative_ui": {"ui_code": "same"}}
+    revised = {**original, "category": "cards"}
+    validated = build.visual_key(original)
+    args = (None, build.rules_key(original), validated, lambda: ([], []))
+    for draft in (original, revised):
+        with pytest.raises(ValueError, match="Recreate the walkthrough"):
+            build.check_candidate(revised, draft, *args)
+    build.check_candidate(original, original, *args)
+
+
 def test_specialists_cannot_delegate_or_consume_the_review_reserve():
     calls = []
 
