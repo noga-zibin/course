@@ -33,6 +33,13 @@ REPORT = schema({"game_id": STRING, "state": {"type": "string", "enum": [*STATES
                  "rationale": STRING, "commit": STRING, "message": STRING, "reproduced": {"type": "boolean"}, "analysis_summary": STRING})
 TRUSTED_REPORT = schema({**REPORT["properties"], "state": {
     "type": "string", "enum": [*REPORT["properties"]["state"]["enum"], "delegate_game"]}})
+PLATFORM_PROPOSAL_REPORT = schema({
+    **REPORT["properties"],
+    "game_id": {"type": "string", "enum": [""]},
+    "scope": {"type": "string", "enum": [
+        scope for scope in REPORT["properties"]["scope"]["enum"] if scope != "game_change"
+    ]},
+})
 AUDIT = schema({"findings": STRING, "changes": STRING, "reviews": {"type": "array", "items": schema({
     "run": STRING, "finding": STRING, "revisit": {"type": "boolean"}})}})
 DECISION = schema({"decision": {"type": "string", "enum": ["approved", "declined", "unclear"]},

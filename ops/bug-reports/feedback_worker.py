@@ -455,9 +455,12 @@ def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, imag
     if job["error"] == f"review: ReviewResultError: {CLOSURE_ASSESSMENT_ERROR}":
         prompt += (" The worker rejected the previous closure because its score or changes_summary was missing. "
                    + CLOSURE_ASSESSMENT_INSTRUCTIONS)
+    contract = agent.PLATFORM_PROPOSAL_REPORT if security_review else agent.REPORT
     if row.get("automatic") or not row.get("reporter_user_id"):
-        return agent.invoke(repo, prompt, agent.REPORT, thread_file=thread, run=job["run"], images=images,
+        return agent.invoke(repo, prompt, contract, thread_file=thread, run=job["run"], images=images,
                             security_review=security_review)
+    if allow_delegation and not security_review:
+        contract = agent.TRUSTED_REPORT
     prompt += "\n\n" + RELEASE_VERIFICATION_INSTRUCTIONS
     path = repo.parent / "public-analysis.txt"
     if live_updates:
@@ -469,7 +472,6 @@ def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, imag
     model_connection = (f"{api.local_origin}/internal/feedback-agent/{identifier}/v1", token)
     next_check = 0
     with ThreadPoolExecutor(max_workers=1) as pool:
-        contract = agent.TRUSTED_REPORT if allow_delegation and not security_review else agent.REPORT
         turn = pool.submit(agent.invoke, repo, prompt, contract, thread_file=thread,
                            run=job["run"], images=images, security_review=security_review,
                            model_connection=model_connection)
@@ -575,6 +577,8 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
         path.write_bytes(data)
         prompt = agent.agent_text("feedback/proposal", path=path, approved=approved, commit=commit,
                                   closure=CLOSURE_ASSESSMENT_INSTRUCTIONS)
+        prompt += (" Report only the platform proposal outcome. Leave game_id empty and use the scope of the "
+                   "platform work. The worker handles any applicable return to isolated Build.")
         if delegated:
             prompt += agent.agent_text("feedback/delegated")
         result = checked_result(conversation_turn(repo, prompt, None, row, job, api, False, security_review=True), True,

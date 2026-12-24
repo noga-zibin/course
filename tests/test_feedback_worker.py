@@ -932,7 +932,10 @@ def test_trusted_game_handoff_is_durable_and_platform_review_stays_bounded(worke
             assert row["id"] in prompt and worker.agent.POLICY in prompt and not options["security_review"]
             assert json.loads((repo.parent / "evidence.json").read_text())["report"]["text"] == row["text"]
             return {"state": "delegate_game", "scope": "game_change", "game_id": "", "commit": "", "changes_summary": ""}
-        assert contract is worker.agent.REPORT and options["security_review"]
+        assert contract is worker.agent.PLATFORM_PROPOSAL_REPORT and options["security_review"]
+        assert contract["properties"]["game_id"]["enum"] == [""]
+        assert "game_change" not in contract["properties"]["scope"]["enum"]
+        assert "Leave game_id empty" in prompt
         assert "True" in prompt and str(repo.parent / "proposal.txt") in prompt
         assert json.loads((repo.parent / "proposal.txt").read_bytes()) == proposal
         assert not (repo.parent / "evidence.json").exists() and row["text"] not in prompt
