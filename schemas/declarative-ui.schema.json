@@ -513,6 +513,10 @@
           ],
           "description": "Host action outline shape; none is appropriate for artwork already styled as a button. Does not change accessibility or legal actions."
         },
+        "board_button": {
+          "type": "boolean",
+          "description": "Opt a piece type styled as a board button into disabled dimming. Applies to pieces with only an explicitly declared tap action and uses the existing renderer input gate. Does not grant actions or affect layout."
+        },
         "font_size": {
           "type": "number",
           "exclusiveMinimum": 0,

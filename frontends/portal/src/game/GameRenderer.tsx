@@ -1079,6 +1079,8 @@ const PieceGraphic=memo(function PieceGraphic({piece,previous,spec,animate,feedb
   const flipScaleX=flipActive?Math.max(.045,Math.abs(Math.cos(Math.PI*p))):1;
   const visualScale=pulseScale*impactScale*missScale*travelLift*exitScale;
   const actions=pieceActions(piece);
+  const boardButton=type.board_button&&piece.actions?.length===1&&actions.length===1&&actions[0]==='tap';
+  const buttonOpacity=boardButton&&!enabled ? .4 : 1;
   const movable=enabled&&actions.includes('move');
   const outline=hideOutline?'transparent':selected?'#b8ff67':movable?'#39ef58':enabled&&actions.length?'#79d5ff':'transparent';
   const strokeWidth=movable?Math.max(6,outlineWidth):selected?4:outlineWidth;
@@ -1099,7 +1101,7 @@ const PieceGraphic=memo(function PieceGraphic({piece,previous,spec,animate,feedb
   const shared = visualPiece.face==='back' || ['card','card_pile','dice','counter'].includes(visualType.shape);
   const customFace = visualPiece.face==='back' ? visualType.back_asset : visualPiece.asset??visualType.asset;
   const scaleX=scale*visualScale*flipScaleX*(piece.mirror_x?-1:1),scaleY=scale*visualScale*(piece.mirror_y?-1:1);
-  return <G transform={`translate(${x} ${y}) rotate(${rotation+roll}) scale(${scaleX} ${scaleY})`} opacity={concealed?0:(authored?.opacity??piece.opacity??1)*notice*fade*eventOpacity} {...accessibility} {...touchStyle}>
+  return <G transform={`translate(${x} ${y}) rotate(${rotation+roll}) scale(${scaleX} ${scaleY})`} opacity={concealed?0:(authored?.opacity??piece.opacity??1)*notice*fade*eventOpacity*buttonOpacity} {...accessibility} {...touchStyle}>
     {shared ? <TabletopGraphic piece={visualPiece} type={visualType} width={size.width} height={size.height} fontFamily={fontOf(spec)}
       artwork={customFace && <Asset spec={spec} id={customFace} x={-size.width/2} y={-size.height/2} width={size.width} height={size.height}/>}/> :
      visualType.shape==='group' ? null : visualType.shape==='circle'?<Ellipse rx={size.width/2} ry={size.height/2} fill={visualType.color||'#d2ff5a'} stroke={visualType.border_color||'#0d202c'} strokeWidth={2}/>:visualType.shape==='hex'?<Polygon points={Array.from({length:6},(_,i)=>`${Math.cos((i*60+30)*Math.PI/180)*size.width/2},${Math.sin((i*60+30)*Math.PI/180)*size.height/2}`).join(' ')} fill={visualType.color||'#d2ff5a'} stroke={visualType.border_color||'#0d202c'} strokeWidth={2}/>:visualType.shape==='rect'?<Rect x={-size.width/2} y={-size.height/2} width={size.width} height={size.height} rx={4} fill={visualType.color||'#e4eced'} stroke={visualType.border_color||'#1d3544'} strokeWidth={2}/>:null}

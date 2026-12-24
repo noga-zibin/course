@@ -66,12 +66,13 @@ const num=(v,f=0)=>{ "worklet"; return Number.isFinite(v)?v:f; };
     const typeIds=Object.keys(spec.piece_types);
     if(!typeIds.length || typeIds.length>128 || !typeIds.every(isId)) throw new Error("Invalid piece type IDs");
     for(const type of Object.values(spec.piece_types)){
-      knownObject(type,["shape","width","height","color","text_color","border_color","asset","back_asset","action_outline","font_size"],["shape"]);
+      knownObject(type,["shape","width","height","color","text_color","border_color","asset","back_asset","action_outline","board_button","font_size"],["shape"]);
       if((type.width!==undefined&&!dimension(type.width)) || (type.height!==undefined&&!dimension(type.height)) ||
          !assetRef(type.asset) || !assetRef(type.back_asset)) throw new Error("Invalid piece dimensions or artwork");
       if (!type || !["circle","rect","hex","card","dice","image","text","card_pile","counter","group"].includes(type.shape))
         throw new Error("Unknown piece type shape");
       if(type.action_outline!==undefined&&!["rect","ellipse","none"].includes(type.action_outline))throw new Error(t("ui.declarative.error.invalid_ui_object_fields", {}, "Invalid UI object fields"));
+      if(type.board_button!==undefined&&typeof type.board_button!=="boolean")throw new Error(t("ui.declarative.error.invalid_ui_flag", {}, "Invalid UI flag"));
       if(type.font_size!==undefined&&(typeof type.font_size!=="number"||type.font_size<=0||type.font_size>100000))throw new Error(t("ui.declarative.error.invalid_positive_geometry", {}, "Invalid positive geometry"));
     }
     if(typeof spec.ui_code!=="string"||!spec.ui_code.length||Array.from(spec.ui_code).length>200000)throw new Error(t("ui.declarative.error.invalid_presentation_source", {}, "Invalid presentation source"));

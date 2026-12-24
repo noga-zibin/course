@@ -21,6 +21,37 @@ async function mount(page:Page,request:APIRequestContext,pkg=spec(),initial=stat
 async function send(page:Page,message:Record<string,unknown>){await page.evaluate(value=>window.postMessage(value,'*'),message);}
 async function moves(page:Page){return page.evaluate(()=>(window as any).__moves);}
 
+test('authored board buttons dim during the input gate and restore on accepted state',async({page,request})=>{
+  const pkg=spec(`const gameUI={reduce(message){return {scene:{pieces:[
+    {id:'button',type:'boardButton',board:'board',position:{cell:'0'},aria_label:'Board action',actions:['tap']},
+    {id:'other',type:'legacy',board:'board',position:{cell:'1'},aria_label:'Unmarked action',actions:['tap']},
+    {id:'display',type:'boardButton',board:'board',position:{cell:'2'},aria_label:'Passive marker',actions:[]}]},
+    ...(message.type==='ui_event'?{make_move:{event:message.event}}:{})}}};`);
+  const buttonType={shape:'rect',width:56,height:48,color:'#afdc90'};
+  await mount(page,request,{...pkg,piece_types:{...pkg.piece_types,boardButton:{...buttonType,board_button:true},legacy:buttonType}});
+  const button=page.getByRole('button',{name:/Board action/}),other=page.getByRole('button',{name:/Unmarked action/});
+  const display=page.getByLabel('Passive marker',{exact:true});
+  await expect(button).toHaveAttribute('opacity','1');
+  await expect(button).toBeEnabled();
+  const box=(await button.locator('rect').first().boundingBox())!;
+  const click=()=>page.mouse.click(box.x+box.width/2,box.y+box.height/2);
+  await click();
+  await expect(button).toBeDisabled();
+  await expect(button).toHaveAttribute('opacity','0.4');
+  await expect(other).toBeDisabled();
+  await expect(other).toHaveAttribute('opacity','1');
+  await expect(display).toHaveAttribute('opacity','1');
+  await click();
+  const move={event:{type:'tap',id:'button'}};
+  expect(await moves(page)).toEqual([move]);
+  await send(page,state({move_count:2}));
+  await expect(button).toBeEnabled();
+  await expect(button).toHaveAttribute('opacity','1');
+  expect(await button.locator('rect').first().boundingBox()).toEqual(box);
+  await click();
+  await expect.poll(()=>moves(page)).toEqual([move,move]);
+});
+
 test('opt-in live scene transitions respect actor and reduced motion',async({page,request})=>{
   const pkg={...spec(`const gameUI={reduce(message){const m=message.type==='ui_event'?message.state_changed:message;return {scene:{pieces:m.view.show?[{id:'token',type:'token',board:'board',position:{cell:'0'},aria_label:'Visible token',actions:[]}]:[]}}}};`),
     motion:{move_ms:1000,scene_transitions:true}};

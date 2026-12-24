@@ -12,6 +12,8 @@ export type PieceType = {
   shape: 'group' | 'card_pile' | 'counter' | 'circle' | 'hex' | 'rect' | 'card' | 'dice' | 'image' | 'text'; width?: number; height?: number;
   color?: string; border_color?: string; text_color?: string; font_size?: number;
   asset?: string; back_asset?: string; action_outline?: 'rect' | 'ellipse' | 'none';
+  /** Dim explicit tap-only buttons while the renderer denies play. */
+  board_button?: boolean;
 };
 export type Motion = {
   move_ms?: number; roll_ms?: number; roll_settle_ms?: number; turn_pause_ms?: number;
