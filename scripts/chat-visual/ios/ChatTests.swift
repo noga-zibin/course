@@ -556,7 +556,19 @@ final class ChatTests: XCTestCase {
     }
 
     private func showEmoji() {
-        pressCenter("chat-emoji-closed")
+        if !standalone && profile == "ipad" {
+            // In 51628241096 the element-relative press completed but left
+            // the portrait iPad tray closed. Press its visible screen center.
+            let toggle = require(app.buttons["chat-emoji-closed"].firstMatch)
+            XCTAssertTrue(toggle.wait(for: \.isEnabled, toEqual: true, timeout: 15))
+            XCTAssertTrue(toggle.isHittable)
+            let frame = toggle.frame
+            let target = CGPoint(x: frame.midX, y: frame.midY)
+            print("CHAT_EMOJI_OPEN frame=\(frame) target=\(target)")
+            pressScreen(target, duration: 0.35)
+        } else {
+            pressCenter("chat-emoji-closed")
+        }
         let emoji = standalone
             ? standaloneMarker("chat-emoji-open", settle: 65, timeout: 90)
             : require(element("chat-emoji-open"), timeout: 30)
