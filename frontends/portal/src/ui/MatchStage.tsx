@@ -9,6 +9,7 @@ import {copyText,moveCountLabel,playerCountLabel,rematchCostLabel,tokenCountLabe
 import React,{useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {ActivityIndicator,Platform,StyleSheet,View,useWindowDimensions} from 'react-native';
 import {shareInvite} from '../platform/share';
+import {playTurnSound} from '../platform/alert-sound';
 import {matchInviteUrl} from '../core/links';
 import {performInviteShare,type InviteShareChannel} from '../core/invite-sharing';
 import {GameRenderer} from '../game/GameRenderer';
@@ -31,6 +32,7 @@ import {matchGameName,matchHandoffNotice} from './match-game';
 import {PreviousOpponents} from './PreviousOpponents';
 import {GameVoteCard} from './GameVote';
 import {MatchCode} from './MatchCode';
+import {foreground} from './useLiveUpdates';
 
 export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=false,menuOpen=false,onCloseMenu,detailsOpen=false,onCloseDetails,menuHeader,menuExtras,menuFooter,history,onMenuDismissed}:{focused?:boolean;openChat:()=>void;chat?:(actions:ReactNode)=>ReactNode;closeChat:()=>void;invitePrompt?:boolean;menuOpen?:boolean;onCloseMenu:()=>void;detailsOpen?:boolean;onCloseDetails:()=>void;menuHeader?:ReactNode;menuExtras?:ReactNode;menuFooter?:ReactNode;history:MatchHistoryController;onMenuDismissed?:()=>void}) {
   const {p,run,navigate,notifyStatus,openAccount,openMatch,showSelectedMatch}=useApp(),t=(key:string,fallback:string)=>text(p,key,fallback);
@@ -99,6 +101,15 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
   const multiplayerResign=!singlePlayer&&match.status==='ongoing';
   const canLeave=over?Boolean(p.account&&match.players.some(player=>player.kind==='human'&&player.user_id===p.account?.id)):participant&&(waiting||Boolean(game?.allows_leave_mid_match));
   const turns=match.turn_of_player_indices||[],yourTurn=participant&&Boolean(seat&&turns.includes(seat.player_index));
+  const hasMultiplayerTurn=!singlePlayer&&match.status==='ongoing'&&yourTurn;
+  const previousTurn=useRef<{scope:string;active:boolean}|null>(null);
+  useEffect(()=>{
+    const previous=previousTurn.current;
+    previousTurn.current={scope:sharingScope,active:hasMultiplayerTurn};
+    if(previous?.scope===sharingScope&&!previous.active&&hasMultiplayerTurn&&p.replayIndex===null&&foreground()){
+      return playTurnSound();
+    }
+  },[sharingScope,hasMultiplayerTurn,p.replayIndex]);
   const conflict=p.conflicts[match.id],pending=match.pending||0;
   const leaveDisabled=sendingMove||!canLeave||!p.network||Boolean(match.cloud_pending||pending||match.conflict||conflict);
   const message=preview?.message??p.actions.presentationMessage();

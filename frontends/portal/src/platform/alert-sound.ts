@@ -1,4 +1,33 @@
+import {Asset} from 'expo-asset';
 import {getAudioContext,unlockGameSounds} from '../game/gameSound';
+
+let turnBuffer: Promise<AudioBuffer> | undefined;
+
+export function playTurnSound() {
+  const audio=getAudioContext();
+  if(audio?.state!=='running')return;
+  turnBuffer??=fetch(Asset.fromModule(require('./sounds/message.wav')).uri)
+    .then(response=>{
+      if(!response.ok)throw new Error('Unable to load the turn sound');
+      return response.arrayBuffer();
+    })
+    .then(bytes=>audio.decodeAudioData(bytes))
+    .catch(error=>{turnBuffer=undefined;throw error;});
+  let cancelled=false;
+  let source: AudioBufferSourceNode | undefined;
+  void turnBuffer.then(buffer=>{
+    if(cancelled||audio.state!=='running'||document.hidden)return;
+    source=audio.createBufferSource();
+    source.buffer=buffer;
+    source.connect(audio.destination);
+    source.onended=()=>source?.disconnect();
+    source.start();
+  }).catch(()=>{});
+  return ()=>{
+    cancelled=true;
+    source?.stop();
+  };
+}
 
 export function prepareAlertSounds() {
   window.addEventListener('pointerup',unlockGameSounds);

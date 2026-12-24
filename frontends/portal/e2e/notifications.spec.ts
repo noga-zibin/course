@@ -66,6 +66,43 @@ async function fakeWebPush(page:Page) {
 
 test.beforeEach(async({baseURL})=>{if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Notification acceptance uses only a disposable loopback server.');});
 
+test('the open multiplayer board plays a cue each time the local player gains the turn',async({page,request})=>{
+  const opponent=await createUser(request,uniqueName('Turn cue opponent'));
+  const player=await createUser(request,uniqueName('Turn cue player'));
+  const match=await createMatch(request,player,await createGame(request,uniqueName('Turn cue')));
+  await acceptInvite(request,player,opponent,match.id);
+  await loginAs(page,player);
+  await page.addInitScript(()=>{
+    if(window!==window.top)return;
+    const start=AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start=function(...args){
+      start.apply(this,args);
+      const root=document.documentElement;
+      root.dataset.turnSounds=String(Number(root.dataset.turnSounds??0)+1);
+    };
+  });
+  const soundCount=()=>page.locator('html').evaluate(node=>Number(node.dataset.turnSounds??0));
+  await page.goto('/match/'+match.invite_code);
+  await expectPaintedMarks(page,0);
+  await page.keyboard.press('u');
+  expect(await soundCount()).toBe(0);
+
+  await move(request,opponent,match.id,0,0);
+  await expectPaintedMarks(page,1);
+  await expect.poll(soundCount).toBe(1);
+  await page.getByTestId('game-stage').getByRole('button',{name:'Cell 4',exact:true}).click();
+  await expectPaintedMarks(page,2);
+  expect(await soundCount()).toBe(1);
+
+  await move(request,opponent,match.id,1,2);
+  await expectPaintedMarks(page,3);
+  await expect.poll(soundCount).toBe(2);
+  await page.reload();
+  await expectPaintedMarks(page,3);
+  await page.keyboard.press('u');
+  expect(await soundCount()).toBe(0);
+});
+
 test('notification cards use the chat activity timestamp format',async({page,request})=>{
   await stubAccountCatalog(page.context());
   const user=await createUser(request,uniqueName('Notification dates'));
