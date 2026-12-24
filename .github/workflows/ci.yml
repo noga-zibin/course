@@ -207,11 +207,17 @@ jobs:
           BROWSER_RESULT: ${{ needs.browser-shards.result }}
 
   paired:
+    permissions:
+      actions: read
+      contents: read
     uses: ./.github/workflows/paired-visual.yml
     with:
       web_only: true
       sizes: all
   chat:
+    permissions:
+      actions: read
+      contents: read
     uses: ./.github/workflows/chat-visual.yml
     with:
       web_only: true
@@ -219,6 +225,9 @@ jobs:
   compare:
     needs: [paired, chat]
     if: ${{ !cancelled() }}
+    permissions:
+      actions: read
+      contents: read
     uses: ./.github/workflows/visual-expect.yml
     with:
       web_only: true
