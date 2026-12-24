@@ -67,11 +67,15 @@ def test_native_input_mismatch_reports_the_build_without_exporting_it(suite, tmp
     script = dedent(source.split("run: |\n", 1)[1])
     # Exercise the workflow's error handling without querying GitHub.
     setup = """
-        RUN=123 CHECK_BUILDS=false GITHUB_REPOSITORY=example/repo
+        RUN=123 CHECK_BUILDS=false GITHUB_REPOSITORY=example/repo GITHUB_SHA=workflow-sha
         GITHUB_SERVER_URL=https://github.com GITHUB_OUTPUT=output GITHUB_STEP_SUMMARY=summary
         gh() { echo build-sha; }
         git() {
             case "$1" in
+                show)
+                    [[ "$2" == "workflow-sha:scripts/visual-expect/portal-build.sh" ]] || return 99
+                    echo 'echo "$1"'
+                    ;;
                 rev-parse) echo deployed-sha ;;
                 merge-base) return 0 ;;
                 diff) return "$DIFF_STATUS" ;;
