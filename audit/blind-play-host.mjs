@@ -314,6 +314,13 @@ async function run({browser, origin, setup, game, record, evidence}) {
     page.on('requestfailed', request => {
       if (participant === 1) captureStartupRequest(request, 'failed');
     });
+    await page.addInitScript(allowedOrigin => {
+      // Chromium sees the isolated loopback-only network as offline. Its
+      // disposable API is reachable and browser routes still limit all traffic.
+      if (window === window.top && window.location.origin === allowedOrigin && !navigator.onLine) {
+        Object.defineProperty(navigator, 'onLine', {get: () => true});
+      }
+    }, origin);
     await page.goto(origin + destination, {waitUntil: 'domcontentloaded'});
     const touch = mobile ? await context.newCDPSession(page) : null;
     sessions.set(participant, {page, touch});

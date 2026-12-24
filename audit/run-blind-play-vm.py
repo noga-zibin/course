@@ -19,6 +19,7 @@ RUNTIME_FILES = (
     "static/avatars/manifest.json",
     "static/avatars/shop/catalog.json",
     "static/backgrounds/catalog.json",
+    "static/shared/device-storage.js",
     "frontends/portal/assets/shop-collections.json",
     "locales/en.json",
 )
