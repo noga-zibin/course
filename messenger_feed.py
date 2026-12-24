@@ -24,6 +24,14 @@ def ref(store, stream, page=None):
     return store.ref("messenger_events", f"{stream}/{page if page is not None else 'head'}")
 
 
+def latest_match(page):
+    if not page:
+        return None
+    return page.get("latest_match") or next(
+        (row["match_id"] for row in reversed(page["items"]) if row.get("match_id")), None
+    )
+
+
 def append(store, stream, item):
     head = store.raw_get(ref(store, stream)) or {"page": 0, "items": []}
     rows = head["items"]
@@ -47,6 +55,10 @@ def append(store, stream, item):
         storage_quota.adjust(store, owner, chat=size)
         charged += size
     current = {"owner": owner, "page": number, "items": [*rows, entry]}
+    if stream.startswith("thread/"):
+        match_id = item.get("match_id") or latest_match(head)
+        if match_id or "latest_match" in head or head["page"] == 0:
+            current["latest_match"] = match_id
     if charged:
         current["charged"] = charged
     if "first" in head:
@@ -63,17 +75,17 @@ def read(store, stream, after=None, before=None):
     return _read(store, stream, store.raw_get(ref(store, stream)), after, before)
 
 
-def read_with_history(store, stream, archives, after, before):
+def read_with_history(store, stream, archives, after, before, *, include_latest_match=False):
     """Read a retired member's thread as a prefix of the survivor's thread."""
     if not archives:
-        return read(store, stream, after, before)
+        return _read(store, stream, store.raw_get(ref(store, stream)), after, before, include_latest_match)
     heads = [store.raw_get(ref(store, key)) for key in (stream, *archives)]
     current = heads[0]
     # Two seats can belong to the same account after a merge. Use the most
     # recent copy of the conversation instead of displaying both copies.
     histories = [(key, head) for key, head in zip(archives, heads[1:]) if head and head["items"]]
     if not histories:
-        return _read(store, stream, current, after, before)
+        return _read(store, stream, current, after, before, include_latest_match)
     archive, old = max(histories, key=lambda pair: pair[1]["items"][-1]["stamp"])
     offset = old["page"] + 1
     old_latest = old["items"][-1]["stamp"]
@@ -82,19 +94,19 @@ def read_with_history(store, stream, archives, after, before):
                    not current_latest or (before is not None and before <= offset + current.get("first", 0)))
     if use_history:
         cursor = min(before, offset) if before is not None else None
-        result = _read(store, archive, old, after, cursor)
+        result = _read(store, archive, old, after, cursor, include_latest_match)
         if after is not None and current_latest > old_latest:
             result["more"] = True
     else:
         cursor = before - offset if before is not None else None
-        result = _read(store, stream, current, after, cursor)
+        result = _read(store, stream, current, after, cursor, include_latest_match)
         if result["items"]:
             result["older"] = offset + (result["older"] if result["older"] is not None else current.get("first", 0))
     result["latest"] = max(old_latest, current_latest)
     return result
 
 
-def _read(store, stream, head, after, before):
+def _read(store, stream, head, after, before, include_latest_match=False):
     head = head or {"page": 0, "items": []}
     def page(i):
         return head if i == head["page"] else store.raw_get(ref(store, stream, i))
@@ -123,5 +135,10 @@ def _read(store, stream, head, after, before):
             safe = public_room(room)
             if safe is not room:
                 rows[index] = dict(row, room=safe)
-    return {"items": rows, "older": number if selected and number > first else None, "more": number < head["page"],
-            "latest": head["items"][-1]["stamp"] if head["items"] else 0}
+    result = {"items": rows, "older": number if selected and number > first else None, "more": number < head["page"],
+              "latest": head["items"][-1]["stamp"] if head["items"] else 0}
+    if include_latest_match:
+        result["latest_match"] = latest_match(selected)
+        if selected and "latest_match" in selected and result["latest_match"] is None:
+            result["older"] = None
+    return result

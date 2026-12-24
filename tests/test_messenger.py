@@ -9,7 +9,7 @@ import pytest
 from game_platform import messenger_calls
 from game_platform.tests.fake_firestore import query_store
 from game_platform.tests.helpers import Api
-from game_platform.messenger_feed import PAGE
+from game_platform.messenger_feed import PAGE, ref as feed_ref
 
 
 @pytest.fixture
@@ -108,6 +108,42 @@ def test_group_chat_notification_and_history_survive_account_merge():
     }).status_code == 404
     hidden = send(survivor, "A blocked group recipient cannot receive this")
     assert all(item["id"] != hidden for item in api.ok("GET", path, as_user=second)["items"])
+
+
+def test_latest_group_match_follows_the_viewers_thread_across_pages():
+    store = query_store("group_match")
+    api = Api(store=store)
+    host, player, spectator, outsider = [api.new_user(name) for name in ("Host", "Player", "Spectator", "Outsider")]
+    room = api.ok("POST", "/messenger/rooms", as_user=host, json={"members": [player, spectator]})
+    path = f"/messenger/rooms/{room['id']}"
+    lookup = path + "/latest-match"
+    game = api.new_game(owner=host, allowed_player_counts=(2,))
+    first = api.new_match(owner=host, game_id=game, joiners=(player,))
+    api.ok("POST", path, as_user=host, json={"kind": "match", "text": first, "nonce": str(uuid.uuid4())})
+    for _ in range(PAGE):
+        api.ok("POST", path, as_user=host, json={"text": "Chat", "nonce": str(uuid.uuid4())})
+
+    assert api.ok("GET", lookup, as_user=spectator) == {"match_id": first, "before": None}
+    assert api.request("GET", lookup, as_user=outsider).status_code == 404
+
+    # Existing pages predate the pointer but still carry the match card.
+    stream = f"thread/{spectator}/{room['id']}"
+    for ref in (feed_ref(store, stream), feed_ref(store, stream, 0)):
+        row = store.raw_get(ref)
+        store.raw_put(ref, {key: value for key, value in row.items() if key != "latest_match"})
+    older = api.ok("GET", lookup, as_user=spectator)
+    assert older == {"match_id": None, "before": 1}
+    assert api.ok("GET", lookup + "?before=1", as_user=spectator) == {"match_id": first, "before": None}
+
+    api.ok("PUT", f"/messenger/blocks/{host}", as_user=spectator)
+    second = api.new_match(owner=host, game_id=game, joiners=(player,))
+    api.ok("POST", path, as_user=host, json={"kind": "match", "text": second, "nonce": str(uuid.uuid4())})
+    assert api.ok("GET", lookup, as_user=player) == {"match_id": second, "before": None}
+    assert api.ok("GET", lookup, as_user=spectator) == older
+    direct = api.ok("POST", "/messenger/rooms", as_user=host, json={"members": [player]})
+    assert api.ok("GET", f"/messenger/rooms/{direct['id']}/latest-match", as_user=player) == {
+        "match_id": None, "before": None,
+    }
 
 
 def test_declined_direct_call_stops_ringing_and_ends_callers_session(turn_secret):

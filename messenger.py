@@ -263,6 +263,12 @@ def room_for(platform, caller, room_id):
     return room
 
 
+def room_history(store, caller, room_id, stored, former, *, after=None, before=None, include_latest_match=False):
+    stream = f"thread/{caller}/{room_id}"
+    archived = [f"thread/{uid}/{room_id}" for uid in former if caller not in stored["members"]]
+    return feed.read_with_history(store, stream, archived, after, before, include_latest_match=include_latest_match)
+
+
 def ensure_store(platform):
     if not getattr(platform._store, "scalable", False):
         raise HTTPException(503, "Messaging requires query storage")
@@ -597,6 +603,17 @@ def install(app):
         ensure_store(platform)
         return room_for(platform, caller_id, room_id)
 
+    @app.get("/messenger/rooms/{room_id}/latest-match")
+    def room_latest_match(room_id: str, platform: Platform, caller_id: CallerId, before: int | None = None):
+        store = ensure_store(platform)
+        room, stored, former = room_access(platform, caller_id, room_id)
+        if len(room["members"]) <= 2:
+            return {"match_id": None, "before": None}
+        # The caller's thread only contains cards they were allowed to receive.
+        # Older threads without the match pointer can be read one page at a time.
+        page = room_history(store, caller_id, room_id, stored, former, before=before, include_latest_match=True)
+        return {"match_id": page["latest_match"], "before": None if page["latest_match"] else page["older"]}
+
     @app.patch("/messenger/rooms/{room_id}/info")
     def rename_group(room_id: str, body: GroupName, platform: Platform, caller_id: CallerId):
         store = ensure_store(platform)
@@ -663,9 +680,7 @@ def install(app):
         receipts = None
         if before is None and (after is None or status_after is not None):
             receipts = feed.read(store, f"status/{caller_id}/{room_id}", status_after)
-        stream = f"thread/{caller_id}/{room_id}"
-        archived = [f"thread/{uid}/{room_id}" for uid in former if caller_id not in stored["members"]]
-        page = feed.read_with_history(store, stream, archived, after, before)
+        page = room_history(store, caller_id, room_id, stored, former, after=after, before=before)
         if receipts is not None:
             page["receipts"] = receipts
         if before is None:

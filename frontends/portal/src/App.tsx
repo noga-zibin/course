@@ -85,7 +85,7 @@ function AppLoginHandoff({session, accountName, onLogin, complete}: {
 }
 
 type HeaderNavigation={agent:()=>void;feedback:(id:string)=>void;games:()=>void;account:()=>void;notifications:()=>void;store:()=>void};
-function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,p,boardVisible,matchFocused,matchMenuOpen,onOpenMatchMenu,onCloseMatchMenu,matchDetailsOpen,onCloseMatchDetails,threadHeader,onThreadHeader,history}: {toolbar:(navigation:PageNavigation)=>React.ReactNode;loginRequired:boolean;localOnly:boolean;openMatchChat:()=>void;matchChatOpen:boolean;closeMatchChat:()=>void;headerNavigation:React.RefObject<HeaderNavigation|null>;p:ReturnType<typeof usePortal>;boardVisible:boolean;matchFocused:boolean;matchMenuOpen:boolean;onOpenMatchMenu:()=>void;onCloseMatchMenu:()=>void;matchDetailsOpen:boolean;onCloseMatchDetails:()=>void;threadHeader:boolean;onThreadHeader:(active:boolean)=>void;history:MatchHistoryController}) {
+function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,matchChatRoom,openGroupMatchChat,closeMatchChat,headerNavigation,p,boardVisible,matchFocused,matchMenuOpen,onOpenMatchMenu,onCloseMatchMenu,matchDetailsOpen,onCloseMatchDetails,threadHeader,onThreadHeader,history}: {toolbar:(navigation:PageNavigation)=>React.ReactNode;loginRequired:boolean;localOnly:boolean;openMatchChat:()=>void;matchChatOpen:boolean;matchChatRoom?:string;openGroupMatchChat:(matchId:string,room:string)=>void;closeMatchChat:()=>void;headerNavigation:React.RefObject<HeaderNavigation|null>;p:ReturnType<typeof usePortal>;boardVisible:boolean;matchFocused:boolean;matchMenuOpen:boolean;onOpenMatchMenu:()=>void;onCloseMatchMenu:()=>void;matchDetailsOpen:boolean;onCloseMatchDetails:()=>void;threadHeader:boolean;onThreadHeader:(active:boolean)=>void;history:MatchHistoryController}) {
   // The signed-in user's theme choice (account setting) restyles the
   // portal: applyTheme swaps the shared palette and rebuilds the shared
   // styles, and the version bump re-renders the tree with them.
@@ -166,6 +166,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     return ()=>clearTimeout(timer);
   },[statusMessage,notifyStatus]);
   const [inbox,setInbox] = useState<boolean|null>(null), [notificationBanner,setNotificationBanner] = useState<InAppNotification|null>(null);
+  const [inboxPresented,setInboxPresented]=useState(false);
   const observedNotifications = useRef(new NotificationHistory());
   const [appSession,setAppSession] = useState('');
   const [pendingInvite,setPendingInvite]=useState(''),[invitePreview,setInvitePreview]=useState<any>(null);
@@ -209,10 +210,13 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     if(record)pageHistory.write(`/game/${encodeURIComponent(id)}`);
     await p.actions.selectGame(id);
   };
+  const writeMatchRoute=(id:string,code?:string|null,replace=false)=>{
+    const path=Platform.OS==='web'&&code?matchInvitePath(code):null;
+    pageHistory.write(path||matchPath(id),replace,id);
+  };
   const showSelectedMatch = (id:string,code?:string|null) => {
     clearInvite();setScreen('match');
-    const path=Platform.OS==='web'&&code?matchInvitePath(code):null;
-    pageHistory.write(path||matchPath(id),false,id);
+    writeMatchRoute(id,code);
   };
   const openMatch = async (id: string, initialMatch?: Match, record=true) => {
     closeMatchChat();onCloseMatchMenu();history.stopPlayback();
@@ -284,6 +288,47 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     }
     await p.actions.messengerRequest('POST','/messenger/acknowledge',{state:'read',messages:[message]});
   };
+  const openChatNotification=async(room:string,raw:string,mode:'push'|'initial'='push')=>{
+    let epoch=++navigation.current;
+    const scope=notificationScope.current;
+    const current=()=>epoch===navigation.current&&scope===notificationScope.current;
+    const callType=new URLSearchParams(new URL(raw,routeBase).hash.slice(1)).get('call');
+    let match:Match|undefined;
+    if(p.account&&callType!=='audio'&&callType!=='video'){
+      try {
+        const path='/messenger/rooms/'+encodeURIComponent(room)+'/latest-match';
+        let before:number|null=null;
+        do {
+          const page:{match_id:string|null;before:number|null}=await p.actions.messengerRequest('GET',path+(before===null?'':'?before='+before));
+          if(!current())return;
+          if(page.match_id){
+            const candidate:Match=await p.actions.messengerRequest('GET','/matches/'+encodeURIComponent(page.match_id));
+            if(candidate.status==='ongoing'&&candidate.match_kind==='multiplayer')match=candidate;
+            break;
+          }
+          before=page.before;
+        } while(before!==null);
+      } catch {
+        // Match context is optional, including when the server predates the lookup.
+      }
+    }
+    if(!current())return;
+    if(match){
+      const opening=openMatch(match.id,match,false);
+      epoch=navigation.current;
+      openGroupMatchChat(match.id,room);
+      try {await opening;} catch { /* The chat is still available if the board fails to load. */ }
+      if(!current())return;
+      const {selectedMatch:selected,game}=portal.getSnapshot();
+      if(selected?.id===match.id&&selected.status==='ongoing'&&game?.id===selected.game_id&&game.version===selected.game_version){
+        writeMatchRoute(selected.id,selected.invite_code,mode==='initial');
+      } else {
+        p.actions.clearError();
+        openConversation(room,mode==='initial');
+      }
+    } else openConversation(room,mode==='initial');
+    await openChatMessage(raw);
+  };
   const completingLink=useRef<string|null>(null);
   const receiveLink = async (raw: string | null, attributed=false, mode:'push'|'initial'|'restore'='push') => {
     if(!raw)return;
@@ -335,6 +380,13 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
 
     const {kind,id}=target;
     if(kind==='app-login')return;
+    if(kind==='chat'&&mode!=='restore'&&chatReceipt(raw,routeBase)){
+      setPublicPage(null);
+      setAccount(current=>current===null?null:false);
+      setInbox(current=>current===null?null:false);
+      await openChatNotification(id,raw,mode);
+      return;
+    }
     const encoded=encodeURIComponent(id);
     const path=kind==='game'?'/game/'+encoded
       :kind==='invite'?matchInvitePath(id)||'/invite/'+encoded
@@ -355,7 +407,6 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
       if(kind==='screen'&&id==='chats')setShareSession(n=>n+1);
       if(kind==='chat'){
         setChat(id);setShareSession(n=>n+1);
-        if(mode!=='restore')await openChatMessage(raw);
       }
     }
   };
@@ -375,9 +426,9 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     showScreen('approvals');setFeedbackId(id);
     pageHistory.write(portalPath(id?'approvals='+encodeURIComponent(id):'approvals'));
   };
-  const openConversation=(id:string)=>{
+  const openConversation=(id:string,replace=false)=>{
     showScreen('chats');setChat(id);setShareSession(n=>n+1);
-    pageHistory.write(portalPath('chat='+encodeURIComponent(id)));
+    pageHistory.write(portalPath('chat='+encodeURIComponent(id)),replace);
   };
   const openNotificationUrl = async (raw: string) => {
     const scope = notificationScope.current, guard = () => {if (scope !== notificationScope.current) throw new AccountScopeChangedError();};
@@ -385,10 +436,13 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     if(target.kind==='feedback')openFeedback(target.id);
     else if (target.kind === 'invite') {await openInvite(target.id); guard();}
     else if(target.kind==='friend'){showScreen('chats');setFriend(target.id);pageHistory.write(portalPath('friend='+encodeURIComponent(target.id)));}
-    else if(target.kind==='chat'){openConversation(target.id);await openChatMessage(raw);}
+    else if(target.kind==='chat'){await openChatNotification(target.id,raw);guard();}
     else await openMatch(target.id);
   };
-  const notificationDelivery = useNotificationDelivery(p, openNotificationUrl, setNotice, localOnly);
+  const notificationDelivery = useNotificationDelivery(p, async raw=>{
+    await openNotificationUrl(raw);
+    if(notificationTarget(raw,p.baseUrl)?.kind==='chat')setInbox(false);
+  }, setNotice, localOnly);
   const destinationVisible=!publicPage&&!account&&!inbox&&!matchMenuOpen&&!call&&!incomingCall&&!p.notificationPromptReady;
   const visibleMatch=p.selectedMatch;
   const matchDestinationId=destinationVisible&&!matchChatOpen&&p.replayIndex===null&&visibleMatch&&
@@ -627,7 +681,10 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
   ), [contentKey,loginRequired,p.account?.id]);
   const showHeaderDialog=(destination:typeof menuDestination)=>{
     if(destination==='account')setAccount(true);
-    else if(destination==='inbox')setInbox(true);
+    else if(destination==='inbox'){
+      if(Platform.OS==='ios')setInboxPresented(true);
+      setInbox(true);
+    }
     else if(destination==='report')openBugReport();
   };
   useEffect(()=>{
@@ -649,6 +706,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     if(chatBanner&&!incomingCall&&!call)return playAlertSound('message');
   },[notificationBanner?.id]);
   const recordChatRoom=useCallback((id:string)=>{
+    navigation.current++;
     setActiveRoom(id);
     pageHistory.write(portalPath(id?'chat='+encodeURIComponent(id):'chats'));
   },[pageHistory.write]);
@@ -747,10 +805,11 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
   const ownsSeat=activePlayers.some(player=>player.user_id===p.account?.id||player.user_id===p.account?.canonical_user_id);
   const matchMembers=ownsSeat&&boardMatch&&!isSinglePlayerMatch(boardMatch)
     ? [...new Set(activePlayers.map(player=>player.user_id!))].sort() : [];
-  const matchChat=matchChatOpen&&Chats ? (actions:React.ReactNode)=><Chats key={JSON.stringify(matchMembers)} fill
-    matchNavigation={{close:closeMatchChat,actions}} readable={destinationVisible} initialRoom="" friend="" friendCode=""
-    matchReactionId={boardMatch?.status==='ongoing'?boardMatch.id:undefined}
-    initialMembers={matchMembers.length>=2&&matchMembers.length<=8?JSON.stringify(matchMembers):undefined}
+  // iOS can present the match chat once the notification inbox has dismissed.
+  const matchChat=matchChatOpen&&Chats&&(!matchChatRoom||!inbox&&!inboxPresented) ? (actions:React.ReactNode)=><Chats key={JSON.stringify(matchChatRoom??matchMembers)} fill
+    matchNavigation={{close:closeMatchChat,actions}} readable={destinationVisible} initialRoom={matchChatRoom??''} friend="" friendCode=""
+    matchReactionId={!matchChatRoom&&boardMatch?.status==='ongoing'?boardMatch.id:undefined}
+    initialMembers={!matchChatRoom&&matchMembers.length>=2&&matchMembers.length<=8?JSON.stringify(matchMembers):undefined}
     openInvite={async code=>{closeMatchChat();await openInvite(code);}} onCall={enterCall}
     endedCalls={endedCalls?.scope===chatScope?endedCalls.ids:undefined}/> : undefined;
   const Calls=screen==='calls'?destinations?.Calls:null;
@@ -824,7 +883,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
         {PersonalAgent&&agent?.scope===chatScope&&p.personalAgent&&p.account&&<PersonalAgent key={chatScope} screen={gameVisible?'match':screen} room={agent.room||(screen==='chats'?activeRoom||chat:'')}
           discovery={agent.discovery} close={()=>setAgent(null)} openChat={openConversation}/>}
         {!p.selectedMatch&&!agent&&!publicPage&&!matchMenuOpen&&!account&&!inbox&&!incomingCall&&!call&&<NotificationPrompt/>}
-        {inbox!==null&&<NotificationInbox visible={inbox} onClose={()=>setInbox(false)} onOpen={openNotification}/>}
+        {inbox!==null&&<NotificationInbox visible={inbox} onClose={()=>setInbox(false)} onDismiss={()=>setInboxPresented(false)} onOpen={openNotification}/>}
       </>}
     {loginDialogs}
   </>;
@@ -881,13 +940,13 @@ export default function App() {
   const matchKey=JSON.stringify([p.baseUrl,p.account?.id,match?.id]);
   const [detailsMatch,setDetailsMatch]=useState<string|null>(null);
   const matchDetailsOpen=boardVisible&&detailsMatch===matchKey;
-  const [chatMatch,setChatMatch]=useState<string|null>(null);
-  const matchChatOpen=boardVisible&&chatMatch===matchKey;
+  const [chatMatch,setChatMatch]=useState<{key:string;room?:string}|null>(null);
+  const matchChatOpen=boardVisible&&chatMatch?.key===matchKey;
   const myIds=[p.account?.id,p.account?.canonical_user_id,p.profile?.id];
   const playingMatch=boardVisible&&match?.status==='ongoing'&&p.replayIndex===null&&
     match.players.some(player=>player.user_id&&player.active!==false&&myIds.includes(player.user_id))
     ? match.id : undefined;
-  useEffect(()=>{setChatMatch(null);setDetailsMatch(null);},[matchKey]);
+  useEffect(()=>{setChatMatch(current=>current?.key===matchKey?current:null);setDetailsMatch(null);},[matchKey]);
   const [paintedTurn,setPaintedTurn]=useState<{key:string; seats:number[]|null; move:number}|null>(null);
   const onScene=useCallback<MatchHistoryController['onScene']>((scene,applied)=>{
     history.onScene(scene,applied);
@@ -899,7 +958,8 @@ export default function App() {
   },[history.onScene,matchKey,history.hint.state]);
   const matchFocused=boardVisible&&focusedMatch===matchKey;
   useEffect(()=>setFocusedMatch(null),[matchKey]);
-  const openMatchChat=()=>{history.stopPlayback();setMatchMenuOpen(false);setChatMatch(matchKey);};
+  const openMatchChat=()=>{history.stopPlayback();setMatchMenuOpen(false);setChatMatch({key:matchKey});};
+  const openGroupMatchChat=(id:string,room:string)=>setChatMatch({key:JSON.stringify([p.baseUrl,p.account?.id,id]),room});
   const toggleMatchMenu=()=>{if(!matchMenuOpen)history.stopPlayback();setMatchMenuOpen(!matchMenuOpen);recordDiagnosticEvent('match_menu',{expanded:!matchMenuOpen});};
   const toggleMatchFocus=useCallback(()=>{
     if(!matchFocused){history.stopPlayback();setMatchMenuOpen(false);}
@@ -950,7 +1010,7 @@ export default function App() {
     <SafeAreaProvider><PresenceProvider p={p} enabled={!!p.messengerAvailable&&!localOnly} matchId={playingMatch}>
       <ErrorBoundary>
         {embedded?<EmbeddedPreview element={embedded}/>:
-          <PortalApp toolbar={toolbar} loginRequired={loginRequired} localOnly={localOnly} openMatchChat={openMatchChat} matchChatOpen={matchChatOpen} closeMatchChat={()=>setChatMatch(null)} headerNavigation={headerNavigation} p={p} boardVisible={boardVisible} matchFocused={matchFocused} matchMenuOpen={matchMenuOpen} onOpenMatchMenu={toggleMatchMenu} onCloseMatchMenu={()=>setMatchMenuOpen(false)} matchDetailsOpen={matchDetailsOpen} onCloseMatchDetails={()=>setDetailsMatch(null)} threadHeader={threadHeader} onThreadHeader={setThreadHeader} history={{...history,onScene}}/>}
+          <PortalApp toolbar={toolbar} loginRequired={loginRequired} localOnly={localOnly} openMatchChat={openMatchChat} matchChatOpen={matchChatOpen} matchChatRoom={matchChatOpen?chatMatch?.room:undefined} openGroupMatchChat={openGroupMatchChat} closeMatchChat={()=>setChatMatch(null)} headerNavigation={headerNavigation} p={p} boardVisible={boardVisible} matchFocused={matchFocused} matchMenuOpen={matchMenuOpen} onOpenMatchMenu={toggleMatchMenu} onCloseMatchMenu={()=>setMatchMenuOpen(false)} matchDetailsOpen={matchDetailsOpen} onCloseMatchDetails={()=>setDetailsMatch(null)} threadHeader={threadHeader} onThreadHeader={setThreadHeader} history={{...history,onScene}}/>}
       </ErrorBoundary>
       <BugReporter onFeedback={id=>{
         if(headerNavigation.current)headerNavigation.current.feedback(id);

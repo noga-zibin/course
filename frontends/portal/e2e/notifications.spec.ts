@@ -2,6 +2,7 @@ import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {expectTurnName,expectPaintedMarks,showFully,selectDrawerItem,ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
 import {test,expect,type APIRequestContext,type Page} from '@playwright/test';
 import {logoutAndSignIn,seedAccounts,verifiedSignInFixtures} from './auth-fixtures';
+import {randomUUID} from 'node:crypto';
 
 const headers=(user:any)=>({'X-User-Id':user.id,'X-User-Password':user.password});
 async function createMatch(request:APIRequestContext,user:any,gameId:string) {
@@ -221,6 +222,60 @@ test('a turn update appears in-app with push disabled and opens its match',async
   await expectTurnName(page,bob.display_name);
   await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeInViewport({ratio:1});
   expect((await inbox(request,bob)).items.some((item:any)=>item.id===entry.id)).toBe(false);
+});
+
+test('a group chat notification opens over its latest ongoing match',async({page,request})=>{
+  const host=await createUser(request,uniqueName('Group host'));
+  const opponent=await createUser(request,uniqueName('Group opponent'));
+  const reader=await createUser(request,uniqueName('Group reader'));
+  const title='Friday games';
+  const roomResponse=await request.post('/messenger/rooms',{headers:headers(host),data:{title,members:[opponent.id,reader.id]}});
+  expect(roomResponse.ok(),await roomResponse.text()).toBeTruthy();
+  const room=await roomResponse.json();
+  const game=await createGame(request,uniqueName('Group game'));
+  const older=await createMatch(request,host,game);
+  const latest=await createMatch(request,host,game);
+  const send=async(kind:string,text:string)=>{
+    const nonce=randomUUID();
+    const sent=await request.post('/messenger/rooms/'+room.id,{headers:headers(host),data:{kind,text,nonce}});
+    expect(sent.ok(),await sent.text()).toBeTruthy();
+    return nonce;
+  };
+  for(const match of [older,latest]){
+    await acceptInvite(request,host,opponent,match.id);
+    await send('match',match.id);
+  }
+  const notification=async(text:string)=>{
+    const nonce=await send('text',text);
+    const entry=(await inbox(request,reader)).items.find((item:any)=>item.url.includes(nonce));
+    expect(entry).toBeTruthy();
+    return entry;
+  };
+  const active=await notification('Ready for another turn?');
+  await loginAs(page,reader);
+  await openWithRecentGame(page);
+  await selectDrawerItem(page,'notifications');
+  await openInboxEntry(page,active.id);
+  const bar=page.getByTestId('chat-bar');
+  await expect(bar.getByRole('button',{name:title,exact:true})).toBeVisible();
+  await expect(page.getByTestId('chat-transcript').getByText('Ready for another turn?',{exact:true})).toBeVisible();
+  await expect(page).toHaveURL(new RegExp('/match/'+latest.invite_code+'$'));
+  await bar.getByRole('button',{name:'Close',exact:true}).click();
+  await expect(bar).toHaveCount(0);
+  await expect(page.getByTestId('game-stage')).toBeVisible();
+
+  await move(request,opponent,latest.id,0,0);
+  await move(request,host,latest.id,3,1);
+  await move(request,opponent,latest.id,1,2);
+  await move(request,host,latest.id,4,3);
+  const finished=await move(request,opponent,latest.id,2,4);
+  expect(finished.status).toBe('over');
+  const after=await notification('Good game!');
+  await page.goto(after.url);
+  await expect(bar.getByRole('button',{name:title,exact:true})).toBeVisible();
+  await expect(page.getByTestId('chat-transcript').getByText('Good game!',{exact:true})).toBeVisible();
+  await expect(page.getByTestId('game-stage')).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp('#chat='+room.id+'$'));
 });
 
 test('visiting a match clears its updates, including a later turn on the open board',async({page,request},info)=>{

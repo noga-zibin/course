@@ -37,9 +37,9 @@ export function NotificationPreferences() {
   </Card>;
 }
 
-export function NotificationInbox({visible, onClose, onOpen}: {visible:boolean; onClose:()=>void; onOpen:(notification:InAppNotification)=>Promise<void>}) {
+export function NotificationInbox({visible, onClose, onDismiss, onOpen}: {visible:boolean; onClose:()=>void; onDismiss:()=>void; onOpen:(notification:InAppNotification)=>Promise<void>}) {
   const {p,run} = useApp();
-  return <Dialog visible={visible} title={pageLabels.notifications()} onClose={onClose}>
+  return <Dialog visible={visible} title={pageLabels.notifications()} onClose={onClose} onDismiss={onDismiss}>
     <Copy small muted>{copyText('Your messages, calls, match updates and feedback replies appear here.')}</Copy>
     {p.notifications.length > 0 && <Button secondary disabled={!p.network}
       onPress={() => run(p.actions.clearNotifications)}>{copyText('Clear all')}</Button>}
