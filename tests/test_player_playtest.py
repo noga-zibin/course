@@ -66,7 +66,7 @@ def test_review_uses_fresh_restricted_turn_and_requires_real_observation(monkeyp
         assert instructions == "Fixed reviewer rubric"
         assert json.loads(prompt) == {"mode": "multiplayer", "players": 3}
         assert not options["web_search"] and options["security_review"]
-        assert "switch_seat" in {tool["name"] for tool in options["tools"]}
+        assert "switch_seat" not in {tool["name"] for tool in options["tools"]}
         options["call_tool"]("observe", {})
         accepted = report()
         accepted["grades"]["feedback"]["observations"] = [citation]
@@ -87,3 +87,17 @@ def test_review_uses_fresh_restricted_turn_and_requires_real_observation(monkeyp
     else:
         with pytest.raises(player_playtest.PlaytestError, match="observed Portal evidence"):
             review()
+
+
+def test_seat_switch_requires_explicit_multiplayer_assignment():
+    commands = []
+
+    def browser(command):
+        commands.append(command)
+        return observation()
+
+    controls = player_playtest.PlayerControls(browser, "multiplayer", allow_seat_switch=True)
+    controls.call("observe", {})
+    assert controls.call("switch_seat", {"seat": 2}) == {"ok": True}
+    assert commands[-1] == {"action": "switch_seat", "seat": 2}
+    assert "error" in controls.call("tap", {"x": 1, "y": 1})

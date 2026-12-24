@@ -149,13 +149,13 @@ class BrowserObservation:
 
 
 class PlayerControls:
-    def __init__(self, browser, mode):
+    def __init__(self, browser, mode, *, allow_seat_switch=False):
         self.browser = browser
         self.mode = mode
         self.actions = self.observations = 0
         self.view = None
         self.names = tuple(name for name in ACTION_SCHEMAS
-                           if mode == "multiplayer" or name != "switch_seat")
+                           if name != "switch_seat" or (mode == "multiplayer" and allow_seat_switch))
 
     def tools(self):
         return [{"type": "function", "name": name, "description": ACTION_SCHEMAS[name][0],
@@ -195,13 +195,13 @@ class PlayerReview:
     assessment: dict
 
 
-def review_lane(codex_user, browser, *, mode, players, instructions):
+def review_lane(codex_user, browser, *, mode, players, instructions, allow_seat_switch=False):
     """Assess one lane. The host independently verifies completed real play."""
     if mode not in MODES or type(players) is not int or not 1 <= players <= 10:
         raise ValueError("Choose a supported playtest mode and roster.")
     if not isinstance(instructions, str) or not instructions.strip():
         raise ValueError("The operator must configure the blind player instructions.")
-    controls = PlayerControls(browser, mode)
+    controls = PlayerControls(browser, mode, allow_seat_switch=allow_seat_switch)
     text = run_codex(
         codex_user, instructions, json.dumps({"mode": mode, "players": players}),
         schema=REPORT, tools=controls.tools(), call_tool=controls.call,
