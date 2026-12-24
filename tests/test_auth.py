@@ -965,15 +965,19 @@ def test_review_aliases_have_separate_wallets_and_never_link(monkeypatch):
     for number, balance in enumerate([0] * 4 + [10] * 4 + [100] * 4 + [500] * 4 + [1000] * 4, 1):
         expected[f"dot{number}"] = balance
         expected[f"muse{number}"] = balance
-    assert review_accounts.NAMES.keys() == review_accounts.DIGESTS.keys() == expected.keys()
+    assert review_accounts.DIGESTS.keys() == expected.keys()
+    assert review_accounts.NAMES.keys() | set(review_accounts.MUSE_KEYS) == expected.keys()
     assert len(set(review_accounts.DIGESTS.values())) == len(expected)
-    aliases = {name: name + "-fixture" + review_accounts.DOMAIN for name in review_accounts.NAMES}
+    aliases = {name: name + "-fixture" + review_accounts.DOMAIN for name in expected}
     monkeypatch.setattr(review_accounts, "DIGESTS", {
         name: hashlib.sha256(address.encode()).hexdigest() for name, address in aliases.items()
     })
+    names = {key: f"Shared fixture {i}" for i, key in enumerate(review_accounts.MUSE_KEYS, 1)}
     sender = RecordingSender()
-    api = Api(auth_config=AuthConfig(email=EmailAuthConfig(provider="smtp")), email_sender=sender)
+    api = Api(auth_config=AuthConfig(email=EmailAuthConfig(provider="smtp")), email_sender=sender,
+              muse_review_names=names)
     platform = api.platform
+    same_name_guest = platform.create_user(display_name=names[review_accounts.MUSE_KEYS[0]])
     logins = []
     for key, address in aliases.items():
         route = "/auth/review/muse" if key.startswith("muse") else "/auth/email/start"
@@ -991,7 +995,16 @@ def test_review_aliases_have_separate_wallets_and_never_link(monkeypatch):
         again = api.ok("POST", route, json={"email": address})
         assert again["user_id"] == seeded.id
         assert platform.claim_daily_login(caller_id=seeded.id).token_balance == remaining
+        guest_name = names[key] if key in names else review_accounts.NAMES[key]
+        guest = api.ok("POST", "/users", json={"display_name": guest_name})
+        if key in names:
+            assert guest["id"] == seeded.id and guest["password"] == seeded.password
+            assert guest["linked_accounts"][0]["identifier"] == key
+            assert guest["token_balance"] == remaining
+        else:
+            assert guest["id"] != seeded.id and guest["linked_accounts"] == []
     assert len({user.id for user in logins}) == len(expected)
+    assert same_name_guest.id not in {user.id for user in logins}
     movements = platform._store.list_token_movements(limit=100)
     assert sorted((m.user_id, m.amount) for m in movements) == sorted(
         (user.id, user.token_balance) for user in logins if user.token_balance

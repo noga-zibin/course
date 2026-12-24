@@ -19,6 +19,7 @@ from game_platform.deploy.retain_portal_entry_scripts import ASSET_ARCHIVE
 from game_platform.json_file_store import JsonFileStore
 from game_platform.saving_store import SavingStore
 from game_platform.push import PushNotifier, generate_vapid_keys, make_push_notifier
+from game_platform.review_accounts import STARTING_TOKENS
 from game_platform.senders import (
     make_email_sender,
     make_sms_sender,
@@ -185,6 +186,7 @@ def main() -> None:
     content = None
     prepared = None
     ram_client = None
+    muse_review_names = {}
     if config.firestore.enabled:
         if (
             config.firestore.database == "(default)"
@@ -204,6 +206,8 @@ def main() -> None:
         from game_platform import deployment_cache
 
         from game_platform.app_content import Content
+        review_settings = client.collection(config.firestore.namespace + "_review_settings")
+        muse_review_names = review_settings.document("muse").get().to_dict() or {}
         content = Content(client, config.firestore.namespace)
         content.load()
         prepared = deployment_cache.open_prepared(args.config, config.firestore)
@@ -247,6 +251,7 @@ def main() -> None:
             platform_class = ScalablePlatform
         platform = platform_class(
             store=store,
+            muse_review_names=muse_review_names,
             trusted_reporter_contacts=contacts if contacts is not None else configured_reporter_contacts(args.config),
             check_game_schemas=prepared is None,
             push_notifier=push_notifier,
@@ -364,8 +369,7 @@ def main() -> None:
                 logger.info("Preloaded %d language bundles", preload_language_bundles(platform))
         # Only provision after the new process owns the database writer.
         if args.slot_port or config.server.public_base_url.rstrip("/") == "https://buildplay.fun":
-            from game_platform.review_accounts import NAMES
-            for store_key in NAMES:
+            for store_key in STARTING_TOKENS:
                 platform.review_player(store_key)
         # Finish seeding public responses before workers can invalidate them.
         if content is not None:

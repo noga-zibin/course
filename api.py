@@ -646,7 +646,10 @@ def create_user(
     x_campaign_code: Annotated[str | None, Header()] = None,
     x_visitor_id: Annotated[str | None, Header()] = None,
 ) -> UserWithPasswordOut:
-    """Issue credentials for the newly created guest account."""
+    """Sign in to a configured shared test account, or create a new guest."""
+    shared = platform.muse_guest_player(body.display_name)
+    if shared is not None:
+        return UserWithPasswordOut.of_user(shared)
     user = platform.create_user(
         display_name=body.display_name,
         locale=body.locale,

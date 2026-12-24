@@ -555,7 +555,12 @@ class GamePlatform:
         require_game_strings: bool = False,
         check_game_schemas: bool = True,
         trusted_reporter_contacts: frozenset[str] = frozenset(),
+        muse_review_names: dict[str, str] | None = None,
     ) -> None:
+        from game_platform.review_accounts import validate_muse_names
+
+        self._muse_review_names = validate_muse_names(muse_review_names or {})
+        self._muse_guest_keys = {name: key for key, name in self._muse_review_names.items()}
         self._trusted_reporter_contacts = trusted_reporter_contacts
         self._store: Store = store if store is not None else InMemoryStore()
         missing_game_schemas = sorted(
@@ -1668,11 +1673,16 @@ class GamePlatform:
                 visitor_id=visitor_id,
             )
 
+    def muse_guest_player(self, display_name: str) -> User | None:
+        """Resolve a publicly enabled Muse review identity by its configured guest name."""
+        key = self._muse_guest_keys.get(display_name)
+        return self.review_player(key) if key is not None else None
+
     def review_player(self, store: str) -> User:
         """Resolve a dedicated demo identity, seeding its wallet exactly once."""
         from game_platform.review_accounts import NAMES, STARTING_TOKENS
 
-        if store not in NAMES:
+        if store not in STARTING_TOKENS:
             raise InvalidRequestError("Unknown review player")
         with self._lock:
             user = self._find_by_linked_account("review", store)
@@ -1683,7 +1693,8 @@ class GamePlatform:
                     raise ConflictError("Review player unavailable")
                 return user
             linked = LinkedAccount(kind="review", identifier=store, linked_at=self._clock())
-            user = self.create_user(display_name=NAMES[store], linked_accounts=(linked,))
+            name = self._muse_review_names.get(store, NAMES.get(store, "Shared test player"))
+            user = self.create_user(display_name=name, linked_accounts=(linked,))
             amount = STARTING_TOKENS[store]
             self._record_token_movement(user, amount, reason="sign_in_bonus", source="review-start")
             user = replace(user, token_balance=amount, verified_login_bonus_granted=True,

@@ -144,9 +144,11 @@ class Api:
         max_push_subscriptions_per_user: int = 10,
         computer_move_delay_seconds: float = 0,
         require_game_strings: bool = False,
+        muse_review_names: dict[str, str] | None = None,
     ) -> None:
         platform = GamePlatform(
             require_game_strings=require_game_strings,
+            muse_review_names=muse_review_names,
             store=store,
             clock=FakeClock(),
             push_notifier=push_notifier,

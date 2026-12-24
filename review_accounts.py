@@ -13,7 +13,6 @@ NAMES = {
     "appstore": "App Store Reviewer",
     "playstore": "Play Store Reviewer",
     **{f"dot{i}": f"Dot Tester {i}" for i in range(1, 21)},
-    **{key: f"Muse Tester {i}" for i, key in enumerate(MUSE_KEYS, 1)},
 }
 STARTING_TOKENS = {
     "appstore": 1000,
@@ -66,6 +65,16 @@ DIGESTS = {
     "muse19": "7d825081ddae15bd0f2bcbe89f9ed790fd560094ee41de9103488aee4a0724f2",
     "muse20": "7d140982a1dc999bcccc7ba11ffad548c34904194b2e00f5bea2e863f437be0d",
 }
+
+
+def validate_muse_names(names: dict[str, str]) -> dict[str, str]:
+    """Validate the public guest names from the server-only review settings document."""
+    if (not names.keys() <= set(MUSE_KEYS)
+            or any(not isinstance(name, str) or not 1 <= len(name) <= 200 or name != name.strip()
+                   for name in names.values())
+            or len(set(names.values())) != len(names)):
+        raise ValueError("Invalid Muse guest sign-in settings")
+    return dict(names)
 
 
 def identify(address: str) -> str | None:

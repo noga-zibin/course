@@ -899,7 +899,7 @@ test('a dedicated review address signs in directly without a code or personal li
 
 test('a Muse link selects its tester with another account already signed in', async ({page, request}, info) => {
   const previous = await createUser(request, 'Previous player');
-  const tester = await createUser(request, 'Muse Tester 1');
+  const tester = await createUser(request, 'Shared test fixture');
   tester.linked = [{kind: 'review', identifier: 'muse1'}];
   await seedAccounts(page, [previous]);
   await verifiedSignInFixtures(page, [previous, tester]);
