@@ -155,6 +155,39 @@ def test_recheck_investigates_new_attempt_even_when_workflow_green(review, tmp_p
     assert not q["history"]
 
 
+def test_queued_rerun_does_not_hide_unseen_deployed_failure(review, tmp_path):
+    deployed = "b" * 40
+    title = "VM screenshots " + deployed
+    first = run(7, "workflow_dispatch", display_title=title)
+    latest, = review.release_runs([dict(first, run_attempt=2, status="queued", conclusion=None)])
+    api = Mock(side_effect=[first, {"jobs": [{"name": "Visual expectations", "conclusion": "failure"}]}])
+    q = queue()
+    review.discover(q, review.GATE, [latest], tmp_path, api)
+    assert q["open"] == [{"id": 7, "attempt": 1, "sha": deployed, "result": "failure"}]
+    assert [call.args[0] for call in api.call_args_list] == [
+        "actions/runs/7/attempts/1", "actions/runs/7/attempts/1/jobs"]
+    api.reset_mock()
+    review.discover(q, review.GATE, [latest], tmp_path, api)
+    api.assert_not_called()
+
+
+def test_successful_deployed_rerun_does_not_certify_full_audit(review, tmp_path, monkeypatch):
+    q = pending(review)
+    monkeypatch.setattr(review.time, "time", lambda: 60)
+    monkeypatch.setattr(review, "includes", lambda *args: True)
+    api = Mock(return_value={"jobs": [{"name": "Visual expectations", "conclusion": "success"}]})
+    older = run(1, "workflow_dispatch", "success", post_release=True)
+    rerun = run(2, "workflow_dispatch", "success", post_release=True, run_attempt=2)
+    review.verify(tmp_path, q, review.GATE, [rerun, older], tmp_path, api)
+    assert q["check"] and not q["history"]
+    api.assert_not_called()
+
+    fresh = run(3, "workflow_dispatch", "success", post_release=True)
+    review.verify(tmp_path, q, review.GATE, [fresh, rerun, older], tmp_path, api)
+    assert q["history"][0]["check"]["run"]["id"] == 3
+    assert not q["open"]
+
+
 def test_worker_report_requires_pushed_clean_checkout(review, monkeypatch):
     q = queue()
     result = dict(status="verify", bugs="clipping", fixes="layout", open="", revision="a"*40)

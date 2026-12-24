@@ -64,12 +64,27 @@ def gate_result(api, run, *, include_advisories=False):
     return next((j["conclusion"] for j in jobs["jobs"] if j["name"] == "Visual expectations"), None)
 
 
-def discover(queue, workflow, runs, state, api, *, workspace=None):
-    # The old attempted/ files were created on launch. Only written review
-    # decisions count as historical resolutions. Empty receipts need recovery.
+def review_attempts(runs, workflow, seen, api):
     for run in reversed(runs):
         if not run.get("post_release") and run["event"] != ("push" if workflow == GATE else "schedule"):
             continue
+        if workflow == GATE:
+            # The workflow run list exposes only the newest attempt, even
+            # while a rerun is still queued. Recover any unseen predecessors.
+            for attempt in range(1, run["run_attempt"]):
+                if f"{run['id']}-{attempt}" in seen:
+                    continue
+                prior = api(f"actions/runs/{run['id']}/attempts/{attempt}")
+                if run.get("post_release"):
+                    prior = dict(prior, head_sha=run["head_sha"], post_release=True)
+                yield prior
+        yield run
+
+
+def discover(queue, workflow, runs, state, api, *, workspace=None):
+    # The old attempted/ files were created on launch. Only written review
+    # decisions count as historical resolutions. Empty receipts need recovery.
+    for run in review_attempts(runs, workflow, queue["seen"], api):
         if run["status"] != "completed":
             continue
         k = key(run)
@@ -160,6 +175,10 @@ def verify(folder, queue, workflow, runs, workspace, api):
         # later deployment that includes the reviewed revision.
         run = next((r for r in candidates if r["head_sha"] == target or
                     includes(workspace, target, r["head_sha"])), None)
+        if run and check["ready"] and run["run_attempt"] > 1 and len(queue["open"]) == check["count"]:
+            # A rerun can diagnose a missing target, but only a fresh run
+            # demonstrates that all captures completed together.
+            run = None
         if run and not check["ready"] and len(queue["open"]) == check["count"]:
             # A recheck needs new evidence. Don't send the same investigated
             # attempt back to the worker on every poll or fall back to an
