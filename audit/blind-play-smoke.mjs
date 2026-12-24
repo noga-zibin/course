@@ -55,14 +55,14 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog} = {}) 
     if (result.ok) seat = next;
     return result.ok;
   }
-  async function waitControl(pattern, scroll = false) {
+  async function waitControl(pattern, scroll = 0) {
     for (let attempt = 0; attempt < 20; attempt++) {
       const view = await observe();
       const button = view.controls.find(control => !control.disabled && pattern.test(control.label));
       if (button) return button;
       if (scroll && attempt % 2 === 1) {
         assert.equal((await act({action: 'scroll', x: Math.floor(view.width / 2), y: view.height - 104,
-          deltaX: 0, deltaY: 400})).ok, true);
+          deltaX: 0, deltaY: scroll})).ok, true);
       }
       await delay(250);
     }
@@ -82,7 +82,7 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog} = {}) 
       const roster = nextScreen.controls.find(control => control.label === 'Players: 4' && !control.disabled);
       assert(roster, 'The long scroll did not reveal the four-player roster');
       await tap(roster);
-      await tap(await waitControl(/^Invite your friends to play$/, true));
+      await tap(await waitControl(/^Invite your friends to play$/, 400));
       await tap(await waitControl(/^Create invite$/));
       // The host only records this lobby when its target is the assigned four.
       let created = false;
@@ -101,8 +101,8 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog} = {}) 
       const firstScreen = await observe();
       assert(!firstScreen.controls.some(control => control.label === 'Pass and play'));
       assert.equal((await act({action: 'scroll', x: 195, y: firstScreen.height - 104,
-        deltaX: 0, deltaY: 560})).ok, true);
-      await waitControl(/^Pass and play$/);
+        deltaX: 0, deltaY: 160})).ok, true);
+      await waitControl(/^Pass and play$/, 160);
       child.stdin.end();
       assert.equal(await ended, 0);
       return;
@@ -127,16 +127,16 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog} = {}) 
     }
     stage = `start ${mode}`;
     if (mode === 'multiplayer') {
-      await tap(await waitControl(/^Invite your friends to play$/, true));
+      await tap(await waitControl(/^Invite your friends to play$/, 400));
       await tap(await waitControl(/^Create invite$/));
       for (let attempt = 0; seat !== 2 && attempt < 15; attempt++) {
         if (!await switchTo(2)) await delay(250);
       }
       assert.equal(seat, 2, 'The reviewer could not switch to the invite seat');
-      await tap(await waitControl(/^Join match$/, true));
+      await tap(await waitControl(/^Join match$/, 400));
     } else {
       const label = mode === 'computer' ? /^Play against the computer$/ : /^Pass and play$/;
-      await tap(await waitControl(label, true));
+      await tap(await waitControl(label, mode === 'pass_and_play' ? 160 : 400));
     }
     stage = `play ${mode}`;
     const moves = [4, 1, 5, 2, 6, 3, 7, 8, 9];
