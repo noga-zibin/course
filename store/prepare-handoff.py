@@ -47,8 +47,14 @@ def gallery(directory, expected):
 def public_video(path, size, bitrate):
     # Measurements apply to these exact cuts. Re-probe replacements before updating.
     video = asset(path)
-    if video['sha256'] != MEASURED[path.name]:
+    measurements = root / 'review/video-measurements.json'
+    overrides = json.loads(measurements.read_text()) if measurements.is_file() else {}
+    measured = overrides.get(path.name, {'sha256': MEASURED[path.name], 'videoKbps': bitrate})
+    if video['sha256'] != measured['sha256']:
         raise ValueError(f'Re-probe changed video {path.name}')
+    bitrate = measured['videoKbps']
+    if type(bitrate) is not int or bitrate <= 0:
+        raise ValueError(f'Invalid video bitrate for {path.name}')
     return dict(**video, width=size[0], height=size[1], seconds=20, fps=30,
                 codec='H.264 High 4.0 progressive', videoKbps=bitrate,
                 audio='AAC-LC stereo 48000 Hz, 256 kb/s target, about 250 kb/s measured')
