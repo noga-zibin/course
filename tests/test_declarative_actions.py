@@ -50,6 +50,21 @@ def test_legacy_tap_and_inferred_move_remain_valid_without_new_action_metadata()
                                         "targets": [target]}})
 
 
+def test_secondary_move_source_is_a_visible_passive_piece_on_the_same_board():
+    ui = spec()
+    target = {"id": "destination", "board": "board", "position": {"cell": "2"}}
+    source = piece(actions=["move"], move_targets=[target["id"]], move_source_pieces=["lower"])
+    lower = piece(id="lower", position={"cell": "1"}, actions=[])
+    scene = {"pieces": [source, lower], "targets": [target]}
+    assert validate_response(ui, {"scene": scene}) == {"scene": scene}
+    for invalid in ({"hidden": True}, {"actions": ["tap"]}, {"opacity": 0}, {"id": "other"}):
+        with pytest.raises(DeclarativeUIError, match="Secondary move source pieces"):
+            validate_response(ui, {"scene": {**scene, "pieces": [source, {**lower, **invalid}]}})
+    with pytest.raises(DeclarativeUIError, match="Secondary move source pieces"):
+        duplicate = piece(id="second", move_targets=["destination"], move_source_pieces=["lower"])
+        validate_response(ui, {"scene": {**scene, "pieces": [source, lower, duplicate]}})
+
+
 @pytest.mark.parametrize("kind", ["pieces", "targets"])
 def test_scene_accessible_names_are_bounded_plain_text_separate_from_visible_text(kind):
     item = piece(text="1") if kind == "pieces" else {

@@ -604,6 +604,19 @@
           "maxItems": 2048,
           "uniqueItems": true
         },
+        "move_source_pieces": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true,
+          "description": "Optional same-board, visible passive piece IDs that let a player pick up this root piece by its stack artwork. Ordinary piece hits take precedence. Secondary pickup centers the existing move source under the contact and uses its original actions and target IDs."
+        },
         "actions": {
           "type": "array",
           "description": "Available piece operations, used by hosts to show persistent action hints. rotate offers clockwise and counterclockwise 90-degree tools; flip offers a mirror tool. Nonempty move_targets always implies move. Omit for legacy tap behavior; use [] and no move_targets for a passive piece. Rotation/scale presentation values alone do not grant actions.",

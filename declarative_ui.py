@@ -205,13 +205,30 @@ def _validate_response(spec, response, *, previous_scene):
                 exists = False
             if not exists:
                 raise DeclarativeUIError("Scene references an unknown board cell")
-    for piece in scene.get("pieces", []):
+    pieces = {piece["id"]: piece for piece in scene.get("pieces", [])}
+    for piece in pieces.values():
         if piece["type"] not in spec["piece_types"]:
             raise DeclarativeUIError("Scene references an unknown piece type")
         _asset_reference(piece.get("asset"), assets)
         for target in piece.get("move_targets", []):
             if target not in targets:
                 raise DeclarativeUIError("Piece move_targets must reference scene targets")
+    secondary_sources = set()
+    for piece in pieces.values():
+        if "move_source_pieces" not in piece:
+            continue
+        if piece.get("parent") or piece.get("hidden") or not piece.get("move_targets"):
+            raise DeclarativeUIError("Secondary move sources require a visible movable root piece")
+        for member_id in piece["move_source_pieces"]:
+            member = pieces.get(member_id)
+            if (not member or member["board"] != piece["board"] or member.get("parent")
+                    or member.get("hidden") or member.get("opacity") == 0
+                    or spec["piece_types"][member["type"]]["shape"] == "group"
+                    or member.get("actions") != [] or member.get("move_targets")
+                    or member_id in secondary_sources):
+                raise DeclarativeUIError(
+                    "Secondary move source pieces must be distinct visible passive pieces on the same board")
+            secondary_sources.add(member_id)
     for target in scene.get("targets", []):
         _asset_reference(target.get("asset"), assets)
     for control in scene.get("controls", []):

@@ -5,6 +5,13 @@ function clamp(value:number,min:number,max:number) {
   return Math.max(min,Math.min(max,value));
 }
 
+// A secondary pickup begins centered even if the actual source is far from
+// the contact. Ordinary pickups continue to hold the artwork where touched.
+export function pieceGrabOffset(center:Point,at:Point,scaleX:number,scaleY:number,centered=false):Point {
+  'worklet';
+  return centered ? {x:0,y:0} : {x:(center.x-at.x)*scaleX,y:(center.y-at.y)*scaleY};
+}
+
 // Taper the grab/lift offset at both edges. This is continuous and monotonic,
 // maps the whole physical canvas onto itself, and never makes an edge drop
 // unreachable merely because the artwork normally floats above a finger.

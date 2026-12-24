@@ -79,6 +79,49 @@ test('real touch drag keeps its origin mounted, hovers above the finger and surv
   expect(await origin!.evaluate(node=>node.isConnected)).toBe(true);
 });
 
+test('a physical touch on passive stack artwork picks up and moves its single active source',async({page,request,browserName})=>{
+  test.skip(browserName!=='chromium','Real multi-event touch input uses Chromium CDP.');
+  await page.setViewportSize({width:390,height:844});
+  const pkg={
+    ...spec(`const gameUI={reduce(m){return {scene:{
+      pieces:[{id:'top',type:'token',board:'board',position:{x:80,y:60},actions:['move'],
+        move_targets:['destination'],move_source_pieces:['lower'],aria_label:'Top token'},
+        {id:'lower',type:'token',board:'board',position:{x:80,y:146},actions:[],aria_label:'Lower token'}],
+      targets:[{id:'destination',board:'board',position:{x:276,y:222},
+        hit_area:{x:-18,y:-18,width:36,height:36},aria_label:'Destination'}]},
+      ...(m.type==='ui_event'?{make_move:m.event}:{})}}};`),
+    boards:[{id:'board',kind:'graph',x:0,y:0,width:400,height:400,cells:[{id:'graph',x:5,y:5}]}],
+  };
+  await mount(page,request,pkg);
+  const top=page.getByRole('button',{name:/Top token/});
+  const lower=page.getByLabel('Lower token',{exact:true});
+  const target=page.getByRole('button',{name:'Destination',exact:true});
+  await expect(top).toBeVisible();
+  const lowerBox=(await lower.locator('ellipse').first().boundingBox())!;
+  const targetBox=(await target.locator('rect').first().boundingBox())!;
+  const start={x:lowerBox.x+lowerBox.width/2,y:lowerBox.y+lowerBox.height/2};
+  const end={x:targetBox.x+targetBox.width/2,y:targetBox.y+targetBox.height/2+50};
+  const cdp=await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true});
+  const down=()=>cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{...start,id:1}]});
+  const up=()=>cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+
+  await down();
+  await up();
+  await expect(top).toHaveAttribute('aria-selected','true');
+  expect(await page.evaluate(()=>(window as any).__moves)).toEqual([]);
+
+  await down();
+  for(let step=1;step<=8;step++)await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{
+    x:start.x+(end.x-start.x)*step/8,y:start.y+(end.y-start.y)*step/8,id:1}]});
+  await expect(page.getByTestId('dragged-piece')).toHaveCount(1);
+  await expect(lower).toHaveAttribute('opacity','1');
+  await up();
+  await expect.poll(()=>page.evaluate(()=>(window as any).__moves)).toEqual([
+    {type:'drop',id:'top',piece_id:'top',target_id:'destination'},
+  ]);
+});
+
 test('real touch releases on a legal grid cell submit the same drop as taps',async({page,request,browserName})=>{
   test.skip(browserName!=='chromium','Real multi-event touch input uses Chromium CDP.');
   await page.setViewportSize({width:390,height:844});

@@ -104,7 +104,7 @@ const num=(v,f=0)=>{ "worklet"; return Number.isFinite(v)?v:f; };
   }
   function checkElement(kind,item) {
     "worklet";
-    const fields={pieces:["id","type","board","position","text","aria_label","asset","rotation","scale","opacity","z","face","move_targets","selected","hidden","draggable","actions","animation","hand","parent","pivot","mirror_x","mirror_y","count","die_value"],targets:["id","board","position","label","aria_label","color","asset","hit_area","hit_shape","preview"],labels:["id","text","x","y","color","font_size","clock_deadline_ms"],controls:["id","label","kind","value","min","max","step","options","disabled","clock_deadline_ms","local_only"],paths:["id","points","color","width"]};
+    const fields={pieces:["id","type","board","position","text","aria_label","asset","rotation","scale","opacity","z","face","move_targets","move_source_pieces","selected","hidden","draggable","actions","animation","hand","parent","pivot","mirror_x","mirror_y","count","die_value"],targets:["id","board","position","label","aria_label","color","asset","hit_area","hit_shape","preview"],labels:["id","text","x","y","color","font_size","clock_deadline_ms"],controls:["id","label","kind","value","min","max","step","options","disabled","clock_deadline_ms","local_only"],paths:["id","points","color","width"]};
     const required={pieces:["id","type","board","position"],targets:["id","board","position"],labels:["id","text","x","y"],controls:["id","label","kind"],paths:["id","points"]};
     knownObject(item,fields[kind],required[kind]);
     for(const key of ["id","type","board","asset","parent"])if(key in item&&!isId(item[key]))throw new Error(t("ui.declarative.error.invalid_ui_identifier", {}, "Invalid UI identifier"));
@@ -136,6 +136,12 @@ const num=(v,f=0)=>{ "worklet"; return Number.isFinite(v)?v:f; };
         throw new Error("Invalid " + key);
     }
     if("move_targets" in item&&(!Array.isArray(item.move_targets)||item.move_targets.length>2048||item.move_targets.some(value=>!isId(value))||new Set(item.move_targets).size!==item.move_targets.length))throw new Error(t("ui.declarative.error.invalid_move_targets", {}, "Invalid move targets"));
+    if("move_source_pieces" in item){
+      const sources=item.move_source_pieces;
+      if(!Array.isArray(sources)||sources.length<1||sources.length>32||
+         !sources.every(isId)||new Set(sources).size!==sources.length)
+        throw new Error("Invalid secondary move source pieces");
+    }
     if("actions" in item&&(!Array.isArray(item.actions)||item.actions.some(action=>!["tap","move","rotate","flip","scale"].includes(action))||new Set(item.actions).size!==item.actions.length||item.actions.includes("move")&&!item.move_targets?.length))throw new Error(t("ui.declarative.error.invalid_move_targets", {}, "Invalid move targets"));
     if("animation" in item){
       knownObject(item.animation,["kind","key","duration_ms","delay_ms","z"],["kind","key"]);
@@ -222,7 +228,21 @@ const num=(v,f=0)=>{ "worklet"; return Number.isFinite(v)?v:f; };
     const targets = new Set((scene.targets || []).map(target => target.id));
     for (const piece of scene.pieces || []) for (const target of piece.move_targets || []) if (!targets.has(target)) throw new Error(t("ui.declarative.error.unknown_move_target", {}, "Unknown move target"));
     const byId = new Map((scene.pieces || []).map(piece => [piece.id, piece]));
+    const secondarySources = new Set();
     for (const piece of byId.values()) {
+      if (piece.move_source_pieces) {
+        if (piece.parent || piece.hidden || !piece.move_targets?.length)
+          throw new Error("Secondary move sources require a visible movable root piece");
+        for (const id of piece.move_source_pieces) {
+          const member = byId.get(id);
+          if (!member || member.board !== piece.board || member.parent || member.hidden ||
+              member.opacity === 0 || spec.piece_types[member.type].shape === "group" ||
+              pieceActions(member).length || secondarySources.has(id))
+            throw new Error("Secondary move source pieces must be distinct visible passive pieces on the same board");
+          secondarySources.add(id);
+        }
+      }
+
       if (spec.piece_types[piece.type].shape === 'card_pile' && piece.count === undefined)
         throw new Error("Card piles require a count");
       let child = piece, depth = 0;

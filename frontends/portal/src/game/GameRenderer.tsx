@@ -10,7 +10,7 @@ import Svg, { Circle, Defs, Ellipse, Image as SvgImage, Line, Polygon, Polyline,
 import G from './SceneGroup';
 import type { Board, Control, GameSpec, Json, Motion, Piece, PieceType, Point, PresentationResult, Scene, StateMessage, Target, UIEvent } from './types';
 import { assetURI, boardCell, cameraLimits, contentBounds, pieceActions, position, validateSpec } from './validation';
-import { animateUpdate, canMove, historyChanges, hitPiece, hitTarget, hitTouchGridTarget, implicitPieceTap, pieceName, pieceSize, presentationSteps, targetBox, targetShape, targetThickness, validNumber, controlEnabled, eventAllowed, localOnlyControl, maySubmitMove } from './interactions';
+import { animateUpdate, canMove, historyChanges, piecePickup, hitTarget, hitTouchGridTarget, implicitPieceTap, pieceName, pieceSize, presentationSteps, targetBox, targetShape, targetThickness, validNumber, controlEnabled, eventAllowed, localOnlyControl, maySubmitMove } from './interactions';
 import { AutoAdvanceController } from './autoAdvance';
 import { sceneFontFamily } from './fonts';
 import { runPreparedPresentation } from './runtime';
@@ -19,7 +19,7 @@ import { animateLastMove, moveTracks, trackPosition, type MoveTrack } from './mo
 import { animateSceneUpdate, sceneTracks, sceneTransform, type SceneTrack } from './sceneAnimations';
 import {TabletopGraphic} from './TabletopGraphic';
 import {compileTimeline,inferredGroupTracks, pathsTimeline} from './composition';
-import {dragPosition} from './dragPosition';
+import {dragPosition,pieceGrabOffset} from './dragPosition';
 import {projectCanvas,scenePoint} from './boardInputGeometry';
 import {useBoardInput,type BoardInputResult} from './BoardInput';
 import {liveMoveDuration,pieceAnimation,STATIC_PIECE_Z_MAX} from './pieceAnimations';
@@ -99,6 +99,7 @@ export function GameRenderer(props: GameRendererProps) {
 
 type Camera = {zoom: number; x: number; y: number};
 type Gesture = {
+  centered?:boolean;
   first: Point; last: Point; camera: Camera; piece?: string; target?: string; moved: boolean;
   kind: 'press' | 'pan' | 'pinch'; distance?: number; anchor?: Point; touch: boolean;
   grab:Point;toolbarPiece:string|null;toolbarPreview:string|null;
@@ -670,7 +671,7 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
     // At the fitted view, empty board space belongs to the containing native
     // scroll view. A piece/destination still owns its complete drag gesture.
     return Date.now()>=motionUntil.current&&renderedRevision.current===revision.current&&
-      canMove(latest.current,sent.current)&&Boolean(hitPiece(spec,scene,point,paintOrder.current)||hitVisibleTarget(scene,point,chosen));
+      canMove(latest.current,sent.current)&&Boolean(piecePickup(spec,scene,point,paintOrder.current)||hitVisibleTarget(scene,point,chosen));
   };
   const responders = useMemo(()=>PanResponder.create({
     // Native SVG's own touchable group would otherwise claim the responder
@@ -686,7 +687,8 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
       const e=event.nativeEvent, at={x:e.pageX-origin.current.x,y:e.pageY-origin.current.y};
       const point=actions.current.boardPoint(at), scene=sceneRef.current;
       const mayMove=canMove(latest.current,sent.current)&&Date.now()>=motionUntil.current&&renderedRevision.current===revision.current;
-      const piece=mayMove?hitPiece(spec,scene,point,paintOrder.current):undefined;
+      const pickup=mayMove?piecePickup(spec,scene,point,paintOrder.current):undefined;
+      const piece=pickup?.piece;
       const selectedPiece=scene.pieces?.find(p=>p.id===selectedRef.current);
       const target=mayMove?hitVisibleTarget(scene,point,selectedPiece):undefined;
       if(Platform.OS==='web'){
@@ -701,12 +703,12 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
       const center=piece?position(spec,piece):point;
       const native=e as unknown as {pointerType?:string;type?:string};
       gesture.current={kind:'press',first:at,last:at,camera:current.current.camera,piece:piece?.id,target:target?.id,moved:false,
-        grab:{x:(center.x-point.x)*scaleX,y:(center.y-point.y)*scaleY},
+        grab:pieceGrabOffset(center,point,scaleX,scaleY,pickup?.centered),centered:pickup?.centered,
         toolbarPiece:selectedRef.current,toolbarPreview:previewRef.current,
         touch:Platform.OS!=='web'||native.pointerType==='touch'||native.type?.startsWith('touch')===true};
       // A legal destination may contain another movable piece. Preserve the
       // source for a tap there; a subsequent drag can still pick up that piece.
-      const selectedDestination=target&&selectedPiece?.move_targets?.includes(target.id);
+      const selectedDestination=target&&(pickup?.centered||selectedPiece?.move_targets?.includes(target.id));
       if(piece?.move_targets?.length&&!selectedDestination)actions.current.select(piece.id);
     },
     onPanResponderStart:event=>{
@@ -773,8 +775,8 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
       const target=hitVisibleTarget(scene,point,chosen);
       // A placement's declared artwork can itself be clicked, and selected
       // pieces always use the matching legal destination.
-      if(target&&target.id===g.target&&(!piece||implicitPieceTap(piece)||chosen?.move_targets?.includes(target.id)))actions.current.activateTarget(target,g.touch);
-      else if(piece&&hitPiece(spec,scene,point,paintOrder.current)?.id===piece.id)actions.current.activatePiece(piece,g.toolbarPiece);
+      if(target&&target.id===g.target&&(!piece||g.centered||implicitPieceTap(piece)||chosen?.move_targets?.includes(target.id)))actions.current.activateTarget(target,g.touch);
+      else if(piece&&piecePickup(spec,scene,point,paintOrder.current)?.piece.id===piece.id)actions.current.activatePiece(piece,g.toolbarPiece);
       else if(target&&target.id===g.target)actions.current.activateTarget(target,g.touch);
     },
     onPanResponderTerminate:()=>{endGesture();setDrag(null);actions.current.select(null);actions.current.showPreview(null);},
@@ -894,6 +896,8 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
     }
     return {ids,lower,upper};
   },[painting,spec]);
+  const secondaryTouchIds=useMemo(()=>new Set(active
+    ? display.scene.pieces?.flatMap(piece=>piece.move_source_pieces??[]) : []),[active,display.scene]);
   const pieceLayers=useMemo(()=>{
     const lower:React.ReactNode[]=[],upper:React.ReactNode[]=[];
     for(const item of painting.paint){
@@ -901,12 +905,13 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
       const graphic=<PieceGraphic key={`${item.ghost?'ghost':'piece'}:${item.piece.id}`} piece={item.piece} previous={item.previous}
         spec={spec} {...item.options} serial={display.serial} enabled={active&&!item.ghost} selected={item.piece.selected||rootId===selected}
         started={display.started} concealed={rootId===draggedId} onPress={pressPiece} hideOutline={hidePieceOutlines}
-        artworkRef={templates.ids.get(item.piece)} outlineWidth={boardPresentation?.activeOutlineWidth}/>;
+        artworkRef={templates.ids.get(item.piece)} outlineWidth={boardPresentation?.activeOutlineWidth}
+        secondaryTouch={!item.ghost&&secondaryTouchIds.has(item.piece.id)}/>;
       (item.z<=STATIC_PIECE_Z_MAX?lower:upper).push(!item.ghost&&pieceActions(item.piece).length&&boardInput.wrapPiece?
         boardInput.wrapPiece(graphic,rootId):graphic);
     }
     return {lower,upper};
-  },[painting,spec,display.serial,display.started,active,selected,draggedId,hidePieceOutlines,boardInput.wrapPiece,pressPiece,templates,boardPresentation]);
+  },[painting,spec,display.serial,display.started,active,selected,draggedId,hidePieceOutlines,boardInput.wrapPiece,pressPiece,templates,boardPresentation,secondaryTouchIds]);
   function draggedPosition(piece:Piece): Point {
     const root=display.scene.pieces!.find(p=>p.id===drag!.id)!;
     const center=position(spec,root), at=position(spec,piece);
@@ -1046,7 +1051,7 @@ const BoardGraphic=memo(function BoardGraphic({board,spec}:{board:Board;spec:Gam
   </G>;
 });
 
-const PieceGraphic=memo(function PieceGraphic({piece,previous,spec,animate,feedback=false,serial,enabled,selected,onPress,effect,inferMovement=true,moveTrack,sceneTrack,started,pulseEnabled=false,concealed=false,dragged=false,hideOutline=false,artworkRef,outlineWidth=2}:{piece:Piece;previous?:Piece;spec:GameSpec;animate:boolean;feedback?:boolean;serial:number;enabled:boolean;selected?:boolean;onPress?:(piece:Piece)=>void;effect?:'enter'|'change'|'exit';inferMovement?:boolean;moveTrack?:MoveTrack;sceneTrack?:SceneTrack;started?:number;pulseEnabled?:boolean;concealed?:boolean;dragged?:boolean;hideOutline?:boolean;artworkRef?:string;outlineWidth?:number}) {
+const PieceGraphic=memo(function PieceGraphic({piece,previous,spec,animate,feedback=false,serial,enabled,selected,onPress,effect,inferMovement=true,moveTrack,sceneTrack,started,pulseEnabled=false,concealed=false,dragged=false,hideOutline=false,artworkRef,outlineWidth=2,secondaryTouch=false}:{piece:Piece;previous?:Piece;spec:GameSpec;animate:boolean;feedback?:boolean;serial:number;enabled:boolean;selected?:boolean;onPress?:(piece:Piece)=>void;effect?:'enter'|'change'|'exit';inferMovement?:boolean;moveTrack?:MoveTrack;sceneTrack?:SceneTrack;started?:number;pulseEnabled?:boolean;concealed?:boolean;dragged?:boolean;hideOutline?:boolean;artworkRef?:string;outlineWidth?:number;secondaryTouch?:boolean}) {
   const [frameState,setFrameState]=useState({serial:-1,phase:1});
   const animation=pieceAnimation(spec,piece,previous,
     {animate,effect,inferMovement,moveTrack,sceneTrack,pulseEnabled});
@@ -1093,7 +1098,7 @@ const PieceGraphic=memo(function PieceGraphic({piece,previous,spec,animate,feedb
   // Keep the original SVG subtree mounted while dragging. Browser touch
   // sequences retain their initial target; removing it severs subsequent
   // touchMove/touchEnd delivery even though mouse dragging still appears fine.
-  const touchStyle:Record<string,unknown>=Platform.OS==='web'&&actions.includes('move')?{style:{touchAction:'none',userSelect:'none',WebkitUserSelect:'none'}}:{};
+  const touchStyle:Record<string,unknown>=Platform.OS==='web'&&(actions.includes('move')||secondaryTouch)?{style:{touchAction:'none',userSelect:'none',WebkitUserSelect:'none'}}:{};
   if(type.shape==='group'&&!actions.length)return null;
   const flipFace=flipActive&&p<.5?previous:undefined;
   const visualPiece=flipFace??piece;

@@ -1,4 +1,4 @@
-import {closestTarget, directTouchGridTarget, pieceContains, pieceGeometry, pieceHitOrder, targetGeometry} from './interactions';
+import {closestTarget, directTouchGridTarget, hitSecondaryPiece, pieceContains, pieceGeometry, pieceHitOrder, secondaryPieceGeometry, targetGeometry} from './interactions';
 import {dragPosition} from './dragPosition';
 import type {GameSpec, Point, Scene} from './types';
 
@@ -24,7 +24,7 @@ export function boardInputGeometry(spec:GameSpec,scene:Scene,order:ReadonlyMap<s
       :`M ${corner(-rx,-ry)} L ${corner(rx,-ry)} L ${corner(rx,ry)} L ${corner(-rx,ry)} Z`;
     return [piece.id,{...geometry,pressPath,targets:targets.filter(target=>piece.move_targets?.includes(target.id))}];
   }));
-  return {pieces,targets,hits:pieceHitOrder(scene,order).map(piece=>pieceGeometry(spec,piece))};
+  return {pieces,targets,hits:pieceHitOrder(scene,order).map(piece=>pieceGeometry(spec,piece)),secondaryHits:secondaryPieceGeometry(spec,scene)};
 }
 
 type Geometry=ReturnType<typeof boardInputGeometry>;
@@ -49,10 +49,12 @@ export function scenePoint(canvas:Projection,point:Point):Point {
 export function boardHit(geometry:Geometry,point:Point,selected:string|null,selectionRequired:boolean) {
   'worklet';
   const hit=geometry.hits.find(piece=>pieceContains(piece,point));
-  const piece=hit?geometry.pieces[hit.root]:undefined;
+  const secondary=hit?undefined:hitSecondaryPiece(geometry.secondaryHits,point);
+  const sourceId=hit?.root??secondary;
+  const piece=sourceId===undefined?undefined:geometry.pieces[sourceId];
   const source=selected===null?undefined:geometry.pieces[selected];
   const target=closestTarget(source?.targets??(selectionRequired?[]:geometry.targets),point);
-  return {piece,target};
+  return {piece,target,centered:secondary!==undefined};
 }
 
 export function projectPiece(canvas:Projection,at:Point,grab:Point,piece:InputPiece,touch:boolean,released=false) {
@@ -69,7 +71,7 @@ export function projectPiece(canvas:Projection,at:Point,grab:Point,piece:InputPi
 export function tapChoice(first:ReturnType<typeof boardHit>,last:ReturnType<typeof boardHit>,source:string|null) {
   'worklet';
   const target=last.target&&last.target.id===first.target?.id?last.target:undefined;
-  if(target&&(!first.piece||first.piece.implicitTap||source!==null))return {kind:'target' as const,id:target.id};
+  if(target&&(!first.piece||first.piece.implicitTap||first.centered||source!==null))return {kind:'target' as const,id:target.id};
   if(first.piece&&first.piece.id===last.piece?.id)return {kind:'piece' as const,id:first.piece.id};
   if(target)return {kind:'target' as const,id:target.id};
 }

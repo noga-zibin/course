@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {boardHit,boardInputGeometry,projectCanvas,projectPiece,scenePoint,tapChoice} from '../src/game/boardInputGeometry';
 import type {GameSpec,Scene} from '../src/game/types';
 
+import {pieceGrabOffset} from '../src/game/dragPosition';
+import {piecePickup} from '../src/game/interactions';
+
 const spec:GameSpec={
   format:'buildplay-ui',version:1,viewport:{width:200,height:200},
   boards:[{id:'board',kind:'free',width:200,height:200}],
@@ -105,4 +108,47 @@ test('touch release uses the finger only inside one eligible grid cell after a l
     new Map()).pieces.source;
   assert.equal(projectPiece(canvas,inside,grab,expanded,true).target?.id,'upper');
   assert.equal(projectPiece(canvas,inside,grab,expanded,true,true).target?.id,'upper');
+});
+
+
+test('secondary pickup uses the actual passive footprint and leaves normal grabs and drops alone',()=>{
+  const shared={
+    type:'token',board:'board',actions:[] as [],
+  };
+  const stack:Scene={pieces:[
+    {...shared,id:'top',position:{x:40,y:30},move_targets:['destination'],move_source_pieces:['lower']},
+    {...shared,id:'lower',position:{x:40,y:70}},
+    {...shared,id:'nearby',position:{x:66,y:70},move_targets:['destination']},
+    {...shared,id:'unrelated',position:{x:40,y:110}},
+  ],targets:[{id:'destination',board:'board',position:{x:150,y:145}}]};
+  const resolved=boardInputGeometry(spec,stack,new Map());
+  const top={x:38,y:35},deep={x:40,y:70};
+  for(const [point,id,centered] of [[top,'top',false],[deep,'top',true],
+    [{x:52,y:70},'nearby',false],[{x:40,y:110},undefined,false]] as const){
+    const web=piecePickup(spec,stack,point);
+    const native=boardHit(resolved,point,null,true);
+    assert.equal(web?.piece.id,id);
+    assert.equal(native.piece?.id,id);
+    assert.equal(web?.centered??false,centered);
+    assert.equal(native.centered,centered);
+  }
+
+  const first=boardHit(resolved,deep,null,true);
+  const topPiece=first.piece!;
+  assert.deepEqual(tapChoice(first,first,topPiece.id),{kind:'piece',id:'top'});
+  assert.deepEqual(pieceGrabOffset(topPiece.center,top,1,1),{x:2,y:-5});
+  const grab=pieceGrabOffset(topPiece.center,deep,1,1,first.centered);
+  assert.deepEqual(grab,{x:0,y:0});
+  // Keep the release away from the edge taper so the two grab offsets stay distinct.
+  const canvas=projectCanvas(200,400,{x:0,y:0,width:200,height:400});
+  const release={x:150,y:179};
+  assert.equal(projectPiece(canvas,release,grab,topPiece,true,true).target?.id,'destination');
+  assert.equal(projectPiece(canvas,release,pieceGrabOffset(topPiece.center,deep,1,1),topPiece,true,true).target,undefined);
+
+  const secondaryOverlap:Scene={...stack,pieces:[...stack.pieces!,
+    {...shared,id:'another-top',position:{x:90,y:40},move_targets:['destination'],move_source_pieces:['another-lower']},
+    {...shared,id:'another-lower',position:{x:40,y:70}},
+  ]};
+  assert.equal(piecePickup(spec,secondaryOverlap,deep),undefined);
+  assert.equal(boardHit(boardInputGeometry(spec,secondaryOverlap,new Map()),deep,null,true).piece,undefined);
 });

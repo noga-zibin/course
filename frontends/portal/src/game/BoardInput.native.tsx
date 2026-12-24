@@ -5,6 +5,7 @@ import {scheduleOnRN,scheduleOnUI} from 'react-native-worklets';
 import {Platform,StyleSheet,View} from 'react-native';
 import Svg,{G,Path,type GProps} from 'react-native-svg';
 import {recordDiagnosticEvent} from '../core/diagnostics';
+import {pieceGrabOffset} from './dragPosition';
 import {boardHit,boardInputGeometry,projectCanvas,projectPiece,scenePoint,tapChoice,type BoardCamera,type BoardRect,type InputTarget,type Projection} from './boardInputGeometry';
 import type {BoardInput,BoardInputProps,BoardInputResult} from './BoardInput';
 import type {Point} from './types';
@@ -262,17 +263,17 @@ export function useBoardInput(props:BoardInputProps):BoardInput {
     trace.value=undefined;
     const point=scenePoint(canvas,first);
     const hit=model.active?boardHit(model.play.geometry,point,model.selected,model.play.selectionRequired):
-      {piece:undefined,target:undefined};
+      {piece:undefined,target:undefined,centered:false};
     const {piece,target}=hit;
-    const selectedDestination=!!target&&model.selected!==null&&
-      !!model.play.geometry.pieces[model.selected]?.targets.some(item=>item.id===target.id);
+    const selectedDestination=!!target&&(hit.centered||model.selected!==null&&
+      !!model.play.geometry.pieces[model.selected]?.targets.some(item=>item.id===target.id));
     const source=piece?.targets.length&&!selectedDestination?piece.id:model.selected;
     const claimsTouch=!!(piece||target||area.camera.zoom>1);
     if(!android&&model.play.selectionRequired&&model.selected===null&&piece&&model.directSources.includes(piece.id))
       pressedTargets.value=piece.targets.map(dest=>dest.id);
     gesture.value={epoch:model.epoch,token:++sequence.value,first:{x:first.x,y:first.y},down,continued,canvas,
       camera:area.camera,hit,source,selected:model.selected,touch,moved:false,claimsTouch,
-      grab:piece?{x:(piece.center.x-point.x)*canvas.scaleX,y:(piece.center.y-point.y)*canvas.scaleY}:{x:0,y:0}};
+      grab:pieceGrabOffset(piece?.center??point,point,canvas.scaleX,canvas.scaleY,hit.centered)};
     feedback.value=target&&(selectedDestination||!piece)?{target,scale:canvas.scale}:
       piece?{...(piece.pressPath&&(!piece.targets.length||android&&model.spriteIds.includes(piece.id))?{piecePath:piece.pressPath}:{piece:piece.id}),scale:canvas.scale}:null;
     glow.value=1;
@@ -315,7 +316,7 @@ export function useBoardInput(props:BoardInputProps):BoardInput {
         drag.value=null;origin.value=null;feedback.value=null;glow.value=0;
         trace.value=undefined;
         gesture.value={epoch:model.epoch,token:++sequence.value,first:center,down:Date.now(),continued:false,canvas,camera:area.camera,
-          hit:{piece:undefined,target:undefined},source:null,selected:null,grab:{x:0,y:0},touch:true,moved:true,claimsTouch:true,
+          hit:{piece:undefined,target:undefined,centered:false},source:null,selected:null,grab:{x:0,y:0},touch:true,moved:true,claimsTouch:true,
           pinch:{distance,anchor:scenePoint(projectCanvas(area.width,area.height,area.view,area.fill),center)}};
         GestureStateManager.activate(event.handlerTag);
         return;

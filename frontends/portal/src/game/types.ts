@@ -33,6 +33,8 @@ export type Piece = {
   id: string; type: string; board: string; position: Position; text?: string; aria_label?: string;
   asset?: string; rotation?: number; scale?: number; opacity?: number; z?: number;
   face?: 'front' | 'back'; move_targets?: string[]; selected?: boolean; hidden?: boolean;
+  /** Visible passive pieces whose ordinary footprints can pick up this move source. */
+  move_source_pieces?: string[];
   hand?: {index:number;count:number;spacing:number;columns?:number;row_spacing?:number};
   parent?: string; pivot?: Point; mirror_x?: boolean; mirror_y?: boolean;
   count?: number; die_value?: number;

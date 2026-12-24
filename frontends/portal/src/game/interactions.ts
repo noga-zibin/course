@@ -111,6 +111,36 @@ export function hitPiece(spec: GameSpec, scene: Scene, at: Point,paintOrder?:Rea
   return hit?.parent ? scene.pieces?.find(piece=>piece.id===hit.parent) : hit;
 }
 
+export function secondaryPieceGeometry(spec:GameSpec,scene:Scene) {
+  const pieces=scene.pieces??[];
+  const sources=pieces.filter(piece=>piece.move_source_pieces?.length&&!piece.hidden&&piece.move_targets?.length);
+  if(!sources.length)return [];
+  const byId=new Map(pieces.map(piece=>[piece.id,piece]));
+  return sources.flatMap(source=>(source.move_source_pieces??[]).flatMap(id=>{
+    const member=byId.get(id);
+    return member ? [{...pieceGeometry(spec,member),root:source.id}] : [];
+  }));
+}
+
+export function hitSecondaryPiece(hits:ReturnType<typeof secondaryPieceGeometry>,at:Point) {
+  'worklet';
+  let source:string|undefined;
+  for(const hit of hits){
+    if(!pieceContains(hit,at))continue;
+    if(source!==undefined&&source!==hit.root)return undefined;
+    source=hit.root;
+  }
+  return source;
+}
+
+export function piecePickup(spec:GameSpec,scene:Scene,at:Point,paintOrder?:ReadonlyMap<string,number>) {
+  const primary=hitPiece(spec,scene,at,paintOrder);
+  if(primary)return {piece:primary,centered:false};
+  const id=hitSecondaryPiece(secondaryPieceGeometry(spec,scene),at);
+  const piece=id===undefined?undefined:scene.pieces?.find(candidate=>candidate.id===id);
+  return piece ? {piece,centered:true} : undefined;
+}
+
 export function targetGeometry(spec:GameSpec,target:Target) {
   const {x,y}=position(spec,target);
   const gridCell='cell' in target.position&&spec.boards.some(board=>board.id===target.board&&board.kind==='grid');
