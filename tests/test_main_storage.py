@@ -84,6 +84,8 @@ def test_firestore_in_default_database_needs_deliberate_opt_in(
         patch.object(main.uvicorn, "run", side_effect=lambda *args, **kwargs: startup.append('serve')),
     ):
         if allow_production:
+            document = client.return_value.collection.return_value.document.return_value
+            document.get.return_value.to_dict.return_value = None
             main.main()
             assert client.call_args.kwargs["database"] == "(default)"
             assert startup == ['warm', 'languages', 'serve']
