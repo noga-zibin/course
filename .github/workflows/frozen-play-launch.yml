@@ -23,10 +23,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: BuildPlay-android-aab
-          run-id: 51325845523
+          run-id: 51492984468
           github-token: ${{ github.token }}
       - name: Require the exact signed AAB before packaging
-        run: echo '60117f69985e332b0d2e6b3fb6027deabac057d10d54e7d2fa7797df86ca8798  BuildPlay.aab' | sha256sum -c -
+        run: echo '5d98496b3db23a1d45672e01baa7191162172b6f7502367d9bc4077fce2a1aee  BuildPlay.aab' | sha256sum -c -
       - name: Write upload keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
