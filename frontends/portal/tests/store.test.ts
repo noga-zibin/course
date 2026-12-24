@@ -1637,7 +1637,7 @@ for (const scenario of [
       assert.deepEqual(durable.responses['/matches'].map((item: any) => item.id), ['keep-me']);
       assert.equal(durable.selectedId, null);
       assert.equal(durable.archivedMatches.length, scenario.name === 'waiting guest' ? 0 : 1);
-      assert.equal(durable.archives.length, 0);
+      assert.deepEqual(durable.archives, scenario.name === 'waiting host' ? [{kind:'deleted-match',id:match.id}] : []);
     } else {
       assert.equal(store.getSnapshot().selectedMatch!.status, 'over');
       assert.equal(store.getSnapshot().selectedMatch!.players[1].active, false);

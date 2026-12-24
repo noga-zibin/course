@@ -1373,10 +1373,12 @@ export class PortalStore {
         match = await this.read(`/matches/${encodeURIComponent(selected.id)}`);
       } catch (error) {
         guard();
-        if (stillSelected() && selected.random_opponent && selected.status === 'waiting_for_players'
-            && error instanceof ApiError && error.status === 404) {
-          ++this.matchIndexRevision;
-          await this.archiveMatch(selected.id, {deleted:true, hidePermanently:false});
+        if (error instanceof ApiError && error.status === 404) {
+          if (!stillSelected() || deletedMatch(this.data,selected.id)) return;
+          if (selected.random_opponent && selected.status === 'waiting_for_players') {
+            ++this.matchIndexRevision;
+            await this.archiveMatch(selected.id, {deleted:true, hidePermanently:false});
+          }
         }
         throw error;
       }

@@ -156,23 +156,26 @@ test('opening a match the server has lost purges it and reports the removal inst
   }finally{f.restore();}
 });
 
-for(const deleted of [true,false])test(`a delayed confirmation 404 ${deleted?'after deletion':'from a superseded open'} cannot warn on an invite board`,async()=>{
+for(const scenario of ['deleted open','superseded open','deleted refresh'] as const)test(`a delayed 404 from a ${scenario} cannot warn on an invite board`,async()=>{
   const f=await fixture();
   let releaseRead=()=>{};
   try{
     const old=cloudMatch('old-board','computer');
     const invited={...cloudMatch('invited-board'),status:'ongoing',turn_of_player_indices:[0]} as Match;
     f.registry.set(old.id,old);
+    f.registry.set(invited.id,invited);
     f.invites.set('active-invite',invited);
     await f.bootstrap();
     assert.ok(f.store.getSnapshot().myMatches.some(match=>match.id===old.id));
-    f.missingOnce.add(old.id);
+    const refreshing=scenario==='deleted refresh',deleted=scenario!=='superseded open';
+    if(refreshing)await f.store.actions.selectMatch(old.id);
+    else f.missingOnce.add(old.id);
     const held=new Promise<void>(resolve=>{releaseRead=resolve;});
     const confirming=new Promise<void>(resolve=>{
       let reads=0;
-      f.beforeRead.set(old.id,async()=>{if(++reads===2){resolve();await held;}});
+      f.beforeRead.set(old.id,async()=>{if(++reads===(refreshing?1:2)){resolve();await held;}});
     });
-    const opening=f.store.actions.selectMatch(old.id);
+    const opening=refreshing?f.store.actions.refreshMatch():f.store.actions.selectMatch(old.id);
     await confirming;
     if(deleted)await f.store.actions.deleteLocal(old.id);
     else f.gone.add(old.id);
