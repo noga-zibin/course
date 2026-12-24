@@ -745,9 +745,12 @@ def test_trusted_review_continues_after_limit_with_complete_history(worker, tmp_
     row = {"id": "a"*32, "reporter_user_id": "user", "automatic": False, "too_long": True,
            "turn_count": len(turns), "updated_at": "1", "status": "handled"}
     job = {"source": "audit", "error": None, "run": "one"}
-    api = Mock()
+    api = Mock(local_origin="http://127.0.0.1:8003")
 
-    def page(path):
+    def page(path, **kwargs):
+        if path == f"/admin/bug-reports/{row['id']}/agent-model?version=1":
+            assert kwargs == {"method": "POST"}
+            return {"token": "scoped-token"}
         after = int(path.split("after=")[1])
         return {"items": turns[after:after+16], "total": len(turns), "state": "closed"}
 
@@ -755,6 +758,8 @@ def test_trusted_review_continues_after_limit_with_complete_history(worker, tmp_
     saved = worker.investigate(tmp_path, {}, job, row, {}, api)
     assert saved["trusted"] and saved["result"]["too_long"] is False
     assert invoke.call_args.kwargs["security_review"] is False
+    assert invoke.call_args.kwargs["model_connection"] == (
+        f"http://127.0.0.1:8003/internal/feedback-agent/{row['id']}/v1", "scoped-token")
     assert json.loads((tmp_path / "evidence.json").read_text())["portal_conversation"] == turns
 
     policy["preauthorized"] = False
@@ -897,10 +902,13 @@ def test_trusted_game_handoff_is_durable_and_platform_review_stays_bounded(worke
         assert not (repo.parent / "evidence.json").exists() and row["text"] not in prompt
         return worker.disposition("Reviewing support.", state="pending", next_steps="Verify runtime.")
     monkeypatch.setattr(worker.agent, "invoke", invoke)
-    api = Mock()
+    api = Mock(local_origin="http://127.0.0.1:8003")
     def endpoint(path, **kw):
         if "/events?" in path:
             return {"state": "investigating"}
+        if path == f"/admin/bug-reports/{row['id']}/agent-model?version=v1":
+            assert kw == {"method": "POST"}
+            return {"token": "scoped-token"}
         assert path.endswith("/build")
         assert kw["body"] == {"version": "v1", "approve_game": False, "delegate_game": True}
         return {"stage": "running"} if not getattr(endpoint, "done", False) else {"stage": "proposal", "proposal": proposal}
