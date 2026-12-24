@@ -23,7 +23,7 @@ export function useMatchDiagnostics(ready: boolean, base: string, account: strin
   }, [scope, inMatch, chatOpen]);
   useLayoutEffect(() => {
     if (!scope || !inMatch) return;
-    const lifecycle = (state: string | null) => {
+    const lifecycle = (state: typeof AppState.currentState) => {
       if (state === 'active') void recorder.record(scope, 'app_active');
       if (state === 'inactive') void recorder.record(scope, 'app_inactive');
       if (state === 'background') void recorder.record(scope, 'app_background');
