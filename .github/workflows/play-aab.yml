@@ -3,6 +3,10 @@ name: Play AAB
 on:
   workflow_dispatch:
     inputs:
+      frozen_dec23:
+        description: Build the Dec 23 release source for private artifact review only
+        type: boolean
+        default: false
       artifact_only:
         description: Build and verify the signed AAB without uploading to Play
         type: boolean
@@ -17,6 +21,9 @@ on:
       - 'tests/test_play_aab_workflow.py'
       - 'tests/test_play_publication.py'
       - 'tests/test_play_bundle.py'
+
+env:
+  PLAY_SOURCE: ${{ inputs.frozen_dec23 && 'ee125daf65e632d4abc1f22855ebe3eb769e1593' || github.sha }}
 
 concurrency:
   group: workflow-play-aab:${{ inputs.artifact_only && github.run_id || github.ref }}
@@ -36,6 +43,10 @@ jobs:
         working-directory: frontends/portal
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PLAY_SOURCE }}
+      - name: Verify source revision
+        run: test "$(git rev-parse HEAD)" = "$PLAY_SOURCE" && echo "$PLAY_SOURCE"
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -64,6 +75,10 @@ jobs:
         working-directory: frontends/portal
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PLAY_SOURCE }}
+      - name: Verify source revision
+        run: test "$(git rev-parse HEAD)" = "$PLAY_SOURCE" && echo "$PLAY_SOURCE"
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -228,7 +243,7 @@ jobs:
   play-publish:
     name: Upload BuildPlay to Play internal testing
     needs: android-play
-    if: inputs.artifact_only != true && (github.event_name != 'push' || !contains(github.event.head_commit.message, '[no mobile upload]')) && github.ref == 'refs/heads/main' && github.repository == 'yoav-zibin/course'
+    if: inputs.frozen_dec23 != true && inputs.artifact_only != true && (github.event_name != 'push' || !contains(github.event.head_commit.message, '[no mobile upload]')) && github.ref == 'refs/heads/main' && github.repository == 'yoav-zibin/course'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     concurrency:
