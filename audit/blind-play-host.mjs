@@ -10,7 +10,7 @@ import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 import {isDeepStrictEqual} from 'node:util';
-import {observePage} from './blind-play-observation.mjs';
+import {observePage, waitForScrollLayout} from './blind-play-observation.mjs';
 
 const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -158,7 +158,8 @@ async function drag(page, touch, from, to) {
   }
 }
 
-async function perform({page, touch}, command) {
+async function perform(session, command) {
+  const {page, touch} = session;
   if (command.action === 'tap') {
     await (touch ? page.touchscreen.tap(command.x, command.y) : page.mouse.click(command.x, command.y));
   } else if (command.action === 'drag') {
@@ -168,10 +169,12 @@ async function perform({page, touch}, command) {
   } else if (touch) {
     const {width, height} = page.viewportSize();
     const from = {x: command.x, y: command.y};
+    session.scrollPoint = from;
     await drag(page, touch, from, {
       x: Math.min(width - 1, Math.max(0, from.x - command.deltaX)),
       y: Math.min(height - 1, Math.max(0, from.y - command.deltaY)),
     });
+    await waitForScrollLayout(page, from);
   } else {
     await page.mouse.move(command.x, command.y);
     await page.mouse.wheel(command.deltaX, command.deltaY);
@@ -361,14 +364,16 @@ async function run({browser, origin, setup, game, record, evidence}) {
         await record({kind: 'switch_seat', seat, sequence});
         process.stdout.write('{"ok":true}\n');
       } else if (command.action === 'observe') {
-        const {page} = sessions.get(seat);
+        const session = sessions.get(seat);
+        const {page} = session;
         if (new URL(page.url()).origin !== origin) fail();
         const caption = page.getByTestId('walkthrough-text');
         const walkthroughTag = `walkthrough_finished:${seat}`;
         const walkthroughFinished = !uiMilestones.has(walkthroughTag) && await caption.isVisible() &&
           await caption.textContent() === 'Match finished' && await page.getByTestId('walkthrough-exit-end').isVisible();
         const finishedMatch = await settledMatch(page);
-        const {screenshot, ...view} = await observePage(page);
+        const {screenshot, ...view} = await observePage(page, session.scrollPoint);
+        session.scrollPoint = undefined;
         const ordinal = screenshotNumber + 1;
         const image = `frame-${String(ordinal).padStart(5, '0')}.jpg`;
         const events = [{kind: 'observation', seat, sequence, ordinal, image, digest: digest(screenshot), ...view}];

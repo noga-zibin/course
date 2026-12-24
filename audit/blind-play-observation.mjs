@@ -1,3 +1,43 @@
+import {setTimeout as delay} from 'node:timers/promises';
+
+function viewportLayout(point) {
+  const viewport = window.visualViewport;
+  const scroll = new Set([document.scrollingElement]);
+  for (const {x, y} of [point, {x: innerWidth / 2, y: innerHeight / 2}]) {
+    for (let node = document.elementFromPoint(x, y); node; node = node.parentElement) {
+      if (node.scrollHeight > node.clientHeight || node.scrollWidth > node.clientWidth) scroll.add(node);
+    }
+  }
+  const controls = [];
+  for (const node of document.querySelectorAll('button,[role="button"],[role="link"],a[href],input,select,summary,iframe')) {
+    const {left, right, top, bottom} = node.getBoundingClientRect();
+    if (right <= 0 || bottom <= 0 || left >= innerWidth || top >= innerHeight || left === right || top === bottom) continue;
+    controls.push([left, top, right, bottom].map(value => Math.round(value * 4)));
+    if (controls.length === 100) break;
+  }
+  // This geometry sample stays in the operator process. It is never included
+  // in an observation or used to retarget a physical action.
+  return JSON.stringify([
+    viewport?.pageLeft, viewport?.pageTop, viewport?.width, viewport?.height,
+    [...scroll].map(node => [node?.scrollLeft, node?.scrollTop]), controls,
+  ]);
+}
+
+export async function waitForScrollLayout(page, point) {
+  const deadline = performance.now() + 1500;
+  let previous;
+  let stableSince = performance.now();
+  while (performance.now() < deadline) {
+    const sample = await page.evaluate(viewportLayout, point);
+    const now = performance.now();
+    if (sample !== previous) stableSince = now;
+    else if (now - stableSince >= 100) return sample;
+    previous = sample;
+    await delay(25);
+  }
+  throw new Error('Mobile scroll layout did not settle');
+}
+
 // This function runs unchanged in the presented frame. It reads only text and
 // controls painted inside the viewport, without exporting DOM or attributes.
 export function visibleFrame({offsetX, offsetY, width, height}) {
@@ -90,7 +130,7 @@ export function visibleFrame({offsetX, offsetY, width, height}) {
   return {text: lines.join('\n').slice(0, 6000), controls};
 }
 
-export async function observePage(page) {
+async function capturePage(page) {
   const {width, height} = page.viewportSize();
   const frames = [await page.evaluate(visibleFrame, {offsetX: 0, offsetY: 0, width, height})];
   // Old compatibility games can render in a Portal-controlled iframe. Prefer
@@ -124,4 +164,14 @@ export async function observePage(page) {
     text: frames.map(frame => frame.text).filter(Boolean).join('\n').slice(0, 6000),
     controls: frames.flatMap(frame => frame.controls).slice(0, 100),
   };
+}
+
+export async function observePage(page, scrollPoint) {
+  if (!scrollPoint) return capturePage(page);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const before = await waitForScrollLayout(page, scrollPoint);
+    const observation = await capturePage(page);
+    if (before === await page.evaluate(viewportLayout, scrollPoint)) return observation;
+  }
+  throw new Error('Mobile scroll layout changed during observation');
 }

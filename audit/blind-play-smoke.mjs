@@ -9,13 +9,13 @@ import {setTimeout as delay} from 'node:timers/promises';
 
 const [catalog, output] = process.argv.slice(2);
 
-async function scenario(mode, mobile, {scrollOnly = false} = {}) {
-  const name = scrollOnly ? 'mobile-scroll' : mode;
+async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog} = {}) {
+  const name = rosterCatalog ? 'mobile-scroll-roster' : scrollOnly ? 'mobile-scroll' : mode;
   const settings = path.join(output, `${name}.json`);
   const evidence = path.join(output, name);
   await writeFile(settings, JSON.stringify({
-    catalog: path.resolve(catalog), mode, players: 2, width: mobile ? 390 : 1200,
-    height: scrollOnly ? 667 : mobile ? 844 : 960, mobile, allowed_seats: mode === 'multiplayer' ? [1, 2] : [1],
+    catalog: path.resolve(rosterCatalog ?? catalog), mode, players: rosterCatalog ? 4 : 2, width: mobile ? 390 : 1200,
+    height: scrollOnly ? 667 : mobile ? 844 : 960, mobile, allowed_seats: mode === 'multiplayer' && !rosterCatalog ? [1, 2] : [1],
   }));
   const child = spawn(process.execPath, ['audit/blind-play-host.mjs', settings, evidence],
     {stdio: ['pipe', 'pipe', 'inherit']});
@@ -69,6 +69,29 @@ async function scenario(mode, mobile, {scrollOnly = false} = {}) {
     assert.equal((await act({action: 'evaluate', source: 'window.location'})).ok, false);
     assert.equal((await act({action: 'switch_seat', seat: 10})).ok, false);
     assert.equal((await act({action: 'tap', x: -2, y: 30})).ok, false);
+    if (rosterCatalog) {
+      stage = 'select the below-fold four-player roster immediately after a touch scroll';
+      await tap(await waitControl(/^How to play$/));
+      const firstScreen = await observe();
+      assert(!firstScreen.controls.some(control => control.label === 'Players: 4'));
+      assert.equal((await act({action: 'scroll', x: 209, y: 733, deltaX: 0, deltaY: 540})).ok, true);
+      const nextScreen = await observe();
+      const roster = nextScreen.controls.find(control => control.label === 'Players: 4' && !control.disabled);
+      assert(roster, 'The long scroll did not reveal the four-player roster');
+      await tap(roster);
+      await tap(await waitControl(/^Invite your friends to play$/, true));
+      await tap(await waitControl(/^Create invite$/));
+      // The host only records this lobby when its target is the assigned four.
+      let created = false;
+      for (let attempt = 0; attempt < 20 && !created; attempt++) {
+        created = (await eventsFrom()).some(event => event.kind === 'match_update' && event.operation === 'create');
+        if (!created) await delay(100);
+      }
+      assert(created, 'The observed roster control did not select a four-player invite');
+      child.stdin.end();
+      assert.equal(await ended, 0);
+      return;
+    }
     if (scrollOnly) {
       stage = 'reveal the below-fold pass and play button by touch scrolling';
       await waitControl(/^Walkthrough$/);
@@ -153,6 +176,17 @@ async function scenario(mode, mobile, {scrollOnly = false} = {}) {
   }
 }
 
+const [boardFixture] = JSON.parse(await readFile(catalog, 'utf8'));
+const rosterCatalog = path.join(output, 'roster-catalog.json');
+const gameRules = Array.from({length: 13}, () =>
+  'Take your turn by choosing an open square. You can review the board and rules whenever you need them.',
+).join('\n\n');
+await writeFile(rosterCatalog, JSON.stringify([{
+  ...boardFixture, id: 'blind-smoke-roster', name: 'Roster selection fixture',
+  allowed_player_counts: [2, 3, 4], game_logic_rules: gameRules,
+}]));
+
+await scenario('multiplayer', true, {rosterCatalog});
 await scenario('pass_and_play', true, {scrollOnly: true});
 await scenario('pass_and_play', true);
 await scenario('computer', false);
