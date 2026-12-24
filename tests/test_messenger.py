@@ -40,10 +40,16 @@ def test_chat_call_block_and_unblock(turn_secret, monkeypatch):
     call_id = str(uuid.uuid4())
     api.ok("POST", path, as_user=alice, json={"kind": "video", "nonce": call_id})
     call = f"{path}/calls/{call_id}"
+    relay_usernames = set()
     for uid in (alice, bob):
         servers = api.ok("POST", call + "/join", as_user=uid)["iceServers"]
-        assert any(server.get("credential") and server["username"].endswith(":" + uid)
-                   for server in servers)
+        relay = next(server for server in servers if server.get("credential"))
+        expiry, nonce = relay["username"].split(":")
+        assert expiry.isdecimal()
+        assert uuid.UUID(hex=nonce).version == 4
+        assert nonce not in (alice, bob)
+        relay_usernames.add(relay["username"])
+    assert len(relay_usernames) == 2
     assert len(api.ok("GET", call, as_user=alice)["peers"]) == 2
     monkeypatch.setattr(messenger_calls, "MAX_TOTAL_SIGNAL_BYTES", 4)
     signal = {"peer": bob, "kind": "candidate", "data": "éé"}

@@ -79,13 +79,15 @@ def without_recipient(invite, caller):
     return [uid for uid in invite.get("pending_for", ()) if uid != caller]
 
 
-def ice_servers(user):
+def ice_servers():
     servers = [{"urls": ["stun:stun.l.google.com:19302"]}]
     try:
         secret = TURN_SECRET_PATH.read_bytes().strip()
     except FileNotFoundError:
         return servers
-    username = f"{int(time.time()) + 3600}:{user}"
+    # TURN over UDP or TCP can expose its username on the network. Use a
+    # per-join random value to keep the player ID out of that exchange.
+    username = f"{int(time.time()) + 3600}:{uuid.uuid4().hex}"
     credential = base64.b64encode(hmac.digest(secret, username.encode(), hashlib.sha1)).decode()
     return [*servers, {"urls": ["stun:buildplay.fun:3478"]}, {"urls": ["turn:buildplay.fun:3478?transport=udp", "turn:buildplay.fun:3478?transport=tcp"],
                        "username": username, "credential": credential}]
@@ -270,7 +272,7 @@ def install(app):
     def join(room_id: str, call_id: str, platform: Platform, caller_id: CallerId):
         with lock:
             peers = active(platform, room_id, call_id, caller_id, True)
-            return {"peers": list(peers), "iceServers": ice_servers(caller_id)}
+            return {"peers": list(peers), "iceServers": ice_servers()}
 
     @app.post(prefix + "/matches")
     def play(room_id: str, call_id: str, body: CallGame, platform: Platform, caller_id: CallerId):
