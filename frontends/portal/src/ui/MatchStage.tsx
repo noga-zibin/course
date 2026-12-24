@@ -279,7 +279,7 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
       </Button>}
     </Row>}
     {showingFinalBoard&&
-      <Row testID="finished-board-actions" style={[{paddingHorizontal:14,paddingVertical:6,justifyContent:'space-between',backgroundColor:colors.surface},localCompetition&&{flexWrap:'nowrap'}]}>
+      <Row testID="finished-board-actions" style={{paddingHorizontal:14,paddingVertical:6,justifyContent:'space-between',backgroundColor:colors.surface,flexWrap:localCompetition?'nowrap':'wrap'}}>
         {showBoardOutcome&&(!singlePlayer||localCompetition)&&<MatchOutcome match={match} testID="finished-board-outcome" compact={localCompetition}/>}
         {singlePlayer&&match.dailySeed&&!menuOpen&&<DailySeedBanner match={match} showReturn/>}
         {playAgainButton}{shareButton(iconOnlyShare)}
