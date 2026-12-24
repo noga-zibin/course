@@ -76,6 +76,38 @@ def test_audit_can_revisit_a_review_that_finishes_after_packet_snapshot(
         assert json.loads(correction["input"]) == {"findings": "Carry forward the missing check."}
 
 
+def test_audit_retries_a_lost_session_with_smaller_batches(worker, tmp_path, monkeypatch):
+    with worker.queue.database(tmp_path) as db:
+        for i in range(4):
+            worker.queue.enqueue(db, f"{i:032x}", f"event-{i}", "submission")
+
+    repo = tmp_path / "course"
+    repo.mkdir()
+    monkeypatch.setattr(worker.agent, "checkout", lambda *_: nullcontext(repo))
+    monkeypatch.setattr(worker, "attach_audit_evidence", Mock())
+    monkeypatch.setattr(worker.review, "BugAPI", Mock())
+    monkeypatch.setattr(worker.agent, "agent_text", Mock(return_value="Audit activity"))
+    attempts = []
+
+    def audit(*_):
+        packet = json.loads((tmp_path / "activity.json").read_text())
+        with worker.queue.database(tmp_path) as db:
+            attempts.append(([row["event_id"] for row in packet], worker.queue.cursor(db, "audit")))
+        if len(packet) > 2:
+            raise worker.CodexSessionLost("Session ended without a result")
+        return {"findings": "Audited feedback.", "changes": "", "reviews": [
+            {"run": row["run"], "finding": "Checked.", "revisit": False} for row in packet
+        ]}
+
+    monkeypatch.setattr(worker.agent, "invoke", audit)
+    worker.evaluate(tmp_path, {})
+
+    assert attempts == [([1, 2, 3, 4], None), ([1, 2], None), ([3, 4], 2)]
+    with worker.queue.database(tmp_path) as db:
+        assert worker.queue.cursor(db, "audit") == 4
+        assert db.execute("SELECT count(*) FROM audits").fetchone()[0] == 2
+
+
 def test_restart_after_report_write_finishes_outbox_without_another_agent(worker, tmp_path, monkeypatch):
     identifier = "a" * 32
     with worker.queue.database(tmp_path) as db:

@@ -22,6 +22,7 @@ import feedback_agent as agent
 import feedback_queue as queue
 import review
 from build_policy import contains_question
+from game_builder_codex import CodexSessionLost
 
 
 NEW_YORK = ZoneInfo("America/New_York")
@@ -863,22 +864,32 @@ def evaluate(state, config):
         end = db.execute("SELECT coalesce(max(id), 0) FROM activity").fetchone()[0]
     if end <= after:
         print("No new feedback activity", flush=True)
+    batch_size = 32
     while after < end:
         with queue.database(state) as db:
             snapshot_at = time.time()
             packet = [dict(r) for r in db.execute("""SELECT a.id AS event_id,a.kind,a.created,j.run,j.report,
                 j.source,j.attempts,j.finished,j.delivered,j.due,j.priority,? AS snapshot_at
-                FROM activity a JOIN jobs j ON j.seq=a.job WHERE a.id>? AND a.id<=? ORDER BY a.id LIMIT 32""",
-                (snapshot_at, after, end))]
+                FROM activity a JOIN jobs j ON j.seq=a.job WHERE a.id>? AND a.id<=? ORDER BY a.id LIMIT ?""",
+                (snapshot_at, after, end, batch_size))]
         known = {item["run"]: item for item in packet}
         with agent.checkout(config, state) as repo:
             path = repo.parent / "activity.json"
             attach_audit_evidence(review.BugAPI(config), packet, path.parent)
             path.write_text(json.dumps(packet))
             prompt = agent.agent_text("feedback/audit", path=path, count=len(known))
-            result = agent.invoke(repo, "\n\n".join((
-                prompt, AUDIT_EVIDENCE_INSTRUCTIONS, "\n".join(known),
-            )), agent.AUDIT)
+            try:
+                result = agent.invoke(repo, "\n\n".join((
+                    prompt, AUDIT_EVIDENCE_INSTRUCTIONS, "\n".join(known),
+                )), agent.AUDIT)
+            except CodexSessionLost:
+                if len(packet) == 1:
+                    raise
+                # A killed session leaves the audit cursor unchanged. Reduce
+                # the evidence per session and checkpoint only validated results.
+                batch_size = len(packet) // 2
+                print(f"Audit session lost; retrying with up to {batch_size} events", flush=True)
+                continue
         reviews = result["reviews"]
         if (not isinstance(result["findings"], str) or not result["findings"].strip() or
                 not isinstance(result["changes"], str) or not isinstance(reviews, list)
