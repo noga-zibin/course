@@ -23,6 +23,9 @@ async function scenario(mode, mobile) {
   let stage = 'launch';
   let seat = 1;
   let activeCommand;
+  const eventsFrom = async () => (await readFile(path.join(evidence, 'events.jsonl'), 'utf8'))
+    .trim().split('\n').map(JSON.parse);
+  const terminal = events => events.find(event => event.kind === 'match_finished' && event.mode === mode && event.seats === 2);
   function act(command) {
     // One operation at a time is part of the broker protocol.
     activeCommand = JSON.stringify(command);
@@ -103,7 +106,7 @@ async function scenario(mode, mobile) {
       const view = await observe();
       const attempts = view.controls.filter(control => !control.disabled);
       const next = moves.map(cell => attempts.find(control => control.label === `Cell ${cell}`)).find(Boolean);
-      if (view.text.includes('Match finished') || /\bwins\b|\bdraw\b/i.test(view.text) && !next) {
+      if (terminal(await eventsFrom())) {
         finished = true;
         break;
       }
@@ -114,14 +117,12 @@ async function scenario(mode, mobile) {
       await delay(325);
     }
     assert(finished, `No finished board for ${mode}`);
-    const eventsFrom = async () => (await readFile(path.join(evidence, 'events.jsonl'), 'utf8'))
-      .trim().split('\n').map(JSON.parse);
     let settled = false;
     for (let attempt = 0; attempt < 20; attempt++) {
       await observe();
       const events = await eventsFrom();
-      const end = events.find(event => event.kind === 'match_finished' && event.mode === mode && event.seats === 2);
-      if (end && events.some(event => event.kind === 'finished_board' && event.match === end.match)) {
+      const end = terminal(events);
+      if (end?.outcome && events.some(event => event.kind === 'finished_board' && event.match === end.match)) {
         settled = true;
         break;
       }

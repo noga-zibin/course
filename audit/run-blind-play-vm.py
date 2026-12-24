@@ -13,6 +13,15 @@ ROOT = Path(__file__).resolve().parent.parent
 DEPOT = Path("/opt/buildplay-game-audit")
 WEB = Path("/opt/game-platform/game_platform/static/app")
 PYTHON = Path("/opt/game-platform/.venv")
+RUNTIME_FILES = (
+    "deploy/retain_portal_entry_scripts.py",
+    "schemas/declarative-ui.schema.json",
+    "static/avatars/manifest.json",
+    "static/avatars/shop/catalog.json",
+    "static/backgrounds/catalog.json",
+    "frontends/portal/assets/shop-collections.json",
+    "locales/en.json",
+)
 
 
 def main():
@@ -27,6 +36,12 @@ def main():
     evidence = args.evidence.absolute()
     if evidence.exists() or not evidence.parent.is_dir() or os.getuid() == 0:
         parser.error("Run as the operator with a new evidence directory and an existing parent")
+    required = [name for name in RUNTIME_FILES if not (ROOT / name).is_file()]
+    if required:
+        parser.error("The checkout is missing Portal runtime files: " + ", ".join(required))
+    # Create the ignored target under the checkout owner before systemd lays
+    # out nested bind mounts. Do not let the service manager create it as root.
+    (ROOT / "static/app").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="blind-play-launch-") as temp:
         work = Path(temp)
         incoming = work / "input"

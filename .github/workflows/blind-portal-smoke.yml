@@ -40,16 +40,12 @@ jobs:
           import json
           import os
           from pathlib import Path
-          from game_platform.declarative_ui import client_document
+          from runpy import run_path
+          from game_platform.agent_import import GameImport
 
-          bundle = json.loads(Path("frontends/portal/src/core/bundled-tictactoe.json").read_text())
-          fixture = {
-              **bundle, "id": "blind-smoke-tictactoe",
-              "code": client_document(bundle["declarative_ui"]),
-              "allows_join_mid_match": False, "allows_leave_mid_match": False,
-              "tutorial_text": "", "tutorial_html": "",
-              "created_at": "2026-01-01T00:00:00+00:00", "updated_at": "2026-01-01T00:00:00+00:00",
-          }
+          body = GameImport.model_validate_json(Path("games/declarative/tictactoe.json").read_bytes())
+          to_candidate = run_path("audit/submission-browser.py")["development_candidate"]
+          fixture = {**to_candidate(body)["game"], "id": "blind-smoke-tictactoe"}
           output = Path(os.environ["RUNNER_TEMP"]) / "blind-portal" / "catalog.json"
           output.write_text(json.dumps([fixture]))
           PY
@@ -62,5 +58,7 @@ jobs:
           name: blind-portal-tictactoe
           path: |
             ${{ runner.temp }}/blind-portal/*/events.jsonl
+            ${{ runner.temp }}/blind-portal/*/startup.json
+            ${{ runner.temp }}/blind-portal/*/startup.jpg
             ${{ runner.temp }}/blind-portal/*/*.jpg
           retention-days: 14

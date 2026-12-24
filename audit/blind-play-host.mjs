@@ -31,6 +31,7 @@ let diagnostics = false;
 let starting = 'trusted setup';
 
 class UnsupportedSetup extends Error {}
+class DisposableStartupError extends Error {}
 
 function setupOf(settings, game) {
   const {mode, players, width = 390, height = 844, mobile = true} = settings;
@@ -54,12 +55,17 @@ function startDisposableServer(catalog, directory) {
   const child = spawn(process.env.E2E_PYTHON || 'python3', ['e2e/start-server.py'], {
     cwd: root,
     detached: true,
-    stdio: diagnostics ? ['ignore', 'inherit', 'inherit'] : 'ignore',
+    stdio: ['ignore', diagnostics ? 'inherit' : 'ignore', diagnostics ? 'inherit' : 'pipe'],
     env: {...childEnvironment, HOME: directory, TMPDIR: directory, PYTHONDONTWRITEBYTECODE: '1',
       E2E_BLIND_PLAY: '1', E2E_GAME_CATALOG: catalog, E2E_READY_FILE: ready},
   });
   let exited = false;
-  child.once('error', () => { exited = true; });
+  let lastError = '';
+  child.stderr?.on('data', chunk => { lastError = (lastError + chunk.toString()).slice(-8000); });
+  child.once('error', error => {
+    lastError += `\n${error.code || error.name}\n`;
+    exited = true;
+  });
   child.once('exit', () => { exited = true; });
   const stop = () => {
     exited = true;
@@ -77,7 +83,15 @@ function startDisposableServer(catalog, directory) {
       } catch {}
       await delay(150);
     }
-    fail();
+    // Staff-only launch diagnostics use exception types and exact missing
+    // runtime dependencies, never full tracebacks from live game content.
+    const dependency = lastError.match(/ModuleNotFoundError: No module named '((?:game_platform\.)?[a-zA-Z_][\w.]*)'/)?.[1];
+    const asset = lastError.match(/FileNotFoundError:.*'(\/run\/blind\/repo\/[A-Za-z0-9_./-]+)'/)?.[1];
+    const code = lastError.match(/^\s*([A-Za-z]+Error|ENOENT|EACCES)(?::|\s*$)/m)?.[1];
+    const detail = dependency || asset || code;
+    throw new DisposableStartupError(detail ? `Disposable server startup failed (${detail}).`
+      : exited ? 'The disposable server exited before becoming healthy.'
+        : 'The disposable server did not become healthy before its startup deadline.');
   }
   return {origin, stop};
 }
@@ -169,11 +183,26 @@ async function run({browser, origin, setup, game, record, evidence}) {
   const savedMoves = new Set();
   const uiMilestones = new Set();
   const pending = new Set();
+  const startupRequests = new Map();
   let lobby = null;
   let seat = 1;
   let screenshotNumber = 0;
   let sequence = 0;
   let evidenceError;
+  let recordStartup = true;
+
+  function captureStartupRequest(request, status) {
+    if (!recordStartup) return;
+    const url = new URL(request.url());
+    const route = url.origin !== origin ? 'external'
+      : url.pathname.startsWith('/static/app/') ? 'Portal assets'
+        : url.pathname.startsWith('/games/') ? 'game'
+          : url.pathname.startsWith('/i18n/') ? 'locale'
+            : url.pathname === '/portal' ? 'Portal'
+              : 'other';
+    const key = `${route} ${request.resourceType()} ${status}`;
+    startupRequests.set(key, (startupRequests.get(key) || 0) + 1);
+  }
 
   function watchMatchResponse(response, participant) {
     const url = new URL(response.url());
@@ -269,7 +298,13 @@ async function run({browser, origin, setup, game, record, evidence}) {
     page.setDefaultTimeout(10_000);
     context.on('page', popup => { if (popup !== page) void popup.close().catch(() => {}); });
     page.on('dialog', dialog => { void dialog.dismiss().catch(() => {}); });
-    page.on('response', resp => watchMatchResponse(resp, participant));
+    page.on('response', resp => {
+      if (participant === 1) captureStartupRequest(resp.request(), resp.status());
+      watchMatchResponse(resp, participant);
+    });
+    page.on('requestfailed', request => {
+      if (participant === 1) captureStartupRequest(request, 'failed');
+    });
     await page.addInitScript(({account, allowedOrigin}) => {
       if (window !== window.top || window.location.origin !== allowedOrigin) return;
       localStorage.setItem('game-platform.accounts.v1', JSON.stringify([account]));
@@ -282,8 +317,18 @@ async function run({browser, origin, setup, game, record, evidence}) {
   }
 
   const owner = await openSession(1, `/portal#game=${game.id}`);
-  await owner.locator('[data-testid="play-pass"],[data-testid="play-computer"],[data-testid="play-online"]')
-    .first().waitFor({state: 'attached', timeout: 30_000});
+  try {
+    await owner.locator('[data-testid="play-pass"],[data-testid="play-computer"],[data-testid="play-online"]')
+      .first().waitFor({state: 'attached', timeout: 30_000});
+  } catch (error) {
+    const summary = {error: error.name, requests: Object.fromEntries(startupRequests)};
+    await writeFile(path.join(evidence, 'startup.json'), JSON.stringify(summary) + '\n', {mode: 0o600});
+    await owner.screenshot({path: path.join(evidence, 'startup.jpg'), type: 'jpeg', scale: 'css', timeout: 5000})
+      .catch(() => {});
+    throw error;
+  } finally {
+    recordStartup = false;
+  }
   for await (const line of createInterface({input: process.stdin, crlfDelay: Infinity})) {
     sequence++;
     try {
@@ -306,7 +351,8 @@ async function run({browser, origin, setup, game, record, evidence}) {
         const {page} = sessions.get(seat);
         if (new URL(page.url()).origin !== origin) fail();
         const caption = page.getByTestId('walkthrough-text');
-        const walkthroughFinished = !uiMilestones.has('walkthrough_finished') && await caption.isVisible() &&
+        const walkthroughTag = `walkthrough_finished:${seat}`;
+        const walkthroughFinished = !uiMilestones.has(walkthroughTag) && await caption.isVisible() &&
           await caption.textContent() === 'Match finished' && await page.getByTestId('walkthrough-exit-end').isVisible();
         const finishedMatch = await settledMatch(page);
         const {screenshot, ...view} = await observePage(page);
@@ -315,7 +361,7 @@ async function run({browser, origin, setup, game, record, evidence}) {
         const events = [{kind: 'observation', seat, sequence, ordinal, image, digest: digest(screenshot), ...view}];
         const milestones = [];
         if (walkthroughFinished) {
-          milestones.push('walkthrough_finished');
+          milestones.push(walkthroughTag);
           events.push({kind: 'walkthrough_finished', seat, sequence, ordinal, image});
         }
         const milestone = `finished_board:${seat}:${finishedMatch}`;
@@ -414,7 +460,7 @@ async function main() {
 main().catch(error => {
   // Only the trusted launcher sees failures on stderr. Reviewer protocol
   // errors remain generic and never include Playwright/network diagnostics.
-  process.stderr.write((error instanceof UnsupportedSetup
+  process.stderr.write((error instanceof UnsupportedSetup || error instanceof DisposableStartupError
     ? error.message : `Blind Portal host could not complete ${starting}.`) + '\n');
   if (diagnostics) process.stderr.write(`${error.stack || error}\n`);
   process.exitCode = 1;
