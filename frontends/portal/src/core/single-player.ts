@@ -1,6 +1,11 @@
 import type {AccountData, LocalMatch, Match, MatchKind} from './types';
 
 export const REMOVED_SAVED_MATCH = 'removed-single-player-save';
+export const DELETED_MATCH = 'deleted-match';
+
+export function deletedMatch(data: AccountData, id: string): boolean {
+  return data.archives.some(entry => entry?.kind === DELETED_MATCH && entry.id === id);
+}
 
 export function removedSavedMatch(data: AccountData, id: string): boolean {
   return data.archives.some(entry => entry?.kind === REMOVED_SAVED_MATCH && entry.id === id);
@@ -9,7 +14,7 @@ export function removedSavedMatch(data: AccountData, id: string): boolean {
 /** Recovery archives are durable; unlike ordinary hidden-match caches they
  * must survive quota trimming and keep a discarded device branch retired. */
 export function hiddenMatchIds(data: AccountData): Set<string> {
-  return new Set([...data.archivedMatches, ...data.archives.filter(entry => entry?.kind === REMOVED_SAVED_MATCH)]
+  return new Set([...data.archivedMatches, ...data.archives.filter(entry => entry?.kind === REMOVED_SAVED_MATCH || entry?.kind === DELETED_MATCH)]
     .map(entry => entry?.id).filter((id): id is string => typeof id === 'string'));
 }
 
@@ -64,7 +69,7 @@ export function singlePlayerSnapshot(match: LocalMatch, owner: string): LocalMat
 /** An authoritative private snapshot is usable on every signed-in device, but
  * must never replace this device's unsent branch during an ordinary download. */
 export function hydrateSinglePlayer(data: AccountData, cloud: Match): LocalMatch | null {
-  if (removedSavedMatch(data,cloud.id)) return null;
+  if (removedSavedMatch(data,cloud.id) || deletedMatch(data,cloud.id)) return null;
   const snapshot = cloud.single_player_state;
   if (!singlePlayerKind(cloud) || !snapshot || snapshot.id !== cloud.id || !Array.isArray(snapshot.players)
     || !Number.isSafeInteger(cloud.cloud_revision) || cloud.cloud_revision! < 1) return null;

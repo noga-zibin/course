@@ -10,7 +10,7 @@ import {copyText} from './platform/i18n';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {ActivityIndicator, AppState, BackHandler, Linking, Platform, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {SafeAreaProvider, useSafeAreaInsets} from 'react-native-safe-area-context';
-import {portal,usePortal} from './core';
+import {MatchNoLongerExistsError,portal,usePortal} from './core';
 import {menuBadgeCount} from './core/presentation';
 import {readIncomingShare} from './platform/chat-share';
 import type {IncomingShare} from './platform/chat-share-types';
@@ -184,7 +184,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
   useEffect(()=>recordDiagnosticPage({screen,gameId:p.selectedGameId,matchId:p.selectedMatch?.id,matchMenuOpen}),[screen,p.selectedGameId,p.selectedMatch?.id,matchMenuOpen]);
   useEffect(()=>{const frame=requestAnimationFrame(()=>content.current?.scrollTo({x:0,y:0,animated:false}));return()=>cancelAnimationFrame(frame);},[fittedBoard]);
   const t = (key: string, fallback: string) => text(p,key,fallback);
-  const run = useCallback(async (task: () => Promise<unknown>) => {try { await task(); } catch (error) {const message=visibleErrorMessage(error);if(message!==null)setNotice(message);}}, []);
+  const run = useCallback(async (task: () => Promise<unknown>) => {try { await task(); } catch (error) {if(error instanceof MatchNoLongerExistsError)return;const message=visibleErrorMessage(error);if(message!==null)setNotice(message);}}, []);
   const routeBase = Platform.OS === 'web' ? window.location.origin : process.env.EXPO_PUBLIC_API_URL || 'https://buildplay.fun';
   const errorScope=reportScope(p.baseUrl||routeBase,p.account?.id);
   const {askForReports,reportPrompt}=useAutomaticPrompt(errorScope,!!p.account);
@@ -221,12 +221,19 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     writeMatchRoute(id,code);
   };
   const openMatch = async (id: string, initialMatch?: Match, record=true) => {
+    if(p.actions.isDeletedMatch(id))return;
     closeMatchChat();onCloseMatchMenu();history.stopPlayback();
     if(record){
       const match=initialMatch??(p.selectedMatch?.id===id?p.selectedMatch:p.myMatches.find(item=>item.id===id));
       showSelectedMatch(id,match?.invite_code);
     }else{clearInvite();setScreen('match');}
+    const epoch=navigation.current;
     await p.actions.selectMatch(id,initialMatch);
+    if(epoch===navigation.current && p.actions.isDeletedMatch(id)){
+      const selected=portal.getSnapshot().selectedMatch;
+      if(selected)replaceMatchRoute(selected);
+      else {setScreen('matches');pageHistory.write(portalPath('matches'),true);}
+    }
   };
   const openInvite = async (token: string, fromMatches=false,record=true) => {
     const path=matchInvitePath(token)||`/invite/${encodeURIComponent(token)}`;
@@ -255,7 +262,8 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
       }
       setInvitePreview(preview);
     } catch(error) {
-      if(epoch===navigation.current)setPendingInvite('');
+      if(epoch!==navigation.current)return;
+      setPendingInvite('');
       throw error;
     }
   };
@@ -376,6 +384,14 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
 
     const {kind,id}=target;
     if(kind==='app-login')return;
+    if((kind==='match'||kind==='rematch')&&p.actions.isDeletedMatch(id)){
+      if(mode==='restore'){
+        const selected=portal.getSnapshot().selectedMatch;
+        if(selected)replaceMatchRoute(selected);
+        else pageHistory.write(portalPath('matches'),true);
+      }
+      return;
+    }
     if(kind==='chat'&&mode!=='restore'&&chatReceipt(raw,routeBase)){
       setPublicPage(null);
       setAccount(current=>current===null?null:false);
@@ -516,6 +532,9 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
       try {
         await bootstrap;
         const restored=portal.getSnapshot().selectedMatch;
+        if(matchId&&p.actions.isDeletedMatch(matchId)){
+          setScreen('matches');pageHistory.write(portalPath('matches'),true);
+        }
         // A resumed board has no prior in-memory history after process
         // death. Back should return to its saved match card, and Forward
         // should reopen it. Explicit launch links keep their own entry.
@@ -816,14 +835,15 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
   const Leaderboard=screen==='leaderboard'?destinations?.Leaderboard:null;
   const Record=screen==='record'?destinations?.Record:null;
   const CallOverlay=call?destinations?.CallOverlay:null;
-  const loadingInvite=!!pendingInvite&&requestedScreen==='match'&&!p.selectedMatch&&!p.error;
-  const loadingMatchLink=(openingLink||p.matchLinkLoading)&&requestedScreen==='match'&&!p.selectedMatch&&!p.error;
+  const matchWarning=requestedScreen==='match'?p.missingMatchWarning?.message:undefined;
+  const loadingInvite=!!pendingInvite&&requestedScreen==='match'&&!p.selectedMatch&&!p.error&&!matchWarning;
+  const loadingMatchLink=(openingLink||p.matchLinkLoading)&&requestedScreen==='match'&&!p.selectedMatch&&!p.error&&!matchWarning;
   const conversation=!!((Build||Approvals)&&feedbackId&&p.account&&!gameVisible);
   const page=loginRequired||!p.ready||loadingInvite||loadingMatchLink||gameVisible||gameDetails||conversation||screen==='local'
     ? null : screen==='feedback'?'build':screen;
   const PersonalAgent=agent?destinations?.PersonalAgent:null;
   const contentBody=<>
-    {(notice || p.error) && <Notice error={notice!=='Call ended'} onDismiss={()=>{setNotice('');p.actions.clearError();}}>{notice || p.error}</Notice>}
+    {(notice || p.error || matchWarning) && <Notice error={notice!=='Call ended'} onDismiss={()=>{setNotice('');p.actions.clearError();}}>{notice || p.error || matchWarning}</Notice>}
     {statusMessage && <Notice role="status" onDismiss={()=>notifyStatus('')}>{statusMessage}</Notice>}
     {p.storageError && <Notice error>{p.storageError}</Notice>}
     {p.browserRecoveryFailed && <Notice role="status">{copyText('You’re signed in. Browser recovery could not be saved.')}</Notice>}

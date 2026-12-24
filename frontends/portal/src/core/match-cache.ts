@@ -1,5 +1,5 @@
 import type {AccountData, Match} from './types';
-import {needsCloudSave, REMOVED_SAVED_MATCH} from './single-player';
+import {DELETED_MATCH, needsCloudSave, REMOVED_SAVED_MATCH} from './single-player';
 
 // Summaries and downloaded boards can arrive independently. Joining a seat
 // or timing out changes updated_at without advancing the move count.
@@ -68,7 +68,7 @@ export function reconcileMatchCache(data: AccountData, candidates: Set<string>, 
   // needed to keep a still-listed cloud match hidden on this device.
   data.archivedMatches = data.archivedMatches.filter(row => server.has(row?.id)).map(({id}) => ({id}));
   data.archives = data.archives.flatMap(row => {
-    if (row?.kind === REMOVED_SAVED_MATCH) return [{kind:REMOVED_SAVED_MATCH,id:row.id}];
+    if (row?.kind === REMOVED_SAVED_MATCH || row?.kind === DELETED_MATCH) return [{kind:row.kind,id:row.id}];
     if (row?.kind === 'device-turn-conflict' && data.conflicts[row.id]) return [row];
     return [];
   });

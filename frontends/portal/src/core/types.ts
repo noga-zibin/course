@@ -38,6 +38,7 @@ export type AttentionCounts = {matches: number; feedback: number; approvals?: nu
 export interface LinkDecision {merge_ticket: string; display_name: string; token_balance: number}
 export interface PortalState {
   browserRecoveryFailed?: boolean;
+  missingMatchWarning?: {id: string; message: string};
   liveUpdates?: boolean;
   // Linking a login can replace the session while keeping the same account ID.
   accountGeneration?: number;

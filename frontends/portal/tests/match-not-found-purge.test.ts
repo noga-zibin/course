@@ -35,6 +35,8 @@ async function fixture() {
   const registry=new Map<string,Match>(),gone=new Set<string>(),deleteStatus=new Map<string,number>(),bulkStale=new Set<string>(),calls:string[]=[];
   const leavePreviews=new Set<string>();
   const missingOnce=new Set<string>();
+  const invites=new Map<string,Match>();
+  const beforeRead=new Map<string,()=>Promise<void>>();
   globalThis.fetch=(async(input:string|URL|Request,init:RequestInit={})=>{
     const url=new URL(String(input)),method=init.method||'GET';calls.push(method+' '+url.pathname);
     let value:any=[],status=200;
@@ -44,6 +46,10 @@ async function fixture() {
     else if(url.pathname==='/i18n/locales')value={locales:[{code:'en',direction:'ltr'}]};
     else if(url.pathname.startsWith('/i18n/bundle/'))value={catalog:{messages:{},direction:'ltr'},games:{}};
     else if(/^\/users\/[^/]+$/.test(url.pathname))value={id:url.pathname.split('/').at(-1),token_balance:0};
+    else if(url.pathname.startsWith('/invites/')&&method==='GET'){
+      const match=invites.get(url.pathname.split('/').at(-1)!);
+      if(match)value={match,usable:false};else{status=404;value={detail:'invite not found'};}
+    }
     else if(url.pathname==='/matches'&&method==='GET')value=[...registry.values()].filter(match=>!gone.has(match.id));
     else if(url.pathname==='/matches/bulk-remove'&&method==='POST'){
       const body=JSON.parse(String(init.body));
@@ -65,7 +71,10 @@ async function fixture() {
       }
       else{status=409;value={detail:'preview it with maybeLeave first'};}
     }
-    else if(id&&method==='GET'){const match=registry.get(id);if(match&&!gone.has(id)&&!missingOnce.delete(id))value=match;else{status=404;value={detail:'match not found'};}}
+    else if(id&&method==='GET'){
+      await beforeRead.get(id)?.();
+      const match=registry.get(id);if(match&&!gone.has(id)&&!missingOnce.delete(id))value=match;else{status=404;value={detail:'match not found'};}
+    }
     else if(id&&method==='DELETE'){
       if(deleteStatus.has(id)){status=deleteStatus.get(id)!;value={detail:'server error'};}
       else if(gone.has(id)||!registry.has(id)){status=404;value={detail:'match not found'};}
@@ -76,7 +85,7 @@ async function fixture() {
   }) as typeof fetch;
   const repository=new AccountRepository(base);
   const store=new PortalStore(async()=>({}));
-  return {saved,repository,store,calls,registry,gone,deleteStatus,bulkStale,missingOnce,
+  return {saved,repository,store,calls,registry,gone,deleteStatus,bulkStale,missingOnce,invites,beforeRead,
     async bootstrap(){await store.bootstrap(base);},
     restore(){globalThis.fetch=previousFetch;if(previousStorage)Object.defineProperty(globalThis,'localStorage',previousStorage);else delete(globalThis as any).localStorage;}};
 }
@@ -138,7 +147,60 @@ test('opening a match the server has lost purges it and reports the removal inst
     assert.equal(f.calls.filter(call=>call==='GET /matches/gone-open').length,2);
     assert.equal(f.store.getSnapshot().myMatches.some(match=>match.id==='gone-open'),false);
     assert.equal(f.store.getSnapshot().selectedMatch,null);
+    assert.match(f.store.getSnapshot().missingMatchWarning?.message ?? '',/no longer exists/);
+    const invited={...cloudMatch('invited'),status:'ongoing',turn_of_player_indices:[0]} as Match;
+    f.invites.set('join-code',invited);
+    await f.store.actions.openInvite('join-code');
+    assert.equal(f.store.getSnapshot().selectedMatch?.id,invited.id);
+    assert.equal(f.store.getSnapshot().missingMatchWarning,undefined);
   }finally{f.restore();}
+});
+
+for(const deleted of [true,false])test(`a delayed confirmation 404 ${deleted?'after deletion':'from a superseded open'} cannot warn on an invite board`,async()=>{
+  const f=await fixture();
+  let releaseRead=()=>{};
+  try{
+    const old=cloudMatch('old-board','computer');
+    const invited={...cloudMatch('invited-board'),status:'ongoing',turn_of_player_indices:[0]} as Match;
+    f.registry.set(old.id,old);
+    f.invites.set('active-invite',invited);
+    await f.bootstrap();
+    assert.ok(f.store.getSnapshot().myMatches.some(match=>match.id===old.id));
+    f.missingOnce.add(old.id);
+    const held=new Promise<void>(resolve=>{releaseRead=resolve;});
+    const confirming=new Promise<void>(resolve=>{
+      let reads=0;
+      f.beforeRead.set(old.id,async()=>{if(++reads===2){resolve();await held;}});
+    });
+    const opening=f.store.actions.selectMatch(old.id);
+    await confirming;
+    if(deleted)await f.store.actions.deleteLocal(old.id);
+    else f.gone.add(old.id);
+    await f.store.actions.openInvite('active-invite');
+    const assertInvite=()=>{
+      const state=f.store.getSnapshot();
+      assert.equal(state.selectedMatch?.id,invited.id);
+      assert.deepEqual(state.selectedMatch?.turn_of_player_indices,[0]);
+      assert.equal(state.game?.id,invited.game_id);
+      assert.equal(state.error,null);
+      assert.equal(state.missingMatchWarning,undefined);
+    };
+    assertInvite();
+    releaseRead();
+    await opening;
+    assertInvite();
+    if(deleted){
+      assert.equal(f.store.getSnapshot().myMatches.some(match=>match.id===old.id),false);
+      const initialReads=f.calls.filter(call=>call===`GET /matches/${old.id}`).length;
+      await f.store.actions.selectMatch(old.id,old);
+      assertInvite();
+      const restoredStore=new PortalStore(async()=>({}));
+      await restoredStore.bootstrap(base);
+      await restoredStore.actions.selectMatch(old.id);
+      assert.equal(restoredStore.getSnapshot().missingMatchWarning,undefined);
+      assert.equal(f.calls.filter(call=>call===`GET /matches/${old.id}`).length,initialReads);
+    }
+  }finally{releaseRead();f.restore();}
 });
 
 test('opening a match retries a transient 404 without removing the match',async()=>{
