@@ -9,6 +9,7 @@ import {BugReportDialog} from './BugReportDialog';
 import {configureBugControl,type BugReportSource} from './bugControl';
 import {useScrollAtEnd} from './useScrollAtEnd';
 import {captureBugScreenshot} from '../platform/screenshot';
+import {previousMatchRun} from '../platform/match-diagnostics';
 import {diagnosticPath,diagnosticSnapshot,recordDiagnosticEvent,recordDiagnosticLog} from '../core/diagnostics';
 import {portalBugReports} from '../core/bug-report-outbox';
 import type {PortalState} from '../core/types';
@@ -74,8 +75,10 @@ function BugReportForm({p,source,screenshot,captureError,captured,draft,inputRef
       if(!await consent.authorize(approved))return;
       let safeText=text.trim();
       for(const account of p.accounts)if(account.password)safeText=safeText.split(account.password).join('[redacted]');
+      const previous=agentReply?[]:previousMatchRun(p.baseUrl,p.account?.id);
       const result=await portalBugReports(p.baseUrl,p.account,p.locale).submit({
-        text:safeText,screenshot:includeImage?screenshot:null,diagnostics:diagnosticSnapshot({...captured.context,screenshotCapturedAt:agentReply?undefined:captured.capturedAt}),
+        text:safeText,screenshot:includeImage?screenshot:null,diagnostics:diagnosticSnapshot({...captured.context,screenshotCapturedAt:agentReply?undefined:captured.capturedAt,
+          ...(previous.length?{previousMatchRun:previous}:{})}),
       });
       recordDiagnosticEvent(result?.id?'bug_report_sent':'bug_report_queued',result?.id?{id:result.id}:undefined);
       onSent(text);

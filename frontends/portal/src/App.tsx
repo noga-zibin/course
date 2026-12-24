@@ -31,6 +31,7 @@ import {openBugReport} from './ui/bugControl';
 import {NativeGestureRoot} from './ui/NativeGestureRoot';
 import {matchDockSize} from './ui/bugPosition';
 import {recordDiagnosticPage,recordDiagnosticEvent,rememberDiagnosticSecrets} from './core/diagnostics';
+import {useMatchDiagnostics} from './platform/match-diagnostics';
 import {fillsMatchLandscape} from './game/matchBoardLayout';
 import {getDirection} from './platform/i18n';
 import {configureReporter,createReporter,reportBrowserError,reportClientIssue,reportHttpError} from './core/reporting';
@@ -938,6 +939,7 @@ export default function App() {
   const matchDetailsOpen=boardVisible&&detailsMatch===matchKey;
   const [chatMatch,setChatMatch]=useState<{key:string;room?:string}|null>(null);
   const matchChatOpen=boardVisible&&chatMatch?.key===matchKey;
+  const recordChatRequest=useMatchDiagnostics(p.ready&&!localOnly,p.baseUrl,p.account?.id,boardVisible,matchChatOpen);
   const myIds=[p.account?.id,p.account?.canonical_user_id,p.profile?.id];
   const playingMatch=boardVisible&&match?.status==='ongoing'&&p.replayIndex===null&&
     match.players.some(player=>player.user_id&&player.active!==false&&myIds.includes(player.user_id))
@@ -954,8 +956,9 @@ export default function App() {
   },[history.onScene,matchKey,history.hint.state]);
   const matchFocused=boardVisible&&focusedMatch===matchKey;
   useEffect(()=>setFocusedMatch(null),[matchKey]);
-  const openMatchChat=()=>{history.stopPlayback();setMatchMenuOpen(false);setChatMatch({key:matchKey});};
-  const openGroupMatchChat=(id:string,room:string)=>setChatMatch({key:JSON.stringify([p.baseUrl,p.account?.id,id]),room});
+  const openMatchChat=()=>{recordChatRequest('chat_open_requested');history.stopPlayback();setMatchMenuOpen(false);setChatMatch({key:matchKey});};
+  const openGroupMatchChat=(id:string,room:string)=>{recordChatRequest('chat_open_requested');setChatMatch({key:JSON.stringify([p.baseUrl,p.account?.id,id]),room});};
+  const closeMatchChat=()=>{if(matchChatOpen)recordChatRequest('chat_close_requested');setChatMatch(null);};
   const toggleMatchMenu=()=>{if(!matchMenuOpen)history.stopPlayback();setMatchMenuOpen(!matchMenuOpen);recordDiagnosticEvent('match_menu',{expanded:!matchMenuOpen});};
   const toggleMatchFocus=useCallback(()=>{
     if(!matchFocused){history.stopPlayback();setMatchMenuOpen(false);}
@@ -1008,7 +1011,7 @@ export default function App() {
     <SafeAreaProvider><PresenceProvider p={p} enabled={!!p.messengerAvailable&&!localOnly} matchId={playingMatch}>
       <ErrorBoundary>
         {embedded?<EmbeddedPreview element={embedded}/>:
-          <PortalApp toolbar={toolbar} loginRequired={loginRequired} localOnly={localOnly} openMatchChat={openMatchChat} matchChatOpen={matchChatOpen} matchChatRoom={matchChatOpen?chatMatch?.room:undefined} openGroupMatchChat={openGroupMatchChat} closeMatchChat={()=>setChatMatch(null)} headerNavigation={headerNavigation} p={p} boardVisible={boardVisible} matchFocused={matchFocused} matchMenuOpen={matchMenuOpen} onOpenMatchMenu={toggleMatchMenu} onCloseMatchMenu={()=>setMatchMenuOpen(false)} matchDetailsOpen={matchDetailsOpen} onCloseMatchDetails={()=>setDetailsMatch(null)} threadHeader={threadHeader} onThreadHeader={setThreadHeader} history={{...history,onScene}}/>}
+          <PortalApp toolbar={toolbar} loginRequired={loginRequired} localOnly={localOnly} openMatchChat={openMatchChat} matchChatOpen={matchChatOpen} matchChatRoom={matchChatOpen?chatMatch?.room:undefined} openGroupMatchChat={openGroupMatchChat} closeMatchChat={closeMatchChat} headerNavigation={headerNavigation} p={p} boardVisible={boardVisible} matchFocused={matchFocused} matchMenuOpen={matchMenuOpen} onOpenMatchMenu={toggleMatchMenu} onCloseMatchMenu={()=>setMatchMenuOpen(false)} matchDetailsOpen={matchDetailsOpen} onCloseMatchDetails={()=>setDetailsMatch(null)} threadHeader={threadHeader} onThreadHeader={setThreadHeader} history={{...history,onScene}}/>}
       </ErrorBoundary>
       <BugReporter onFeedback={id=>{
         if(headerNavigation.current)headerNavigation.current.feedback(id);
