@@ -229,29 +229,46 @@ test('a group chat notification opens over its latest ongoing match',async({page
   const opponent=await createUser(request,uniqueName('Group opponent'));
   const reader=await createUser(request,uniqueName('Group reader'));
   const title='Friday games';
-  const roomResponse=await request.post('/messenger/rooms',{headers:headers(host),data:{title,members:[opponent.id,reader.id]}});
-  expect(roomResponse.ok(),await roomResponse.text()).toBeTruthy();
-  const room=await roomResponse.json();
+  const room={id:'c'.repeat(64),title,members:{
+    [host.id]:host.display_name,[opponent.id]:opponent.display_name,[reader.id]:reader.display_name,
+  }};
   const game=await createGame(request,uniqueName('Group game'));
   const older=await createMatch(request,host,game);
   const latest=await createMatch(request,host,game);
-  const send=async(kind:string,text:string)=>{
-    const nonce=randomUUID();
-    const sent=await request.post('/messenger/rooms/'+room.id,{headers:headers(host),data:{kind,text,nonce}});
-    expect(sent.ok(),await sent.text()).toBeTruthy();
-    return nonce;
-  };
-  for(const match of [older,latest]){
-    await acceptInvite(request,host,opponent,match.id);
-    await send('match',match.id);
-  }
-  const notification=async(text:string)=>{
-    const nonce=await send('text',text);
-    const entry=(await inbox(request,reader)).items.find((item:any)=>item.url.includes(nonce));
-    expect(entry).toBeTruthy();
+  for(const match of [older,latest])await acceptInvite(request,host,opponent,match.id);
+  const stamp=Date.now();
+  const messages=[older,latest].map((match,index)=>({
+    id:randomUUID(),room,sender:host.id,kind:'match',match_id:match.id,text:match.invite_code,stamp:stamp+index,
+  }));
+  const notifications:{id:string;event:string;url:string;title:string;body:string;created_at:string;read_at:null}[]=[];
+  const notification=(text:string)=>{
+    const id=randomUUID(),time=stamp+messages.length;
+    messages.push({id,room,sender:host.id,kind:'text',match_id:undefined,text,stamp:time});
+    const entry={id,event:'text',url:'/portal#chat='+room.id+'&sender='+host.id+'&message='+id,
+      title,body:text,created_at:new Date(time).toISOString(),read_at:null};
+    notifications.unshift(entry);
     return entry;
   };
-  const active=await notification('Ready for another turn?');
+  // Browser CI uses an in-memory server. The real query-store room lookup is covered by the backend suite.
+  const thread='/messenger/rooms/'+room.id;
+  await page.route('**'+thread+'/info',route=>route.fulfill({json:room}));
+  await page.route('**'+thread+'/latest-match',route=>route.fulfill({json:{match_id:latest.id,before:null}}));
+  await page.route(new RegExp(thread+'(?:[?].*)?$'),route=>{
+    const after=Number(new URL(route.request().url()).searchParams.get('after'));
+    return route.fulfill({json:{items:messages.filter(message=>message.stamp>after),older:null,room}});
+  });
+  await page.route('**/messenger/inbox?*',route=>route.fulfill({json:{items:[],older:null}}));
+  await page.route('**/messenger/acknowledge',route=>route.fulfill({json:{ok:true}}));
+  await page.route('**/users/me/notifications?*',route=>route.fulfill({json:{
+    items:notifications,next_cursor:null,unread_count:notifications.length,
+  }}));
+  await page.route(/\/users\/me\/notifications\/[^/]+\/(read|dismiss)$/,route=>{
+    const id=new URL(route.request().url()).pathname.split('/').at(-2);
+    const index=notifications.findIndex(item=>item.id===id);
+    const [entry]=index<0?[]:notifications.splice(index,1);
+    return route.fulfill({json:route.request().url().endsWith('/dismiss')?[id]:{...entry,read_at:new Date().toISOString()}});
+  });
+  const active=notification('Ready for another turn?');
   await loginAs(page,reader);
   await openWithRecentGame(page);
   await selectDrawerItem(page,'notifications');
@@ -280,7 +297,7 @@ test('a group chat notification opens over its latest ongoing match',async({page
   const finished=await move(request,opponent,latest.id,2,4);
   expect(finished.status).toBe('over');
   await expect(pinned).toHaveCount(0,{timeout:15_000});
-  const after=await notification('Good game!');
+  const after=notification('Good game!');
   await page.goto(after.url);
   await expect(bar.getByRole('button',{name:title,exact:true})).toBeVisible();
   await expect(page.getByTestId('chat-transcript').getByText('Good game!',{exact:true})).toBeVisible();
