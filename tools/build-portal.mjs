@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
-import {readFileSync,writeFileSync,readdirSync,mkdirSync,renameSync,rmSync} from 'node:fs';
+import {readFileSync,writeFileSync,readdirSync,mkdirSync,realpathSync,renameSync,rmSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {preparePortalWebAssets,renderPortalServiceWorker} from './portal-web-assets.mjs';
@@ -10,8 +10,17 @@ const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 await import('./build-site-bug-capture.mjs');
 const app=path.join(root,'frontends/portal'),destination=path.join(root,'static/app');
 const out=path.join(app,'.expo',`web-build-${process.pid}`);
-const build=spawnSync(process.execPath,[path.join(app,'node_modules/expo/bin/cli'),'export','--platform','web','--output-dir',out],{cwd:app,stdio:'inherit',env:{...process.env,CI:'1'}});
+const mapDirectory=process.env.BUILDPLAY_PORTAL_SOURCE_MAPS;
+const walk=(directory)=>readdirSync(directory,{withFileTypes:true}).flatMap(item=>item.isDirectory()?walk(path.join(directory,item.name)):[path.join(directory,item.name)]);
+const mapOptions=mapDirectory?['--source-maps','external']:[];
+const build=spawnSync(process.execPath,[path.join(app,'node_modules/expo/bin/cli'),'export','--platform','web',...mapOptions,'--output-dir',out],{cwd:app,stdio:'inherit',env:{...process.env,CI:'1'}});
 if(build.status!==0)process.exit(build.status||1);
+for(const file of walk(out).filter(file=>file.endsWith('.js'))){
+  const source=readFileSync(file,'utf8');
+  const publicSource=source.replace(/^[\t ]*\/\/[#@][\t ]*sourceMappingURL=[^\r\n]*/gm,'');
+  if(source!==publicSource)writeFileSync(file,publicSource);
+}
+const readMap=file=>JSON.parse(readFileSync(file+'.map','utf8'));
 let html=readFileSync(path.join(out,'index.html'),'utf8');
 // A missing runtime must not let a dependent script execute and report
 // secondary exceptions before startup recovery can replace the stale shell.
@@ -20,10 +29,21 @@ let html=readFileSync(path.join(out,'index.html'),'utf8');
 const entryTags=[...html.matchAll(/<script src="(\/static\/app\/_expo\/static\/js\/web\/[\w.-]+\.js)" defer><\/script>/g)];
 if (entryTags.length>1) {
   const files=entryTags.map(([,url])=>path.join(out,url.slice('/static/app/'.length)));
-  const source=files.map(file=>readFileSync(file,'utf8')).join('\n;\n');
+  const parts=files.map(file=>readFileSync(file,'utf8'));
+  const source=parts.join('\n;\n');
   const hash=createHash('sha256').update(source).digest('hex').slice(0,32);
   const name='index-'+hash+'.js';
-  writeFileSync(path.join(path.dirname(files[0]),name),source);
+  const combined=path.join(path.dirname(files[0]),name);
+  writeFileSync(combined,source);
+  if(mapDirectory){
+    let line=0;
+    const sections=files.map((file,index)=>{
+      const section={offset:{line,column:0},map:readMap(file)};
+      line+=parts[index].split(/\r\n|[\n\r\u2028\u2029]/).length+1;
+      return section;
+    });
+    writeFileSync(combined+'.map',JSON.stringify({version:3,file:name,sections}));
+  }
   const url=path.posix.join(path.posix.dirname(entryTags[0][1]),name);
   html=html.replace(entryTags[0][0],'<script src="'+url+'" defer></script>');
   for(const [tag] of entryTags.slice(1))html=html.replace(tag,'');
@@ -41,7 +61,6 @@ writeFileSync(path.join(out,'index.html'),html);
 const scripts=[...html.matchAll(/<script[^>]+src="([^"]+)"/g)].map(match=>match[1]);
 const styles=[...html.matchAll(/<link[^>]+href="([^"]+\.css[^\"]*)"/g)].map(match=>match[1]);
 if(scripts.length!==1||scripts.some(url=>!url.startsWith('/static/app/')))throw new Error('Web export must use /static/app for all entry scripts');
-const walk=(directory)=>readdirSync(directory,{withFileTypes:true}).flatMap(item=>item.isDirectory()?walk(path.join(directory,item.name)):[path.join(directory,item.name)]);
 // The service worker precaches both files, but only login belongs in HTML.
 const chunks=walk(out).map(file=>'/static/app/'+path.relative(out,file).split(path.sep).join('/')).filter(url=>url.startsWith('/static/app/_expo/static/js/web/') && url.endsWith('.js') && !scripts.includes(url));
 if (chunks.length!==1 || !chunks[0].includes('/portalSite-')) {
@@ -67,7 +86,23 @@ writeFileSync(path.join(out,'compat.js'),`window.buildPlayPreviewScripts=(async(
 })();`);
 writeFileSync(path.join(out,'manifest.webmanifest'),JSON.stringify({id:'/static/portal.html',name:'BuildPlay',short_name:'BuildPlay',start_url:'/portal',scope:'/',share_target:{action:'/portal/share',method:'POST',enctype:'multipart/form-data',params:{title:'title',text:'text',url:'url',files:[{name:'files',accept:['image/*','video/*','audio/*','application/pdf','text/plain']}]}},display:'standalone',background_color:'#10141f',theme_color:'#10141f',icons:[{src:'/static/portal-icon-192.png',sizes:'192x192',type:'image/png'},{src:'/static/portal-icon-512.png',sizes:'512x512',type:'image/png'}]}));
 const gitRevision=spawnSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'});
-writeFileSync(path.join(out,'version.json'),JSON.stringify({version:'2.0.0',commit:process.env.GITHUB_SHA||gitRevision.stdout.trim()}));
+const commit=process.env.GITHUB_SHA||gitRevision.stdout.trim();
+writeFileSync(path.join(out,'version.json'),JSON.stringify({version:'2.0.0',commit}));
+if(mapDirectory){
+  const requested=path.resolve(mapDirectory);
+  const privatePath=path.join(realpathSync(path.dirname(requested)),path.basename(requested));
+  const relative=path.relative(realpathSync(root),privatePath);
+  if(!relative.startsWith('..'+path.sep))throw new Error('Write Portal source maps outside the checkout');
+  mkdirSync(privatePath,{mode:0o700});
+  const files=[...scripts,...chunks].map(url=>{
+    const file=path.join(out,url.slice('/static/app/'.length));
+    const name=path.basename(file)+'.map';
+    const map=readMap(file);
+    writeFileSync(path.join(privatePath,name),JSON.stringify(map),{mode:0o600,flag:'wx'});
+    return {url,name,sha256:createHash('sha256').update(readFileSync(file)).digest('hex')};
+  });
+  writeFileSync(path.join(privatePath,'manifest.json'),JSON.stringify({commit,files}),{mode:0o600,flag:'wx'});
+}
 const {cache,assets,versionedAssets}=preparePortalWebAssets({output:out,staticDirectory:path.join(root,'static')});
 writeFileSync(path.join(out,'worker.js'),renderPortalServiceWorker({cache,assets,versionedAssets}));
 console.log(`Shared portal exported: ${assets.length+versionedAssets.length} files, cache ${cache}`);
@@ -75,7 +110,7 @@ console.log(`Shared portal exported: ${assets.length+versionedAssets.length} fil
 // tests can finish loading an earlier bundle while a local rebuild is running.
 mkdirSync(destination,{recursive:true});
 const entries=new Set(['index.html','entry.json','compat.js','manifest.webmanifest','worker.js','version.json']);
-const outputFiles=walk(out);
+const outputFiles=walk(out).filter(file=>!file.toLowerCase().endsWith('.map'));
 for(const file of outputFiles){
   if(/\.(js|html)$/.test(file)&&/googletagmanager\.com|google-analytics\.com|app-measurement\.com/i.test(readFileSync(file,'utf8'))){
     throw new Error('Unexpected tracking endpoint in '+path.relative(out,file));

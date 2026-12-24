@@ -84,6 +84,7 @@ jobs:
                   assert not path.is_absolute() and path.parts[0] == 'app' and '..' not in path.parts and '\\' not in item.name
                   assert item.name.rstrip('/') == str(path), 'Archive paths must be canonical'
                   assert item.isfile() or item.isdir(), 'Links and special files are forbidden'
+                  assert path.suffix.lower() != '.map', 'Source maps are private'
               assert tar.getmember('app').isdir()
               for required in ('app/version.json', 'app/entry.json', 'app/index.html'):
                   assert tar.getmember(required).isfile()

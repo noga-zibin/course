@@ -5,6 +5,7 @@ from html.parser import HTMLParser
 import json
 import re
 import time
+from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 # This synthetic code exercises the match HTML route without opening a match.
@@ -57,7 +58,8 @@ def verify_startup(origin, revision):
     page = ScriptSources()
     page.feed(read(MATCH_SHELL, {"text/html"}).decode())
     page.close()
-    current = manifest("entry")["scripts"]
+    entry = manifest("entry")
+    current = entry["scripts"]
     if not current or not set(current).issubset(page.urls):
         raise ValueError("The match page is missing current Portal entry scripts")
     retained = manifest("previous-entry")["scripts"]
@@ -66,6 +68,15 @@ def verify_startup(origin, revision):
         if not STATIC_SCRIPT.fullmatch(url):
             raise ValueError("The Portal referenced an unexpected script URL")
         read(url, JAVASCRIPT_TYPES)
+    for url in dict.fromkeys(current + retained + entry.get("chunks", [])):
+        if not STATIC_SCRIPT.fullmatch(url) or "?" in url:
+            raise ValueError("The Portal referenced an unexpected bundle URL")
+        try:
+            with opener.open(origin + url + ".map", timeout=15):
+                raise ValueError(f"A Portal source map is publicly served at {url}.map")
+        except HTTPError as error:
+            if error.code not in {403, 404}:
+                raise ValueError(f"Unexpected HTTP {error.code} while checking Portal source-map privacy") from error
     if manifest("version")["commit"] != revision:
         raise ValueError("The public web build changed during startup verification")
     return len(scripts)

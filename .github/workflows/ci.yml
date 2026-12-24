@@ -27,8 +27,14 @@ jobs:
       - run: npm --prefix frontends/portal ci
       - run: npm run typecheck:portal
       - run: npm run test:portal
-      - run: npm run build:portal
-      - run: tar -czf portal-web.tar.gz -C static app
+      - name: Build Portal and verify source-map isolation
+        run: |
+          set -euo pipefail
+          map_work=$(mktemp -d "$RUNNER_TEMP/portal-maps.XXXXXXXX")
+          trap 'rm -rf "$map_work"' EXIT
+          BUILDPLAY_PORTAL_SOURCE_MAPS="$map_work/maps" npm run build:portal
+          tar -czf portal-web.tar.gz -C static app
+          python3 deploy/check_portal_source_maps.py portal-web.tar.gz "$map_work/maps" "$GITHUB_SHA"
       - uses: actions/upload-artifact@v4
         with:
           name: BuildPlay-web

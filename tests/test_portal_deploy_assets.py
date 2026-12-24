@@ -1,8 +1,10 @@
 import functools
+import hashlib
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 import shutil
+import tarfile
 from threading import Thread
 from urllib.request import urlopen
 
@@ -10,8 +12,46 @@ from fastapi.testclient import TestClient
 import pytest
 
 from game_platform import api
+from game_platform.deploy.check_portal_source_maps import verified_bundle
 from game_platform.deploy.retain_portal_entry_scripts import RETENTION_SECONDS, retain_entry_scripts
 from game_platform.deploy.verify_portal_startup import MATCH_SHELL, ScriptSources, verify_startup
+
+
+def test_private_portal_maps_match_the_tested_release(tmp_path):
+    app = tmp_path / "app"
+    bundle_dir = app / "_expo/static/js/web"
+    bundle_dir.mkdir(parents=True)
+    private_maps = tmp_path / "private"
+    private_maps.mkdir()
+    archive = tmp_path / "web.tar.gz"
+    revision = "a" * 40
+    bundle = "b" * 32
+    filename = f"index-{bundle}.js"
+    script = f"/static/app/_expo/static/js/web/{filename}"
+    javascript = b"window.started = true;"
+    (bundle_dir / filename).write_bytes(javascript)
+    (app / "entry.json").write_text(json.dumps({"scripts": [script], "chunks": []}))
+    (app / "version.json").write_text(json.dumps({"commit": revision}))
+    map_file = private_maps / (filename + ".map")
+    map_file.write_text(json.dumps({"version": 3, "mappings": "AAAA", "sources": ["startup.ts"], "names": []}))
+    (private_maps / "manifest.json").write_text(json.dumps({"commit": revision, "files": [{
+        "url": script, "name": map_file.name, "sha256": hashlib.sha256(javascript).hexdigest(),
+    }]}))
+
+    def package():
+        with tarfile.open(archive, "w:gz") as output:
+            output.add(app, arcname="app")
+
+    package()
+    assert verified_bundle(archive, private_maps, revision) == bundle
+    (bundle_dir / filename).write_bytes(b"window.started = false;")
+    package()
+    with pytest.raises(ValueError, match="differs from the tested artifact"):
+        verified_bundle(archive, private_maps, revision)
+    shutil.copyfile(map_file, bundle_dir / map_file.name)
+    package()
+    with pytest.raises(ValueError, match="public artifact contains a source map"):
+        verified_bundle(archive, private_maps, revision)
 
 
 def test_portal_deploy_keeps_two_previous_hashed_entry_scripts(tmp_path):
@@ -227,6 +267,12 @@ def test_portal_startup_gate_across_asset_cutover(tmp_path):
             for url in cached_page.urls:
                 with urlopen(origin + url) as response:
                     assert response.status == 200
+
+            leaked_map = new / (new_url.removeprefix("/static/app/") + ".map")
+            leaked_map.write_text('{}')
+            with pytest.raises(ValueError, match="source map is publicly served"):
+                verify_startup(origin, "new")
+            leaked_map.unlink()
 
             second_script = new / second_url.removeprefix("/static/app/")
             second_script.unlink()
