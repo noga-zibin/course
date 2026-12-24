@@ -20,7 +20,12 @@ export function ReviewPressable(props){
     registry.add(item);
     return ()=>registry.delete(item);
   });
-  return <Pressable {...props}/>;
+  if(props.testID!=='daily-seed-play')return <Pressable {...props}/>;
+  const onLayout=globalThis.reviewDailyChallenge;
+  return <Pressable {...props} onLayout={event=>{
+    props.onLayout?.(event);
+    onLayout?.(event);
+  }}/>;
 }
 export function ReviewInput(props){
   useLayoutEffect(()=>{

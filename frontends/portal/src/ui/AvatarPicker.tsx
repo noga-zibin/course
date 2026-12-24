@@ -96,7 +96,7 @@ function PictureGrid({choices, absolute, choose}: {
       const position = pending.indexOf(index);
       const retry = failed.includes(index);
       const disabled = !entry.owned || position >= 0;
-      const label = entry.name || `${copyText('Profile picture')} ${index + 1}`;
+      const label = entry.name || (entry.selected ? copyText('Current picture') : `${copyText('Profile picture')} ${index + 1}`);
       return <Pressable
         key={entry.picture_url}
         testID={`avatar-choice-${entry.picture_url}`}

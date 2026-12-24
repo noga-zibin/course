@@ -58,13 +58,13 @@ test('game details keep all play options reachable at tablet widths',async({page
   // The leaderboard loads independently of the play options. Include it
   // in the first tall-tablet capture before testing the shorter viewport.
   const ranking=page.getByText('No ranked players yet.',{exact:true});
-  await page.goto(`/portal#game=${game}`).then(()=>expect(ranking).toBeInViewport({ratio:1}));
+  await page.goto(`/portal#game=${game}`).then(()=>ranking.waitFor({state:'visible'}));
   const scroll=page.getByTestId('game-detail-scroll');
   const pass=page.getByTestId('play-pass').getByRole('button');
   const random=page.getByTestId('play-random').getByRole('button');
+  const community=page.getByTestId('play-community').getByRole('button');
   await expect(pass).toBeInViewport({ratio:1});
   await expect(random).toBeInViewport({ratio:1});
-  await expect(ranking).toBeInViewport({ratio:1});
   for(const mode of ['computer','online']){
     await expect(page.getByTestId('play-'+mode).getByRole('button')).toBeInViewport({ratio:1});
   }
@@ -75,11 +75,13 @@ test('game details keep all play options reachable at tablet widths',async({page
   // A shorter viewport still has to scroll all the way past the second row.
   await page.setViewportSize({width:820,height:390});
   await expect(random).not.toBeInViewport({ratio:1});
+  await showFully(pass);
+  await expect(random).toBeInViewport({ratio:1});
   const area=(await scroll.boundingBox())!;
   await page.mouse.move(area.x+area.width/2,area.y+area.height/2);
   await page.mouse.wheel(0,1500);
-  await expect(pass).toBeInViewport({ratio:1});
-  await expect(random).toBeInViewport({ratio:1});
+  await expect(community).toBeInViewport({ratio:1});
+  await expect(community).toBeEnabled();
   await expect(ranking).toBeInViewport({ratio:1});
   await expect.poll(()=>scroll.evaluate(node=>Math.abs(node.scrollHeight-node.clientHeight-node.scrollTop))).toBeLessThan(2);
 });

@@ -8,6 +8,7 @@ import {colors} from './src/ui/components';
 import {createCases} from './pairedCases';
 import {Extra} from './extra';
 import groups from './cases.json';
+import animals from './animals.json';
 import {removeItem} from './src/platform/storage';
 import {WELCOME_BACK_SHOWN_KEY} from './src/core/daily';
 
@@ -90,6 +91,10 @@ export default function Paired(){
         globalThis.reviewAvatar=(url,onLoaded)=>()=>{
           onLoaded?.();
           avatars.add(url);
+        };
+        let dailyChallengeLayout=false;
+        globalThis.reviewDailyChallenge=({nativeEvent:{layout}})=>{
+          dailyChallengeLayout=layout.width>0&&layout.height>0;
         };
         const recipientGroups=new Set();
         globalThis.reviewRecipientGroup=label=>({nativeEvent:{layout}})=>{
@@ -232,7 +237,7 @@ export default function Paired(){
           await waitForLayout(()=>registered('Play Tic-tac-toe'),'visible catalog card');
         }
         if(state==='catalog'||state.startsWith('today-')){
-          await waitForLayout(()=>registered('daily-seed-play')&&
+          await waitForLayout(()=>dailyChallengeLayout&&buttonReady('daily-seed-play')&&
             registered('Share result')===(state==='today-ranked'),'daily challenge and result');
         }
         if(state.startsWith('calls')&&state!=='calls-empty')await waitForLayout(
@@ -262,15 +267,17 @@ export default function Paired(){
         if(state==='tutorial')await waitForStep(1);
         if(key==='platform-edge-edit'){
           const portrait='account-avatar-button';
+          const pictures=[animals.ant,animals.bat];
+          const choices=pictures.map(url=>'avatar-choice-'+url);
           await waitForDialogs();
-          await waitForLayout(()=>buttonReady(portrait)&&!registered('Current picture')&&
-            !registered('Profile picture'),'collapsed profile picture picker');
+          await waitForLayout(()=>buttonReady(portrait)&&choices.every(choice=>!registered(choice)),
+            'collapsed profile picture picker');
           await activate(portrait);
-          await waitForLayout(()=>avatars.size===2&&buttonReady('Current picture')&&
-            buttonReady('Profile picture'),'both decoded account pictures and enabled choices');
+          await waitForLayout(()=>pictures.every(url=>avatars.has(url))&&choices.every(choice=>buttonReady(choice)),
+            'both decoded account pictures and enabled choices');
           await activate(portrait);
-          await waitForLayout(()=>buttonReady(portrait)&&!registered('Current picture')&&
-            !registered('Profile picture'),'closed profile picture picker');
+          await waitForLayout(()=>buttonReady(portrait)&&choices.every(choice=>!registered(choice)),
+            'closed profile picture picker');
         }
         if(state.startsWith('shop')&&commands[0]==='More'){
           // The menu can register while the Store underneath it still shows
@@ -529,10 +536,10 @@ export default function Paired(){
         // These layouts can arrive before their rating text, reaction
         // animations and store labels reach the native compositor. Start the
         // settle interval only after that render has had a frame to paint.
-        if(Platform.OS!=='web'&&['ready','platform-edge-analytics','platform-edge-stakes','platform-reactions',
+        if(Platform.OS!=='web'&&(state.startsWith('today-')||['ready','platform-edge-analytics','platform-edge-stakes','platform-reactions',
           'shop','shop+Manage equipped items','platform-edge-region+Choose phone country or region',
           'messages+New chat','platform-edge-download','shop-partial+More+Collections',
-          'seed-ranked','platform-saved-record','platform-edge-analytics-error'].includes(key)){
+          'seed-ranked','platform-saved-record','platform-edge-analytics-error'].includes(key))){
           await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
         }
         await delay(state.startsWith('reader-')?900:state==='tutorial'?1500:420);

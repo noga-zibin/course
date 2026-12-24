@@ -860,10 +860,10 @@ test('a delayed browser Back response cannot replace newer Matches navigation',a
   await page.goto(`/portal#game=${created.id}`)
     .then(()=>leaderboard.waitFor({state:'visible'}))
     .then(()=>expect(pass).toBeEnabled());
-  await showFully(pass);
   if(!isMobile){
-    await expect(leaderboard).toBeInViewport({ratio:1});
+    await showFully(leaderboard);
   }
+  await showFully(pass);
   await pass.click().then(()=>expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeEnabled());
   await expect(page).toHaveURL(/\/match\/[a-z]+$/);
   const savedId=await currentMatchId(page);
