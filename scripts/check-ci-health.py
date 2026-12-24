@@ -114,6 +114,18 @@ def job(run, name):
                  if item["name"] == name), None)
 
 
+def latest_play_upload(runs):
+    for run in runs:
+        if run["conclusion"] != "success":
+            continue
+        upload = job(run, "Upload BuildPlay to Play internal testing")
+        if upload and upload["conclusion"] == "success" and any(
+                step["name"] == "Publish internal testing release" and step["conclusion"] == "success"
+                for step in upload["steps"]):
+            return run
+    return None
+
+
 def delivery_job(run, name):
     result = job(run, name)
     if not result or result["conclusion"] != "success":
@@ -343,12 +355,22 @@ def main():
             continue
         destination = "TestFlight" if workflow == "portal-apps.yml" else "Google Play internal"
         verifier = check_testflight if workflow == "portal-apps.yml" else check_play
-        if not current or current["status"] != "completed" or age(current) < timedelta(minutes=3):
+        delivery = current
+        if workflow == "play-aab.yml" and (not current or current["status"] == "completed"):
+            # Artifact-only runs provide native CI coverage but do not replace the internal release.
+            delivery = latest_play_upload(runs)
+            if not delivery:
+                print(f"{destination}: no successful upload in recent runs.", flush=True)
+                continue
+            if delivery != current:
+                destination += " (last successful upload)"
+        if not delivery or delivery["status"] != "completed" or age(delivery) < timedelta(minutes=3):
             print(f"{destination}: awaiting native CI completion and the three-minute grace period.", flush=True)
             continue
-        if not report(destination, lambda: verifier(current, args.credentials)):
-            if current["conclusion"] == "success" and age(current) > timedelta(minutes=20):
-                problems[f"delivery-{key}"] = f"{destination} failed live verification after {current['html_url']}."
+        if not report(destination, lambda: verifier(delivery, args.credentials)):
+            if delivery["conclusion"] == "success" and age(delivery) > timedelta(minutes=20):
+                delivery_key = f"{delivery['id']}-{delivery['run_attempt']}"
+                problems[f"delivery-{delivery_key}"] = f"{destination} failed live verification after {delivery['html_url']}."
 
     if args.repair:
         repair(problems, args.workspace, args.state)

@@ -45,6 +45,22 @@ def test_portal_run_stays_current_for_browser_only_changes(monitor, tmp_path, mo
     assert monitor.latest_run([run], mixed, monitor.PORTAL_INPUTS) is None
 
 
+def test_play_live_verification_uses_latest_run_that_published(monitor, monkeypatch):
+    artifact_only, superseded, published = [
+        {"id": run_id, "conclusion": "success"} for run_id in (3, 2, 1)
+    ]
+    publish_step = "Publish internal testing release"
+    jobs = {
+        3: {"conclusion": "skipped", "steps": []},
+        2: {"conclusion": "success", "steps": [{"name": publish_step, "conclusion": "skipped"}]},
+        1: {"conclusion": "success", "steps": [{"name": publish_step, "conclusion": "success"}]},
+    }
+    monkeypatch.setattr(monitor, "job", lambda run, name: jobs[run["id"]])
+
+    assert monitor.latest_play_upload([artifact_only, superseded, published]) == published
+    assert monitor.latest_play_upload([artifact_only, superseded]) is None
+
+
 @pytest.mark.parametrize("upload_hour, expected", [(10, "426.1"), (11, "426.2"), (12, "426.3")])
 def test_versions_use_attempt_that_executed_job(monitor, monkeypatch, upload_hour, expected):
 
