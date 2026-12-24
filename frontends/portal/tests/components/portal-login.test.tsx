@@ -9,13 +9,13 @@ import {warmSiteAfterLogin} from '../../src/ui/destinations';
 const mockCatalog=jest.fn(()=>null);
 const mockLoadCatalog=jest.fn();
 
-jest.mock('../../src/core', () => ({usePortal: jest.fn()}));
+jest.mock('../../src/core', () => ({usePortal: jest.fn(), MatchNoLongerExistsError: class extends Error {}}));
 jest.mock('../../../../static/shared/bug-report-outbox.js', () => ({
   createOutbox: () => ({decision: async () => null}),
 }));
 jest.mock('../../src/ui/activity-timestamp', () => ({}));
 jest.mock('../../src/nativeLaunch', () => ({nativeLaunch: async () => ({url: null})}));
-jest.mock('../../src/platform/storage', () => ({}));
+jest.mock('../../src/platform/storage', () => ({getItem: async () => null}));
 jest.mock('../../src/platform/alert-sound', () => ({prepareAlertSounds: () => {}}));
 jest.mock('../../src/platform/chat-share', () => ({}));
 jest.mock('../../src/ui/useNotificationDelivery', () => ({useNotificationDelivery: () => ({})}));
@@ -35,7 +35,7 @@ test('native launch and logout show only required login until a player session e
   const state = {
     ready: false, account: null, accounts: [], notifications: [], localMatches: [],
     baseUrl: 'https://buildplay.fun', locale: 'en', selectedMatch: null, replayIndex: null,
-    network: false, notificationPrompt: false, actions: {refreshNotifications: async () => {}},
+    network: false, notificationPrompt: false, actions: {bootstrap: async () => {}, refreshNotifications: async () => {}},
     authConfig: {email_login_enabled: true, phone_login_enabled: true, oauth_providers: ['apple']},
   };
   const session = (account: {id: string} | null) => {
@@ -103,7 +103,7 @@ test('a saved native session skips login and waits for local restore before moun
   const state={
     account:{id:'returning'}, accounts:[], notifications:[], localMatches:[],
     baseUrl:'https://buildplay.fun', locale:'en', selectedMatch:null, replayIndex:null,
-    network:false, notificationPrompt:false, actions:{refreshNotifications:async()=>{}},
+    network:false, notificationPrompt:false, actions:{bootstrap:async()=>{},refreshNotifications:async()=>{}},
   };
   const restore=(ready:boolean)=>jest.mocked(usePortal).mockReturnValue({...state,ready} as unknown as ReturnType<typeof usePortal>);
   jest.mocked(BugButton).mockClear();
