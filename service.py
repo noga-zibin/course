@@ -8317,7 +8317,7 @@ class GamePlatform:
             return {
                 "picture_url": user.picture_url,
                 "catalog": [
-                    {"picture_url": picture,
+                    {"picture_url": picture, "name": avatars.picture_name(picture),
                      "owned": picture in avatars.current.users or picture in owned_pictures,
                      "selected": picture == user.picture_url}
                     for picture in (*avatars.current.users, *STORE_AVATARS)

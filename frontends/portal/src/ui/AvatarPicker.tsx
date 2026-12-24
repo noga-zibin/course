@@ -96,12 +96,13 @@ function PictureGrid({choices, absolute, choose}: {
       const position = pending.indexOf(index);
       const retry = failed.includes(index);
       const disabled = !entry.owned || position >= 0;
-      const label = entry.selected ? copyText('Current picture') : copyText('Profile picture');
+      const label = entry.name || `${copyText('Profile picture')} ${index + 1}`;
       return <Pressable
         key={entry.picture_url}
         testID={`avatar-choice-${entry.picture_url}`}
         accessibilityRole="button"
-        accessibilityLabel={retry ? copyText('Retry') : label}
+        accessibilityLabel={label}
+        accessibilityHint={retry ? copyText('Retry') : undefined}
         accessibilityState={{selected: entry.selected, disabled}}
         disabled={disabled}
         onPress={() => {

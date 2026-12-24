@@ -52,6 +52,14 @@ def user_avatar(picture_url: str) -> str:
     return random_user_avatar()
 
 
+def picture_name(picture_url: str) -> str:
+    file = picture_url.removeprefix("/static/avatars/")
+    image = current.images.get(file)
+    if image and image.name.strip():
+        return image.name.strip()
+    return Path(file).stem.replace("-", " ").capitalize()
+
+
 # Saved pictures are stable paths, including after a new PNG replaces an old one.
 # Retired items stay resolvable. Only enabled, non-store pictures can be assigned.
 class Image(BaseModel):

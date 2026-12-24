@@ -476,11 +476,11 @@ test('match menu opens inbox and account while the bug form opens from the heade
     return route.fulfill({json:{
       picture_url:pictureUrl,
       catalog:[
-        {picture_url:avatar,owned:true,selected:pictureUrl===avatar},
+        {picture_url:avatar,name:'Puppy with a bow tie',owned:true,selected:pictureUrl===avatar},
         {picture_url:avatar+'#locked',owned:false,selected:false},
         ...Array.from({length:98},(_,index)=>{
           const url=avatar+'#owned-'+index;
-          return {picture_url:url,owned:true,selected:pictureUrl===url};
+          return {picture_url:url,name:`Avatar ${index + 1}`,owned:true,selected:pictureUrl===url};
         }),
       ],
     }});
@@ -522,15 +522,19 @@ test('match menu opens inbox and account while the bug form opens from the heade
   await expect(portrait).toHaveAttribute('aria-expanded','true');
   await expect(avatars.getByRole('heading',{name:'Change profile picture',exact:true})).toBeVisible();
   const choices = avatars.locator('[data-testid^="avatar-choice-"]');
-  await expect(avatars.getByRole('button',{name:'Current picture',exact:true})).toBeVisible();
+  await expect(avatars.getByRole('button',{name:'Puppy with a bow tie',exact:true})).toHaveAttribute('aria-selected','true');
   await expect(avatars.getByTestId('avatar-choice-'+avatar+'#locked')).toHaveCount(0);
   await expect(choices).toHaveCount(9);
   await expect(avatars.getByRole('button', {name: /^(Next|Previous) page$/})).toHaveCount(0);
   const choiceIds = () => choices.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-testid')));
   const initialChoices = await choiceIds();
   expect(new Set(initialChoices).size).toBe(9);
+  const labels = await choices.evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label')));
+  expect(new Set(labels).size).toBe(9);
+  expect(labels[1]).toMatch(/^Avatar \d+$/);
   await choices.nth(1).click();
-  await expect(choices.nth(1)).toHaveAccessibleName('Current picture');
+  await expect(choices.nth(1)).toHaveAccessibleName(labels[1]!);
+  await expect(choices.nth(1)).toHaveAttribute('aria-selected','true');
   expect(await choiceIds()).toEqual(initialChoices);
   await expect(portrait.locator('img')).toHaveAttribute('src',initialChoices[1]!.replace('avatar-choice-',''));
   await expect(page.getByTestId('bug-report-button')).toHaveCount(0);

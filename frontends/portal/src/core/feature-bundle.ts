@@ -43,6 +43,7 @@ export interface DailyPanelData {
 
 export interface AvatarCatalogEntry {
   picture_url: string;
+  name?: string;
   owned: boolean;
   selected: boolean;
 }
