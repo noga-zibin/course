@@ -1,4 +1,6 @@
 """Render rehearsed scenes for visual review without exposing the host to the author."""
+import base64
+import hashlib
 import json
 import logging
 from pathlib import Path
@@ -13,6 +15,7 @@ GAMEPLAY_VIEWPORTS = (
     (390, 844), (844, 390),  # iPhone 14
     (820, 1180), (1180, 820),  # iPad
 )
+MAX_RETAINED_JPEG_BYTES = 256 * 1024
 logger = logging.getLogger(__name__)
 
 
@@ -100,3 +103,33 @@ def review_input(spec, cover, snapshots, *, viewport=None):
         # A missing browser must not discard otherwise usable rules and presentation.
         logger.warning("Builder preview unavailable (%s)", type(error).__name__)
         return report, []
+
+
+def revision_previews(spec, cover, snapshots):
+    messages = {label: item["message"] for label, item in snapshots.items()}
+    report, images = review_input(spec, cover, messages, viewport=GAMEPLAY_VIEWPORTS[0])
+    frames = []
+    # The renderer also captures the cover. Retain only positions from the walkthrough.
+    for description, image in zip(report[1:], images[1:]):
+        label = description["sample"]
+        encoded = image["url"].removeprefix("data:image/jpeg;base64,")
+        if len(encoded) > 4 * ((MAX_RETAINED_JPEG_BYTES + 2) // 3):
+            continue
+        try:
+            jpeg = base64.b64decode(encoded, validate=True)
+        except ValueError:
+            continue
+        if (len(jpeg) > MAX_RETAINED_JPEG_BYTES or not jpeg.startswith(b"\xff\xd8")
+                or not jpeg.endswith(b"\xff\xd9")):
+            continue
+        message = messages[label]
+        scene = json.dumps(message["view"], sort_keys=True, separators=(",", ":"))
+        frames.append({"label": label, "viewport": description["size"], "seed": snapshots[label]["seed"],
+                       "ply": message["move_count"], "seat": message["my_player_index"],
+                       "scene_sha256": hashlib.sha256(scene.encode()).hexdigest(), "jpeg_base64": encoded})
+    saved = {frame["label"] for frame in frames}
+    missing = [label for label in snapshots if label not in saved]
+    status = "unavailable"
+    if frames:
+        status = "partial" if missing else "complete"
+    return {"source": "static_walkthrough_renderer", "status": status, "frames": frames, "missing": missing}

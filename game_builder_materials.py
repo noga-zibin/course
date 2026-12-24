@@ -14,7 +14,7 @@ from game_platform.game_builder_catalog import CARD_CATEGORIES
 from game_platform.game_logic import GameLogic, GameLogicError, InvalidMoveError
 from game_platform.game_testing import remember_path
 from game_platform.game_traces import MAX_MOVES_PER_MATCH
-from game_platform.game_walkthrough import _players
+from game_platform.game_walkthrough import _players, replay_walkthrough
 from game_platform.game_ui_actions import exercise_opening_bid, replay_actions, scene_event, ui_message
 
 
@@ -518,6 +518,28 @@ def complete(draft, rehearsal, captions, *, cover_svg, action_paths=None):
     }
 
 
+def revision_preview(draft):
+    """Project a few canonical walkthrough positions without changing its script."""
+    spec = draft["declarative_ui"]
+    ui = DeclarativeLogic(spec, draft_diagnostics=True)
+    schemas = {key: draft["unit_tests"][key + "_schema"] for key in ("state", "move", "view")}
+    public = draft.get("all_state_public", False)
+    snapshots = {}
+
+    def capture(label, logic, result, ctx, seed):
+        active = (result["turn"] or [None])[0]
+        seat = next((i for i, player in enumerate(ctx["players"]) if player["id"] == active), 0)
+        message = ui_message(logic, result, ctx, seat, seed, spec.get("strings"), public_rules_state=public)
+        scene = ui.reduce(message)["scene"]
+        snapshots[label] = {"message": {**message, "state": {}, "view": scene}, "seed": seed}
+
+    problems = replay_walkthrough(draft["server_code"], schemas, draft["walkthrough"],
+                                  draft["allowed_player_counts"], all_state_public=public, observe=capture)
+    if problems:
+        raise ValueError("Cannot render a preview of the canonical walkthrough")
+    return snapshots
+
+
 def main():
     from game_platform.game_builder_worker import restrict
     restrict(cpu_seconds=65)
@@ -525,6 +547,8 @@ def main():
     try:
         if data["operation"] == "rehearse":
             result = rehearse(data["draft"], regressions=data.get("regressions"))
+        elif data["operation"] == "revision_preview":
+            result = revision_preview(data["draft"])
         else:
             result = complete(data["draft"], data["rehearsal"], data["captions"],
                               cover_svg=data["cover_svg"], action_paths=data.get("action_paths"))

@@ -703,6 +703,71 @@ def test_card_choice_check_catches_button_only_move_lists():
     game_builder_materials.check_card_choices({"controls": [{"kind": "button"}]}, 16)
 
 
+def test_static_revision_previews_replay_exact_walkthrough_and_bound_retained_frames(monkeypatch):
+    from game_platform import game_builder_preview
+
+    draft = json.loads((game_builder.DOC_ROOT / "examples" / "agent-game.json").read_text())
+    scenes = game_builder_materials.revision_preview(draft)
+    labels = ["Opening position", "Finishing choice", "Finished match"]
+    assert list(scenes) == labels
+    assert [item["message"]["move_count"] for item in scenes.values()] == [0, 2, 3]
+    assert all(item["message"]["state"] == {} for item in scenes.values())
+    assert scenes["Finished match"]["message"]["status"] == "over"
+
+    jpeg = base64.b64encode(b"\xff\xd8synthetic-jpeg\xff\xd9").decode()
+    oversized = "A" * (game_builder_preview.MAX_RETAINED_JPEG_BYTES * 2)
+
+    def render(spec, cover, messages, *, viewport):
+        assert spec == draft["declarative_ui"]
+        assert cover == COVER_SVG
+        assert list(messages) == labels
+        assert viewport == game_builder_preview.GAMEPLAY_VIEWPORTS[0]
+        descriptions = [{"sample": label, "size": list(viewport)} for label in ("cover", *labels)]
+        images = [{"url": "data:image/jpeg;base64," + encoded}
+                  for encoded in (jpeg, jpeg, oversized, jpeg)]
+        return descriptions, images
+
+    monkeypatch.setattr(game_builder_preview, "review_input", render)
+    report = game_builder_preview.revision_previews(draft["declarative_ui"], COVER_SVG, scenes)
+    assert report["source"] == "static_walkthrough_renderer" and report["status"] == "partial"
+    assert report["missing"] == ["Finishing choice"]
+    assert [frame["label"] for frame in report["frames"]] == [labels[0], labels[-1]]
+    final = report["frames"][-1]
+    assert final["jpeg_base64"] == jpeg and final["ply"] == 3 and final["seat"] == 0
+    assert final["viewport"] == list(game_builder_preview.GAMEPLAY_VIEWPORTS[0])
+    assert len(final["scene_sha256"]) == 64
+
+
+@pytest.mark.parametrize("store_fails", [False, True])
+def test_unavailable_revision_previews_leave_operator_evidence(monkeypatch, store_fails):
+    agent = BuildAgent("builder", "http://127.0.0.1")
+    draft = json.loads((game_builder.DOC_ROOT / "examples" / "agent-game.json").read_text())
+    draft["all_state_public"] = False
+    status = []
+    platform = SimpleNamespace(_store=object())
+    binding = {"submission_id": "submission", "inputs_hash": "hash"}
+
+    def unavailable(operation, source):
+        assert operation == "revision_preview"
+        assert set(source["unit_tests"]) == {"state_schema", "move_schema", "view_schema"}
+        assert "images" not in source
+        raise OSError("worker unavailable")
+
+    def store(target, candidate, job, previews, *, kind):
+        assert target is platform._store and candidate == binding and job == "build"
+        assert kind == "revision_previews" and previews == {
+            "source": "static_walkthrough_renderer", "status": "unavailable", "frames": [],
+        }
+        if store_fails:
+            raise OSError("private store unavailable")
+
+    monkeypatch.setattr(agent, "draft_materials", unavailable)
+    monkeypatch.setattr(game_builder, "record_revision_evidence", store)
+    monkeypatch.setattr(game_builder, "trace_build", lambda _row, event, **meta: status.append((event, meta)))
+    agent.retain_revision_previews(platform, binding, {"id": "build"}, draft)
+    assert status == [("revision_previews", {"status": "store_failed" if store_fails else "unavailable", "frames": 0})]
+
+
 @pytest.mark.parametrize("length", [1, 2, 3, 4])
 def test_short_rehearsal_builds_and_replays_every_move_once(length):
     draft = json.loads((game_builder.DOC_ROOT / "examples" / "agent-game.json").read_text())

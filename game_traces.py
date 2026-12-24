@@ -476,17 +476,18 @@ def _read_chunks(store, doc_ref, count):
     return "".join(parts)
 
 
-def record_revision_evidence(store, binding, build_id, evidence):
-    """Keep passing synthetic mechanics evidence private and tied to the reviewed submission."""
+def record_revision_evidence(store, binding, build_id, evidence, *,
+                             kind: Literal["revision_evidence", "revision_previews"] = "revision_evidence"):
+    """Keep approved synthetic evidence private and tied to the reviewed submission."""
     submission_id = binding["submission_id"]
     with store.atomic():
         row = submission_by_id(store, submission_id)
         if (not row or not row.get("game_id") or not row.get("defer_publication")
                 or row.get("build_id") != build_id or row["inputs_hash"] != binding["inputs_hash"]):
             raise ValueError("The revision evidence belongs to a different submission")
-        ref = store.ref(TRACE_KIND, "revision-evidence:" + submission_id)
+        ref = store.ref(TRACE_KIND, kind.replace("_", "-") + ":" + submission_id)
         chunks = _write_chunks(store, ref, canonical_json(evidence))
-        store.raw_put(ref, {"kind": "revision_evidence", "game_id": row["game_id"],
+        store.raw_put(ref, {"kind": kind, "game_id": row["game_id"],
                             "submission_id": submission_id, "inputs_hash": row["inputs_hash"],
                             "chunks": chunks, "created_at": _now()})
 

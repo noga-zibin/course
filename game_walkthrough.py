@@ -27,7 +27,7 @@ def _players(count):
 
 
 def replay_walkthrough(server_code, game_schemas, walkthrough, allowed_player_counts, *,
-                       all_state_public=False):
+                       all_state_public=False, observe=None):
     """Replay [walkthrough] ({"steps": [{"text", "move"}, ...]}) against
     [server_code]. Returns a list of problems, each naming its step; an empty
     list means the walkthrough replays cleanly from the initial state."""
@@ -52,6 +52,8 @@ def replay_walkthrough(server_code, game_schemas, walkthrough, allowed_player_co
     problems = _check_views(logic, state, viewers, ctx, 'walkthrough step 1', seed)
     if problems:
         return problems
+    if observe is not None:
+        observe('Opening position', logic, result, ctx, seed)
     move_count = 0
     for index, step in enumerate(steps):
         label = f'walkthrough step {index + 1}'
@@ -62,6 +64,8 @@ def replay_walkthrough(server_code, game_schemas, walkthrough, allowed_player_co
             return [f'{label}: the game is already over, so this step\'s move cannot be played']
         if move_count < 3 and not step.get('text'):
             return [f'{label}: explain each of the first three moves']
+        if observe is not None and index == len(steps) - 1:
+            observe('Finishing choice', logic, result, {**ctx, 'move_count': move_count}, seed)
         mover = turn[0]
         try:
             result = logic.call('applyMove', state, mover, move,
@@ -82,6 +86,8 @@ def replay_walkthrough(server_code, game_schemas, walkthrough, allowed_player_co
         return ['the last walkthrough step must explain and play the finishing move']
     if turn is not None:
         return ['the finishing walkthrough move must end the match']
+    if observe is not None:
+        observe('Finished match', logic, result, {**ctx, 'move_count': move_count}, seed)
     return []
 
 

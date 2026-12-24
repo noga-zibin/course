@@ -38,7 +38,7 @@ from game_platform import agent_reference, game_builder_diagnostics as diagnosti
 from game_platform import agent_scratch
 from game_platform.game_builder_javascript import MAX_SOURCE_BYTES
 from game_platform.game_builder_mechanics import MAX_MECHANICS
-from game_platform.game_builder_preview import review_input
+from game_platform.game_builder_preview import review_input, revision_previews
 from game_platform.game_builder_source import CORE_TOOLS, CoreRepository, CoreSourceError
 from game_platform.game_builder_team import MAX_REVIEWS, MAX_SPECIALISTS, PRIVATE_DECISIONS, BuildTeam, digest
 from game_platform.game_builder_worker import environment as worker_environment
@@ -1075,6 +1075,24 @@ class BuildAgent:
             raise error
         return result["result"]
 
+    def retain_revision_previews(self, platform, binding, row, candidate):
+        try:
+            draft = {key: candidate[key] for key in ("server_code", "declarative_ui", "walkthrough",
+                                                     "allowed_player_counts", "all_state_public")}
+            draft["unit_tests"] = {key: candidate["unit_tests"][key]
+                                   for key in ("state_schema", "move_schema", "view_schema")}
+            scenes = self.draft_materials("revision_preview", draft)
+            previews = revision_previews(candidate["declarative_ui"], candidate["images"][0]["svg"], scenes)
+        except (BuildError, KeyError, OSError, TypeError, ValueError):
+            previews = {"source": "static_walkthrough_renderer", "status": "unavailable", "frames": []}
+        try:
+            record_revision_evidence(platform._store, binding, row["id"], previews, kind="revision_previews")
+        except Exception as exc:
+            logger.warning("Could not retain approved Build preview evidence (%s)", type(exc).__name__)
+            trace_build(row, "revision_previews", status="store_failed", frames=len(previews["frames"]))
+        else:
+            trace_build(row, "revision_previews", status=previews["status"], frames=len(previews["frames"]))
+
     def author(self, row, messages, platform, stage, published, *, catalog_review=None):
         instructions = (ISOLATION + "\n" + LEAD_CAPABILITIES + "\n\n" + INSTRUCTIONS + "\n\n" +
                         PHYSICAL_PLAY + "\n\n" + DESIGN_REVIEW + "\n\n" +
@@ -1559,6 +1577,8 @@ class BuildAgent:
                           **({"original_hash": team.revision["original_hash"]} if game_id else {}))
                     if revision_evidence is not None:
                         record_revision_evidence(platform._store, binding, row["id"], revision_evidence)
+                    if game_id and delegated:
+                        self.retain_revision_previews(platform, binding, row, candidate)
                     try:
                         report = self.game_api("/game-test/publish", body=binding)
                     except TransientBuildError:
