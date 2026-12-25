@@ -673,7 +673,8 @@ function Thread({onPreview,onPageBack,matchReactionId,shared,removeShared,reveal
         <Text style={{fontWeight:'800',color:colors.text,fontSize:18}}>•••</Text>
       </ChatIcon>
     </View>
-    {matchNavigation?.actions}
+    {/* Keep the transcript tall enough to read when the composer can open the emoji tray. */}
+    {!canChat&&matchNavigation?.actions}
     <Dialog visible={settings} title={heading} onClose={()=>setSettings(false)}>
       {settings&&direct&&<PlayerMatchActivity id={direct} onOpen={()=>setSettings(false)}/>}
       <Row>
@@ -759,8 +760,11 @@ function Thread({onPreview,onPageBack,matchReactionId,shared,removeShared,reveal
       </Row>
     </View>}
     {canChat&&(fill?!!queued.length&&<ScrollView style={s.threadOptions} contentContainerStyle={s.section} keyboardShouldPersistTaps="handled">{attachmentDrafts}</ScrollView>:attachmentDrafts)}
-    {(canChat||!!matchReactionId)&&animalsOpen&&(dockedMatchChat?
-      <ScrollView style={s.threadOptions} keyboardShouldPersistTaps="handled">{emojiPicker}</ScrollView>:emojiPicker)}
+    {(canChat||!!matchReactionId)&&animalsOpen&&(dockedMatchChat||matchNavigation?.actions?
+      <ScrollView style={s.threadOptions} keyboardShouldPersistTaps="handled">
+        {canChat&&matchNavigation?.actions}
+        {emojiPicker}
+      </ScrollView>:emojiPicker)}
     {/* A failed first read leaves permission unknown. Keep the draft visible
         without mounting any send, attachment or paste actions until recovery. */}
     {!communication&&!!feed.error&&<Row style={composerBarStyle}>

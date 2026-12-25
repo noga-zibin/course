@@ -502,6 +502,18 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
     expect(phoneChat.height).toBeLessThan(phoneBoard.height);
     await page.screenshot({path:info.outputPath('phone-match-chat.png')});
 
+    const emoji=chat.getByRole('button',{name:'Emoji',exact:true});
+    await expect(chat.getByTestId('reaction-picker')).toHaveCount(0);
+    await composer.focus();
+    await page.keyboard.press('Tab');
+    await expect(emoji).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(chat.getByRole('button',{name:'Laugh',exact:true})).toBeEnabled();
+    await expect(composer).toBeInViewport({ratio:1});
+    await expect(send).toBeInViewport({ratio:1});
+    await page.keyboard.press('Enter');
+    await expect(chat.getByTestId('reaction-picker')).toHaveCount(0);
+
     await composer.fill('Playing with chat open');
     await expand.click();
     await expect(board).toBeHidden();
