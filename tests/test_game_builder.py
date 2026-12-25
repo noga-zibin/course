@@ -1552,6 +1552,7 @@ def test_structured_move_body_receives_actor_id_and_seat(monkeypatch, local_id):
     """Run the assembled callbacks through the same QuickJS rehearsal as the builder."""
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
     rehearsals = []
+    aliases = ["Former Counter"]
     view_fields = [{"name": "seat", "definition": '{"type":"integer"}', "required": True}]
     # Private rules can derive the acting player's moves only when projecting
     # the hand, leaving an empty list in the stored state.
@@ -1565,6 +1566,7 @@ def test_structured_move_body_receives_actor_id_and_seat(monkeypatch, local_id):
 
     def materials(operation, draft, **details):
         assert operation == "rehearse"
+        assert draft["hidden_alternative_names"] == aliases
         if "incompleteBody" in draft["server_code"]:
             raise game_builder.BuildError("Fix the incomplete body")
         rehearsals.append(game_builder_materials.rehearse(draft))
@@ -1573,7 +1575,9 @@ def test_structured_move_body_receives_actor_id_and_seat(monkeypatch, local_id):
     def respond(_instructions, _prompt, *, advance, **_):
         prompt, schema = advance(json.dumps(example_plan()))
         assert schema is game_builder.RULE_STAGE and game_builder.RULE_BODY_BINDINGS in prompt
+        assert "hidden_alternative_names" in schema["required"]
         rules = dict(name="Example", description="Desc", rules="Rules", allowed_player_counts=[2],
+                     hidden_alternative_names=aliases,
                      all_state_public=False, state_fields=[], view_fields=view_fields, move_variants=[{"fields": []}],
                      helpers="", new_match="return {state: {legal_moves: []}, turn: [0]};",
                      apply_move=apply_move, computer_move="incompleteBody", random_move="", view_for=view_for)
@@ -1605,7 +1609,8 @@ def test_structured_move_body_receives_actor_id_and_seat(monkeypatch, local_id):
 
 
 def test_structured_display_recovers_metadata_but_validates_host_options():
-    metadata = dict(name="Example", description="Summary", category="board", rules="Rules")
+    metadata = dict(name="Example", description="Summary", category="board", rules="Rules",
+                    hidden_alternative_names=["Former Counter"])
     assert game_builder.authored_display(json.dumps(metadata)) == {}
     options = {"controls_below_board": True}
     assert game_builder.authored_display(json.dumps({**metadata, **options})) == options

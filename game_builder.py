@@ -178,6 +178,10 @@ PLAN_STAGE = output_object({
 })
 RULE_STAGE = output_object({
     "name": TEXT_FIELD, "alternative_names": TEXT_LIST, "description": TEXT_FIELD,
+    "hidden_alternative_names": {
+        **TEXT_LIST, "maxItems": 16,
+        "description": GameSubmission.model_fields["hidden_alternative_names"].description,
+    },
     "category": {"type": "string", "enum": list(get_args(GameCategoryId))},
     "popularity_score": {"type": "integer", "minimum": 0, "maximum": 100},
     "rules": TEXT_FIELD, "helpers": TEXT_FIELD,
@@ -744,7 +748,8 @@ def authored_display(raw):
         if isinstance(options, dict):
             # The rules stage owns these fields. Never let a repeated copy change
             # that draft or discard valid host settings alongside it.
-            for key in ("name", "alternative_names", "description", "category", "popularity_score", "rules"):
+            for key in ("name", "alternative_names", "hidden_alternative_names", "description",
+                        "category", "popularity_score", "rules"):
                 options.pop(key, None)
             if options.keys() == {"match_display"}:
                 options = options["match_display"]
