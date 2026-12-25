@@ -1154,7 +1154,7 @@ def test_only_disputed_assertion_on_identical_requests_can_change(monkeypatch, m
     assert build.authorized == team.digest(draft)
 
 
-@pytest.mark.parametrize("mode", ["confirmed", "regression", "changed_path"])
+@pytest.mark.parametrize("mode", ["confirmed", "regression", "changed_path", "runtime_error"])
 def test_omitted_expectation_needs_review_and_the_same_requests(monkeypatch, mode):
     cases = [dict(mechanic=1, players=2, seed=7, kind=k, script=k) for k in ("positive", "negative", "edge")]
     calls = []
@@ -1167,7 +1167,8 @@ def test_omitted_expectation_needs_review_and_the_same_requests(monkeypatch, mod
             assert options["security_review"]
             assert data["case"] == cases[0] and data["original"] == {"server_code": "old"}
             assert data["candidate"] == {"server_code": "new"} and data["finding"] == "Wrong available options"
-            return json.dumps({"stale": mode == "confirmed", "reason": "The removed option was the reported defect."})
+            return json.dumps({"stale": mode in {"confirmed", "runtime_error"},
+                               "reason": "The removed option was the reported defect."})
         if options["schema"] is team.AUDIT_ASSERTION:
             assert "removed option" in data["finding"]
             return json.dumps({"decision": "stale_test", "justification": "The invalid option disappeared.",
@@ -1176,7 +1177,9 @@ def test_omitted_expectation_needs_review_and_the_same_requests(monkeypatch, mod
 
     def verify(draft, mechanics, suite, *, ui=False):
         if draft["server_code"] == "new" and suite[0] == cases[0]:
-            return {"ok": False, "case": 1, "error": "old expectation",
+            if mode == "runtime_error":
+                return {"ok": False, "case": 1, "error": "rules threw", "failed_requests_hash": "same"}
+            return {"ok": False, "case": 1, "error": "old expectation", "assertion_failed": True,
                     "failed_requests_hash": "changed" if mode == "changed_path" else "same"}
         return {"ok": True, "evidence": [{"case": 1, "requests_hash": "same"}]}
 
@@ -1192,15 +1195,17 @@ def test_omitted_expectation_needs_review_and_the_same_requests(monkeypatch, mod
         assert calls == [team.VERDICT, team.EXPECTATION_CHECK, team.AUDIT_ASSERTION]
         assert build.cases[0] == {**cases[0], "script": "corrected"}
     else:
+        error = "rules threw" if mode == "runtime_error" else "old expectation"
         for _ in range(2):
-            with pytest.raises(ValueError, match="old expectation"):
+            with pytest.raises(ValueError, match=error):
                 build.validate(new)
         assert build.cases == cases
         assert calls == [team.VERDICT] + ([team.EXPECTATION_CHECK] if mode == "regression" else [])
     assert build.authorized is None
 
 
-def test_disputed_assertions_on_both_sides_of_a_broken_path_are_audited(monkeypatch):
+@pytest.mark.parametrize("omitted", [False, True])
+def test_disputed_assertions_on_both_sides_of_a_broken_path_are_audited(monkeypatch, omitted):
     cases = [dict(mechanic=1, players=2, seed=7, kind=k, script=k) for k in ("positive", "negative", "edge")]
     fixed = [{**case, "script": case["kind"] + "-fixed"} for case in cases]
     expected = [fixed[0], fixed[2], fixed[1]]
@@ -1208,6 +1213,9 @@ def test_disputed_assertions_on_both_sides_of_a_broken_path_are_audited(monkeypa
 
     def respond(_instructions, prompt, **options):
         data = json.loads(prompt)
+        if options["schema"] is team.EXPECTATION_CHECK:
+            assert omitted and data["case"] == cases[2] and data["finding"] == "Correct choices"
+            return json.dumps({"stale": True, "reason": "The rule repair corrected the edge result."})
         if options["schema"] == team.AUDIT_ASSERTION:
             script = data["original"]["script"]
             return json.dumps({"decision": "stale_test", "justification": "Correct the expected result.",
@@ -1219,7 +1227,7 @@ def test_disputed_assertions_on_both_sides_of_a_broken_path_are_audited(monkeypa
         assert options["security_review"]
         if data["candidate"]["server_code"] == "old":
             return json.dumps({"approved": False, "findings": ["Correct choices"], "repair": "rules",
-                               "invalid_paths": [2], "wrong_expectations": [1, 3]})
+                               "invalid_paths": [2], "wrong_expectations": [1] if omitted else [1, 3]})
         assert data["cases"] == expected
         assert [f["case"] for f in data["prior_findings"] if "case" in f] == [1, 3]
         return json.dumps({"approved": True, "findings": [], "repair": "none", "evidence": ["Verified"]})
@@ -1234,7 +1242,9 @@ def test_disputed_assertions_on_both_sides_of_a_broken_path_are_audited(monkeypa
 
     def preflight(inputs, mechanics, suite, first, *, ui):
         assert first == 2 and suite[:2] == [cases[1], fixed[0]]
-        return {"ok": False, "case": 3} if suite[2] == cases[2] else None
+        if suite[2] == cases[2]:
+            return {"ok": False, "case": 3, "assertion_failed": True, "failed_requests_hash": "edge"}
+        return None
 
     build = host(respond)
     build.lock({"mechanics": ["Choices"]})

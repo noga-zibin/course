@@ -744,13 +744,14 @@ class BuildTeam:
         if type(failed) is not int or not len(paths) < failed <= len(order):
             raise ValueError("Retained case check failed. " + diagnostic(report))
         number = order[failed - 1]
-        detail = diagnostic({**report, "case": number})
+        failure = {**report, "case": number}
+        detail = diagnostic(failure)
         error = f"Retained case {number} failed. Inspect read_mechanic_case({number}). " + detail
         self.trace("retained_case_failed", case=number)
-        if number in self.wrong_expectations:
+        if number in self.wrong_expectations or self._missed_expectation(draft, failure, number):
             # A disputed assertion can follow a broken path in suite order.
             # Audit it separately, then check the entire retained set again.
-            if self._audit_failure(draft, {**report, "case": number}, retained=True) is not None:
+            if self._audit_failure(draft, failure, retained=True) is not None:
                 return self._preflight_paths(draft, reason)
             raise ValueError(error)
         before = (original.get("unit_tests") or {}).get("move_schema")
@@ -782,6 +783,7 @@ class BuildTeam:
         original, case_hash, recorded, finding = self.path_baseline
         trace = recorded.get(index)
         if (case_hash != digest(self.cases) or self.rules_key(original) == self.rules_key(draft)
+                or report.get("assertion_failed") is not True
                 or not trace or report.get("failed_requests_hash") != trace
                 or report.get("accepted_rejection_key")):
             return None
