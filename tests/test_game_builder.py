@@ -3,6 +3,7 @@ import base64
 from ipaddress import ip_network
 import json
 from dataclasses import replace
+from email.message import Message
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -1449,7 +1450,10 @@ def test_game_api_retries_writes_rejected_before_admission(monkeypatch):
         refusal = next(refusals, None)
         if refusal:
             status, delay = refusal
-            raise HTTPError(path, status, "Busy", {"X-BuildPlay-Busy": "1", "Retry-After": delay}, BytesIO(b""))
+            headers = Message()
+            headers["X-BuildPlay-Busy"] = "1"
+            headers["Retry-After"] = delay
+            raise HTTPError(path, status, "Busy", headers, BytesIO(b""))
         return {"status": "playing"}
 
     monkeypatch.setattr(game_builder, "request_json", request)

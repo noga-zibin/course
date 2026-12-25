@@ -156,22 +156,21 @@ class Api:
             max_push_subscriptions_per_user=max_push_subscriptions_per_user,
             computer_move_delay_seconds=computer_move_delay_seconds,
         )
-        self.client = TestClient(
-            create_app(
-                platform,
-                master_password=TEST_MASTER,
-                auth_config=auth_config,
-                bug_report_config=bug_report_config,
-                sms_sender=sms_sender,
-                email_sender=email_sender,
-                push_config=push_config,
-            )
+        app = create_app(
+            platform,
+            master_password=TEST_MASTER,
+            auth_config=auth_config,
+            bug_report_config=bug_report_config,
+            sms_sender=sms_sender,
+            email_sender=email_sender,
+            push_config=push_config,
         )
         self.platform = platform
         # Authoring fixtures run entire workflows without waiting between HTTP calls.
-        validation_rate = self.client.app.state.game_validation_rate
+        validation_rate = app.state.game_validation_rate
         validation_rate.buckets.clock = count(step=3).__next__
         validation_rate.cpu_usage = lambda: {"process_cpu_percent": 0, "machine_cpu_percent": 0}
+        self.client = TestClient(app)
         self._names_by_user_id: dict[str, str] = {}
         self.passwords_by_user_id: dict[str, str] = {}
         # Test-only fixture administrators; production games have no user owner.
