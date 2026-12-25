@@ -35,7 +35,7 @@ def test_builder_stages_over_loopback_without_credentials(monkeypatch):
         assert set(common) == {"submission_id"}
         assert api.client.get("/game-test/submission", params=common).status_code == 401
         response = api.builder.get("/game-test/submission", params=common)
-        assert response.json()["body"] == body.model_dump()
+        assert response.json()["body"] == body.model_dump(exclude={"hidden_alternative_names"})
         recorded = json.dumps([requests, store.client.docs, response.json()], ensure_ascii=False, default=str)
         assert "game_addition_request_id_and_secret" not in recorded
     finally:

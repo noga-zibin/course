@@ -34,9 +34,10 @@ def _hidden_titles(name: str, aliases: tuple[str, ...]):
 
 
 def public_game_text(game: Game, text: str) -> str:
-    if not game.hidden_alternative_names:
+    aliases = getattr(game, "hidden_alternative_names", ())
+    if not aliases:
         return text
-    pattern, titles = _hidden_titles(game.name, game.hidden_alternative_names)
+    pattern, titles = _hidden_titles(game.name, aliases)
 
     def replace_title(match: re.Match[str]) -> str:
         title = match.group()
