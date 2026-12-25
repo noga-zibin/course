@@ -81,7 +81,7 @@ def test_visitor_bursts_still_share_a_network_cap(monkeypatch):
 
 
 @pytest.mark.parametrize(("networks", "capacity", "reserve"), [(1, 160, 40), (5, 600, 150)])
-def test_cover_bursts_leave_room_for_static_files(monkeypatch, networks, capacity, reserve):
+def test_cover_bursts_leave_room_for_static_files(monkeypatch, networks: int, capacity: int, reserve: int):
     monkeypatch.setattr(limits.Buckets, "clock", staticmethod(lambda: 0.))
     middleware = limits.RequestLimits(Response(), trusted=lambda request: False)
     clients = [TestClient(middleware, client=(f"192.0.2.{index + 1}", 50000)) for index in range(networks)]
