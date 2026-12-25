@@ -449,11 +449,12 @@ async function run({browser, origin, setup, game, record, evidence}) {
         if (new URL(page.url()).origin !== origin) fail();
         const readMilestones = async () => {
           const caption = page.getByTestId('walkthrough-text');
-          const walkthroughFinished = await caption.isVisible() &&
+          const captionFinished = await caption.isVisible() &&
             await caption.textContent() === 'Match finished' && await page.getByTestId('walkthrough-exit-end').isVisible();
           const route = new URL(page.url());
           const onGameWalkthrough = route.pathname === '/portal' && route.hash === '#game=' + encodeURIComponent(game.id);
           const walkthroughEnd = onGameWalkthrough ? await page.evaluate(visibleWalkthroughEnd) : null;
+          const walkthroughFinished = captionFinished || Boolean(walkthroughEnd?.lastStep);
           return {walkthroughFinished, walkthroughEnd, finishedMatch: await settledMatch(page)};
         };
         const observation = await observePage(page, session.scrollPoint, readMilestones);

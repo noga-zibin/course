@@ -158,9 +158,19 @@ export function visibleWalkthroughEnd() {
   const begin = walkthrough?.querySelector('[data-testid="walkthrough-begin-play"]');
   const caption = walkthrough?.querySelector('[data-testid="walkthrough-text"]');
   const atEnd = visible(stage, false) && visible(exit);
-  const complete = atEnd && visible(begin) && !begin.closest(':disabled,[aria-disabled="true"],[inert]') &&
-    visible(caption) && caption.textContent === 'Match finished';
-  return {atEnd, complete};
+  const unavailable = ':disabled,[aria-disabled="true"],[inert]';
+  if (!atEnd || !visible(begin) || begin.closest(unavailable)) return {atEnd, complete: false};
+  if (visible(caption) && caption.textContent === 'Match finished') return {atEnd, complete: true};
+
+  // The audit browser uses en-US. The Portal only shows this outer progress
+  // after the current move paints, and enables Begin play once seeking ends.
+  const position = walkthrough.querySelector('[data-testid="walkthrough-position"]');
+  const lastStep = visible(position) && /^Step ([1-9]\d*) of \1$/.exec(position.textContent.trim());
+  if (!lastStep || exit.closest(unavailable) ||
+      [stage, position, begin, exit].some(node => node.closest('[aria-busy="true"],[inert]'))) {
+    return {atEnd, complete: false};
+  }
+  return {atEnd, complete: true, lastStep: Number(lastStep[1])};
 }
 
 async function samplePage(page, width, height, readMilestones) {

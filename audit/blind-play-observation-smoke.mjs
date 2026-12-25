@@ -237,6 +237,54 @@ try {
   await walkthrough.goto('about:blank#different-game');
   assert.equal(await recheckWalkthroughObservation(walkthrough, disputedWalkthrough, readWalkthrough), null,
     'A different route is ineligible');
+
+  await walkthrough.setContent(walkthroughMarkup.replace(
+    '<p data-testid="walkthrough-text">Waiting for the board</p>',
+    '<p data-testid="walkthrough-position"></p>',
+  ));
+  const progress = walkthrough.getByTestId('walkthrough-position');
+  const begin = walkthrough.getByTestId('walkthrough-begin-play');
+  await progress.evaluate(node => { node.textContent = 'Step 7 of 7'; });
+  assert.equal((await readWalkthrough()).walkthroughEnd.complete, false, 'A pending Begin play cannot prove completion');
+  await begin.evaluate(node => { node.disabled = false; });
+  const captionless = await observePage(walkthrough, undefined, readWalkthrough);
+  assert.equal(captionless.synchronized, true);
+  assert.deepEqual(captionless.milestones.walkthroughEnd, {atEnd: true, complete: true, lastStep: 7});
+
+  await progress.evaluate(node => { node.textContent = 'Step 6 of 7'; });
+  assert.equal((await readWalkthrough()).walkthroughEnd.complete, false, 'A nonfinal position is not completion');
+  await progress.evaluate(node => {
+    node.textContent = 'Step 7 of 7';
+    node.hidden = true;
+  });
+  assert.equal((await readWalkthrough()).walkthroughEnd.complete, false, 'Hidden progress cannot certify completion');
+  await progress.evaluate(node => {
+    node.hidden = false;
+    node.style.position = 'absolute';
+    node.style.top = '1000px';
+  });
+  assert.equal((await readWalkthrough()).walkthroughEnd.complete, false, 'Off-screen progress cannot certify completion');
+  await progress.evaluate(node => {
+    node.style.position = '';
+    node.style.top = '';
+  });
+  const walkthroughRoot = walkthrough.getByTestId('walkthrough');
+  await walkthroughRoot.evaluate(node => { node.setAttribute('aria-busy', 'true'); });
+  assert.equal((await readWalkthrough()).walkthroughEnd.complete, false, 'A busy transition cannot certify completion');
+  await walkthroughRoot.evaluate(node => { node.removeAttribute('aria-busy'); });
+
+  await begin.evaluate(node => { node.disabled = true; });
+  walkthrough.screenshot = async options => {
+    await begin.evaluate(node => { node.disabled = false; });
+    return takeWalkthrough(options);
+  };
+  const disputedCaptionless = await observePage(walkthrough, undefined, readWalkthrough);
+  assert.equal(disputedCaptionless.synchronized, false);
+  assert(disputedCaptionless.disputedWalkthroughPage);
+  walkthrough.screenshot = takeWalkthrough;
+  const recoveredCaptionless = await recheckWalkthroughObservation(walkthrough, disputedCaptionless, readWalkthrough);
+  assert.deepEqual(recoveredCaptionless?.milestones.walkthroughEnd, {atEnd: true, complete: true, lastStep: 7});
+  assert.equal(disputedCaptionless.milestones, null);
 } finally {
   await browser.close();
 }
