@@ -237,6 +237,7 @@ class BuildRequestTransportError(OSError):
 
 CLOSURE_ASSESSMENT_ERROR = "Closure requires assessed changes"
 CLOSURE_ASSESSMENT_INSTRUCTIONS = agent.agent_text("feedback/closure")
+PUBLISHED_CLOSURE_ERROR = "A published fix requires live verification before closure"
 RELEASE_VERIFICATION_INSTRUCTIONS = (
     "Use the original request and the reporter's later corrections to identify the affected "
     "surfaces and acceptance criteria. Carry those criteria into follow-up reviews. For a "
@@ -433,7 +434,7 @@ def checked_result(result, contactable, *, handled_reply=False, current_state=No
     if stage == "pending_owner" and not 5 <= len(result["next_steps"].strip()) <= 500:
         raise ReviewResultError("Approval needs a concise proposal")
     if stage == "closed" and result["commit"]:
-        raise ReviewResultError("A published fix requires live verification before closure")
+        raise ReviewResultError(PUBLISHED_CLOSURE_ERROR)
     if result["commit"] or stage in ("pending_verification", "verified"):
         if not re.fullmatch(r"[a-f0-9]{40}", result["commit"]):
             raise ReviewResultError("Expected a published commit")
@@ -466,6 +467,13 @@ def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, imag
     if job["error"] == f"review: ReviewResultError: {CLOSURE_ASSESSMENT_ERROR}":
         prompt += (" The worker rejected the previous closure because its score or changes_summary was missing. "
                    + CLOSURE_ASSESSMENT_INSTRUCTIONS)
+    elif job["error"] == f"review: ReviewResultError: {PUBLISHED_CLOSURE_ERROR}":
+        prompt += (
+            " The worker rejected closed with a published commit. Keep the full published commit "
+            "in the result. Use verified only with live evidence covering the reported behavior "
+            "on each affected client. Otherwise use pending_verification and record the missing "
+            "evidence and the next internal check. " + CLOSURE_ASSESSMENT_INSTRUCTIONS
+        )
     contract = agent.PLATFORM_PROPOSAL_REPORT if security_review else agent.REPORT
     if row.get("automatic") or not row.get("reporter_user_id"):
         return agent.invoke(repo, prompt, contract, thread_file=thread, run=job["run"], images=images,

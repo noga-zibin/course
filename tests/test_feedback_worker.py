@@ -615,14 +615,18 @@ def test_private_review_unit_uses_ledger_run(worker, tmp_path, monkeypatch, row)
     api.request.assert_not_called()
 
 
-def test_retry_reviewer_gets_closure_requirements(worker, tmp_path, monkeypatch):
+@pytest.mark.parametrize("fields, guidance", [
+    ({"score": None}, "its score or changes_summary was missing"),
+    ({"commit": "a" * 40}, "Otherwise use pending_verification"),
+])
+def test_retry_reviewer_gets_closure_requirements(worker, tmp_path, monkeypatch, fields, guidance):
     invoke = Mock()
     monkeypatch.setattr(worker.agent, "invoke", invoke)
     with worker.queue.database(tmp_path) as db:
         worker.queue.enqueue(db, "a" * 32, "one", "followup")
         job = db.execute("SELECT * FROM jobs").fetchone()
     result = worker.disposition("Resolved without a change.")
-    result["score"] = None
+    result.update(fields)
     with pytest.raises(worker.ReviewResultError) as failure:
         worker.checked_result(result, False)
     worker.failed(tmp_path, job, "review", failure.value)
@@ -632,8 +636,13 @@ def test_retry_reviewer_gets_closure_requirements(worker, tmp_path, monkeypatch)
     worker.conversation_turn(tmp_path, "Review the result.", None, {}, retry, Mock(), False)
 
     prompt = invoke.call_args.args[1]
-    assert "worker rejected the previous closure" in prompt
-    assert worker.CLOSURE_ASSESSMENT_INSTRUCTIONS in prompt
+    assert "The worker rejected" in prompt
+    assert guidance in prompt
+    if "commit" in fields:
+        assert "Keep the full published commit" in prompt
+        assert "Use verified only with live evidence" in prompt
+    else:
+        assert worker.CLOSURE_ASSESSMENT_INSTRUCTIONS in prompt
 
 
 def test_running_agent_stop_is_scoped_to_the_deleted_run(worker, tmp_path, monkeypatch):
