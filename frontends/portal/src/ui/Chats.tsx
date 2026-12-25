@@ -646,6 +646,11 @@ function Thread({onPreview,onPageBack,matchReactionId,shared,removeShared,reveal
 
   const emojiPicker=<Row>{ANIMAL_EMOJI.map(emoji=><Button compact secondary key={emoji}
     disabled={sendingText||reactionBlocked} onPress={()=>chooseAnimal(emoji)}>{emoji}</Button>)}</Row>;
+  const composerBarStyle = [
+    s.composerBar,
+    ...(dockedMatchChat ? [s.dockedComposer] : []),
+    {backgroundColor:colors.surface,borderColor:colors.border},
+  ];
   return <View style={[s.threadFrame,fill&&s.fill,{backgroundColor:colors.background}]}>
     <View style={[s.chatBar,dockedMatchChat&&s.dockedBar,(windowWidth<410||compactMatchChat)&&{gap:1,paddingHorizontal:2},{backgroundColor:colors.surface,borderColor:colors.border}]} testID="chat-bar">
       {matchNavigation?<MatchChatClose close={matchNavigation.close}/>
@@ -757,11 +762,11 @@ function Thread({onPreview,onPageBack,matchReactionId,shared,removeShared,reveal
       <ScrollView style={s.threadOptions} keyboardShouldPersistTaps="handled">{emojiPicker}</ScrollView>:emojiPicker)}
     {/* A failed first read leaves permission unknown. Keep the draft visible
         without mounting any send, attachment or paste actions until recovery. */}
-    {!communication&&!!feed.error&&<Row style={[s.composerBar,dockedMatchChat&&s.dockedComposer,{backgroundColor:colors.surface,borderColor:colors.border}]}>
+    {!communication&&!!feed.error&&<Row style={composerBarStyle}>
       <TextInput accessibilityLabel={copyText('Message')} placeholder={copyText('Message')} placeholderTextColor={colors.muted}
         style={s.composer} value={draft} editable={false} accessibilityState={{disabled:true}}/>
     </Row>}
-    {canChat&&<Row style={[s.composerBar,dockedMatchChat&&s.dockedComposer,{backgroundColor:colors.surface,borderColor:colors.border}]}>
+    {canChat&&<Row style={composerBarStyle}>
       <AttachmentPicker onPick={sendAttachments} action={mediaAction}/>
       <PhotoPaste onError={()=>notify('Could not paste this photo. Choose a photo of 32 MB or less.')}
         onPhoto={photo=>{void sendAttachments([photo]);}}>
