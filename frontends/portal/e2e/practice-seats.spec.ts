@@ -491,9 +491,13 @@ test('pass-and-play replay keeps each private hand attributed to its frame viewe
   await ensureMatchDetailsClosed(page);
   for(let seat=0;seat<4;seat++){
     if(seat){
-      await expect(page.getByRole('button',{name:'I’m ready',exact:true})).toBeVisible();await expect(page.getByTestId('game-stage')).toHaveCount(0);
       await expect(page.getByTestId('history-status')).toHaveText(`Current turn · Player ${seat+1}`);
-      if(seat===1){await reloadMatch(page,id,'handoff');await expect(page.getByRole('button',{name:'I’m ready',exact:true})).toBeVisible();await expect(page.getByTestId('game-stage')).toHaveCount(0);}
+      const handoffPlayer=page.getByRole('heading',{name:`Player ${seat+1} should hold the device`,exact:true});
+      await expect(handoffPlayer).toBeVisible();
+      if(seat===1)await reloadMatch(page,id,'handoff');
+      await expect(handoffPlayer).toBeVisible();
+      await expect(page.getByText('Everyone else should look away.',{exact:true})).toBeVisible();
+      await expect(page.getByTestId('game-stage')).toHaveCount(0);
       await expect(page.getByText(`Finished turn ${seat}.`,{exact:true})).toBeVisible();
       await expect(page.getByText(/^Hand belongs to/)).toHaveCount(0);
       await expect(ready).toBeInViewport({ratio:1});

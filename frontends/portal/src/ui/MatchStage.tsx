@@ -149,7 +149,7 @@ export function MatchStage({focused=false,openChat,chat,chatFullscreen=false,clo
   const leaveDisabled=sendingMove||!canLeave||!p.network||Boolean(match.cloud_pending||pending||match.conflict||conflict);
   const message=preview?.message??p.actions.presentationMessage();
   const feedbackText = p.actions.localTurnFeedback();
-  const openingPlayer=match.awaitingHandoff&&match.move_count===0
+  const handoffPlayer=match.awaitingHandoff
     ?match.players.find(player=>player.player_index===turns[0])
     :undefined;
   const handoffNotice=match.awaitingHandoff&&p.replayIndex===null&&message
@@ -348,9 +348,9 @@ export function MatchStage({focused=false,openChat,chat,chatFullscreen=false,clo
         <Button onPress={p.actions.dismissLocalTurnFeedback}>{copyText("Pass the device")}</Button>
       </Card>
       :match.awaitingHandoff?<Card style={{alignItems:'center',padding:40}}>
-        <Title small>{openingPlayer?copyText('{v0} should hold the device',{v0:matchPlayerLabel(openingPlayer,p)}):copyText('Pass the device')}</Title>
+        <Title small>{handoffPlayer?copyText('{v0} should hold the device',{v0:matchPlayerLabel(handoffPlayer,p)}):copyText('Pass the device')}</Title>
         {handoffNotice&&<Copy>{handoffNotice}</Copy>}
-        <Copy muted>{openingPlayer?copyText('Everyone else should look away.'):copyText('The next player’s board stays hidden until they are ready.')}</Copy>
+        <Copy muted>{handoffPlayer?copyText('Everyone else should look away.'):copyText('The next player’s board stays hidden until they are ready.')}</Copy>
         <Button onPress={()=>run(()=>p.actions.revealLocal())}>{copyText('I’m ready')}</Button>
       </Card>
       :(game?.declarative_ui&&message||sendingMove)?<View testID={game?.declarative_ui&&message?'game-stage':undefined} style={[{backgroundColor:colors.surface,width:'100%',minWidth:0},fittedBoard&&{flex:1,minHeight:0}]} onLayout={event=>{if(fittedBoard){const {width,height}=event.nativeEvent.layout;if(width>0&&height>0)setFrame({width,height});}}}>
