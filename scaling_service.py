@@ -764,7 +764,7 @@ class ScalablePlatform(GamePlatform):
 
     def _remove_match_in_category(self, caller_id: str, match_id: str, category: MatchRow) -> bool:
         remove = super()._remove_match_in_category
-        return self._retry_transaction(lambda: remove(caller_id, match_id, category))
+        return bool(self._retry_transaction(lambda: remove(caller_id, match_id, category)))
 
     def view_invite(self, token, **kwargs):
         view = super().view_invite
