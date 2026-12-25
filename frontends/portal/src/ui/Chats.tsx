@@ -259,14 +259,11 @@ function MatchChatFullscreen({navigation}:{navigation:MatchChatNavigation}){
 }
 
 function MatchChatBar({navigation}:{navigation:MatchChatNavigation}){
-  return <>
-    <View style={[s.chatBar,!navigation.fullscreen&&s.dockedBar,{backgroundColor:colors.surface,borderColor:colors.border}]} testID="chat-bar">
-      <MatchChatClose close={navigation.close}/>
-      <View style={{flex:1}}/>
-      <MatchChatFullscreen navigation={navigation}/>
-    </View>
-    {navigation.actions}
-  </>;
+  return <View style={[s.chatBar,!navigation.fullscreen&&s.dockedBar,{backgroundColor:colors.surface,borderColor:colors.border}]} testID="chat-bar">
+    <MatchChatClose close={navigation.close}/>
+    <View style={{flex:1}}/>
+    <MatchChatFullscreen navigation={navigation}/>
+  </View>;
 }
 
 function PinnedGroupMatch({room,latestCard,readable,navigation}:{

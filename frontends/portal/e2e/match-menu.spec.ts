@@ -573,7 +573,8 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
     const options=page.getByRole('dialog',{name:guest.display_name,exact:true});
     await options.getByRole('button',{name:'Chats',exact:true}).click()
       .then(()=>chat.getByRole('button',{name:'New chat',exact:true}).waitFor());
-    await showFully(chat.getByRole('button',{name:'New chat',exact:true}));
+    await expect(chat.getByTestId('reaction-picker')).toHaveCount(0);
+    await expect(chat.getByRole('button',{name:'New chat',exact:true})).toBeInViewport({ratio:1});
     await expect(bar.getByRole('button',{name:'Close',exact:true})).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath('match-chat-inbox.png')});
     await bar.getByRole('button',{name:'Close',exact:true}).click();
