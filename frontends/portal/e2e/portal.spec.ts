@@ -30,19 +30,28 @@ test('Pass and play names can be edited before starting and survive a reload',as
   const setup=page.getByRole('dialog',{name:'Pass and play',exact:true});
   const first=setup.getByRole('textbox',{name:'Player 1',exact:true});
   const second=setup.getByRole('textbox',{name:'Player 2',exact:true});
+  const selection=(field:Locator)=>field.evaluate((input:HTMLInputElement)=>
+    input.value.slice(input.selectionStart??0,input.selectionEnd??0));
   await pass.click();
   await expect(first).toHaveValue(owner.display_name);
   await expect(second).toHaveValue('Player 2');
-  await second.fill('Discarded');
+  await expect(second).toBeFocused();
+  await expect.poll(()=>selection(second)).toBe('Player 2');
+  await page.keyboard.type('Discarded');
+  await expect(second).toHaveValue('Discarded');
   await setup.getByRole('button',{name:'Cancel',exact:true}).click();
   await expect(setup).toHaveCount(0);
   await expect(page).toHaveURL(/#local$/);
   await expect(page.getByTestId('pass-local-matches')).toHaveCount(0);
 
   await pass.click();
-  await expect(second).toHaveValue('Player 2');
-  await first.fill('  Lex  ');
-  await second.fill('  Sam  ');
+  await expect(second).toBeFocused();
+  await expect.poll(()=>selection(second)).toBe('Player 2');
+  await page.keyboard.type('  Sam  ');
+  await first.click();
+  await expect(first).toBeFocused();
+  await expect.poll(()=>selection(first)).toBe(owner.display_name);
+  await page.keyboard.type('  Lex  ');
   await confirmPassAndPlay(page);
   await expectTurnName(page,'Lex');
   await page.getByRole('button',{name:'Cell 1',exact:true}).click();

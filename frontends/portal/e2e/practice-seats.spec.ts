@@ -461,7 +461,14 @@ test('pass-and-play replay keeps each private hand attributed to its frame viewe
   const pass=page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true});
   await showFully(pass);
   await pass.click();
-  await expect(page.getByRole('dialog',{name:'Pass and play',exact:true}).getByRole('textbox')).toHaveCount(4);
+  const names=page.getByRole('dialog',{name:'Pass and play',exact:true}).getByRole('textbox');
+  await expect(names).toHaveCount(4);
+  await expect(names.nth(1)).toBeFocused();
+  await page.keyboard.press('Tab');
+  const third=names.nth(2);
+  await expect(third).toBeFocused();
+  await expect.poll(()=>third.evaluate((input:HTMLInputElement)=>
+    input.value.slice(input.selectionStart??0,input.selectionEnd??0))).toBe('Player 3');
   await confirmPassAndPlay(page).then(()=>expect(page.getByRole('button',{name:'I’m ready',exact:true})).toBeVisible());
   await expect(page.getByRole('dialog',{name:'Pass and play',exact:true})).toHaveCount(0);
   await expect(page).toHaveURL(/#match=local-/);
