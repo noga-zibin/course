@@ -1,5 +1,6 @@
 """Select the current mobile workflow and the attempt that delivered it."""
 import importlib.util
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -75,20 +76,35 @@ def test_portal_run_stays_current_for_browser_only_changes(monitor, tmp_path, mo
     assert monitor.latest_run([run], mixed, monitor.PORTAL_INPUTS) is None
 
 
-def test_play_live_verification_uses_latest_run_that_published(monitor, monkeypatch):
-    artifact_only, superseded, published = [
-        {"id": run_id, "conclusion": "success"} for run_id in (3, 2, 1)
+@pytest.mark.parametrize("publication_status", ["committed", "already_committed"])
+def test_play_live_verification_uses_latest_run_that_published(monitor, monkeypatch, publication_status):
+    artifact_only, skipped, superseded, published = [
+        {"id": run_id, "conclusion": "success", "head_sha": str(run_id) * 40}
+        for run_id in (4, 3, 2, 1)
     ]
     publish_step = "Publish internal testing release"
     jobs = {
-        3: {"conclusion": "skipped", "steps": []},
-        2: {"conclusion": "success", "steps": [{"name": publish_step, "conclusion": "skipped"}]},
-        1: {"conclusion": "success", "steps": [{"name": publish_step, "conclusion": "success"}]},
+        4: {"conclusion": "skipped", "steps": []},
+        3: {"conclusion": "success", "steps": [{"name": publish_step, "conclusion": "skipped"}]},
+        **{i: {"id": 100 + i, "conclusion": "success",
+               "steps": [{"name": publish_step, "conclusion": "success"}]} for i in (1, 2)},
     }
     monkeypatch.setattr(monitor, "job", lambda run, name: jobs[run["id"]])
 
-    assert monitor.latest_play_upload([artifact_only, superseded, published]) == published
-    assert monitor.latest_play_upload([artifact_only, superseded]) is None
+    def log(*args):
+        path = args[-1]
+        if path.endswith("/102/logs"):
+            result = json.dumps({"status": "superseded", "source": superseded["head_sha"]})
+        elif path.endswith("/101/logs"):
+            record = json.dumps({"status": publication_status, "source": published["head_sha"]})
+            result = "***" + record[1:-1] + "***"
+        else:
+            raise AssertionError(path)
+        return f"2026-12-24T11:15:25.7899954Z {result}\n"
+
+    monkeypatch.setattr(monitor, "command", log)
+    assert monitor.latest_play_upload([artifact_only, skipped, superseded, published]) == published
+    assert monitor.latest_play_upload([artifact_only, skipped, superseded]) is None
 
 
 @pytest.mark.parametrize("upload_hour, expected", [(10, "426.1"), (11, "426.2"), (12, "426.3")])

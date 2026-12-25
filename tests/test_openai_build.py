@@ -3,6 +3,7 @@ from decimal import Decimal
 import httpx
 
 from game_platform import game_builder_responses, game_builder_team, openai_credit_monitor
+from game_platform.senders import LogSender
 
 
 def test_configured_build_runner_funds_all_roles_from_api(monkeypatch):
@@ -150,3 +151,16 @@ def test_missing_costs_key_preserves_the_last_routing_decision(tmp_path):
     assert monitor.use_api()
     monitor.switch_to_codex()
     assert not monitor.use_api()
+
+
+def test_credit_monitor_accepts_the_default_email_sender(tmp_path):
+    monitor = openai_credit_monitor.CreditMonitor(tmp_path, {
+        "balance_observed_at": "2026-12-20T00:00:00Z",
+        "available_grants": [{"expires_at": "2027-01-10T00:00:00Z", "available_usd": 500}],
+        "report_start": "2026-12-24T00:00:00Z",
+        "report_at": "2027-01-07T00:00:00Z",
+    })
+
+    monitor.send_once(LogSender(), "owner@example.test", "synthetic", "Credit alert", "Test body")
+
+    assert monitor.sent("synthetic")

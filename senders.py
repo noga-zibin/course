@@ -42,7 +42,7 @@ class LogSender:
     def send_login_code(self, destination: str, code: str) -> None:
         logger.info("login code for %s: %s", destination, code)
 
-    def send_message(self, destination: str, subject: str, body: str) -> None:
+    def send_message(self, destination: str, subject: str, body: str, *, dedupe=None) -> None:
         logger.info("email to %s: %s", destination, subject)
 
 

@@ -136,7 +136,27 @@ def latest_play_upload(runs):
         if upload and upload["conclusion"] == "success" and any(
                 step["name"] == "Publish internal testing release" and step["conclusion"] == "success"
                 for step in upload["steps"]):
-            return run
+            # The publisher exits successfully if newer inputs supersede it
+            # after the workflow's initial freshness check.
+            log = command("gh", "api", "--allow-escape-sequences",
+                          f"repos/{REPO}/actions/jobs/{upload['id']}/logs")
+            for line in reversed(log.splitlines()):
+                _, _, output = line.partition(" ")
+                # GitHub can mask the result's outer braces when those lines
+                # also appear on their own in the service-account secret.
+                if output.startswith('***"status":') and output.endswith("***"):
+                    output = "{" + output[3:-3] + "}"
+                if not output.startswith('{"status":'):
+                    continue
+                result = json.loads(output)
+                if result.get("source") != run["head_sha"]:
+                    continue
+                if result["status"] in ("committed", "already_committed"):
+                    return run
+                if result["status"] == "superseded":
+                    break
+            else:
+                raise RuntimeError(f"Play publication result missing from job {upload['id']}")
     return None
 
 
@@ -370,7 +390,11 @@ def main():
         delivery = current
         if workflow == "play-aab.yml" and (not current or current["status"] == "completed"):
             # Artifact-only runs provide native CI coverage but do not replace the internal release.
-            delivery = latest_play_upload(runs)
+            try:
+                delivery = latest_play_upload(runs)
+            except (OSError, subprocess.SubprocessError, ValueError, RuntimeError) as error:
+                print(f"{destination}: upload evidence unavailable ({type(error).__name__}).", flush=True)
+                continue
             if not delivery:
                 print(f"{destination}: no successful upload in recent runs.", flush=True)
                 continue
