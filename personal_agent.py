@@ -135,10 +135,8 @@ class Companion:
                 members = [name for uid, name in room["members"].items() if uid != self.owner]
                 return dict(action, label=", ".join(members), text=text)
         if (kind == "move" and not self.context.get("ranked_daily_challenge")
+                and not self.context.get("tournament")
                 and target == board.get("id") and len(args["text"]) <= 2048):
-            match = self.store.get_match(target)
-            if match and match.tournament_id:
-                raise ValueError
             move = json.loads(args["text"], parse_constant=lambda _: None)
             if isinstance(move, dict):
                 return dict(action, label=self.context.get("title"), count=board["move_count"],

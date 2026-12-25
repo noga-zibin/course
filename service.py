@@ -4299,7 +4299,7 @@ class GamePlatform:
     ) -> Match:
         """Seats [caller_id] in [match]. The caller holds the lock."""
         if match.tournament_id:
-            raise ForbiddenError("tournament match seats are fixed")
+            raise ForbiddenError("this match is view only")
         if not self._match_is_declarative(match):
             raise NotFoundError("match not found")
         if match.effective_match_kind != "multiplayer":
@@ -4536,7 +4536,7 @@ class GamePlatform:
         with self._lock:
             match = self._get_match(match_id)
             if match.tournament_id:
-                raise ForbiddenError("tournament matches are managed by the bracket")
+                raise ForbiddenError("this match is view only")
             self._check_match_viewer(match, caller_id)
             if match.community_match:
                 self._resolve_replaced(self._require_user(caller_id))
@@ -5975,13 +5975,13 @@ class GamePlatform:
 
                 store = self._store
                 if not isinstance(store, QueryStore):
-                    raise ForbiddenError("this tournament match is unavailable")
+                    raise ForbiddenError("this match is view only")
                 row = store.raw_get(store.ref("tournaments", match.tournament_id))
                 if not row or row["status"] not in ("playing", "paused"):
-                    raise ForbiddenError("this tournament match is closed")
+                    raise ForbiddenError("this match is view only")
                 opponents = [self._opponent_account(seat.user_id or "") for seat in match.seats]
                 if len({user.id for user in opponents if user is not None}) != 2:
-                    raise ForbiddenError("the tournament match needs operator review")
+                    raise ForbiddenError("this match is view only")
             if match.single_player_state is not None:
                 raise ConflictError("save single-player turns with /matches/single-player-sync")
             if any(t.user_id == caller_id for t in match.timeouts) and (
@@ -6074,7 +6074,7 @@ class GamePlatform:
         with self._lock:
             match = self._get_match(match_id)
             if match.tournament_id:
-                raise ForbiddenError("tournament matches are managed by the bracket")
+                raise ForbiddenError("this match is view only")
             if (caller_id in match.hidden_for_user_ids or match.community_match
                     or user_entity_index.match_row(match, caller_id) != category):
                 return False
@@ -6134,7 +6134,7 @@ class GamePlatform:
         with self._lock:
             match = self._get_match(match_id)
             if match.tournament_id:
-                raise ForbiddenError("tournament matches are managed by the bracket")
+                raise ForbiddenError("this match is view only")
             if match.effective_match_kind != "multiplayer":
                 self._check_match_viewer(match, caller_id)
                 self._delete_match_and_invites(match_id)

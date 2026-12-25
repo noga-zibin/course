@@ -123,7 +123,7 @@ def test_no_other_players_chats_or_unseen_recipients():
         store.close()
 
 
-def test_companion_cannot_offer_a_move_in_a_ranked_daily_challenge():
+def test_companion_cannot_offer_a_move_in_a_ranked_daily_challenge_or_tournament():
     from types import SimpleNamespace
     context = {"board": {"id": "match", "move_count": 0}, "ranked_daily_challenge": True}
     companion = agent.Companion(SimpleNamespace(_store=None), "owner", None, None, context, {})
@@ -131,13 +131,18 @@ def test_companion_cannot_offer_a_move_in_a_ranked_daily_challenge():
     assert "error" in companion.call("action", move)
     assert companion.action is None
     del context["ranked_daily_challenge"]
+    context["tournament"] = True
+    assert "error" in companion.call("action", move)
+    assert companion.action is None
+    del context["tournament"]
     assert companion.call("action", move) == {"offered": True}
 
 
 def test_private_prompts_responses_and_confirmations_are_not_logged():
     from game_platform.observability import _omit_request_bodies
     for path in ("/personal-agent", "/personal-agent/decision", "/users/me/safety-reports",
-                 "/users/me/safety-reports/", "/me/consents", "/me/consents/"):
+                 "/users/me/safety-reports/", "/me/consents", "/me/consents/",
+                 "/admin/tournaments/gift-cards", "/messenger/rooms/example"):
         assert _omit_request_bodies({"path": path})
         assert _omit_request_bodies({"path": "/api" + path, "root_path": "/api"})
 

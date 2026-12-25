@@ -2382,7 +2382,7 @@ def tournament_status(game_code: str, platform: Platform, caller_id: OptionalCal
     if row:
         return tournament.view(store, row, caller_id)
     if edition:
-        raise NotFoundError("tournament not found")
+        raise HTTPException(404, "Tournament not found")
     game, _ = _community_game(platform, game_code, 2)
     return {"name": game.name, "status": "closed", "capacity": tournament.CAPACITY,
             "entry_tokens": tournament.ENTRY}
@@ -2395,7 +2395,7 @@ def tournament_enter(game_code: str, body: tournament.EntryRequest, platform: Pl
     return tournament.registration(platform, game_code, caller_id, body)
 
 
-@router.post("/admin/tournaments/gift-cards")
+@router.post("/admin/tournaments/gift-cards", include_in_schema=False)
 def tournament_upload_cards(body: tournament.GiftCards, platform: Platform, request: Request):
     _require_local(request)
     expected = os.environ.get("BUILDPLAY_TOURNAMENT_UPLOAD_TOKEN", "")
@@ -2407,14 +2407,14 @@ def tournament_upload_cards(body: tournament.GiftCards, platform: Platform, requ
     return tournament.load_cards(_tournament_store(platform), body.cards)
 
 
-@router.post("/admin/tournaments/games/{game_code}", status_code=201)
+@router.post("/admin/tournaments/games/{game_code}", status_code=201, include_in_schema=False)
 def tournament_open(game_code: str, body: tournament.OpenTournament, platform: Platform, admin: AdminAutomation):
     _tournament_store(platform)
     game, _ = _community_game(platform, game_code, 2)
     return tournament.open_tournament(platform, platform.get_game(game.id), game_code, body)
 
 
-@router.get("/admin/tournaments/{tournament_id}")
+@router.get("/admin/tournaments/{tournament_id}", include_in_schema=False)
 def tournament_inspect(tournament_id: str, platform: Platform, admin: AdminAutomation):
     store = _tournament_store(platform)
     row = store.raw_get(store.ref("tournaments", tournament_id))
@@ -2423,25 +2423,25 @@ def tournament_inspect(tournament_id: str, platform: Platform, admin: AdminAutom
     return {key: value for key, value in row.items() if key != "card"}
 
 
-@router.post("/admin/tournaments/{tournament_id}/resolve")
+@router.post("/admin/tournaments/{tournament_id}/resolve", include_in_schema=False)
 def tournament_resolve(tournament_id: str, body: tournament.ResolvePair, platform: Platform, admin: AdminAutomation):
     _tournament_store(platform)
     return tournament.resolve(platform, tournament_id, body)
 
 
-@router.post("/admin/tournaments/{tournament_id}/approve")
+@router.post("/admin/tournaments/{tournament_id}/approve", include_in_schema=False)
 def tournament_approve(tournament_id: str, platform: Platform, admin: AdminAutomation):
     _tournament_store(platform)
     return tournament.approve(platform, tournament_id)
 
 
-@router.post("/admin/tournaments/{tournament_id}/resume")
+@router.post("/admin/tournaments/{tournament_id}/resume", include_in_schema=False)
 def tournament_resume(tournament_id: str, platform: Platform, admin: AdminAutomation):
     _tournament_store(platform)
     return tournament.resume(platform, tournament_id)
 
 
-@router.post("/admin/tournaments/{tournament_id}/cancel")
+@router.post("/admin/tournaments/{tournament_id}/cancel", include_in_schema=False)
 def tournament_cancel(tournament_id: str, platform: Platform, admin: AdminAutomation):
     _tournament_store(platform)
     return tournament.cancel(platform, tournament_id)

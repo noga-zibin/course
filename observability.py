@@ -1286,6 +1286,7 @@ def _omit_request_bodies(scope: Scope) -> bool:
             or path == "/game-server-bugs" or path.startswith("/game-server-bugs/")
             or path == "/bug-reports" or path.startswith("/bug-reports/")
             or path == "/admin/report-arrivals"
+            or path.startswith("/admin/tournaments/")
             or path == "/admin/bug-reports" or path.startswith("/admin/bug-reports/")
             or path.startswith("/auth/google/redirect") or path.startswith("/auth/browser-session/")
             or path.rstrip("/") == "/auth/review/muse"
