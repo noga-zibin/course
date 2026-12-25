@@ -11,6 +11,7 @@ import groups from './cases.json';
 import animals from './animals.json';
 import {removeItem} from './src/platform/storage';
 import {WELCOME_BACK_SHOWN_KEY} from './src/core/daily';
+import {REACTION_EMOTES} from './src/core/reactions';
 
 const keys=Object.values(groups).flatMap(section=>Object.keys(section));
 const special=['guest','loading','error','offline','ready','claimed','boundary','graphics','boards','invalid','visitors','ranked','unranked'];
@@ -244,6 +245,8 @@ export default function Paired(){
           ()=>peerReady&&registered('Call info for Ada'),'equipped caller in history');
         if(state==='messages'||state.startsWith('profile-'))await waitForLayout(
           ()=>peerReady&&globalThis.reviewPreviews.has('Good morning')&&globalThis.reviewPreviews.has('Bea: Who wants to play?'),'both previews and the equipped profile');
+        if(state==='platform-picker')await waitForLayout(
+          ()=>REACTION_EMOTES.every(emote=>buttonReady('reaction-pick-'+emote)),'enabled reaction picker');
         if(state==='platform-reactions')await waitForLayout(
           ()=>globalThis.reviewReactions.size===3,'all three reaction chips');
         if(state==='leaders')await waitForLayout(

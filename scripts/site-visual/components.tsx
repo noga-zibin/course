@@ -256,8 +256,9 @@ function PlatformState(){
         <PageContent page="matches"><Matches onOpenCode={async()=>{}}/></PageContent>
       </ScrollView>:
       mode==='picker'||mode==='reactions'?<MatchReactions match={match}
-        chat={picker?actions=><View style={{padding:14}}>{actions}</View>:undefined}
-        openChat={()=>setPicker(true)} closeChat={()=>setPicker(false)}/>:
+        openChat={()=>setPicker(true)} closeChat={()=>setPicker(false)}>
+        {(overlay,actions)=><>{picker&&actions}{overlay}</>}
+      </MatchReactions>:
       <FixtureBoard historyError={mode==='history'}/>}
   </Context.Provider>;
 }
@@ -390,6 +391,7 @@ function ChatState({mode,p,match}){
   const guest=mode==='chat-guest'||mode==='chat-guest-match';
   const roster=mode==='chat-roster';
   const [failed,setFailed]=React.useState(true);
+  const [fullscreen,setFullscreen]=React.useState(false);
   const actions=React.useMemo(()=>({
     async sendMatchReaction(id,emoji){
       if(!restricted||id!==match.id||emoji!=='🐶')throw Error('Unexpected match reaction');
@@ -435,7 +437,9 @@ function ChatState({mode,p,match}){
         menu={guest?{open:()=>{},expanded:false}:undefined}
         matchReactionId={restricted?match.id:undefined}
         initialMembers={restricted||roster?JSON.stringify(Object.keys(room.members)):undefined}
-        matchNavigation={restricted||roster||mode==='chat-guest-match'?{close:()=>{},actions:null}:undefined}/>}
+        matchNavigation={restricted||roster||mode==='chat-guest-match'?{
+          close:()=>{},actions:null,compact:false,fullscreen,toggleFullscreen:()=>setFullscreen(current=>!current),
+        }:undefined}/>}
   </Context.Provider>;
 }
 

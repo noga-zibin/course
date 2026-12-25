@@ -1,4 +1,5 @@
 import {FocusGlyph} from './FocusGlyph';
+import {focusButtonLabel} from './bugControl';
 import {live} from '../core/live';
 import {foreground} from './useLiveUpdates';
 import {manualHistoryAnchor,PagedScrollView,PageBoundary,Progressive} from './PagedScrollView';
@@ -252,7 +253,7 @@ function MatchChatClose({close}:{close:()=>void}){
 }
 
 function MatchChatFullscreen({navigation}:{navigation:MatchChatNavigation}){
-  return <ChatIcon label={navigation.fullscreen?'Exit full screen':'Full screen'} onPress={navigation.toggleFullscreen}>
+  return <ChatIcon label={focusButtonLabel(navigation.fullscreen)} onPress={navigation.toggleFullscreen}>
     <FocusGlyph focused={navigation.fullscreen}/>
   </ChatIcon>;
 }
