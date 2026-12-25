@@ -10,6 +10,7 @@ import pytest
 from game_platform import agent_usage, feedback_agent_model, game_builder_responses
 from game_platform.api import create_app
 from game_platform.game_builder_codex import MODEL
+from game_platform.query_store import QueryStore
 from game_platform.report_build import ReportBuild
 from game_platform.scaling_service import ScalablePlatform
 from game_platform.tests.fake_firestore import query_store
@@ -74,7 +75,9 @@ def test_switched_builder_uses_codex_for_accounts_with_budget(monkeypatch):
     assert builder.respond("instructions", "prompt") == "answer"
     codex.assert_called_once_with("operator", "instructions", "prompt")
     month = agent_usage.month_at(time.time())
-    platform._store.raw_put(platform._store.ref(agent_usage.MONTHS, f"{user}/{month}"), {
+    store = platform._store
+    assert isinstance(store, QueryStore)
+    store.raw_put(store.ref(agent_usage.MONTHS, f"{user}/{month}"), {
         "user_id": user, "month": month, "spent_nanodollars": agent_usage.CAP, "reserved_nanodollars": 0,
     })
     with pytest.raises(agent_usage.BudgetExceeded):

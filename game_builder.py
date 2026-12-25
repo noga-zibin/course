@@ -22,7 +22,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 from pydantic import ValidationError
 
 from game_platform.agent_content import document as reference_document, prompt as agent_text
-from game_platform.agent_usage import UNAVAILABLE
+from game_platform.agent_usage import UNAVAILABLE, UsageContext
 from game_platform.build_policy import (
     BuildError, ONE_GAME, PROPOSAL_FIELDS, DELEGATED_FIELDS, REVISION_FIELDS, TransientBuildError, proposal_bytes,
     contains_question, static_tutorial, verify_revision, verify_tutorial,
@@ -807,7 +807,7 @@ class BuildAgent:
         self.codex_user = codex_user
         self.api_key = api_key
         self.credit_monitor = credit_monitor
-        self.usage_context = None
+        self.usage_context: UsageContext | None = None
         self.origin = origin
         self.core_repository = CoreRepository(cache_dir / "core.git") if cache_dir else None
         self.catalog = CatalogFile(cache_dir / f"catalog-{namespace}" if cache_dir else None, current_games=current_games)
