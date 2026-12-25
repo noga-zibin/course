@@ -312,6 +312,18 @@ appId: ${APP_ID}
     file: inbox.yaml
     env:
       PREVIEW: 'tone[.]wav'
+- runFlow:
+    when:
+      true: ${DEVICE == 'pixel-phone'}
+    commands:
+      # The transcript can be idle while its native scroll thumb is still
+      # visible after sending the attachment (51697019268).
+      - evalScript: ${output.scrollThumbFadeAt = Date.now() + 2500}
+      - repeat:
+          while:
+            true: ${Date.now() < output.scrollThumbFadeAt}
+          commands:
+            - waitForAnimationToEnd
 - waitForAnimationToEnd
 - takeScreenshot: 07-audio
 - tapOn: 'Menu'

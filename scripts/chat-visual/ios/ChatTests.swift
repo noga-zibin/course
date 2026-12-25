@@ -654,10 +654,15 @@ final class ChatTests: XCTestCase {
         XCTAssertTrue(attachment.isHittable)
         attachment.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.35)
         let handoffTimeout: TimeInterval = standalone ? 180 : 90
-        // On the matched portrait iPad in 51380974126, XCTest's snapshot
-        // timed out while Quick Look was still showing its loading indicator.
-        // Give the viewer part of the same handoff window without queries.
-        let previewStartup: TimeInterval = !standalone && profile == "ipad" ? 45 : 0
+        // The first accessibility query stalled while Quick Look loaded on
+        // the matched iPad (51380974126) and iPhone (51697019268). On iPhone
+        // the preview was still blank 46 seconds after the press.
+        // Give the viewer part of the existing handoff window without queries.
+        var previewStartup: TimeInterval = 0
+        if !standalone {
+            if profile == "iphone" { previewStartup = 60 }
+            if profile == "ipad" { previewStartup = 45 }
+        }
         if previewStartup > 0 { Thread.sleep(forTimeInterval: previewStartup) }
         XCTAssertTrue(element("chat-composer-send").waitForNonExistence(timeout: handoffTimeout - previewStartup),
                       "Quick Look did not cover the conversation after opening the new audio message")
