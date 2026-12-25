@@ -128,14 +128,33 @@ def job(run, name):
                  if item["name"] == name), None)
 
 
+def play_upload_jobs(run):
+    name = "Upload BuildPlay to Play internal testing"
+    if run["run_attempt"] == 1:
+        if run["conclusion"] == "success":
+            upload = job(run, name)
+            if upload:
+                yield upload
+        return
+    # A failed rerun does not undo a publication from an earlier attempt.
+    uploads = []
+    page = 1
+    while True:
+        result = github(f"actions/runs/{run['id']}/jobs", filter="all", per_page=100, page=page)
+        uploads.extend(item for item in result["jobs"] if item["name"] == name)
+        if page * 100 >= result["total_count"] or not result["jobs"]:
+            break
+        page += 1
+    yield from sorted(uploads, key=lambda item: item["run_attempt"], reverse=True)
+
+
 def latest_play_upload(runs):
     for run in runs:
-        if run["conclusion"] != "success":
-            continue
-        upload = job(run, "Upload BuildPlay to Play internal testing")
-        if upload and upload["conclusion"] == "success" and any(
-                step["name"] == "Publish internal testing release" and step["conclusion"] == "success"
-                for step in upload["steps"]):
+        for upload in play_upload_jobs(run):
+            if upload["conclusion"] != "success" or not any(
+                    step["name"] == "Publish internal testing release" and step["conclusion"] == "success"
+                    for step in upload["steps"]):
+                continue
             # The publisher exits successfully if newer inputs supersede it
             # after the workflow's initial freshness check.
             log = command("gh", "api", "--allow-escape-sequences",
@@ -152,7 +171,11 @@ def latest_play_upload(runs):
                 if result.get("source") != run["head_sha"]:
                     continue
                 if result["status"] in ("committed", "already_committed"):
-                    return run
+                    version = result.get("versionCode")
+                    if type(version) is not int or not 2 < version <= 2_100_000_000:
+                        raise ValueError("Invalid published Play version code")
+                    return {**run, "version_code": version, "run_attempt": upload["run_attempt"],
+                            "updated_at": upload["completed_at"], "status": "completed", "conclusion": "success"}
                 if result["status"] == "superseded":
                     break
             else:
@@ -180,13 +203,8 @@ def delivery_attempt(run, name):
     return attempt
 
 
-def play_version_code(run):
-    attempt = delivery_attempt(run, "BuildPlay Android (Play AAB)")
-    return run["run_number"] * 100 + attempt
-
-
 def check_play(run, credentials):
-    code = play_version_code(run)
+    code = run["version_code"]
     account = json.loads((credentials / "google-play-service-account.json").read_text())
     now = int(datetime.now(ET).timestamp())
     oauth = "https://oauth2.googleapis.com/token"
@@ -398,7 +416,7 @@ def main():
             if not delivery:
                 print(f"{destination}: no successful upload in recent runs.", flush=True)
                 continue
-            if delivery != current:
+            if not current or (delivery["id"], delivery["run_attempt"]) != (current["id"], current["run_attempt"]):
                 destination += " (last successful upload)"
         if not delivery or delivery["status"] != "completed" or age(delivery) < timedelta(minutes=3):
             print(f"{destination}: awaiting native CI completion and the three-minute grace period.", flush=True)

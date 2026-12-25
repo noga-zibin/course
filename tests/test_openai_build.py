@@ -1,9 +1,11 @@
 from decimal import Decimal
+from unittest.mock import Mock
 
 import httpx
+import pytest
 
 from game_platform import game_builder_responses, game_builder_team, openai_credit_monitor
-from game_platform.senders import LogSender
+from game_platform.senders import LogSender, SenderError
 
 
 def test_configured_build_runner_funds_all_roles_from_api(monkeypatch):
@@ -136,9 +138,34 @@ def test_credit_monitor_applies_prorated_threshold_and_queues_once(tmp_path, mon
     assert not monitor.use_api()
 
 
-def test_missing_costs_key_preserves_the_last_routing_decision(tmp_path):
-    import pytest
+def test_credit_alert_retries_frozen_message_after_cost_revision(tmp_path, monkeypatch):
+    monitor = openai_credit_monitor.CreditMonitor(tmp_path, {
+        "balance_observed_at": "2026-12-20T00:00:00Z",
+        "available_grants": [{"expires_at": "2027-01-10T00:00:00Z", "available_usd": 500}],
+        "report_start": "2026-12-24T00:00:00Z",
+        "report_at": "2027-01-07T00:00:00Z",
+    })
+    sender = Mock()
+    sender.send_message.side_effect = SenderError("Temporary delivery failure")
+    costs = Mock(return_value=(Decimal(400), Decimal(0)))
+    monkeypatch.setattr(openai_credit_monitor, "costs", costs)
+    monkeypatch.setattr(openai_credit_monitor, "read_private_file", lambda path: "fake")
+    now = monitor.start + 60
+    with pytest.raises(SenderError):
+        monitor.check(sender, "owner@example.test", now)
+    original = sender.send_message.call_args
+    assert not monitor.sent(f"alert-{monitor.start}")
 
+    costs.return_value = (Decimal(399), Decimal(0))
+    sender.send_message.side_effect = None
+    monitor.check(sender, "owner@example.test", now + 300)
+    monitor.check(sender, "owner@example.test", now + 600)
+
+    assert sender.send_message.call_args_list == [original, original]
+    assert monitor.sent(f"alert-{monitor.start}")
+
+
+def test_missing_costs_key_preserves_the_last_routing_decision(tmp_path):
     monitor = openai_credit_monitor.CreditMonitor(tmp_path, {
         "balance_observed_at": "2026-12-20T00:00:00Z",
         "available_grants": [{"expires_at": "2027-01-10T00:00:00Z", "available_usd": 500}],

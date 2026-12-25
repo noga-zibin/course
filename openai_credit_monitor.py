@@ -19,6 +19,7 @@ from game_platform.senders import SenderError
 LOGGER = logging.getLogger(__name__)
 CHECK_SECONDS = 300
 THRESHOLD = Decimal("0.8")
+ALERT_SUBJECT = "BuildPlay API credits at 80% used"
 ET = ZoneInfo("America/New_York")
 BILLING = "https://platform.openai.com/settings/organization/billing/credit-grants"
 COSTS = "https://api.openai.com/v1/organization/costs"
@@ -158,6 +159,8 @@ class CreditMonitor:
             if sent.exists():
                 return
             if not pending.exists():
+                if body is None:
+                    return
                 staged = Path(temporary) / "message"
                 staged.write_text(body)
                 staged.replace(pending)
@@ -165,6 +168,11 @@ class CreditMonitor:
             pending.replace(sent)
 
     def check(self, sender, recipient, now):
+        # Retry a saved threshold alert even if revised costs or a grant
+        # expiration have since changed the estimate.
+        for pending in self.directory.glob("openai-credit-alert-*.pending"):
+            pending_key = pending.stem.removeprefix("openai-credit-")
+            self.send_once(sender, recipient, pending_key, ALERT_SUBJECT, None)
         window = self.window(now)
         alert_key = f"alert-{window}"
         report_key = f"report-{self.report_at}"
@@ -185,7 +193,7 @@ class CreditMonitor:
                             f"In auto mode, new website model sessions now use Codex. "
                             f"The next estimated expiration is {format_date(expires)}. "
                             f"Confirm the balance at {BILLING}.")
-                    self.send_once(sender, recipient, alert_key, "BuildPlay API credits at 80% used", body)
+                    self.send_once(sender, recipient, alert_key, ALERT_SUBJECT, body)
             if report_due:
                 spent, project = costs(client, self.report_start, self.report_at, self.project_id)
                 body = f"The linked organization reported ${spent:,.2f} in API costs."
