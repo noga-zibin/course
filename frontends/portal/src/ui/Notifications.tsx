@@ -54,12 +54,15 @@ export function NotificationItem({item,onOpen}: {item:InAppNotification;onOpen:(
   const sender=chatReceipt(item.url,p.baseUrl)?.sender;
   const {pending:opening,perform}=usePendingAction();
   const [error,setError]=useState('');
-  return <Pressable accessibilityRole="button" accessibilityLabel={playerText(`${item.title}. ${item.body}`)} accessibilityState={{disabled:opening,busy:opening}} disabled={opening} testID={`notification-${item.id}`}
+  const actionLabel=item.event==='match_over'?copyText('Open match'):'';
+  const accessibilityLabel=`${item.title}. ${item.body}${actionLabel ? ` ${actionLabel}` : ''}`;
+  return <Pressable accessibilityRole="button" accessibilityLabel={playerText(accessibilityLabel)} accessibilityState={{disabled:opening,busy:opening}} disabled={opening} testID={`notification-${item.id}`}
     onPress={()=>perform(async()=>{setError('');try{await onOpen(item);}catch(reason){setError(visibleErrorMessage(reason)??'');}})}
     style={({pressed,focused}:any)=>[opening&&{opacity:.5},pressed&&{opacity:.8},focused&&{outlineColor:colors.blue,outlineStyle:'solid',outlineWidth:2,borderRadius:14}]}>
     <Card style={{padding:16,borderColor:colors.accent}}>
       <Row><PresenceDot id={sender}/><Copy style={{fontWeight:'700',flex:1}}>{item.title}</Copy>{opening&&<LoadingSpinner decorative color={colors.accent}/>}</Row><Copy>{item.body}</Copy>{error&&<Notice error>{error}</Notice>}
       <Copy small muted>{formatActivityTimestamp(item.created_at,p.locale)}</Copy>
+      {actionLabel&&<Copy small style={{color:colors.accent,fontWeight:'700'}}>{actionLabel}</Copy>}
     </Card>
   </Pressable>;
 }

@@ -330,6 +330,30 @@ test('a group chat notification opens over its latest ongoing match',async({page
   await page.screenshot({path:info.outputPath('group-chat-after-match-ended.png')});
 });
 
+test('a finished match notification labels its action and opens the result on a phone',async({page,request})=>{
+  const host=await createUser(request,uniqueName('Finished notification host'));
+  const guest=await createUser(request,uniqueName('Finished notification guest'));
+  const match=await createMatch(request,host,await createGame(request,uniqueName('Finished notification')));
+  await acceptInvite(request,host,guest,match.id);
+  for(const [index,cell] of [0,3,1,4,2].entries())await move(request,index%2?host:guest,match.id,cell,index);
+  const entry=(await inbox(request,host)).items.find((item:any)=>item.event==='match_over'&&item.match_id===match.id);
+  expect(entry).toBeTruthy();
+
+  await page.setViewportSize({width:390,height:844});
+  await loginAs(page,host);
+  await page.goto('/portal');
+  await selectDrawerItem(page,'notifications');
+  const card=page.getByTestId('notification-'+entry.id);
+  const action=card.getByText('Open match',{exact:true});
+  await action.scrollIntoViewIfNeeded();
+  await expect(action).toBeInViewport({ratio:1});
+  await expect(card).toHaveAccessibleName(/Open match$/);
+  await action.click();
+  await expect(page).toHaveURL(new RegExp(`/match/${match.invite_code}$`));
+  await expect(page.getByRole('dialog',{name:'Notifications',exact:true})).toBeHidden();
+  await expect(page.getByTestId('finished-board-outcome')).toBeVisible();
+});
+
 test('visiting a match clears its updates, including a later turn on the open board',async({page,request},info)=>{
   const alice=await createUser(request,uniqueName('Match visitor'));
   const bob=await createUser(request,uniqueName('Match opponent'));
