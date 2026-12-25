@@ -2,12 +2,15 @@
 import base64
 import io
 import json
+import re
 from subprocess import run
 from unittest.mock import patch
 
 from PIL import Image
 
 from game_platform import game_builder_materials as materials, game_builder_preview as preview
+from game_platform.declarative_ui import client_document
+from game_platform.tests.helpers import Api
 
 draft = json.loads((preview.ROOT / "games/declarative/tictactoe.json").read_text())
 cover = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9">'
@@ -42,3 +45,45 @@ for item, attachment in zip(report, inputs, strict=True):
         shots[item["sample"], tuple(item["size"])] = picture.tobytes()
 for size in sizes:
     assert shots["opening", tuple(size)] != shots["finish", tuple(size)]
+
+
+def check_match_board_preview():
+    api = Api()
+    alice, bob = api.new_user("Alice"), api.new_user("Bob")
+    game = api.create_game({**draft, "client_code": client_document(draft["declarative_ui"])}, alice)
+    match_id = api.new_match(owner=alice, game_id=game["id"], joiners=[bob])
+    store = api.platform._store
+    match = store.get_match(match_id)
+    path = f"/match/{match.invite_code}"
+    invite = store.get_invite(match.invite_code)
+
+    def image_from_link():
+        html = api.client.get(path)
+        assert html.status_code == 200
+        image_url = re.search(r'og:image" content="([^"]+)', html.text)[1]
+        response = api.client.get(image_url, headers={"User-Agent": "facebookexternalhit/1.1"})
+        assert response.status_code == 200, response.text
+        assert response.headers["content-type"] == "image/jpeg"
+        image = Image.open(io.BytesIO(response.content))
+        assert image.size == (1200, 630)
+        return image_url, image
+
+    with patch.object(preview, "preview_command", return_value=command), patch.object(
+            preview.subprocess, "run", run_with_diagnostics):
+        opening_url, opening = image_from_link()
+        for cell in (0, 3, 1, 4, 2):
+            match = store.get_match(match_id)
+            seat = next(iter(match.turn_of_player_indices))
+            api.ok("POST", f"/matches/{match_id}/moves", as_user=match.seats[seat].user_id,
+                   json={"move": {"cell": cell}})
+        assert store.get_match(match_id).status == "over"
+        final_url, final = image_from_link()
+    assert opening_url != final_url
+    assert opening.tobytes() != final.tobytes()
+    # The winning board has both the lime X and pink O from the game's renderer.
+    assert any(g > 200 and r < 200 and b < 150 for r, g, b in final.getdata())
+    assert any(r > 225 and g < 185 and b > 170 for r, g, b in final.getdata())
+    assert store.get_invite(match.invite_code) == invite
+
+
+check_match_board_preview()

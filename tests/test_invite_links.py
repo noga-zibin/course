@@ -2,6 +2,7 @@
 
 import re
 
+from game_platform import match_board_preview
 from game_platform.tests.helpers import Api
 
 
@@ -14,6 +15,7 @@ def test_short_invite_opens_shared_application_without_a_redirect(api: Api):
     assert response.history == []
     for invalid in ("WXYZ", "abc-de", "1234"):
         assert api.request("GET", f"/match/{invalid}").status_code == 404
+    assert api.client.get("/match/wxyz/preview.jpg").status_code == 404
 
 
 def test_chat_link_includes_public_preview_in_the_portal_html(api: Api):
@@ -33,7 +35,7 @@ def test_chat_link_includes_public_preview_in_the_portal_html(api: Api):
     assert 'id="root"' in response.text
 
 
-def test_match_link_previews_joining_and_watching_without_recording_invite_views(api: Api):
+def test_match_link_previews_joining_and_watching_without_recording_invite_views(api: Api, monkeypatch):
     owner = api.new_user("Yoav Zibin")
     game_id = api.new_game(owner=owner, allowed_player_counts=(2,))
     match = api.ok("POST", "/matches", as_user=owner, json={"game_id": game_id})
@@ -46,6 +48,8 @@ def test_match_link_previews_joining_and_watching_without_recording_invite_views
     assert ('<meta property="og:title" '
             'content="Yoav Zibin invites you to play Amber on BuildPlay">') in response.text
     assert '<meta property="og:description" content="Open BuildPlay to join this match.">' in response.text
+    assert "/static/portal-icon-512.png" in response.text
+    assert api.client.get(path + "/preview.jpg").status_code == 404
     assert store.get_invite(token) == invite
 
     other = api.new_user("Another player")
@@ -53,7 +57,21 @@ def test_match_link_previews_joining_and_watching_without_recording_invite_views
     response = api.client.get(path)
     assert response.status_code == 200
     assert '<meta property="og:title" content="Watch Amber on BuildPlay">' in response.text
+    image_path = re.search(r'og:image" content="http://testserver([^"]+)', response.text)[1]
+    assert image_path.startswith(path + "/preview.jpg?v=")
+    assert '<meta property="og:image:type" content="image/jpeg">' in response.text
+    assert '<meta property="og:image:width" content="1200">' in response.text
+    assert '<meta property="og:image:height" content="630">' in response.text
     assert 'id="root"' in response.text
+    jpeg = b"\xff\xd8preview\xff\xd9"
+    monkeypatch.setattr(match_board_preview, "board_image", lambda *_: jpeg)
+    image = api.client.get(image_path)
+    assert image.headers["content-type"] == "image/jpeg"
+    assert image.content == jpeg
+    head = api.client.head(image_path)
+    assert head.status_code == 200
+    assert head.content == b""
+    assert int(head.headers["content-length"]) == len(jpeg)
     assert store.get_invite(token) == invite
 
 

@@ -32,7 +32,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, StrictBool, TypeAdapter
 
 from game_platform.invariants import InvariantRequest, InvariantReport, check_invariants
-from game_platform import i18n, observability, portal_analytics, ratings, refresh_versions
+from game_platform import i18n, match_board_preview, observability, portal_analytics, ratings, refresh_versions
 from game_platform.resource_events import limit_hit
 from game_platform.cosmetics import public_appearance
 from game_platform.deploy.retain_portal_entry_scripts import is_archivable_asset
@@ -3013,7 +3013,9 @@ def game_page(game_id: str) -> FileResponse:
     return FileResponse(_STATIC_DIR / "app/index.html", headers={"Cache-Control": "no-store"})
 
 
-def _portal_link_page(request: Request, title: str, description: str) -> HTMLResponse:
+def _portal_link_page(
+    request: Request, title: str, description: str, *, board_image_path: str | None = None,
+) -> HTMLResponse:
     base_url = _public_base_url(request).rstrip("/")
     properties = {
         "og:title": title,
@@ -3021,13 +3023,18 @@ def _portal_link_page(request: Request, title: str, description: str) -> HTMLRes
         "og:type": "website",
         "og:site_name": "BuildPlay",
         "og:url": base_url + request.url.path,
-        "og:image": base_url + "/static/portal-icon-512.png",
-        "og:image:alt": "BuildPlay logo",
+        "og:image": base_url + (board_image_path or "/static/portal-icon-512.png"),
+        "og:image:alt": "Public match board on BuildPlay" if board_image_path else "BuildPlay logo",
     }
+    if board_image_path:
+        width, height = match_board_preview.SIZE
+        properties.update({"og:image:type": "image/jpeg", "og:image:width": str(width),
+                           "og:image:height": str(height)})
     tags = [f'<meta property="{key}" content="{html.escape(value)}">' for key, value in properties.items()]
+    card = "summary_large_image" if board_image_path else "summary"
     tags.extend((
         f'<meta name="description" content="{html.escape(description)}">',
-        '<meta name="twitter:card" content="summary">',
+        f'<meta name="twitter:card" content="{card}">',
     ))
     document = (_STATIC_DIR / "app/index.html").read_text(encoding="utf-8")
     document = document.replace("<head>", "<head>\n" + "\n".join(tags) + "\n", 1)
@@ -3060,13 +3067,35 @@ def match_invite_link(code: str, request: Request, platform: Platform) -> HTMLRe
     preview = platform.match_link_preview(code)
     if preview is None:
         return _portal_link_page(request, "Match link on BuildPlay", "Open BuildPlay to view this match.")
+    image_path = f"/match/{code}/preview.jpg?v={preview.board_revision}" if preview.board_revision else None
     if not preview.can_join:
         return _portal_link_page(request, f"Watch {preview.game_name} on BuildPlay",
-                                 "Open BuildPlay to view this match.")
+                                 "Open BuildPlay to view this match.", board_image_path=image_path)
     name = preview.inviter_name
     title = (f"{name} invites you to play {preview.game_name} on BuildPlay" if name
              else f"Join a game of {preview.game_name} on BuildPlay")
-    return _portal_link_page(request, title, "Open BuildPlay to join this match.")
+    return _portal_link_page(request, title, "Open BuildPlay to join this match.", board_image_path=image_path)
+
+
+@debug_router.api_route("/match/{code}/preview.jpg", methods=["GET", "HEAD"])
+def match_board_image(code: str, request: Request, platform: Platform) -> Response:
+    if not re.fullmatch(r"[a-z]+", code) or (shared := platform.shared_match(code)) is None:
+        raise HTTPException(404, "match not found")
+    _, match = shared
+    revision = platform.shared_board_revision(match)
+    if revision is None:
+        raise HTTPException(404, "match board not found")
+    try:
+        image = match_board_preview.board_image(platform, match, revision)
+    except match_board_preview.BoardPreviewUnavailable:
+        raise HTTPException(503, "match board temporarily unavailable",
+                            headers={"Cache-Control": "no-store", "Retry-After": "5"}) from None
+    if image is None:
+        raise HTTPException(404, "match board not found")
+    headers = {"Cache-Control": "public, max-age=60", "X-Content-Type-Options": "nosniff"}
+    if request.method == "HEAD":
+        return Response(media_type="image/jpeg", headers={**headers, "Content-Length": str(len(image))})
+    return Response(image, media_type="image/jpeg", headers=headers)
 
 
 @debug_router.get("/.well-known/apple-app-site-association")
@@ -3763,6 +3792,8 @@ async def _revalidate_pages(
     response = await call_next(request)
     endpoint = request.scope.get("endpoint")
     if endpoint in (user_link, match_invite_link) and response.status_code == HTTPStatus.OK:
+        return response
+    if endpoint is match_board_image:
         return response
     if request.url.path.startswith("/v2/offline-copy/") or endpoint is avatar_png:
         # These routes explicitly set their caching policy by content digest.

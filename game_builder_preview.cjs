@@ -30,16 +30,18 @@ async function render(browser, app, {document, scenes, sizes, cover}) {
     const bytes = await page.screenshot({type:'jpeg', quality:87, animations:'disabled', timeout:5000});
     output.push({jpeg:bytes.toString('base64')});
   }
-  await page.setViewportSize({width:256, height:144});
-  await page.evaluate(async svg => {
-    document.body.style = 'margin:0;background:#10141f';
-    const image = new Image(256,144);
-    image.style.objectFit = 'cover';
-    image.src = 'data:image/svg+xml;base64,' + svg;
-    document.body.appendChild(image);
-    await image.decode();
-  }, Buffer.from(cover).toString('base64'));
-  await capture();
+  if (cover) {
+    await page.setViewportSize({width:256, height:144});
+    await page.evaluate(async svg => {
+      document.body.style = 'margin:0;background:#10141f';
+      const image = new Image(256,144);
+      image.style.objectFit = 'cover';
+      image.src = 'data:image/svg+xml;base64,' + svg;
+      document.body.appendChild(image);
+      await image.decode();
+    }, Buffer.from(cover).toString('base64'));
+    await capture();
+  }
   await page.goto(origin);
   await page.waitForFunction(() => window.ready);
   const frames = scenes.flatMap(message => sizes.map(([width, height]) => ({message, width, height})));
@@ -53,6 +55,19 @@ async function render(browser, app, {document, scenes, sizes, cover}) {
     // Let the host measure the new controls and refit the board.
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() =>
       requestAnimationFrame(() => requestAnimationFrame(() => resolve())))));
+    if (!cover) {
+      // A share image should include raster artwork as well as the inline SVG.
+      await page.evaluate(async () => {
+        const sources = new Set(Array.from(document.querySelectorAll('svg image'), element =>
+          element.getAttribute('href') ?? element.getAttribute('xlink:href')));
+        await Promise.all([document.fonts.ready, ...Array.from(sources)
+          .filter(source => source?.startsWith('data:image/')).map(source => {
+            const image = new Image();
+            image.src = source;
+            return image.decode();
+          })]);
+      });
+    }
     await capture();
     const bounds = await page.locator('svg [role="button"]').evaluateAll(elements =>
       elements.map(element => {

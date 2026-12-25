@@ -19,7 +19,7 @@ MAX_RETAINED_JPEG_BYTES = 256 * 1024
 logger = logging.getLogger(__name__)
 
 
-def preview_command():
+def preview_command(runtime_seconds=45):
     # Use the audit installation's browser, with this server slot's actual web bundle.
     app = (ROOT / "static/app").resolve(strict=True)
     script = ROOT / "game_builder_preview.cjs"
@@ -37,7 +37,7 @@ def preview_command():
         f"--property=BindReadOnlyPaths={app}:/run/preview/app {script}:/run/preview/render.cjs",
         "--property=InaccessiblePaths=/tmp /var/tmp -/run/lock -/dev/mqueue -/run/credentials -/run/user -/run/systemd/private "
         "-/run/dbus/system_bus_socket -/run/docker.sock -/etc/game-platform",
-        "--property=RuntimeMaxSec=45", "--property=MemoryMax=768M", "--property=TasksMax=96",
+        f"--property=RuntimeMaxSec={runtime_seconds}", "--property=MemoryMax=768M", "--property=TasksMax=96",
         "--property=Nice=15", "--property=IOSchedulingClass=idle",
         "--setenv=TMPDIR=/run/preview-work", "--setenv=HOME=/run/preview-work",
         "--setenv=XDG_CACHE_HOME=/run/preview-work/cache", "--setenv=XDG_CONFIG_HOME=/run/preview-work/config",
@@ -67,9 +67,6 @@ def grid_warnings(spec, pieces, targets):
 
 
 def review_input(spec, cover, snapshots, *, viewport=None):
-    # Bind only precomputed scenes to a fixed reducer. Never pass authored JS, the
-    # rules state, conversation, URLs or a game credential to the browser.
-    static = {**spec, "ui_code": "const gameUI = {reduce(input) {return {scene:input.view}}};"}
     sizes = (viewport,) if viewport is not None else GAMEPLAY_VIEWPORTS
     report = [{"sample": "catalog cover", "size": [256, 144]}]
     for label, message in snapshots.items():
@@ -84,14 +81,8 @@ def review_input(spec, cover, snapshots, *, viewport=None):
                            "first_controls": [str(c.get("label", ""))[:60] for c in controls[:4]]})
             if warnings:
                 report[-1]["geometry_warnings"] = warnings
-    payload = json.dumps({"document": client_document(static), "cover": cover,
-                          "scenes": list(snapshots.values()), "sizes": sizes}).encode()
     try:
-        if len(payload) > 4_000_000:
-            raise ValueError("Preview too large")
-        result = subprocess.run(preview_command(), input=payload, stdout=subprocess.PIPE,
-                                stderr=subprocess.DEVNULL, timeout=50, check=True)
-        pictures = json.loads(result.stdout)
+        pictures = render_scenes(spec, list(snapshots.values()), sizes, cover=cover)
         inputs = []
         for description, picture in zip(report, pictures, strict=True):
             inputs.append({"type": "image", "url": "data:image/jpeg;base64," + picture["jpeg"]})
@@ -103,6 +94,19 @@ def review_input(spec, cover, snapshots, *, viewport=None):
         # A missing browser must not discard otherwise usable rules and presentation.
         logger.warning("Builder preview unavailable (%s)", type(error).__name__)
         return report, []
+
+
+def render_scenes(spec, scenes, sizes, *, cover=None, runtime_seconds=45):
+    # Bind only precomputed scenes to a fixed reducer. Authored JS and rules state
+    # stay outside the browser.
+    static = {**spec, "ui_code": "const gameUI = {reduce(input) {return {scene:input.view}}};"}
+    payload = json.dumps({"document": client_document(static), "cover": cover,
+                          "scenes": scenes, "sizes": sizes}).encode()
+    if len(payload) > 4_000_000:
+        raise ValueError("Preview too large")
+    result = subprocess.run(preview_command(runtime_seconds), input=payload, stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL, timeout=runtime_seconds + 5, check=True)
+    return json.loads(result.stdout)
 
 
 def revision_previews(spec, cover, snapshots):

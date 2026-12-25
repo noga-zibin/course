@@ -111,6 +111,7 @@ class MatchLinkPreview:
     game_name: str
     inviter_name: str | None
     can_join: bool
+    board_revision: str | None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -6123,8 +6124,8 @@ class GamePlatform:
                 user_id=caller_id, visitor_id=visitor_id, channel=channel,
                 invite_allocation_id=self._allocation_for_token(match.invite_code))
 
-    def match_link_preview(self, token: str) -> MatchLinkPreview | None:
-        """Read public invite metadata without opening the match or counting a view."""
+    def shared_match(self, token: str) -> tuple[Invite, Match] | None:
+        """Resolve a public spectator link without opening it or counting a view."""
         try:
             invite = self._get_invite(token)
         except NotFoundError:
@@ -6134,18 +6135,59 @@ class GamePlatform:
         match = self._store.get_match(invite.match_id)
         if match is None:
             return None
+        return invite, match
+
+    def match_link_preview(self, token: str) -> MatchLinkPreview | None:
+        """Read public invite metadata without loading game code."""
+        shared = self.shared_match(token)
+        if shared is None:
+            return None
+        invite, match = shared
         read_game = getattr(self._store, "get_game_version_without_code", self._store.get_game_version)
         game = read_game(match.game_id, match.game_version)
         if game is None or not game.is_declarative:
             return None
+        board_revision = self.shared_board_revision(match) if game.published else None
         try:
             self._check_invite_usable(invite, match)
         except ConflictError:
-            return MatchLinkPreview(game_name=game.name, inviter_name=None, can_join=False)
+            return MatchLinkPreview(game_name=game.name, inviter_name=None, can_join=False,
+                                    board_revision=board_revision)
         inviter = self._opponent_account(invite.created_by_user_id)
         return MatchLinkPreview(
             game_name=game.name, inviter_name=inviter.display_name if inviter else None, can_join=True,
+            board_revision=board_revision,
         )
+
+    @staticmethod
+    def shared_board_revision(match: Match) -> str | None:
+        if match.state is None or match.status not in ("ongoing", "over"):
+            return None
+        return (f"{match.game_version}-{len(match.moves)}-{match.cloud_revision}-"
+                f"{match.status}-{match.updated_at.timestamp():.6f}")
+
+    def spectator_board_message(self, match: Match) -> dict[str, Any] | None:
+        from game_platform.move_history import last_move_player_index
+
+        view = self.view_state(match, None)
+        if view is None:
+            return None
+        ctx = self._game_ctx(match)
+        turns = None if match.turn_of_player_indices is None else sorted(match.turn_of_player_indices)
+        return {
+            "type": "state_changed", "view": view, "state": view, "status": match.status,
+            "my_player_index": None, "acting_for_player_index": None,
+            "turn_of_player_indices": turns, "turn_of_player_index": turns[0] if turns else None,
+            "end_reason": match.end_reason, "move_count": ctx["move_count"],
+            "last_move_player_index": last_move_player_index(match.moves),
+            "token_pot": ctx["pot"], "replay": None, "local_play_mode": None,
+            "presentation_history": [],
+            "players": [
+                {"player_id": player["id"], "player_index": seat.player_index,
+                 "kind": player["kind"], "name": player["display_name"], "active": player["active"]}
+                for seat, player in zip(match.seats, ctx["players"], strict=True)
+            ],
+        }
 
     def view_invite(self, token: str, *, caller_id: str | None = None,
                     visitor_id: str | None = None, track_open: bool = True) -> InviteView:
