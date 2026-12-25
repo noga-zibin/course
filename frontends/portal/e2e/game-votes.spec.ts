@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import {stubDailyChallenge} from './daily-challenge';
 import path from 'node:path';
 import {test, expect, type APIRequestContext, type Page} from '@playwright/test';
-import {createGame, createUser, expectPaintedMarks, loginAs} from './helpers';
+import {createGame, createUser, expectPaintedMarks, loginAs, chooseComputerDifficulty} from './helpers';
 
 const EVIDENCE = process.env.GAME_VOTES_EVIDENCE_DIR;
 // Optional extra viewport for screenshots (e.g. "844x390" for an iPhone held sideways).
@@ -60,6 +60,7 @@ test('rate a game after a match, edit the vote and see the public rating on its 
   const card = page.getByTestId('game-vote-card');
   const cells = page.getByTestId('game-stage').getByRole('button', {name: /^Cell \d$/});
   await page.getByTestId('play-computer').getByRole('button', {name: 'Play against the computer', exact: true}).click()
+    .then(() => chooseComputerDifficulty(page))
     .then(() => expect(cells.first()).toBeEnabled({timeout: 30000}));
   await random.evaluate(original => { Math.random = original; });
   await random.dispose();

@@ -46,7 +46,13 @@ function __chachaBlock() {
   if (__secureState[12] === 0) throw new Error("random stream exhausted");
   __secureIndex = 0;
 }
+let __lookahead = false;
+let __lookaheadUsedRandom = false;
 function __random() {
+  if (__lookahead) {
+    __lookaheadUsedRandom = true;
+    throw new Error("Lookahead reached a random draw");
+  }
   __usedRandom = true;
   if (__secureState) {
     if (__secureIndex === 16) __chachaBlock();
@@ -320,6 +326,59 @@ function __estimateWinChance(ctx, state, playerId, firstTurn) {
   return played ? score / played : 0;
 }
 
+// Conservative lookahead for public, two-seat games with small move lists.
+// Never simulate through a random draw or replace a move on an unknown result.
+function __hardComputerMove(state, id, ctx, preferred) {
+  const options = state?.legal_moves;
+  if (ctx.players.length !== 2 || !Array.isArray(options) || options.length < 2 ||
+      options.length > 6 || typeof game.applyMove !== "function") return preferred;
+  const opponent = ctx.players.find(player => player.id !== id).id;
+  const tryMove = (position, actor, move, count) => {
+    const branch = JSON.parse(JSON.stringify({position, move, players: ctx.players}));
+    __lookahead = true;
+    __lookaheadUsedRandom = false;
+    try {
+      const result = game.applyMove(branch.position, actor, branch.move, {
+        ...ctx, players: branch.players, move_count: count,
+      });
+      return __lookaheadUsedRandom ? null : result;
+    } catch {
+      return null;
+    } finally {
+      __lookahead = false;
+    }
+  };
+  const onlyWinner = (result, player) => result?.turn === null && result.outcome?.kind === "win" &&
+    Array.isArray(result.outcome.winner_ids) && result.outcome.winner_ids.includes(player) &&
+    !result.outcome.winner_ids.includes(player === id ? opponent : id);
+  const assess = (move) => {
+    const next = tryMove(state, id, move, ctx.move_count);
+    if (!next) return null;
+    if (onlyWinner(next, id)) return 1;
+    if (onlyWinner(next, opponent) || next.outcome?.kind === "loss") return -1;
+    if (next.turn === null) return next.outcome?.kind === "draw" ? 0 : null;
+    const replies = next.state?.legal_moves;
+    if (next.turn?.length !== 1 || next.turn[0] !== opponent || !Array.isArray(replies) ||
+        !replies.length || replies.length > 3) return null;
+    let unknown = false;
+    for (const reply of replies) {
+      const result = tryMove(next.state, opponent, reply, ctx.move_count + 1);
+      if (onlyWinner(result, opponent)) return -1;
+      if (!result) unknown = true;
+    }
+    return unknown ? null : 0;
+  };
+  const baseline = assess(preferred);
+  if (baseline === 1) return preferred;
+  let safe;
+  for (const option of options) {
+    const score = assess(option);
+    if (score === 1) return option;
+    if (score === 0 && safe === undefined) safe = option;
+  }
+  return baseline === -1 && safe !== undefined ? safe : preferred;
+}
+
 // Calls one game function and reports the outcome as a JSON envelope:
 //   {"ok": true, "result": <the function's JSON result>}
 //   {"ok": false, "kind": "invalid_move", "message": ...}
@@ -329,20 +388,28 @@ function __invoke(name, inputJson, seed, frozenMillis) {
   __seedRandom(seed);
   __frozenMillis = frozenMillis;
   try {
-    const fn = (typeof game !== "undefined" && game !== null) ? game[name] : undefined;
+    const input = JSON.parse(inputJson);
+    const ctx = input.ctx;
+    const isComputerTurn = name === "computerMove" &&
+      ctx.players.some(player => player.id === input.args[1] && player.kind === "computer");
+    const selector = isComputerTurn && ctx.computer_difficulty === "easy" &&
+      typeof game !== "undefined" && game !== null && game.usesComputerDifficulty !== true && typeof game.randomMove === "function" ? "randomMove" : name;
+    const fn = (typeof game !== "undefined" && game !== null) ? game[selector] : undefined;
     if (typeof fn !== "function") {
       return JSON.stringify({ok: false, kind: "error",
         message: "game." + name + " is not defined", stack: ""});
     }
-    const input = JSON.parse(inputJson);
-    const ctx = input.ctx;
     ctx.random = __random;
     ctx.estimateWinChance = function (state, playerId, turn) {
       return __estimateWinChance(ctx, state, playerId, turn);
     };
     const args = input.args;
     args.push(ctx);
-    const result = fn.apply(game, args);
+    let result = fn.apply(game, args);
+    if (isComputerTurn && ctx.computer_difficulty === "hard" && ctx.public_rules_state === true &&
+        game.usesComputerDifficulty !== true) {
+      result = __hardComputerMove(args[0], args[1], ctx, result);
+    }
     const text = JSON.stringify(result === undefined ? null : result);
     if (text === undefined) {
       return JSON.stringify({ok: false, kind: "error",

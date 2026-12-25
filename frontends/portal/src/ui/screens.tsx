@@ -1,3 +1,5 @@
+import type {ComputerDifficulty} from '../core/computer-difficulty';
+import {ComputerDifficultyDialog} from './ComputerDifficulty';
 import {useNearViewport,PageBoundary} from './PagedScrollView';
 import {removalExplanation} from './match-removal';
 import {DailySeedCard} from './DailySeed';
@@ -236,6 +238,7 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
   const [selectedPlayers,setSelectedPlayers]=useState<number|null>(null);
   const [optionsOpen,setOptionsOpen]=useState(false);
   const [onlineSetup,setOnlineSetup]=useState(false);
+  const [computerSetup,setComputerSetup]=useState(false);
   const [setupError,setSetupError]=useState('');
   const [starting,setStarting]=useState<PlayMode|null>(null);
   const [ratingBracket,setRatingBracket]=useState<{scope:string;lower:number;upper:number}>();
@@ -323,7 +326,7 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
   const randomHint=ratingBracket?.scope===bracketScope
     ? copyText('Find players with skills close to yours. Your rating range for this game is {v0}–{v1}.',{v0:ratingBracket.lower,v1:ratingBracket.upper})
     : copyText('Find players with a similar rating in this game.');
-  const start=async(mode:PlayMode)=>{
+  const start=async(mode:PlayMode,computerDifficulty?:ComputerDifficulty)=>{
     if(!p.account){openAccount();return;}
     if(creating.current||!canChoose(mode))return;
     const online=mode==='online',computer=mode==='computer';
@@ -342,7 +345,7 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
         ? await p.actions.matchCommunity(game.id,players)
         : online
         ? await p.actions.createMatch({game_id:game.id,match_kind:'multiplayer',target_player_count:players,bet_per_player:stake,turn_seconds:speed||null})
-        : await p.actions.startPractice(game.id,{humans:computer?1:players,computers:computer?players-1:0,humanSeat:computer?Math.floor(Math.random()*players):0});
+        : await p.actions.startPractice(game.id,{humans:computer?1:players,computers:computer?players-1:0,computerDifficulty,humanSeat:computer?Math.floor(Math.random()*players):0});
       setOnlineSetup(false);
       showSelectedMatch(match.id,match.invite_code);
     } catch(error) {
@@ -357,7 +360,8 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
       setSetupError('');
       setOptionsOpen(false);setStake(0);setSpeed(0);
       setOnlineSetup(true);
-    }else return run(()=>start(mode));
+    }else if(mode==='computer')setComputerSetup(true);
+    else return run(()=>start(mode));
   };
   const modes=[
     computerAllowed&&!solo&&<Card key="computer" testID="play-computer" style={modeCard}><Title small>{computerTitle}</Title><Copy muted>{copyText('A match against computers, saved to your account. Your seat is chosen randomly.')}</Copy>
@@ -417,6 +421,8 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
       </View>
     </View>
     {game.renderer_type!=='html'&&<GameLeaderboard gameId={game.id}/>}
+    {computerSetup&&!solo&&<ComputerDifficultyDialog onClose={()=>setComputerSetup(false)}
+      onChoose={difficulty=>{setComputerSetup(false);void run(()=>start('computer',difficulty));}}/>}
     {onlineSetup&&!solo&&<Dialog visible title={multiplayerTitle} onClose={()=>{if(!creating.current)setOnlineSetup(false);}}>
       <Copy>{stake===0?t('ui.stakes.free','Free match'):stake===1?copyText('1 token per person'):copyText('{v0} tokens per person',{v0:stake})}
         {' · '}{speed?copyText('{v0} seconds per turn',{v0:speed}):copyText('No clock')}</Copy>
@@ -674,8 +680,17 @@ export function Matches({readable=false,onOpenCode}:{readable?:boolean;onOpenCod
 export function LocalMatches() {
   const {p,run,showSelectedMatch,openAccount}=useApp(),t=useText();
   const localOnly=useRef(readLocalUiTest()).current;
-  const start=async(computers:number)=>{if(!p.account&&!localOnly){openAccount();return;}const match=await p.actions.startPractice('bundled-tictactoe',{humans:2-computers,computers,humanSeat:computers?Math.floor(Math.random()*2):0});showSelectedMatch(match.id,match.invite_code);};
-  return <><Title>{copyText('Single-player matches')}</Title><Copy muted>{copyText('Your computer and pass-and-play matches save locally first and sync to the cloud. Download a game once, then keep playing offline.')}</Copy><LocalMatchCarousels/><Card><Title small>{copyText("Tic-tac-toe")}</Title><Copy muted>{copyText("A bundled game, ready to play offline on a fresh installation.")}</Copy><Row><Button testID="start-bundled-pass-and-play" onPress={()=>run(()=>start(0))}>{copyText("Pass and play")}</Button><Button secondary onPress={()=>run(()=>start(1))}>{copyText("Practice with a computer")}</Button></Row></Card>{!singlePlayerMatches(p.myMatches,p.localMatches).length&&<Empty>{copyText('No single-player matches yet. Choose a game to get started.')}</Empty>}
+  const [computerSetup,setComputerSetup]=useState(false);
+  const start=async(computers:number,computerDifficulty?:ComputerDifficulty)=>{
+    if(!p.account&&!localOnly){openAccount();return;}
+    const match=await p.actions.startPractice('bundled-tictactoe',{humans:2-computers,computers,computerDifficulty,
+      humanSeat:computers?Math.floor(Math.random()*2):0});
+    showSelectedMatch(match.id,match.invite_code);
+  };
+  const chooseComputer=()=>{if(p.account||localOnly)setComputerSetup(true);else openAccount();};
+  return <><Title>{copyText('Single-player matches')}</Title><Copy muted>{copyText('Your computer and pass-and-play matches save locally first and sync to the cloud. Download a game once, then keep playing offline.')}</Copy><LocalMatchCarousels/><Card><Title small>{copyText("Tic-tac-toe")}</Title><Copy muted>{copyText("A bundled game, ready to play offline on a fresh installation.")}</Copy><Row><Button testID="start-bundled-pass-and-play" onPress={()=>run(()=>start(0))}>{copyText("Pass and play")}</Button><Button secondary onPress={chooseComputer}>{copyText("Practice with a computer")}</Button></Row></Card>{!singlePlayerMatches(p.myMatches,p.localMatches).length&&<Empty>{copyText('No single-player matches yet. Choose a game to get started.')}</Empty>}
+    {computerSetup&&<ComputerDifficultyDialog onClose={()=>setComputerSetup(false)}
+      onChoose={difficulty=>{setComputerSetup(false);void run(()=>start(1,difficulty));}}/>}
   </>;
 }
 

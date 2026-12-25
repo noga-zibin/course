@@ -3795,6 +3795,7 @@ class GamePlatform:
             and match.owner_user_id == attempt.user_id
             and match.game_id == attempt.game_id
             and match.game_version == attempt.game_version
+            and "computer_difficulty" not in snapshot
             and snapshot.get("practiceSeed") == day.seed
             and self._replay_daily_seed_match(match, snapshot)
         )
@@ -4027,12 +4028,12 @@ class GamePlatform:
         Identical retries survive lost acknowledgements. A different device cannot
         overwrite newer progress: the caller must resolve a revision conflict.
         """
-        from game_platform.single_player import validate_save, save_seats, save_moves
+        from game_platform.single_player import encode_save, validate_save, save_seats, save_moves
         with self._lock:
             self._require_user(caller_id)
             game_id = snapshot.get("game_id")
             version = snapshot.get("game_version")
-            if game_id == "bundled-tictactoe" and type(version) is int and version in (1, 2, 3):
+            if game_id == "bundled-tictactoe" and type(version) is int and version in (1, 2, 3, 4):
                 self._ensure_bundled_game(version)
             if not isinstance(game_id, str) or type(version) is not int:
                 raise InvalidRequestError("game_id and game_version are required")
@@ -4051,6 +4052,16 @@ class GamePlatform:
                         or previous.effective_match_kind == "multiplayer"
                         or previous.bet_per_player or previous.token_pot):
                     raise ConflictError("this match cannot accept a single-player save")
+                if previous.single_player_state is not None and "computer_difficulty" not in snapshot:
+                    # Older clients can resume a portable save but omit new
+                    # metadata when they upload their locally recorded turns.
+                    previous_difficulty = previous.single_player_state.get("computer_difficulty")
+                    if previous_difficulty is not None:
+                        snapshot["computer_difficulty"] = previous_difficulty
+                        try:
+                            encode_save(snapshot)
+                        except ValueError as error:
+                            raise InvalidRequestError(str(error)) from error
                 if previous.single_player_state == snapshot:
                     return previous
                 if (previous.game_id, previous.game_version, previous.effective_match_kind) != (
@@ -4062,6 +4073,8 @@ class GamePlatform:
                     old = previous.single_player_state
                     if old.get("end_reason") == "player_left":
                         raise ConflictError("a resigned computer match cannot change")
+                    if old.get("computer_difficulty") != snapshot.get("computer_difficulty"):
+                        raise ConflictError("a saved match's computer difficulty cannot change")
                     if (old["players"] != snapshot["players"]
                             or old["created_at"] != snapshot["created_at"]
                             or snapshot["moves"][:len(old["moves"])] != old["moves"]):
@@ -4117,9 +4130,14 @@ class GamePlatform:
         from pathlib import Path
         source = Path(__file__).parent / "frontends/portal/src/core"
         package = json.loads((source / "bundled-tictactoe.json").read_text())
-        if version == 3:
+        if version in (3, 4):
             package.update(json.loads((source / "bundled-tictactoe-public.json").read_text()))
             package["game_schemas"]["view"] = package["game_schemas"]["state"]
+            if version == 4:
+                update = json.loads((source / "bundled-tictactoe-difficulty.json").read_text())
+                assert version == update["version"]
+                package["version"] = version
+                package["server_code"] += update["server_code_suffix"]
         elif version == 2:
             update = json.loads((source / "bundled-tictactoe-outcome.json").read_text())
             assert version == update["version"]

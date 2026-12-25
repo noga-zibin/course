@@ -1,3 +1,4 @@
+import {COMPUTER_MOVE_BUDGET_MS, type ComputerDifficulty} from './computer-difficulty';
 import {presentation} from './presentation';
 import {readTurnFeedback, turnFeedbackText, type TurnFeedback} from '../game/matchBoardLayout';
 import {requiresPassAndPlayHandoff, usesPublicRulesState} from './public-game-state';
@@ -35,6 +36,7 @@ import { refreshInterface, configureI18n, setLocale, getLocale, getDirection, ga
 import bundledV1 from './bundled-tictactoe.json';
 import bundledUpdate from './bundled-tictactoe-outcome.json';
 import bundledPublic from './bundled-tictactoe-public.json';
+import bundledDifficulty from './bundled-tictactoe-difficulty.json';
 import { browserLogin } from '../platform/browser-login';
 import { rememberUrlAttribution, newAccountAttribution, appLoginAttribution, forgetMatchAttribution, purgePersonalAttribution,type MatchAttribution } from './attribution';
 import type {PhoneContact} from '../platform/contact-book';
@@ -97,8 +99,10 @@ function cachedCarousels(responses: AccountData['responses'], signedIn: boolean)
 }
 const localHumanSeat = (match: Match) => match.players.find(player => player.kind === 'human' && player.active !== false)?.player_index ?? 0;
 const bundledV2 = { ...bundledV1, version: bundledUpdate.version, server_code: bundledV1.server_code + bundledUpdate.server_code_suffix };
-const bundled = { ...bundledV1, ...bundledPublic, game_schemas: {...bundledV1.game_schemas, view: bundledV1.game_schemas.state} };
-const bundledPackages = [bundledV1, bundledV2, bundled];
+const bundledV3 = { ...bundledV1, ...bundledPublic, game_schemas: {...bundledV1.game_schemas, view: bundledV1.game_schemas.state} };
+const bundled = {...bundledV3, version: bundledDifficulty.version,
+  server_code: bundledV3.server_code + bundledDifficulty.server_code_suffix};
+const bundledPackages = [bundledV1, bundledV2, bundledV3, bundled];
 const bundledPackage = (id: string, version: number) => bundledPackages.find(game => game.id === id && game.version === version);
 const LOCAL_COMPUTER_MOVE_LIMIT = 200;
 class RemovedSavedMatchError extends Error {
@@ -116,7 +120,7 @@ function isMatchNotFound(error: unknown): boolean {
 }
 
 export class PortalStore {
-  constructor(private rulesExecutor: (game: { server_code: string; game_schemas?: unknown }, name: string, args: unknown[], ctx: unknown, seed: number | string, now: number) => Promise<any> = async (...args) => (await import('../game/runtime')).executeGame(...args), private loginBrowser: (baseUrl: string, attribution?: MatchAttribution) => Promise<any> = browserLogin, private writeCurrentAccount: (id: string, base?: string) => Promise<void> = saveCurrentAccount) {}
+  constructor(private rulesExecutor: (game: { server_code: string; game_schemas?: unknown }, name: string, args: unknown[], ctx: unknown, seed: number | string, now: number, timeoutMs?: number) => Promise<any> = async (...args) => (await import('../game/runtime')).executeGame(...args), private loginBrowser: (baseUrl: string, attribution?: MatchAttribution) => Promise<any> = browserLogin, private writeCurrentAccount: (id: string, base?: string) => Promise<void> = saveCurrentAccount) {}
   private state = initial();
   private listeners = new Set<() => void>();
   private data = emptyAccountData();
@@ -2356,7 +2360,17 @@ export class PortalStore {
     await this.repository.mutate(this.identity(), data => { data.archives.push({ id, ...(data.local[id] ? {match:data.local[id]} : {}), moves: data.queues[id] || [], conflict: data.conflicts[id], savedAt: new Date().toISOString() }); delete data.queues[id]; delete data.conflicts[id]; if (data.local[id] && remote.single_player_state) delete data.local[id]; data.responses[`/matches/${id}`] = remote; hydrateSinglePlayer(data,remote); });
     guard(); await this.reloadData();
   }
-  private async callGame(game: Game, name: string, args: any[], match: LocalMatch): Promise<any> { if (!game.server_code) throw new Error('Download the game rules before playing locally'); return this.rulesExecutor({ server_code: game.server_code, game_schemas: game.game_schemas }, name, args, { players: match.players.map(p => ({ id: p.id, kind: p.kind, active: p.active !== false, display_name: p.name || `Player ${p.player_index + 1}`, picture_url: '', max_loss: 0 })), pot: 0, move_count: match.move_count }, (match.practiceSeed + match.move_count) >>> 0, Date.parse(match.created_at)); }
+  private async callGame(game: Game, name: string, args: any[], match: LocalMatch, computerTurn = false): Promise<any> {
+    if (!game.server_code) throw new Error('Download the game rules before playing locally');
+    const difficulty = match.computer_difficulty;
+    const budget = difficulty && COMPUTER_MOVE_BUDGET_MS[difficulty];
+    return this.rulesExecutor({ server_code: game.server_code, game_schemas: game.game_schemas }, name, args, {
+      players: match.players.map(p => ({id: p.id, kind: p.kind, active: p.active !== false,
+        display_name: p.name || `Player ${p.player_index + 1}`, picture_url: '', max_loss: 0})),
+      pot: 0, move_count: match.move_count,
+      ...(difficulty && budget ? {computer_difficulty: difficulty, computer_move_budget_ms: budget, public_rules_state: usesPublicRulesState(game)} : {}),
+    }, (match.practiceSeed + match.move_count) >>> 0, Date.parse(match.created_at), computerTurn ? budget : undefined);
+  }
   private async practiceResult(game: Game, match: LocalMatch, result: any, record = true, actor: number | null = null, viewer?: number) {
     const ids = match.players.map(p => p.id);
     if (!result || !Object.hasOwn(result, 'state') || !(result.turn === null || Array.isArray(result.turn) && result.turn.length && new Set(result.turn).size === result.turn.length && result.turn.every((id: string) => ids.includes(id)))) throw new Error('Local game returned an invalid state or turn');
@@ -2372,7 +2386,7 @@ export class PortalStore {
     for (let count = 0; match.status === 'ongoing'; count++) {
       const computer = match.turn_of_player_indices?.map(i => match.players[i]).find(p => p.kind === 'computer'); if (!computer) return;
       if (count >= LOCAL_COMPUTER_MOVE_LIMIT) throw new Error('Local game exceeded the computer move limit. The last saved board is unchanged.');
-      const move = await this.callGame(game, 'computerMove', [match.logicState, computer.id], match);
+      const move = await this.callGame(game, 'computerMove', [match.logicState, computer.id], match, true);
       try {
         await this.practiceResult(game, match, await this.callGame(game, 'applyMove', [match.logicState, computer.id, move], match), true, computer.player_index);
       } catch (error) {
@@ -2397,6 +2411,7 @@ export class PortalStore {
     if (computers > 0 && humans !== 1) throw new Error(copyText('Computer matches have one human player. Use pass and play for several people on one device.'));
     if (!game.allowed_player_counts.includes(total)) throw new Error(`This game supports ${game.allowed_player_counts.join(', ')} players`);
     const kind = computers ? 'computer' : 'pass_and_play';
+    const difficulty = computers && !options.dailySeed?.ranked ? options.computerDifficulty : undefined;
     if (game.supported_match_kinds && !game.supported_match_kinds.includes(kind)) {
       throw new Error('This game version does not support this single-player match kind.');
     }
@@ -2404,7 +2419,7 @@ export class PortalStore {
     const match = { id, game_id: game.id, game_version: game.version, owner_user_id: owner, players: Array.from({ length: total }, (_, i) => {
       const human = i >= humanSeat && i < humanSeat + humans;
       return { player_index: i, id: `local-player-${i}`, kind: human ? 'human' : 'computer', user_id: i === humanSeat ? owner : null, active: true, name: options.names?.[i] || (i === humanSeat ? this.state.account?.display_name || `Player ${i + 1}` : human ? `Player ${i + 1}` : `Computer ${i + 1}`) };
-    }), status: 'ongoing', state: null, logicState: null, turn_of_player_indices: [0], move_count: 0, created_at: new Date().toISOString(), match_kind: kind, localMode: computers ? 'computer' : 'pass', practiceSeed: options.practiceSeed ?? Math.floor(Math.random() * 4294967296), moves: [], initialState: null, initialTurn: [0], token_pot: 0, bet_per_player: 0, local_revision:1, synced_local_revision:0, cloud_revision:0, cloud_pending:true, ...(options.dailySeed ? {dailySeed: options.dailySeed} : {}) } as LocalMatch;
+    }), status: 'ongoing', state: null, logicState: null, turn_of_player_indices: [0], move_count: 0, created_at: new Date().toISOString(), match_kind: kind, ...(difficulty ? {computer_difficulty: difficulty} : {}), localMode: computers ? 'computer' : 'pass', practiceSeed: options.practiceSeed ?? Math.floor(Math.random() * 4294967296), moves: [], initialState: null, initialTurn: [0], token_pot: 0, bet_per_player: 0, local_revision:1, synced_local_revision:0, cloud_revision:0, cloud_pending:true, ...(options.dailySeed ? {dailySeed: options.dailySeed} : {}) } as LocalMatch;
     await this.practiceResult(game, match, await this.callGame(game, 'newMatch', [], match), false); match.initialState = match.state; match.initialTurn = match.turn_of_player_indices; await this.practiceComputers(game, match); guard();
     // The first hand is private just like any later handoff between people.
     match.awaitingHandoff=match.localMode==='pass'&&humans>1&&requiresPassAndPlayHandoff(game)&&match.status==='ongoing';
@@ -2426,7 +2441,7 @@ export class PortalStore {
     if(match.move_count>0&&!presentOpening)await this.recoverPresentation(match);
     if (!this.localOnly && this.state.account && isOnline()) void this.sync().catch(() => {}); return match;
   }
-  async startDailySeedChallenge(date: string) {
+  async startDailySeedChallenge(date: string, computerDifficulty?: ComputerDifficulty) {
     const guard = this.capture();
     // Never reserve tomorrow's attempt from a dialog left open overnight.
     const start = await this.request('POST', '/daily-seed/start?expected_date='+encodeURIComponent(date));
@@ -2457,7 +2472,7 @@ export class PortalStore {
     return this.startPractice(game.id, {
       gameVersion: start.game_version, humans: 1, computers: Math.min(...counts) - 1,
       ...(start.ranked ? {matchId: start.match_id} : {}),
-      practiceSeed: start.seed,
+      practiceSeed: start.seed, computerDifficulty,
       dailySeed: {date: start.date, ranked: start.ranked},
     });
   }
@@ -3014,7 +3029,7 @@ export class PortalStore {
     dailySeedToday: () => this.read('/daily-seed/today'),
     dailySeedLeaderboard: (day: string) => this.read(`/daily-seed/leaderboard?day=${encodeURIComponent(day)}`),
     dailyChallengeGame: (id: string, version: number) => this.pinnedGame(id, version),
-    startDailySeedChallenge: (date: string) => this.perform(() => this.startDailySeedChallenge(date)),
+    startDailySeedChallenge: (date: string, difficulty?: ComputerDifficulty) => this.perform(() => this.startDailySeedChallenge(date,difficulty)),
     notifyStatus: (statusMessage: string) => this.patch({ statusMessage }),
     isDeletedMatch: (id:string) => deletedMatch(this.data,id),
     clearError: () => this.patch({ error: null, missingMatchWarning:undefined }),

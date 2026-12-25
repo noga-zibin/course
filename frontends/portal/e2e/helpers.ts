@@ -3,6 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {expect,type APIRequestContext,type Locator,type Page} from '@playwright/test';
 
+export function chooseComputerDifficulty(page: Page, difficulty: 'Easy' | 'Medium' | 'Hard' = 'Easy') {
+  return page.getByRole('dialog',{name:'Computer difficulty',exact:true})
+    .getByRole('button',{name:difficulty,exact:true}).click();
+}
+
 // A change to a page.route fixture never reaches the server's write path.
 // Send its wakeup through the browser socket and let the app reread the route.
 export async function mockLiveChange(page:Page, topic:'build'|'chat') {

@@ -1,4 +1,4 @@
-import {expectPaintedMarks,showFully,currentMatchId,ensureMatchDetailsClosed,ensureMatchDetailsOpen,createGame,createUser,createUserWithFixedAvatar,loginAs,uniqueName} from './helpers';
+import {expectPaintedMarks,showFully,currentMatchId,ensureMatchDetailsClosed,ensureMatchDetailsOpen,createGame,createUser,createUserWithFixedAvatar,loginAs,uniqueName,chooseComputerDifficulty} from './helpers';
 import {test,expect} from '@playwright/test';
 
 test.use({serviceWorkers:'allow'});
@@ -140,7 +140,15 @@ test('a spectator can watch a cloud-saved computer match via its share button',a
   const random=await page.evaluateHandle(()=>Math.random);
   await page.evaluate(()=>{Math.random=()=>0.75;});
   const mark=page.getByTestId('game-stage').getByRole('img',{name:'X',exact:true});
-  await page.getByRole('button',{name:'Practice with a computer',exact:true}).click()
+  const start=page.getByRole('button',{name:'Practice with a computer',exact:true});
+  await start.click();
+  const difficulty=page.getByRole('dialog',{name:'Computer difficulty',exact:true});
+  for(const name of ['Easy','Medium','Hard'])await expect(difficulty.getByRole('button',{name,exact:true})).toBeVisible();
+  await difficulty.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await expect(page).toHaveURL(/#local$/);
+  await expect(mark).toHaveCount(0);
+  await start.click()
+    .then(()=>chooseComputerDifficulty(page))
     .then(()=>expect(mark).toBeVisible({timeout:30000})).then(()=>expectPaintedMarks(page,1));
   await random.evaluate(original=>{Math.random=original;});
   await random.dispose();
@@ -150,6 +158,7 @@ test('a spectator can watch a cloud-saved computer match via its share button',a
   const response=await request.get(`/matches/${id}`,{headers:headers(owner)});
   expect(response.ok(),await response.text()).toBeTruthy();const match=await response.json();
   expect(match.match_kind).toBe('computer');
+  expect(match.single_player_state.computer_difficulty).toBe('easy');
   expect(match.players.filter((player:any)=>player.kind==='human').map((player:any)=>player.user_id)).toEqual([owner.id]);
   expect(match.players.some((player:any)=>player.kind==='computer')).toBe(true);
   expect(match.invite_code).toMatch(/^[a-z]+$/);

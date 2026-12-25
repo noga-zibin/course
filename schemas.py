@@ -986,7 +986,13 @@ class MoveCreate(_Request):
 class SinglePlayerSync(_Request):
     """An owner save, persisted locally before upload. No token/stake authority."""
 
-    match: dict[str, JsonValue]
+    match: dict[str, JsonValue] = Field(
+        description="Portable single-player snapshot from the Portal.",
+        json_schema_extra={"properties": {"computer_difficulty": {
+            "type": "string", "enum": ["easy", "medium", "hard"],
+            "description": "Optional fixed setting for unranked computer matches.",
+        }}},
+    )
     expected_revision: Annotated[int, Field(ge=0, strict=True)] = 0
 
 

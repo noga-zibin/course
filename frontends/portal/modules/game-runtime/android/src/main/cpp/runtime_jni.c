@@ -3,7 +3,7 @@
 #include <string.h>
 #include "buildplay_runtime.h"
 
-JNIEXPORT jbyteArray JNICALL Java_com_buildplay_runtime_BuildPlayRuntimeModule_evaluateNative(JNIEnv *env, jobject instance, jbyteArray source) {
+JNIEXPORT jbyteArray JNICALL Java_com_buildplay_runtime_BuildPlayRuntimeModule_evaluateNative(JNIEnv *env, jobject instance, jbyteArray source, jint timeout_ms) {
   (void)instance;
   jsize length = (*env)->GetArrayLength(env, source);
   if (length > 1500000) {
@@ -15,7 +15,7 @@ JNIEXPORT jbyteArray JNICALL Java_com_buildplay_runtime_BuildPlayRuntimeModule_e
   (*env)->GetByteArrayRegion(env, source, 0, length, (jbyte *)text);
   text[length] = 0;
   int failed = 0;
-  char *result = bp_runtime_evaluate(text, &failed);
+  char *result = bp_runtime_evaluate_with_timeout(text, &failed, timeout_ms);
   free(text);
   if (!result) {
     (*env)->ThrowNew(env, (*env)->FindClass(env, "java/lang/IllegalStateException"), "Game runtime allocation failed");

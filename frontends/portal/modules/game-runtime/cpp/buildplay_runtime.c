@@ -14,13 +14,17 @@ static int interrupted(JSRuntime *runtime, void *opaque) {
   return millis() > *(double *)opaque;
 }
 char *bp_runtime_evaluate(const char *source, int *failed) {
+  return bp_runtime_evaluate_with_timeout(source, failed, 1200);
+}
+char *bp_runtime_evaluate_with_timeout(const char *source, int *failed, int timeout_ms) {
   *failed = 1;
   if (!source || strlen(source) > 1500000) return strdup("Game source exceeds its size limit");
   JSRuntime *runtime = JS_NewRuntime();
   if (!runtime) return strdup("Could not allocate game runtime");
   JS_SetMemoryLimit(runtime, 16 * 1024 * 1024);
   JS_SetMaxStackSize(runtime, 256 * 1024);
-  double deadline = millis() + 1200;
+  if (timeout_ms != 1000 && timeout_ms != 2000 && timeout_ms != 4000) timeout_ms = 1200;
+  double deadline = millis() + timeout_ms;
   JS_SetInterruptHandler(runtime, interrupted, &deadline);
   JSContext *context = JS_NewContext(runtime);
   if (!context) { JS_FreeRuntime(runtime); return strdup("Could not allocate game context"); }

@@ -2,7 +2,7 @@ import { MAX_SOURCE, MAX_RESULT } from './runtimeSource';
 
 const STARTUP_TIMEOUT = 10_000;
 const EXECUTION_TIMEOUT = 1_200;
-const EXECUTION_WATCHDOG = 3_000;
+const WATCHDOG_GRACE_MS = 1_800;
 const WORKER_READY = 'buildplay_worker_ready';
 const STARTUP_ERROR = 'Game runtime could not start within its time limit';
 const EXECUTION_ERROR = 'Game execution exceeded its time limit';
@@ -26,7 +26,7 @@ self.onmessage = ({data}) => {
 self.postMessage({type:${JSON.stringify(WORKER_READY)}});
 })();`;
 
-export function evaluate(source: string): Promise<string> {
+export function evaluate(source: string, timeoutMs = EXECUTION_TIMEOUT): Promise<string> {
   if (source.length > MAX_SOURCE) return Promise.reject(new Error('Game source exceeds its size limit'));
   return new Promise((resolve, reject) => {
     const frame = document.createElement('iframe');
@@ -48,7 +48,7 @@ export function evaluate(source: string): Promise<string> {
         if (phase !== 'starting') return;
         phase = 'running';
         clearTimeout(timer);
-        timer = setTimeout(() => finish(new Error(EXECUTION_ERROR)), EXECUTION_WATCHDOG);
+        timer = setTimeout(() => finish(new Error(EXECUTION_ERROR)), timeoutMs + WATCHDOG_GRACE_MS);
         try { frame.contentWindow!.postMessage({token, source}, '*'); }
         catch { finish(new Error('Game worker failed')); }
         return;
@@ -81,7 +81,7 @@ const receive=e=>{
   if(e.source!==parent||e.data?.token!==token||phase!=='ready')return;
   if(typeof e.data.source!=='string'){finish({ok:false,error:'Game worker failed'});return;}
   phase='running';clearTimeout(timer);
-  timer=setTimeout(()=>finish({ok:false,error:${JSON.stringify(EXECUTION_ERROR)}}),${EXECUTION_TIMEOUT});
+  timer=setTimeout(()=>finish({ok:false,error:${JSON.stringify(EXECUTION_ERROR)}}),${timeoutMs});
   try{worker.postMessage(e.data.source);}catch{finish({ok:false,error:'Game worker failed'});}
 };
 addEventListener('message',receive);

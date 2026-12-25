@@ -40,6 +40,9 @@ final class FreshGameResponseTests: XCTestCase {
                 // exercised by the Android and browser launch scenarios.
                 app.open(try XCTUnwrap(URL(string:"buildplay:///#game="+id)))
                 tap(app.buttons[label].firstMatch,scenario,"start-"+mode)
+                if mode == "computer" {
+                    tap(app.buttons["Medium"].firstMatch,scenario,"choose-difficulty")
+                }
                 XCTAssertTrue(element("Game board. Use pieces and highlighted destinations.").waitForExistence(timeout:25),scenario)
                 Thread.sleep(forTimeInterval:1.5)
             }

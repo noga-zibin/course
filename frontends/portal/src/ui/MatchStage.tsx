@@ -1,3 +1,5 @@
+import type {ComputerDifficulty} from '../core/computer-difficulty';
+import {ComputerDifficultyDialog} from './ComputerDifficulty';
 import {removalExplanation} from './match-removal';
 import {usePlayerProfiles} from './usePlayerProfiles';
 import {PlayerIdentity} from './PlayerIdentity';
@@ -47,6 +49,24 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
     match.game_version >= (display.destinations_from_version ?? 1));
   const hasInstructions=Boolean(game&&(game.tutorial_text||game.game_logic_rules||game.game_ui_rules));
   const sharingScope=JSON.stringify([p.baseUrl,p.account?.id,match.id]),currentSharingScope=useRef(sharingScope);currentSharingScope.current=sharingScope;
+  type ComputerSetup = {kind:'practice'|'rematch'; scope:string};
+  const [computerSetup,setComputerSetup]=useState<ComputerSetup|null>(null);
+  const afterDismiss=useRef<{dialog:'menu'|'details'; setup:ComputerSetup}|null>(null);
+  const chooseComputerDifficulty=(kind:ComputerSetup['kind'])=>{
+    const setup={kind,scope:sharingScope};
+    const dialog=menuOpen?'menu':detailsOpen?'details':null;
+    // iOS presents a new native modal only after the previous one is dismissed.
+    if(Platform.OS==='ios'&&dialog)afterDismiss.current={dialog,setup};
+    else setComputerSetup(setup);
+    if(dialog==='menu')onCloseMenu();
+    if(dialog==='details')onCloseDetails();
+  };
+  const finishComputerSetupTransition=(dialog:'menu'|'details')=>{
+    const queued=afterDismiss.current;
+    if(queued?.dialog!==dialog)return;
+    afterDismiss.current=null;
+    if(queued.setup.scope===currentSharingScope.current)setComputerSetup(queued.setup);
+  };
   const [confirm,setConfirm]=useState(''),[rendererError,setRendererError]=useState('');
   const [help,setHelp]=useState(false);
   const [menuAction,setMenuAction]=useState<MatchMenuAction>();
@@ -98,14 +118,14 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
   const awaitingRematch=Boolean(match.awaiting_rematch_confirmation);
   const targetPlayers=match.target_player_count??(game?Math.max(...game.allowed_player_counts):null);
   const computerPractice=game?.supported_match_kinds?.includes('computer')??true;
-  const practiceWhileWaiting=()=>run(async()=>{
+  const practiceWhileWaiting=(computerDifficulty:ComputerDifficulty)=>run(async()=>{
     if(!computerPractice||!targetPlayers||targetPlayers<2||!game?.server_code)return;
     const practice=await p.actions.startPractice(match.game_id,{humans:1,computers:targetPlayers-1,
-      gameVersion:match.game_version,sourceMatchId:match.id,humanSeat:Math.floor(Math.random()*targetPlayers)});
+      gameVersion:match.game_version,sourceMatchId:match.id,computerDifficulty,humanSeat:Math.floor(Math.random()*targetPlayers)});
     onCloseMenu();
     showSelectedMatch(practice.id,practice.invite_code);
   });
-  const waitingActions=<Row>{computerPractice&&<Button disabled={p.loading||!game?.server_code||!targetPlayers} onPress={practiceWhileWaiting}>{copyText('Play against the computer')}</Button>}
+  const waitingActions=<Row>{computerPractice&&<Button disabled={p.loading||!game?.server_code||!targetPlayers} onPress={()=>chooseComputerDifficulty('practice')}>{copyText('Play against the computer')}</Button>}
     <Button secondary onPress={()=>{onCloseMenu();navigate('games');}}>{copyText('Play another game')}</Button></Row>;
   const availableSeat=!singlePlayer&&!randomOpponent&&waiting&&(awaitingRematch?Boolean(match.can_respond_to_rematch):targetPlayers!==null&&activePlayers<targetPlayers);
   const multiplayerResign=!singlePlayer&&match.status==='ongoing';
@@ -153,7 +173,7 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
   };
   const submit=async(move:any)=>{if(local)await p.actions.practiceMove(move,{waitForSave:false});else await p.actions.submitMove(move);};
   const {dailySeed, practiceSeed} = match as LocalMatch;
-  const playAgain=()=>run(async()=>{
+  const playAgain=(computerDifficulty?:ComputerDifficulty)=>run(async()=>{
     if(rematchInFlight.current)return;
     rematchInFlight.current=true;
     setRematching(true);
@@ -168,7 +188,7 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
       const humanSeat = dailySeed ? (previousHuman?.player_index ?? 0)
         : computers ? Math.floor(Math.random() * (computers + 1)) : 0;
       const next=await p.actions.startPractice(match.game_id,{humans:match.players.length-computers,computers,humanSeat,
-        gameVersion:match.game_version,sourceMatchId:local?undefined:match.id,presentOpening:true,
+        gameVersion:match.game_version,computerDifficulty,sourceMatchId:local?undefined:match.id,presentOpening:true,
         ...(dailySeed ? {practiceSeed, dailySeed: {date: dailySeed.date, ranked: false}} : {}),
         ...(computers?{}:{names:match.players.map(player=>player.name||copyText('Player'))})});
       onCloseDetails();
@@ -185,7 +205,11 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
     :community?copyText('Rematch')
     :match.rematch_match_id?copyText('Open rematch')
     :match.bet_per_player?rematchCostLabel(match.bet_per_player):copyText('Play again');
-  const playAgainButton=canPlayAgain?<Button icon={<NavigationGlyph kind="earlier" color={colors.ink}/>} compact disabled={sendingMove||rematching||p.loading||(!singlePlayer&&(Boolean(match.cloud_pending)||!p.network))} onPress={playAgain}>
+  const playAgainButton=canPlayAgain?<Button icon={<NavigationGlyph kind="earlier" color={colors.ink}/>} compact disabled={sendingMove||rematching||p.loading||(!singlePlayer&&(Boolean(match.cloud_pending)||!p.network))} onPress={()=>{
+    if(singlePlayer&&matchKind(match)==='computer'){
+      chooseComputerDifficulty('rematch');
+    }else void playAgain();
+  }}>
     {playAgainLabel}</Button>:null;
   const deletePrivateMatch=()=>{
     if(!canDeletePrivate||deleteDisabled)return;
@@ -323,8 +347,15 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
       </View>:<Empty>{copyText("Loading the match’s saved game version…")}</Empty>}
     {!community&&<MatchReactions key={`reactions:${sharingScope}`} match={match} openChat={openChat} chat={chat} closeChat={closeChat}/>}
     {rendererError&&<Notice error>{rendererError}</Notice>}
+    {computerSetup?.scope===sharingScope&&<ComputerDifficultyDialog onClose={()=>setComputerSetup(null)}
+      onChoose={difficulty=>{
+        setComputerSetup(null);
+        if(computerSetup.kind==='practice')void practiceWhileWaiting(difficulty);
+        else void playAgain(difficulty);
+      }}/>}
+
     {history.error&&history.error!==p.error&&<Notice error>{history.error}</Notice>}
-    <Dialog drawer instant drawerFooter={menuFooter} visible={menuOpen} title={copyText('Match menu')} onClose={onCloseMenu} onDismiss={onMenuDismissed} wide>
+    <Dialog drawer instant drawerFooter={menuFooter} visible={menuOpen} title={copyText('Match menu')} onClose={onCloseMenu} onDismiss={()=>{onMenuDismissed?.();finishComputerSetupTransition('menu');}} wide>
       {menuActionId&&menuAction&&!locked&&p.replayIndex===null&&match.status==='ongoing'&&!match.awaitingHandoff&&
         <Button secondary testID="match-game-action" onPress={()=>{onCloseMenu?.();menuAction.press();}}>{menuAction.label}</Button>}
       {menuHeader}{menuExtras}
@@ -334,6 +365,7 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
       ?confirm==='resolve'?copyText("Use server version?"):confirm==='delete'?copyText('Delete this match?')
         :confirm==='resign'||multiplayerResign?copyText('Resign this match?'):copyText('Leave this match?')
       :help?t('ui.game.rules','How to play'):copyText('Match details')}
+      onDismiss={()=>finishComputerSetupTransition('details')}
       onClose={()=>{if(confirm)setConfirm('');else if(help)setHelp(false);else onCloseDetails();}}>
       {confirm==='resign'?<>
       <Copy>{copyText('This ends the match and records a loss.')}</Copy>

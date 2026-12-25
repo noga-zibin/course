@@ -1,4 +1,4 @@
-import {showFully,selectDrawerItem,checkDrawer,ensureMatchMenuOpen,ensureMatchMenuClosed,ensureMatchDetailsOpen,ensureMatchDetailsClosed,createUser,loginAs,uniqueName} from './helpers';
+import {showFully,selectDrawerItem,checkDrawer,ensureMatchMenuOpen,ensureMatchMenuClosed,ensureMatchDetailsOpen,ensureMatchDetailsClosed,createUser,loginAs,uniqueName,chooseComputerDifficulty} from './helpers';
 import {test,expect,type Page} from '@playwright/test';
 
 const cloudByPage=new WeakMap<Page,Map<string,any>>();
@@ -196,6 +196,7 @@ test('a rejected local move shows feedback without filing a game report',async({
   await randomSeat(page,0);
   await page.goto('/portal#game=practice-seat-fixture').then(()=>page.getByTestId('play-computer').waitFor());
   await page.getByTestId('play-computer').getByRole('button',{name:'Play against the computer',exact:true}).click();
+  await chooseComputerDifficulty(page);
   const stage=page.getByTestId('game-stage');
   await stage.getByRole('button',{name:'Advance',exact:true}).click();
   await expect(stage.getByText('Wrong player',{exact:true})).toBeVisible();
@@ -375,7 +376,7 @@ test('computer batch playback keeps the full host queue outside the twelve-entry
   await page.goto('/portal#game=practice-batch').then(()=>page.getByTestId('play-computer').waitFor());
   await page.getByRole('button',{name:'Players: 4',exact:true}).click();
   await page.getByTestId('play-computer').getByRole('button',{name:'Play against the computer',exact:true}).click();
-  await expect(page.getByRole('dialog',{name:'Play against the computer',exact:true})).toHaveCount(0);
+  await chooseComputerDifficulty(page);
   await expect(page.getByText('Accepted step 0',{exact:true})).toBeVisible();
   const advance=page.getByRole('button',{name:'Advance',exact:true});
   await expect(advance).toBeEnabled();
@@ -539,6 +540,7 @@ for(const count of [2,4])for(const humanSeat of [0,count-1])test(`computer pract
   await expect(page.getByRole('button',{name:/^Your seat against computers:/})).toHaveCount(0);
   const advance=page.getByRole('button',{name:'Advance',exact:true});
   await page.getByTestId('play-computer').getByRole('button',{name:'Play against the computer',exact:true}).click()
+    .then(()=>chooseComputerDifficulty(page))
     .then(()=>expect(advance).toBeEnabled());
   await expect(page.getByText(`Painted move ${humanSeat}`,{exact:true})).toBeInViewport({ratio:1});
   await expect(page).toHaveURL(/#match=local-/);const id=new URLSearchParams(new URL(page.url()).hash.slice(1)).get('match')!;
@@ -586,7 +588,7 @@ for(const count of [2,4])for(const humanSeat of [0,count-1])test(`computer pract
   await ensureMatchDetailsOpen(page);
   const again=page.getByRole('dialog',{name:'Match details',exact:true}).getByRole('button',{name:'Play again',exact:true});
   await showFully(again);
-  await again.click().then(()=>expect(advance).toBeEnabled());
+  await again.click().then(()=>chooseComputerDifficulty(page)).then(()=>expect(advance).toBeEnabled());
   await expect(page).not.toHaveURL(new RegExp(`#match=${id}$`));
   await expect(advance).toBeInViewport({ratio:1});
   const nextId=new URLSearchParams(new URL(page.url()).hash.slice(1)).get('match')!,next=await savedMatch(page,nextId);
@@ -665,6 +667,7 @@ for(const portable of [false,true])test(`Play again from a finished cloud comput
   await expect(page.getByRole('button',{name:'Play again',exact:true})).toBeVisible();
   const opener=page.getByRole('status').filter({hasText:'Computer 1 opens the rematch.'});
   await page.getByRole('button',{name:'Play again',exact:true}).click()
+    .then(()=>chooseComputerDifficulty(page))
     .then(()=>expect(opener).toBeInViewport({ratio:1}))
     .then(()=>expect(page.getByText('Painted move 1',{exact:true})).toBeInViewport({ratio:1}));
   await expect(opener).toBeInViewport({ratio:1});

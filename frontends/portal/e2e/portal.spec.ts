@@ -1,6 +1,6 @@
 import {stubDailyChallenge} from './daily-challenge';
 import {stubAccountCatalog,stubCatalogRows,waitForAccountCatalog} from './account-catalog';
-import {expectTurnName,expectPaintedMarks,showFully,selectDrawerItem,checkDrawer,currentMatchId,ensureMatchMenuOpen,matchDetailsDialog,ensureMatchDetailsOpen,ensureMatchDetailsClosed,createGame,createUser,createUserWithFixedAvatar,loginAs,E2E_ADMIN_HEADERS,uniqueName} from './helpers';
+import {expectTurnName,expectPaintedMarks,showFully,selectDrawerItem,checkDrawer,currentMatchId,ensureMatchMenuOpen,matchDetailsDialog,ensureMatchDetailsOpen,ensureMatchDetailsClosed,createGame,createUser,createUserWithFixedAvatar,loginAs,E2E_ADMIN_HEADERS,uniqueName,chooseComputerDifficulty} from './helpers';
 import {test,expect,Page,APIRequestContext,type Locator} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
@@ -1414,7 +1414,9 @@ test('Daily Challenge lets players learn and practice before reserving the ranke
   // Recently played is read from the server after the navigation.
   const saved=page.waitForResponse(response=>response.request().method()==='POST'
     &&new URL(response.url()).pathname==='/matches/single-player-sync'&&response.ok());
-  await button('Practice with a computer').click().then(()=>page.getByTestId('game-stage').locator('svg').first().waitFor());
+  await button('Practice with a computer').click();
+  await chooseComputerDifficulty(page);
+  await page.getByTestId('game-stage').locator('svg').first().waitFor();
   await (await saved).finished();
   await expect(page.getByTestId('history-hint')).toBeEnabled();
   await page.screenshot({path:info.outputPath('daily-practice.png')});

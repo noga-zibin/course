@@ -1,3 +1,5 @@
+import type {ComputerDifficulty} from '../core/computer-difficulty';
+import {ComputerDifficultyChoices, ComputerDifficultyDialog} from './ComputerDifficulty';
 import {visibleErrorMessage} from '../core/account-scope';
 import {shareInvite} from '../platform/share';
 import {Countdown} from './Countdown';
@@ -129,10 +131,10 @@ export function DailySeedCard({covers}: {covers: CatalogCovers}) {
       <Copy muted>{copyText('Loading today’s challenge…')}</Copy>
     </Card>;
   }
-  const start = () => {
+  const start = (computerDifficulty?: ComputerDifficulty) => {
     prepare('');
     return run(async () => {
-      const match = await p.actions.startDailySeedChallenge(today.date);
+      const match = await p.actions.startDailySeedChallenge(today.date,computerDifficulty);
       if (match) showSelectedMatch(match.id);
     });
   };
@@ -172,7 +174,7 @@ export function DailySeedCard({covers}: {covers: CatalogCovers}) {
     <Row>
       {rank != null && <Button compact onPress={share}>{copied ? copyText('Copied') : copyText('Share result')}</Button>}
       <Button compact secondary={practiceOnly} testID="daily-seed-play" onPress={() =>
-        today.status === 'not_played' ? prepare(today.date) : start()}>
+        today.status === 'not_played' || practiceOnly ? prepare(today.date) : start()}>
         {practiceOnly ? copyText('Play again (practice)')
           : today.status === 'started' ? copyText('Resume ranked attempt') : copyText('Play today’s challenge')}
       </Button>
@@ -181,13 +183,15 @@ export function DailySeedCard({covers}: {covers: CatalogCovers}) {
     {preparing === today.date && today.status === 'not_played' &&
       <ChallengePrep key={[p.accountGeneration,today.game_id,today.game_version,p.locale].join(':')}
         today={today} close={()=>prepare('')} start={start}/>}
+    {preparing === today.date && practiceOnly &&
+      <ComputerDifficultyDialog onClose={()=>prepare('')} onChoose={difficulty=>void start(difficulty)}/>}
     <DailySeedLeaderboardDialog visible={boardOpen} onClose={() => {setBoardOpen(false); refresh();}}/>
   </Card>;
 }
 
 function ChallengePrep({today, close, start}: {today: DailySeedToday; close: () => void; start: () => void}) {
   const {p, run, showSelectedMatch} = useApp();
-  const [page, setPage] = useState<'choose'|'rules'|'walkthrough'>('choose');
+  const [page, setPage] = useState<'choose'|'rules'|'walkthrough'|'difficulty'>('choose');
   const [game, setGame] = useState<Game>();
   const [error, setError] = useState('');
   const [retry, reload] = React.useReducer(n => n+1, 0);
@@ -201,12 +205,12 @@ function ChallengePrep({today, close, start}: {today: DailySeedToday; close: () 
     return () => {current = false;};
   }, [today.game_id, today.game_version, retry]);
   const back = () => setPage('choose');
-  const practice = (game: Game) => {
+  const practice = (game: Game, computerDifficulty: ComputerDifficulty) => {
     close();
     // Normal computer setup generates a fresh seed and a separate match ID.
     void run(async () => {
       const match = await p.actions.startPractice(game.id, {
-        gameVersion: today.game_version, humans: 1,
+        gameVersion: today.game_version, humans: 1, computerDifficulty,
         computers: Math.min(...game.allowed_player_counts.filter(n => n >= 2))-1,
         dailySeed: {date: today.date, ranked: false},
       });
@@ -215,11 +219,12 @@ function ChallengePrep({today, close, start}: {today: DailySeedToday; close: () 
   };
   const walkthrough = game?.server_code && game.declarative_ui ? walkthroughOf(game) : null;
   const rules = game && [game.game_logic_rules,game.game_ui_rules,game.tutorial_text].some(v=>typeof v==='string' && v.trim());
-  return <Dialog visible title={today.game_name} onClose={page==='choose' ? close : back} wide={page==='walkthrough'}>
+  return <Dialog visible instant={page==='difficulty'} title={page==='difficulty'?copyText('Computer difficulty'):today.game_name} onClose={page==='choose' ? close : back} wide={page==='walkthrough'}>
     {!game ? error ? <>
       <Copy style={{color:colors.error}}>{error}</Copy>
       <Button onPress={reload}>{copyText('Try again')}</Button>
     </> : <Copy muted>{copyText('Loading…')}</Copy> :
+    page==='difficulty' ? <ComputerDifficultyChoices onChoose={difficulty=>practice(game,difficulty)}/> :
     page==='rules' ? <>
       <Button compact secondary onPress={back}>{text(p,'ui.walkthrough.back','← Back')}</Button>
       <GameInstructions game={game} summaryFirst/>
@@ -230,7 +235,7 @@ function ChallengePrep({today, close, start}: {today: DailySeedToday; close: () 
       <Copy>{copyText('Want to learn first? Practice won’t use your one ranked attempt.')}</Copy>
       {rules && <Button secondary onPress={()=>setPage('rules')}>{copyText('How to play')}</Button>}
       {walkthrough && <Button secondary onPress={()=>setPage('walkthrough')}>{text(p,'ui.portal.walkthrough','Walkthrough')}</Button>}
-      <Button secondary onPress={()=>practice(game)}>{copyText('Practice with a computer')}</Button>
+      <Button secondary onPress={()=>setPage('difficulty')}>{copyText('Practice with a computer')}</Button>
       <Button testID="daily-ranked-start" onPress={start}>{copyText('Start ranked match')}</Button>
     </>}
   </Dialog>;

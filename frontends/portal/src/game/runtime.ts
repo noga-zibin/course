@@ -29,8 +29,8 @@ export async function runPreparedPresentation(spec: GameSpec, message: unknown, 
 }
 
 export async function executeGame(game: {server_code: string; game_schemas?: unknown}, name: string,
-  args: unknown[], ctx: unknown, seed: number | string, now: number): Promise<Json> {
-  const value = JSON.parse(await evaluate(rulesSource(game, name, args, ctx, seed, now)));
+  args: unknown[], ctx: unknown, seed: number | string, now: number, timeoutMs?: number): Promise<Json> {
+  const value = JSON.parse(await evaluate(rulesSource(game, name, args, ctx, seed, now), timeoutMs));
   if (name === 'applyMove' && value?.ok === false && value.kind === 'invalid_move') {
     throw new InvalidLocalMoveError(value.message || 'Invalid move');
   }

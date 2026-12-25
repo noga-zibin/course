@@ -1818,7 +1818,7 @@ class BuildAgent:
                             # also accepts bodies that already derive their own const id.
                             "function applyOriginalMove(state, playerSeat, move, ctx, id) {\n{\n" + apply_source + "\n}\n}",
                             "const game = {",
-                            ",\n".join([RULE_ADAPTERS, *methods]),
+                            ",\n".join(["usesComputerDifficulty: true", RULE_ADAPTERS, *methods]),
                             "};",
                         ])
                         if re.search(r"\bbuildplaySameMove\s*\(", source):

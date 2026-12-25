@@ -48,6 +48,9 @@ def decode_save(packed):
     return result
 
 
+COMPUTER_DIFFICULTIES = frozenset({"easy", "medium", "hard"})
+
+
 def validate_save(value, owner, game):
     """Return a detached normalized snapshot; raise ValueError on invalid data."""
     encode_save(value)
@@ -57,6 +60,10 @@ def validate_save(value, owner, game):
     kind = value.get("match_kind")
     if kind not in ("computer", "pass_and_play"):
         raise ValueError("single-player match_kind must be computer or pass_and_play")
+    if "computer_difficulty" in value:
+        difficulty = value["computer_difficulty"]
+        if kind != "computer" or not isinstance(difficulty, str) or difficulty not in COMPUTER_DIFFICULTIES:
+            raise ValueError("computer_difficulty must be easy, medium, or hard on a computer match")
     if not game.rules.supports_match_kind(kind):
         raise ValueError("this game version does not support this single-player match kind")
     if value.get("owner_user_id", owner) != owner:

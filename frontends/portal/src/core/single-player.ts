@@ -21,7 +21,7 @@ export function hiddenMatchIds(data: AccountData): Set<string> {
 export function savedMatchBranch(match: Match): unknown {
   // An upload can start after the dialog opens without changing the player's
   // branch. Compare game/revision data, not cloud_inflight transport metadata.
-  const fields = ['id','game_id','game_version','owner_user_id','localMode','players','state','logicState','practiceSeed',
+  const fields = ['id','game_id','game_version','owner_user_id','localMode','computer_difficulty','players','state','logicState','practiceSeed',
     'moves','initialState','initialTurn','turn_of_player_indices','move_count','status','outcome','cloud_revision','synced_local_revision'];
   return {...Object.fromEntries(fields.map(key => [key,match[key]])),
     match_kind: singlePlayerKind(match), local_revision: localRevision(match as LocalMatch),
@@ -48,6 +48,8 @@ export function singlePlayerSnapshot(match: LocalMatch, owner: string): LocalMat
     id: match.id, game_id: match.game_id, game_version: match.game_version,
     owner_user_id: owner, match_kind: singlePlayerKind(match)!,
     localMode: singlePlayerKind(match) === 'computer' ? 'computer' : 'pass',
+    ...(match.computer_difficulty && singlePlayerKind(match) === 'computer'
+      ? {computer_difficulty: match.computer_difficulty} : {}),
     players: match.players.map(player => ({id: player.id, player_index: player.player_index, kind: player.kind,
       user_id: player.kind === 'human' && player.player_index === humanSeat ? owner : null,
       active: player.active !== false, ...(player.name ? {name: player.name} : {})})),

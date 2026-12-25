@@ -1,5 +1,5 @@
 import {expect, test, type Route} from '@playwright/test';
-import {expectPaintedMarks, expectTurnName, showFully, createGame, createUser, ensureMatchMenuOpen, loginAs, uniqueName} from './helpers';
+import {expectPaintedMarks, expectTurnName, showFully, createGame, createUser, ensureMatchMenuOpen, loginAs, uniqueName, chooseComputerDifficulty} from './helpers';
 
 test('Random opponent plays and rematches in viewable matches', async ({page, request}, info) => {
   const first = await createUser(request, uniqueName('First player'));
@@ -113,6 +113,7 @@ test('practice leaves an existing random-opponent request waiting', async ({page
   // Fix the local seat so the gallery compares the same opening position.
   await page.evaluate(()=>{Math.random=()=>0;});
   await practice.click();
+  await chooseComputerDifficulty(page);
   await expect(page).toHaveURL(/\/match\/[a-z]+$/);
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toHaveAttribute('aria-disabled','false');
   await expect(page.getByTestId('game-stage').locator('svg').first()).toBeInViewport({ratio:1});

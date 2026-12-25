@@ -395,3 +395,26 @@ def test_maintenance_still_rejects_authoritative_multiplayer_state_mismatch():
     store.put_match(replace(match, state={"n": 999}))
     with pytest.raises(ValueError, match="final state mismatch"):
         validate_matches(store)
+
+
+def test_computer_difficulty_survives_old_client_sync(api: Api):
+    owner = api.new_user("Owner")
+    value = snapshot(owner, "bundled-tictactoe", kind="computer")
+    created = sync(api, owner, {**value, "computer_difficulty": "hard"})
+    assert created.status_code == 200, created.text
+    revision = created.json()["cloud_revision"]
+    assert created.json()["single_player_state"]["computer_difficulty"] == "hard"
+    assert sync(api, owner, {**value, "computer_difficulty": "easy"}, revision).status_code == 409
+    next_value = snapshot(owner, "bundled-tictactoe", kind="computer", turns=1)
+    updated = sync(api, owner, next_value, revision)
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["single_player_state"]["computer_difficulty"] == "hard"
+
+
+@pytest.mark.parametrize(("kind", "difficulty"), [
+    ("computer", "expert"), ("computer", None), ("computer", ["easy"]), ("pass_and_play", "easy"),
+])
+def test_single_player_sync_rejects_invalid_computer_difficulty(api: Api, kind, difficulty):
+    owner = api.new_user("Owner")
+    value = snapshot(owner, "bundled-tictactoe", kind=kind)
+    assert sync(api, owner, {**value, "computer_difficulty": difficulty}).status_code == 400
