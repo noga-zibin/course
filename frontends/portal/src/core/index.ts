@@ -3015,6 +3015,10 @@ export class PortalStore {
     createMatch: (options: any) => this.perform(() => this.createMatch(options)),
     matchRandomOpponent: (gameId: string, playerCount: number) => this.perform(() => this.matchRandomOpponent(gameId, playerCount)),
     matchCommunity: (gameId: string, playerCount: number) => this.perform(() => this.matchCommunity(gameId, playerCount)),
+    joinCommunityLink: (gameCode:string, playerCount?:number):Promise<Match> => {
+      const count = playerCount === undefined ? '' : '?player_count=' + playerCount;
+      return this.request('POST', '/matches/community/' + encodeURIComponent(gameCode) + count);
+    },
     matchmakingBracket: (gameId: string): Promise<{lower:number;upper:number}> =>
       this.request('GET', `/matches/random-opponent/bracket?game_id=${encodeURIComponent(gameId)}`),
     matchAction: (action: 'join' | 'start' | 'leave' | 'rematch' | 'decline-rematch' | 'maybeLeave' | 'playerLeft' | 'invite-opponent', body?: any) => this.perform(() => this.matchAction(action, body)), removePlayer: (id: string) => this.perform(() => this.removePlayer(id)),

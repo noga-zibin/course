@@ -735,6 +735,34 @@ def test_concurrent_random_matchmaking_claims_a_turn_once_and_replays_request(st
         first.close_workers()
 
 
+def test_legacy_game_codes_are_backfilled_once_and_remain_reserved(store):
+    api = api_for(store)
+    platform = api.client.app.state.platform
+    owner = api.new_user("Game code owner")
+    first = api.new_game(owner=owner)
+    second = api.new_game(owner=owner)
+    assert store.get_game(first).game_code == "amber"
+    assert store.get_game(second).game_code == "amber-2"
+    with store.atomic():
+        for game_id, code in ((first, "amber"), (second, "amber-2")):
+            ref = store.ref("games", game_id)
+            row = store.raw_get(ref)
+            metadata = json.loads(row["json"])
+            metadata.pop("game_code")
+            store.raw_put(ref, {**row, "json": json.dumps(metadata)})
+            store.raw_put(store.ref("game_codes", code), None)
+
+    store.ensure_game_codes()
+    assert {store.game_id_by_code("amber"), store.game_id_by_code("amber-2")} == {first, second}
+    code = store.get_game(first).game_code
+    platform.update_game(game_id=first, name="Renamed Amber")
+    assert store.get_game(first).game_code == code
+    assert store.get_game_version(first, 1).game_code == code
+    store.delete_game(first)
+    assert store.game_id_by_code(code) == first
+    assert store.get_game(api.new_game(owner=owner)).game_code == "amber-3"
+
+
 def test_community_round_and_first_move_are_shared_across_instances(store):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier

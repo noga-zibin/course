@@ -14,6 +14,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
 from game_platform import live_updates
+from game_platform.game_codes import choose_game_code
 from game_platform.models import (
     Experiment,
     ExperimentAssignment,
@@ -133,9 +134,13 @@ class Store(Protocol):
         """Removes a user. Callers move the user's data elsewhere first."""
         ...
 
-    def add_game_version(self, game: Game) -> None:
-        """Stores a new version of a game, which becomes its latest version."""
+    def add_game_version(self, game: Game) -> Game:
+        """Store a new version, allocating the game's code on its first version."""
         ...
+
+    def ensure_game_codes(self) -> None: ...
+
+    def game_id_by_code(self, code: str) -> str | None: ...
 
     def put_game_version(self, game: Game) -> None:
         """Replaces an existing game version in place, also updating the catalog
@@ -393,6 +398,7 @@ class Snapshot:
     deleted_game_ids: tuple[str, ...]
     matches: tuple[Match, ...]
     unpublished_game_ids: tuple[str, ...] = ()
+    game_codes: dict[str, str] = field(default_factory=dict)
     # Optional so existing data files load without a migration. The browsers that
     # signed up for web push notifications.
     push_subscriptions: tuple[WebPushSubscription, ...] = ()
@@ -458,6 +464,7 @@ class InMemoryStore:
         # surviving version at index version - 1, so version numbers are never
         # reused and a snapshot reload can restore the same gaps.
         self._game_versions: dict[str, list[Game | None]] = {}
+        self._game_codes: dict[str, str] = {}
         self._deleted_game_ids: set[str] = set()
         self._matches: dict[str, Match] = {}
         self._match_ids_by_user: dict[str, set[str]] = {}
@@ -505,7 +512,15 @@ class InMemoryStore:
             store.append_token_movement(movement)
         for user in snapshot.users:
             store.put_user(user)
+        store._game_codes.update(snapshot.game_codes)
+        codes_by_game = {game_id: code for code, game_id in store._game_codes.items()}
         for game in snapshot.game_versions:
+            if game.game_code:
+                store._game_codes[game.game_code] = game.id
+                codes_by_game[game.id] = game.game_code
+        for game in snapshot.game_versions:
+            if code := codes_by_game.get(game.id):
+                game = replace(game, game_code=code)
             versions = store._game_versions.setdefault(game.id, [])
             # A snapshot omits deleted versions; restore their empty slots so
             # the surviving versions keep their numbers on reload.
@@ -578,6 +593,7 @@ class InMemoryStore:
             deleted_game_ids=tuple(sorted(self._deleted_game_ids)),
             matches=tuple(self._matches.values()),
             unpublished_game_ids=tuple(sorted(self._unpublished_game_ids)),
+            game_codes=dict(self._game_codes),
             push_subscriptions=tuple(self._push_subscriptions.values()),
             invites=tuple(self._invites.values()),
             game_version_errors=tuple(self._game_version_errors),
@@ -844,11 +860,25 @@ class InMemoryStore:
             if not user_ids:
                 del self._user_ids_by_linked_account[account_key]
 
-    def add_game_version(self, game: Game) -> None:
-        versions = self._game_versions.setdefault(game.id, [])
+    def add_game_version(self, game: Game) -> Game:
+        versions = self._game_versions.get(game.id, [])
         assert game.version == len(versions) + 1, (game.id, game.version)
         latest = self._latest_version(game.id)
-        versions.append(replace(game, creator_user_id=latest.creator_user_id) if latest else game)
+        if latest is not None:
+            game = replace(game, creator_user_id=latest.creator_user_id, game_code=latest.game_code)
+        code = choose_game_code(game, self._game_codes.get)
+        self._game_codes[code] = game.id
+        game = replace(game, game_code=code)
+        versions.append(game)
+        self._game_versions[game.id] = versions
+        return game
+
+    def ensure_game_codes(self) -> None:
+        # New games and games loaded from a snapshot are assigned codes on insertion.
+        pass
+
+    def game_id_by_code(self, code: str) -> str | None:
+        return self._game_codes.get(code)
 
     def _set_game_creator(self, game_id, user_id):
         versions = self._game_versions.get(game_id, [])
@@ -866,7 +896,11 @@ class InMemoryStore:
             game.id,
             game.version,
         )
-        versions[game.version - 1] = replace(game, creator_user_id=versions[game.version - 1].creator_user_id)
+        previous = versions[game.version - 1]
+        assert previous is not None
+        versions[game.version - 1] = replace(
+            game, creator_user_id=previous.creator_user_id, game_code=previous.game_code,
+        )
 
     def _latest_version(self, game_id: str) -> Game | None:
         versions = self._game_versions.get(game_id, [])

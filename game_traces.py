@@ -20,7 +20,7 @@ TRACE_KIND = "game_test_traces"
 CHUNK_CHARS = 180_000
 MAX_MOVES_PER_MATCH = 1000
 NON_TESTED_FIELDS = frozenset({
-    "game_id", "alternative_names", "hidden_alternative_names", "category",
+    "game_id", "game_code", "alternative_names", "hidden_alternative_names", "category",
     "popularity_score", "pass_and_play_handoff", "match_display",
 })
 
@@ -1301,6 +1301,7 @@ def make_router(platform_dependency, require_local):
             else:
                 candidate = GameSubmission.model_validate(body.model_dump())
                 verified = verify_submission(candidate, capture_regressions=publishing)
+                store.ensure_game_codes()
             with store.atomic():
                 row = store.raw_get(ref)
                 if not row or not row.get("complete"):

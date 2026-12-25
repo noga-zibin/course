@@ -367,6 +367,11 @@ def main() -> None:
                 except Exception:
                     logger.exception("Could not prewarm the game catalog")
                 logger.info("Preloaded %d language bundles", preload_language_bundles(platform))
+        # Allocate permanent codes only after the new process owns the database writer.
+        try:
+            store.ensure_game_codes()
+        except Exception:
+            logger.exception("Could not backfill game codes")
         # Only provision after the new process owns the database writer.
         if args.slot_port or config.server.public_base_url.rstrip("/") == "https://buildplay.fun":
             for store_key in STARTING_TOKENS:

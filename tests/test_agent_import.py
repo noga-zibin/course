@@ -173,10 +173,16 @@ def test_match_display_can_be_changed_on_a_pinned_package(api):
 
 
 def test_loopback_import_publishes_an_ownerless_game(api):
-    body = payload()
+    body = {**payload(), 'game_code': 'count-to-three'}
     result = api.local.post('/games', json=body)
     assert result.status_code == 201, result.text
     g = result.json()
+    assert g['game_code'] == 'count-to-three'
+    collision = api.local.post('/games', json=body)
+    assert collision.status_code == 409, collision.text
+    assert 'already taken' in collision.text
+    invalid = api.local.post('/games', json={**body, 'game_code': 'Count To Three'})
+    assert invalid.status_code == 422, invalid.text
     assert 'owner_user_id' not in g
     assert g['version'] == 1 and g['published'] is True
     assert api.request('GET', f"/games/{g['id']}").status_code == 200

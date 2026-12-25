@@ -713,6 +713,7 @@ class GameSummaryOut(BaseModel):
     """A game without its code: what a game list needs, at a fraction of the size."""
 
     id: str
+    game_code: str | None = Field(default=None, exclude_if=lambda value: value is None)
     version: int
     name: str
     alternative_names: list[str] = Field(default_factory=list)
@@ -742,6 +743,7 @@ class GameSummaryOut(BaseModel):
         cover_url = f"/games/{game.id}/versions/{game.version}/cover?v={digest}" if digest else ""
         return cls(
             id=game.id,
+            game_code=game.game_code,
             version=game.version,
             name=game.name,
             alternative_names=public_game_aliases(game),

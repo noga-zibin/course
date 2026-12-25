@@ -14,6 +14,7 @@ from starlette.concurrency import run_in_threadpool
 
 from game_platform.game_artifacts import text, validate_artifact, validate_test_rosters
 from game_platform.game_catalog import COMPUTED_CATEGORIES, game_categories
+from game_platform.game_codes import GAME_CODE_PATTERN, MAX_GAME_CODE_LENGTH
 from game_platform.i18n import LOCALE_CODES as LANGUAGES
 from game_platform.game_logic import GameLogicError
 from game_platform.public_game_state import verify_public_view
@@ -235,6 +236,11 @@ class GameImport(BaseModel):
 
 
 class GameSubmission(GameImport):
+    game_code: str | None = Field(
+        default=None, min_length=1, max_length=MAX_GAME_CODE_LENGTH, pattern=GAME_CODE_PATTERN,
+        exclude_if=lambda value: value is None,
+        description="Unique permanent URL code using lowercase letters, numbers and single hyphens. "
+                    "Omit to derive it from the English game title.")
     category: GameCategoryId = Field(
         description="Portal category ID from GET /v2/games/carousels. New Games and Popular Games are automatic.")
     popularity_score: PopularityScore
@@ -657,7 +663,8 @@ def publish_new_game(platform, body, package=None):
     if package is None:
         package = verify_submission(body)
     game = platform.import_agent_game(
-        name=body.name, description=body.description, rules=body.game_rules(),
+        name=body.name, game_code=body.game_code,
+        description=body.description, rules=body.game_rules(),
         alternative_names=tuple(body.alternative_names),
         hidden_alternative_names=tuple(body.hidden_alternative_names),
         category=body.category,
@@ -771,6 +778,7 @@ def make_router(platform_dependency, require_local):
             await run_in_threadpool(game_traces.assert_complete, platform, body)
         except InvalidRequestError as exc:
             raise HTTPException(422, str(exc)) from exc
+        await run_in_threadpool(platform._store.ensure_game_codes)
         return await run_in_threadpool(publish_new_game, platform, body)
 
     @router.post('/game-test/browser-audit/edits/{game_id}', status_code=202,

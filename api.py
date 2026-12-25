@@ -32,6 +32,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, StrictBool, TypeAdapter
 
 from game_platform.invariants import InvariantRequest, InvariantReport, check_invariants
+from game_platform.game_codes import GAME_CODE_PATTERN, MAX_GAME_CODE_LENGTH
 from game_platform import i18n, match_board_preview, observability, portal_analytics, ratings, refresh_versions
 from game_platform.resource_events import limit_hit
 from game_platform.request_limits import GameValidationRate, RequestLimits
@@ -2346,6 +2347,21 @@ def match_community(platform: Platform, caller_id: CallerId, body: CommunityMatc
     return _match_out(platform, match, caller_id=caller_id)
 
 
+def _community_game(platform: GamePlatform, game_code: str, player_count: int | None):
+    if len(game_code) > MAX_GAME_CODE_LENGTH or not re.fullmatch(GAME_CODE_PATTERN, game_code):
+        raise NotFoundError("game not found")
+    return platform.community_game(game_code, player_count)
+
+
+@router.post("/matches/community/{game_code}")
+def match_community_by_code(
+    platform: Platform, caller_id: CallerId, game_code: str, player_count: int | None = None,
+) -> MatchOut:
+    game, count = _community_game(platform, game_code, player_count)
+    match = platform.match_community(caller_id=caller_id, game_id=game.id, target_player_count=count)
+    return _match_out(platform, match, caller_id=caller_id)
+
+
 @router.get("/matches/random-opponent/bracket")
 def matchmaking_bracket(platform: Platform, caller_id: CallerId, game_id: str) -> dict[str, int]:
     return platform.matchmaking_bracket(caller_id=caller_id, game_id=game_id)
@@ -3063,6 +3079,18 @@ def _portal_link_page(
     document = (_STATIC_DIR / "app/index.html").read_text(encoding="utf-8")
     document = document.replace("<head>", "<head>\n" + "\n".join(tags) + "\n", 1)
     return HTMLResponse(document, headers={"Cache-Control": "no-store"})
+
+
+@debug_router.api_route("/community/{game_code}", methods=["GET", "HEAD"], include_in_schema=False)
+@debug_router.api_route("/community/{game_code}/{player_count}", methods=["GET", "HEAD"], include_in_schema=False)
+def community_match_page(
+    game_code: str, request: Request, platform: Platform, player_count: int | None = None,
+) -> HTMLResponse:
+    game, count = _community_game(platform, game_code, player_count)
+    return _portal_link_page(
+        request, f"{game.name} Community Match on BuildPlay",
+        f"Join the shared {count}-player game of {game.name} and play your next move with the community.",
+    )
 
 
 @debug_router.get("/user/{code}")

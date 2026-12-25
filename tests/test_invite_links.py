@@ -1,6 +1,7 @@
 """Public URL entry points and verified native domain associations."""
 
 import re
+from unittest.mock import patch
 
 from game_platform import match_board_preview
 from game_platform.tests.helpers import Api
@@ -16,6 +17,43 @@ def test_short_invite_opens_shared_application_without_a_redirect(api: Api):
     for invalid in ("WXYZ", "abc-de", "1234"):
         assert api.request("GET", f"/match/{invalid}").status_code == 404
     assert api.client.get("/match/wxyz/preview.jpg").status_code == 404
+
+
+def test_community_link_uses_game_code_and_keeps_the_player_count(api: Api):
+    with patch.object(api.platform, "_new_id", return_value="alice"):
+        owner = api.new_user("Community player")
+    game = api.create_game({
+        "name": "Community Example", "code": "<div>Example</div>", "allowed_player_counts": [2, 3],
+    }, owner)["id"]
+    path = "/community/community-example"
+    response = api.client.get(path)
+    assert response.status_code == 200
+    assert response.history == []
+    assert '<meta property="og:title" content="Community Example Community Match on BuildPlay">' in response.text
+    assert "shared 2-player game" in response.text
+    assert api.client.head(path + "/3").status_code == 200
+    assert api.client.get(path + "/4").status_code == 404
+    assert api.platform._store.list_all_matches() == []
+
+    join = "/matches/community/community-example"
+    duo = api.ok("POST", join, as_user=owner)
+    trio = api.ok("POST", join, as_user=owner, params={"player_count": "3"})
+    assert duo["game_id"] == trio["game_id"] == game
+    assert duo["target_player_count"] == 2 and trio["target_player_count"] == 3
+    assert duo["id"] != trio["id"]
+    assert api.ok("POST", join, as_user=owner)["id"] == duo["id"]
+
+    api.platform.update_game(game_id=game, name="Renamed Community Game")
+    assert api.ok("GET", f"/games/{game}")["game_code"] == "community-example"
+    assert api.client.get("/community/renamed-community-game").status_code == 404
+    assert api.ok("POST", join, as_user=owner)["id"] == duo["id"]
+    assert duo["community_player_index"] == duo["turn_of_player_indices"][0]
+    ended = api.ok("POST", f"/matches/{duo['id']}/moves", as_user=owner, json={
+        "expected_move_count": 0, "move": {"turn_indices": None},
+    })
+    assert ended["status"] == "over"
+    assert api.ok("POST", join, as_user=owner)["id"] != duo["id"]
+    assert api.ok("POST", join, as_user=owner, params={"player_count": "3"})["id"] == trio["id"]
 
 
 def test_chat_link_includes_public_preview_in_the_portal_html(api: Api):

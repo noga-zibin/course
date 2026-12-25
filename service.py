@@ -35,6 +35,7 @@ from game_platform import daily_seed, game_messages, game_text, i18n, observabil
 from game_platform import avatars, live_updates, portal_analytics, user_entity_index
 from game_platform.avatars import user_avatar, STORE_AVATARS, computer_avatar
 from game_platform import core_rewards
+from game_platform.game_codes import GameCodeTaken, InvalidGameCode
 from game_platform.cosmetics import Cosmetic, display_picture, find_cosmetic, merged_cosmetics, public_appearance
 from game_platform.models import (
     PHONE_IDENTIFIER,
@@ -2285,6 +2286,7 @@ class GamePlatform:
         self,
         *,
         name: str,
+        game_code: str | None = None,
         description: str,
         rules: GameRules,
         alternative_names: tuple[str, ...] = (),
@@ -2321,6 +2323,7 @@ class GamePlatform:
                 id=self._new_id(),
                 version=1,
                 name=name,
+                game_code=game_code,
                 description=description,
                 alternative_names=alternative_names,
                 hidden_alternative_names=hidden_alternative_names,
@@ -2337,13 +2340,18 @@ class GamePlatform:
                 created_at=now,
                 updated_at=now,
             )
-            self._store.add_game_version(game)
-            return game
+            try:
+                return self._store.add_game_version(game)
+            except GameCodeTaken as exc:
+                raise ConflictError(str(exc)) from exc
+            except InvalidGameCode as exc:
+                raise InvalidRequestError(str(exc)) from exc
 
     def import_agent_game(
         self,
         *,
         name: str,
+        game_code: str | None = None,
         description: str,
         rules: GameRules,
         alternative_names: tuple[str, ...] | None = None,
@@ -2397,6 +2405,7 @@ class GamePlatform:
             else:
                 game = self.create_game(
                     name=name,
+                    game_code=game_code,
                     description=description,
                     alternative_names=alternative_names or (),
                     hidden_alternative_names=hidden_alternative_names or (),
@@ -3196,6 +3205,24 @@ class GamePlatform:
                 client_match_id=client_match_id,
                 target_player_count=target_player_count,
             )
+
+    def community_game(self, game_code: str, player_count: int | None = None) -> tuple[Game, int]:
+        game_id = self._store.game_id_by_code(game_code)
+        if game_id is None:
+            self._store.ensure_game_codes()
+            game_id = self._store.game_id_by_code(game_code)
+        if game_id is None:
+            raise NotFoundError("game not found")
+        game = self.get_game(game_id, include_code=False)
+        if game.deleted:
+            raise NotFoundError("game not found")
+        supported = [
+            count for count in game.rules.allowed_player_counts
+            if game.rules.supports_match_kind("pass_and_play" if count == 1 else "multiplayer")
+        ]
+        if not supported or (player_count is not None and player_count not in supported):
+            raise NotFoundError("this game does not support that community match")
+        return game, player_count if player_count is not None else min(supported)
 
     def match_community(self, *, caller_id: str, game_id: str, target_player_count: int) -> Match:
         with self._lock:

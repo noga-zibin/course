@@ -39,6 +39,33 @@ test('a game deep link requires login and resumes at the requested game',async({
   await expect(page.locator('html')).not.toHaveAttribute('data-catalog-during-game-login','true');
 });
 
+test('a permanent community link resumes at the active match after guest login',async({page,request})=>{
+  const gameId=await createGame(request,uniqueName('Community link'));
+  const response=await request.get('/games/'+gameId);
+  expect(response.ok()).toBeTruthy();
+  const {game_code}=await response.json();
+  expect(game_code).toMatch(/^community-link/);
+  const path='/community/'+game_code;
+
+  await page.goto(path);
+  const login=page.getByRole('dialog',{name:'Log in',exact:true});
+  await login.getByRole('button',{name:'Play as guest',exact:true}).click();
+  await login.getByRole('textbox').fill('Community guest');
+  const joined=page.waitForResponse(response=>response.request().method()==='POST'&&
+    new URL(response.url()).pathname==='/matches'+path);
+  await login.getByRole('button',{name:'Continue as guest',exact:true}).click();
+  const first=await (await joined).json();
+  expect(first.target_player_count).toBe(2);
+  await expect(page.getByTestId('community-turn')).toContainText('Community match');
+  await expect(page).toHaveURL(new RegExp(path+'$'));
+
+  const rejoined=page.waitForResponse(response=>response.request().method()==='POST'&&
+    new URL(response.url()).pathname==='/matches'+path);
+  await page.reload();
+  expect((await (await rejoined).json()).id).toBe(first.id);
+  await expect(page.getByTestId('community-turn')).toBeVisible();
+});
+
 test('the legacy single-player route stays locked while signed out',async({page,baseURL})=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Account checks require a disposable loopback server.');
   const login=page.getByRole('dialog',{name:'Log in',exact:true});

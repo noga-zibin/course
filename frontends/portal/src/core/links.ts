@@ -1,7 +1,9 @@
 export const publicPages = ['/privacy','/delete-account','/support','/terms','/child-safety','/game-index'] as const;
 export type PublicPage = {kind:'public'; id:typeof publicPages[number]; lang?:string};
 
-export type PlayerLink = PublicPage | {kind: 'match'; id: string}
+export type CommunityLink = {kind:'community'; id:string; playerCount?:number};
+
+export type PlayerLink = PublicPage | CommunityLink | {kind: 'match'; id: string}
   | {kind: 'game' | 'invite' | 'rematch' | 'chat' | 'friend' | 'feedback' | 'approvals' | 'user' | 'app-login'; id: string}
   | {kind: 'screen'; id: 'games' | 'matches' | 'local' | 'chats' | 'calls' | 'store' | 'daily-seed' | 'streak' | 'leaderboard' | 'record' | 'build' | 'feedback' | 'approvals' | 'analytics'};
 
@@ -30,6 +32,11 @@ export function playerLink(raw: string, baseUrl: string): PlayerLink | null {
       const lang = url.searchParams.get('lang');
       return lang && /^[a-z]{2}([-_][a-z]{2,4})?$/i.test(lang) ? {kind:'public',id,lang} : {kind:'public',id};
     }
+  }
+  const community = /^\/community\/([a-z0-9]+(?:-[a-z0-9]+)*)(?:\/(10|[1-9]))?\/?$/.exec(path);
+  if (community && community[1].length <= 64) {
+    return community[2] ? {kind:'community', id:community[1], playerCount:Number(community[2])}
+      : {kind:'community', id:community[1]};
   }
   const game = /^\/game\/([A-Za-z0-9_-]{1,128})\/?$/.exec(path);
   if (game) return {kind: 'game', id: game[1]};
@@ -73,6 +80,10 @@ export function matchCodeFromInput(input: string, baseUrl: string): string | nul
   if (/^[a-z]{4,}$/i.test(value)) return value.toLowerCase();
   const target = playerLink(value, baseUrl);
   return target?.kind === 'invite' && /^[a-z]{4,}$/.test(target.id) ? target.id : null;
+}
+
+export function communityMatchPath(code: string, playerCount?: number): string {
+  return '/community/' + encodeURIComponent(code) + (playerCount === undefined ? '' : '/' + playerCount);
 }
 
 export function matchInvitePath(code: string): string | null {

@@ -42,7 +42,7 @@ import {readLocalUiTest} from './platform/legacy';
 import {chatReceipt,NotificationHistory,notificationIsForMatch,notificationTarget} from './core/notifications';
 import {latestGroupMatchId,ongoingGroupMatch} from './core/group-match';
 import {useReadNotifications} from './ui/useReadNotifications';
-import {playerLink,matchInvitePath,inAppDestination,type PublicPage} from './core/links';
+import {playerLink,matchInvitePath,communityMatchPath,inAppDestination,type CommunityLink,type PublicPage} from './core/links';
 import {callbackCode} from './platform/browser-login-protocol';
 import {subscribeAuthHandoff, takeStoredAuthResponse, takeOAuthLinkResult, takeMuseReviewResult} from './platform/auth-handoff';
 import {takeGoogleRedirect} from './platform/google-redirect';
@@ -170,6 +170,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
   const observedNotifications = useRef(new NotificationHistory());
   const [appSession,setAppSession] = useState('');
   const [pendingInvite,setPendingInvite]=useState(''),[invitePreview,setInvitePreview]=useState<any>(null);
+  const [pendingCommunity,setPendingCommunity]=useState<CommunityLink|null>(null);
   const navigation = useRef(0), acceptingInvite = useRef('');
   const knownPasswords=useRef(new Set<string>());
 
@@ -191,7 +192,13 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     const path=Platform.OS==='web'?matchInvitePath(match.invite_code||''):matchPath(match.id);
     if(path)pageHistory.write(path,true,match.id);
   };
-  const clearInvite = () => {navigation.current++; acceptingInvite.current=''; setPendingInvite(''); setInvitePreview(null);};
+  const clearInvite = () => {
+    navigation.current++;
+    acceptingInvite.current='';
+    setPendingInvite('');
+    setInvitePreview(null);
+    setPendingCommunity(null);
+  };
   const showScreen = (next: Screen) => {
     onCloseMatchMenu();closeMatchChat();history.stopPlayback();clearInvite();
     // A failed direct load can put the same error in the store and the
@@ -223,7 +230,10 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     closeMatchChat();onCloseMatchMenu();history.stopPlayback();
     if(record){
       const match=initialMatch??(p.selectedMatch?.id===id?p.selectedMatch:p.myMatches.find(item=>item.id===id));
-      showSelectedMatch(id,match?.invite_code);
+      const communityRoute=Platform.OS==='web'&&match?.community_match&&
+        playerLink(window.location.href,routeBase)?.kind==='community';
+      if(!communityRoute)showSelectedMatch(id,match?.invite_code);
+      else {clearInvite();setScreen('match');}
     }else{clearInvite();setScreen('match');}
     const epoch=navigation.current;
     await p.actions.selectMatch(id,initialMatch);
@@ -234,6 +244,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     }
   };
   const openInvite = async (token: string, fromMatches=false,record=true) => {
+    setPendingCommunity(null);
     const path=matchInvitePath(token)||`/invite/${encodeURIComponent(token)}`;
     if(record&&!fromMatches)pageHistory.write(path);
     closeMatchChat();
@@ -398,7 +409,8 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
       return;
     }
     const encoded=encodeURIComponent(id);
-    const path=kind==='game'?'/game/'+encoded
+    const path=kind==='community'?communityMatchPath(id,target.playerCount)
+      :kind==='game'?'/game/'+encoded
       :kind==='invite'?matchInvitePath(id)||'/invite/'+encoded
       :kind==='user'?'/user/'+encoded
       :kind==='screen'?portalPath(id)
@@ -406,7 +418,12 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     if(mode==='push'||mode==='initial'&&Platform.OS!=='web')pageHistory.write(path,mode==='initial');
     else if(Platform.OS==='web'&&kind==='game')pageHistory.write(path,true);
 
-    if(kind==='invite')await openInvite(id,false,false);
+    if(kind==='community'){
+      clearInvite();
+      p.actions.clearGame();
+      setScreen('match');
+      setPendingCommunity(target);
+    }else if(kind==='invite')await openInvite(id,false,false);
     else if(kind==='match'||kind==='rematch')await openMatch(id,undefined,false);
     else if(kind==='game')await openGame(id,false);
     else {
@@ -603,6 +620,23 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
       }
     });
   },[p.ready,p.baseUrl,p.account?.id,pendingInvite,invitePreview]);
+  useEffect(()=>{
+    if(!p.ready||!p.account||!pendingCommunity)return;
+    const epoch=navigation.current;
+    const accountId=p.account.id;
+    void run(async()=>{
+      try {
+        const match=await p.actions.joinCommunityLink(pendingCommunity.id,pendingCommunity.playerCount);
+        if(epoch===navigation.current&&portal.getSnapshot().account?.id===accountId){
+          await openMatch(match.id,match,false);
+        }
+      }finally{
+        if(epoch===navigation.current&&portal.getSnapshot().account?.id===accountId){
+          setPendingCommunity(null);
+        }
+      }
+    });
+  },[p.ready,p.baseUrl,p.account?.id,pendingCommunity]);
   const previousInviteRoute=useRef<{id:string;code?:string|null}|null>(null);
   useEffect(()=>{
     const match=p.selectedMatch;
@@ -836,7 +870,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
   const CallOverlay=call?destinations?.CallOverlay:null;
   const matchWarning=requestedScreen==='match'?p.missingMatchWarning?.message:undefined;
   const loadingInvite=!!pendingInvite&&requestedScreen==='match'&&!p.selectedMatch&&!p.error&&!matchWarning;
-  const loadingMatchLink=(openingLink||p.matchLinkLoading)&&requestedScreen==='match'&&!p.selectedMatch&&!p.error&&!matchWarning;
+  const loadingMatchLink=(openingLink||p.matchLinkLoading||!!pendingCommunity)&&requestedScreen==='match'&&!p.selectedMatch&&!p.error&&!matchWarning;
   const conversation=!!((Build||Approvals)&&feedbackId&&p.account&&!gameVisible);
   const page=loginRequired||!p.ready||loadingInvite||loadingMatchLink||gameVisible||gameDetails||conversation||screen==='local'
     ? null : screen==='feedback'?'build':screen;

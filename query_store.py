@@ -26,6 +26,7 @@ from pydantic import TypeAdapter
 from pydantic_core import to_jsonable_python
 
 from game_platform import live_updates
+from game_platform.game_codes import choose_game_code
 from game_platform.models import (
     Experiment,
     ExperimentAssignment,
@@ -90,6 +91,7 @@ INTERNAL_COLLECTIONS = ANALYTICS_KINDS | frozenset(
         "counters",
         "identities",
         "user_codes",
+        "game_codes",
         "retired_match_codes",
         "endpoints",
         "requests",
@@ -1206,7 +1208,8 @@ class QueryStore:
                     record = replace(record, creator_user_id=None)
                 elif old and not old.get("tombstone"):
                     _, current = self._cached_game_metadata(kind, old)
-                    record = replace(record, creator_user_id=current.creator_user_id)
+                    record = replace(record, creator_user_id=current.creator_user_id,
+                                     game_code=current.game_code or record.game_code)
                 body = json.dumps(
                     {"code": record.code, "server_code": record.server_code}
                 )
@@ -1997,13 +2000,57 @@ class QueryStore:
             self.raw_put(ref, {**header, "revision": header.get("revision", 0) + 1,
                                "json": json.dumps(metadata, ensure_ascii=False, separators=(",", ":"))})
 
-    def add_game_version(self, game: Game) -> None:
+    def game_id_by_code(self, code: str) -> str | None:
+        row = self.raw_get(self.ref("game_codes", code))
+        return row["game_id"] if row else None
+
+    def _reserve_game_code(self, game: Game) -> Game:
+        code = choose_game_code(game, self.game_id_by_code)
+        self.raw_put(self.ref("game_codes", code), {"game_id": game.id})
+        return replace(game, game_code=code)
+
+    def ensure_game_codes(self) -> None:
+        """Assign legacy codes once, using only game headers and bounded writes."""
+        marker = self.ref("migration", "game-codes-v1")
+        if self.raw_get(marker):
+            return
+        games = self._list_all("games", detail=False, fresh=True)
+        games.sort(key=lambda game: (game.deleted, not game.published, game.created_at, game.id))
+
+        def migrate(game_id):
+            ref = self.ref("games", game_id)
+            row = self.raw_get(ref)
+            if not row or row.get("tombstone"):
+                return
+            _, game = self._cached_game_metadata("games", row)
+            if game.game_code:
+                return
+            code = self._reserve_game_code(game).game_code
+            metadata = json.loads(row["json"])
+            metadata["game_code"] = code
+            self.raw_put(ref, {**row, "revision": row.get("revision", 0) + 1,
+                               "json": json.dumps(metadata, ensure_ascii=False, separators=(",", ":"))})
+
+        # Small transactions keep the migration below Firestore transaction limits,
+        # even for catalogs with large game headers.
+        for game in games:
+            if game.game_code is None:
+                retry_transaction(self, lambda: migrate(game.id))
+        self.raw_put(marker, {"complete": True})
+
+    def add_game_version(self, game: Game) -> Game:
         with self.atomic():
             current = self.get_game(game.id)
             if game.version != (current.version + 1 if current else 1):
                 raise conflict("game version changed; reload and retry")
+            if current and current.game_code:
+                game = replace(game, game_code=current.game_code)
+            else:
+                allocated = self._reserve_game_code(current or game)
+                game = replace(game, game_code=allocated.game_code)
             self._put("game_versions", f"{game.id}@{game.version}", game)
             self._put("games", game.id, game)
+            return game
 
     def put_game_version(self, game: Game) -> None:
         with self.atomic():
@@ -2097,7 +2144,7 @@ class QueryStore:
         _, current = self._cached_game_metadata("games", header)
         placement = header.get("carousel_placement") or {}
         return replace(game, deleted=current.deleted, published=current.published,
-                       creator_user_id=current.creator_user_id,
+                       creator_user_id=current.creator_user_id, game_code=current.game_code or game.game_code,
                        match_display=to_jsonable_python(current.match_display),
                        category=placement.get("category", current.category),
                        popularity_score=placement.get("popularity_score", current.popularity_score))
