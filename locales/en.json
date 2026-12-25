@@ -125,6 +125,8 @@
   "error.invalid_client_match_id": "invalid client_match_id",
   "error.single_player_save_not_supported": "this match cannot accept a single-player save",
   "error.single_player_game_kind_immutable": "a saved match's game and kind cannot change",
+  "error.single_player_computer_difficulty_immutable": "a saved match's computer difficulty cannot change",
+  "error.single_player_computer_difficulty_invalid": "computer_difficulty must be easy, medium, or hard on a computer match",
   "error.single_player_resigned_immutable": "a resigned computer match cannot change",
   "error.single_player_revision_changed": "single-player cloud revision changed; preserve and resolve the local branch",
   "error.single_player_save_missing": "single-player cloud save no longer exists",
