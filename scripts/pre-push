@@ -14,12 +14,25 @@ export GIT_NO_LAZY_FETCH=1
 revision=$(git rev-parse --verify refs/remotes/origin/main)
 tools=$(mktemp -d)
 trap 'rm -rf -- "$tools"' EXIT
-for file in run-local-check.sh check-device-storage.py check-pre-push.py; do
+for file in check-device-storage.py check-pre-push.py; do
   git show "$revision:scripts/$file" > "$tools/$file"
 done
 
-if ! BUILDPLAY_LOCAL_CHECK_LOCK_TIMEOUT=3 bash "$tools/run-local-check.sh" \
-    timeout --kill-after=1s 8s python3 "$tools/check-pre-push.py"; then
-  echo "BuildPlay pre-push checks failed, timed out, or could not acquire the VM check lock." >&2
-  exit 1
+# Serialize these short Git-tree checks independently of local test runs.
+# The scope keeps the same CPU and I/O limits used for other VM checks.
+runtime_dir=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+if flock --close --conflict-exit-code 75 --timeout "${BUILDPLAY_PRE_PUSH_LOCK_TIMEOUT:-30}" \
+    "$runtime_dir/buildplay-pre-push.lock" \
+    systemd-run --user --scope --quiet --property=CPUQuota=50% --property=CPUWeight=10 \
+    nice -n 15 ionice -c 3 timeout --kill-after=1s 8s python3 "$tools/check-pre-push.py"; then
+  exit 0
+else
+  status=$?
 fi
+
+case "$status" in
+  75) echo "BuildPlay pre-push check lock is busy." >&2 ;;
+  124|137) echo "BuildPlay pre-push checks timed out." >&2 ;;
+  *) echo "BuildPlay pre-push checks failed." >&2 ;;
+esac
+exit "$status"
