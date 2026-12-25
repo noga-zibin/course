@@ -139,7 +139,7 @@ def budgeted_response(client, payload, deadline, renew, context, web_search_requ
 def run_responses(key, instructions, prompt, *, schema=None, tools=(), call_tool=None, web_search=False,
                   effort="medium", timeout_seconds=None, creation_deadline=None, renew_creation=None,
                   advance=None, inputs=(), security_review=False, initial_effort=None, paired_specialist=False,
-                  usage_callback=None, usage_context=None, web_search_required=False):
+                  usage_context=None, web_search_required=False):
     allowed = {tool["name"]: tool["inputSchema"] for tool in tools}
     functions = [
         {"type": "function", "name": tool["name"], "description": tool["description"],
@@ -182,7 +182,7 @@ def run_responses(key, instructions, prompt, *, schema=None, tools=(), call_tool
                     payload["text"] = {"format": {"type": "json_schema", "name": "buildplay_agent",
                                                    "schema": schema, "strict": True}}
                 text = run_turn(client, payload, allowed, call_tool, schema, deadline,
-                                renew if renew_creation else None, security_review, usage_callback,
+                                renew if renew_creation else None, security_review,
                                 usage_context, web_search_required)
                 before_advance = time.monotonic()
                 following = advance(text) if advance else None
@@ -216,7 +216,7 @@ def run_responses(key, instructions, prompt, *, schema=None, tools=(), call_tool
         raise TransientBuildError("The API agent lost its connection.") from None
 
 
-def run_turn(client, payload, allowed, call_tool, schema, deadline, renew, security_review, usage_callback,
+def run_turn(client, payload, allowed, call_tool, schema, deadline, renew, security_review,
              usage_context, web_search_required):
     items = payload["input"]
     for round_number in range(MAX_TOOL_ROUNDS + 1):
@@ -226,8 +226,6 @@ def run_turn(client, payload, allowed, call_tool, schema, deadline, renew, secur
                 result = budgeted_response(client, payload, request_deadline, renew, usage_context, web_search_required)
             else:
                 result = stream_response(client, payload, request_deadline, renew)
-            if usage_callback:
-                usage_callback(result)
             if result["status"] != "completed":
                 if result.get("incomplete_details", {}).get("reason") == "max_output_tokens":
                     raise TransientBuildError("The API agent reached its response limit.")

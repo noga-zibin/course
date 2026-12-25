@@ -74,7 +74,7 @@ def test_responses_creation_reuses_absolute_deadline_after_an_hour(monkeypatch):
     deadlines = []
     monkeypatch.setattr(game_builder_responses, "time", SimpleNamespace(monotonic=lambda: now[0]))
 
-    def turn(client, payload, allowed, call_tool, schema, deadline, renew, security_review, usage_callback,
+    def turn(client, payload, allowed, call_tool, schema, deadline, renew, security_review,
              usage_context, web_search_required):
         deadlines.append(deadline)
         return "continue"
@@ -115,6 +115,7 @@ def test_credit_monitor_applies_prorated_threshold_and_queues_once(tmp_path, mon
     monkeypatch.setattr(openai_credit_monitor, "costs", lambda *args: (spend, Decimal(25)))
     monitor.check(Sender(), "owner@example.test", monitor.report_at - 1)
     assert not messages
+    assert monitor.use_api()
     spend = Decimal(200)
     monitor.check(Sender(), "owner@example.test", monitor.report_at)
     monitor.check(Sender(), "owner@example.test", monitor.report_at + 3600)
@@ -124,29 +125,28 @@ def test_credit_monitor_applies_prorated_threshold_and_queues_once(tmp_path, mon
     first_expiry = monitor.grants[0][0]
     assert monitor.credit_estimate(None, first_expiry) == (Decimal(150), Decimal(100), monitor.end)
     assert monitor.cycle_at(monitor.end)[2] == Decimal(500)
-
-
-def test_local_usage_latches_auto_routing_and_allows_manual_override(tmp_path, monkeypatch):
-    monitor = openai_credit_monitor.CreditMonitor(tmp_path, {
-        "balance_observed_at": "2026-12-20T00:00:00Z",
-        "available_grants": [{"expires_at": "2027-01-10T00:00:00Z", "available_usd": 1}],
-        "report_start": "2026-12-24T00:00:00Z",
-        "report_at": "2027-01-07T00:00:00Z",
-    })
-    monkeypatch.setattr(openai_credit_monitor.time, "time", lambda: monitor.start + 30)
-    assert monitor.use_api()
-    response = {"id": "resp_first", "usage": {"input_tokens": 0, "output_tokens": 40000}}
-    monitor.record_usage(response)
-    monitor.record_usage(response)
-    monkeypatch.setattr(openai_credit_monitor.time, "time", lambda: monitor.start + 31)
-    assert monitor.use_api()
-    monitor.record_usage({**response, "id": "resp_second"})
-    monkeypatch.setattr(openai_credit_monitor.time, "time", lambda: monitor.start + 32)
-    assert not monitor.use_api()
     assert monitor.stop_file.exists()
+    assert not monitor.use_api()
     monitor.mode_file.write_text("api\n")
     assert monitor.use_api()
     monitor.mode_file.write_text("codex\n")
     assert not monitor.use_api()
     monitor.mode_file.write_text("auto\n")
+    assert not monitor.use_api()
+
+
+def test_missing_costs_key_preserves_the_last_routing_decision(tmp_path):
+    import pytest
+
+    monitor = openai_credit_monitor.CreditMonitor(tmp_path, {
+        "balance_observed_at": "2026-12-20T00:00:00Z",
+        "available_grants": [{"expires_at": "2027-01-10T00:00:00Z", "available_usd": 500}],
+        "report_start": "2026-12-24T00:00:00Z",
+        "report_at": "2027-01-07T00:00:00Z",
+    })
+    assert monitor.use_api()
+    with pytest.raises(FileNotFoundError):
+        monitor.check(None, "", monitor.start + 60)
+    assert monitor.use_api()
+    monitor.switch_to_codex()
     assert not monitor.use_api()

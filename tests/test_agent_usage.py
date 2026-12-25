@@ -59,6 +59,29 @@ def test_calendar_month_and_shared_reservations(monkeypatch):
     assert not second["next_cursor"]
 
 
+def test_switched_builder_uses_codex_for_accounts_with_budget(monkeypatch):
+    from game_platform import game_builder
+
+    platform, user, ledger = account()
+    context = ledger.context(user, "game_build", "report-1", "review")
+    monitor = Mock()
+    monitor.use_api.return_value = False
+    codex = Mock(return_value="answer")
+    monkeypatch.setattr(game_builder, "run_codex", codex)
+    builder = game_builder.BuildAgent("operator", "http://localhost", api_key="fake", credit_monitor=monitor)
+    builder.usage_context = context
+
+    assert builder.respond("instructions", "prompt") == "answer"
+    codex.assert_called_once_with("operator", "instructions", "prompt")
+    month = agent_usage.month_at(time.time())
+    platform._store.raw_put(platform._store.ref(agent_usage.MONTHS, f"{user}/{month}"), {
+        "user_id": user, "month": month, "spent_nanodollars": agent_usage.CAP, "reserved_nanodollars": 0,
+    })
+    with pytest.raises(agent_usage.BudgetExceeded):
+        builder.respond("instructions", "prompt")
+    assert codex.call_count == 1
+
+
 def test_alert_over_threshold_is_retried_and_deduplicated():
     platform, user, ledger = account()
     month = agent_usage.month_at(time.time())
@@ -144,8 +167,8 @@ def test_report_attribution_and_trusted_session_is_bound_to_report_version(monke
     body = {"model": MODEL, "input": [{"role": "user", "content": "feedback"}], "max_output_tokens": 600_000}
     assert local.post(proxy, headers=headers, json=body).status_code == 402
     args = relay.call_args.args
-    assert args[2]["max_output_tokens"] == 24_000 and args[2]["store"] is False
-    assert args[3].user_id == user and args[3].reference == report
+    assert args[1]["max_output_tokens"] == 24_000 and args[1]["store"] is False
+    assert args[2].user_id == user and args[2].reference == report
 
     platform._store.raw_put(header, {**row, "updated_at": "v2"})
     assert local.post(proxy, headers=headers, json=body).status_code == 401

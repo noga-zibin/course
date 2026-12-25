@@ -94,6 +94,34 @@ class AgentUsage:
         return [self.store.raw_get(self.store.ref(MONTHS, f"{alias}/{month}")) or {}
                 for alias in user.replaced_user_ids]
 
+    def active_account(self, user_id):
+        user = self.store.get_user(user_id)
+        while user and user.replaced_by_user_id:
+            user = self.store.get_user(user.replaced_by_user_id)
+        if not user or user.replaced_by_user_id or user.deletion_started_at:
+            raise BuildError("This account can no longer run the website agent.")
+        return user
+
+    def account_budget(self, user, month):
+        month_ref = self.store.ref(MONTHS, f"{user.id}/{month}")
+        totals = self.store.raw_get(month_ref) or {
+            "user_id": user.id, "month": month, "spent_nanodollars": 0,
+            "reserved_nanodollars": 0, "input_tokens": 0, "output_tokens": 0,
+        }
+        months = [totals, *self.previous_accounts(user, month)]
+        available = CAP - sum(row.get("spent_nanodollars", 0) + row.get("reserved_nanodollars", 0)
+                              for row in months)
+        return month_ref, totals, available
+
+    def require_codex_budget(self, user_id):
+        def check():
+            now = time.time()
+            _, _, available = self.account_budget(self.active_account(user_id), month_at(now))
+            if available <= 0:
+                raise BudgetExceeded(now)
+
+        retry_transaction(self.store, check)
+
     def reserve(self, context, model, inputs, max_output, *, web_search):
         # A single hosted search can add a second model pass with provider-supplied
         # input. Reserve both full input windows. The request limits hosted tool
@@ -105,21 +133,10 @@ class AgentUsage:
         call_ref = self.store.ref(CALLS, call_id)
 
         def admit():
-            user = self.store.get_user(context.user_id)
-            while user and user.replaced_by_user_id:
-                user = self.store.get_user(user.replaced_by_user_id)
-            if not user or user.replaced_by_user_id or user.deletion_started_at:
-                raise BuildError("This account can no longer run the website agent.")
+            user = self.active_account(context.user_id)
             now = time.time()
             month = month_at(now)
-            month_ref = self.store.ref(MONTHS, f"{user.id}/{month}")
-            totals = self.store.raw_get(month_ref) or {
-                "user_id": user.id, "month": month, "spent_nanodollars": 0,
-                "reserved_nanodollars": 0, "input_tokens": 0, "output_tokens": 0,
-            }
-            months = [totals, *self.previous_accounts(user, month)]
-            available = CAP - sum(row.get("spent_nanodollars", 0) + row.get("reserved_nanodollars", 0)
-                                  for row in months)
+            month_ref, totals, available = self.account_budget(user, month)
             max_tokens = min(max_output, (available - fixed) // output_rate)
             if max_tokens < MIN_OUTPUT:
                 raise BudgetExceeded(now)

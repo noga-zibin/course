@@ -3,19 +3,16 @@ from calendar import monthrange
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
-from contextlib import closing, nullcontext
 import fcntl
 import json
 import logging
 import os
-import sqlite3
 import tempfile
 import time
 from zoneinfo import ZoneInfo
 
 import httpx
 
-from game_platform.agent_usage import response_usage
 from game_platform.game_builder_responses import read_private_file
 from game_platform.senders import SenderError
 
@@ -73,7 +70,6 @@ class CreditMonitor:
         self.directory = directory
         self.mode_file = directory / "openai-website-agent-mode"
         self.stop_file = directory / "openai-credit-codex.stop"
-        self.usage_db = directory / "openai-build-usage.sqlite3"
         self.start = timestamp(settings["balance_observed_at"])
         self.grants = sorted((timestamp(grant["expires_at"]), Decimal(str(grant["available_usd"])))
                              for grant in settings["available_grants"])
@@ -122,50 +118,12 @@ class CreditMonitor:
         mode = self.mode()
         if mode != "auto":
             return mode == "api"
-        if self.stop_file.exists():
-            return False
-        try:
-            now = time.time()
-            grant, used, _ = self.credit_estimate(None, now, local=True)
-            if used >= grant * THRESHOLD:
-                self.switch_to_codex()
-                return False
-        except (OSError, sqlite3.Error):
-            LOGGER.warning("BuildPlay API spend state could not be read")
-            return False
-        return True
+        return not self.stop_file.exists()
 
-    def record_usage(self, response):
-        usage = response.get("usage")
-        if not usage or not response.get("id"):
-            return
-        try:
-            amount = response_usage(response)["cost_nanodollars"]
-            with closing(sqlite3.connect(self.usage_db, timeout=5)) as db, db:
-                db.execute("""CREATE TABLE IF NOT EXISTS responses (
-                    id TEXT PRIMARY KEY, observed REAL NOT NULL, nanodollars INTEGER NOT NULL)""")
-                db.execute("CREATE INDEX IF NOT EXISTS responses_observed ON responses(observed)")
-                db.execute("INSERT OR IGNORE INTO responses VALUES (?, ?, ?)",
-                           (response["id"], time.time(), amount))
-                os.chmod(self.usage_db, 0o600)
-        except (OSError, sqlite3.Error, KeyError, TypeError, ValueError):
-            LOGGER.warning("Could not record a BuildPlay API usage estimate")
-
-    def local_cost(self, start, end):
-        if not self.usage_db.exists():
-            return Decimal(0)
-        with closing(sqlite3.connect(self.usage_db, timeout=5)) as db:
-            row = db.execute("SELECT COALESCE(SUM(nanodollars), 0) FROM responses WHERE observed >= ? AND observed < ?",
-                             (start, end)).fetchone()
-        return Decimal(row[0]) / 1_000_000_000
-
-    def credit_estimate(self, client, now, *, local=False):
-        def spend(start, end):
-            return self.local_cost(start, end) if local else costs(client, start, end, None)[0]
-
+    def credit_estimate(self, client, now):
         if now >= self.end:
             start, end, grant = self.cycle_at(now)
-            spent = spend(start, now) if now > start else Decimal(0)
+            spent = costs(client, start, now, None)[0] if now > start else Decimal(0)
             return grant, min(grant, max(Decimal(0), spent)), end
 
         # Start from the observed grant balances, and estimate that spend uses
@@ -174,7 +132,7 @@ class CreditMonitor:
         remaining = [amount for _, amount in self.grants]
         boundaries = sorted({self.start, now, *(end for end, _ in self.grants if end < now)})
         for start, end in zip(boundaries, boundaries[1:]):
-            spent = max(Decimal(0), spend(start, end))
+            spent = max(Decimal(0), costs(client, start, end, None)[0])
             for i, (expires, _) in enumerate(self.grants):
                 if expires > start:
                     applied = min(remaining[i], spent)
@@ -210,37 +168,29 @@ class CreditMonitor:
         window = self.window(now)
         alert_key = f"alert-{window}"
         report_key = f"report-{self.report_at}"
-        check_alert = now > self.start and not self.sent(alert_key)
+        check_alert = now > self.start and (not self.stop_file.exists() or not self.sent(alert_key))
         report_due = now >= self.report_at and not self.sent(report_key)
         if not check_alert and not report_due:
             return
-        try:
-            key = read_private_file(self.directory / "openai-credit-admin.key")
-        except FileNotFoundError:
-            key = None
-        source = "organization costs" if key else "BuildPlay's recorded API responses"
-        connection = (httpx.Client(headers={"Authorization": f"Bearer {key}"}, timeout=20, trust_env=False)
-                      if key else nullcontext())
-        with connection as client:
+        key = read_private_file(self.directory / "openai-credit-admin.key")
+        if not key:
+            raise ValueError("OpenAI credit monitor key is empty")
+        with httpx.Client(headers={"Authorization": f"Bearer {key}"}, timeout=20, trust_env=False) as client:
             if check_alert:
-                grant, used, expires = self.credit_estimate(client, now, local=client is None)
+                grant, used, expires = self.credit_estimate(client, now)
                 if used >= grant * THRESHOLD:
                     self.switch_to_codex()
-                    body = (f"Estimated API credits used: ${used:,.2f} of ${grant:,.2f}, based on {source}. "
+                    body = (f"Estimated API credits used: ${used:,.2f} of ${grant:,.2f}, based on OpenAI’s reported organization costs. "
                             f"Estimated remaining: ${grant - used:,.2f}.\n"
                             f"In auto mode, new website model sessions now use Codex. "
                             f"The next estimated expiration is {format_date(expires)}. "
                             f"Confirm the balance at {BILLING}.")
                     self.send_once(sender, recipient, alert_key, "BuildPlay API credits at 80% used", body)
             if report_due:
-                if client is None:
-                    spent = self.local_cost(self.report_start, self.report_at)
-                    body = f"BuildPlay's recorded API responses cost an estimated ${spent:,.2f}."
-                else:
-                    spent, project = costs(client, self.report_start, self.report_at, self.project_id)
-                    body = f"The linked organization reported ${spent:,.2f} in API costs."
-                    if self.project_id:
-                        body += f" BuildPlay accounted for ${project:,.2f}."
+                spent, project = costs(client, self.report_start, self.report_at, self.project_id)
+                body = f"The linked organization reported ${spent:,.2f} in API costs."
+                if self.project_id:
+                    body += f" BuildPlay accounted for ${project:,.2f}."
                 body = (f"From {format_date(self.report_start)} to {format_date(self.report_at)}.\n"
                         f"{body}\n\nConfirm available promotional credits at {BILLING}.")
                 self.send_once(sender, recipient, report_key, "BuildPlay two-week API credit report", body)
@@ -249,7 +199,7 @@ class CreditMonitor:
         while not stopped.is_set():
             try:
                 self.check(sender, recipient, int(time.time()))
-            except (OSError, httpx.HTTPError, ValueError, KeyError, ArithmeticError, SenderError, sqlite3.Error) as exc:
+            except (OSError, httpx.HTTPError, ValueError, KeyError, ArithmeticError, SenderError) as exc:
                 LOGGER.warning("OpenAI credit monitor check failed (%s)", type(exc).__name__)
             stopped.wait(CHECK_SECONDS)
 

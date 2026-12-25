@@ -66,7 +66,7 @@ def payload_for(body):
             "max_output_tokens": 24_000, "service_tier": "default"}
 
 
-def relay(api_key, credit_monitor, payload, context):
+def relay(api_key, payload, context):
     deadline = time.monotonic() + 360
     client = httpx.Client(headers={"Authorization": f"Bearer {api_key}"}, trust_env=False,
                           timeout=httpx.Timeout(120, connect=10))
@@ -112,8 +112,6 @@ def relay(api_key, credit_monitor, payload, context):
                         response = event["response"]
                         context.ledger.settle(reservation, response=response)
                         accounted = True
-                        if credit_monitor is not None:
-                            credit_monitor.record_usage(response)
                 yield (line + "\n").encode()
         finally:
             close()
@@ -160,6 +158,6 @@ def install(app, ledger, api_key, credit_monitor, require_local, require_admin):
         feature = "game_build" if report.get("build") else "feedback"
         context = ledger.context(report["reporter_user_id"], feature, identifier, "trusted review")
         try:
-            return await run_in_threadpool(relay, api_key, credit_monitor, payload, context)
+            return await run_in_threadpool(relay, api_key, payload, context)
         except BuildError as exc:
             return model_error(400, str(exc), "buildplay_agent_request")

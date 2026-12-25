@@ -378,16 +378,17 @@ def install(app, runner, *, api_key=None, credit_monitor=None, usage=None):
 
     def respond(ref, row, context, web, catalog):
         def model_call(*args, **options):
-            if api_key and (credit_monitor is None or credit_monitor.use_api()):
-                if credit_monitor is not None:
-                    options["usage_callback"] = credit_monitor.record_usage
+            use_api = credit_monitor is None or credit_monitor.use_api()
+            if api_key and use_api:
                 if usage is not None:
                     activity = "web research" if web else "match assistance" if context.get("board") else "chat"
                     options["usage_context"] = usage.context(row["owner"], "personal_agent", row["version"], activity)
                     options["web_search_required"] = web
                 return run_responses(api_key, *args, **options)
             if usage is not None:
-                raise BuildError(UNAVAILABLE)
+                if use_api or not runner:
+                    raise BuildError(UNAVAILABLE)
+                usage.require_codex_budget(row["owner"])
             return run_codex(runner, *args, **options)
 
         try:

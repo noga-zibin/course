@@ -814,14 +814,15 @@ class BuildAgent:
 
     def respond(self, instructions, prompt, **options):
         try:
-            if self.api_key and (self.credit_monitor is None or self.credit_monitor.use_api()):
-                if self.credit_monitor is not None:
-                    options["usage_callback"] = self.credit_monitor.record_usage
+            use_api = self.credit_monitor is None or self.credit_monitor.use_api()
+            if self.api_key and use_api:
                 if self.usage_context is not None:
                     options["usage_context"] = self.usage_context
                 return run_responses(self.api_key, instructions, prompt, **options)
             if self.usage_context is not None:
-                raise BuildError(UNAVAILABLE)
+                if use_api or not self.codex_user:
+                    raise BuildError(UNAVAILABLE)
+                self.usage_context.ledger.require_codex_budget(self.usage_context.user_id)
             return run_codex(self.codex_user, instructions, prompt, **options)
         except CodexInterrupted as exc:
             raise TransientBuildError(str(exc)) from None
