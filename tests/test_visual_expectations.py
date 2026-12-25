@@ -18,7 +18,7 @@ def test_web_comparisons_gate_both_deployments_before_nonblocking_device_checks(
     workflows = ROOT / ".github/workflows"
     main = (workflows / "ci.yml").read_text()
     manual = (workflows / "deploy-tested.yml").read_text()
-    assert "needs: [unit-tests, ui-tests, production-runtime, web-visuals]" in main.split("\n  deploy:\n")[1]
+    assert "needs: [unit-tests, ui-tests, python-types, production-runtime, web-visuals]" in main.split("\n  deploy:\n")[1]
     assert "needs.deploy.outputs.released == 'true'" in main
     assert "needs.deploy.outputs.revision" in manual
     for child in ("paired-visual", "chat-visual", "visual-expect"):
