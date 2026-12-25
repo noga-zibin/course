@@ -40,6 +40,39 @@ jobs:
           name: BuildPlay-web
           path: portal-web.tar.gz
 
+  python-types:
+    name: Python type checking
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: game_platform
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: game_platform/requirements*.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install -r game_platform/requirements-dev.txt -r game_platform/requirements-ops.txt
+      - name: Check all Python files against the type baseline
+        working-directory: game_platform
+        run: |
+          report="$RUNNER_TEMP/pyright.json"
+          status=0
+          npx --yes --package=pyright@1.1.414 pyright --outputjson > "$report" || status=$?
+          if [ "$status" -gt 1 ]; then
+            cat "$report"
+            exit "$status"
+          fi
+          python scripts/check-python-types.py "$report"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pyright
+          path: ${{ runner.temp }}/pyright.json
+
   production-runtime:
     runs-on: ubuntu-latest
     steps:
@@ -251,7 +284,7 @@ jobs:
         run: test "$PAIRED/$CHAT/$COMPARE" = success/success/success
 
   deploy:
-    needs: [unit-tests, ui-tests, production-runtime, web-visuals]
+    needs: [unit-tests, ui-tests, python-types, production-runtime, web-visuals]
     outputs:
       released: ${{ steps.revision.outputs.current }}
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

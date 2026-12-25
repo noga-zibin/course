@@ -1502,13 +1502,13 @@ class QueryStore:
                 ],
             )
 
-    def get_match(self, match_id):
+    def get_match(self, match_id: str) -> Match | None:
         return self._get("matches", match_id)
 
     def _community_match_ref(self, game_id, player_count):
         return self.ref("matchmaking", json.dumps(["community", game_id, player_count]))
 
-    def get_community_match(self, game_id, player_count):
+    def get_community_match(self, game_id: str, player_count: int) -> Match | None:
         slot = self.raw_get(self._community_match_ref(game_id, player_count))
         return self.get_match(slot["match_id"]) if slot else None
 
@@ -1582,7 +1582,7 @@ class QueryStore:
         for user_id in visible | set((previous or {}).get("visible_to", [])):
             append(self, f"matches/{user_id}", {"id": match_id, "removed": user_id not in visible})
 
-    def delete_match(self, match_id):
+    def delete_match(self, match_id: str) -> None:
         with self.atomic():
             match = self.get_match(match_id)
             record_match_deletion(self, match)
@@ -1590,7 +1590,7 @@ class QueryStore:
                 self._sync_random_opening(match, None)
             self._delete("matches", match_id)
 
-    def list_matches_involving(self, user_id):
+    def list_matches_involving(self, user_id: str) -> list[Match]:
         return self._list_all("matches", [("participants", "array_contains", user_id)])
 
     def _user_indexed_docs(self, kind, user_id, *, limit=None, after=None, status=None, game_id=None):
@@ -1612,7 +1612,8 @@ class QueryStore:
                 rows = [fetched.get(("doc", ref.path)) for ref in refs]
             docs.extend(
                 _CachedSnapshot(ref, row) for ref, row in zip(refs, rows)
-                if user_id in user_entity_index.owners(index, row)
+                if row is not None
+                and user_id in user_entity_index.owners(index, row)
                 and (status is None or row.get("status") == status)
                 and (game_id is None or row.get("game_id") == game_id)
             )
@@ -1639,7 +1640,7 @@ class QueryStore:
             result = dict.fromkeys(keys)
             for k, ref in zip(keys, refs):
                 data = headers.get(("doc", ref.path))
-                if user_id not in user_entity_index.owners(index, data):
+                if data is None or user_id not in user_entity_index.owners(index, data):
                     continue
                 match = ADAPTERS["matches"].validate_json(data["json"])
                 group = user_entity_index.match_row(match, user_id)
@@ -1672,7 +1673,7 @@ class QueryStore:
             pages[group] = Page(items, encode_cursor(scope, window[limit-1][0]) if len(window) > limit else None)
         return pages
 
-    def list_visible_matches_involving(self, user_id):
+    def list_visible_matches_involving(self, user_id: str) -> list[Match]:
         docs = self._user_indexed_docs("matches", user_id)
         return self._collect("matches", [("visible_to", "array_contains", user_id)], docs)
 
@@ -1681,7 +1682,7 @@ class QueryStore:
         docs = self._user_indexed_docs(kind, user_id)
         return self._collect(kind, filters, docs)
 
-    def list_matches_for_game(self, game_id):
+    def list_matches_for_game(self, game_id: str) -> list[Match]:
         """All matches played with [game_id], oldest first, paging past the
         100-record legacy cap (a popular game can have more matches than that)."""
         matches = []
@@ -1898,7 +1899,7 @@ class QueryStore:
         except Exception:
             return "storage database unavailable"
 
-    def get_user(self, user_id):
+    def get_user(self, user_id: str) -> User | None:
         return self._get("users", user_id)
 
     def assert_account_write_allowed(self, user_ids=(), *, match_id=None):
@@ -1926,7 +1927,7 @@ class QueryStore:
                     raise conflict("account deletion has already started")
                 user_id = user.replaced_by_user_id
 
-    def list_users(self):
+    def list_users(self) -> list[User]:
         return self._list("users")
 
     def remove_github_profile_locations(self, *, limit=100, after=None):
@@ -1988,7 +1989,7 @@ class QueryStore:
             self.raw_put(ref, {**header, "revision": header.get("revision", 0) + 1,
                                "json": json.dumps(metadata, ensure_ascii=False, separators=(",", ":"))})
 
-    def add_game_version(self, game):
+    def add_game_version(self, game: Game) -> None:
         with self.atomic():
             current = self.get_game(game.id)
             if game.version != (current.version + 1 if current else 1):
@@ -1996,17 +1997,17 @@ class QueryStore:
             self._put("game_versions", f"{game.id}@{game.version}", game)
             self._put("games", game.id, game)
 
-    def put_game_version(self, game):
+    def put_game_version(self, game: Game) -> None:
         with self.atomic():
             self._put("game_versions", f"{game.id}@{game.version}", game)
             current = self.get_game(game.id)
             if current is None or current.version == game.version:
                 self._put("games", game.id, game)
 
-    def get_game(self, game_id):
+    def get_game(self, game_id: str) -> Game | None:
         return self._get("games", game_id)
 
-    def get_game_without_code(self, game_id):
+    def get_game_without_code(self, game_id: str) -> Game | None:
         """Current game metadata for summaries, without reading code chunks."""
         return self._get("games", game_id, detail=False)
 
@@ -2033,7 +2034,7 @@ class QueryStore:
                 ))
         return games
 
-    def get_game_version(self, game_id, version):
+    def get_game_version(self, game_id: str, version: int) -> Game | None:
         return self._game_version(game_id, version, detail=True)
 
     def prefetch_game_versions(self, versions):
@@ -2073,11 +2074,11 @@ class QueryStore:
             return fetch(list(refs_by_key))
         return self._cache.get_or_fetch_many(refs_by_key, fetch)
 
-    def get_game_version_without_code(self, game_id, version):
+    def get_game_version_without_code(self, game_id: str, version: int) -> Game | None:
         """Cover metadata, with current visibility, without any code-chunk reads."""
         return self._game_version(game_id, version, detail=False)
 
-    def _game_version(self, game_id, version, *, detail):
+    def _game_version(self, game_id: str, version: int, *, detail: bool) -> Game | None:
         game = self._get("game_versions", f"{game_id}@{version}", detail=detail)
         return self._apply_current_game_visibility(game, self.raw_get(self.ref("games", game_id)))
 

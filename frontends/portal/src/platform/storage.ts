@@ -1,15 +1,9 @@
 // Application storage is asynchronous on every platform. Native code selects
 // storage.native.ts, which keeps slow iOS disk operations on a dedicated Worklet.
-interface WebStorage {
-  getItem(key: string): Promise<string | null>;
-  setItem(key: string, value: string): Promise<void>;
-  removeItem(key: string): Promise<void>;
-  keys(): Promise<string[]>;
-}
 import {compactSnapshot} from '../core/cache-policy';
 import {accountOverflowMarker, readOverflowAccount, storeOverflowAccount, removeOverflowAccount} from './account-overflow';
 
-const browser: WebStorage = require('../../../../static/shared/device-storage.js');
+const browser: import('../../../../static/shared/device-storage.js').DeviceStorage = require('../../../../static/shared/device-storage.js');
 const accountSnapshot = (key: string) => key.startsWith('buildplay.shared.v1.');
 export const {keys} = browser;
 export async function getItem(key: string): Promise<string | null> {
@@ -48,7 +42,7 @@ export async function writeAccountOverflow(key: string, value: string): Promise<
 }
 let serial: Promise<unknown> = Promise.resolve();
 export function exclusive<T>(name: string, run: () => Promise<T>): Promise<T> {
-  const locks = (globalThis.navigator as any)?.locks;
+  const locks = globalThis.navigator?.locks;
   if (locks) {
     // Older Portal tabs use this origin-wide lock for their split cache and
     // migration backups. Retain the account lock too, so existing shared-app

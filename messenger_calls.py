@@ -7,7 +7,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TypedDict
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
@@ -22,9 +22,31 @@ MAX_TOTAL_SIGNAL_BYTES = 32 * 1024 * 1024
 TURN_SECRET_PATH = Path("/etc/buildplay/turn-secret")
 
 
+SignalKind = Literal["offer", "answer", "candidate"]
+
+
+class _SignalEvent(TypedDict):
+    seq: int
+    peer: str
+    kind: SignalKind
+    data: str
+
+
+class _PollResult(TypedDict):
+    peers: list[str]
+    events: list[_SignalEvent]
+
+
+class _Peer(TypedDict):
+    events: list[_SignalEvent]
+    seq: int
+    seen: float
+    bytes: int
+
+
 class Signal(BaseModel):
     peer: str = Field(max_length=128)
-    kind: Literal["offer", "answer", "candidate"]
+    kind: SignalKind
     data: str = Field(max_length=65536)
 
 
@@ -105,7 +127,7 @@ def install(app):
             live_updates.changed(store, ("user", uid), "calls")
 
     lock = threading.RLock()
-    calls = {}
+    calls: dict[tuple[str, str], dict[str, _Peer]] = {}
 
     def invitation_for(platform, room_id, call_id):
         store = platform._store
@@ -129,7 +151,7 @@ def install(app):
 
         retry_transaction(store, record)
 
-    def expire_peers(platform, key, now):
+    def expire_peers(platform, key: tuple[str, str], now: float) -> None:
         peers = calls.get(key, {})
         expired = sorted((peer["seen"], member) for member, peer in peers.items() if peer["seen"] < now - 45)
         for seen, member in expired:
@@ -167,7 +189,9 @@ def install(app):
 
         retry_transaction(store, record)
 
-    def active(platform, room_id, call_id, caller, join=False):
+    def active(
+        platform: Platform, room_id: str, call_id: str, caller: str, join: bool = False,
+    ) -> dict[str, _Peer]:
         room_for(platform, caller, room_id)
         now = time.monotonic()
         for key in list(calls):
@@ -289,9 +313,13 @@ def install(app):
                 return previous
             if len(players) < 2:
                 raise HTTPException(409, "Wait for another player to join the call")
-            users = [platform._opponent_account(uid) for uid in players]
-            if (any(not user or user.id != uid for uid, user in zip(players, users))
-                    or any(user.has_block_with(other) for user in users for other in users)):
+            users = []
+            for user_id in players:
+                user = platform._opponent_account(user_id)
+                if user is None or user.id != user_id:
+                    raise HTTPException(403, "Call unavailable")
+                users.append(user)
+            if any(user.has_block_with(other) for user in users for other in users):
                 raise HTTPException(403, "Call unavailable")
             counts = platform._get_live_game(body.game_id).rules.allowed_player_counts
             target = body.target_player_count or min((n for n in counts if n >= len(players)), default=0)
@@ -315,7 +343,8 @@ def install(app):
             mine = peers[caller_id]
             mine["events"] = [e for e in mine["events"] if e["seq"] > after]
             mine["bytes"] = sum(len(event["data"].encode()) for event in mine["events"])
-            return {"peers": list(peers), "events": mine["events"]}
+            page: _PollResult = {"peers": list(peers), "events": mine["events"]}
+            return page
 
     @app.post(prefix)
     def signal(room_id: str, call_id: str, body: Signal, platform: Platform, caller_id: CallerId):

@@ -1,3 +1,4 @@
+import type {CallEngine, CallSession, ConnectionStatus, JoinResult, PollResult, Signal} from '../../../../static/shared/call-engine-types';
 import {usePlayerProfiles} from './usePlayerProfiles';
 import {CHAT_BAR_HEIGHT,CHAT_INBOX_WIDTH} from './ChatViewport';
 import {CallIdentity} from './CallIdentity';
@@ -14,7 +15,7 @@ export type Call = {room:string;id:string;video:boolean;members:Record<string,st
 export type CallOverlayProps = {call:Call; splitChat?:boolean; headerClearance:number; readyToPlay:boolean; onParticipants:(count:number)=>void;
   hangup:(invitationEnded?:boolean)=>void;play:()=>void;onControlsHeight:(height:number)=>void};
 function Tile({stream,label,local,index,headerClearance,splitChat,video,profile}:{
-  stream:any;label:string;local:boolean;index:number;headerClearance:number;splitChat:boolean;video:boolean;
+  stream:MediaStream;label:string;local:boolean;index:number;headerClearance:number;splitChat:boolean;video:boolean;
   profile:React.ComponentProps<typeof CallIdentity>['profile'];
 }) {
   const {width,height}=useWindowDimensions();
@@ -52,32 +53,41 @@ export function CallOverlay({call,splitChat=false,headerClearance,readyToPlay,on
   const me=p.account?.canonical_user_id||p.account!.id;
   const profileFor=usePlayerProfiles(Object.keys(call.members),true);
   const [minimized,setMinimized]=useState(false);
-  const [streams,setStreams]=useState<Record<string,any>>({});
-  const [status,setStatus]=useState<'waiting'|'connecting'|'connected'|'stalled'>('connecting');
+  const [streams,setStreams]=useState<Record<string,MediaStream>>({});
+  const [status,setStatus]=useState<ConnectionStatus>('connecting');
   const [muted,setMuted]=useState(false),[camera,setCamera]=useState(call.video);
   const finish=useRef(hangup);finish.current=hangup;
   const alert=useRef(notify);alert.current=notify;
   const participants=useRef(onParticipants);participants.current=onParticipants;
-  const session=useRef<{close:()=>void;mute:(v:boolean)=>void;camera:(v:boolean)=>void}|null>(null);
+  const session=useRef<CallSession|null>(null);
   useEffect(()=>{
     const path=`/messenger/rooms/${call.room}/calls/${call.id}`,api=new PortalApi(p.baseUrl),account=p.account;
-    const engine=require('../../../../static/shared/call-engine.js');
+    const engine: CallEngine = require('../../../../static/shared/call-engine.js');
     let invitationEnded=false;
     let active=true;
-    const live=engine.start({me,video:call.video,changed:setStreams,onConnectionStatus:setStatus,ended:(message:string,reason?:string)=>{
+    const live=engine.start({me,video:call.video,changed:setStreams,onConnectionStatus:setStatus,ended:(message,reason)=>{
       if(reason)recordDiagnosticEvent('call_media_failed',{reason,video:call.video});
       alert.current(reason?copyText(message):message);
       finish.current(invitationEnded);
-    },request:async(method:string,suffix:string,body?:unknown)=>{
+    },request});
+
+    function request(method: 'POST', suffix: '/join'): Promise<JoinResult>;
+    function request(method: 'GET', suffix: `?after=${number}`): Promise<PollResult>;
+    function request(method: 'POST', suffix: '', body: Signal): Promise<unknown>;
+    function request(method: 'DELETE', suffix: ''): Promise<unknown>;
+    async function request(method: string, suffix: string, body?: Signal): Promise<unknown> {
       try{
-        const result=await api.request(method,path+suffix,body,account);
-        if(active&&(method==='GET'||suffix==='/join'))participants.current(result.peers.length);
-        return result;
+        if (method === 'GET' || suffix === '/join') {
+          const result = await api.request<PollResult | JoinResult>(method,path+suffix,body,account);
+          if (active) participants.current(result.peers.length);
+          return result;
+        }
+        return await api.request<unknown>(method,path+suffix,body,account);
       }catch(error){
         if(method==='POST'&&suffix==='/join'&&error instanceof ApiError&&error.status===410)invitationEnded=true;
         throw error;
       }
-    }});
+    }
     session.current=live;
     return ()=>{active=false;live.close();session.current=null;};
   },[call.id,me,p.baseUrl,p.account?.id]);
