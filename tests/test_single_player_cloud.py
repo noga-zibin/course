@@ -332,6 +332,49 @@ def test_query_save_many_offline_turns_survives_cold_load_and_deletion(finished)
         api.platform.close_workers()
 
 
+@pytest.mark.parametrize("query_backend", [False, True])
+def test_remove_category_includes_unloaded_matches_and_only_the_callers_category(query_backend):
+    from game_platform.scaling_service import ScalablePlatform
+    from game_platform.tests.fake_firestore import query_store
+    from game_platform.tests.helpers import FakeClock
+
+    store = query_store("remove_match_category") if query_backend else None
+    api = Api(store=store)
+    if store is not None:
+        api.platform = ScalablePlatform(store=store, clock=FakeClock(), computer_move_delay_seconds=0)
+        api.client.app.state.platform = api.platform
+    try:
+        owner, other = api.new_user("Owner"), api.new_user("Other")
+        game = api.new_game(owner=owner, allowed_player_counts=(2,))
+        saves = [snapshot(owner, game, identity=f"pass-and-play-{n}") for n in range(5)]
+        computer = snapshot(owner, game, kind="computer", identity="computer-save")
+        other_save = snapshot(other, game, identity="other-pass-and-play")
+        for value in [*saves, computer, other_save]:
+            response = sync(api, value["owner_user_id"], value)
+            assert response.status_code == 200, response.text
+        multiplayer = api.new_match(owner=owner, game_id=game)
+        if query_backend:
+            row = api.ok("GET", "/v2/match-rows?section=pass_and_play&limit=1",
+                         as_user=owner)["pass_and_play"]
+            assert len(row["items"]) == 1
+            assert row["next_cursor"]
+        path = "/matches/remove-category"
+        body = {"category": "pass_and_play"}
+        assert api.request("POST", path, json=body).status_code == 401
+        result = api.ok("POST", path, as_user=owner, json=body)
+        assert set(result["removed_ids"]) == {value["id"] for value in saves}
+        assert result["failures"] == 0
+        assert {row["id"] for row in api.ok("GET", "/matches", as_user=owner)} == {computer["id"], multiplayer}
+        assert {row["id"] for row in api.ok("GET", "/matches", as_user=other)} == {other_save["id"]}
+        assert sync(api, owner, saves[0]).status_code == 409
+        assert api.ok("POST", path, as_user=owner, json=body) == {"removed_ids": [], "failures": 0}
+    finally:
+        if store is not None:
+            api.platform.close_workers()
+            store.close()
+        api.client.close()
+
+
 def test_account_merge_transfers_private_save_without_changing_player_ids(api: Api):
     owner, target = api.new_user("Owner"), api.new_user("Target")
     value = snapshot(owner, api.new_game(owner=owner), turns=3)

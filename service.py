@@ -32,7 +32,7 @@ from game_platform.paging import Page, decode_cursor, encode_cursor, page_size
 import logging
 
 from game_platform import daily_seed, game_messages, game_text, i18n, observability
-from game_platform import avatars, live_updates, portal_analytics
+from game_platform import avatars, live_updates, portal_analytics, user_entity_index
 from game_platform.avatars import user_avatar, STORE_AVATARS, computer_avatar
 from game_platform import core_rewards
 from game_platform.cosmetics import Cosmetic, display_picture, find_cosmetic, merged_cosmetics, public_appearance
@@ -5994,6 +5994,60 @@ class GamePlatform:
         self._notify_after_move(before=match, saved=saved, mover_user_id=caller_id)
         self._schedule_computer_moves(saved)
         return self._store.get_match(match.id) or saved
+
+    def remove_match_category(self, *, caller_id: str, category: user_entity_index.MatchRow):
+        candidate_ids = getattr(self._store, "match_row_candidate_ids", None)
+        if candidate_ids is not None:
+            ids = candidate_ids(caller_id, category)
+        else:
+            with self._lock:
+                ids = [match.id for match in self._store.list_matches_involving(caller_id)
+                       if user_entity_index.match_row(match, caller_id) == category]
+        removed = []
+        failures = 0
+        # Each match commits independently. Recheck the category under the
+        # same lock as the mutation because turns and membership can change.
+        for match_id in ids:
+            try:
+                if self._remove_match_in_category(caller_id, match_id, category):
+                    removed.append(match_id)
+            except (ForbiddenError, ConflictError, InvalidRequestError):
+                failures += 1
+            except NotFoundError:
+                continue
+        return removed, failures
+
+    def _remove_match_in_category(self, caller_id: str, match_id: str,
+                                  category: user_entity_index.MatchRow) -> bool:
+        with self._lock:
+            match = self._get_match(match_id)
+            if (caller_id in match.hidden_for_user_ids or match.community_match
+                    or user_entity_index.match_row(match, caller_id) != category):
+                return False
+            if category in ("computer", "pass_and_play"):
+                if match.owner_user_id != caller_id:
+                    return False
+                self.delete_match(caller_id=caller_id, match_id=match_id)
+            elif category == "finished":
+                if match.seat_of(caller_id) is None:
+                    return False
+                self.delete_match(caller_id=caller_id, match_id=match_id)
+            elif category == "waiting":
+                if caller_id not in match.active_human_user_ids:
+                    return False
+                if match.matchmaking_elo_floor is None and match.owner_user_id == caller_id:
+                    self.delete_match(caller_id=caller_id, match_id=match_id)
+                else:
+                    self.leave_match(caller_id=caller_id, match_id=match_id)
+            else:
+                if caller_id not in match.active_human_user_ids:
+                    return False
+                if match.token_pot:
+                    raise ConflictError("an ongoing paid match requires an individual leave preview")
+                left = self.leave_match(caller_id=caller_id, match_id=match_id)
+                self._save(replace(left, hidden_for_user_ids=left.hidden_for_user_ids | {caller_id}))
+                self._remove_match_notifications(match_id, (caller_id,))
+            return True
 
     def remove_confirmed_match(self, *, caller_id: str, match_id: str,
                                updated_at: dt.datetime) -> bool:

@@ -52,6 +52,7 @@ from game_platform.cosmetics import (
 )
 from game_platform.i18n import LOCALE_CODES, Locale, get_locale, normalize_locale
 from game_platform.service import GameStrings, TranslationBundle
+from game_platform.user_entity_index import MatchRow
 
 Name = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
@@ -929,6 +930,15 @@ class RandomOpponentMatch(_Request):
 class CommunityMatchCreate(_Request):
     game_id: str
     target_player_count: Annotated[int, Field(strict=True, ge=1)]
+
+
+class MatchCategoryRemoval(_Request):
+    category: MatchRow
+
+
+class MatchCategoryRemovalResult(BaseModel):
+    removed_ids: list[str]
+    failures: int
 
 
 class MatchRemovalTarget(_Request):

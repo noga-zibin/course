@@ -9,7 +9,8 @@ import {resolveRulesOutcome} from './results';
 import {InvalidLocalMoveError} from '../game/invalidLocalMove';
 import {playerLink} from './links';
 import {phoneLoginNumber, type CountryCode} from './phone-login';
-import {deleteMatchesBulk, type BulkTarget} from '../ui/match-bulk-delete';
+import {bulkTargets, deleteMatchesBulk, type BulkTarget} from '../ui/match-bulk-delete';
+import {matchRow} from '../ui/match-kind';
 import type {InviteShareChannel} from './invite-sharing';
 import {withoutPersonalReferral} from './account-data';
 import { useSyncExternalStore } from 'react';
@@ -366,7 +367,7 @@ export class PortalStore {
     const game=data.responses[`/games/${id}/versions/${version}`]||data.responses[`/games/${encodeURIComponent(id)}/versions/${version}`]||bundledPackage(id,version);
     return game?.id===id&&game.version===version?game:undefined;
   }
-  async request(method: string, path: string, body?: any,linkOpen?:boolean): Promise<any> { if (this.localOnly) throw new Error('This test launch runs entirely on this device.'); const guard = this.capture(); try { const result = await this.api.request(method, path, body, this.state.account,undefined,linkOpen); guard(); return result; } catch (error) { guard(); throw error; } }
+  async request(method: string, path: string, body?: any,linkOpen?:boolean,timeoutMs?:number): Promise<any> { if (this.localOnly) throw new Error('This test launch runs entirely on this device.'); const guard = this.capture(); try { const result = await this.api.request(method, path, body, this.state.account,undefined,linkOpen,timeoutMs); guard(); return result; } catch (error) { guard(); throw error; } }
   private preserveOwnDeletion(path: string, value: any, revision: number) {
     if (revision === this.profileRevision || !path.startsWith('/users') || !this.state.account) return value;
     const own = this.state.profile, ids = new Set([this.state.account.id, this.state.account.canonical_user_id, own?.id].filter(Boolean));
@@ -2042,6 +2043,63 @@ export class PortalStore {
     ++this.matchIndexRevision;
     await this.archiveMatch(id, { deleted: true, retire });
   }
+  async deleteMatchCategory(category: MatchRow) {
+    if (this.state.matchDeletion?.running) return;
+    const guard = this.capture(), owner = this.identity();
+    const progress = {done:0,total:0,deleted:0,failures:0,running:true};
+    this.patch({matchDeletion:progress});
+    try {
+      await this.serializeMembership(async () => {
+        await this.flushDeviceTurns();
+        guard();
+        const identity = this.turnIdentity();
+        const pending = bulkTargets(this.state.myMatches, this.state.localMatches).some(({match}) =>
+          matchRow(match, identity) === category &&
+          (match.cloud_pending || match.saving_on_device || match.pending || match.conflict));
+        if (pending) throw new Error(copyText('Sync or resolve pending actions before leaving or deleting this match.'));
+        const result: {removed_ids:string[];failures:number} =
+          await this.request('POST','/matches/remove-category',{category},undefined,120000);
+        guard();
+        ++this.matchIndexRevision;
+        const ids = new Set(result.removed_ids);
+        const cached = cachedMatchIds(this.data);
+        const singlePlayer = category === 'computer' || category === 'pass_and_play';
+        const removed = await this.repository.mutate(owner, data => {
+          guard();
+          const clean = new Set([...ids].filter(id => {
+            const local = data.local[id];
+            return !data.creations?.[id] && !data.queues[id]?.length && !data.conflicts[id] &&
+              !this.unknownOnlineMoves.has(id) && !(local && (needsCloudSave(local) || local.cloud_inflight)) &&
+              !this.repository.deviceTurns(owner)?.isSaving(id);
+          }));
+          if (singlePlayer) {
+            for (const id of clean) {
+              if (cached.has(id) && !deletedMatch(data,id)) data.archives.push({kind:DELETED_MATCH,id});
+            }
+          }
+          removeCachedMatches(data,clean);
+          return clean;
+        });
+        guard();
+        for (const id of removed) this.volatileResponses.get(owner)?.delete(`/matches/${encodeURIComponent(id)}`);
+        if (this.state.selectedMatch && removed.has(this.state.selectedMatch.id)) this.clearMatch();
+        await this.reloadData();
+        guard();
+        this.patch({myMatches:this.state.myMatches.filter(match=>!removed.has(match.id)),
+          matchDeletion:{done:ids.size+result.failures,total:ids.size+result.failures,
+            deleted:ids.size,failures:result.failures,running:false}});
+      });
+      await this.refreshMatchList();
+      guard();
+    } catch (error) {
+      guard();
+      if (this.state.matchDeletion?.running) this.patch({matchDeletion:null});
+      // A lost response can follow successful server commits.
+      await this.refreshMatchList().catch(()=>{});
+      guard();
+      throw error;
+    }
+  }
   async deleteSelectedMatches(targets: BulkTarget[]) {
     if (!targets.length || this.state.matchDeletion?.running) return;
     const guard = this.capture();
@@ -2960,6 +3018,7 @@ export class PortalStore {
     matchmakingBracket: (gameId: string): Promise<{lower:number;upper:number}> =>
       this.request('GET', `/matches/random-opponent/bracket?game_id=${encodeURIComponent(gameId)}`),
     matchAction: (action: 'join' | 'start' | 'leave' | 'rematch' | 'decline-rematch' | 'maybeLeave' | 'playerLeft' | 'invite-opponent', body?: any) => this.perform(() => this.matchAction(action, body)), removePlayer: (id: string) => this.perform(() => this.removePlayer(id)),
+    deleteMatchCategory: (category: MatchRow) => this.perform(() => this.deleteMatchCategory(category), false),
     deleteSelectedMatches: (targets: BulkTarget[]) => this.perform(() => this.deleteSelectedMatches(targets), false),
     dismissMatchDeletion: () => {if (!this.state.matchDeletion?.running) this.patch({matchDeletion:null});},
     leaveMatch: (id?: string) => this.perform(() => this.leaveMatch(id)), archiveMatch: (id: string) => this.perform(() => this.archiveMatch(id)), purgeMissingMatch: (id: string) => this.perform(() => this.purgeMissingMatch(id)), submitMove: (move: any) => this.perform(() => this.submitMove(move), false), resolveConflict: (id: string) => this.perform(() => this.resolveConflict(id)), sendMatchReaction: (matchId: string, emote: string) => this.perform(() => this.sendMatchReaction(matchId, emote), false),

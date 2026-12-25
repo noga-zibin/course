@@ -25,7 +25,7 @@ import {matchGameName} from './match-game';
 import {AgentTeaser} from './PersonalAgent';
 import {GameSearch} from './GameSearch';
 import {CatalogCovers, CoversContext, GameCover} from './GameCover';
-import {matchKind, matchSection, multiplayerMatches, singlePlayerMatches, type MatchSection} from './match-kind';
+import {matchKind, matchRow, matchSection, multiplayerMatches, singlePlayerMatches, type MatchSection} from './match-kind';
 import {breakdownByKind, bulkIdentity, eligibleBulkTargets, matchBulkEligible, type BulkTarget} from './match-bulk-delete';
 import {readLocalUiTest} from '../platform/legacy';
 import {RemoveSavedMatch} from './RemoveSavedMatch';
@@ -454,7 +454,8 @@ type MatchSelection = {
   eligibleIds: ReadonlySet<string>;
   selected: ReadonlySet<string>;
   toggle: (id: string) => void;
-  selectMany: (ids: string[]) => void;
+  category: MatchRow | null;
+  selectCategory: (category: MatchRow) => void;
 };
 // Provided only by the Matches screen. Cards rendered anywhere else (the
 // single-player screen reuses the same carousels) get no context and render
@@ -563,15 +564,20 @@ function MatchCarousel({section,matches,local=false,testID,turnLabels}: {
   </View>;
 }
 
+function categoryTitle(category: MatchRow) {
+  if(category==='computer')return copyText('Play against the computer');
+  if(category==='pass_and_play')return copyText('Pass and play');
+  return sectionTitle(category);
+}
+
 function SelectSection({matches,section}:{matches:Match[];section:MatchRow}) {
   const {p}=useApp();
   const selection=useContext(MatchSelectionContext);
   if(!selection?.selecting)return null;
-  const ids=matches.map(match=>match.id).filter(id=>selection.eligibleIds.has(id));
-  // The toolbar already selects every eligible match. A section action
-  // is useful only when it selects a smaller group.
-  if(!ids.length||ids.length===selection.eligibleIds.size)return null;
-  return <Button secondary compact onPress={()=>selection.selectMany(ids)}>{p.matchCursors?.[section]?copyText('Select all loaded'):copyText('Select all')}</Button>;
+  if(!matches.some(match=>selection.eligibleIds.has(match.id)) && !p.matchCursors?.[section])return null;
+  return <Button secondary compact selected={selection.category===section} onPress={()=>selection.selectCategory(section)}>
+    {selection.category===section?copyText('Clear selection'):copyText('Select all')}
+  </Button>;
 }
 
 function LocalMatchCarousels() {
@@ -601,29 +607,41 @@ export function Matches({readable=false,onOpenCode}:{readable?:boolean;onOpenCod
   const {p,run,openAccount,navigate}=useApp(),t=useText();
   const [selecting,setSelecting]=useState(false);
   const [selected,setSelected]=useState<ReadonlySet<string>>(new Set());
-  const [bulkConfirm,setBulkConfirm]=useState<BulkTarget[]|null>(null);
+  const [category,setCategory]=useState<MatchRow|null>(null);
+  const [confirmation,setBulkConfirm]=useState<BulkTarget[]|MatchRow|null>(null);
+  const confirmedCategory=typeof confirmation==='string'?confirmation:null;
+  const bulkConfirm=Array.isArray(confirmation)?confirmation:null;
   const deletion=p.matchDeletion;
   const identities={accountId:p.account?.id,profileId:p.profile?.id,canonicalUserId:p.account?.canonical_user_id};
   const eligible=eligibleBulkTargets(p.myMatches,p.localMatches,identities)
     .filter(({match})=>!p.deletingMatchIds?.includes(match.id));
   const moreMatches=Object.values(p.matchCursors??{}).some(Boolean);
+  const cloudIdentity=bulkIdentity(false,identities);
   const selectedTargets=eligible.filter(target=>selected.has(target.match.id));
-  const toggle=(id:string)=>setSelected(previous=>{const next=new Set(previous);if(next.has(id))next.delete(id);else next.add(id);return next;});
-  const selectMany=(ids:string[])=>setSelected(previous=>{const next=new Set(previous);for(const id of ids)next.add(id);return next;});
-  const exitSelecting=()=>{setSelecting(false);setSelected(new Set());};
-  const selection:MatchSelection={selecting,selected,toggle,selectMany,eligibleIds:new Set(eligible.map(target=>target.match.id))};
+  const clearSelection=()=>{setCategory(null);setSelected(new Set());};
+  const toggle=(id:string)=>{
+    setCategory(null);
+    setSelected(previous=>{const next=new Set(previous);if(next.has(id))next.delete(id);else next.add(id);return next;});
+  };
+  const selectCategory=(row:MatchRow)=>{
+    setSelected(new Set());
+    setCategory(previous=>previous===row?null:row);
+  };
+  const exitSelecting=()=>{setSelecting(false);clearSelection();};
+  const checked=category?new Set(eligible.filter(({match})=>matchRow(match,cloudIdentity)===category).map(({match})=>match.id)):selected;
+  const selection:MatchSelection={selecting,selected:checked,toggle,category,selectCategory,eligibleIds:new Set(eligible.map(target=>target.match.id))};
   const single=bulkConfirm?.length===1?bulkConfirm[0]:null;
   const leaving=single&&!single.local&&single.match.status!=='over';
   const counts=bulkConfirm&&!single?breakdownByKind(bulkConfirm):null;
   const breakdown=counts?[counts.computer&&copyText('{v0} against computers',{v0:counts.computer}),counts.multiplayer&&copyText('{v0} multiplayer',{v0:counts.multiplayer}),counts.pass_and_play&&copyText('{v0} pass and play',{v0:counts.pass_and_play})].filter(Boolean).join(' · '):'';
   const executeBulk=()=>{
-    if(!p.network||!bulkConfirm||deletion?.running)return;
-    const targets=bulkConfirm;
+    if(!p.network||!confirmation||deletion?.running)return;
     setBulkConfirm(null);
     exitSelecting();
-    void run(()=>p.actions.deleteSelectedMatches(targets));
+    void run(()=>typeof confirmation==='string'
+      ?p.actions.deleteMatchCategory(confirmation)
+      :p.actions.deleteSelectedMatches(confirmation));
   };
-  const cloudIdentity=bulkIdentity(false,identities);
   const multiplayer=multiplayerMatches(p.myMatches);
   const loadingMatches=!!p.account&&p.network&&!p.matchIndexReady;
   const groups:Record<MatchSection,Match[]>={'your-turn':[],'opponent-turn':[],finished:[],waiting:[]};
@@ -633,10 +651,10 @@ export function Matches({readable=false,onOpenCode}:{readable?:boolean;onOpenCod
   if(groups.waiting.length)sections.push('waiting');
   return <MatchSelectionContext.Provider value={selection}>
     {!selecting&&<MatchCodeEntry onOpen={onOpenCode}/>}
-    {p.account&&(selecting||eligible.length>0||deletion?.running)&&(selecting
-      ?<Row><Button secondary compact onPress={()=>selectMany(eligible.map(target=>target.match.id))}>{moreMatches?copyText('Select all loaded'):copyText('Select all')}</Button><Button secondary compact disabled={!selected.size} onPress={()=>setSelected(new Set())}>{copyText('Clear')}</Button><Button secondary compact danger disabled={!selectedTargets.length||!p.network} onPress={()=>setBulkConfirm(selectedTargets)}>{copyText('Delete selected ({v0})',{v0:selectedTargets.length})}</Button><Button secondary compact onPress={exitSelecting}>{copyText('Cancel')}</Button></Row>
-      :<Row><Button secondary compact disabled={!eligible.length||deletion?.running} onPress={()=>{p.actions.dismissMatchDeletion();setSelecting(true);}}>{copyText('Select')}</Button></Row>)}
-    {deletion?.running?<Notice>{copyText('Deleting… {v0} of {v1}',{v0:deletion.done,v1:deletion.total})}</Notice>
+    {p.account&&(selecting||eligible.length>0||moreMatches||deletion?.running)&&(selecting
+      ?<Row><Button secondary compact disabled={!category&&!selected.size} onPress={clearSelection}>{copyText('Clear')}</Button><Button secondary compact danger disabled={(!category&&!selectedTargets.length)||!p.network} onPress={()=>setBulkConfirm(category??selectedTargets)}>{category?copyText('Delete all in category'):copyText('Delete selected ({v0})',{v0:selectedTargets.length})}</Button><Button secondary compact onPress={exitSelecting}>{copyText('Cancel')}</Button></Row>
+      :<Row><Button secondary compact disabled={(!eligible.length&&!moreMatches)||deletion?.running} onPress={()=>{p.actions.dismissMatchDeletion();setSelecting(true);}}>{copyText('Select')}</Button></Row>)}
+    {deletion?.running?<Notice>{deletion.total?copyText('Deleting… {v0} of {v1}',{v0:deletion.done,v1:deletion.total}):copyText('Deleting matches…')}</Notice>
       :deletion&&<Notice error={!!deletion.failures} onDismiss={p.actions.dismissMatchDeletion}>{deletionResult(deletion.deleted,deletion.failures)}</Notice>}
     {!p.account&&<Button onPress={openAccount}>{t('ui.auth.log_in','Log in to see your matches')}</Button>}
 
@@ -665,17 +683,23 @@ export function Matches({readable=false,onOpenCode}:{readable?:boolean;onOpenCod
       return empty&&p.matchCursors?.[section]&&<PageBoundary key={section+p.matchCursors[section]} load={()=>run(()=>p.actions.loadMatchRow(section))}/>;
     })}
     {!loadingMatches&&p.cursors.myMatches&&<Button secondary onPress={()=>run(()=>p.actions.loadMore('myMatches'))}>{copyText("Load more matches")}</Button>}
-    <Dialog visible={!!bulkConfirm} onClose={()=>setBulkConfirm(null)}
+    <Dialog visible={!!confirmation} onClose={()=>setBulkConfirm(null)}
       title={leaving?copyText('Leave this match?'):single?copyText('Delete this match?'):copyText('Delete matches?')}>
       {!p.network&&<Copy muted>{copyText('Offline')}</Copy>}
-      {single?<>
+      {confirmedCategory?<>
+        <Title small>{categoryTitle(confirmedCategory)}</Title>
+        <Copy>{copyText('Delete all matches in this category, including matches you haven’t loaded? This cannot be undone.')}</Copy>
+        {confirmedCategory==='finished'&&<Copy small muted>{copyText('Finished multiplayer matches are removed from your list. Other players can still see them.')}</Copy>}
+        {confirmedCategory==='waiting'&&<Copy small muted>{copyText('Waiting lobbies you own close for everyone and refund any tokens.')}</Copy>}
+        {(confirmedCategory==='your-turn'||confirmedCategory==='opponent-turn')&&<Copy small muted>{copyText('You’ll leave ongoing matches without a stake. Matches with a stake require individual confirmation.')}</Copy>}
+        <Button danger disabled={!p.network} onPress={executeBulk}>{copyText('Delete all in category')}</Button>
+      </>:single?<>
         <Copy>{removalExplanation(single.match,single.local,single.match.owner_user_id===cloudIdentity)}</Copy>
         <Copy small muted>{copyText('This cannot be undone.')}</Copy>
         <Button danger disabled={!p.network} onPress={executeBulk}>{leaving?copyText('Confirm leaving'):copyText('Delete 1 match')}</Button>
       </>:bulkConfirm&&<>
         <Copy>{copyText('Delete {v0} matches? This cannot be undone.',{v0:bulkConfirm.length})}</Copy>
         {!!breakdown&&<Copy small muted>{breakdown}</Copy>}
-        <Copy small muted>{copyText('Only the matches loaded on this screen are included.')}</Copy>
         {bulkConfirm.some(target=>target.local)&&<Copy small muted>{copyText('Single-player matches are deleted from your account and this device.')}</Copy>}
         {bulkConfirm.some(target=>!target.local&&target.match.status==='over')&&<Copy small muted>{copyText('Finished multiplayer matches are removed from your list. Other players can still see them.')}</Copy>}
         {bulkConfirm.some(({local,match})=>!local&&match.status==='waiting_for_players'&&!match.random_opponent&&match.owner_user_id===cloudIdentity)&&<Copy small muted>{copyText('Waiting lobbies you own close for everyone and refund any tokens.')}</Copy>}

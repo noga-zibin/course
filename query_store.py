@@ -1619,6 +1619,14 @@ class QueryStore:
             )
         return docs
 
+    def match_row_candidate_ids(self, user_id, category):
+        index = user_entity_index.INDEXES["matches"]
+        user, root = user_entity_index.load(self, "matches", user_id)
+        # Legacy entries do not store their category. The service checks
+        # their current kind and membership before removing them.
+        return [entry[0] for _, entry in user_entity_index.metadata(self, user, index, root)
+                if len(entry) == 3 or entry[3] == category]
+
     def match_rows(self, user_id, section, cursor, limit):
         """Page each carousel independently. Only hydrate this page's match IDs."""
         index = user_entity_index.INDEXES["matches"]

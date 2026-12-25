@@ -2,10 +2,8 @@ import type {Match, MatchKind} from '../core/types';
 import {matchKind, multiplayerMatches, singlePlayerMatches} from './match-kind';
 
 // Bulk deletion mirrors the Matches screen's per-match Delete/Leave button
-// exactly: the same matches are eligible, and each one is removed through the
-// same store action the card uses. There is no bulk endpoint and no wider
-// permission — this module only decides which matches the card would let the
-// user remove, then runs those removals one at a time.
+// for individual selections. These helpers identify eligible cards and run
+// removals that need the individual match flow.
 
 export type BulkTarget = {match: Match; local: boolean};
 
@@ -38,7 +36,7 @@ export function bulkIdentity(local: boolean, ids: BulkIdentities): string {
 // refuses them even after refetching, so never include them in Select all.
 // Waiting lobbies and finished games don't use the payout flow.
 export function matchBulkEligible(match: Match, local: boolean, identity: string): boolean {
-  if (match.cloud_pending || match.pending || match.conflict) return false;
+  if (match.cloud_pending || match.saving_on_device || match.pending || match.conflict) return false;
   if (local) return true;
   if (match.status === 'over') return true;
   if (match.status === 'ongoing' && match.token_pot > 0) return false;

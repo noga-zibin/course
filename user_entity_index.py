@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import dataclass
+from typing import Literal
 
 
 @dataclass(frozen=True)
@@ -80,7 +81,10 @@ def _edit(store, user, index, node, prefix, doc_key, entry):
             "children": sorted(groups)}
 
 
-def match_row(match, user_id):
+MatchRow = Literal["computer", "pass_and_play", "your-turn", "opponent-turn", "waiting", "finished"]
+
+
+def match_row(match, user_id) -> MatchRow:
     if match.effective_match_kind != "multiplayer":
         return match.effective_match_kind
     if match.status == "over":

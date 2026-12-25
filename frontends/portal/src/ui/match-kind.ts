@@ -1,4 +1,4 @@
-import type {Match, MatchKind} from '../core/types';
+import type {Match, MatchKind, MatchRow} from '../core/types';
 
 export function matchKind(match: Match): MatchKind {
   if (match.match_kind === 'computer' || match.match_kind === 'pass_and_play' || match.match_kind === 'multiplayer') return match.match_kind;
@@ -41,4 +41,9 @@ export function matchSection(match: Match, identity: string): MatchSection {
   const yourTurn = !match.matchmaking_paused && match.players.some(player => player.user_id === identity && player.active !== false &&
     match.turn_of_player_indices?.includes(player.player_index));
   return yourTurn ? 'your-turn' : 'opponent-turn';
+}
+
+export function matchRow(match: Match, identity: string): MatchRow {
+  const kind = matchKind(match);
+  return kind === 'multiplayer' ? matchSection(match, identity) : kind;
 }

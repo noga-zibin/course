@@ -79,6 +79,8 @@ from game_platform.schemas import (
     InviteOut,
     InviteViewOut,
     MatchCreate,
+    MatchCategoryRemoval,
+    MatchCategoryRemovalResult,
     MatchRemovalBatch,
     MatchRemovalResult,
     SinglePlayerSync,
@@ -2376,6 +2378,13 @@ def get_match_game(platform: Platform, match_id: str, caller_id: OptionalCallerI
 @router.delete("/matches/{match_id}", status_code=HTTPStatus.NO_CONTENT)
 def delete_match(platform: Platform, caller_id: CallerId, match_id: str) -> None:
     platform.delete_match(caller_id=caller_id, match_id=match_id)
+
+
+@router.post("/matches/remove-category")
+def remove_match_category(platform: Platform, caller_id: CallerId,
+                          body: MatchCategoryRemoval) -> MatchCategoryRemovalResult:
+    removed, failures = platform.remove_match_category(caller_id=caller_id, category=body.category)
+    return MatchCategoryRemovalResult(removed_ids=removed, failures=failures)
 
 
 @router.post("/matches/bulk-remove")
