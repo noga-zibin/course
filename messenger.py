@@ -417,7 +417,10 @@ def deliver(platform, room, sender, kind, text, nonce, *, notify=True, attachmen
             continue
         preview = previews.incoming(store, user.id, room["id"], sender, nonce, counts_unread and user.id != sender)
         feed.append(store, f"inbox/{user.id}", event)
-        page = feed.append(store, f"thread/{user.id}/{room['id']}", event)
+        page = feed.append(
+            store, f"thread/{user.id}/{room['id']}", event,
+            preceding_streams=(f"thread/{uid}/{room['id']}" for uid in user.replaced_user_ids),
+        )
         if user.id == sender:
             sender_page = page
             continue

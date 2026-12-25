@@ -6,7 +6,7 @@ import uuid
 
 import pytest
 
-from game_platform import messenger_calls
+from game_platform import messenger_calls, messenger_feed
 from game_platform.tests.fake_firestore import query_store
 from game_platform.tests.helpers import Api
 from game_platform.messenger_feed import PAGE, ref as feed_ref
@@ -65,7 +65,9 @@ def test_chat_call_block_and_unblock(turn_secret, monkeypatch):
     assert [i["kind"] for i in api.ok("GET", delta, as_user=bob)["items"]] == ["video"]
 
 
-def test_group_chat_notification_and_history_survive_account_merge():
+def test_group_chat_notification_and_history_survive_account_merge(monkeypatch):
+    # Consecutive writes in one millisecond advance each thread's sync cursor.
+    monkeypatch.setattr(messenger_feed, "time", SimpleNamespace(time_ns=lambda: 2_000_000_000_000_000_000))
     api = Api(store=query_store("merged_room"))
     former, survivor, first, second, outsider = [
         api.new_user(name) for name in ("Former", "Survivor", "First", "Second", "Outsider")
@@ -103,6 +105,7 @@ def test_group_chat_notification_and_history_survive_account_merge():
     returned = send(second, "Back to the survivor")
     live = api.ok("GET", f"{path}?after={before['latest']}", as_user=survivor)
     assert [item["id"] for item in live["items"]] == [replied, returned]
+    assert before["latest"] < live["items"][0]["stamp"] < live["items"][1]["stamp"]
     fresh_notice = api.ok("GET", "/users/me/notifications", as_user=survivor)["items"][0]
     assert fresh_notice["url"] == f"/portal#chat={room['id']}&sender={second}&message={returned}"
     assert api.ok("GET", path, as_user=first)["items"][-2]["sender"] == survivor

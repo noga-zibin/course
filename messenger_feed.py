@@ -32,10 +32,18 @@ def latest_match(page):
     )
 
 
-def append(store, stream, item):
+def append(store, stream, item, *, preceding_streams=()):
     head = store.raw_get(ref(store, stream)) or {"page": 0, "items": []}
     rows = head["items"]
-    stamp = max(time.time_ns() // 1000000, rows[-1]["stamp"] + 1 if rows else 0)
+    previous_stamp = rows[-1]["stamp"] if rows else -1
+    if not rows:
+        # A survivor's first message must sort after the retired thread,
+        # even when several pre-merge messages advanced its cursor past the clock.
+        for preceding in preceding_streams:
+            archived = store.raw_get(ref(store, preceding))
+            if archived and archived["items"]:
+                previous_stamp = max(previous_stamp, archived["items"][-1]["stamp"])
+    stamp = max(time.time_ns() // 1000000, previous_stamp + 1)
     number = head["page"]
     owner = stream.split("/")[1]
     charged = head.get("charged", 0)
