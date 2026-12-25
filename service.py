@@ -4130,6 +4130,7 @@ class GamePlatform:
                 assert version == update["version"]
                 package["version"] = version
                 package["server_code"] += update["server_code_suffix"]
+                package["public_rules_state"] = True
         elif version == 2:
             update = json.loads((source / "bundled-tictactoe-outcome.json").read_text())
             assert version == update["version"]

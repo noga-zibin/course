@@ -45,11 +45,38 @@ function mockedFetch(extra: (url: URL, init: RequestInit) => any = () => undefin
   return () => { globalThis.fetch = original; };
 }
 function testRuntime(): NonNullable<ConstructorParameters<typeof PortalStore>[0]> {
-  return async (game, name, args, ctx, seed, now) => {
+  return async (game, name, args, ctx, seed, now, timeout = 3000) => {
     assert.doesNotMatch(JSON.stringify({ game, args, ctx }), /credential-never-in-game/);
-    const result = JSON.parse(vm.runInNewContext(rulesSource(game, name, args, ctx, seed, now), {}, { timeout: 3000 }));
+    const result = JSON.parse(vm.runInNewContext(rulesSource(game, name, args, ctx, seed, now), {}, { timeout }));
     if (!result.ok) throw new Error(result.message); return result.result;
   };
+}
+
+for (const [difficulty, budget] of [['easy', 1000], ['medium', 2000], ['hard', 4000]] as const) {
+  test(`computer practice passes ${difficulty} to the rules and limits only the bot turn`, async () => {
+    browserStorage();
+    const restore = mockedFetch();
+    try {
+      const execute = testRuntime();
+      const calls: {name: string; timeout?: number}[] = [];
+      const store = new PortalStore(async (...args) => {
+        const [, name, , ctx, , , timeout] = args;
+        assert.equal((ctx as {computer_difficulty: string}).computer_difficulty, difficulty);
+        calls.push({name, timeout});
+        return execute(...args);
+      });
+      await store.bootstrap('https://local.test', true);
+      const match = await store.actions.startPractice('bundled-tictactoe', {humanSeat: 1, computerDifficulty: difficulty});
+      assert.equal(match.computer_difficulty, difficulty);
+      assert.deepEqual(calls, [
+        {name: 'newMatch', timeout: undefined},
+        {name: 'computerMove', timeout: budget},
+        {name: 'applyMove', timeout: undefined},
+      ]);
+    } finally {
+      restore();
+    }
+  });
 }
 
 test('offline startup does not turn an uncached catalog into a service error', async () => {

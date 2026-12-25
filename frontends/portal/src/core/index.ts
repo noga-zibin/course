@@ -100,7 +100,7 @@ function cachedCarousels(responses: AccountData['responses'], signedIn: boolean)
 const localHumanSeat = (match: Match) => match.players.find(player => player.kind === 'human' && player.active !== false)?.player_index ?? 0;
 const bundledV2 = { ...bundledV1, version: bundledUpdate.version, server_code: bundledV1.server_code + bundledUpdate.server_code_suffix };
 const bundledV3 = { ...bundledV1, ...bundledPublic, game_schemas: {...bundledV1.game_schemas, view: bundledV1.game_schemas.state} };
-const bundled = {...bundledV3, version: bundledDifficulty.version,
+const bundled = {...bundledV3, version: bundledDifficulty.version, public_rules_state: true,
   server_code: bundledV3.server_code + bundledDifficulty.server_code_suffix};
 const bundledPackages = [bundledV1, bundledV2, bundledV3, bundled];
 const bundledPackage = (id: string, version: number) => bundledPackages.find(game => game.id === id && game.version === version);
