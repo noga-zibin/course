@@ -1,6 +1,8 @@
 import asyncio
 
+import pytest
 from fastapi.testclient import TestClient
+from starlette.responses import Response
 
 from game_platform import request_limits as limits
 from game_platform.api import create_app
@@ -76,6 +78,25 @@ def test_visitor_bursts_still_share_a_network_cap(monkeypatch):
         assert send("a") == 429
         assert all(send("b") == 413 for _ in range(60))
         assert send("c") == 429
+
+
+@pytest.mark.parametrize(("networks", "capacity", "reserve"), [(1, 160, 40), (5, 600, 150)])
+def test_cover_bursts_leave_room_for_static_files(monkeypatch, networks, capacity, reserve):
+    monkeypatch.setattr(limits.Buckets, "clock", staticmethod(lambda: 0.))
+    middleware = limits.RequestLimits(Response(), trusted=lambda request: False)
+    clients = [TestClient(middleware, client=(f"192.0.2.{index + 1}", 50000)) for index in range(networks)]
+    cover = "/games/example/versions/1/cover"
+    script = "/static/shared/device-storage.js?v=1"
+
+    for index in range(capacity - reserve):
+        assert clients[index % networks].get(cover).status_code == 200
+    for client in clients:
+        assert client.head(cover).status_code == 429
+
+    for index in range(reserve):
+        assert clients[index % networks].get(script).status_code == 200
+    for client in clients:
+        assert client.get(script).status_code == 429
 
 
 def test_admission_samples_link_only_previously_verified_accounts(monkeypatch):

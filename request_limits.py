@@ -30,6 +30,9 @@ VISITOR_LOG_KEY = os.urandom(32)
 MAX_KEYS = 16384
 UPLOAD = re.compile(r"/messenger/rooms/[^/]+/attachments/[^/]+/?")
 COVER = re.compile(r"/games/[^/]+/versions/[^/]+/cover/?")
+# Catalog prefetch must leave room for the next browser's static assets.
+ASSET_NETWORK_RESERVE = 40
+ASSET_GLOBAL_RESERVE = 150
 
 def network(host):
     try:
@@ -47,8 +50,8 @@ class Buckets:
     def __init__(self):
         self.entries = OrderedDict()
 
-    def take(self, key, rate, capacity, cost=1, report=limit_hit):
-        delay = self.retry_after(key, rate, capacity, cost)
+    def take(self, key, rate, capacity, cost=1, report=limit_hit, *, reserve=0):
+        delay = self.retry_after(key, rate, capacity, cost, reserve=reserve)
         if delay:
             category = key[0] if isinstance(key, tuple) else key
             rule = {"user": "account_rate", "client": "visitor_rate", "guest": "guest_network_rate",
@@ -57,17 +60,18 @@ class Buckets:
             report(rule)
         return not delay
 
-    def retry_after(self, key, rate, capacity, cost=1):
+    def retry_after(self, key, rate, capacity, cost=1, *, reserve=0):
         """Spend tokens if available, otherwise return the seconds until enough refill."""
         now = self.clock()
         last, tokens = self.entries.pop(key, (now, capacity))
         tokens = min(capacity, tokens + (now - last) * rate)
-        allowed = tokens >= cost
+        required = cost + reserve
+        allowed = tokens >= required
         self.entries[key] = (now, tokens - cost if allowed else tokens)
         if len(self.entries) > MAX_KEYS:
             limit_hit("rate_key_capacity")
             self.entries.popitem(last=False)
-        return 0 if allowed else (cost - tokens) / rate
+        return 0 if allowed else (required - tokens) / rate
 
 
 class GameValidationRate:
@@ -251,12 +255,17 @@ class RequestLimits:
                       active_requests=self.queue.running, active_for_identity=self.queue.counts[owner],
                       waiting_in_class=len(line), waiting_for_identity=sum(t.owner == owner for t in line))
 
-        asset = request.method in ("GET", "HEAD") and (path.startswith("/static/") or COVER.fullmatch(path))
+        asset_read = request.method in ("GET", "HEAD")
+        cover = asset_read and COVER.fullmatch(path) is not None
+        asset = cover or (asset_read and path.startswith("/static/"))
         take = self.buckets.take
 
         def charge(cost):
             if asset:
-                return take(("assets", host), 80, 160, cost, report) and take("assets", 400, 600, cost, report)
+                return (
+                    take(("assets", host), 80, 160, cost, report, reserve=ASSET_NETWORK_RESERVE if cover else 0)
+                    and take("assets", 400, 600, cost, report, reserve=ASSET_GLOBAL_RESERVE if cover else 0)
+                )
             return (take(owner, 30, 100, cost, report)
                     and (linked or (take(("guest", host), 70, 160, cost, report) and take("guests", 200, 400, cost, report))))
 
