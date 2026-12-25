@@ -88,8 +88,9 @@ test('server-confirmed private matches keep their public name and public suggest
     f.reply(()=>[game('found','Connect Forks')]);
     const [found]=await store.actions.suggestGames('ormer Cou');
     assert.equal(found.id,'found');
-    assert.deepEqual(gameSuggestionMatches([],'ormer Cou',6,[found]),
-      [{game:found,score:3,alternativeName:undefined}]);
+    const publicMatches=Array.from({length:6},(_,i)=>game(`local-${i}`,`Ormer County ${i}`));
+    assert.deepEqual(gameSuggestionMatches(publicMatches,'ormer Cou',6,[found])[0],
+      {game:found,score:3,alternativeName:undefined});
     f.reply(()=>{throw new TypeError('Offline');});
     assert.equal((await store.actions.suggestGames('cedar'))[0].id,'popular');assert.equal(store.getSnapshot().network,false);assert.equal(store.getSnapshot().error,null);
   }finally{f.restore();}

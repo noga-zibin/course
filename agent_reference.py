@@ -126,7 +126,7 @@ def read(file, *, game=None, locale="en", offset=0):
         value = _app_file(file, locale)
     if (value is None or value == "" or (file.endswith((".txt", ".svg")) and not isinstance(value, str))):
         return {"error": "File unavailable."}
-    if game is not None and file.endswith(".txt"):
+    if game is not None and file.endswith(".txt") and isinstance(value, str):
         value = public_game_text(game, value)
     text = json.dumps(value, ensure_ascii=False) if file.endswith(".json") else value
     end = offset + PAGE_CHARS

@@ -92,9 +92,14 @@ def test_player_resources_are_public_localized_and_linked():
 
 
 def test_game_directory_keeps_hidden_search_terms_out_of_display_copy():
-    from types import SimpleNamespace
+    from datetime import datetime, timezone
     from game_platform.game_catalog import public_game_text
+    from game_platform.models import Game, GameRules
 
-    game = SimpleNamespace(name="Current title", hidden_alternative_names=("Former Name", "Earlier (X)"),
-                           description="Former Name and Earlier (X). Former Names stay unchanged.")
+    now = datetime.now(timezone.utc)
+    game = Game(id="sample", version=1, name="Current title",
+                rules=GameRules(allowed_player_counts=(2,), allows_leave_mid_match=False, allows_join_mid_match=False),
+                code="", created_at=now, updated_at=now,
+                hidden_alternative_names=("Former Name", "Earlier (X)"),
+                description="Former Name and Earlier (X). Former Names stay unchanged.")
     assert public_game_text(game, game.description) == "Current title and Current title. Former Names stay unchanged."

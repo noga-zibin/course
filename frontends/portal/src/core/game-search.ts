@@ -17,7 +17,7 @@ export function gameSuggestionMatches(games: Game[], query: string, limit = 6, r
   };
   const unique=new Map<string,{game:Game;score:number;alternativeName?:string}>();
   const remoteOrder=new Map(remote.map((game,index)=>[game.id,index]));
-  for(const game of [...remote,...games]){
+  for(const game of [...remote,...games.filter(game=>!remoteOrder.has(game.id))]){
     if(!game||typeof game.id!=='string'||typeof game.name!=='string')continue;
     const sourceName=game._sourceText?.name;
     let rank=Math.min(score(game.name),typeof sourceName==='string'?score(sourceName):Infinity);
@@ -38,7 +38,10 @@ export function gameSuggestionMatches(games: Game[], query: string, limit = 6, r
       unique.set(game.id,{game,score:rank,alternativeName});
     }
   }
-  return [...unique.values()].sort((a,b)=>a.score-b.score||(remoteOrder.get(a.game.id)??limit)-(remoteOrder.get(b.game.id)??limit)||a.game.name.localeCompare(b.game.name)).slice(0,limit);
+  const position=(game:Game)=>remoteOrder.get(game.id)??remote.length;
+  return [...unique.values()].sort((a,b)=>
+    position(a.game)-position(b.game)||a.score-b.score||a.game.name.localeCompare(b.game.name)
+  ).slice(0,limit);
 }
 
 export function gameSuggestions(games: Game[], query: string, limit = 6): Game[] {
