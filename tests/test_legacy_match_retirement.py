@@ -26,7 +26,7 @@ def populated_store(store):
                 code="<html>legacy migration source</html>", server_code="retired rules",
                 game_schemas={"state": True, "move": True, "view": True},
                 import_package={"unit_tests": {"cases": []}}, created_at=now, updated_at=now)
-    html = store.add_game_version(html)
+    store.add_game_version(html)
     # Same ID already migrated: decisions must use a match's pinned version.
     store.add_game_version(replace(html, version=2, code="",
                            import_package={"declarative_ui": {}}))

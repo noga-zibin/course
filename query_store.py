@@ -2009,11 +2009,11 @@ class QueryStore:
         self.raw_put(self.ref("game_codes", code), {"game_id": game.id})
         return replace(game, game_code=code)
 
-    def ensure_game_codes(self) -> None:
+    def ensure_game_codes(self) -> int:
         """Assign legacy codes once, using only game headers and bounded writes."""
         marker = self.ref("migration", "game-codes-v1")
         if self.raw_get(marker):
-            return
+            return 0
         games = self._list_all("games", detail=False, fresh=True)
         games.sort(key=lambda game: (game.deleted, not game.published, game.created_at, game.id))
 
@@ -2021,33 +2021,37 @@ class QueryStore:
             ref = self.ref("games", game_id)
             row = self.raw_get(ref)
             if not row or row.get("tombstone"):
-                return
+                return 0
             _, game = self._cached_game_metadata("games", row)
             if game.game_code:
-                return
+                return 0
             code = self._reserve_game_code(game).game_code
             metadata = json.loads(row["json"])
             metadata["game_code"] = code
             self.raw_put(ref, {**row, "revision": row.get("revision", 0) + 1,
                                "json": json.dumps(metadata, ensure_ascii=False, separators=(",", ":"))})
+            return 1
 
         # Small transactions keep the migration below Firestore transaction limits,
         # even for catalogs with large game headers.
+        assigned = 0
         for game in games:
             if game.game_code is None:
-                retry_transaction(self, lambda: migrate(game.id))
+                assigned += retry_transaction(self, lambda: migrate(game.id))
         self.raw_put(marker, {"complete": True})
+        return assigned
 
-    def add_game_version(self, game: Game, *, requested_game_code: str | None = None) -> Game:
+    def add_game_version(
+        self, game: Game, *, assign_code: bool = False, requested_game_code: str | None = None,
+    ) -> Game:
         with self.atomic():
             current = self.get_game(game.id)
             if game.version != (current.version + 1 if current else 1):
                 raise conflict("game version changed; reload and retry")
-            if current and current.game_code:
-                game = replace(game, game_code=current.game_code)
-            else:
-                allocated = self._reserve_game_code(current or game, requested=requested_game_code)
-                game = replace(game, game_code=allocated.game_code)
+            code = current.game_code if current is not None else None
+            if code is None and (assign_code or requested_game_code is not None):
+                code = self._reserve_game_code(current or game, requested=requested_game_code).game_code
+            game = replace(game, game_code=code)
             self._put("game_versions", f"{game.id}@{game.version}", game)
             self._put("games", game.id, game)
             return game

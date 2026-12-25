@@ -134,11 +134,13 @@ class Store(Protocol):
         """Removes a user. Callers move the user's data elsewhere first."""
         ...
 
-    def add_game_version(self, game: Game, *, requested_game_code: str | None = None) -> Game:
-        """Store a new version, allocating the game's code on its first version."""
+    def add_game_version(
+        self, game: Game, *, assign_code: bool = False, requested_game_code: str | None = None,
+    ) -> Game:
+        """Store a new version. Submission can reserve a permanent code in the same operation."""
         ...
 
-    def ensure_game_codes(self) -> None: ...
+    def ensure_game_codes(self) -> int: ...
 
     def game_id_by_code(self, code: str) -> str | None: ...
 
@@ -860,26 +862,42 @@ class InMemoryStore:
             if not user_ids:
                 del self._user_ids_by_linked_account[account_key]
 
-    def add_game_version(self, game: Game, *, requested_game_code: str | None = None) -> Game:
+    def add_game_version(
+        self, game: Game, *, assign_code: bool = False, requested_game_code: str | None = None,
+    ) -> Game:
         versions = self._game_versions.get(game.id, [])
         assert game.version == len(versions) + 1, (game.id, game.version)
         latest = self._latest_version(game.id)
-        if latest is not None:
-            game = replace(game, creator_user_id=latest.creator_user_id, game_code=latest.game_code)
-        else:
-            code = choose_game_code(game, self._game_codes.get, requested=requested_game_code)
-            self._game_codes[code] = game.id
-            game = replace(game, game_code=code)
+        code = latest.game_code if latest is not None else None
+        if code is None and (assign_code or requested_game_code is not None):
+            code = self._reserve_game_code(latest or game, requested=requested_game_code)
+        game = replace(game, game_code=code,
+                       creator_user_id=latest.creator_user_id if latest else game.creator_user_id)
         versions.append(game)
         self._game_versions[game.id] = versions
         return game
 
-    def ensure_game_codes(self) -> None:
-        # New games and games loaded from a snapshot are assigned codes on insertion.
-        pass
+    def _reserve_game_code(self, game: Game, *, requested: str | None = None) -> str:
+        code = choose_game_code(game, self._game_codes.get, requested=requested)
+        self._game_codes[code] = game.id
+        return code
+
+    def ensure_game_codes(self) -> int:
+        with self.operation_lock:
+            games = [game for game_id in self._game_versions
+                     if (game := self.get_game(game_id)) is not None and game.game_code is None]
+            games.sort(key=lambda game: (game.deleted, not game.published, game.created_at, game.id))
+            for game in games:
+                code = self._reserve_game_code(game)
+                self._game_versions[game.id] = [
+                    replace(version, game_code=code) if version is not None else None
+                    for version in self._game_versions[game.id]
+                ]
+            return len(games)
 
     def game_id_by_code(self, code: str) -> str | None:
-        return self._game_codes.get(code)
+        with self.operation_lock:
+            return self._game_codes.get(code)
 
     def _set_game_creator(self, game_id, user_id):
         versions = self._game_versions.get(game_id, [])

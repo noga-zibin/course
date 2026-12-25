@@ -2340,7 +2340,7 @@ class GamePlatform:
                 updated_at=now,
             )
             try:
-                return self._store.add_game_version(game, requested_game_code=game_code)
+                return self._store.add_game_version(game, assign_code=True, requested_game_code=game_code)
             except GameCodeTaken as exc:
                 raise ConflictError(str(exc)) from exc
             except InvalidGameCode as exc:
@@ -3220,7 +3220,7 @@ class GamePlatform:
             if game.rules.supports_match_kind("pass_and_play" if count == 1 else "multiplayer")
         ]
         if not supported or (player_count is not None and player_count not in supported):
-            raise NotFoundError("this game does not support that community match")
+            raise NotFoundError("the target player count must be supported by the game")
         return game, player_count if player_count is not None else min(supported)
 
     def match_community(self, *, caller_id: str, game_id: str, target_player_count: int) -> Match:
@@ -4174,7 +4174,7 @@ class GamePlatform:
                 allows_leave_mid_match=False, allows_join_mid_match=False),
             created_at=now, updated_at=now,
         )
-        self._store.add_game_version(game)
+        self._store.add_game_version(game, assign_code=True)
 
     def single_player_snapshot(self, match: Match) -> dict | None:
         """An owner can continue a retained legacy practice in the local runner.
