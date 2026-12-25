@@ -1,6 +1,10 @@
 """Seat-scoped transports for concurrent independent Portal reviewers."""
 
 from threading import Lock
+import time
+
+WAIT_SECONDS = 12
+WAIT_POLL_SECONDS = 0.75
 
 
 class SeatBrowserBroker:
@@ -13,11 +17,12 @@ class SeatBrowserBroker:
     _ACTIONS = frozenset({"observe", "tap", "drag", "scroll", "key"})
     _VIEW_FIELDS = ("seat", "seats", "width", "height", "text", "screenshot")
 
-    def __init__(self, host, players):
+    def __init__(self, host, players, *, wait_for_turn=False):
         if type(players) is not int or not 2 <= players <= 10:
             raise ValueError("Seat broker requires an online roster")
         self._host = host
         self._players = players
+        self._allow_wait = wait_for_turn
         self._active = 1
         self._ordinal = 0
         self._lock = Lock()
@@ -35,7 +40,13 @@ class SeatBrowserBroker:
         ordinals = []
 
         def browser(command):
-            if not isinstance(command, dict) or command.get("action") not in self._ACTIONS:
+            if not isinstance(command, dict) or not isinstance(command.get("action"), str):
+                return {"ok": False}
+            if command == {"action": "wait_for_turn"} and self._allow_wait:
+                if not self._wait_for_turn(seat):
+                    return {"ok": False}
+                command = {"action": "observe"}
+            if command.get("action") not in self._ACTIONS:
                 return {"ok": False}
             with self._lock:
                 if not self._select(seat):
@@ -67,6 +78,24 @@ class SeatBrowserBroker:
             return False
         with self._lock:
             return seat in self._bindings and self._select(seat)
+
+    def _wait_for_turn(self, seat):
+        deadline = time.monotonic() + WAIT_SECONDS
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return True
+            if not self._lock.acquire(timeout=remaining):
+                return True
+            try:
+                response = self._host({"action": "probe_waiting_seat", "seat": seat})
+            finally:
+                self._lock.release()
+            if response.get("ok") is not True or type(response.get("ready")) is not bool:
+                return False
+            if response["ready"]:
+                return True
+            time.sleep(min(WAIT_POLL_SECONDS, max(0, deadline - time.monotonic())))
 
     def _select(self, seat):
         if self._active != seat:

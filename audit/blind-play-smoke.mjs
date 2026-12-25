@@ -9,13 +9,14 @@ import {setTimeout as delay} from 'node:timers/promises';
 
 const [catalog, output] = process.argv.slice(2);
 
-async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog} = {}) {
+async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, waitForTurn = false} = {}) {
   const name = rosterCatalog ? 'mobile-scroll-roster' : scrollOnly ? 'mobile-scroll' : mode;
   const settings = path.join(output, `${name}.json`);
   const evidence = path.join(output, name);
   await writeFile(settings, JSON.stringify({
     catalog: path.resolve(rosterCatalog ?? catalog), mode, players: rosterCatalog ? 4 : 2, width: mobile ? 390 : 1200,
     height: scrollOnly ? 667 : mobile ? 844 : 960, mobile, allowed_seats: mode === 'multiplayer' && !rosterCatalog ? [1, 2] : [1],
+    ...(waitForTurn ? {wait_for_turn: true} : {}),
   }));
   const child = spawn(process.execPath, ['audit/blind-play-host.mjs', settings, evidence],
     {stdio: ['pipe', 'pipe', 'inherit']});
@@ -72,6 +73,7 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog} = {}) 
   try {
     assert.equal((await act({action: 'evaluate', source: 'window.location'})).ok, false);
     assert.equal((await act({action: 'switch_seat', seat: 10})).ok, false);
+    assert.equal((await act({action: 'probe_waiting_seat', seat: waitForTurn ? 10 : 1})).ok, false);
     assert.equal((await act({action: 'tap', x: -2, y: 30})).ok, false);
     if (rosterCatalog) {
       stage = 'select the below-fold four-player roster immediately after a touch scroll';
@@ -138,6 +140,27 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog} = {}) 
       }
       assert.equal(seat, 2, 'The reviewer could not switch to the invite seat');
       await tap(await waitControl(/^Join match$/, 400));
+      if (waitForTurn) {
+        stage = 'measure the visible opener without switching its browser';
+        let firstSeat = 0;
+        for (let attempt = 0; !firstSeat && attempt < 20; attempt++) {
+          const first = await act({action:'probe_waiting_seat', seat:1});
+          const second = await act({action:'probe_waiting_seat', seat:2});
+          assert.equal(first.ok && second.ok, true);
+          assert.equal(Object.keys(first).sort().join(','), 'ok,ready');
+          assert(!(first.ready && second.ready), 'Two alternating seats cannot both be ready');
+          if (first.ready || second.ready) firstSeat = first.ready ? 1 : 2;
+          else {
+            const view = await observe();
+            const decline = view.controls.find(control => !control.disabled && /^Don[’']t send$/.test(control.label));
+            if (decline) await tap(decline);
+            else assert.equal(await switchTo(seat === 1 ? 2 : 1), true);
+            await delay(250);
+          }
+        }
+        assert(firstSeat, 'The visible readiness probe did not identify the active seat');
+        await observe(); // observe() verifies that probes did not switch the selected viewport.
+      }
     } else {
       const label = mode === 'computer' ? /^Play against the computer$/ : /^Pass and play$/;
       await tap(await waitControl(label, mode === 'pass_and_play' ? 160 : 400));
@@ -205,4 +228,4 @@ await scenario('multiplayer', true, {rosterCatalog});
 await scenario('pass_and_play', true, {scrollOnly: true});
 await scenario('pass_and_play', true);
 await scenario('computer', false);
-await scenario('multiplayer', false);
+await scenario('multiplayer', false, {waitForTurn:true});

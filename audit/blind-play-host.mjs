@@ -36,6 +36,7 @@ class DisposableStartupError extends Error {}
 function setupOf(settings, game) {
   const {mode, players, width = 390, height = 844, mobile = true} = settings;
   const allowed = settings.allowed_seats ?? [1];
+  const waitForTurn = settings.wait_for_turn === true;
   const seats = mode === 'multiplayer' ? players : 1;
   if (!modes.has(mode) || !bounded(players, 1, 10) ||
       !game.allowed_player_counts?.includes(players) || (mode !== 'pass_and_play' && players < 2) ||
@@ -47,7 +48,9 @@ function setupOf(settings, game) {
       !bounded(width, 300, 1920) || !bounded(height, 300, 1200) || typeof mobile !== 'boolean' ||
       !Array.isArray(allowed) || !allowed.includes(1) || new Set(allowed).size !== allowed.length ||
       allowed.some(seat => !bounded(seat, 1, seats))) fail();
-  return {mode, players, width, height, mobile, seats, allowed};
+  if ((settings.wait_for_turn !== undefined && typeof settings.wait_for_turn !== 'boolean') ||
+      (waitForTurn && (mode !== 'multiplayer' || allowed.length !== players))) fail();
+  return {mode, players, width, height, mobile, seats, allowed, ...(waitForTurn ? {wait_for_turn: true} : {})};
 }
 
 function startDisposableServer(catalog, directory) {
@@ -182,7 +185,7 @@ async function perform(session, command) {
 }
 
 async function run({browser, origin, setup, game, record, evidence}) {
-  const {width, height, mobile, seats, allowed} = setup;
+  const {width, height, mobile, seats, allowed, wait_for_turn} = setup;
   const sessions = new Map();
   const observedMatches = new Map();
   const verifiedFinishes = new Set();
@@ -312,6 +315,39 @@ async function run({browser, origin, setup, game, record, evidence}) {
     }
   }
 
+  async function probeWaitingSeat(session, participant) {
+    // An unresponsive page must not accumulate outstanding readiness probes.
+    if (session.waitProbe) return false;
+    const probe = session.page.evaluate(expected => {
+      const visible = node => {
+        if (!node || !node.checkVisibility({checkOpacity:true, checkVisibilityCSS:true})) return false;
+        const rect = node.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0 && rect.right > 0 && rect.bottom > 0
+          && rect.left < innerWidth && rect.top < innerHeight;
+      };
+      const outcome = document.querySelector('[data-testid="finished-board-actions"]');
+      if (visible(outcome)) return true;
+      const stage = document.querySelector('[data-testid="game-stage"]');
+      const status = document.querySelector('[data-testid="history-status"]');
+      const pending = document.querySelector('[data-testid="board-input-pending"]');
+      if (!visible(stage) || !visible(status) || visible(pending)) return false;
+      // Some compact Portal layouts abbreviate the painted turn label,
+      // while keeping its full player-facing accessible description.
+      const label = status.getAttribute('aria-label') || status.textContent;
+      return label.trim().replace(/\s+/g, ' ') === expected;
+    }, `Current turn · Player ${participant}`).catch(() => false);
+    session.waitProbe = probe;
+    void probe.then(() => { session.waitProbe = undefined; });
+    let timer;
+    try {
+      return await Promise.race([
+        probe, new Promise(resolve => { timer = setTimeout(() => resolve(false), 250); }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async function openSession(participant, destination) {
     const response = await fetch(origin + '/users', {
       method: 'POST', headers: {'content-type': 'application/json'}, redirect: 'error',
@@ -384,7 +420,13 @@ async function run({browser, origin, setup, game, record, evidence}) {
     try {
       if (line.length > 4096 || evidenceError) fail();
       const command = JSON.parse(line);
-      if (command.action === 'switch_seat') {
+      if (command.action === 'probe_waiting_seat') {
+        if (!wait_for_turn || !allowed.includes(command.seat)) fail();
+        const session = sessions.get(command.seat);
+        if (!session || new URL(session.page.url()).origin !== origin) fail();
+        const ready = await probeWaitingSeat(session, command.seat);
+        process.stdout.write(JSON.stringify({ok: true, ready}) + '\n');
+      } else if (command.action === 'switch_seat') {
         const next = command.seat;
         if (!allowed.includes(next)) fail();
         if (!sessions.has(next)) {

@@ -41,6 +41,7 @@ def string(maximum):
 
 POINT = record(x=integer(0, 4095), y=integer(0, 4095))
 ACTION_SCHEMAS = {
+    "wait_for_turn": ("Wait briefly for your assigned online Portal board to be ready or the result, then observe that viewport. A timeout still returns a current screenshot. This does not play a move.", record()),
     "observe": ("Read the current Portal screenshot and the text visible in this viewport.", record()),
     "tap": ("Tap a point in the current viewport using its screenshot coordinates.", POINT),
     "drag": ("Drag a visible game object between two points in the current viewport.",
@@ -149,13 +150,16 @@ class BrowserObservation:
 
 
 class PlayerControls:
-    def __init__(self, browser, mode, *, allow_seat_switch=False):
+    def __init__(self, browser, mode, *, allow_seat_switch=False, wait_for_turn=False):
+        if wait_for_turn and (mode != "multiplayer" or allow_seat_switch):
+            raise ValueError("Wait for turn requires a fixed online seat.")
         self.browser = browser
         self.mode = mode
         self.actions = self.observations = 0
         self.view = None
         self.names = tuple(name for name in ACTION_SCHEMAS
-                           if name != "switch_seat" or (mode == "multiplayer" and allow_seat_switch))
+                           if (name != "switch_seat" or (mode == "multiplayer" and allow_seat_switch))
+                           and (name != "wait_for_turn" or wait_for_turn))
 
     def tools(self):
         return [{"type": "function", "name": name, "description": ACTION_SCHEMAS[name][0],
@@ -178,7 +182,7 @@ class PlayerControls:
         result = self.browser({"action": name, **args})
         if not isinstance(result, dict) or result.get("ok") is not True:
             return {"error": "The Portal did not accept that interaction. Observe the current view."}
-        if name == "observe":
+        if name in {"observe", "wait_for_turn"}:
             self.view = BrowserObservation.from_reply(result)
             self.observations += 1
             return self.view.model_content(self.observations)
@@ -195,13 +199,14 @@ class PlayerReview:
     assessment: dict
 
 
-def review_lane(codex_user, browser, *, mode, players, instructions, allow_seat_switch=False):
+def review_lane(codex_user, browser, *, mode, players, instructions, allow_seat_switch=False,
+                wait_for_turn=False):
     """Assess one lane. The host independently verifies completed real play."""
     if mode not in MODES or type(players) is not int or not 1 <= players <= 10:
         raise ValueError("Choose a supported playtest mode and roster.")
     if not isinstance(instructions, str) or not instructions.strip():
         raise ValueError("The operator must configure the blind player instructions.")
-    controls = PlayerControls(browser, mode, allow_seat_switch=allow_seat_switch)
+    controls = PlayerControls(browser, mode, allow_seat_switch=allow_seat_switch, wait_for_turn=wait_for_turn)
     text = run_codex(
         codex_user, instructions, json.dumps({"mode": mode, "players": players}),
         schema=REPORT, tools=controls.tools(), call_tool=controls.call,
