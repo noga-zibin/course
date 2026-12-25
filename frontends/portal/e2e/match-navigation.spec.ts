@@ -74,7 +74,9 @@ test('fullscreen fits the board in both orientations and enables pinch zoom for 
 });
 
 test('match display fits a fixed board and shows only the held piece’s destinations',async({page,request,browserName},info)=>{
-  const gameId=await createGame(request,uniqueName('Fit board'));
+  const gameId=await createGame(request,uniqueName('Fit board'),{
+    matchDisplay:{fit_board:true,camera_enabled:true,show_destinations:true,hide_labels:true},
+  });
   const host=await createUser(request,'Board host'),opponent=await createUser(request,'Board opponent');
   const headers={'X-User-Id':host.id,'X-User-Password':host.password};
   const created=await request.post('/matches',{headers,data:{game_id:gameId}});
@@ -84,11 +86,6 @@ test('match display fits a fixed board and shows only the held piece’s destina
   expect(joined.ok()).toBeTruthy();
   const started=await joined.json();
   const activePlayer=started.players.find(player=>player.player_index===started.turn_of_player_indices[0]);
-  const update=await request.patch(`/games/${gameId}`,{data:{
-    match_display:{fit_board:true,camera_enabled:true,show_destinations:true,hide_labels:true},
-  }});
-  expect(update.status(),await update.text()).toBe(200);
-
   await page.route(url=>[`/matches/${match.id}/game`,`/games/${gameId}`,
     `/games/${gameId}/versions/${match.game_version}`].includes(url.pathname),async route=>{
     const response=await route.fetch();

@@ -131,7 +131,7 @@ test('practice leaves an existing random-opponent request waiting', async ({page
 
 test('multiplayer-only games omit private starts on the game page and on the opening board', async ({page, request}) => {
   const player = await createUser(request, uniqueName('Multiplayer player'));
-  const gameId = await createGame(request, uniqueName('Online Tic-tac-toe'), false, ['multiplayer']);
+  const gameId = await createGame(request, uniqueName('Online Tic-tac-toe'), {supportedMatchKinds:['multiplayer']});
   await loginAs(page, player);
   await page.goto(`/portal#game=${gameId}`).then(()=>expect(page.getByTestId('play-random')).toContainText('1500–1599'));
   await expect(page.getByTestId('play-online')).toBeVisible();

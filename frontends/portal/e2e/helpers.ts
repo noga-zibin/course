@@ -2,6 +2,7 @@ import {randomInt} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {expect,type APIRequestContext,type Locator,type Page} from '@playwright/test';
+import type {MatchDisplay} from '../src/game/matchBoardLayout';
 
 export function chooseComputerDifficulty(page: Page, difficulty: 'Easy' | 'Medium' | 'Hard' = 'Easy') {
   return page.getByRole('dialog',{name:'Computer difficulty',exact:true})
@@ -144,11 +145,15 @@ export async function createUserWithFixedAvatar(request:APIRequestContext,name:s
   return {...user,picture_url};
 }
 
-export async function createGame(request:APIRequestContext,name:string,openSeat=false,
-                                 supportedMatchKinds?:('computer'|'pass_and_play'|'multiplayer')[]){
+export async function createGame(request:APIRequestContext,name:string,options:{
+  openSeat?:boolean;
+  supportedMatchKinds?:('computer'|'pass_and_play'|'multiplayer')[];
+  matchDisplay?:MatchDisplay;
+}={}){
   const payload=JSON.parse(fs.readFileSync(path.resolve(__dirname,`../../../games/declarative/tictactoe.json`),'utf8'));
-  if(openSeat)payload.allowed_player_counts=[2,3];
-  if(supportedMatchKinds)payload.supported_match_kinds=supportedMatchKinds;
+  if(options.openSeat)payload.allowed_player_counts=[2,3];
+  if(options.supportedMatchKinds)payload.supported_match_kinds=options.supportedMatchKinds;
+  if(options.matchDisplay)payload.match_display=options.matchDisplay;
   payload.name=name;
   return submitGameFixture(request,payload);
 }
@@ -156,8 +161,16 @@ export async function createGame(request:APIRequestContext,name:string,openSeat=
 export async function submitGameFixture(request:APIRequestContext,payload:object):Promise<string>{
   const data={category:'miscellaneous',popularity_score:50,...payload};
   let response=await request.post('/games/declarative',{data});
-  for(let attempt=0;response.status()===429&&attempt<10;attempt++){
-    await new Promise(resolve=>setTimeout(resolve,1000));
+  let remainingWait=15000;
+  // A busy admission response guarantees the import handler has yet to run.
+  while([429,503].includes(response.status())&&response.headers()['x-buildplay-busy']==='1'){
+    const retryAfter=response.headers()['retry-after']??'';
+    if(!/^\d+$/.test(retryAfter))break;
+    const delay=Math.max(1,Number(retryAfter))*1000;
+    if(delay>remainingWait)break;
+    remainingWait-=delay;
+    await response.dispose();
+    await new Promise(resolve=>setTimeout(resolve,delay));
     response=await request.post('/games/declarative',{data});
   }
   expect(response.status(),await response.text()).toBe(201);

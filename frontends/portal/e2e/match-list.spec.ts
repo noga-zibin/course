@@ -79,7 +79,7 @@ test('list Leave previews settlement before confirmation and finished Delete pre
 
 test('list Leave frees a waiting guest seat while preserving the host lobby',async({page,request},info)=>{
   const host=await createUser(request,uniqueName('List lobby host')),guest=await createUser(request,uniqueName('List lobby guest'));
-  const name=uniqueName('List lobby'),gameId=await createGame(request,name,true);
+  const name=uniqueName('List lobby'),gameId=await createGame(request,name,{openSeat:true});
   const created=await request.post('/matches',{headers:headers(host),data:{game_id:gameId}});expect(created.ok()).toBeTruthy();const match=await created.json();
   const joined=await request.post(`/matches/${match.id}/join`,{headers:headers(guest)});expect(joined.ok()).toBeTruthy();
   await loginAs(page,guest);
