@@ -71,7 +71,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.revision || github.sha }}
-          fetch-depth: 0
+          fetch-depth: ${{ (inputs.bundle_only || inputs.web_only) && 1 || 0 }}
+      - name: Fetch the pinned chat avatar revision
+        if: inputs.bundle_only || inputs.web_only
+        # The fixture reads this historical asset with git show. These jobs
+        # skip the native build ancestry check and need no other history.
+        run: git fetch --no-tags --no-recurse-submodules --depth=1 origin df0eea39676a51127702ed711e67b5314cdb3a06
       - id: source
         name: Verify Portal apps compatibility
         # Keep independent WebKit coverage when native dependencies changed.
