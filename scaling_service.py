@@ -12,6 +12,7 @@ from dataclasses import replace
 from pydantic import TypeAdapter
 from game_platform.models import Match, User, UserNotification
 from game_platform.push import NativeFirstPush, PushMessage, RoutedPushNotifier, route_pushes
+from game_platform.user_entity_index import MatchRow
 
 from game_platform.service import (
     GamePlatform,
@@ -761,7 +762,7 @@ class ScalablePlatform(GamePlatform):
         delete = super().delete_match
         self._retry_transaction(lambda: delete(caller_id=caller_id, match_id=match_id))
 
-    def _remove_match_in_category(self, caller_id, match_id, category):
+    def _remove_match_in_category(self, caller_id: str, match_id: str, category: MatchRow) -> bool:
         remove = super()._remove_match_in_category
         return self._retry_transaction(lambda: remove(caller_id, match_id, category))
 

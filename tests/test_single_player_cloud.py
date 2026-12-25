@@ -334,15 +334,20 @@ def test_query_save_many_offline_turns_survives_cold_load_and_deletion(finished)
 
 @pytest.mark.parametrize("query_backend", [False, True])
 def test_remove_category_includes_unloaded_matches_and_only_the_callers_category(query_backend):
+    from typing import cast
+
+    from fastapi import FastAPI
     from game_platform.scaling_service import ScalablePlatform
+    from game_platform.store import Store
     from game_platform.tests.fake_firestore import query_store
     from game_platform.tests.helpers import FakeClock
 
     store = query_store("remove_match_category") if query_backend else None
-    api = Api(store=store)
-    if store is not None:
-        api.platform = ScalablePlatform(store=store, clock=FakeClock(), computer_move_delay_seconds=0)
-        api.client.app.state.platform = api.platform
+    api = Api(store=cast(Store, store) if store is not None else None)
+    platform = ScalablePlatform(store=store, clock=FakeClock(), computer_move_delay_seconds=0) if store is not None else None
+    if platform is not None:
+        api.platform = platform
+        cast(FastAPI, api.client.app).state.platform = platform
     try:
         owner, other = api.new_user("Owner"), api.new_user("Other")
         game = api.new_game(owner=owner, allowed_player_counts=(2,))
@@ -369,8 +374,9 @@ def test_remove_category_includes_unloaded_matches_and_only_the_callers_category
         assert sync(api, owner, saves[0]).status_code == 409
         assert api.ok("POST", path, as_user=owner, json=body) == {"removed_ids": [], "failures": 0}
     finally:
+        if platform is not None:
+            platform.close_workers()
         if store is not None:
-            api.platform.close_workers()
             store.close()
         api.client.close()
 
