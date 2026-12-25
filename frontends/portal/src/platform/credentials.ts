@@ -111,7 +111,8 @@ export async function loadSavedLogin(base?: string, allowRecovery = true): Promi
         // overflow save. Only reconnect the recovered account's own snapshot.
         const key = accountStorageKey(base,account.id);
         if (await storage.getItem(key) === null) {
-          const snapshot = await Promise.race([readOverflowAccount(key), wait(500)]).catch(() => null);
+          // Finish checking for the existing save before publishing the recovered login.
+          const snapshot = await readOverflowAccount(key).catch(() => null);
           if (typeof snapshot === 'string') await storage.setItem(key,accountOverflowMarker);
         }
         if (await loadCurrentAccount(base) !== null || await storage.getItem(ACCOUNTS_KEY) !== null) return false;

@@ -411,6 +411,11 @@ async function leavingGame(request:APIRequestContext){
 
 test('a multiplayer lobby starts on the final join and exposes names, navigation and leaving in a closable menu',async({page,browser,request,baseURL},info)=>{
   await stubEmptyInbox(page);
+  let publishChatChange: (()=>void) | undefined;
+  await page.routeWebSocket('**/v2/live',socket=>{
+    socket.connectToServer();
+    publishChatChange=()=>socket.send('chat');
+  });
   const gameId=await leavingGame(request);
   const host=await createUser(request,uniqueName('Menu lobby host')),guest=await createUser(request,uniqueName('Menu lobby guest'));
   await loginAs(page,host);
@@ -530,6 +535,7 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
     await assertBoardUnchanged(page);
     expect(page.url()).toBe(matchUrl);
 
+    await page.bringToFront();
     await page.setViewportSize({width:820,height:1180});
     await openChat();
     const tabletBoard=(await board.boundingBox())!;
@@ -541,7 +547,11 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
     await composer.fill('Playing with chat open');
     const sent=page.waitForResponse(response=>new URL(response.url()).pathname===thread&&response.request().method()==='POST');
     await send.click();
-    expect((await sent).ok()).toBeTruthy();
+    const receipt=await sent;
+    expect(receipt.ok()).toBeTruthy();
+    expect(await receipt.json()).toMatchObject({text:'Playing with chat open'});
+    // The mocked POST bypasses the server's live notification.
+    publishChatChange?.();
     await expect(composer).toHaveValue('');
     await expect(chat.getByText('Playing with chat open',{exact:true})).toBeInViewport({ratio:1});
     await board.getByRole('button',{name:hostStarts?'Cell 1':'Cell 2',exact:true}).click();
