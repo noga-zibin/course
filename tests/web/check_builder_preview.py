@@ -54,17 +54,21 @@ def check_match_board_preview():
     match_id = api.new_match(owner=alice, game_id=game["id"], joiners=[bob])
     store = api.platform._store
     match = store.get_match(match_id)
-    path = f"/match/{match.invite_code}"
-    invite = store.get_invite(match.invite_code)
+    assert match is not None and match.invite_code is not None
+    code = match.invite_code
+    path = f"/match/{code}"
+    invite = store.get_invite(code)
 
     def image_from_link():
         html = api.client.get(path)
         assert html.status_code == 200
-        image_url = re.search(r'og:image" content="([^"]+)', html.text)[1]
+        image_tag = re.search(r'og:image" content="([^"]+)', html.text)
+        assert image_tag is not None
+        image_url = image_tag[1]
         response = api.client.get(image_url, headers={"User-Agent": "facebookexternalhit/1.1"})
         assert response.status_code == 200, response.text
         assert response.headers["content-type"] == "image/jpeg"
-        image = Image.open(io.BytesIO(response.content))
+        image = Image.open(io.BytesIO(response.content)).convert("RGB")
         assert image.size == (1200, 630)
         return image_url, image
 
@@ -73,17 +77,21 @@ def check_match_board_preview():
         opening_url, opening = image_from_link()
         for cell in (0, 3, 1, 4, 2):
             match = store.get_match(match_id)
+            assert match is not None and match.turn_of_player_indices
             seat = next(iter(match.turn_of_player_indices))
             api.ok("POST", f"/matches/{match_id}/moves", as_user=match.seats[seat].user_id,
                    json={"move": {"cell": cell}})
-        assert store.get_match(match_id).status == "over"
+        match = store.get_match(match_id)
+        assert match is not None and match.status == "over"
         final_url, final = image_from_link()
     assert opening_url != final_url
     assert opening.tobytes() != final.tobytes()
     # The winning board has both the lime X and pink O from the game's renderer.
-    assert any(g > 200 and r < 200 and b < 150 for r, g, b in final.getdata())
-    assert any(r > 225 and g < 185 and b > 170 for r, g, b in final.getdata())
-    assert store.get_invite(match.invite_code) == invite
+    pixels = final.tobytes()
+    colors = set(zip(pixels[::3], pixels[1::3], pixels[2::3], strict=True))
+    assert any(g > 200 and r < 200 and b < 150 for r, g, b in colors)
+    assert any(r > 225 and g < 185 and b > 170 for r, g, b in colors)
+    assert store.get_invite(code) == invite
 
 
 check_match_board_preview()

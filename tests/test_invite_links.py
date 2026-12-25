@@ -57,7 +57,9 @@ def test_match_link_previews_joining_and_watching_without_recording_invite_views
     response = api.client.get(path)
     assert response.status_code == 200
     assert '<meta property="og:title" content="Watch Amber on BuildPlay">' in response.text
-    image_path = re.search(r'og:image" content="http://testserver([^"]+)', response.text)[1]
+    image_tag = re.search(r'og:image" content="http://testserver([^"]+)', response.text)
+    assert image_tag is not None
+    image_path = image_tag[1]
     assert image_path.startswith(path + "/preview.jpg?v=")
     assert '<meta property="og:image:type" content="image/jpeg">' in response.text
     assert '<meta property="og:image:width" content="1200">' in response.text
