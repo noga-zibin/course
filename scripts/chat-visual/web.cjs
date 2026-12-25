@@ -96,13 +96,24 @@ async function capture(name,[engine,width,height,deviceScaleFactor,keyboard]){
         ),{timeout:15000,message:'Waiting for the audio timeline to finish loading'}).toBe(true);
       }
       if(process.env.MATCHED_SIZES==='true' && label==='06-video'){
-        // Preserve the real native controls. Verify playback has started,
-        // then hold the playhead at one second for the comparison.
         const player=dialog.locator('video');
-        await expect.poll(()=>player.evaluate(video=>video.currentTime)).toBeGreaterThan(0);
-        await player.evaluate(video=>{video.pause();video.currentTime=1;});
-        await expect.poll(()=>player.evaluate(video=>!video.seeking && video.readyState>=2 &&
-          video.paused && Math.abs(video.currentTime-1)<.02)).toBe(true);
+        const checkpoint=1;
+        // Let playback reach the checkpoint before pausing. Seeking forward
+        // as WebKit starts playback can leave the timeline at the first frame.
+        await expect.poll(()=>player.evaluate(video=>video.currentTime),{
+          message:'Waiting for video playback to reach one second',
+        }).toBeGreaterThanOrEqual(checkpoint);
+        await player.evaluate((video,time)=>{video.pause();video.currentTime=time;},checkpoint);
+        await expect.poll(()=>player.evaluate((video,time)=>({
+          paused:video.paused,
+          seeking:video.seeking,
+          readyState:video.readyState,
+          currentTime:video.currentTime,
+          decoded:video.readyState>=HTMLMediaElement.HAVE_CURRENT_DATA,
+          atCheckpoint:Math.abs(video.currentTime-time)<.02,
+        }),checkpoint),{
+          message:'Waiting for the paused, decoded video frame at one second',
+        }).toMatchObject({paused:true,seeking:false,decoded:true,atCheckpoint:true});
       }
       await shot(label+'-viewer');
       await button('Close dialog').click();
