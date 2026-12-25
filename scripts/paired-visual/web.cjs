@@ -5,9 +5,9 @@ const keys=Object.values(require('./cases.json')).flatMap(x=>Object.keys(x));
 // On a 3x phone WebKit reports an intersection ratio of 0.9997895 for
 // Next even with a wide margin on every side. Check actual CSS edges
 // against the visual viewport and each clipping ancestor, without rounding.
-async function expectFullButton(button){
-  await expect(button).toBeVisible();
-  await expect.poll(()=>button.evaluate(node=>{
+async function expectFullyVisible(locator){
+  await expect(locator).toBeVisible();
+  await expect.poll(()=>locator.evaluate(node=>{
     const box=node.getBoundingClientRect();
     const view=window.visualViewport;
     const left=view.offsetLeft,top=view.offsetTop;
@@ -96,7 +96,7 @@ async function expectFullButton(button){
             await expect(notice).toHaveText('History unavailable');
             await expect(notice).toBeVisible();
             await expect(retry).toBeEnabled();
-            await expectFullButton(retry);
+            await expectFullyVisible(retry);
           }
           const step=result.walkthroughStep;
           if(step>1&&step<15&&step%2===1){
@@ -112,7 +112,13 @@ async function expectFullButton(button){
             for(const id of ['walkthrough-move-progress','walkthrough-skip-explanation']){
               await expect(page.getByTestId(id)).toBeInViewport({ratio:1});
             }
-            await expectFullButton(page.getByTestId('walkthrough-next'));
+            await expectFullyVisible(page.getByTestId('walkthrough-next'));
+          }else if(step>0){
+            // The navigation can become ready before the docked board shrinks
+            // to make room for the caption inside the scroll view.
+            const caption=page.getByTestId('walkthrough-text');
+            await expect(caption).toHaveText(/\S/);
+            await expectFullyVisible(caption);
           }
           if(key==='platform-edge-edit'){
             // WebKit can finish laying out the account panel before the
@@ -123,7 +129,7 @@ async function expectFullButton(button){
             await expect(close).toHaveCSS('outline-width','2px');
             const portrait=page.getByTestId('account-avatar-button');
             await expect(portrait).toBeEnabled();
-            await expectFullButton(portrait);
+            await expectFullyVisible(portrait);
             await expect(portrait).toHaveAttribute('aria-expanded','false');
             await expect(page.getByTestId('avatar-picker')).toHaveCount(0);
           }
@@ -148,10 +154,10 @@ async function expectFullButton(button){
             await expect(card.getByText('Could not update this profile.',{exact:true})).toBeInViewport({ratio:1});
             const name=card.getByRole('textbox',{name:'Display name',exact:true});
             await expect(name).toHaveValue('Samantha');
-            await expectFullButton(name);
+            await expectFullyVisible(name);
             const save=card.getByRole('button',{name:'Save',exact:true});
             await expect(save).toBeEnabled();
-            await expectFullButton(save);
+            await expectFullyVisible(save);
           }
           if(key==='avatars'){
             const choices=page.getByTestId('avatar-picker').getByRole('button');
