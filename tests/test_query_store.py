@@ -2249,12 +2249,14 @@ def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch, mo
         caller_id=winner.id, match_id=match.id,
         move={"turn_indices": next_turn}, expected_move_count=0,
     )
+    assert moved is not None
     deadline = now + dt.timedelta(seconds=turn_limit)
     if mode == "simultaneous":
         now += dt.timedelta(seconds=4)
         moved = platform.make_move(
             caller_id=winner.id, match_id=match.id, move={"turn_indices": [0, 1]}, expected_move_count=1,
         )
+        assert moved is not None
         assert moved.turn_deadline == deadline
     else:
         assert moved.time_banks_ms[0] == {"default": 596000, "increment": 15000, "delay": 9000}[mode]
