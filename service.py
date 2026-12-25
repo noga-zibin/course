@@ -5636,7 +5636,7 @@ class GamePlatform:
         with self._lock:
             match = self._get_owned_match(caller_id=caller_id, match_id=match_id)
             if match.tournament_id:
-                raise ForbiddenError("tournament matches start through check-in")
+                raise ForbiddenError("this match is view only")
             if match.status != "waiting_for_players":
                 raise ConflictError("the match has already started")
             if match.matchmaking_elo_floor is not None:
@@ -5676,7 +5676,7 @@ class GamePlatform:
         with self._lock:
             match = self._get_owned_match(caller_id=caller_id, match_id=match_id)
             if match.tournament_id:
-                raise ForbiddenError("tournament matches start through check-in")
+                raise ForbiddenError("this match is view only")
             if match.status != "waiting_for_players":
                 raise ConflictError("players can only be removed before the match starts")
             if match.matchmaking_elo_floor is not None:
@@ -5725,7 +5725,7 @@ class GamePlatform:
         and the pot is split equally."""
         if match.status == "waiting_for_players":
             if match.tournament_id:
-                raise ForbiddenError("tournament seats are assigned by the bracket")
+                raise ForbiddenError("this match is view only")
             if match.matchmaking_elo_floor is not None:
                 return self._leave_random_lobby(match, caller_id)
             if caller_id == match.owner_user_id:
@@ -6064,7 +6064,9 @@ class GamePlatform:
         received_at = self._clock() if match.player_turn_starts else None
         deadline = match.turn_deadline if received_at is not None else None
         if deadline is not None and received_at is not None and received_at >= deadline:
-            raise ConflictError("the time to move ran out")
+            message = ("your time to move ran out"
+                       if match.player_turn_deadline(seat.player_index) == deadline else "the match is over")
+            raise ConflictError(message)
         try:
             result = self._call_logic(
                 game, match, "applyMove", match.state, match.player_id_of(seat), move
