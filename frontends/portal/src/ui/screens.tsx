@@ -618,17 +618,23 @@ export function Matches({readable=false,onOpenCode}:{readable?:boolean;onOpenCod
   const moreMatches=Object.values(p.matchCursors??{}).some(Boolean);
   const cloudIdentity=bulkIdentity(false,identities);
   const selectedTargets=eligible.filter(target=>selected.has(target.match.id));
+  const checked=category?new Set(eligible.filter(({match})=>matchRow(match,cloudIdentity)===category).map(({match})=>match.id)):selected;
   const clearSelection=()=>{setCategory(null);setSelected(new Set());};
   const toggle=(id:string)=>{
     setCategory(null);
-    setSelected(previous=>{const next=new Set(previous);if(next.has(id))next.delete(id);else next.add(id);return next;});
+    // Editing one checkbox limits the selection to the loaded matches.
+    setSelected(previous=>{
+      const next=new Set(category?checked:previous);
+      if(next.has(id))next.delete(id);
+      else next.add(id);
+      return next;
+    });
   };
   const selectCategory=(row:MatchRow)=>{
     setSelected(new Set());
     setCategory(previous=>previous===row?null:row);
   };
   const exitSelecting=()=>{setSelecting(false);clearSelection();};
-  const checked=category?new Set(eligible.filter(({match})=>matchRow(match,cloudIdentity)===category).map(({match})=>match.id)):selected;
   const selection:MatchSelection={selecting,selected:checked,toggle,category,selectCategory,eligibleIds:new Set(eligible.map(target=>target.match.id))};
   const single=bulkConfirm?.length===1?bulkConfirm[0]:null;
   const leaving=single&&!single.local&&single.match.status!=='over';

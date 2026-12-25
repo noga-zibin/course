@@ -169,6 +169,20 @@ test('local carousels are newest first, show opponent labels and disappear indep
   await expect(card(page,newPass).getByRole('button',{name:'Delete',exact:true})).toBeVisible();
   await frameCard(card(page,newComputer));
   await frameCard(card(page,newPass));
+  await page.getByRole('button',{name:'Select',exact:true}).click();
+  const newComputerCheckbox=card(page,newComputer).getByRole('checkbox',{name:'Select match'});
+  const oldComputerCheckbox=card(page,oldComputer).getByRole('checkbox',{name:'Select match'});
+  await expect(newComputerCheckbox).toHaveCount(1);
+  await expect(oldComputerCheckbox).toHaveCount(1);
+  await computers.getByRole('button',{name:'Select all',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Delete all in category',exact:true})).toBeEnabled();
+  await expect(newComputerCheckbox).toBeChecked();
+  await expect(oldComputerCheckbox).toBeChecked();
+  await newComputerCheckbox.click();
+  await expect(newComputerCheckbox).not.toBeChecked();
+  await expect(oldComputerCheckbox).toBeChecked();
+  await expect(page.getByRole('button',{name:'Delete selected (1)',exact:true})).toBeEnabled();
+  await page.getByRole('button',{name:'Cancel',exact:true}).click();
   for(const id of [newComputer,oldComputer]){await card(page,id).getByRole('button',{name:'Delete',exact:true}).click();await expect(page.getByText('This deletes your match from your account and this device.',{exact:true})).toBeVisible();await page.getByRole('button',{name:'Delete',exact:true}).last().click();await expect(card(page,id)).toHaveCount(0);}
   await expect(computers).toHaveCount(0);await expect(passes).toBeVisible();
   await frameCard(card(page,newPass));
