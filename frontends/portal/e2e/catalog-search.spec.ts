@@ -14,8 +14,7 @@ async function expectDecodedCover(page:Page,row:string,name:string){
 
 const names=['Cobalt Alpha','Cobalt Bravo','Cobalt Charlie','Cobalt Delta','Cobalt Echo','Cobalt Foxtrot','Cobalt Golf','Cobalt Hotel','Quartz'];
 const games=names.map((name,index)=>({...packageFixture,id:`search-fixture-${index}`,name,description:'A disposable search fixture.',cover_url:null,
-  alternative_names:name==='Cobalt Foxtrot'?['Arctic Fox']:[],
-  hidden_alternative_names:name==='Cobalt Foxtrot'?['Former Cove']:[]}));
+  alternative_names:name==='Cobalt Foxtrot'?['Arctic Fox']:[]}));
 
 test.beforeEach(async({baseURL})=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Catalog checks require a disposable loopback server.');
@@ -40,19 +39,23 @@ async function waitForCatalogPreview(page:Page){
   await page.getByRole('link',{name:'Play Cobalt Hotel',exact:true}).first().waitFor();
 }
 
-async function catalog(page:Page,searchReply?:(prefix:string)=>Promise<void>){
+async function catalog(page:Page,searchReply?:(query:string)=>Promise<void>){
   await stubDailyChallenge(page,'not_played');
   const queries:string[]=[],invalid:string[]=[],libraryWrites:string[]=[],opens:string[]=[];
   page.on('request',request=>{if(/\/saved-games\//.test(new URL(request.url()).pathname)&&request.method()!=='GET')libraryWrites.push(request.method());});
   await page.route('**/storage/capabilities',route=>route.fulfill({json:{pagination:true,search:'word-prefix'}}));
-  await page.route('**/v2/games?*',async route=>{
-    const url=new URL(route.request().url()),prefix=url.searchParams.get('q');
-    if(prefix===null)return route.fulfill({json:{items:[games[0]],next_cursor:'not-displayed'}});
-    queries.push(prefix);
-    if(!/^[\p{L}\p{N}_]+$/u.test(prefix)||Array.from(prefix).length<2||Array.from(prefix).length>24){invalid.push(prefix);return route.fulfill({status:400,json:{detail:'search requires one word prefix of 2 to 24 characters'}});}
-    if(searchReply)await searchReply(prefix);
-    const items=games.filter(game=>[game.name,...game.alternative_names,...game.hidden_alternative_names].some(name=>name.toLowerCase().split(/\W+/).some(word=>word.startsWith(prefix))));
-    return route.fulfill({json:{items,next_cursor:null}});
+  await page.route('**/v2/games?*',route=>route.fulfill({json:{items:[games[0]],next_cursor:'not-displayed'}}));
+  await page.route('**/games/suggestions?*',async route=>{
+    const query=new URL(route.request().url()).searchParams.get('q')||'';
+    queries.push(query);
+    if(!query||query.length>120){invalid.push(query);return route.fulfill({json:[]});}
+    if(searchReply)await searchReply(query);
+    const words=query.toLowerCase().split(/\W+/);
+    const items=games.filter(game=>{
+      if(game.id===games[5].id&&'former cove'.includes(query.toLowerCase()))return true;
+      return [game.name,...game.alternative_names].some(name=>words.every(word=>name.toLowerCase().split(/\W+/).some(part=>part.startsWith(word))));
+    });
+    return route.fulfill({json:items.slice(0,6)});
   });
   await page.route('**/games/popular',route=>route.fulfill({json:[games[0],games[8]]}));
   await page.route('**/users/me/recent-games',route=>route.fulfill({json:[games[0]]}));
@@ -82,9 +85,8 @@ test('catalog keeps recent/popular discovery and offers bounded name suggestions
   await expect(page.getByRole('button',{name:/^(?:Save|Unsave) /})).toHaveCount(0);
   const loading=page.getByTestId('game-search').getByText(/^Loading games/);
   await search.fill('c');await expect(page.getByRole('option',{name:'Cobalt Alpha',exact:true})).toBeVisible();
-  await expect(loading).toHaveCount(0);
-  await page.waitForTimeout(250);expect(observed.queries).toEqual([]);
-  await search.fill('?!');await expect(page.getByRole('listbox')).toHaveCount(0);expect(observed.queries).toEqual([]);
+  await expect.poll(()=>observed.queries).toEqual(['c']);
+  await search.fill('?!');await expect(page.getByRole('listbox')).toHaveCount(0);expect(observed.queries).toEqual(['c']);
   await search.fill('co').then(()=>expect(page.getByRole('option')).toHaveCount(6));
   await expect.poll(()=>observed.queries.includes('co')).toBe(true);
   await search.press('ArrowDown');
@@ -92,14 +94,14 @@ test('catalog keeps recent/popular discovery and offers bounded name suggestions
   await expect(search).toHaveAttribute('aria-activedescendant',(await selected.getAttribute('id'))!);
   await search.press('Escape');await expect(page.getByRole('listbox')).toHaveCount(0);
   await search.fill('x'.repeat(80)).then(async()=>{
-    await expect.poll(()=>observed.queries.some(query=>query.length===24)).toBe(true);
+    await expect.poll(()=>observed.queries.some(query=>query.length===80)).toBe(true);
     await expect(loading).toHaveCount(0);
     await expect(page.getByText('No games found. Try another search.',{exact:true})).toBeVisible();
   });
   await expect(page.getByRole('option')).toHaveCount(0);
   const foxtrot=page.getByRole('option',{name:'Cobalt Foxtrot',exact:true});
   await search.fill('Cobalt fo').then(()=>expect(foxtrot).toBeVisible());
-  await search.fill('Former Cove').then(()=>expect(foxtrot).toBeVisible());
+  await search.fill('ormer Co').then(()=>expect(foxtrot).toBeVisible());
   await expect(page.getByRole('option',{name:'Cobalt Foxtrot',exact:true})).toHaveText('Cobalt Foxtrot');
   await expect(page.getByRole('option',{name:/Former Cove/})).toHaveCount(0);
   const alternate=page.getByRole('option',{name:'Cobalt Foxtrot (Arctic Fox)',exact:true});
@@ -110,7 +112,6 @@ test('catalog keeps recent/popular discovery and offers bounded name suggestions
   await checkPlayChoices(page);
   expect(observed.opens).toEqual(['search-fixture-5']);
   expect(observed.invalid).toEqual([]);expect(observed.libraryWrites).toEqual([]);
-  await expect(page.getByText('search requires one word prefix of 2 to 24 characters',{exact:true})).toHaveCount(0);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
 });
 
@@ -143,9 +144,9 @@ test('late suggestions cannot replace newer typing and a real suggestion tap ope
   const observed=await catalog(page,async prefix=>{if(prefix==='co'){entered();await gate;}});
   try{
     await page.goto('/portal#games').then(()=>waitForCatalogPreview(page));const search=page.getByRole('combobox',{name:'Search games',exact:true});
-    const first=page.waitForResponse(response=>new URL(response.url()).pathname==='/v2/games'&&new URL(response.url()).searchParams.get('q')==='co');
+    const first=page.waitForResponse(response=>new URL(response.url()).pathname==='/games/suggestions'&&new URL(response.url()).searchParams.get('q')==='co');
     await search.fill('co').then(()=>started);
-    const latest=page.waitForResponse(response=>new URL(response.url()).pathname==='/v2/games'&&new URL(response.url()).searchParams.get('q')==='quartz');
+    const latest=page.waitForResponse(response=>new URL(response.url()).pathname==='/games/suggestions'&&new URL(response.url()).searchParams.get('q')==='quartz');
     await search.fill('quartz').then(async()=>{
       await (await latest).finished();
       await expect(page.getByTestId('game-search').getByText(/^Loading games/)).toHaveCount(0);
@@ -168,10 +169,10 @@ test('a malformed catalog search keeps local suggestions available and can be re
   let attempts=0;
   const release:Array<()=>void>=[];
   const gates=[0,1].map(()=>new Promise<void>(resolve=>release.push(resolve)));
-  await page.route(url=>url.pathname==='/v2/games'&&url.searchParams.get('q')==='cobalt',async route=>{
+  await page.route(url=>url.pathname==='/games/suggestions'&&url.searchParams.get('q')==='cobalt',async route=>{
     const index=attempts++;
     await gates[index];
-    await route.fulfill({json:index===0?{items:null}:{items:[games[5]],next_cursor:null}});
+    await route.fulfill({json:index===0?[null]:[games[5]]});
   });
   const checkLocalMatches=async()=>{
     for(const name of ['Cobalt Alpha','Cobalt Hotel']){

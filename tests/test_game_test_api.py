@@ -207,7 +207,7 @@ def test_get_submission_roundtrip(api):
     submission_id = "0" * 32
     response = api.request("GET", "/game-test/submission", params={"submission_id": submission_id})
     assert response.status_code == 404
-    submission_id = submit(api)
+    submission_id = submit(api, {**BODY, "hidden_alternative_names": ["Former Counter"]})
     response = api.request("GET", "/game-test/submission", params={"submission_id": submission_id})
     assert response.status_code == 200, response.text
     data = response.json()
@@ -215,7 +215,7 @@ def test_get_submission_roundtrip(api):
     assert data["game_name"] == BODY["name"]
     from game_platform.agent_import import GameImport
 
-    assert data["body"] == GameImport.model_validate(BODY).model_dump()
+    assert data["body"] == GameImport.model_validate(BODY).model_dump(exclude={"hidden_alternative_names"})
 
 
 def test_submission_with_broken_code_is_rejected_and_not_stored(api):

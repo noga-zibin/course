@@ -94,7 +94,8 @@ def test_metadata_changes_skip_test_page_and_logic_checks(api, imported_game, mo
         assert api.client.get(current["cover_url"]).text == images[0]["svg"]
         assert stored.import_package["images"] == images
     elif field == "hidden_alternative_names":
-        assert result.json()[field] == value
+        assert field not in result.json()
+        assert stored.hidden_alternative_names == tuple(value)
         assert result.json()["alternative_names"] == []
         assert patch_game(api, game, **{field: value}).json()["version"] == game.version
         assert field not in patch_game(api, game, **{field: []}).json()

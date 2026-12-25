@@ -32,6 +32,7 @@ from game_platform.agent_import import (
     preflight_creation_size,
 )
 from game_platform.resource_events import limit_hit
+from game_platform.game_catalog import public_game_aliases, public_game_text
 from game_platform.game_builder_catalog import (
     CARD_CATEGORIES, MAX_QUERIES, MAX_QUERY_LENGTH, CatalogFile, categories, normalized,
 )
@@ -1267,7 +1268,11 @@ class BuildAgent:
             if target is None:
                 raise BuildError("This conversation has no published game.")
             current, _ = merge_update(target, GameUpdate())
-            return current.model_dump(exclude={"client_code", "game_id"}, exclude_none=True)
+            package = current.model_dump(exclude={"client_code", "game_id", "hidden_alternative_names"}, exclude_none=True)
+            package["alternative_names"] = public_game_aliases(target)
+            for field in ("description", "rules", "ui_instructions"):
+                package[field] = public_game_text(target, package[field])
+            return package
 
         def working_package():
             return {**current_package(), **draft} if game_id else draft
@@ -1515,8 +1520,8 @@ class BuildAgent:
                             if normalized(payload["name"]) != normalized(row["title"]):
                                 raise BuildError("Use the game name checked in the catalog review.")
                             if any(normalized(payload["name"]) == normalized(label)
-                                   for item in self.catalog.entries
-                                   for label in (item["name"], *item["aliases"], *item["hidden_aliases"])):
+                                   for game in self.catalog.ordered
+                                   for label in (game.name, *game.alternative_names, *game.hidden_alternative_names)):
                                 raise BuildError("This title or alias already exists. Do not publish a duplicate.")
                         candidate = body.model_dump()
                         if not game_id:

@@ -765,8 +765,11 @@ class BuildTeam:
         # Only an independent, uncompacted reviewer may identify a missed
         # dependency of this schema change. The grant lasts for this replay.
         self.reviews += 1
-        decision = self.specialist("review", agent_text("team/retained"), {"original": original, "candidate": draft, "research": self.plan, "finding": reason,
-      "case": self.cases[number - 1], "failure": detail}, PATH_CHECK)
+        decision = self.specialist("review", agent_text("team/retained"), {
+            "original": {key: value for key, value in original.items() if key != "hidden_alternative_names"},
+            "candidate": {key: value for key, value in draft.items() if key != "hidden_alternative_names"},
+            "research": self.plan, "finding": reason, "case": self.cases[number - 1], "failure": detail,
+        }, PATH_CHECK)
         explanation = decision.get("reason", "").strip()[:1200]
         if decision.get("invalidated") is not True or not explanation:
             self.declined_dependencies.add(dependency)

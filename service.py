@@ -26,7 +26,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from pydantic import JsonValue
 
-from game_platform.game_catalog import GameCatalog
+from game_platform.game_catalog import GameCatalog, public_game_text
 from game_platform.paging import Page, decode_cursor, encode_cursor, page_size
 
 import logging
@@ -2525,8 +2525,9 @@ class GamePlatform:
         if prepared:
             return GameStrings(game_id=game.id, game_version=game.version,
                 locale=i18n.normalize_locale(locale) or i18n.DEFAULT_LOCALE, status='translated',
-                name=prepared['display_name'], description=prepared['short_description'],
-                strings=prepared['client_strings'], translatable=table is not None, warnings=warnings)
+                name=public_game_text(game, prepared['display_name']),
+                description=public_game_text(game, prepared['short_description']),
+                strings={key: public_game_text(game, text) for key, text in prepared['client_strings'].items()}, translatable=table is not None, warnings=warnings)
         # Not under the platform's lock: translating may wait for Google.
         translated = self._translation.translate(
             [game.name, game.description, *(table or {}).values()], locale
@@ -2537,9 +2538,9 @@ class GamePlatform:
             game_version=game.version,
             locale=i18n.normalize_locale(locale) or i18n.DEFAULT_LOCALE,
             status=translated.status,
-            name=shown(game.name),
-            description=shown(game.description),
-            strings={key: shown(text) for key, text in (table or {}).items()},
+            name=public_game_text(game, shown(game.name)),
+            description=public_game_text(game, shown(game.description)),
+            strings={key: public_game_text(game, shown(text)) for key, text in (table or {}).items()},
             translatable=table is not None,
             warnings=warnings,
         )
@@ -2692,13 +2693,14 @@ class GamePlatform:
             table = tables[game.id]
             texts = [game.name, game.description, *(table or {}).values()]
             own = prepared[game.id]
+            strings = own["client_strings"] if own else {key: shown(text) for key, text in (table or {}).items()}
             entries[game.id] = BundleGame(
                 version=game.version,
-                name=own["display_name"] if own else shown(game.name),
-                description=own["short_description"] if own else shown(game.description),
+                name=public_game_text(game, own["display_name"] if own else shown(game.name)),
+                description=public_game_text(game, own["short_description"] if own else shown(game.description)),
                 status=("source" if code == i18n.DEFAULT_LOCALE else "translated") if own else status_of(texts),
                 translatable=table is not None,
-                strings=dict(own["client_strings"]) if own else {key: shown(text) for key, text in (table or {}).items()},
+                strings={key: public_game_text(game, text) for key, text in strings.items()},
             )
         return TranslationBundle(locale=code, status=self._translation_status([entry.status for entry in entries.values()]), games=entries)
 

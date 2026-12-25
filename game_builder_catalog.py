@@ -8,7 +8,9 @@ import unicodedata
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from game_platform.game_catalog import COMPUTED_CATEGORIES, game_categories
+from game_platform.game_catalog import (
+    COMPUTED_CATEGORIES, game_categories, public_game_aliases, public_game_text,
+)
 
 PAGE_SIZE = 12
 MAX_QUERIES = 16
@@ -66,8 +68,8 @@ class CatalogFile:
             return
         ordered = sorted(games.values(), key=lambda game: game.id)
         entries = [
-            {"ref": ref, "name": game.name, "aliases": game.alternative_names,
-             "hidden_aliases": game.hidden_alternative_names, "description": game.description[:350],
+            {"ref": ref, "name": game.name, "aliases": public_game_aliases(game),
+             "description": public_game_text(game, game.description)[:350],
              "category": game.category or "miscellaneous", "popularity_score": game.popularity_score}
             for ref, game in enumerate(ordered, 1)
         ]
@@ -88,17 +90,15 @@ class CatalogFile:
         # Include direct mentions up front so obvious matches need no tool round trip.
         text = f" {normalized(message)} "
         matches = []
-        for entry in self.entries:
-            names = (entry["name"], *entry["aliases"], *entry["hidden_aliases"])
+        for entry, game in zip(self.entries, self.ordered):
+            names = (game.name, *game.alternative_names, *game.hidden_alternative_names)
             if any(f" {normalized(name)} " in text for name in names):
                 matches.append(entry)
         return self.page(matches, 0)
 
     @staticmethod
     def page(matches, offset):
-        # Hidden names are searchable but should never be suggested as display names.
-        items = [{key: value for key, value in entry.items() if key != "hidden_aliases"}
-                 for entry in matches[offset:offset + PAGE_SIZE]]
+        items = [dict(entry) for entry in matches[offset:offset + PAGE_SIZE]]
         end = offset + len(items)
         return {"items": items, "total": len(matches), "next_offset": end if end < len(matches) else None}
 
@@ -124,11 +124,12 @@ class CatalogFile:
                 break
             entry = json.loads(self._reader[offset_bytes:end])
             offset_bytes = end + 1
-            if self.ordered[entry["ref"] - 1].id not in current:
+            game = self.ordered[entry["ref"] - 1]
+            if game.id not in current:
                 continue
             if category and entry["category"] != category:
                 continue
-            names = [normalized(value) for value in (entry["name"], *entry["aliases"], *entry["hidden_aliases"])]
+            names = [normalized(value) for value in (game.name, *game.alternative_names, *game.hidden_alternative_names)]
             if not terms or any(value in terms for value in names):
                 exact.append(entry)
             elif any(term in value for term in terms for value in names):

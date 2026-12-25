@@ -40,6 +40,7 @@ from game_platform.deploy.retain_portal_entry_scripts import is_archivable_asset
 from game_platform.game_input_metrics import game_input_metrics
 from game_platform.public_payload import PublicPayload, cached_public_payload
 from game_platform.models import Match, MatchStatus, User
+from game_platform.game_catalog import public_game_text
 from game_platform.schemas import (
     BatchSubRequest,
     BatchSubResponse,
@@ -329,7 +330,6 @@ def agent_reference_file(platform: Platform, response: Response, file: str = "ca
         except RuntimeError:
             raise HTTPException(503, "Reference unavailable.") from None
         if file == "catalog.jsonl" and game_id is None:
-            # Never send the internal mmap with its hidden search aliases.
             return agent_reference.index(games, offset)
         game = games.get(game_id)
         if game is None:
@@ -2048,6 +2048,20 @@ def list_games(
     return payload.response(request)
 
 
+@router.get("/games/suggestions")
+def game_suggestions(
+    platform: Platform,
+    response: Response,
+    q: str = "",
+) -> list[GameSummaryOut]:
+    """Find published games by title or search alias."""
+    response.headers["Cache-Control"] = "no-store"
+    if not q.strip() or len(q) > 120:
+        return []
+    return [GameSummaryOut.of(game, include_schemas=False)
+            for game in platform.game_catalog().suggest(q)]
+
+
 @router.get("/games/popular", include_in_schema=False)
 def list_popular_games(request: Request, platform: Platform, limit: int = 8) -> list[GameSummaryOut]:
     """Games ranked by distinct players over the last seven days."""
@@ -3130,26 +3144,6 @@ def legacy_portal_manifest() -> FileResponse:
     return FileResponse(_STATIC_DIR / "app/manifest.webmanifest", media_type="application/manifest+json")
 
 
-def _catalog_description(game) -> str:
-    """Search aliases are searchable but are not public catalog copy."""
-    aliases = set()
-    for alias in game.hidden_alternative_names:
-        title = re.sub(r"(?i)\s*\(declarative\)$", "", alias).strip()
-        series = title.partition(": ")[0]
-        for text in (title, series if len(series) >= 4 else ""):
-            if text and text.casefold() not in game.name.casefold():
-                aliases.add(text)
-    if not aliases:
-        return game.description
-    pattern = r"(?<!\w)(?:" + "|".join(map(re.escape, sorted(aliases, key=len, reverse=True))) + r")(?!\w)"
-    def replace_title(match):
-        text = match.group()
-        if len(text) <= 4 and text.islower() and text not in aliases and text != game.description:
-            return text
-        return game.name
-    return re.sub(pattern, replace_title, game.description, flags=re.IGNORECASE)
-
-
 _PUBLIC_PAGES = {
     "support": ("support", "help", "call"),
     "terms": ("terms", "rules", "protect"),
@@ -3179,7 +3173,7 @@ def player_information(request: Request, platform: Platform) -> HTMLResponse:
         for game in sorted(catalog.games.values(), key=lambda item: item.name.casefold()):
             link = "https://buildplay.fun/game/" + quote(game.id, safe="")
             body += (f'<article dir="auto"><h2><a href="{link}">{html.escape(game.name)}</a></h2>'
-                     f'<p>{html.escape(_catalog_description(game))}</p><small>v{game.version}</small></article>')
+                     f'<p>{html.escape(public_game_text(game, game.description))}</p><small>v{game.version}</small></article>')
     else:
         body += (f'<h2>{text("report")}</h2><p>{text("instructions")}</p>'
                  '<a dir="ltr" href="mailto:admin@buildplay.fun">admin@buildplay.fun</a>')

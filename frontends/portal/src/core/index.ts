@@ -18,7 +18,7 @@ import {REACTION_COOLDOWN_MS} from './reactions';
 import {diagnosticPath,recordDiagnosticEvent,setDiagnosticScope} from './diagnostics';
 import { AccountRepository, emptyAccountData, equal, requestId } from './repository';
 import {protectedResponsePaths, matchRetentionPriority} from './cache-policy';
-import {gameSearchPrefix,gameSuggestions} from './game-search';
+import {gameSearchWords,gameSuggestionMatches,gameSuggestions} from './game-search';
 import {isValidDownloadedGame, presentationHistoryPath} from './offline-match-data';
 import {isQuotaError,utf8Size} from '../platform/recoverable-cache';
 import {reportCacheFailure} from '../platform/cache-diagnostics';
@@ -424,7 +424,7 @@ export class PortalStore {
       const catalogProfile = ownProfile && !this.state.selectedMatch;
       const isolatedDiscoveryFailure = isTransientCatalogError(error) &&
         (error instanceof ApiError || !/[?&]q=/.test(path)) &&
-        (catalogProfile || /^\/(?:auth\/config|(?:v2\/)?(?:users\/me\/(?:saved|recent)-games|games(?:\/(?:popular|carousels(?:\/[^/?]+)?))?))(?:\?|$)/.test(path));
+        (catalogProfile || /^\/(?:auth\/config|(?:v2\/)?(?:users\/me\/(?:saved|recent)-games|games(?:\/(?:popular|suggestions|carousels(?:\/[^/?]+)?))?))(?:\?|$)/.test(path));
       if (!isolatedDiscoveryFailure) {
         if (Date.now() >= this.retryAfter) this.retryAfter = Date.now() + 10000;
         this.patch({network: false});
@@ -453,7 +453,7 @@ export class PortalStore {
     if (kind === 'games' && search !== this.state.query) return;
     if (kind === 'myMatches' && matchIndexRevision !== this.matchIndexRevision) return;
     let items = this.paginated ? result.items : result;
-    if (!this.paginated && kind === 'games' && this.state.query) items = items.filter((g: Game) => [g.name,g.description,...(g.alternative_names??[]),...(g.hidden_alternative_names??[])].join(' ').toLowerCase().includes(this.state.query.toLowerCase()));
+    if (!this.paginated && kind === 'games' && this.state.query) items = items.filter((g: Game) => [g.name,g.description,...(g.alternative_names??[])].join(' ').toLowerCase().includes(this.state.query.toLowerCase()));
     const preserveTail = !more && this.paginated && this.state[kind].length > 50;
     if (more || kind === 'myMatches') items = unique([...(this.state[kind] as any[]), ...items]);
     else if (preserveTail) items = unique([...items, ...(this.state[kind] as any[]).slice(50)]);
@@ -591,41 +591,20 @@ export class PortalStore {
   }
 
   private async suggestGames(query: string): Promise<Game[]> {
-    const guard=this.capture(),prefix=gameSearchPrefix(query);
+    const guard=this.capture();
     const games=[...this.state.recentGames,...this.state.popularGames,...Object.values(this.state.categoryGames).flat(),...this.state.games,...this.state.savedGames];
-    if(!prefix||this.localOnly)return gameSuggestions(games,query);
+    if(!gameSearchWords(query).length||this.localOnly)return gameSuggestions(games,query);
     try{
-      if(!this.paginated){
-        const result=await this.readList('/games',false);guard();
-        games.push(...result.map(localizeGame));
-      }else{
-        let cursor:string|null=null;
-        const seen=new Set<string>();
-        // Bound broad word-prefix matches while allowing description-only
-        // matches on an early page to yield to actual title suggestions.
-        for(let page=0;page<3;page++){
-          const params=new URLSearchParams({q:prefix,limit:'50'});if(cursor)params.set('cursor',cursor);
-          const result=await this.readList(`/v2/games?${params}`,true);guard();
-          games.push(...result.items.map(localizeGame));
-          cursor=result.next_cursor||null;
-          if(!cursor||seen.has(cursor)||gameSuggestions(games,query).length>=6)break;
-          seen.add(cursor);
-        }
-      }
+      const params=new URLSearchParams({q:query});
+      const remote:Game[]=await this.read(`/games/suggestions?${params}`,false,undefined,false,undefined,'array');
+      guard();
+      return gameSuggestionMatches(games,query,6,remote.map(localizeGame)).map(({game})=>game);
     }catch(error){
       guard();
-      if(error instanceof ApiError&&error.status===400&&error.message==='search requires one word prefix of 2 to 24 characters'){
-        // Browser and server Unicode versions can recognize different word
-        // characters. Keep ordinary typing free of index validation copy.
-        recordDiagnosticEvent('game_search_prefix_fallback',{reason:'unsupported_index_prefix'});
-        return gameSuggestions(games,query);
-      }
-      if (!(error instanceof ApiError && error.status === 504) &&
+      if (!(error instanceof ApiError && (error.status === 404 || error.status === 504)) &&
         (error instanceof ApiError && error.status < 500 || this.state.network)) throw error;
-      // During an outage, typing can still find downloaded/recent games. Suggestions
-      // never replace the stable catalog or saved-library cache aliases.
+      return gameSuggestions(games,query);
     }
-    return gameSuggestions(games,query);
   }
   private matchSummaries(matches: Match[]) {
     return matches.map(({state: _state, single_player_state: _snapshot, pending: _pending, conflict: _conflict, ...summary}) => summary);

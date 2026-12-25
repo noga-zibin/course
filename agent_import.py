@@ -117,7 +117,7 @@ class GameImport(BaseModel):
         max_length=16, description='Other established names or spellings. Supply [] if there are none.')
     hidden_alternative_names: AlternativeNames = Field(
         default_factory=list, max_length=16,
-        description='Search aliases that are never displayed by the Portal.')
+        description='Server-side search aliases omitted from game responses.')
     category: GameCategoryId | None = Field(
         default=None, exclude_if=lambda value: value is None,
         description="Portal category ID from GET /v2/games/carousels. New Games is automatic.")

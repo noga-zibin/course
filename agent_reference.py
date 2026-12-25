@@ -8,6 +8,7 @@ import json
 
 from game_platform import app_content, avatars, cosmetics, i18n
 from game_platform.game_builder_catalog import categories
+from game_platform.game_catalog import public_game_aliases, public_game_text
 
 PAGE_CHARS = 4096
 GAME_FILES = ("game.json", "rules.txt", "controls.txt", "tutorial.txt", "move.json", "cover.svg", "translation.json")
@@ -70,7 +71,7 @@ def _game_file(game, file, locale):
     image = (package.get("images") or [{}])[0]
     if file == "game.json":
         return {
-            "name": game.name, "aliases": game.alternative_names, "description": game.description,
+            "name": game.name, "aliases": public_game_aliases(game), "description": public_game_text(game, game.description),
             "category": game.category or "miscellaneous", "popularity_score": game.popularity_score,
             "allowed_player_counts": game.rules.allowed_player_counts,
             "supported_match_kinds": game.rules.supported_match_kinds,
@@ -125,6 +126,8 @@ def read(file, *, game=None, locale="en", offset=0):
         value = _app_file(file, locale)
     if (value is None or value == "" or (file.endswith((".txt", ".svg")) and not isinstance(value, str))):
         return {"error": "File unavailable."}
+    if game is not None and file.endswith(".txt"):
+        value = public_game_text(game, value)
     text = json.dumps(value, ensure_ascii=False) if file.endswith(".json") else value
     end = offset + PAGE_CHARS
     return dict(result, text=text[offset:end], next_offset=end if end < len(text) else None)
@@ -149,7 +152,7 @@ def index(games, offset):
     """VM clients address games by ID, so no session or ref table is required."""
     ordered = sorted(games.values(), key=lambda game: game.id)
     rows = [{"id": game.id, "name": game.name, "version": game.version,
-             "aliases": game.alternative_names, "category": game.category or "miscellaneous",
-             "description": game.description[:350], "popularity_score": game.popularity_score}
+             "aliases": public_game_aliases(game), "category": game.category or "miscellaneous",
+             "description": public_game_text(game, game.description)[:350], "popularity_score": game.popularity_score}
             for game in ordered[offset:offset + 50] if game.published and not game.deleted and game.is_declarative]
     return {"items": rows, "next_offset": offset + 50 if offset + 50 < len(ordered) else None}

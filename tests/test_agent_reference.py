@@ -47,6 +47,7 @@ def test_public_reference_has_no_private_fields_or_remote_reads(shared):
     before = store.client.reads, store.client.queries
     item, = player.call("search_catalog", {"queries": [PRIVATE]})["items"]
     assert item["id"] == game_id and PRIVATE not in str(item)
+    assert PRIVATE not in catalog.path.read_text()
     for file in (*reference.GAME_FILES, *reference.APP_FILES):
         game = file in reference.GAME_FILES
         args = {"file": file, "locale": "es"}

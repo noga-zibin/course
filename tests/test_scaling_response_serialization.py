@@ -215,14 +215,31 @@ def test_catalog_indexes_alternative_name_prefixes(paginated_api):
     api, store, _, _, games, _ = paginated_api
     game = store.get_game(games[0])
     store.add_game_version(replace(game, version=game.version + 1,
-                                   alternative_names=("Cristal", "Éclat"),
+                                   alternative_names=("Cristal", "Éclat", "Former Counter Deluxe"),
+                                   description="A round of Former Counter.",
                                    hidden_alternative_names=("Former Counter",)))
 
     for query in ("CRIS", "e\u0301cl", "form"):
         results = api.ok("GET", "/v2/games", params={"q": query})["items"]
         assert [result["id"] for result in results] == [game.id]
         assert results[0]["alternative_names"] == ["Cristal", "Éclat"]
-        assert results[0]["hidden_alternative_names"] == ["Former Counter"]
+        assert "hidden_alternative_names" not in results[0]
+
+
+    for query in ("f", "Former Cou", "ormer Coun", "counter"):
+        response = api.request("GET", "/games/suggestions", params={"q": query})
+        assert response.status_code == 200
+        assert response.headers["Cache-Control"] == "no-store"
+        assert game.id in [result["id"] for result in response.json()]
+        assert "Former Counter" not in response.text
+        assert "hidden_alternative_names" not in response.text
+    assert api.ok("GET", "/games/suggestions", params={"q": "Former Cristal"}) == []
+
+    for path in ("/games", "/v2/games", f"/games/{game.id}", f"/games/{game.id}/versions/{game.version + 1}"):
+        response = api.request("GET", path)
+        assert response.status_code == 200
+        assert "hidden_alternative_names" not in response.text
+        assert "Former Counter" not in response.text
 
 
 def test_match_pages_preserve_membership_and_player_state_views(paginated_api):

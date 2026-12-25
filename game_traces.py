@@ -1189,11 +1189,13 @@ def make_router(platform_dependency, require_local):
     def get_submission(submission_id: str, platform=Depends(platform_dependency)):
         store = store_of(platform)
         row = require_submission(store, submission_id)
+        body = load_submission_body(store, row)
+        body.pop("hidden_alternative_names", None)
         return {
             "submission_id": row["id"],
             "game_name": row["game_name"],
             "created_at": _iso(row["created_at"]),
-            "body": load_submission_body(store, row),
+            "body": body,
         }
 
     @router.post("/game-test/server-check", dependencies=[Depends(validation_slot)])

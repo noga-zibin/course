@@ -385,7 +385,7 @@ def test_review_searches_large_local_catalog_in_one_session(monkeypatch):
         lines = path.read_text(encoding="utf-8").splitlines()
         assert json.loads(lines[0])["categories"] == context["categories"]
         assert len(lines) == 252 and "private code" not in lines[-1]
-        assert json.loads(lines[-1])["hidden_aliases"] == ["Tile Chase"]
+        assert all("Tile Chase" not in line and "hidden_aliases" not in line for line in lines)
         for query in ["CHASSE\u0301", "tile-chase", "trade pieces"]:
             item, = call_tool("search_catalog", {"queries": [query]})["items"]
             assert item["name"] == "Tile Game" and item["aliases"] == ["Chassé"]

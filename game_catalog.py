@@ -1,10 +1,12 @@
 """Public catalog shared by the Portal's curated and recently played rows."""
 
 import json
+import re
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from functools import cached_property, lru_cache
 from pathlib import Path
+from unicodedata import normalize
 
 from game_platform import engagement
 from game_platform.models import Game
@@ -15,6 +17,44 @@ NEW_GAMES_LIMIT = 5
 # Ranked from recent play (see category_ids), so it has no manifest entries.
 POPULAR_CATEGORY = "popular"
 COMPUTED_CATEGORIES = (NEW_GAMES_CATEGORY, POPULAR_CATEGORY)
+
+
+@lru_cache(maxsize=1024)
+def _hidden_titles(name: str, aliases: tuple[str, ...]):
+    titles = set()
+    for alias in aliases:
+        title = re.sub(r"(?i)\s*\(declarative\)$", "", alias).strip()
+        series = title.partition(": ")[0]
+        titles.update(text for text in (alias, title, series if len(series) >= 4 else "")
+                      if text and text.casefold() not in name.casefold())
+    if not titles:
+        return None, titles
+    alternatives = "|".join(map(re.escape, sorted(titles, key=lambda text: (-len(text), text))))
+    return re.compile(r"(?<!\w)(?:" + alternatives + r")(?!\w)", re.IGNORECASE), titles
+
+
+def public_game_text(game: Game, text: str) -> str:
+    if not game.hidden_alternative_names:
+        return text
+    pattern, titles = _hidden_titles(game.name, game.hidden_alternative_names)
+
+    def replace_title(match: re.Match[str]) -> str:
+        title = match.group()
+        if len(title) <= 4 and title.islower() and title not in titles and title != text:
+            return title
+        return game.name
+
+    return pattern.sub(replace_title, text) if pattern else text
+
+
+def public_game_aliases(game: Game) -> list[str]:
+    hidden = {normalize("NFC", alias).casefold() for alias in game.hidden_alternative_names}
+    return [alias for alias in game.alternative_names
+            if normalize("NFC", alias).casefold() not in hidden and public_game_text(game, alias) == alias]
+
+
+def _search_title(value: str) -> str:
+    return " ".join(re.findall(r"\w+", normalize("NFC", value.casefold())))
 
 
 @dataclass(frozen=True)
@@ -58,6 +98,39 @@ class GameCatalog:
             key=lambda game_id: (self.games[game_id].created_at, game_id),
             reverse=True,
         ))
+
+    @cached_property
+    def _search_titles(self) -> tuple[tuple[Game, tuple[str, ...], tuple[str, ...]], ...]:
+        return tuple(
+            (game, tuple(map(_search_title, (game.name, *game.alternative_names))),
+             tuple(map(_search_title, game.hidden_alternative_names)))
+            for game in self.games.values()
+        )
+
+    def suggest(self, query: str, limit: int = 6) -> list[Game]:
+        phrase = _search_title(query)
+        words = phrase.split()
+        if not words:
+            return []
+
+        def rank(title: str, *, hidden: bool) -> int:
+            if title == phrase:
+                return 0
+            if title.startswith(phrase):
+                return 1
+            if all(any(part.startswith(word) for part in title.split()) for word in words):
+                return 2
+            if hidden and phrase in title:
+                return 3
+            return 4
+
+        matches = []
+        for game, public, hidden in self._search_titles:
+            score = min(min(rank(title, hidden=False) for title in public),
+                        min((rank(title, hidden=True) for title in hidden), default=4))
+            if score < 4:
+                matches.append((score, game.name.casefold(), game.id, game))
+        return [game for _, _, _, game in sorted(matches)[:limit]]
 
     def popular_ids(self, *, now: datetime) -> tuple[str, ...]:
         ranked = engagement.popular_ranking(self.weekly_players, now.astimezone(timezone.utc).date())

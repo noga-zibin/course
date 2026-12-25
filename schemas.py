@@ -17,6 +17,7 @@ from pydantic import (
     model_validator,
 )
 from jsonschema.exceptions import SchemaError
+from game_platform.game_catalog import public_game_aliases, public_game_text
 from game_platform.game_schemas import compile_game_schemas
 
 from game_platform.models import (
@@ -714,7 +715,6 @@ class GameSummaryOut(BaseModel):
     version: int
     name: str
     alternative_names: list[str] = Field(default_factory=list)
-    hidden_alternative_names: list[str] = Field(default_factory=list, exclude_if=lambda names: not names)
     category: str | None = Field(default=None, exclude_if=lambda value: value is None)
     popularity_score: float | None = Field(default=None, exclude_if=lambda value: value is None)
     description: str
@@ -743,11 +743,10 @@ class GameSummaryOut(BaseModel):
             id=game.id,
             version=game.version,
             name=game.name,
-            alternative_names=list(game.alternative_names),
-            hidden_alternative_names=list(game.hidden_alternative_names),
+            alternative_names=public_game_aliases(game),
             category=game.category,
             popularity_score=game.popularity_score,
-            description=game.description,
+            description=public_game_text(game, game.description),
             allowed_player_counts=list(game.rules.allowed_player_counts),
             supported_match_kinds=(list(game.rules.supported_match_kinds)
                                    if game.rules.supported_match_kinds is not None else None),
@@ -788,20 +787,29 @@ class GameOut(GameSummaryOut):
 
     @classmethod
     def of(cls, game: Game) -> "GameOut":
+        package = game.import_package or {}
+        declarative_ui = package.get("declarative_ui")
+        if game.hidden_alternative_names and isinstance(declarative_ui, dict):
+            strings = declarative_ui.get("strings")
+            if isinstance(strings, dict):
+                declarative_ui = {**declarative_ui, "strings": {
+                    key: public_game_text(game, text) if isinstance(text, str) else text
+                    for key, text in strings.items()
+                }}
         return cls(
             **GameSummaryOut.of(game).model_dump(),
             match_display=game.match_display,
             public_rules_state=game.public_rules_state,
-            game_logic_rules=(game.import_package or {}).get("rules_text", ""),
-            game_ui_rules=(game.import_package or {}).get("ui_text", ""),
-            tutorial_html=(game.import_package or {}).get("tutorial", {}).get("html", ""),
-            tutorial_text=(game.import_package or {}).get("tutorial", {}).get("text", ""),
-            walkthrough=(game.import_package or {}).get("walkthrough"),
-            translations=(game.import_package or {}).get("translations", {}),
+            game_logic_rules=public_game_text(game, package.get("rules_text", "")),
+            game_ui_rules=public_game_text(game, package.get("ui_text", "")),
+            tutorial_html=package.get("tutorial", {}).get("html", ""),
+            tutorial_text=public_game_text(game, package.get("tutorial", {}).get("text", "")),
+            walkthrough=package.get("walkthrough"),
+            translations=package.get("translations", {}),
             code=game.code,
             client_code=game.code,
             server_code=game.server_code,
-            declarative_ui=(game.import_package or {}).get("declarative_ui"),
+            declarative_ui=declarative_ui,
         )
 
 
