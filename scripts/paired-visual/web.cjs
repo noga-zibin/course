@@ -130,6 +130,10 @@ async function expectFullButton(button){
           if(key.endsWith('+Request account deletion')){
             const card=page.getByTestId('account-profile-card');
             const panel=card.getByTestId('account-deletion-confirmation');
+            if(size==='phone'){
+              // Align the account card after language options wrap above it.
+              await card.evaluate(node=>node.scrollIntoView({block:'start'}));
+            }
             await expect(card.getByRole('heading',{name:'Sam',exact:true})).toBeInViewport({ratio:1});
             await expect(panel).toBeInViewport({ratio:1});
             const confirm=panel.getByRole('button',{name:'Confirm account deletion',exact:true});
