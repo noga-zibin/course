@@ -1,5 +1,6 @@
 import type {ComputerDifficulty} from '../core/computer-difficulty';
 import {ComputerDifficultyChoices} from './ComputerDifficulty';
+import {PassAndPlayNames} from './PassAndPlay';
 import React,{useEffect,useRef,useState} from 'react';
 import {Pressable,ScrollView,View,useWindowDimensions} from 'react-native';
 import {randomUUID} from 'expo-crypto';
@@ -73,7 +74,7 @@ export function PersonalAgent({discovery,screen,room,close,openChat}:{
       e=>{if(!cancelled&&current())fail(e);});
     return ()=>{cancelled=true;};
   },[key,allowed,error]);
-  async function decide(action:Suggestion,accept:boolean,computerDifficulty?:ComputerDifficulty){
+  async function decide(action:Suggestion,accept:boolean,computerDifficulty?:ComputerDifficulty,names?:string[]){
     setWorking(true);setError('');
     try{
       await request('POST','/personal-agent/decision',{token:action.token,accept});
@@ -106,7 +107,7 @@ export function PersonalAgent({discovery,screen,room,close,openChat}:{
         const players=action.players!;
         const match=kind==='multiplayer'
           ?await p.actions.createMatch({game_id:id,match_kind:'multiplayer',target_player_count:players,bet_per_player:0})
-          :await p.actions.startPractice(id,{humans:kind==='pass'?players:1,computers:kind==='pass'?0:players-1,computerDifficulty});
+          :await p.actions.startPractice(id,{humans:kind==='pass'?players:1,computers:kind==='pass'?0:players-1,computerDifficulty,names});
         if(current()){close();showSelectedMatch(match.id,match.invite_code);}
         return;
       }
@@ -156,6 +157,7 @@ export function PersonalAgent({discovery,screen,room,close,openChat}:{
       </Copy>}
     </View>,'agent-pinned-day');
   const [difficultyToken,setDifficultyToken]=useState<string>();
+  const [passToken,setPassToken]=useState<string>();
   const suggestion=rankedDailyChallenge&&state?.action?.kind==='move'?null:state?.action;
   const greeting=discovery?'Want help finding a game? Tell me what you like, or who you’re playing with.':
     screen==='match'&&!rankedDailyChallenge?'Want a hint, a rules explanation, or help choosing your next move?':'What would you like to do? I can find a game, check on friends, or help with a match.';
@@ -163,7 +165,14 @@ export function PersonalAgent({discovery,screen,room,close,openChat}:{
     <AgentMark/>
     <Button compact secondary label={copyText('Report an agent reply')} icon={<BugGlyph/>} onPress={openAgentReplyReport}>{null}</Button>
   </Row>;
-  return <Dialog visible title={copyText('Personal agent')} onClose={close} headerAction={headerAction} fixedBody={allowed===true}>
+  const passSetup=suggestion?.kind==='pass'&&suggestion.token===passToken&&suggestion.players;
+  const cancelPass=()=>setPassToken(undefined);
+  return <Dialog visible title={copyText(passSetup?'Pass and play':'Personal agent')}
+    onClose={passSetup?(working?undefined:cancelPass):close} headerAction={passSetup?undefined:headerAction}
+    fixedBody={allowed===true&&!passSetup} avoidKeyboard={Boolean(passSetup)}>
+    {passSetup&&suggestion?<PassAndPlayNames key={suggestion.token} players={passSetup} pending={working}
+      displayName={p.profile?.display_name||p.account?.display_name} onClose={cancelPass}
+      onStart={names=>decide(suggestion,true,undefined,names)}/>:<>
     {allowed===null&&!error&&<Copy muted>{copyText('Loading…')}</Copy>}
     {allowed===false?<View style={{gap:16}}>
       <Copy>{copyText('Allow BuildPlay to share your requests, conversation, saved notes, game activity and relevant chats, friends and match views with OpenAI? The agent can search the web for public information.')}</Copy>
@@ -192,6 +201,7 @@ export function PersonalAgent({discovery,screen,room,close,openChat}:{
           <Row>{(suggestion.kind!=='computer'||difficultyToken!==suggestion.token)&&
             <Button compact disabled={working} onPress={()=>{
               if(suggestion.kind==='computer')setDifficultyToken(suggestion.token);
+              else if(suggestion.kind==='pass'&&(suggestion.players??0)>1)setPassToken(suggestion.token);
               else void decide(suggestion,true);
             }}>{copyText('Confirm')}</Button>}
             <Button compact secondary disabled={working} onPress={()=>decide(suggestion,false)}>{copyText('Dismiss')}</Button></Row>
@@ -204,6 +214,7 @@ export function PersonalAgent({discovery,screen,room,close,openChat}:{
         <Button disabled={!state||working||state.busy||!draft.trim()} onPress={send}>{copyText('Send')}</Button>
       </View>
     </View>}
+    </>}
     {!!error&&<View style={{marginTop:12,gap:8}}><Notice error>{error}</Notice>
       {allowed===null&&<Button secondary onPress={()=>setError('')}>{copyText('Try again')}</Button>}
       {allowed&&<Button secondary onPress={()=>{setError('');update(null);}}>{copyText('Refresh')}</Button>}</View>}

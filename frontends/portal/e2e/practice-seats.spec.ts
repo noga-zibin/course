@@ -1,4 +1,4 @@
-import {showFully,selectDrawerItem,checkDrawer,ensureMatchMenuOpen,ensureMatchMenuClosed,ensureMatchDetailsOpen,ensureMatchDetailsClosed,createUser,loginAs,uniqueName,chooseComputerDifficulty} from './helpers';
+import {confirmPassAndPlay,showFully,selectDrawerItem,checkDrawer,ensureMatchMenuOpen,ensureMatchMenuClosed,ensureMatchDetailsOpen,ensureMatchDetailsClosed,createUser,loginAs,uniqueName,chooseComputerDifficulty} from './helpers';
 import {test,expect,type Page} from '@playwright/test';
 
 const cloudByPage=new WeakMap<Page,Map<string,any>>();
@@ -106,6 +106,7 @@ test('an authored live match action fits in the menu without resizing the board'
   const start=page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true});
   await showFully(start);
   await start.click();
+  await confirmPassAndPlay(page);
   const ready=page.getByRole('button',{name:'I’m ready',exact:true});
   const action=page.getByTestId('match-game-action');
   const stage=page.getByTestId('game-stage');
@@ -158,6 +159,7 @@ test('a fixed focus board keeps its exact fit when a match menu action becomes a
   const start=page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true});
   await showFully(start);
   await start.click();
+  await confirmPassAndPlay(page);
   const stage=page.getByTestId('game-stage');
   const token=stage.getByRole('button',{name:'Opening token: Select',exact:true});
   await expect(token).toBeEnabled();
@@ -305,6 +307,7 @@ test('clicking a scene action submits edits made in browser text fields',async({
   const pass=page.getByTestId('play-pass').getByRole('button');
   await showFully(pass);
   await pass.click();
+  await confirmPassAndPlay(page);
   await expect(page).toHaveURL(/#match=local-/);
   const id=new URLSearchParams(new URL(page.url()).hash.slice(1)).get('match')!;
   await page.getByRole('button',{name:'I’m ready',exact:true}).click();
@@ -457,7 +460,9 @@ test('pass-and-play replay keeps each private hand attributed to its frame viewe
   await page.getByRole('button',{name:'Players: 4',exact:true}).click();
   const pass=page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true});
   await showFully(pass);
-  await pass.click().then(()=>expect(page.getByRole('button',{name:'I’m ready',exact:true})).toBeVisible());
+  await pass.click();
+  await expect(page.getByRole('dialog',{name:'Pass and play',exact:true}).getByRole('textbox')).toHaveCount(4);
+  await confirmPassAndPlay(page).then(()=>expect(page.getByRole('button',{name:'I’m ready',exact:true})).toBeVisible());
   await expect(page.getByRole('dialog',{name:'Pass and play',exact:true})).toHaveCount(0);
   await expect(page).toHaveURL(/#match=local-/);
   const id=new URLSearchParams(new URL(page.url()).hash.slice(1)).get('match')!;

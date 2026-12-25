@@ -1,6 +1,6 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {test,expect} from '@playwright/test';
-import {expectChatBubbles,expectTurnName,createUser,loginAs,uniqueName} from './helpers';
+import {confirmPassAndPlay,expectChatBubbles,expectTurnName,createUser,loginAs,uniqueName} from './helpers';
 
 test('personal agent asks first, opens from Games and closes over the same board',async({page,request},info)=>{
   const player=await createUser(request,uniqueName('Agent player'));
@@ -73,6 +73,7 @@ test('personal agent asks first, opens from Games and closes over the same board
   await page.getByRole('button',{name:'Close dialog'}).click();
   await page.goto('/portal#local');
   await page.getByRole('button',{name:'Pass and play',exact:true}).click();
+  await confirmPassAndPlay(page);
   const cell=page.getByRole('button',{name:'Cell 1',exact:true});
   await expect(cell).toBeVisible();
   // Saving replaces the temporary local route with the permanent cloud address.

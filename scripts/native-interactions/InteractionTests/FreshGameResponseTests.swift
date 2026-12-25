@@ -42,6 +42,8 @@ final class FreshGameResponseTests: XCTestCase {
                 tap(app.buttons[label].firstMatch,scenario,"start-"+mode)
                 if mode == "computer" {
                     tap(app.buttons["Medium"].firstMatch,scenario,"choose-difficulty")
+                } else {
+                    tap(app.buttons["Start match"].firstMatch,scenario,"confirm-player-names")
                 }
                 XCTAssertTrue(element("Game board. Use pieces and highlighted destinations.").waitForExistence(timeout:25),scenario)
                 Thread.sleep(forTimeInterval:1.5)

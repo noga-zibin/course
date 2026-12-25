@@ -1,4 +1,4 @@
-import {expectTurnName,expectPaintedMarks,showFully,stubEmptyInbox} from './helpers';
+import {confirmPassAndPlay,expectTurnName,expectPaintedMarks,showFully,stubEmptyInbox} from './helpers';
 import {currentMatchId,createGame,createUser,loginAs,submitGameFixture,uniqueName} from './helpers';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -48,6 +48,7 @@ for(const width of [390,1440])test(`match keeps its fitted board unchanged benea
   await page.setViewportSize({width,height:width===390?667:900});await loginAs(page,owner);
   const pass=await openPlayOption(page,game.id,'pass');
   await pass.click();
+  await confirmPassAndPlay(page);
   const menu=page.getByTestId('match-menu-button'),group=page.getByTestId('match-floating-controls');
   const title=page.getByRole('heading',{name:game.name,exact:true});
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
@@ -166,6 +167,7 @@ test('a focused portrait match keeps opted-in zoom controls within reach',async(
   await loginAs(page,owner);
   const pass=await openPlayOption(page,id,'pass');
   await pass.click();
+  await confirmPassAndPlay(page);
   const stage=page.getByTestId('game-stage');
   const cell=stage.getByRole('button',{name:'Cell 1',exact:true});
   await expect(cell).toBeVisible();
@@ -339,7 +341,8 @@ test('floating history remote hides unavailable actions, seeks frames and return
   const random=await page.evaluateHandle(()=>Math.random);
   await page.evaluate(()=>{Math.random=()=>0.125;});
   try{
-    await start.click()
+    await start.click();
+    await confirmPassAndPlay(page)
       .then(()=>expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible());
   }finally{
     await random.evaluate(original=>{Math.random=original;});
@@ -528,6 +531,7 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
     await open.scrollIntoViewIfNeeded();
     await expect(open).toBeInViewport({ratio:1});
     await page.goto('/portal#local');await page.getByRole('button',{name:'Pass and play',exact:true}).click();
+    await confirmPassAndPlay(page);
     await expect(page.getByTestId('match-menu-button')).toHaveAttribute('aria-expanded','false');await expect(matchMenu(page)).toHaveCount(0);
   }finally{await guestContext.close();}
 });
@@ -538,6 +542,7 @@ test('a private match can be deleted from its details while the match is ongoing
   await loginAs(page,owner);
   const pass=await openPlayOption(page,gameId,'pass');
   await pass.click();
+  await confirmPassAndPlay(page);
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
   const matchId=await currentMatchId(page);
   const menu=page.getByTestId('match-details-button');

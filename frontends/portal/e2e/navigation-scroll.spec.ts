@@ -1,5 +1,5 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
-import {showFully,selectDrawerItem,createGame,createUser,loginAs,uniqueName} from './helpers';
+import {confirmPassAndPlay,showFully,selectDrawerItem,createGame,createUser,loginAs,uniqueName} from './helpers';
 import {test,expect} from '@playwright/test';
 
 test('destination navigation resets scrolling after a long saved-game list without a footer',async({page,request,baseURL})=>{
@@ -12,7 +12,8 @@ test('destination navigation resets scrolling after a long saved-game list witho
   for(let i=0;i<3;i++){
     await page.goto('/portal#local').then(()=>expect(pass).toBeEnabled()).then(()=>expect(saves).toHaveCount(i));
     const board=page.getByTestId('game-stage').locator('svg').first();
-    await pass.click().then(()=>board.waitFor());
+    await pass.click();
+    await confirmPassAndPlay(page).then(()=>board.waitFor());
     await expect(board).toBeInViewport({ratio:1});
     await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
   }

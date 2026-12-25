@@ -164,6 +164,7 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, waitFo
     } else {
       const label = mode === 'computer' ? /^Play against the computer$/ : /^Pass and play$/;
       await tap(await waitControl(label, mode === 'pass_and_play' ? 160 : 400));
+      if (mode === 'pass_and_play') await tap(await waitControl(/^Start match$/, 160));
     }
     stage = `play ${mode}`;
     const moves = [4, 1, 5, 2, 6, 3, 7, 8, 9];

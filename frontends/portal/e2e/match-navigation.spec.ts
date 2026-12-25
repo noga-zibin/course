@@ -1,5 +1,5 @@
 import {test,expect,type Locator,type Page} from '@playwright/test';
-import {expectPaintedMarks,showFully,createGame,createUser,loginAs,uniqueName} from './helpers';
+import {confirmPassAndPlay,expectPaintedMarks,showFully,createGame,createUser,loginAs,uniqueName} from './helpers';
 
 test.beforeEach(async({baseURL})=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Match navigation checks require a disposable loopback server.');
@@ -268,6 +268,7 @@ test('single-player matches use the shared navigation and resume the played boar
   await page.setViewportSize(viewports[0]);
   await page.goto('/portal#local');
   await activate(page.getByRole('button',{name:'Pass and play',exact:true}),isMobile);
+  await confirmPassAndPlay(page);
   const firstCell=page.getByRole('button',{name:'Cell 1',exact:true});
   await expect(firstCell).toBeEnabled();
   await activate(firstCell,isMobile);

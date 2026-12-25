@@ -49,6 +49,7 @@ name: Play one offline Tic-tac-toe turn
     timeout: 30000
 - tapOn:
     id: '^(.*:id/)?start-bundled-pass-and-play$'
+- tapOn: '^Start match$'
 - extendedWaitUntil:
     visible: '^Cell 5$'
     timeout: 30000

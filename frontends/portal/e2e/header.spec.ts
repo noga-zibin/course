@@ -1,7 +1,7 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {test,expect,type Locator,type Page} from '@playwright/test';
 import copy from '../src/platform/ui-copy.json';
-import {expectPaintedMarks,createGame,createUser,createUserWithFixedAvatar,loginAs,selectDrawerItem,showFully,waitForStoreAvatars,waitForStoreFrames,stubEmptyInbox,uniqueName} from './helpers';
+import {confirmPassAndPlay,expectPaintedMarks,createGame,createUser,createUserWithFixedAvatar,loginAs,selectDrawerItem,showFully,waitForStoreAvatars,waitForStoreFrames,stubEmptyInbox,uniqueName} from './helpers';
 
 const hugeBalance=9_876_543_210_123;
 function notificationPage(count:number,turn={title:'Your turn',body:'A match is waiting.'}){
@@ -377,6 +377,7 @@ for(const locale of ['en','ar'])test(`menu header keeps controls readable with l
   const pass=page.getByRole('button',{name:'Pass and play',exact:true});
   await page.goto('/portal#local').then(()=>pass.waitFor());
   await pass.click();
+  await confirmPassAndPlay(page);
   await expect(page.getByTestId('match-menu-button').getByText('99+',{exact:true})).toBeVisible();
   await page.getByTestId('match-menu-button').click();
   const portrait=page.getByTestId('account-portrait-fallback').locator('svg');
@@ -489,6 +490,7 @@ test('match menu opens inbox and account while the bug form opens from the heade
   const start=page.getByRole('button',{name:'Pass and play',exact:true});
   await page.goto('/portal#local').then(()=>expect(start).toBeInViewport({ratio:1}));
   await start.click();
+  await confirmPassAndPlay(page);
   const firstCell=page.getByRole('button',{name:'Cell 1',exact:true});
   const mark=page.getByTestId('game-stage').getByRole('img',{name:'X',exact:true});
   // The cell disappears before the replacement mark finishes scaling in.

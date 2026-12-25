@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import {test,expect,errors,type Page,type CDPSession,type BrowserContext} from '@playwright/test';
-import {createUser,loginAs,uniqueName} from '../frontends/portal/e2e/helpers';
+import {confirmPassAndPlay,createUser,loginAs,uniqueName} from '../frontends/portal/e2e/helpers';
 
 type Game = {id:string; name:string; version:number; renderer_type:string; allowed_player_counts:number[]; supported_match_kinds?:string[]};
 type OnlineMatch = {id:string; invite_code:string; status:string; move_count:number; turn_of_player_indices:number[]|null; players:{player_index:number;user_id:string}[]};
@@ -192,7 +192,10 @@ for(const {game,players} of cases)test(`${game.name} [${game.id}@${game.version}
     }else if(mode==='computer'){
       await page.getByTestId('play-computer').getByRole('button').click({timeout:15_000});
     }else{
-      await page.getByTestId('play-pass').getByRole('button',{name:/^(Pass and play|Start game)$/}).click({timeout:15_000});
+      const pass=page.getByTestId('play-pass').getByRole('button',{name:/^(Pass and play|Start game)$/});
+      const needsNames=await pass.textContent()==='Pass and play';
+      await pass.click({timeout:15_000});
+      if(needsNames)await confirmPassAndPlay(page);
     }
     const activePage=()=>{
       if(!onlineMatch?.turn_of_player_indices?.length)return page;

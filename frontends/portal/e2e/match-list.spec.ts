@@ -1,4 +1,4 @@
-import {expectPaintedMarks,showFully,selectDrawerItem,currentMatchId,ensureMatchMenuOpen,ensureMatchDetailsOpen,ensureMatchDetailsClosed,createGame,createUser,loginAs,uniqueName,chooseComputerDifficulty} from './helpers';
+import {confirmPassAndPlay,expectPaintedMarks,showFully,selectDrawerItem,currentMatchId,ensureMatchMenuOpen,ensureMatchDetailsOpen,ensureMatchDetailsClosed,createGame,createUser,loginAs,uniqueName,chooseComputerDifficulty} from './helpers';
 import {test,expect,type APIRequestContext,type Locator,type Page} from '@playwright/test';
 
 const headers=(user:any)=>({'X-User-Id':user.id,'X-User-Password':user.password});
@@ -133,6 +133,7 @@ test('local carousels are newest first, show opponent labels and disappear indep
     if(computer)await page.evaluate(()=>{Math.random=()=>0;});
     await startButton.click();
     if(computer)await chooseComputerDifficulty(page);
+    else await confirmPassAndPlay(page);
     await expect(page).toHaveURL(/\/match\/[a-z]+$/);
     await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toHaveAttribute('aria-disabled','false');
     return await currentMatchId(page);

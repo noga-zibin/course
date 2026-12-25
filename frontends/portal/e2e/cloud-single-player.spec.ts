@@ -1,4 +1,4 @@
-import {expectPaintedMarks,showFully,currentMatchId,ensureMatchDetailsClosed,ensureMatchDetailsOpen,createGame,createUser,createUserWithFixedAvatar,loginAs,uniqueName,chooseComputerDifficulty} from './helpers';
+import {confirmPassAndPlay,expectPaintedMarks,showFully,currentMatchId,ensureMatchDetailsClosed,ensureMatchDetailsOpen,createGame,createUser,createUserWithFixedAvatar,loginAs,uniqueName,chooseComputerDifficulty} from './helpers';
 import {test,expect} from '@playwright/test';
 
 test.use({serviceWorkers:'allow'});
@@ -28,6 +28,7 @@ for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline t
   const pass=page.getByRole('button',{name:'Pass and play',exact:true});
   await showFully(pass);
   await pass.click();
+  await confirmPassAndPlay(page);
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
   const id=await currentMatchId(page);
   await ensureMatchDetailsOpen(page);

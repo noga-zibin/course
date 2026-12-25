@@ -429,6 +429,7 @@ class NativeSmoke:
             self.wait("Single-player matches")
         self.bug_report_from_header()
         self.tap("Pass and play")
+        self.tap("Start match")
         self.assert_bug_control("game-dock", docked=True)
         dock_box = bounds(self.wait("Match menu", clickable=True, scroll=False))
         self.tap("Full screen", scroll=False)

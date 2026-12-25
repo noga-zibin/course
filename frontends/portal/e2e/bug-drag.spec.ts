@@ -1,5 +1,5 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
-import {createUser,loginAs,uniqueName} from './helpers';
+import {confirmPassAndPlay,createUser,loginAs,uniqueName} from './helpers';
 import {test,expect,type Page,type Locator} from '@playwright/test';
 
 test.beforeEach(async({baseURL})=>{
@@ -129,6 +129,7 @@ test('only the two full-screen controls can be dragged, and they stay together i
   // The gallery captures after navigation, before the click can wait for the starter.
   await page.goto('/portal#local').then(()=>expect(start).toBeInViewport({ratio:1}));
   await start.click();
+  await confirmPassAndPlay(page);
   const group=page.getByTestId('match-floating-controls'),bug=page.getByTestId('bug-report-button');
   const menu=page.getByTestId('match-menu-button'),focus=page.getByTestId('match-focus-button');
   await expect(group).toBeVisible();await expect(menu).toHaveAttribute('aria-expanded','false');

@@ -1,5 +1,5 @@
 import {test,expect,type Page} from '@playwright/test';
-import {createGame,createUser,loginAs,uniqueName} from './helpers';
+import {confirmPassAndPlay,createGame,createUser,loginAs,uniqueName} from './helpers';
 
 test.use({serviceWorkers:'allow'});
 
@@ -17,6 +17,7 @@ test('a browser turn survives reload when the localStorage snapshot is full',asy
   await loginAs(page,user);
   await page.goto('/portal#local');
   await page.getByRole('button',{name:'Pass and play',exact:true}).click();
+  await confirmPassAndPlay(page);
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
   await page.evaluate(async()=>{await navigator.serviceWorker.ready;});
   await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
@@ -62,6 +63,7 @@ for(const fault of ['quota','cleanup-denied'] as const)test(`${fault}: cache fai
   expect(startedMatch.turn_of_player_indices).toContain(ownerSeat);
   await loginAs(page,user);await page.goto('/portal#local');
   await page.getByRole('button',{name:'Pass and play',exact:true}).click();
+  await confirmPassAndPlay(page);
   // Make real pending progress before exhausting persistence. The same page
   // remains open, so downloaded rules can continue to execute offline.
   await context.setOffline(true);

@@ -115,8 +115,11 @@ final class StartupTests: XCTestCase {
 
         let play = app.buttons["Pass and play"]
         reveal(play)
-        let boardStart = ProcessInfo.processInfo.systemUptime
         play.tap()
+        let start = app.buttons["Start match"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        let boardStart = ProcessInfo.processInfo.systemUptime
+        start.tap()
         measureBoard(from: boardStart, screen: .setup)
     }
 

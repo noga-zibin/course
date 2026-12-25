@@ -1,6 +1,6 @@
 import {stubDailyChallenge} from './daily-challenge';
 import {stubAccountCatalog,stubCatalogRows,waitForAccountCatalog} from './account-catalog';
-import {expectTurnName,expectPaintedMarks,showFully,selectDrawerItem,checkDrawer,currentMatchId,ensureMatchMenuOpen,matchDetailsDialog,ensureMatchDetailsOpen,ensureMatchDetailsClosed,createGame,createUser,createUserWithFixedAvatar,loginAs,E2E_ADMIN_HEADERS,uniqueName,chooseComputerDifficulty} from './helpers';
+import {confirmPassAndPlay,expectTurnName,expectPaintedMarks,showFully,selectDrawerItem,checkDrawer,currentMatchId,ensureMatchMenuOpen,matchDetailsDialog,ensureMatchDetailsOpen,ensureMatchDetailsClosed,createGame,createUser,createUserWithFixedAvatar,loginAs,E2E_ADMIN_HEADERS,uniqueName,chooseComputerDifficulty} from './helpers';
 import {test,expect,Page,APIRequestContext,type Locator} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
@@ -19,7 +19,42 @@ async function startBundledPassAndPlay(page:Page){
   // The gallery captures after navigation, which can finish on the loading screen.
   await page.goto('/portal#local').then(()=>expect(start).toBeInViewport({ratio:1}));
   await start.click();
+  await confirmPassAndPlay(page);
 }
+
+test('Pass and play names can be edited before starting and survive a reload',async({page,request})=>{
+  const owner=await account(request,'Alex');
+  await loginAs(page,owner);
+  await page.goto('/portal#local');
+  const pass=page.getByTestId('start-bundled-pass-and-play');
+  const setup=page.getByRole('dialog',{name:'Pass and play',exact:true});
+  const first=setup.getByRole('textbox',{name:'Player 1',exact:true});
+  const second=setup.getByRole('textbox',{name:'Player 2',exact:true});
+  await pass.click();
+  await expect(first).toHaveValue(owner.display_name);
+  await expect(second).toHaveValue('Player 2');
+  await second.fill('Discarded');
+  await setup.getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect(setup).toHaveCount(0);
+  await expect(page).toHaveURL(/#local$/);
+  await expect(page.getByTestId('pass-local-matches')).toHaveCount(0);
+
+  await pass.click();
+  await expect(second).toHaveValue('Player 2');
+  await first.fill('  Lex  ');
+  await second.fill('  Sam  ');
+  await confirmPassAndPlay(page);
+  await expectTurnName(page,'Lex');
+  await page.getByRole('button',{name:'Cell 1',exact:true}).click();
+  await expectPaintedMarks(page,1);
+  await expectTurnName(page,'Sam');
+  await ensureMatchDetailsOpen(page);
+  await expect(page.getByText('Saved in the cloud',{exact:true})).toBeVisible();
+  await ensureMatchDetailsClosed(page);
+  await page.reload();
+  await expectPaintedMarks(page,1);
+  await expectTurnName(page,'Sam');
+});
 
 test('host controls and the offline starter game retain all eight languages without changing saves',async({page,request},info)=>{
   test.setTimeout(120000);
@@ -212,6 +247,7 @@ test('empty fitted board space does not scroll or pan and retains real piece tap
   await start.scrollIntoViewIfNeeded();
   await expect(start).toBeInViewport({ratio:1});
   await start.click();
+  await confirmPassAndPlay(page);
   const board=page.getByLabel('Game board. Use pieces and highlighted destinations.');
   const cell=page.getByRole('button',{name:'Cell 9',exact:true});await expect(cell).toBeInViewport();
   const before=await board.evaluate(node=>{const values=[];for(let p:HTMLElement|null=node as HTMLElement;p;p=p.parentElement)values.push(p.scrollTop);return values;});
@@ -474,9 +510,11 @@ test('the first play-mode tap works while an uncached game is downloading',async
     // Keep the first tap in the same position regardless of browser auto-scroll.
     await showFully(pass);
     await pass.click();
+    const confirm=page.getByRole('dialog',{name:'Pass and play',exact:true}).getByRole('button',{name:'Start match',exact:true});
+    await confirmPassAndPlay(page);
     await expect.poll(()=>downloads).toBe(1);
-    await expect(pass).toBeDisabled();
-    await expect(pass.getByTestId('loading-spinner')).toBeInViewport({ratio:1});
+    await expect(confirm).toBeDisabled();
+    await expect(confirm.getByTestId('loading-spinner')).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath('first-download-in-progress.png')});
     release();
     await expect(page).toHaveURL(/\/match\/[a-z]+$/);
@@ -532,7 +570,8 @@ test('browser Back from a local match restores its game detail screen and play c
   const created=await game(request,uniqueName('History game'));
   const start=page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true});
   await page.goto(`/game/${created.id}`).then(()=>expect(start).toBeEnabled());
-  await start.click().then(()=>expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible());
+  await start.click();
+  await confirmPassAndPlay(page).then(()=>expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible());
   await expect(page).toHaveURL(/\/match\/[a-z]+$/);const matchUrl=page.url();
   await page.goBack().then(()=>page.getByRole('heading',{name:created.name,exact:true}).waitFor());
   await expect(page).toHaveURL(new RegExp(`/game/${created.id}$`));await expect(page.getByRole('heading',{name:created.name,exact:true})).toBeVisible();
@@ -806,7 +845,8 @@ test('full localized instructions remain available between public turns, at game
   await expect(page.getByTestId('game-instructions')).not.toContainText(created.translations.ar.game_logic_rules);
   const pass=page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true});
   await showFully(pass);
-  await pass.click().then(()=>expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeEnabled());
+  await pass.click();
+  await confirmPassAndPlay(page).then(()=>expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeEnabled());
   await expect(page.getByTestId('game-stage')).toBeVisible();
   const boardBounds=await page.getByTestId('game-stage').boundingBox();await ensureMatchDetailsOpen(page);
   const savedStatus=page.getByText('Saved in the cloud',{exact:true});
@@ -864,7 +904,8 @@ test('a delayed browser Back response cannot replace newer Matches navigation',a
     await showFully(leaderboard);
   }
   await showFully(pass);
-  await pass.click().then(()=>expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeEnabled());
+  await pass.click();
+  await confirmPassAndPlay(page).then(()=>expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeEnabled());
   await expect(page).toHaveURL(/\/match\/[a-z]+$/);
   const savedId=await currentMatchId(page);
   let release!:()=>void,started!:()=>void;
@@ -1025,7 +1066,8 @@ test('a full legacy browser cache is evicted automatically while durable saves a
   const first=page.getByRole('button',{name:'Cell 1',exact:true});
   const next=page.getByRole('button',{name:'Cell 2',exact:true});
   const mark=page.getByTestId('game-stage').getByRole('img',{name:'X',exact:true});
-  await pass.click().then(()=>expect(first).toBeEnabled());
+  await pass.click();
+  await confirmPassAndPlay(page).then(()=>expect(first).toBeEnabled());
   await expect(first).toBeInViewport({ratio:1});
   await first.click().then(()=>expectPaintedMarks(page,1));
   await expect(first).toHaveCount(0);
@@ -1124,7 +1166,8 @@ test('bundled public-state game is playable offline without handoffs, persists, 
 test('a genuinely finished local draw stays translated offline in detail and match list',async({page,context},info)=>{
   const start=page.getByRole('button',{name:'Pass and play',exact:true});
   await page.goto('/portal#local').then(()=>expect(start).toBeEnabled());
-  await start.click().then(()=>expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeEnabled());
+  await start.click();
+  await confirmPassAndPlay(page).then(()=>expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeEnabled());
   const moves=[1,2,3,5,4,6,8,7,9];
   for(const [index,cell] of moves.entries()){
     const target=page.getByRole('button',{name:`Cell ${cell}`,exact:true});

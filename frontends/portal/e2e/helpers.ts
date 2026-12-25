@@ -8,6 +8,11 @@ export function chooseComputerDifficulty(page: Page, difficulty: 'Easy' | 'Mediu
     .getByRole('button',{name:difficulty,exact:true}).click();
 }
 
+export function confirmPassAndPlay(page: Page) {
+  return page.getByRole('dialog',{name:'Pass and play',exact:true})
+    .getByRole('button',{name:'Start match',exact:true}).click();
+}
+
 // A change to a page.route fixture never reaches the server's write path.
 // Send its wakeup through the browser socket and let the app reread the route.
 export async function mockLiveChange(page:Page, topic:'build'|'chat') {

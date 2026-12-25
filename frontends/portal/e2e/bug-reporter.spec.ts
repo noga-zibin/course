@@ -1,5 +1,5 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
-import {showFully,selectDrawerItem,checkDrawer,createGame,createUser,E2E_ADMIN_HEADERS,loginAs,uniqueName} from './helpers';
+import {confirmPassAndPlay,showFully,selectDrawerItem,checkDrawer,createGame,createUser,E2E_ADMIN_HEADERS,loginAs,uniqueName} from './helpers';
 import {test,expect} from '@playwright/test';
 import {verifiedSignInFixtures,logoutAndSignIn} from './auth-fixtures';
 
@@ -409,6 +409,7 @@ test('captures the match and header before opening and sends real screenshot wit
   await page.goto('/portal#local');
   await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveAccessibleDescription(account.display_name));
   await page.getByRole('button',{name:'Pass and play',exact:true}).click();
+  await confirmPassAndPlay(page);
   await expect(page.getByTestId('game-stage')).toBeVisible();await expect(page.getByTestId('drawer-items')).toHaveCount(0);await expect(bug).toBeVisible();
   const menu=page.getByTestId('match-menu-button');
   await menu.click();
