@@ -469,15 +469,18 @@ test('pass-and-play replay keeps each private hand attributed to its frame viewe
   await expect(third).toBeFocused();
   await expect.poll(()=>third.evaluate((input:HTMLInputElement)=>
     input.value.slice(input.selectionStart??0,input.selectionEnd??0))).toBe('Player 3');
+  await names.first().fill('Alex Rivera');
   await confirmPassAndPlay(page).then(()=>expect(page.getByRole('button',{name:'I’m ready',exact:true})).toBeVisible());
   await expect(page.getByRole('dialog',{name:'Pass and play',exact:true})).toHaveCount(0);
   await expect(page).toHaveURL(/#match=local-/);
   const id=new URLSearchParams(new URL(page.url()).hash.slice(1)).get('match')!;
   const ready=page.getByRole('button',{name:'I’m ready',exact:true});
-  await expect(ready).toBeVisible();
+  const openingPlayer=page.getByRole('heading',{name:'Alex Rivera should hold the device',exact:true});
+  await expect(openingPlayer).toBeVisible();
+  await expect(page.getByText('Everyone else should look away.',{exact:true})).toBeVisible();
   await expect(page.getByTestId('game-stage')).toHaveCount(0);
   await page.reload().then(()=>expect(ready).toBeVisible());
-  await expect(ready).toBeVisible();
+  await expect(openingPlayer).toBeVisible();
   await expect(page.getByTestId('game-stage')).toHaveCount(0);
   await expect(ready).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('private-handoff-1.png')});
@@ -493,7 +496,6 @@ test('pass-and-play replay keeps each private hand attributed to its frame viewe
       if(seat===1){await reloadMatch(page,id,'handoff');await expect(page.getByRole('button',{name:'I’m ready',exact:true})).toBeVisible();await expect(page.getByTestId('game-stage')).toHaveCount(0);}
       await expect(page.getByText(`Finished turn ${seat}.`,{exact:true})).toBeVisible();
       await expect(page.getByText(/^Hand belongs to/)).toHaveCount(0);
-      // The covers differ only by the viewer and finished-turn labels.
       await expect(ready).toBeInViewport({ratio:1});
       await page.screenshot({path:info.outputPath(`private-handoff-${seat+1}.png`)});
       await ready.click();
