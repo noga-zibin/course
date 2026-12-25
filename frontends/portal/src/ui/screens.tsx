@@ -1,4 +1,5 @@
 import {TournamentMode} from './Tournament';
+import {playModeVisible} from '../core/presentation';
 import type {ComputerDifficulty} from '../core/computer-difficulty';
 import {ComputerDifficultyDialog} from './ComputerDifficulty';
 import {PassAndPlayDialog} from './PassAndPlay';
@@ -251,7 +252,8 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
   const [beginPlayFocus,setBeginPlayFocus]=useState(false);
   const playModeY=useRef(0);
   const bracketScope=JSON.stringify([p.baseUrl,p.account?.id,game?.id]);
-  const bracketGameId=game?.allowed_player_counts.some(count=>count>1)?game.id:null;
+  const showRandom=playModeVisible(p.presentation,game?.game_code,'randomOpponent');
+  const bracketGameId=showRandom&&game?.allowed_player_counts.some(count=>count>1)?game.id:null;
   useEffect(()=>{
     if(!p.account||!p.network||!bracketGameId)return;
     let current=true;
@@ -318,8 +320,13 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
   const computerAllowed=game.supported_match_kinds?.includes('computer')??true;
   const passAllowed=game.supported_match_kinds?.includes('pass_and_play')??true;
   const onlineAllowed=game.supported_match_kinds?.includes('multiplayer')??true;
-  const communityAllowed=game.renderer_type!=='html'&&(solo?passAllowed:onlineAllowed);
-  const canChoose=(mode:PlayMode)=>mode==='community'?communityAllowed:mode==='pass'?passAllowed:!solo&&(mode==='computer'?computerAllowed:onlineAllowed);
+  const communityAllowed=game.renderer_type!=='html'&&(solo?passAllowed:onlineAllowed)&&
+    playModeVisible(p.presentation,game.game_code,'communityMatch');
+  const randomAllowed=onlineAllowed&&!solo&&showRandom;
+  const tournamentAllowed=game.renderer_type!=='html'&&onlineAllowed&&counts.includes(2)&&
+    playModeVisible(p.presentation,game.game_code,'tournament');
+  const canChoose=(mode:PlayMode)=>mode==='community'?communityAllowed:mode==='random'?randomAllowed:
+    mode==='pass'?passAllowed:!solo&&(mode==='computer'?computerAllowed:onlineAllowed);
   const columns=width>=1160?4:width>=600?2:1;
   const modeCard=columns>1?s.modeCard:undefined;
   const computerTitle=copyText('Play against the computer');
@@ -383,7 +390,7 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
         {!p.network&&!game.server_code&&<Copy small muted>{copyText("Connect once to download this game before playing offline.")}</Copy>}
         <View style={s.modeAction}><Button disabled={Boolean(starting)} onPress={()=>chooseMode('pass')}>{solo?copyText('Start game'):passTitle}</Button></View>
     </Card>,
-    onlineAllowed&&!solo&&<Card key="random" testID="play-random" style={modeCard}><Title small>{randomLabel}</Title><Copy muted>{randomHint}</Copy>
+    randomAllowed&&<Card key="random" testID="play-random" style={modeCard}><Title small>{randomLabel}</Title><Copy muted>{randomHint}</Copy>
         <View style={s.modeAction}><Button disabled={Boolean(starting)||!p.network} onPress={()=>chooseMode('random')}>{starting==='random'?copyText('Finding a match…'):randomLabel}</Button></View>
     </Card>,
     communityAllowed&&<Card key="community" testID="play-community" style={modeCard}>
@@ -391,7 +398,7 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
         <Copy muted>{copyText('Play one shared match with everyone. The first legal move from your seat’s players counts.')}</Copy>
         <View style={s.modeAction}><Button disabled={Boolean(starting)||!p.network} onPress={()=>chooseMode('community')}>{starting==='community'?copyText('Opening match…'):copyText('Community match')}</Button></View>
     </Card>,
-    communityAllowed&&onlineAllowed&&counts.includes(2)&&game.game_code&&
+    tournamentAllowed&&game.game_code&&
       <TournamentMode key="tournament" code={game.game_code}/>,
   ].filter(Boolean);
   if(walkthroughOpen){

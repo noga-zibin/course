@@ -46,7 +46,7 @@ import {followsEnd} from './useScrollAtEnd';
 import {formatActivityTimestamp} from './activity-timestamp';
 import {chatBubble,useChatDays,useToday} from './ChatTranscript';
 
-type Room={id:string;title:string;members:Record<string,string>};
+type Room={id:string;title:string;members:Record<string,string>;prize?:string};
 type Item={id:string;stamp:number;room:Room;sender:string;kind:'text'|'match'|'audio'|'video'|'photo'|'movie'|'file';text:string;match_event?:'joined'|'invited'|'rematch';match_id?:string;game_name?:string;pageIndex?:number;status?:'delivered'|'read'|'pending'|'sent'};
 type ListSummary={room:string;unread:number;muted:boolean;latest:string|null;sender:string|null;status?:Item['status'];title?:string};
 type Communication={allowed:boolean;peers:Record<string,boolean>;blocked_by_you?:string[]};
@@ -90,6 +90,8 @@ function useFeed(path:string,scope:string,inbox=false,selectedRoom?:string){
       if(messages.length)await api('POST','/messenger/acknowledge',{state:'delivered',messages});
     };
     const persist=()=>{
+      // The authenticated prize thread can contain a one-time claim code.
+      if(!inbox&&(state.room?.prize||state.items.some(item=>item.room.prize)))return;
       // Retain complete recent pages, so Earlier messages can resume at their exact boundary.
       let saved=state;
       if(state.items.length>120){
@@ -662,7 +664,7 @@ function Thread({onPreview,onPageBack,matchReactionId,shared,removeShared,reveal
           style={{flex:1}} nameStyle={{fontWeight:'800'}}/>
         {muted&&<NavigationGlyph kind="bellOff" color={colors.muted} size={16}/>}
       </Pressable>
-      {!compactMatchChat&&(menu||matchNavigation)&&openAgent&&<ChatIcon label={copyText('Personal agent')} onPress={()=>openAgent(room.id)}><AgentMark/></ChatIcon>}
+      {!room.prize&&!compactMatchChat&&(menu||matchNavigation)&&openAgent&&<ChatIcon label={copyText('Personal agent')} onPress={()=>openAgent(room.id)}><AgentMark/></ChatIcon>}
       {canChat&&!compactMatchChat&&<><ChatIcon label={copyText('Audio call')} onPress={()=>run(()=>send('audio'))}><NavigationGlyph kind="calls"/></ChatIcon>
       <ChatIcon label={copyText('Video call')} onPress={()=>run(()=>send('video'))}><NavigationGlyph kind="video"/></ChatIcon></>}
       {matchNavigation&&<MatchChatFullscreen navigation={matchNavigation}/>}

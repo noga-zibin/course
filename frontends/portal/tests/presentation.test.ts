@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {drawerItems, menuBadgeCount, presentation} from '../src/core/presentation';
+import {drawerItems, menuBadgeCount, playModeVisible, presentation} from '../src/core/presentation';
 
 test('menu total includes visible rows and pinned approvals once',()=>{
   const state={
@@ -26,4 +26,20 @@ test('remote order supports partial lists and ignores unknown, hidden and repeat
   assert.equal(result.showSearch,true);
   assert.equal(result.carouselPageSize,16);
   assert.deepEqual(presentation({menu:'unknown',hidden:drawerItems,carouselPageSize:9999}),presentation(null));
+});
+test('play mode visibility inherits global values and overrides only the named game and mode',()=>{
+  const config=presentation({
+    playModes:{randomOpponent:false,communityMatch:true,tournament:false},
+    gamePlayModes:{
+      'tic-tac-toe':{randomOpponent:true,communityMatch:false,tournament:'ignored'},
+      'another-game':{tournament:true},
+    },
+  });
+  assert.equal(playModeVisible(config,'tic-tac-toe','randomOpponent'),true);
+  assert.equal(playModeVisible(config,'tic-tac-toe','communityMatch'),false);
+  assert.equal(playModeVisible(config,'tic-tac-toe','tournament'),false);
+  assert.equal(playModeVisible(config,'another-game','tournament'),true);
+  assert.equal(playModeVisible(config,'another-game','randomOpponent'),false);
+  assert.equal(playModeVisible(config,undefined,'communityMatch'),true);
+  assert.equal(playModeVisible(presentation(null),'tic-tac-toe','tournament'),true);
 });

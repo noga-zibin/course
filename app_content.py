@@ -1,17 +1,20 @@
 """Public app presentation from Firestore. No code, URLs or permissions come from these documents."""
 import logging
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from game_platform import i18n
 from game_platform.game_catalog import game_categories, COMPUTED_CATEGORIES
+from game_platform.game_codes import GAME_CODE_PATTERN, MAX_GAME_CODE_LENGTH
 
 logger = logging.getLogger(__name__)
 MENU = ("games", "build", "matches", "chats", "calls", "daily-seed", "streak", "leaderboard",
         "record", "notifications", "store", "account", "approvals")
 BASE = {row.id: row.title for row in game_categories()}
+PlayMode = Literal["randomOpponent", "communityMatch", "tournament"]
+GameCode = Annotated[str, Field(pattern=GAME_CODE_PATTERN, max_length=MAX_GAME_CODE_LENGTH)]
 
 
 class Row(BaseModel):
@@ -51,6 +54,8 @@ class Portal(BaseModel):
     showProposal: bool = True
     showFavorites: bool = True
     showRecent: bool = True
+    playModes: dict[PlayMode, bool] = Field(default_factory=dict)
+    gamePlayModes: dict[GameCode, dict[PlayMode, bool]] = Field(default_factory=dict)
     carouselPageSize: int = Field(default=10, ge=4, le=40)
     categories: list[Row] = Field(default_factory=lambda: [Row(id=k, title=v) for k, v in BASE.items()],
                                   min_length=1, max_length=64)

@@ -17,6 +17,8 @@ def test_settings_change_without_rebuilding_app_or_exposing_other_documents(monk
     content = app_content.Content(Mock(), "sample")
     content.apply(SimpleNamespace(id="portal", update_time=1, to_dict=lambda: {
         "menu": ["matches", "games"], "hidden": ["calls"], "showProposal": False,
+        "playModes": {"tournament": False, "randomOpponent": False},
+        "gamePlayModes": {"tic-tac-toe": {"tournament": True, "communityMatch": False}},
         "categories": [
             {"id": "together", "title": "Together", "titles": {"es": "Juntos"}, "sources": ["board", "cards"]},
             {"id": "popular", "title": "Popular Games", "visible": False},
@@ -25,12 +27,16 @@ def test_settings_change_without_rebuilding_app_or_exposing_other_documents(monk
     settings = api.ok("GET", "/storage/capabilities")["portal"]
     assert settings["menu"] == ["matches", "games"] and settings["hidden"] == ["calls"]
     assert not settings["showProposal"]
+    assert settings["playModes"] == {"tournament": False, "randomOpponent": False}
+    assert settings["gamePlayModes"] == {"tic-tac-toe": {"tournament": True, "communityMatch": False}}
     assert api.ok("GET", "/v2/games/carousels") == [
         {"id": "together", "title": "Together", "titles": {"es": "Juntos"}, "custom": True, "has_games": False}]
     assert api.ok("GET", "/v2/games/carousels/together")["items"] == []
     assert api.client.get("/me/feedback-approvals").status_code == 401
     for bad in [{"menu": ["https://outside.invalid"]}, {"hidden": ["store", "store"]},
-                {"carouselPageSize": 10000}, {"private": "not public"}, {"categories": []}]:
+                {"carouselPageSize": 10000}, {"private": "not public"}, {"categories": []},
+                {"playModes": {"invalid": False}}, {"playModes": {"tournament": "false"}},
+                {"gamePlayModes": {"not/a/code": {"communityMatch": False}}}]:
         with pytest.raises(ValueError):
             content.apply(SimpleNamespace(id="portal", update_time=2, to_dict=lambda: bad))
         assert api.ok("GET", "/storage/capabilities")["portal"] == settings

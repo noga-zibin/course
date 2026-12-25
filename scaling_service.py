@@ -9,6 +9,7 @@ import secrets
 import threading
 import time
 from dataclasses import replace
+from typing import cast
 from pydantic import TypeAdapter
 from game_platform import tournament
 from game_platform.models import Match, User, UserNotification
@@ -611,6 +612,9 @@ class ScalablePlatform(GamePlatform):
 
     def run_due_jobs(self, limit=10):
         from google.cloud.firestore_v1.base_query import FieldFilter
+        from game_platform.query_store import QueryStore
+
+        store = cast(QueryStore, self._store)
 
         # Job due times are written on the platform clock (turn deadlines,
         # computer-move delays), so due-ness is measured on that same clock.
@@ -648,9 +652,9 @@ class ScalablePlatform(GamePlatform):
                         continue
                     if job.get("kind") == "tournament":
                         tournament.advance(self, job["tournament_id"])
-                        final = self._store.raw_get(doc.reference)
+                        final = store.raw_get(doc.reference)
                         if final and final.get("lease") == token:
-                            self._store.raw_put(doc.reference, None)
+                            store.raw_put(doc.reference, None)
                         continue
                     row = self._store.raw_get(
                         self._store.ref("matches", job["match_id"])

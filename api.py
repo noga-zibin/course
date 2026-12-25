@@ -20,6 +20,7 @@ from typing import Annotated, Final, Literal
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from game_platform import tournament
+from game_platform.query_store import QueryStore
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
@@ -2365,10 +2366,11 @@ def match_community_by_code(
     return _match_out(platform, match, caller_id=caller_id)
 
 
-def _tournament_store(platform: GamePlatform):
-    if not getattr(platform._store, "scalable", False):
+def _tournament_store(platform: GamePlatform) -> QueryStore:
+    store = platform._store
+    if not isinstance(store, QueryStore):
         raise HTTPException(503, "Tournaments require query storage")
-    return platform._store
+    return store
 
 
 @router.get("/tournaments/{game_code}")
@@ -2376,15 +2378,21 @@ def tournament_status(game_code: str, platform: Platform, caller_id: OptionalCal
                       response: Response, edition: Annotated[str | None, Query(pattern=r"^[a-f0-9]{32}$")] = None):
     response.headers["Cache-Control"] = "private, no-store"
     store = _tournament_store(platform)
+    row = tournament.find(store, game_code, edition)
+    if row:
+        return tournament.view(store, row, caller_id)
+    if edition:
+        raise NotFoundError("tournament not found")
     game, _ = _community_game(platform, game_code, 2)
-    return tournament.view(store, game, edition, caller_id)
+    return {"name": game.name, "status": "closed", "capacity": tournament.CAPACITY,
+            "entry_tokens": tournament.ENTRY}
 
 
 @router.post("/tournaments/{game_code}/enter")
 def tournament_enter(game_code: str, body: tournament.EntryRequest, platform: Platform, caller_id: CallerId):
     _tournament_store(platform)
-    game, _ = _community_game(platform, game_code, 2)
-    return tournament.registration(platform, game.id, caller_id, body)
+    _community_game(platform, game_code, 2)
+    return tournament.registration(platform, game_code, caller_id, body)
 
 
 @router.post("/admin/tournaments/gift-cards")
@@ -3172,8 +3180,14 @@ def community_match_page(
 
 @router.api_route("/tournament/{game_code}", methods=["GET", "HEAD"], include_in_schema=False)
 def tournament_page(game_code: str, request: Request, platform: Platform) -> HTMLResponse:
-    game, _ = _community_game(platform, game_code, 2)
-    return _portal_link_page(request, f"{game.name} Tournament on BuildPlay",
+    store = platform._store
+    row = tournament.find(store, game_code) if isinstance(store, QueryStore) else None
+    if row:
+        name = row["name"]
+    else:
+        game, _ = _community_game(platform, game_code, 2)
+        name = game.name
+    return _portal_link_page(request, f"{name} Tournament on BuildPlay",
                              "See the tournament rules, schedule and bracket.")
 
 
@@ -4050,7 +4064,7 @@ def create_app(
     install_game_builder(app, codex_user=game_builder_codex_user, origin=game_builder_origin,
                          api_key=game_builder_api_key, credit_monitor=game_builder_credit_monitor,
                          usage=agent_usage)
-    platform._tournament_review_key = game_builder_api_key
+    app.state.platform._tournament_review_key = game_builder_api_key
     from game_platform.personal_agent import install as install_personal_agent
     install_personal_agent(app, game_builder_codex_user, api_key=game_builder_api_key,
                            credit_monitor=game_builder_credit_monitor, usage=agent_usage)

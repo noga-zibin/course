@@ -5971,7 +5971,12 @@ class GamePlatform:
             match = self._get_match(match_id)
             self._check_match_viewer(match, caller_id)
             if match.tournament_id:
-                row = self._store.raw_get(self._store.ref("tournaments", match.tournament_id))
+                from game_platform.query_store import QueryStore
+
+                store = self._store
+                if not isinstance(store, QueryStore):
+                    raise ForbiddenError("this tournament match is unavailable")
+                row = store.raw_get(store.ref("tournaments", match.tournament_id))
                 if not row or row["status"] not in ("playing", "paused"):
                     raise ForbiddenError("this tournament match is closed")
                 opponents = [self._opponent_account(seat.user_id or "") for seat in match.seats]

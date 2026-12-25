@@ -1,6 +1,7 @@
 import React, {useEffect, useState} from 'react';
 import {View} from 'react-native';
 import {copyText} from '../platform/i18n';
+import {shareInvite} from '../platform/share';
 import {tournamentPath, type TournamentLink} from '../core/links';
 import {Button, Card, Copy, Notice, Row, Title} from './components';
 import {useApp} from './context';
@@ -20,23 +21,23 @@ function endpoint(code:string, edition?:string) {
 
 function startTime(value:string) {
   return new Intl.DateTimeFormat(undefined,{
-    timeZone:'America/New_York',month:'short',day:'numeric',hour:'numeric',
+    month:'short',day:'numeric',hour:'numeric',
     minute:'2-digit',timeZoneName:'short',
   }).format(new Date(value));
 }
 
 export function TournamentMode({code}:{code:string}) {
   const {p,openTournament}=useApp();
-  const [available,setAvailable]=useState(false);
+  const [availableCode,setAvailableCode]=useState<string>();
   useEffect(()=>{
     if(!p.network)return;
     let active=true;
     void p.actions.request('GET',endpoint(code),undefined,'inline').then((row:Tournament)=>{
-      if(active)setAvailable(Boolean(row.id));
+      if(active&&typeof row.status==='string')setAvailableCode(code);
     }).catch(()=>{});
     return ()=>{active=false;};
   },[p.actions,p.network,code]);
-  if(!available||!openTournament)return null;
+  if(availableCode!==code||!openTournament)return null;
   return <Card testID="play-tournament" style={{gap:8}}>
     <Title small>{copyText('Tournament')}</Title>
     <Copy muted>{copyText('64 players · 300 tokens to enter · $20 Amazon gift card')}</Copy>
@@ -45,7 +46,7 @@ export function TournamentMode({code}:{code:string}) {
 }
 
 export function TournamentPage({target,watch}:{target:TournamentLink;watch:(code:string)=>void}) {
-  const {p,openAccount}=useApp();
+  const {p,openAccount,run,notifyStatus}=useApp();
   const [row,setRow]=useState<Tournament>();
   const [error,setError]=useState('');
   const [confirm,setConfirm]=useState(false);
@@ -69,6 +70,7 @@ export function TournamentPage({target,watch}:{target:TournamentLink;watch:(code
     try{
       await p.actions.request('POST',endpoint(target.id)+'/enter',{tournament_id:row.id,accept_rules:true},'inline');
       setRow(await p.actions.request('GET',path,undefined,'inline'));
+      void p.actions.refreshProfile().catch(()=>{});
       setConfirm(false);
     }catch(reason){
       setError(reason instanceof Error?reason.message:String(reason));
@@ -90,6 +92,10 @@ export function TournamentPage({target,watch}:{target:TournamentLink;watch:(code
       {row?.start&&<Copy>{copyText('First matches: {v0}',{v0:startTime(row.start)})}</Copy>}
       {row?.champion&&<Copy>{copyText('Winner: {v0}',{v0:row.champion})}</Copy>}
       {row?.entered&&<Copy>{copyText('You’re entered.')}</Copy>}
+      {row&&<Row><Button compact secondary onPress={()=>void run(async()=>{
+        const url=new URL(tournamentPath(target.id,row.id),p.baseUrl).href;
+        if(await shareInvite(url)==='copied')notifyStatus(copyText('Tournament link copied.'));
+      })}>{copyText('Share tournament')}</Button></Row>}
       {error&&<Notice error>{error}</Notice>}
       {row?.status==='registration'&&!row.entered&&!target.edition&&
         (!row.registered_account?<Row><Button onPress={openAccount}>{copyText('Sign in to enter')}</Button></Row>:
@@ -102,7 +108,7 @@ export function TournamentPage({target,watch}:{target:TournamentLink;watch:(code
       <Title small>{copyText('Rules')}</Title>
       <Copy>{copyText('Sign in with a linked account to enter. Registration closes when all 64 places are filled.')}</Copy>
       <Copy>{copyText('One knockout round per day for six days. Rounds start at 12:00 p.m. EST (17:00 UTC year-round). Each turn has a 60-second limit.')}</Copy>
-      <Copy>{copyText('A draw is replayed with swapped seats up to twice. Unresolved pairings pause for review. Running out of time or resigning forfeits the match when the other player can advance.')}</Copy>
+      <Copy>{copyText('The first-round bracket is drawn when registration closes. A draw is replayed with swapped seats up to twice. Unresolved pairings pause for review. Running out of time or resigning forfeits the match when the other player can advance.')}</Copy>
       <Copy>{copyText('One entry per person. Play every match to win. Bots, personal agents, outside coaching, alternate accounts, collusion and intentional losses are prohibited.')}</Copy>
       <Copy>{copyText('Anyone can watch. Signed-in spectators can message players subject to their chat settings. Keep messages free of coaching and harassment.')}</Copy>
       <Copy>{copyText('After an integrity review, BuildPlay sends the prize to the winner in a private chat. Suspicious results may delay delivery.')}</Copy>
