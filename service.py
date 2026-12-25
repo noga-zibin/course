@@ -6044,7 +6044,9 @@ class GamePlatform:
                     return False
                 if match.token_pot:
                     raise ConflictError("an ongoing paid match requires an individual leave preview")
-                left = self.leave_match(caller_id=caller_id, match_id=match_id)
+                self.leave_match(caller_id=caller_id, match_id=match_id)
+                # Reload the persisted move history before writing visibility.
+                left = self._get_match(match_id)
                 self._save(replace(left, hidden_for_user_ids=left.hidden_for_user_ids | {caller_id}))
                 self._remove_match_notifications(match_id, (caller_id,))
             return True

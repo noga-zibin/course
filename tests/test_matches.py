@@ -437,7 +437,7 @@ def test_bulk_remove_keeps_match_specific_permissions_and_rejects_stale_selectio
 def test_remove_ongoing_category_leaves_free_matches_and_preserves_paid_matches(api: Api) -> None:
     alice, bob = api.new_user("Alice", tokens=10), api.new_user("Bob", tokens=10)
     game = api.new_game(owner=alice, allowed_player_counts=(2,))
-    free = api.new_match(owner=alice, game_id=game, joiners=[bob], start=True)
+    free = api.new_match(owner=alice, game_id=game, joiners=[bob])
     paid = api.ok(
         "POST", "/matches", as_user=alice,
         json={"game_id": game, "bet_per_player": 2, "target_player_count": 2},
