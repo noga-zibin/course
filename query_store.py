@@ -2004,8 +2004,8 @@ class QueryStore:
         row = self.raw_get(self.ref("game_codes", code))
         return row["game_id"] if row else None
 
-    def _reserve_game_code(self, game: Game) -> Game:
-        code = choose_game_code(game, self.game_id_by_code)
+    def _reserve_game_code(self, game: Game, *, requested: str | None = None) -> Game:
+        code = choose_game_code(game, self.game_id_by_code, requested=requested)
         self.raw_put(self.ref("game_codes", code), {"game_id": game.id})
         return replace(game, game_code=code)
 
@@ -2038,7 +2038,7 @@ class QueryStore:
                 retry_transaction(self, lambda: migrate(game.id))
         self.raw_put(marker, {"complete": True})
 
-    def add_game_version(self, game: Game) -> Game:
+    def add_game_version(self, game: Game, *, requested_game_code: str | None = None) -> Game:
         with self.atomic():
             current = self.get_game(game.id)
             if game.version != (current.version + 1 if current else 1):
@@ -2046,7 +2046,7 @@ class QueryStore:
             if current and current.game_code:
                 game = replace(game, game_code=current.game_code)
             else:
-                allocated = self._reserve_game_code(current or game)
+                allocated = self._reserve_game_code(current or game, requested=requested_game_code)
                 game = replace(game, game_code=allocated.game_code)
             self._put("game_versions", f"{game.id}@{game.version}", game)
             self._put("games", game.id, game)

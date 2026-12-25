@@ -18,10 +18,12 @@ class GameCodeTaken(ValueError):
     pass
 
 
-def choose_game_code(game: Game, owner_of: Callable[[str], str | None]) -> str:
+def choose_game_code(
+    game: Game, owner_of: Callable[[str], str | None], *, requested: str | None = None,
+) -> str:
     """Allocate a readable code while keeping every previous reservation."""
-    if game.game_code is not None:
-        code = game.game_code
+    if requested is not None:
+        code = requested
         if len(code) > MAX_GAME_CODE_LENGTH or not re.fullmatch(GAME_CODE_PATTERN, code):
             raise InvalidGameCode("game_code must contain lowercase letters, numbers and single hyphens")
         if owner_of(code) not in (None, game.id):

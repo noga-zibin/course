@@ -2323,7 +2323,6 @@ class GamePlatform:
                 id=self._new_id(),
                 version=1,
                 name=name,
-                game_code=game_code,
                 description=description,
                 alternative_names=alternative_names,
                 hidden_alternative_names=hidden_alternative_names,
@@ -2341,7 +2340,7 @@ class GamePlatform:
                 updated_at=now,
             )
             try:
-                return self._store.add_game_version(game)
+                return self._store.add_game_version(game, requested_game_code=game_code)
             except GameCodeTaken as exc:
                 raise ConflictError(str(exc)) from exc
             except InvalidGameCode as exc:

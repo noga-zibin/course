@@ -277,9 +277,9 @@ class SavingStore:
             self._inner.delete_user(user_id)
             self._set_dirty()
 
-    def add_game_version(self, game: Game) -> Game:
+    def add_game_version(self, game: Game, *, requested_game_code: str | None = None) -> Game:
         with self._lock:
-            game = self._inner.add_game_version(game)
+            game = self._inner.add_game_version(game, requested_game_code=requested_game_code)
             self._set_dirty()
             return game
 

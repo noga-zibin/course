@@ -134,7 +134,7 @@ class Store(Protocol):
         """Removes a user. Callers move the user's data elsewhere first."""
         ...
 
-    def add_game_version(self, game: Game) -> Game:
+    def add_game_version(self, game: Game, *, requested_game_code: str | None = None) -> Game:
         """Store a new version, allocating the game's code on its first version."""
         ...
 
@@ -526,7 +526,7 @@ class InMemoryStore:
             # the surviving versions keep their numbers on reload.
             while len(versions) < game.version - 1:
                 versions.append(None)
-            store.add_game_version(replace(game, deleted=False))
+            store.add_game_version(replace(game, deleted=False), requested_game_code=game.game_code)
         for user in snapshot.users:
             if not user.replaced_by_user_id:
                 for game_id in user.created_game_ids:
@@ -860,15 +860,16 @@ class InMemoryStore:
             if not user_ids:
                 del self._user_ids_by_linked_account[account_key]
 
-    def add_game_version(self, game: Game) -> Game:
+    def add_game_version(self, game: Game, *, requested_game_code: str | None = None) -> Game:
         versions = self._game_versions.get(game.id, [])
         assert game.version == len(versions) + 1, (game.id, game.version)
         latest = self._latest_version(game.id)
         if latest is not None:
             game = replace(game, creator_user_id=latest.creator_user_id, game_code=latest.game_code)
-        code = choose_game_code(game, self._game_codes.get)
-        self._game_codes[code] = game.id
-        game = replace(game, game_code=code)
+        else:
+            code = choose_game_code(game, self._game_codes.get, requested=requested_game_code)
+            self._game_codes[code] = game.id
+            game = replace(game, game_code=code)
         versions.append(game)
         self._game_versions[game.id] = versions
         return game
