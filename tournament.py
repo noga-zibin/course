@@ -269,6 +269,7 @@ def start_match(platform, row, pair, index):
         created_at=now, updated_at=now, seed=platform._new_seed(), seed_version=3,
         turn_seconds=timing.turn_seconds,
         time_banks_ms=(bank * 1000,) * 2 if bank is not None else (),
+        player_turn_starts=(None, None) if "timing" in row else (),
         increment_seconds=timing.increment_seconds, delay_seconds=timing.delay_seconds,
         seats=tuple(Seat(player_index=i, kind="human", user_id=user.id,
                          logic_player_id=f"{match_id}:seat:{i}") for i, user in enumerate(users)),
@@ -387,18 +388,22 @@ def advance(platform, tournament_id):
         store.raw_put(ref, row)
         return
 
-    running = False
-    next_check = now + dt.timedelta(seconds=10)
+    next_check = None
     retry_pair = None
     for pair in day["pairs"]:
         if pair.get("done"):
             continue
         record = pair["matches"][-1]
+        checking_in = "ready_by" in record and not record.get("started") and not record["result"]
+        if checking_in and len(record["ready"]) < 2 and now < record["ready_by"]:
+            next_check = min(next_check or record["ready_by"], record["ready_by"])
+            continue
         match = store.get_match(record["id"])
         if match is None:
             record["result"] = "missing"
             continue
-        if match.status == "waiting_for_players" and "ready_by" in record:
+        no_show = False
+        if match.status == "waiting_for_players" and checking_in:
             if len(record["ready"]) == 2:
                 game = store.get_game_version(match.game_id, match.game_version)
                 if game is None or not game.server_code:
@@ -410,14 +415,12 @@ def advance(platform, tournament_id):
                     queue(platform, tournament_id, now)
                 store.raw_put(ref, row)
                 return
-            if now < record["ready_by"]:
-                next_check = min(next_check, record["ready_by"])
-                running = True
-                continue
             match = close_check_in(platform, match, record)
             record["result"] = "no_show"
+            no_show = True
         if match.status != "over":
-            running = True
+            poll_at = now + dt.timedelta(seconds=10)
+            next_check = min(next_check or poll_at, poll_at)
             continue
         winner = match_winner(match)
         if winner:
@@ -430,6 +433,10 @@ def advance(platform, tournament_id):
             pair["done"] = True
         elif record["result"] != "no_show" and len(pair["matches"]) < 3 and now < next_start(day["start"]):
             retry_pair = retry_pair or pair
+        if no_show:
+            queue(platform, tournament_id, now)
+            store.raw_put(ref, row)
+            return
 
     if retry_pair is not None:
         try:
@@ -439,7 +446,7 @@ def advance(platform, tournament_id):
             alert(platform, row, "Tournament paused", "A tournament replay could not start. Check the bracket.")
         else:
             queue(platform, tournament_id, now)
-    elif running:
+    elif next_check is not None:
         queue(platform, tournament_id, next_check)
     elif not all(p.get("done") for p in day["pairs"]):
         row["status"] = "paused"

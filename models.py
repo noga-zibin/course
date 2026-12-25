@@ -738,7 +738,7 @@ class Match:
     turn_started_at: dt.datetime | None = None
     # Tournament banks hold the balance at the start of each seat's clock.
     time_banks_ms: tuple[int, ...] = ()
-    bank_turn_starts: tuple[dt.datetime | None, ...] = ()
+    player_turn_starts: tuple[dt.datetime | None, ...] = ()
     increment_seconds: int = 0
     delay_seconds: int = 0
     # Seats that ran out of time, oldest first; their people can still watch.
@@ -826,29 +826,30 @@ class Match:
                     and self.bet_per_player and self.reserved_for_user_ids)
 
     def bank_deadline(self, player_index: int) -> dt.datetime | None:
-        if self.status != "ongoing" or not self.bank_turn_starts:
+        if self.status != "ongoing" or not self.time_banks_ms or not self.player_turn_starts:
             return None
-        started = self.bank_turn_starts[player_index]
+        started = self.player_turn_starts[player_index]
         if started is None:
             return None
         return started + dt.timedelta(
             milliseconds=self.time_banks_ms[player_index], seconds=self.delay_seconds
         )
 
-    def banked_turn_deadline(self, player_index: int) -> dt.datetime | None:
+    def player_turn_deadline(self, player_index: int) -> dt.datetime | None:
         deadline = self.bank_deadline(player_index)
-        started = self.bank_turn_starts[player_index] if self.bank_turn_starts else None
-        if deadline is not None and started is not None and self.turn_seconds is not None:
-            return min(deadline, started + dt.timedelta(seconds=self.turn_seconds))
+        started = self.player_turn_starts[player_index]
+        if started is not None and self.turn_seconds is not None:
+            cap = started + dt.timedelta(seconds=self.turn_seconds)
+            return min(cap, deadline) if deadline is not None else cap
         return deadline
 
     @property
     def turn_deadline(self) -> dt.datetime | None:
         """When the human seats with the turn run out of time: only in an ongoing speed
         match where a human has the turn (computers never time out)."""
-        if self.time_banks_ms:
+        if self.status == "ongoing" and self.player_turn_starts:
             return min((deadline for i in self.turn_of_player_indices or ()
-                        if (deadline := self.banked_turn_deadline(i)) is not None), default=None)
+                        if (deadline := self.player_turn_deadline(i)) is not None), default=None)
         if (
             self.turn_seconds is None
             or self.turn_started_at is None

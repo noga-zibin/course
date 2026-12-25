@@ -2125,7 +2125,7 @@ def test_private_media_survives_migration_and_new_worker(store, tmp_path):
     assert cold.raw_get(cold.ref("storage_usage", owner))["media_bytes"] == len(new) + len(data)
 
 
-@pytest.mark.parametrize("mode", ["default", "increment", "delay", "one-no-show", "both-no-show"])
+@pytest.mark.parametrize("mode", ["default", "increment", "delay", "simultaneous", "one-no-show", "both-no-show"])
 def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch, mode):
     """Use a two-place edition to exercise the entire paid flow in one round."""
     import datetime as dt
@@ -2175,6 +2175,8 @@ def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch, mo
         timing = tournament.TournamentTiming(bank_seconds=9, increment_seconds=10)
     if mode == "delay":
         timing = tournament.TournamentTiming(bank_seconds=9, delay_seconds=10, turn_seconds=None)
+    if mode == "simultaneous":
+        timing = tournament.TournamentTiming(bank_seconds=None)
     opened = tournament.open_tournament(platform, game, code, tournament.OpenTournament(
         alert_user_id=a.id, rules="Players agree to compete fairly and play each turn.", timing=timing,
     ))
@@ -2224,6 +2226,7 @@ def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch, mo
         late = api.request("POST", path, as_user=other.id, password=other.password, json=ready)
         assert late.status_code == 409
         platform.run_due_jobs()
+        platform.run_due_jobs()
         finished = store.raw_get(ref)["rounds"][0]["pairs"][0]
         assert len(finished["matches"]) == 1 and finished["matches"][0]["result"] == "no_show"
         if mode == "one-no-show":
@@ -2238,14 +2241,24 @@ def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch, mo
     platform.run_due_jobs()
     match = store.get_match(match.id)
     assert match.status == "ongoing"
-    turn_limit = {"default": 60, "increment": 9, "delay": 19}[mode]
+    turn_limit = {"increment": 9, "delay": 19}.get(mode, 60)
     assert match.turn_deadline == now + dt.timedelta(seconds=turn_limit)
     now += dt.timedelta(seconds=4)
+    next_turn = [0, 1] if mode == "simultaneous" else [1]
     moved = platform.make_move(
-        caller_id=winner.id, match_id=match.id, move={"turn_indices": [1]}, expected_move_count=0,
+        caller_id=winner.id, match_id=match.id,
+        move={"turn_indices": next_turn}, expected_move_count=0,
     )
-    assert moved.time_banks_ms[0] == {"default": 596000, "increment": 15000, "delay": 9000}[mode]
-    now += dt.timedelta(seconds=turn_limit)
+    deadline = now + dt.timedelta(seconds=turn_limit)
+    if mode == "simultaneous":
+        now += dt.timedelta(seconds=4)
+        moved = platform.make_move(
+            caller_id=winner.id, match_id=match.id, move={"turn_indices": [0, 1]}, expected_move_count=1,
+        )
+        assert moved.turn_deadline == deadline
+    else:
+        assert moved.time_banks_ms[0] == {"default": 596000, "increment": 15000, "delay": 9000}[mode]
+    now = deadline
     # Read-time enforcement must agree with the durable timeout worker.
     timed_out = platform.get_match(match.id)
     assert timed_out is not None

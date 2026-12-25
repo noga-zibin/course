@@ -5175,8 +5175,8 @@ class GamePlatform:
         )
         now = self._clock()
         banks = match.time_banks_ms
-        starts = match.bank_turn_starts
-        if banks and move_received_at is not None:
+        starts = match.player_turn_starts
+        if starts and move_received_at is not None:
             mover = mover_seat.player_index
             updated_banks = list(banks)
             updated_starts: list[dt.datetime | None] = []
@@ -5186,7 +5186,7 @@ class GamePlatform:
                 if i != mover and started is not None and has_turn:
                     updated_starts.append(started)
                     continue
-                if started is not None:
+                if banks and started is not None:
                     elapsed = move_received_at - started - dt.timedelta(seconds=match.delay_seconds)
                     used_ms = max(0, elapsed // dt.timedelta(milliseconds=1))
                     bonus_ms = match.increment_seconds * 1000 if i == mover else 0
@@ -5225,7 +5225,7 @@ class GamePlatform:
                 pending_leave=None,
                 turn_started_at=now if turn_indices is not None and match.turn_seconds else None,
                 time_banks_ms=banks,
-                bank_turn_starts=starts,
+                player_turn_starts=starts,
             ),
             payout_order=payout_order,
         )
@@ -5358,9 +5358,9 @@ class GamePlatform:
                 token_pot=pot,
                 token_payouts=payouts,
                 turn_started_at=started_at if match.turn_seconds else None,
-                bank_turn_starts=tuple(
+                player_turn_starts=tuple(
                     started_at if i in (turn_indices or ()) else None
-                    for i in range(len(match.time_banks_ms))
+                    for i in range(len(match.player_turn_starts))
                 ),
             )
         )
@@ -6061,7 +6061,7 @@ class GamePlatform:
             raise ConflictError("it is not your turn")
         if seat.player_index not in (match.turn_of_player_indices or frozenset()):
             raise ForbiddenError("it is not your turn")
-        received_at = self._clock() if match.time_banks_ms else None
+        received_at = self._clock() if match.player_turn_starts else None
         deadline = match.turn_deadline if received_at is not None else None
         if deadline is not None and received_at is not None and received_at >= deadline:
             raise ConflictError("the time to move ran out")
@@ -7787,7 +7787,7 @@ class GamePlatform:
         turn = match.turn_of_player_indices or frozenset()
         late = [seat for seat in match.seats
                 if seat.player_index in turn and seat.kind == "human"
-                and (not match.time_banks_ms or match.banked_turn_deadline(seat.player_index) == deadline)]
+                and (not match.player_turn_starts or match.player_turn_deadline(seat.player_index) == deadline)]
         timeouts = tuple(
             SeatTimeout(player_index=seat.player_index, user_id=seat.user_id, at=deadline)
             for seat in late
