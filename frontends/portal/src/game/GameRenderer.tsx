@@ -3,12 +3,12 @@ import {AccountScopeChangedError} from '../core/account-scope';
 import {recordDiagnosticLog,recordDiagnosticEvent} from '../core/diagnostics';
 import type {GameFailureStage} from '../core/reporting';
 import {createDragFrames} from '../core/dragFrames';
-import {copyText,playerText} from '../platform/i18n';
+import {copyText,getLocale,playerText,t} from '../platform/i18n';
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, AppState, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions, type GestureResponderEvent } from 'react-native';
 import Svg, { Circle, Defs, Ellipse, Image as SvgImage, Line, Polygon, Polyline, Rect, SvgAst, parse, Text as SvgText, Use } from 'react-native-svg';
 import G from './SceneGroup';
-import type { Board, Control, GameSpec, Json, Motion, Piece, PieceType, Point, PresentationResult, Scene, StateMessage, Target, UIEvent } from './types';
+import type { Board, Control, GameSpec, Json, Motion, Piece, PieceAction, PieceType, Point, PresentationResult, Scene, StateMessage, Target, UIEvent } from './types';
 import { assetURI, boardCell, cameraLimits, contentBounds, pieceActions, position, validateSpec } from './validation';
 import { animateUpdate, canMove, historyChanges, piecePickup, hitTarget, hitTouchGridTarget, implicitPieceTap, pieceName, pieceSize, presentationSteps, targetBox, targetShape, validNumber, controlEnabled, eventAllowed, localOnlyControl, maySubmitMove } from './interactions';
 import { AutoAdvanceController } from './autoAdvance';
@@ -73,7 +73,19 @@ const copy = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 /** The game's opt-in scene typeface, or undefined for the default. */
 const fontOf = (spec: GameSpec) => sceneFontFamily(spec.font, Platform.OS);
-const labels: Record<string, string> = {tap: 'Select', move: 'Move', rotate: 'Rotate', flip: 'Flip', scale: 'Resize'};
+const actionLabels: Record<PieceAction, {key: string; fallback: string}> = {
+  tap: {key: 'ui.declarative.hints.tap', fallback: 'Select'},
+  move: {key: 'ui.declarative.hints.move', fallback: 'Move'},
+  rotate: {key: 'ui.declarative.hints.rotate', fallback: 'Rotate'},
+  flip: {key: 'ui.declarative.hints.flip', fallback: 'Flip'},
+  scale: {key: 'ui.declarative.hints.scale', fallback: 'Resize'},
+};
+
+function pieceActionLabel(action: PieceAction): string {
+  const {key, fallback} = actionLabels[action];
+  // Keep the English label for activation independent of input device.
+  return action === 'tap' && getLocale() === 'en' ? copyText(fallback) : t(key, {}, fallback);
+}
 
 function errorOf(value: unknown) { return value instanceof Error ? value : new Error(String(value)); }
 
@@ -1092,7 +1104,7 @@ const PieceGraphic=memo(function PieceGraphic({piece,previous,spec,animate,feedb
   const roll=!sceneTrack&&needsAnimation&&newEffect&&piece.animation?.kind==='roll'?(1-p)*360:0;
   const notice=!sceneTrack&&piece.animation?.kind==='notice'?(animate&&newEffect&&p>.02&&p<.96?1:0):1;
   const fade=sceneTrack?1:effect==='enter'?p:effect==='change'?.25+.75*p:effect==='exit'?(p<.65?1-p/.65*.2:.8*(1-(p-.65)/.35)):1;
-  const accessibleName=`${playerText(pieceName(piece))}${enabled&&actions.length?`: ${actions.map(a=>copyText(labels[a])).join(', ')}`:''}`;
+  const accessibleName=`${playerText(pieceName(piece))}${enabled&&actions.length?`: ${actions.map(pieceActionLabel).join(', ')}`:''}`;
   const accessibility:Record<string,unknown>=effect==='exit'||concealed||dragged?{accessible:false,accessibilityElementsHidden:true,importantForAccessibility:'no-hide-descendants','aria-hidden':true,testID:effect==='exit'?'history-ghost':dragged?'dragged-piece':'held-piece-origin',pointerEvents:'none'}:{accessible:true,accessibilityLabel:accessibleName,accessibilityRole:actions.length?'button':'image',
     accessibilityState:{disabled:!enabled,selected:!!selected},onPress:enabled&&actions.length&&onPress?()=>onPress(piece):undefined};
   // Keep the original SVG subtree mounted while dragging. Browser touch
