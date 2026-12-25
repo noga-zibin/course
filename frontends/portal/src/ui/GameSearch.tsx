@@ -7,7 +7,7 @@ import {copyText} from '../platform/i18n';
 import {Button,Copy,Field,colors} from './components';
 import {text,useApp} from './context';
 
-export function GameSearch(){
+export function GameSearch({catalogStatus}: {catalogStatus?:string}){
   const {p,run,openGame}=useApp();
   const [query,setQuery]=useState(''),[expanded,setExpanded]=useState(false),[active,setActive]=useState(-1);
   const pendingSubmit=useRef<string|null>(null);
@@ -59,7 +59,7 @@ export function GameSearch(){
     setAttempt(value=>value+1);
   };
   return <View ref={root} testID="game-search" style={{gap:8}}>
-    <Field label={text(p,'ui.games.search','Search games')} placeholder={text(p,'ui.games.search_placeholder','Find a game…')} value={query}
+    <Field label={text(p,'ui.games.search','Search games')} labelStatus={catalogStatus} placeholder={text(p,'ui.games.search_placeholder','Find a game…')} value={query}
       accessibilityRole="combobox" accessibilityState={{expanded:visible}} autoCapitalize="none" autoCorrect={false} maxLength={120} returnKeyType="search" blurOnSubmit={false}
       {...(Platform.OS==='web'?{'aria-autocomplete':'list' as const,'aria-expanded':visible,'aria-controls':visible?listId:undefined,'aria-activedescendant':visible&&active>=0&&suggestions[active]?`${listId}-${suggestions[active].game.id}`:undefined}:{})}
       onFocus={()=>setExpanded(true)} onBlur={closeWhenOutside}
@@ -85,7 +85,9 @@ export function GameSearch(){
         })}
       </ScrollView>
       <View accessibilityLiveRegion="polite" style={{paddingHorizontal:14,paddingVertical:8,gap:8}}>
-        {current&&response.error?<><Copy small muted>{response.error}</Copy><Button compact secondary onPress={retry}>{copyText('Try again')}</Button></>:current&&response.loading?<Copy small muted>{text(p,'ui.action.loading','Loading games…')}</Copy>:!suggestions.length?<Copy small muted>{text(p,'ui.games.empty','No games found. Try another search.')}</Copy>:null}
+        {current&&response.error?<><Copy small muted>{response.error}</Copy><Button compact secondary onPress={retry}>{copyText('Try again')}</Button></>
+          :current&&response.loading?(!catalogStatus&&<Copy small muted>{text(p,'ui.action.loading','Loading games…')}</Copy>)
+          :!suggestions.length?<Copy small muted>{text(p,'ui.games.empty','No games found. Try another search.')}</Copy>:null}
       </View>
     </View>}
   </View>;

@@ -484,12 +484,17 @@ test('catalog waits for Favorites and reserves carousel height before cards arri
     await page.goto('/portal#games').then(()=>waitForChallengeCover(page));
     await (await manifest).finished();
     await expect(page.getByTestId('daily-seed-play')).toBeInViewport({ratio:1});
-    await expect(page.getByRole('combobox',{name:'Search games',exact:true})).toBeVisible();
+    const search=page.getByRole('combobox',{name:'Search games',exact:true});
+    const loading=page.getByTestId('game-search').getByText('Loading games…',{exact:true});
+    await expect(search).toBeEditable();
+    await expect(loading).toBeInViewport();
+    await expect(page.getByText('Loading games…',{exact:true})).toHaveCount(1);
     const lowerHeading=page.getByRole('heading',{name:'Card Games',exact:true});
     await expect(lowerHeading).toHaveCount(0);
     showFavorites();
     await expect(page.getByTestId('savedGames')).toBeVisible();
     await expect(lowerHeading).toBeVisible();
+    await expect(loading).toHaveCount(0);
     await expect(page.getByRole('heading',{name:/^(New Games|Recently played)$/i})).toHaveCount(0);
     const offset=(element:Element)=>element.getBoundingClientRect().top-
       document.querySelector('[data-testid="page-content"]')!.getBoundingClientRect().top;

@@ -194,6 +194,7 @@ export function Catalog({viewport,onAgent}: {viewport: CatalogViewport;onAgent?:
   const recentEnabled=!!p.account&&settings?.showRecent!==false;
   const recent=favoritesReady&&recentEnabled&&p.recentGamesReady&&p.recentGames.length>0;
   const rowsReady=favoritesReady&&(!recentEnabled||p.recentGamesReady)&&p.catalogRowsReady;
+  const catalogStatus=rowsReady?undefined:t('ui.action.loading','Loading games…');
   const categories=p.gameCategories.filter(row=>row.has_games!==false && (p.network||p.categoryGames[categoryKey(row.id)]?.length));
   const personalRowCount=Number(favorites)+Number(recent);
   const covers=useMemo(()=>new CatalogCovers(),[p.baseUrl,p.account?.id,p.network]);
@@ -202,7 +203,7 @@ export function Catalog({viewport,onAgent}: {viewport: CatalogViewport;onAgent?:
   return <CoversContext.Provider value={covers}>
     {onAgent&&<AgentTeaser open={onAgent}/>}
     <Copy muted>{copyText('Play against computers, pass the device, or invite friends.')}</Copy>
-    {settings?.showSearch!==false&&<GameSearch/>}
+    {settings?.showSearch!==false&&<GameSearch catalogStatus={catalogStatus}/>}
     {!p.account && settings?.showWelcome!==false && <Card><Title small>{t('ui.auth.welcome','Make yourself at home')}</Title><Copy muted>{t('ui.portal.login_note','Log in or continue as a guest to create and join matches.')}</Copy><Row><Button onPress={openAccount}>{t('ui.auth.log_in','Log in / continue as guest')}</Button><Copy small muted>{copyText('Your account keeps every match saved in the cloud.')}</Copy></Row></Card>}
     {p.account && p.network && <DailySeedCard key={p.account.id} covers={covers}/>}
     {favorites&&<GameCarouselRow viewport={viewport} rowIndex={0} kind="savedGames" title={t('ui.games.favorites','Favorites')}/>}
@@ -217,7 +218,7 @@ export function Catalog({viewport,onAgent}: {viewport: CatalogViewport;onAgent?:
         <Row><Button secondary onPress={()=>navigate('build')}>{t('ui.proposal.submit','Build a game')}</Button></Row>
       </Card>}
       {Platform.OS === 'web' && <a href="/privacy" style={{color:colors.blue,alignSelf:'flex-start'}}>{copyText('Privacy')}</a>}
-    </> : <Copy muted accessibilityLiveRegion="polite">{t('ui.action.loading','Loading games…')}</Copy>}
+    </> : settings?.showSearch===false&&<Copy muted accessibilityLiveRegion="polite">{catalogStatus}</Copy>}
   </CoversContext.Provider>;
 }
 
