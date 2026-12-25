@@ -2197,6 +2197,7 @@ def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch):
     now += dt.timedelta(seconds=60)
     # Read-time enforcement must agree with the durable timeout worker.
     timed_out = platform.get_match(match.id)
+    assert timed_out is not None
     assert tournament.match_winner(timed_out) == winner.id
     platform.run_due_jobs()
     platform.run_due_jobs()
