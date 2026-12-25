@@ -225,11 +225,10 @@ def test_catalog_indexes_alternative_name_prefixes(paginated_api):
         assert results[0]["alternative_names"] == ["Cristal", "Éclat"]
         assert "hidden_alternative_names" not in results[0]
 
-
     for query in ("f", "Former Cou", "ormer Coun", "counter"):
         response = api.request("GET", "/games/suggestions", params={"q": query})
         assert response.status_code == 200
-        assert response.headers["Cache-Control"] == "no-store"
+        assert response.headers["Cache-Control"] == "private, no-store"
         assert game.id in [result["id"] for result in response.json()]
         assert "Former Counter" not in response.text
         assert "hidden_alternative_names" not in response.text
