@@ -1,7 +1,6 @@
 """Record a warm simulator process while XCTest replays the two checker drags."""
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler,HTTPServer
-from pathlib import Path
 import json,os,signal,subprocess,threading,time
 import xml.etree.ElementTree as ET
 from response_profiles import apple_sample_stacks

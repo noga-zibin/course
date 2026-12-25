@@ -1,6 +1,6 @@
 import {requirement, reward} from './achievementLabels';
 import React, {useEffect, useRef, useState} from 'react';
-import {Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions} from 'react-native';
+import {Image, Platform, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions} from 'react-native';
 import {Button, Card, Copy, Dialog, Notice, Row, Title, colors, usePendingAction} from './components';
 import {useApp} from './context';
 import {copyText, t} from '../platform/i18n';

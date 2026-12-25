@@ -8,7 +8,6 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from pathlib import Path
 
 from game_platform.declarative_ui import DeclarativeLogic
 from game_platform.game_contract import ContractLogic

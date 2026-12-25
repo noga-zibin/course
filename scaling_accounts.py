@@ -39,10 +39,10 @@ import datetime as dt
 import json
 from dataclasses import replace
 
-from game_platform import engagement
+from game_platform import core_rewards, engagement
 from game_platform.cosmetics import merged_cosmetics
 from game_platform.move_history import MoveHistory
-from game_platform.models import TokenMovement, merge_sharing_consents
+from game_platform.models import TokenMovement, merge_sharing_consents, merge_user_notifications
 from game_platform.query_store import MOVE_ADAPTER
 from game_platform.ratings import merge_ratings
 from game_platform.store import transfer_game_vote
@@ -483,10 +483,7 @@ def _merge_finalize(store, job, *, today=None):
         sharing_consents=merge_sharing_consents(into.sharing_consents, source.sharing_consents),
         notification_prompt_seen=into.notification_prompt_seen or source.notification_prompt_seen,
         notification_reminder_after_ms=max(into.notification_reminder_after_ms, source.notification_reminder_after_ms),
-        notifications=tuple(sorted(
-            {item.id: item for item in (*source.notifications, *into.notifications)}.values(),
-            key=lambda item: (item.created_at, item.id), reverse=True,
-        ))[:100],
+        notifications=merge_user_notifications(into.notifications, source.notifications),
         token_balance=into.token_balance + source.token_balance + refund,
         unminted_reward_tokens=into.unminted_reward_tokens + source.unminted_reward_tokens,
         owned_cosmetic_ids=owned,
@@ -508,10 +505,9 @@ def _merge_finalize(store, job, *, today=None):
         verified_login_bonus_granted=(
             into.verified_login_bonus_granted or source.verified_login_bonus_granted
         ),
-        free_tokens_granted=sum(
-            user.free_tokens_granted if user.free_tokens_granted is not None
-            else 1000 if user.verified_login_bonus_granted else 0
-            for user in (into, source)
+        free_tokens_granted=(
+            core_rewards.lifetime_free_tokens_issued(into)
+            + core_rewards.lifetime_free_tokens_issued(source)
         ),
         last_token_grant_day=max(
             filter(None, (into.last_token_grant_day, source.last_token_grant_day)),

@@ -8,7 +8,6 @@ import importlib.util
 import json
 import os
 from pathlib import Path
-import plistlib
 import re
 import selectors
 import subprocess

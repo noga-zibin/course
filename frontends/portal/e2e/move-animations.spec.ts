@@ -1,5 +1,5 @@
 import {test, expect, type Page, type APIRequestContext} from '@playwright/test';
-import {readFileSync,writeFileSync} from 'node:fs';
+import {readFileSync} from 'node:fs';
 import path from 'node:path';
 
 const load=(kind:string)=>JSON.parse(readFileSync(path.resolve(__dirname,`../../../games/declarative/${kind}.json`),'utf8'));

@@ -15,11 +15,20 @@ export type BugButtonProps={
   focused?:boolean;
   onToggleFocus?:()=>void;
 };
-// In a split dock, five 44px replay buttons and the side margins share
-// the second row with the status. Budget about 8px per character at 14px.
-// Without a clock we can use three 14px lines within the same 44px row.
-export function needsThirdStatusLine(width:number, text:string|undefined) {
-  return (text?.length??0)*8 > 2*(width-236);
+export function matchDockStatus(
+  width: number,
+  split: boolean,
+  {matchClock, matchStatus, compactTurnNames}: Pick<BugButtonProps, 'matchClock' | 'matchStatus' | 'compactTurnNames'>,
+) {
+  const timedRow = split && Boolean(matchClock);
+  const statusText = split && (timedRow || width < 350) && compactTurnNames
+    ? compactTurnNames
+    : matchStatus;
+  // Five 44px replay buttons and 16px of margins share the split row.
+  // At roughly 8px per character, allow a third line when there's no clock.
+  const threeLines = split && !matchClock && (statusText?.length ?? 0) * 8 > 2 * (width - 236);
+  const lineCount = timedRow ? 2 : matchClock ? 1 : threeLines ? 3 : 2;
+  return {timedRow, statusText, threeLines, lineCount};
 }
 export const focusButtonLabel=(focused:boolean)=>copyText(focused?'Exit full screen':'Full screen');
 export type BugReportSource='personal-agent';

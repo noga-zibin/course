@@ -17,7 +17,6 @@ from pathlib import Path
 from typing import Any, Final
 
 from game_platform.json_file_store import write_snapshot
-from game_platform.models import GameRules
 from game_platform.agent_import import GameImport
 from game_platform.service import GamePlatform
 from game_platform.store import InMemoryStore, Snapshot

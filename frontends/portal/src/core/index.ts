@@ -40,7 +40,7 @@ import bundledDifficulty from './bundled-tictactoe-difficulty.json';
 import { browserLogin } from '../platform/browser-login';
 import { rememberUrlAttribution, newAccountAttribution, appLoginAttribution, forgetMatchAttribution, purgePersonalAttribution,type MatchAttribution } from './attribution';
 import type {PhoneContact} from '../platform/contact-book';
-import type { Account, AccountData, CategoryCarousel, Game, GameCarousel, GameCategory, Match, LocalMatch, MatchRow, MatchCursors, ListKind, PortalState, PracticeOptions, InAppNotification } from './types';
+import type { Account, AccountData, CategoryCarousel, Game, GameCarousel, GameCategory, Match, LocalMatch, MatchRow, MatchCursors, ListKind, PortalState, PracticeOptions } from './types';
 export * from './types';
 export { t } from '../platform/i18n';
 

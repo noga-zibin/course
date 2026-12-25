@@ -231,6 +231,9 @@ class LinkedAccount:
             object.__setattr__(self, "provider_profile", profile)
 
 
+USER_NOTIFICATION_LIMIT = 100
+
+
 @dataclass(frozen=True, kw_only=True)
 class UserNotification:
     """A bounded, private inbox entry; also the content of an optional push."""
@@ -246,6 +249,17 @@ class UserNotification:
     match_id: str | None = None
     # Feedback reminders distinguish Clear all from reading a report update.
     cleared: bool = False
+
+
+def merge_user_notifications(
+    target: tuple[UserNotification, ...], source: tuple[UserNotification, ...]
+) -> tuple[UserNotification, ...]:
+    """Keep the surviving account's copy of duplicate inbox entries."""
+    entries_by_id = {entry.id: entry for entry in (*source, *target)}
+    newest_first = sorted(
+        entries_by_id.values(), key=lambda entry: (entry.created_at, entry.id), reverse=True
+    )
+    return tuple(newest_first[:USER_NOTIFICATION_LIMIT])
 
 
 def merge_sharing_consents(target: dict[str, str], source: dict[str, str]) -> dict[str, str]:

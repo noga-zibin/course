@@ -1,6 +1,5 @@
 """Build the isolated account and verify moves persisted by the actual game client."""
 import json
-from pathlib import Path
 
 
 def seed(fixtures,case_id=None):

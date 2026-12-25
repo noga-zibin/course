@@ -354,24 +354,6 @@ def format_report(report: "GameTestReport") -> str:
     return "\n".join(parts)
 
 
-def _json_type(value: JsonValue) -> str:
-    if value is None:
-        return "null"
-    if isinstance(value, bool):
-        return "boolean"
-    if isinstance(value, int):
-        return "integer"
-    if isinstance(value, float):
-        return "number"
-    if isinstance(value, str):
-        return "string"
-    if isinstance(value, list):
-        return "array"
-    if isinstance(value, dict):
-        return "object"
-    raise TypeError(f"not a JSON value: {type(value).__name__}")
-
-
 class _Walk:
     """One random walk: a whole match played by the game's own move
     generators, derived entirely from its seed."""

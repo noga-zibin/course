@@ -39,6 +39,8 @@ from game_platform.cosmetics import Cosmetic, display_picture, find_cosmetic, me
 from game_platform.models import (
     PHONE_IDENTIFIER,
     merge_sharing_consents,
+    merge_user_notifications,
+    USER_NOTIFICATION_LIMIT,
     Experiment,
     ExperimentEvent,
     ExperimentEventKind,
@@ -1306,7 +1308,7 @@ class GamePlatform:
             body=i18n.translate("notify.chat_invite_accepted", locale, name=player.display_name),
             url=f"/portal#friend={player.id}", created_at=self._clock(),
         )
-        self._store.put_user(replace(saved_inviter, notifications=(entry, *inviter.notifications)[:100]))
+        self._store.put_user(replace(saved_inviter, notifications=(entry, *inviter.notifications)[:USER_NOTIFICATION_LIMIT]))
         if inviter.notifications_enabled:
             messages = [PushMessage(
                 subscription=subscription, title=entry.title, body=entry.body, url=entry.url,
@@ -1946,7 +1948,7 @@ class GamePlatform:
         # Shared test wallets can start empty and must stay empty across sign-ins.
         if any(link.kind == "review" for link in user.linked_accounts):
             return user
-        issued = self._free_tokens_issued(user)
+        issued = core_rewards.lifetime_free_tokens_issued(user)
         first = not user.verified_login_bonus_granted
         today = self._clock().astimezone(dt.timezone.utc).date().isoformat()
         if issued >= 100 or not first and user.last_token_grant_day and user.last_token_grant_day >= today:
@@ -1965,14 +1967,6 @@ class GamePlatform:
         )
         self._store.put_user(user)
         return user
-
-    @staticmethod
-    def _free_tokens_issued(user: User) -> int:
-        # Existing rewarded users retain their old tokens and have already
-        # exceeded the new programme's cap, even if they spent the wallet.
-        if user.free_tokens_granted is not None:
-            return user.free_tokens_granted
-        return 1000 if user.verified_login_bonus_granted else 0
 
     def claim_daily_login(self, *, caller_id: str) -> User:
         """A retained verified session records a visit without logging out."""
@@ -2173,10 +2167,7 @@ class GamePlatform:
             sharing_consents=merge_sharing_consents(into.sharing_consents, source.sharing_consents),
             notification_prompt_seen=into.notification_prompt_seen or source.notification_prompt_seen,
             notification_reminder_after_ms=max(into.notification_reminder_after_ms, source.notification_reminder_after_ms),
-            notifications=tuple(sorted(
-                {item.id: item for item in (*source.notifications, *into.notifications)}.values(),
-                key=lambda item: (item.created_at, item.id), reverse=True,
-            ))[:100],
+            notifications=merge_user_notifications(into.notifications, source.notifications),
             linked_accounts=(*into.linked_accounts, *moved),
             token_balance=into.token_balance + source.token_balance + refund,
             unminted_reward_tokens=into.unminted_reward_tokens + source.unminted_reward_tokens,
@@ -2202,7 +2193,7 @@ class GamePlatform:
                 into.verified_login_bonus_granted or source.verified_login_bonus_granted
             ),
             free_tokens_granted=(
-                self._free_tokens_issued(into) + self._free_tokens_issued(source)
+                core_rewards.lifetime_free_tokens_issued(into) + core_rewards.lifetime_free_tokens_issued(source)
             ),
             last_token_grant_day=max(
                 (day for day in (into.last_token_grant_day, source.last_token_grant_day) if day),
@@ -6841,7 +6832,7 @@ class GamePlatform:
                 match_id=match.id,
             )
             self._store.put_user(replace(
-                user, notifications=(entry, *user.notifications)[:100],
+                user, notifications=(entry, *user.notifications)[:USER_NOTIFICATION_LIMIT],
             ))
             if not user.notifications_enabled:
                 continue
@@ -8309,7 +8300,7 @@ class GamePlatform:
                 row.challenge_id: row
                 for row in self._store.list_daily_challenge_progress(user_id=user.id, day=today)
             }
-            issued = self._free_tokens_issued(user)
+            issued = core_rewards.lifetime_free_tokens_issued(user)
             utc_today = now.astimezone(dt.timezone.utc).date().isoformat()
             can_claim = bool(
                 user.linked_accounts and not any(link.kind == "review" for link in user.linked_accounts)

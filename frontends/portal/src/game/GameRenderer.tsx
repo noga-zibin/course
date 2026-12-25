@@ -10,7 +10,7 @@ import Svg, { Circle, Defs, Ellipse, Image as SvgImage, Line, Polygon, Polyline,
 import G from './SceneGroup';
 import type { Board, Control, GameSpec, Json, Motion, Piece, PieceType, Point, PresentationResult, Scene, StateMessage, Target, UIEvent } from './types';
 import { assetURI, boardCell, cameraLimits, contentBounds, pieceActions, position, validateSpec } from './validation';
-import { animateUpdate, canMove, historyChanges, piecePickup, hitTarget, hitTouchGridTarget, implicitPieceTap, pieceName, pieceSize, presentationSteps, targetBox, targetShape, targetThickness, validNumber, controlEnabled, eventAllowed, localOnlyControl, maySubmitMove } from './interactions';
+import { animateUpdate, canMove, historyChanges, piecePickup, hitTarget, hitTouchGridTarget, implicitPieceTap, pieceName, pieceSize, presentationSteps, targetBox, targetShape, validNumber, controlEnabled, eventAllowed, localOnlyControl, maySubmitMove } from './interactions';
 import { AutoAdvanceController } from './autoAdvance';
 import { sceneFontFamily } from './fonts';
 import { runPreparedPresentation } from './runtime';

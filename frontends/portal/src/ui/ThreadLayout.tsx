@@ -1,7 +1,7 @@
 import {manualHistoryAnchor,PagedScrollView} from './PagedScrollView';
 import {AgentAttachmentButton,AgentAttachmentDrafts,type AttachmentDraft} from './AgentAttachments';
 import React, {useEffect, useRef, useState} from 'react';
-import {Keyboard, Platform, ScrollView, View} from 'react-native';
+import {Keyboard, Platform, View} from 'react-native';
 import {Button, Field, Row} from './components';
 import {useScrollAtEnd} from './useScrollAtEnd';
 

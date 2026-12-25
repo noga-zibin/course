@@ -9,7 +9,7 @@ import {MenuGlyph} from './MenuGlyph';
 import {FocusGlyph} from './FocusGlyph';
 import {HistoryGlyph,historyButtons} from './HistoryGlyph';
 import {copyText} from '../platform/i18n';
-import {needsThirdStatusLine,bugButtonLabel,focusButtonLabel,openBugReport,type BugButtonProps} from './bugControl';
+import {matchDockStatus,bugButtonLabel,focusButtonLabel,openBugReport,type BugButtonProps} from './bugControl';
 import {bugControlOrigin,clampOffset,fullscreenTravel,type BugPoint,DOCKED_REPORT_BUTTON_WIDTH,MATCH_DOCK_HEIGHT,matchControlsSize,matchDockButtonWidth,matchDockSize} from './bugPosition';
 import {recordDiagnosticEvent} from '../core/diagnostics';
 export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuCount=0,menuExpanded=false,history,matchStatus,matchPending,compactTurnNames,matchClock,focused=false,onToggleFocus}:BugButtonProps){
@@ -18,11 +18,9 @@ export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuCount=0,menuEx
   const size=docked?matchDockSize(width,insets,Boolean(history)):compact;
   const {width:controlWidth,height:controlHeight}=size;
   const split=docked&&size.height>MATCH_DOCK_HEIGHT;
-  // The five replay controls leave only 76px for a turn at 320px.
-  // Keep two lines for the active name above a 16px countdown.
-  const timedRow=split&&Boolean(matchClock);
-  const statusText=(timedRow||(split&&controlWidth<350))&&compactTurnNames?compactTurnNames:matchStatus;
-  const threeLines=split&&!matchClock&&needsThirdStatusLine(controlWidth,statusText);
+  const {timedRow,statusText,threeLines,lineCount}=matchDockStatus(controlWidth,split,{
+    matchClock,matchStatus,compactTurnNames,
+  });
   const point=bugControlOrigin(width,height,insets,size);
   const buttons=docked&&history?historyButtons(history):[];
   const reportSlots=grouped?2:1;
@@ -45,7 +43,7 @@ export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuCount=0,menuEx
     {buttons.map((control,index)=><Pressable android_ripple={{color:'#465572'}} key={control.id} accessibilityRole="button" accessibilityLabel={control.label} accessibilityState={{disabled:control.disabled,busy:control.busy}} disabled={control.disabled}
       onPress={()=>{if(!control.disabled){recordDiagnosticEvent('press',{label:control.label});control.onPress();}}} style={state=>[buttonStyle(state),split&&{position:'absolute',left:index*slotWidth,top:45},control.disabled&&styles.disabled]} testID={control.id}>{control.busy?<LoadingSpinner decorative color="#eef0f5"/>:<HistoryGlyph kind={control.kind}/>}</Pressable>)}
     {(matchStatus||matchClock)&&<View pointerEvents="none" style={[styles.historySummary,split&&{position:'absolute',left:44*buttons.length,right:0,top:47}]}>
-      {matchStatus&&<View style={styles.statusLine}>{matchPending}<Text testID="history-status" accessibilityLabel={matchStatus} accessibilityLiveRegion="polite" numberOfLines={timedRow?2:matchClock?1:threeLines?3:2} adjustsFontSizeToFit={timedRow} minimumFontScale={0.9} style={[styles.historyStatus,threeLines&&{fontSize:12,lineHeight:14},timedRow&&{fontSize:12,lineHeight:13}]}>{statusText}</Text></View>}
+      {matchStatus&&<View style={styles.statusLine}>{matchPending}<Text testID="history-status" accessibilityLabel={matchStatus} accessibilityLiveRegion="polite" numberOfLines={lineCount} adjustsFontSizeToFit={timedRow} minimumFontScale={0.9} style={[styles.historyStatus,threeLines&&{fontSize:12,lineHeight:14},timedRow&&{fontSize:12,lineHeight:13}]}>{statusText}</Text></View>}
       {matchClock}
     </View>}
     {toolbarLinks(reportControls,width-insets.left-insets.right)}

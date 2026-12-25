@@ -1,7 +1,6 @@
 """Server configuration, read from a JSON file. Every field has a default."""
 
 import json
-import re
 from pathlib import Path
 from typing import Annotated, Literal
 import uuid

@@ -1,5 +1,5 @@
 """Measure trusted browser input against its compositor frames and collect optional V8 stacks."""
-import argparse,asyncio,base64,io,json,time
+import argparse,asyncio,base64,io,json
 from pathlib import Path
 from urllib.parse import quote
 import numpy as np

@@ -11,8 +11,8 @@ import uuid
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT.parents[1]))
-from agent_content import REFERENCE, prompt as agent_text, require_reference
-from build_policy import CompactedReview, is_compaction, proposal_bytes
+from agent_content import prompt as agent_text, require_reference
+from build_policy import CompactedReview, is_compaction
 from game_builder_codex import CodexTimeout, Session
 
 MODEL = "gpt-6.2-sol"

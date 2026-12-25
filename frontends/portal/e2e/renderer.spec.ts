@@ -1,5 +1,4 @@
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test';
-import {readFileSync} from 'node:fs';
 import path from 'node:path';
 
 const spec=(code?:string)=>({format:'buildplay-ui',version:1,viewport:{width:400,height:300},boards:[{id:'board',kind:'grid',x:0,y:0,width:400,height:300,rows:3,columns:4}],

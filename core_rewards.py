@@ -37,6 +37,12 @@ DAILY_GRANT_LIFETIME_CAP = 100
 AVATAR_PRICE_TOKENS = 25
 
 
+def lifetime_free_tokens_issued(user: User) -> int:
+    if user.free_tokens_granted is not None:
+        return user.free_tokens_granted
+    # Legacy verified users already received more than the current lifetime cap.
+    return 1000 if user.verified_login_bonus_granted else 0
+
 
 def day_ny(moment: dt.datetime) -> str:
     """The America/New_York calendar day containing [moment], as ISO text."""

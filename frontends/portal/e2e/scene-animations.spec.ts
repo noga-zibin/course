@@ -1,5 +1,4 @@
 import {test, expect, type Page, type APIRequestContext} from '@playwright/test';
-import {readFileSync} from 'node:fs';
 import path from 'node:path';
 
 const state=(extra:Record<string,unknown>={})=>({type:'state_changed',status:'ongoing',move_count:0,

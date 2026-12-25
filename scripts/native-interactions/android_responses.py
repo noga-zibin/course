@@ -2,7 +2,6 @@
 import argparse,json,re,subprocess,time
 from pathlib import Path
 from xml.etree import ElementTree
-import numpy as np
 from android import Device,BOARD,center
 from response_frames import destination,response,spent_die_feedback
 from response_store import verify
