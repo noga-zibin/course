@@ -54,7 +54,10 @@ READ_TOOLS = [entry for entry in TOOLS if entry["name"] in CORE_TOOLS] + [
           "id": ID, "text": TEXT, "players": NUMBER, "minutes": NUMBER, "interval": NUMBER},
          optional=("text", "players", "minutes", "interval")),
 ]
-INSTRUCTIONS = agent_text("personal/instructions") + "\n" + agent_text("shared/reference")
+INSTRUCTIONS = agent_text("personal/instructions") + "\n" + agent_text("shared/reference") + (
+    "\nFor tournaments, explain rules and scheduling only. Never analyze a tournament position, "
+    "suggest a move, provide strategy for a pairing, or play a tournament move."
+)
 
 
 class Turn(BaseModel):
@@ -123,6 +126,8 @@ class Companion:
             return action
         if kind in ("chat", "send") and target in self.rooms:
             room = messenger.room_for(self.platform, self.owner, target)
+            if room.get("prize"):
+                raise ValueError
             if kind == "chat":
                 return action
             text = args["text"].strip()
@@ -131,6 +136,9 @@ class Companion:
                 return dict(action, label=", ".join(members), text=text)
         if (kind == "move" and not self.context.get("ranked_daily_challenge")
                 and target == board.get("id") and len(args["text"]) <= 2048):
+            match = self.store.get_match(target)
+            if match and match.tournament_id:
+                raise ValueError
             move = json.loads(args["text"], parse_constant=lambda _: None)
             if isinstance(move, dict):
                 return dict(action, label=self.context.get("title"), count=board["move_count"],
@@ -223,7 +231,7 @@ class Companion:
             return {"items": items, "cursor": page.next_cursor}
         if name == "board":
             match = self.store.get_match(identifier(args["id"]))
-            if not match or not self.platform._match_is_declarative(match):
+            if not match or match.tournament_id or not self.platform._match_is_declarative(match):
                 raise ValueError
             if match.effective_match_kind != "multiplayer" and match.owner_user_id == self.owner:
                 # Local hands can be hidden during a device handoff. Only use
@@ -236,12 +244,16 @@ class Companion:
             stream = f"inbox/{self.owner}"
             if args.get("room"):
                 room = messenger.room_for(self.platform, self.owner, identifier(args["room"]))
+                if room.get("prize"):
+                    raise ValueError
                 stream = f"thread/{self.owner}/{room['id']}"
                 self.rooms[room["id"]] = room
             page = messenger_feed.read(self.store, stream, before=args.get("before"))
             items = []
             for event in page["items"]:
                 room = event["room"]
+                if room.get("prize"):
+                    continue
                 self.rooms[room["id"]] = room
                 items.append({"room": room["id"], "sender": event["sender"], "kind": event["kind"],
                               "text": event["text"][:1200], "stamp": event["stamp"]})
@@ -452,6 +464,11 @@ def install(app, runner, *, api_key=None, credit_monitor=None, usage=None):
         board = context.get("board")
         if board is not None and (not isinstance(board, dict) or type(board.get("move_count")) is not int):
             raise HTTPException(400, "Invalid board.")
+        if board and isinstance(board.get("id"), str):
+            match = store.get_match(board["id"])
+            if match and match.tournament_id:
+                context.pop("board", None)
+                context["tournament"] = True
         ref = store.ref("personal_agents", caller_id)
 
         def start():

@@ -29,7 +29,7 @@ TokenMovementReason = Literal[
     "match_payout", "account_merged", "account_deleted", "cosmetic_purchase",
     "mission_reward", "streak_freeze", "streak_revive",
     "match_win", "challenge_reward", "streak_bonus", "store_purchase",
-    "daily_seed_prize", "pass_reward",
+    "daily_seed_prize", "pass_reward", "tournament_entry", "tournament_refund",
 ]
 
 
@@ -774,6 +774,7 @@ class Match:
     matchmaking_elo_floor: int | None = None
     # Community seats belong to a stable bucket of accounts, with no roster or host.
     community_match: bool = False
+    tournament_id: str | None = None
     cloud_revision: int = 0
     # Owner-only, portable save for the two single-account modes. It contains
     # the local rules state and full replay, including turns made while offline.

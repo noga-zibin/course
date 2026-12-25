@@ -21,7 +21,7 @@ const navigation=['page','game','match','chat'];
 const labels:Record<string,string>={direct:'Send message',computer:'Play against the computer',pass:'Pass and play',multiplayer:'Multiplayer',web:'Search the web',send:'Send message',move:'Play move',save:'Add to favorites',unsave:'Remove from favorites',remind:'Set reminder',cancel:'Stop reminder'};
 
 function context(p:Portal,screen:string,room:string,rankedDailyChallenge:boolean){
-  const m=screen==='match'&&!p.selectedMatch?.awaitingHandoff&&p.replayIndex===null?p.selectedMatch:null,g=p.game;
+  const m=screen==='match'&&!p.selectedMatch?.tournament_id&&!p.selectedMatch?.awaitingHandoff&&p.replayIndex===null?p.selectedMatch:null,g=p.game;
   const board=m?{id:m.id,game_id:m.game_id,move_count:m.move_count,status:m.status,
     turn:m.turn_of_player_indices,players:m.players.map(({user_id,player_index})=>({user_id,player_index})),
     state:m.state,move_schema:g?.game_schemas?.move}:undefined;

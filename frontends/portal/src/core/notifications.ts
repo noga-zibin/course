@@ -52,12 +52,14 @@ export function handsTurnToOpponent(before: Match, after: Match, userId: string)
 }
 
 /** Notification links only navigate within this server's player app. */
-export function notificationTarget(raw: string, baseUrl: string): {kind: 'match' | 'invite' | 'rematch' | 'chat' | 'friend' | 'feedback'; id: string} | null {
+export function notificationTarget(raw: string, baseUrl: string): {kind: 'match' | 'invite' | 'rematch' | 'chat' | 'friend' | 'feedback' | 'tournament'; id: string} | null {
   try {
     const base = new URL(baseUrl), url = new URL(raw, base);
     if (url.origin !== base.origin || url.username || url.password) return null;
     const invitePath = /^\/match\/([a-z]+)\/?$/.exec(url.pathname) || /^\/i\/([^/]+)$/.exec(url.pathname);
     if (invitePath) return {kind: 'invite', id: decodeURIComponent(invitePath[1])};
+    const tournament = /^\/tournament\/([a-z0-9]+(?:-[a-z0-9]+)*)\/?$/.exec(url.pathname);
+    if (tournament && tournament[1].length<=64) return {kind:'tournament',id:tournament[1]};
     if (!['/', '/portal', '/static/portal.html', '/static/app/', '/static/app/index.html'].includes(url.pathname)) return null;
     const fragment = new URLSearchParams(url.hash.slice(1));
     const feedback=fragment.get('feedback');

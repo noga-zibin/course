@@ -10,10 +10,11 @@ from dataclasses import replace
 from typing import Annotated, Literal
 from urllib.parse import parse_qs, urlsplit
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Response
 from pydantic import BaseModel, Field
 
 from game_platform import live_updates, messenger_feed as feed, messenger_inbox as previews, portal_analytics
+from game_platform import tournament
 from game_platform.cosmetics import public_appearance
 from game_platform.models import UserNotification
 from game_platform.push import PushMessage, private_chat_alert
@@ -244,6 +245,10 @@ def room_access(platform, caller, room_id):
     stored = store.raw_get(store.ref("messenger_rooms", room_id))
     if not stored:
         raise HTTPException(404, "Conversation unavailable")
+    if stored.get("prize"):
+        if caller == tournament.PRIZE_SENDER or caller not in stored["members"]:
+            raise HTTPException(404, "Conversation unavailable")
+        return feed.public_room(stored), stored, []
     members = {}
     former = []
     for uid, name in stored["members"].items():
@@ -683,7 +688,7 @@ def install(app):
         return retry_transaction(store, read_page)
 
     @app.get("/messenger/rooms/{room_id}")
-    def messages(room_id: str, platform: Platform, caller_id: CallerId,
+    def messages(room_id: str, platform: Platform, caller_id: CallerId, response: Response,
                  after: int | None = None, before: int | None = None, status_after: int | None = None):
         store = ensure_store(platform)
         room, stored, former = room_access(platform, caller_id, room_id)
@@ -691,10 +696,18 @@ def install(app):
         if before is None and (after is None or status_after is not None):
             receipts = feed.read(store, f"status/{caller_id}/{room_id}", status_after)
         page = room_history(store, caller_id, room_id, stored, former, after=after, before=before)
+        if stored.get("prize"):
+            response.headers["Cache-Control"] = "private, no-store"
+            if page["items"]:
+                code = tournament.reveal(store, stored["prize"], caller_id)
+                page["items"] = [dict(item, text=f"You won a $20 Amazon.com Gift Card. Claim code: {code}")
+                                 if item["sender"] == tournament.PRIZE_SENDER else item
+                                 for item in page["items"]]
         if receipts is not None:
             page["receipts"] = receipts
         if before is None:
-            page["communication"] = chat_permissions(platform, room, caller_id)
+            page["communication"] = ({"allowed": False, "peers": {}}
+                                     if stored.get("prize") else chat_permissions(platform, room, caller_id))
         if status_after is None:
             page["room"] = room
         return page
@@ -705,6 +718,8 @@ def install(app):
 
         def send_once():
             room = room_for(platform, caller_id, room_id)
+            if room.get("prize"):
+                raise HTTPException(403, "This conversation is read only")
             text = body.text.strip()
             if body.kind == "text" and not text:
                 raise HTTPException(400, "Write a message")

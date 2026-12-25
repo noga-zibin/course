@@ -6,6 +6,7 @@ import html
 import json
 import logging
 import mimetypes
+import os
 import re
 import secrets
 import threading
@@ -17,6 +18,8 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import Annotated, Final, Literal
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
+
+from game_platform import tournament
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
@@ -2362,6 +2365,80 @@ def match_community_by_code(
     return _match_out(platform, match, caller_id=caller_id)
 
 
+def _tournament_store(platform: GamePlatform):
+    if not getattr(platform._store, "scalable", False):
+        raise HTTPException(503, "Tournaments require query storage")
+    return platform._store
+
+
+@router.get("/tournaments/{game_code}")
+def tournament_status(game_code: str, platform: Platform, caller_id: OptionalCallerId,
+                      response: Response, edition: Annotated[str | None, Query(pattern=r"^[a-f0-9]{32}$")] = None):
+    response.headers["Cache-Control"] = "private, no-store"
+    store = _tournament_store(platform)
+    game, _ = _community_game(platform, game_code, 2)
+    return tournament.view(store, game, edition, caller_id)
+
+
+@router.post("/tournaments/{game_code}/enter")
+def tournament_enter(game_code: str, body: tournament.EntryRequest, platform: Platform, caller_id: CallerId):
+    _tournament_store(platform)
+    game, _ = _community_game(platform, game_code, 2)
+    return tournament.registration(platform, game.id, caller_id, body)
+
+
+@router.post("/admin/tournaments/gift-cards")
+def tournament_upload_cards(body: tournament.GiftCards, platform: Platform, request: Request):
+    _require_local(request)
+    expected = os.environ.get("BUILDPLAY_TOURNAMENT_UPLOAD_TOKEN", "")
+    values = request.headers.getlist("authorization")
+    if not expected or len(values) != 1 or not secrets.compare_digest(
+        values[0].encode(), ("Bearer " + expected).encode()
+    ):
+        raise HTTPException(401, "Tournament inventory credentials required")
+    return tournament.load_cards(_tournament_store(platform), body.cards)
+
+
+@router.post("/admin/tournaments/games/{game_code}", status_code=201)
+def tournament_open(game_code: str, body: tournament.OpenTournament, platform: Platform, admin: AdminAutomation):
+    _tournament_store(platform)
+    game, _ = _community_game(platform, game_code, 2)
+    return tournament.open_tournament(platform, platform.get_game(game.id), game_code, body)
+
+
+@router.get("/admin/tournaments/{tournament_id}")
+def tournament_inspect(tournament_id: str, platform: Platform, admin: AdminAutomation):
+    store = _tournament_store(platform)
+    row = store.raw_get(store.ref("tournaments", tournament_id))
+    if not row:
+        raise HTTPException(404, "Tournament not found")
+    return {key: value for key, value in row.items() if key != "card"}
+
+
+@router.post("/admin/tournaments/{tournament_id}/resolve")
+def tournament_resolve(tournament_id: str, body: tournament.ResolvePair, platform: Platform, admin: AdminAutomation):
+    _tournament_store(platform)
+    return tournament.resolve(platform, tournament_id, body)
+
+
+@router.post("/admin/tournaments/{tournament_id}/approve")
+def tournament_approve(tournament_id: str, platform: Platform, admin: AdminAutomation):
+    _tournament_store(platform)
+    return tournament.approve(platform, tournament_id)
+
+
+@router.post("/admin/tournaments/{tournament_id}/resume")
+def tournament_resume(tournament_id: str, platform: Platform, admin: AdminAutomation):
+    _tournament_store(platform)
+    return tournament.resume(platform, tournament_id)
+
+
+@router.post("/admin/tournaments/{tournament_id}/cancel")
+def tournament_cancel(tournament_id: str, platform: Platform, admin: AdminAutomation):
+    _tournament_store(platform)
+    return tournament.cancel(platform, tournament_id)
+
+
 @router.get("/matches/random-opponent/bracket")
 def matchmaking_bracket(platform: Platform, caller_id: CallerId, game_id: str) -> dict[str, int]:
     return platform.matchmaking_bracket(caller_id=caller_id, game_id=game_id)
@@ -2650,8 +2727,8 @@ def view_invite(platform: Platform, request: Request, token: str, caller_id: Opt
         token=view.invite.token,
         match=_match_out(platform, view.match, caller_id=caller_id),
         game_name=view.game_name,
-        created_by_user_id=view.inviter.id,
-        created_by_display_name=view.inviter.display_name,
+        created_by_user_id=view.inviter.id if view.inviter else "",
+        created_by_display_name=view.inviter.display_name if view.inviter else "BuildPlay Tournament",
         expires_at=view.invite.expires_at,
         usable=view.problem is None,
         unusable_reason=reason,
@@ -3091,6 +3168,13 @@ def community_match_page(
         request, f"{game.name} Community Match on BuildPlay",
         f"Join the shared {count}-player game of {game.name} and play your next move with the community.",
     )
+
+
+@router.api_route("/tournament/{game_code}", methods=["GET", "HEAD"], include_in_schema=False)
+def tournament_page(game_code: str, request: Request, platform: Platform) -> HTMLResponse:
+    game, _ = _community_game(platform, game_code, 2)
+    return _portal_link_page(request, f"{game.name} Tournament on BuildPlay",
+                             "See the tournament rules, schedule and bracket.")
 
 
 @debug_router.get("/user/{code}")
@@ -3966,6 +4050,7 @@ def create_app(
     install_game_builder(app, codex_user=game_builder_codex_user, origin=game_builder_origin,
                          api_key=game_builder_api_key, credit_monitor=game_builder_credit_monitor,
                          usage=agent_usage)
+    platform._tournament_review_key = game_builder_api_key
     from game_platform.personal_agent import install as install_personal_agent
     install_personal_agent(app, game_builder_codex_user, api_key=game_builder_api_key,
                            credit_monitor=game_builder_credit_monitor, usage=agent_usage)

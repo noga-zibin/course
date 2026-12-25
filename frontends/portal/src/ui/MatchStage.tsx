@@ -111,7 +111,7 @@ export function MatchStage({focused=false,openChat,chat,chatFullscreen=false,clo
     else if(playedWhileOpen.current!==voteMatchScope)playedWhileOpen.current='';
   },[voteMatchScope,match.status]);
   const hasVacantSeats=match.players.some(player=>player.vacant);
-  const canPlayAgain=over&&!hasVacantSeats&&(singlePlayer?(owner||local):participant);
+  const canPlayAgain=!match.tournament_id&&over&&!hasVacantSeats&&(singlePlayer?(owner||local):participant);
   const canResignPractice=local&&matchKind(match)==='computer'&&match.status==='ongoing';
   const canDeletePrivate=singlePlayer&&(owner||local)&&!canResignPractice;
   const deleteDisabled=p.deletingMatchIds?.includes(match.id)||p.loading||!p.network||Boolean(match.cloud_pending||match.pending||match.conflict);
@@ -129,7 +129,7 @@ export function MatchStage({focused=false,openChat,chat,chatFullscreen=false,clo
   });
   const waitingActions=<Row>{computerPractice&&<Button disabled={p.loading||!game?.server_code||!targetPlayers} onPress={()=>chooseComputerDifficulty('practice')}>{copyText('Play against the computer')}</Button>}
     <Button secondary onPress={()=>{onCloseMenu();navigate('games');}}>{copyText('Play another game')}</Button></Row>;
-  const availableSeat=!singlePlayer&&!randomOpponent&&waiting&&(awaitingRematch?Boolean(match.can_respond_to_rematch):targetPlayers!==null&&activePlayers<targetPlayers);
+  const availableSeat=!match.tournament_id&&!singlePlayer&&!randomOpponent&&waiting&&(awaitingRematch?Boolean(match.can_respond_to_rematch):targetPlayers!==null&&activePlayers<targetPlayers);
   const multiplayerResign=!singlePlayer&&match.status==='ongoing';
   const canLeave=over?Boolean(p.account&&match.players.some(player=>player.kind==='human'&&player.user_id===p.account?.id)):participant&&(waiting||Boolean(game?.allows_leave_mid_match));
   const turns=match.turn_of_player_indices||[];
@@ -274,7 +274,7 @@ export function MatchStage({focused=false,openChat,chat,chatFullscreen=false,clo
     {!singlePlayer&&pending>0&&<Notice>{copyText("Your move is saved and waiting for server confirmation. The board stays paused so another action cannot conflict with it.")}</Notice>}
     {!singlePlayer&&<Card style={{padding:16}}>
       <Row>
-        <Copy style={{fontWeight:'700'}}>{!match.bet_per_player?copyText("Free match"):
+        <Copy style={{fontWeight:'700'}}>{match.tournament_id?copyText("Tournament"):!match.bet_per_player?copyText("Free match"):
           match.bet_per_player===1?copyText('1 token per person'):copyText("{v0} tokens per person",{v0:match.bet_per_player})}</Copy>
         <View style={{flex:1}}/>
         {(!!match.bet_per_player||!!match.token_pot)&&<Copy muted>{match.token_pot===1?copyText('1 token in the pot'):`${match.token_pot||0} ${copyText("tokens in the pot")}`}</Copy>}

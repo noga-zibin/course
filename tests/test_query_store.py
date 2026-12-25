@@ -2123,3 +2123,85 @@ def test_private_media_survives_migration_and_new_worker(store, tmp_path):
     assert chat_media.read(cold, owner, digest)[0] == data
     assert chat_media.read(cold, owner, hashlib.sha256(new).hexdigest())[0] == new
     assert cold.raw_get(cold.ref("storage_usage", owner))["media_bytes"] == len(new) + len(data)
+
+
+def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch):
+    """Use a two-place edition to exercise the entire paid flow in one round."""
+    import datetime as dt
+
+    from cryptography.fernet import Fernet
+    from pydantic import SecretStr
+
+    from game_platform import game_builder_responses, tournament
+    from game_platform.models import LinkedAccount
+
+    api = api_for(store)
+    platform = api.client.app.state.platform
+    now = dt.datetime(2026, 7, 4, 16, 59, tzinfo=dt.UTC)
+    monkeypatch.setattr(platform, "_clock", lambda: now)
+    monkeypatch.setattr(platform, "_wake_after", lambda _: None)
+    monkeypatch.setattr(platform, "_tournament_review_key", "test", raising=False)
+    monkeypatch.setenv("BUILDPLAY_TOURNAMENT_PRIZE_KEY", Fernet.generate_key().decode())
+    monkeypatch.setattr(tournament, "CAPACITY", 2)
+    monkeypatch.setattr(tournament, "DAYS", 1)
+    monkeypatch.setattr(game_builder_responses, "run_responses", lambda *a, **kw: '{"findings":[]}')
+    guest = api.new_user("guest")
+
+    def entrant(name):
+        user = platform.create_user(display_name=name, linked_accounts=(
+            LinkedAccount(kind="email", identifier=name + "@example.test", linked_at=now),
+        ))
+        store.put_user(replace(user, token_balance=400))
+        return user
+
+    a, b = entrant("Anna"), entrant("Beth")
+    game = platform.get_game(api.new_game(owner=guest, allowed_player_counts=(2,)))
+    code = game.game_code
+    assert code
+    gift = SecretStr("TEST-TOURNAMENT-PRIZE")
+    assert tournament.load_cards(store, [gift, gift]) == {"added": 1, "available": 1}
+    edition = tournament.open_tournament(platform, game, code, tournament.OpenTournament(
+        alert_user_id=a.id, rules="Players agree to compete fairly and play each turn.",
+    ))["id"]
+    body = tournament.EntryRequest(tournament_id=edition, accept_rules=True)
+    response = api.request("POST", f"/tournaments/{code}/enter", as_user=guest, json=body.model_dump())
+    assert response.status_code == 403
+    assert tournament.registration(platform, game.id, a.id, body) == {"entered": True}
+    assert tournament.registration(platform, game.id, a.id, body) == {"entered": True}
+    assert tournament.registration(platform, game.id, b.id, body) == {"entered": True}
+    assert store.get_user(a.id).token_balance == store.get_user(b.id).token_balance == 100
+    ref = store.ref("tournaments", edition)
+    row = store.raw_get(ref)
+    assert row["status"] == "scheduled" and row["start"].hour == 17
+    platform.run_due_jobs()
+    assert not store.raw_get(ref)["rounds"]
+
+    now = row["start"]
+    platform.run_due_jobs()
+    pair = store.raw_get(ref)["rounds"][0]["pairs"][0]
+    match = store.get_match(pair["matches"][0]["id"])
+    assert match.turn_deadline == now + dt.timedelta(seconds=60)
+    assert match.tournament_id == edition
+    assert api.request("GET", f"/invites/{match.invite_code}").json()["usable"] is False
+    assert api.request("POST", f"/matches/{match.id}/join", as_user=guest).status_code == 403
+    platform.make_move(caller_id=a.id, match_id=match.id, move={"turn_indices": [1]}, expected_move_count=0)
+    now += dt.timedelta(seconds=60)
+    # Read-time enforcement must agree with the durable timeout worker.
+    timed_out = platform.get_match(match.id)
+    assert tournament.match_winner(timed_out) == a.id
+    platform.run_due_jobs()
+    platform.run_due_jobs()
+    assert store.raw_get(ref)["status"] == "awarded"
+
+    room = tournament.prize_room_id(edition)
+    chat = f"/messenger/rooms/{room}"
+    assert api.request("GET", chat, as_user=guest).status_code == 404
+    headers = {"X-User-Id": a.id, "X-User-Password": a.password}
+    response = api.client.get(chat, headers=headers)
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, no-store"
+    assert gift.get_secret_value() in response.json()["items"][0]["text"]
+    assert gift.get_secret_value() not in api.client.get("/messenger/inbox", headers=headers).text
+    assert gift.get_secret_value() not in api.request("GET", f"/tournaments/{code}").text
+    assert tournament.approve(platform, edition) == {"awarded": True}
+    assert len(api.client.get(chat, headers=headers).json()["items"]) == 1

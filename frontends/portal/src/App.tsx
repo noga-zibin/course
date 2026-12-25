@@ -1,3 +1,4 @@
+import {TournamentPage} from './ui/Tournament';
 import {LoadingSpinner} from './ui/LoadingSpinner';
 import {useDestinations,EmbeddedPreview} from './ui/destinations';
 import {live} from './core/live';
@@ -42,7 +43,7 @@ import {readLocalUiTest} from './platform/legacy';
 import {chatReceipt,NotificationHistory,notificationIsForMatch,notificationTarget} from './core/notifications';
 import {latestGroupMatchId,ongoingGroupMatch} from './core/group-match';
 import {useReadNotifications} from './ui/useReadNotifications';
-import {playerLink,matchInvitePath,communityMatchPath,inAppDestination,type CommunityLink,type PublicPage} from './core/links';
+import {playerLink,matchInvitePath,communityMatchPath,tournamentPath,inAppDestination,type CommunityLink,type PublicPage,type TournamentLink} from './core/links';
 import {callbackCode} from './platform/browser-login-protocol';
 import {subscribeAuthHandoff, takeStoredAuthResponse, takeOAuthLinkResult, takeMuseReviewResult} from './platform/auth-handoff';
 import {takeGoogleRedirect} from './platform/google-redirect';
@@ -100,6 +101,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
   const insets=useSafeAreaInsets();
   const fittedBoard=boardVisible&&!p.selectedMatch?.awaitingHandoff;
   const [feedbackId,setFeedbackId]=useState('');
+  const [tournament,setTournament]=useState<TournamentLink|null>(null);
   // A board link can briefly render the cached Matches list during loading.
   // Only a visit to the list itself should acknowledge those turn labels.
   const [requestedScreen, setScreen] = useState<Screen|'match'>('games');
@@ -198,6 +200,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     setPendingInvite('');
     setInvitePreview(null);
     setPendingCommunity(null);
+    setTournament(null);
   };
   const showScreen = (next: Screen) => {
     onCloseMatchMenu();closeMatchChat();history.stopPlayback();clearInvite();
@@ -245,6 +248,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
   };
   const openInvite = async (token: string, fromMatches=false,record=true) => {
     setPendingCommunity(null);
+    setTournament(null);
     const path=matchInvitePath(token)||`/invite/${encodeURIComponent(token)}`;
     if(record&&!fromMatches)pageHistory.write(path);
     closeMatchChat();
@@ -410,6 +414,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     }
     const encoded=encodeURIComponent(id);
     const path=kind==='community'?communityMatchPath(id,target.playerCount)
+      :kind==='tournament'?tournamentPath(id,target.edition)
       :kind==='game'?'/game/'+encoded
       :kind==='invite'?matchInvitePath(id)||'/invite/'+encoded
       :kind==='user'?'/user/'+encoded
@@ -423,6 +428,9 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
       p.actions.clearGame();
       setScreen('match');
       setPendingCommunity(target);
+    }else if(kind==='tournament'){
+      showScreen('games');
+      setTournament(target);
     }else if(kind==='invite')await openInvite(id,false,false);
     else if(kind==='match'||kind==='rematch')await openMatch(id,undefined,false);
     else if(kind==='game')await openGame(id,false);
@@ -460,7 +468,8 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
   const openNotificationUrl = async (raw: string) => {
     const scope = notificationScope.current, guard = () => {if (scope !== notificationScope.current) throw new AccountScopeChangedError();};
     const target = notificationTarget(raw, p.baseUrl); if (!target) throw new Error(copyText('This notification link is unavailable.'));
-    if(target.kind==='feedback')openFeedback(target.id);
+    if(target.kind==='tournament'){await receiveLink(raw);guard();}
+    else if(target.kind==='feedback')openFeedback(target.id);
     else if (target.kind === 'invite') {await openInvite(target.id); guard();}
     else if(target.kind==='friend'){showScreen('chats');setFriend(target.id);pageHistory.write(portalPath('friend='+encodeURIComponent(target.id)));}
     else if(target.kind==='chat'){await openChatNotification(target.id,raw);guard();}
@@ -764,7 +773,8 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     onAccount={()=>{setPublicPage(null);setAccount(true);}}/>:null;
   const accountVisible=loginRequired?p.ready:!!account||!!p.pendingLink;
   const AccountDialog=(accountVisible||account!==null)?(require('./ui/AccountDialog') as typeof import('./ui/AccountDialog')).AccountDialog:null;
-  const context:AppContext={p,openAgent:p.personalAgent&&p.account?room=>setAgent({scope:chatScope,discovery:false,room}):undefined,openPlayerUrl,notificationDelivery,notify:setNotice,notifyStatus,run,openAccount:()=>openHeaderDialog('account'),navigate,openGame,openMatch,showSelectedMatch,scrollContentTo:y=>content.current?.scrollTo({x:0,y:Math.max(0,y),animated:false})};
+  const context:AppContext={p,openTournament:code=>void receiveLink(new URL(tournamentPath(code),routeBase).href),
+    openAgent:p.personalAgent&&p.account&&!p.selectedMatch?.tournament_id?room=>setAgent({scope:chatScope,discovery:false,room}):undefined,openPlayerUrl,notificationDelivery,notify:setNotice,notifyStatus,run,openAccount:()=>openHeaderDialog('account'),navigate,openGame,openMatch,showSelectedMatch,scrollContentTo:y=>content.current?.scrollTo({x:0,y:Math.max(0,y),animated:false})};
   const loginDialogs=<>
       {AccountDialog&&<AccountDialog visible={accountVisible} required={loginRequired}
         onClose={()=>setAccount(false)} loginError={loginRequired?notice||p.storageError||p.error:undefined}>{accountVisible&&reader}</AccountDialog>}
@@ -851,7 +861,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
   const boardMatch=p.selectedMatch;
   const activePlayers=boardMatch?.players.filter(player=>player.kind==='human'&&player.active!==false&&player.user_id)??[];
   const ownsSeat=activePlayers.some(player=>player.user_id===p.account?.id||player.user_id===p.account?.canonical_user_id);
-  const matchMembers=ownsSeat&&boardMatch&&!isSinglePlayerMatch(boardMatch)
+  const matchMembers=p.account&&(ownsSeat||boardMatch?.tournament_id)&&boardMatch&&!isSinglePlayerMatch(boardMatch)
     ? [...new Set(activePlayers.map(player=>player.user_id!))].sort() : [];
   // iOS can present the match chat once the notification inbox has dismissed.
   const matchChat=matchChatOpen&&Chats&&(!matchChatRoom||!inbox&&!inboxPresented) ? (actions:React.ReactNode,compact:boolean)=><Chats key={JSON.stringify(matchChatRoom??matchMembers)} fill
@@ -891,6 +901,8 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     {pendingInvite&&!p.account&&invitePreview?.usable&&<Card><Title small>{copyText('You’re invited to play')}</Title><Copy muted>{copyText('Log in or continue as a guest to join this match.')}</Copy><Row><Button onPress={()=>setAccount(true)}>{copyText('Log in to join')}</Button><Button secondary onPress={()=>{p.actions.watchInvite();clearInvite();replaceMatchRoute(invitePreview.match);}}>{copyText('Watch match')}</Button></Row></Card>}
     {!destinations || !p.ready || loadingInvite || loadingMatchLink ? <View style={s.loading}><ActivityIndicator size="large" color={colors.accent}/><Copy muted>{loadingInvite?copyText('Loading match invitation…'):copyText("Loading BuildPlay…")}</Copy></View>
       : MatchStage ? <MatchStage focused={Platform.OS==='web'&&matchFocused} openChat={openMatchChat} chat={matchChat} chatFullscreen={Boolean(matchChat)&&matchChatFullscreen} closeChat={closeMatchChat} invitePrompt={Boolean(pendingInvite&&invitePreview?.usable)} menuOpen={boardVisible&&matchMenuOpen} onCloseMenu={onCloseMatchMenu} detailsOpen={matchDetailsOpen} onCloseDetails={onCloseMatchDetails} menuHeader={drawerItems} menuExtras={extras} menuFooter={trustedItems} history={history} onMenuDismissed={menuDismissed}/>
+      : tournament ? <TournamentPage key={tournamentPath(tournament.id,tournament.edition)} target={tournament}
+          watch={code=>void run(()=>openInvite(code))}/>
       : screen==='games' ? p.selectedGameId ? <destinations.GameDetail viewportHeight={Math.max(0,detailViewportHeight-2*detailPadding)} /> : <destinations.Catalog viewport={catalogViewport} onAgent={p.personalAgent&&p.account?()=>setAgent({scope:chatScope,discovery:true}):undefined} />
       : Calls ? <Calls key={chatScope} readable={destinationVisible} onCall={enterCall} onMessage={openConversation}/>
       : Store ? <Store key={chatScope}/>

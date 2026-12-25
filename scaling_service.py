@@ -10,6 +10,7 @@ import threading
 import time
 from dataclasses import replace
 from pydantic import TypeAdapter
+from game_platform import tournament
 from game_platform.models import Match, User, UserNotification
 from game_platform.push import NativeFirstPush, PushMessage, RoutedPushNotifier, route_pushes
 from game_platform.user_entity_index import MatchRow
@@ -638,9 +639,18 @@ class ScalablePlatform(GamePlatform):
                         "attempts": job.get("attempts", 0) + 1,
                     }
                     self._store.raw_put(doc.reference, job)
+                if job.get("kind") == "tournament_review":
+                    tournament.finish_review(self, job["tournament_id"], token, doc.reference)
+                    continue
                 with self._store.atomic():
                     current = self._store.raw_get(doc.reference)
                     if not current or current.get("lease") != token:
+                        continue
+                    if job.get("kind") == "tournament":
+                        tournament.advance(self, job["tournament_id"])
+                        final = self._store.raw_get(doc.reference)
+                        if final and final.get("lease") == token:
+                            self._store.raw_put(doc.reference, None)
                         continue
                     row = self._store.raw_get(
                         self._store.ref("matches", job["match_id"])

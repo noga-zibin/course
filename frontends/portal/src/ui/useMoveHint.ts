@@ -7,7 +7,7 @@ type Hint={key:string;phase:'ask'|'loading'|'animating'|'confirm'|'saving';sugge
 
 export function useMoveHint(p:Portal,scope:string,available:boolean){
   const match=p.selectedMatch;
-  const eligible=available&&p.replayIndex===null&&!!match?.localMode&&!match.dailySeed?.ranked&&!!p.game?.server_code&&
+  const eligible=available&&p.replayIndex===null&&!!match?.localMode&&!match.tournament_id&&!match.dailySeed?.ranked&&!!p.game?.server_code&&
     p.actions.presentationMessage()?.acting_for_player_index!=null;
   const key=eligible?JSON.stringify([scope,match?.move_count,match?.local_revision]):null;
   const [stored,setHint]=useState<Hint|null>(null);

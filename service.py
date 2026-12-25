@@ -102,7 +102,7 @@ class InviteView:
     invite: Invite
     match: Match
     game_name: str
-    inviter: User
+    inviter: User | None
     # Why the invite can't seat anyone new (an English error message), or None.
     problem: str | None
 
@@ -586,6 +586,7 @@ class GamePlatform:
                 len(missing_game_schemas),
                 details,
             )
+        self._tournament_review_key: str | None = None
         self._clock = clock
         self._translation = TranslationService(
             self._store,
@@ -2945,7 +2946,7 @@ class GamePlatform:
         for user_id in match.human_user_ids:
             self._record_recent_game_for_user(user_id, match.game_id, occurred_at=match.updated_at, start=match)
         if match.effective_match_kind == "multiplayer":
-            self._record_previous_opponents(match.active_human_user_ids, friends=match.matchmaking_elo_floor is None)
+            self._record_previous_opponents(match.active_human_user_ids, friends=match.matchmaking_elo_floor is None and not match.tournament_id)
 
     def _opponent_account(self, user_id: str) -> User | None:
         user = self._store.get_user(user_id)
@@ -4297,6 +4298,8 @@ class GamePlatform:
         added_by_owner: bool = False, random_opponent: bool = False,
     ) -> Match:
         """Seats [caller_id] in [match]. The caller holds the lock."""
+        if match.tournament_id:
+            raise ForbiddenError("tournament match seats are fixed")
         if not self._match_is_declarative(match):
             raise NotFoundError("match not found")
         if match.effective_match_kind != "multiplayer":
@@ -4532,6 +4535,8 @@ class GamePlatform:
     def request_rematch(self, *, caller_id: str, match_id: str) -> Match:
         with self._lock:
             match = self._get_match(match_id)
+            if match.tournament_id:
+                raise ForbiddenError("tournament matches are managed by the bracket")
             self._check_match_viewer(match, caller_id)
             if match.community_match:
                 self._resolve_replaced(self._require_user(caller_id))
@@ -5746,6 +5751,9 @@ class GamePlatform:
         # The rules see the full roster. An unfilled opening with only one
         # other account ends when either account leaves.
         ends_opening = bool(match.vacant_random_seats and len(match.active_human_user_ids) < 3)
+        if match.tournament_id:
+            return {"player_id": caller_id, "payout": 0, "end": True,
+                    "move_count": len(match.moves)}
         has_leave_hook = not ends_opening and self._has_logic_function(game, match, "playerLeft")
         if has_leave_hook:
             try:
@@ -5785,6 +5793,12 @@ class GamePlatform:
         """Apply the complete quoted result once, without creating a bot."""
         if preview.get("move_count", len(match.moves)) != len(match.moves):
             raise ConflictError("the match changed since this leave was previewed")
+        if match.tournament_id:
+            return self._save(replace(
+                match, status="over", end_reason="player_left",
+                turn_of_player_indices=None, pending_leave=None,
+                outcome={"kind": "win", "winner_indices": [1 - seat.player_index]},
+            ))
         result = {"state": match.state if preview.get("end") else preview.get("state"),
                   "turn": preview.get("turn"),
                   "payouts": preview.get("payouts", {})}
@@ -5956,6 +5970,13 @@ class GamePlatform:
             # Reading the match applies any timeout first (see _enforce_clock).
             match = self._get_match(match_id)
             self._check_match_viewer(match, caller_id)
+            if match.tournament_id:
+                row = self._store.raw_get(self._store.ref("tournaments", match.tournament_id))
+                if not row or row["status"] not in ("playing", "paused"):
+                    raise ForbiddenError("this tournament match is closed")
+                opponents = [self._opponent_account(seat.user_id or "") for seat in match.seats]
+                if len({user.id for user in opponents if user is not None}) != 2:
+                    raise ForbiddenError("the tournament match needs operator review")
             if match.single_player_state is not None:
                 raise ConflictError("save single-player turns with /matches/single-player-sync")
             if any(t.user_id == caller_id for t in match.timeouts) and (
@@ -6047,6 +6068,8 @@ class GamePlatform:
                                   category: user_entity_index.MatchRow) -> bool:
         with self._lock:
             match = self._get_match(match_id)
+            if match.tournament_id:
+                raise ForbiddenError("tournament matches are managed by the bracket")
             if (caller_id in match.hidden_for_user_ids or match.community_match
                     or user_entity_index.match_row(match, caller_id) != category):
                 return False
@@ -6105,6 +6128,8 @@ class GamePlatform:
         Creating a match gives no delete rights on its own."""
         with self._lock:
             match = self._get_match(match_id)
+            if match.tournament_id:
+                raise ForbiddenError("tournament matches are managed by the bracket")
             if match.effective_match_kind != "multiplayer":
                 self._check_match_viewer(match, caller_id)
                 self._delete_match_and_invites(match_id)
@@ -6302,9 +6327,8 @@ class GamePlatform:
                 invite=invite,
                 match=match,
                 game_name=game.name if game is not None else "",
-                inviter=self._resolve_replaced(
-                    self._require_user(invite.created_by_user_id)
-                ),
+                inviter=self._opponent_account(invite.created_by_user_id) if match.tournament_id else
+                self._resolve_replaced(self._require_user(invite.created_by_user_id)),
                 problem=problem,
             )
 
@@ -6396,6 +6420,8 @@ class GamePlatform:
 
     def _check_invite_usable(self, invite: Invite, match: Match, *, caller_id: str | None = None) -> None:
         """Raises unless someone new could take a seat with [invite] now."""
+        if match.tournament_id:
+            raise ConflictError("this match is view only")
         if match.effective_match_kind != "multiplayer" or match.matchmaking_elo_floor is not None:
             raise ConflictError("this match is view only")
         if invite.revoked:
@@ -7750,6 +7776,11 @@ class GamePlatform:
         return saved
 
     def _ended_by_timeout(self, match: Match) -> Match:
+        if match.tournament_id:
+            late = match.turn_of_player_indices or frozenset()
+            waiting = [seat.player_index for seat in match.seats if seat.player_index not in late]
+            outcome = {"kind": "win", "winner_indices": waiting} if len(waiting) == 1 else {"kind": "draw"}
+            match = replace(match, outcome=outcome)
         return replace(
             match, status="over", turn_of_player_indices=None, end_reason="timed_out"
         )

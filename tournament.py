@@ -1,0 +1,594 @@
+"""Durable brackets, entry fees and private prize fulfillment on QueryStore."""
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import json
+import logging
+import os
+import re
+import uuid
+from dataclasses import replace
+
+from cryptography.fernet import Fernet, InvalidToken
+from fastapi import HTTPException
+from pydantic import BaseModel, Field, SecretStr, StrictBool, field_validator
+
+from game_platform.models import Match, PHONE_IDENTIFIER, Seat, UserNotification
+from game_platform.query_store import retry_transaction
+
+LOG = logging.getLogger(__name__)
+CAPACITY = 64
+ENTRY = 300
+TURN_SECONDS = 60
+DAYS = 6
+EST = dt.timezone(dt.timedelta(hours=-5), "EST")
+PRIZE_SENDER = "buildplay-tournament"
+
+
+class PairUnavailable(Exception):
+    pass
+
+
+class OpenTournament(BaseModel):
+    rules: str = Field(min_length=20, max_length=8000)
+    alert_user_id: str = Field(min_length=1, max_length=128)
+
+
+class EntryRequest(BaseModel):
+    tournament_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    accept_rules: StrictBool
+
+
+class GiftCards(BaseModel):
+    cards: list[SecretStr] = Field(min_length=1, max_length=100)
+    amount_usd: int = Field(default=20, ge=20, le=20, strict=True)
+
+    @field_validator("cards")
+    @classmethod
+    def validate_codes(cls, cards):
+        if any(not re.fullmatch(r"[A-Za-z0-9 -]{10,32}", card.get_secret_value().strip())
+               or len(canonical(card)) < 10 for card in cards):
+            raise ValueError("Invalid claim code")
+        return cards
+
+
+class ResolvePair(BaseModel):
+    pair: int = Field(ge=0, le=31)
+    winner_index: int = Field(ge=0, le=1)
+    reason: str = Field(min_length=5, max_length=500)
+
+
+def signed_in(user) -> bool:
+    return any(account.kind != "review" for account in user.linked_accounts)
+
+
+def canonical(card: SecretStr) -> str:
+    return card.get_secret_value().strip().upper().replace("-", "").replace(" ", "")
+
+
+def prize_cipher() -> Fernet:
+    try:
+        return Fernet(os.environ["BUILDPLAY_TOURNAMENT_PRIZE_KEY"])
+    except (KeyError, ValueError):
+        raise HTTPException(503, "Tournament prize storage is unavailable") from None
+
+
+def day_start(date: dt.date) -> dt.datetime:
+    return dt.datetime.combine(date, dt.time(12), EST).astimezone(dt.UTC)
+
+
+def first_start(now: dt.datetime) -> dt.datetime:
+    today = now.astimezone(EST).date()
+    start = day_start(today)
+    return start if now < start else day_start(today + dt.timedelta(days=1))
+
+
+def next_start(start: dt.datetime) -> dt.datetime:
+    return day_start(start.astimezone(EST).date() + dt.timedelta(days=1))
+
+
+def match_winner(match: Match) -> str | None:
+    outcome = match.outcome or {}
+    winners = outcome.get("winner_indices", ())
+    if outcome.get("kind") == "win" and len(winners) == 1:
+        return match.seats[winners[0]].user_id
+    return None
+
+
+def open_tournament(platform, game, code, body):
+    store = platform._store
+    prize_cipher()
+
+    def operation():
+        pointer = store.ref("tournament_games", game.id)
+        old = store.raw_get(pointer) or {}
+        if current := old.get("id"):
+            previous = store.raw_get(store.ref("tournaments", current))
+            if previous and previous["status"] not in ("awarded", "cancelled"):
+                raise HTTPException(409, "This game already has a tournament")
+        if not game.published or not game.is_declarative or not game.server_code or (
+            2 not in game.rules.allowed_player_counts or not game.rules.supports_match_kind("multiplayer")
+        ):
+            raise HTTPException(422, "Tournament games must support two human players")
+        operator = platform._require_user(body.alert_user_id)
+        if not signed_in(operator):
+            raise HTTPException(422, "Choose a signed-in operator account")
+        pool_ref = store.ref("tournament_prizes", "inventory")
+        pool = store.raw_get(pool_ref) or {"available": []}
+        if not pool["available"]:
+            raise HTTPException(409, "Upload a prize before opening registration")
+        card = pool["available"][0]
+        store.raw_put(pool_ref, {"available": pool["available"][1:]})
+        tournament_id = uuid.uuid4().hex
+        store.raw_put(store.ref("tournaments", tournament_id), {
+            "id": tournament_id, "game_id": game.id, "game_version": game.version,
+            "code": code, "name": game.name, "status": "registration",
+            "entrants": [], "rounds": [], "rules": body.rules, "card": card,
+            "operator": operator.id,
+        })
+        store.raw_put(pointer, {"id": tournament_id})
+        return {"id": tournament_id}
+
+    return retry_transaction(store, operation)
+
+
+def load_cards(store, cards):
+    cipher = prize_cipher()
+
+    def operation():
+        pool_ref = store.ref("tournament_prizes", "inventory")
+        pool = store.raw_get(pool_ref) or {"available": []}
+        available = list(pool["available"])
+        added = 0
+        for card in cards:
+            identity = hashlib.sha256(canonical(card).encode()).hexdigest()
+            ref = store.ref("tournament_gift_cards", identity)
+            if store.raw_get(ref) is not None:
+                continue
+            encrypted = cipher.encrypt(card.get_secret_value().strip().upper().encode()).decode()
+            store.raw_put(ref, {"encrypted": encrypted})
+            available.append(identity)
+            added += 1
+        store.raw_put(pool_ref, {"available": available})
+        return {"added": added, "available": len(available)}
+
+    return retry_transaction(store, operation)
+
+
+def registration(platform, game_id, caller, body):
+    store = platform._store
+
+    def operation():
+        current = store.raw_get(store.ref("tournament_games", game_id)) or {}
+        if current.get("id") != body.tournament_id:
+            raise HTTPException(409, "Reload the tournament before entering")
+        ref = store.ref("tournaments", current["id"])
+        row = store.raw_get(ref)
+        user = platform._require_user(caller)
+        if not signed_in(user):
+            raise HTTPException(403, "Sign in with a linked account to enter")
+        identities = {user.id, *user.replaced_user_ids}
+        if any(entry["id"] in identities for entry in row["entrants"]):
+            return {"entered": True}
+        if row["status"] != "registration":
+            raise HTTPException(409, "Registration is closed")
+        if not body.accept_rules:
+            raise HTTPException(422, "Accept the tournament rules to enter")
+        platform._check_can_stake(user.id, ENTRY)
+        platform._record_token_movement(user, -ENTRY, reason="tournament_entry", source=row["id"])
+        store.put_user(replace(user, token_balance=user.token_balance - ENTRY))
+        row["entrants"] = [*row["entrants"], {"id": user.id, "name": user.display_name}]
+        if len(row["entrants"]) == CAPACITY:
+            row.update(status="scheduled", start=first_start(platform.now()))
+            queue(platform, row["id"], row["start"])
+        store.raw_put(ref, row)
+        return {"entered": True}
+
+    return retry_transaction(store, operation)
+
+
+def queue(platform, tournament_id, due, *, review=False):
+    store = platform._store
+    store.raw_put(store.ref("jobs", "tournament:" + tournament_id), {
+        "kind": "tournament_review" if review else "tournament", "tournament_id": tournament_id,
+        "due_at": due, "lease": None, "attempts": 0,
+    })
+    store._local.uow["after"].append(
+        lambda: platform._wake_after(max(0.1, (due - platform.now()).total_seconds()))
+    )
+
+
+def pairing(a, b):
+    return {"players": [a, b], "matches": [], "winner": None}
+
+
+def pairs_for_round(row):
+    rounds = row["rounds"]
+    if not rounds:
+        entrants = [entry["id"] for entry in row["entrants"]]
+        return [pairing(a, b) for a, b in zip(entrants[::2], entrants[1::2])]
+    winners = [pair["winner"] for pair in rounds[-1]["pairs"]]
+    return [pairing(a, b) for a, b in zip(winners[::2], winners[1::2])]
+
+
+def start_match(platform, row, pair, index):
+    store = platform._store
+    game = store.get_game_version(row["game_id"], row["game_version"])
+    if game is None or not game.server_code:
+        raise PairUnavailable("Tournament game version unavailable")
+    attempt = len(pair["matches"])
+    match_id = uuid.uuid5(uuid.UUID(row["id"]), f"{len(row['rounds'])}/{index}/{attempt}").hex
+    players = pair["players"] if attempt % 2 == 0 else pair["players"][::-1]
+    users = [platform._opponent_account(uid) for uid in players]
+    if any(user is None or user.deletion_requested_at is not None for user in users):
+        raise PairUnavailable("A tournament entry needs operator review")
+    if users[0].id == users[1].id:
+        raise PairUnavailable("Merged tournament entries need operator review")
+    now = platform.now()
+    match = Match(
+        id=match_id, game_id=game.id, game_version=game.version, owner_user_id=users[0].id,
+        tournament_id=row["id"], match_kind="multiplayer", target_player_count=2,
+        status="waiting_for_players", state=None, turn_of_player_indices=None,
+        end_reason=None, moves=(), hidden_for_user_ids=frozenset(),
+        created_at=now, updated_at=now, seed=platform._new_seed(), seed_version=3,
+        turn_seconds=TURN_SECONDS,
+        seats=tuple(Seat(player_index=i, kind="human", user_id=user.id,
+                         logic_player_id=f"{match_id}:seat:{i}") for i, user in enumerate(users)),
+    )
+    match = platform._assign_match_invite(match)
+    match = platform._begin_match(match, game)
+    pair["matches"].append({
+        "id": match.id, "code": match.invite_code,
+        "players": players, "result": None,
+    })
+    platform._notify_match_event(
+        "notify.random_match_started", match=match, recipient_ids=match.human_user_ids,
+        tag_suffix="tournament-start",
+    )
+
+
+def alert(platform, row, title, body):
+    store = platform._store
+    user = platform._opponent_account(row["operator"])
+    if not user:
+        return
+    path = f"/tournament/{row['code']}?edition={row['id']}"
+    entry = UserNotification(id=platform._new_notification_id(), event="tournament",
+                             title=title, body=body, url=path, created_at=platform.now())
+    store.put_user(replace(user, notifications=(entry, *user.notifications)[:100]))
+    LOG.warning("Tournament %s: %s", row["id"], title)
+
+
+def advance(platform, tournament_id):
+    """Process at most one match creation per transaction and persist the next wake."""
+    store = platform._store
+    ref = store.ref("tournaments", tournament_id)
+    row = store.raw_get(ref)
+    if row and row["status"] == "cancelling":
+        refund_next(platform, ref, row)
+        return
+    if not row or row["status"] not in ("scheduled", "playing"):
+        return
+    now = platform.now()
+    days = row["rounds"]
+    if not days:
+        days.append({"start": row["start"], "pairs": pairs_for_round(row)})
+        row["status"] = "playing"
+    day = days[-1]
+    if now < day["start"]:
+        queue(platform, tournament_id, day["start"])
+        return
+    # Create the day's first games before checking their results.
+    pair = next((p for p in day["pairs"] if not p["matches"] and not p.get("done")), None)
+    if pair is not None:
+        try:
+            start_match(platform, row, pair, day["pairs"].index(pair))
+        except PairUnavailable:
+            row["status"] = "paused"
+            alert(platform, row, "Tournament paused", "A tournament match could not start. Check the bracket.")
+        else:
+            queue(platform, tournament_id, now)
+        store.raw_put(ref, row)
+        return
+
+    running = False
+    retry_pair = None
+    for pair in day["pairs"]:
+        if pair.get("done"):
+            continue
+        record = pair["matches"][-1]
+        match = store.get_match(record["id"])
+        if match is None:
+            record["result"] = "missing"
+            continue
+        if match.status != "over":
+            running = True
+            continue
+        winner = match_winner(match)
+        if winner:
+            slot = next(i for i, seat in enumerate(match.seats) if seat.user_id == winner)
+            pair["winner"] = record["players"][slot]
+        record["result"] = ("win" if winner else "draw") if match.end_reason == "finished" else match.end_reason
+        record["winner"] = pair["winner"]
+        if winner:
+            pair["done"] = True
+        elif len(pair["matches"]) < 3 and now < next_start(day["start"]):
+            retry_pair = retry_pair or pair
+
+    if retry_pair is not None:
+        try:
+            start_match(platform, row, retry_pair, day["pairs"].index(retry_pair))
+        except PairUnavailable:
+            row["status"] = "paused"
+            alert(platform, row, "Tournament paused", "A tournament replay could not start. Check the bracket.")
+        else:
+            queue(platform, tournament_id, now)
+    elif running:
+        queue(platform, tournament_id, now + dt.timedelta(seconds=10))
+    elif not all(p.get("done") for p in day["pairs"]):
+        row["status"] = "paused"
+        alert(platform, row, "Tournament tie needs review",
+              "A bracket pairing has no winner. Check the replays before deciding how to proceed.")
+    elif len(days) == DAYS:
+        row.update(status="review", winner=day["pairs"][0]["winner"])
+        queue(platform, tournament_id, now, review=True)
+    else:
+        start = next_start(day["start"])
+        if start <= now:
+            start = first_start(now)
+        days.append({"start": start, "pairs": pairs_for_round(row)})
+        queue(platform, tournament_id, start)
+    store.raw_put(ref, row)
+
+
+def resolve(platform, tournament_id, body):
+    store = platform._store
+
+    def operation():
+        ref = store.ref("tournaments", tournament_id)
+        row = store.raw_get(ref)
+        if not row or row["status"] != "paused":
+            raise HTTPException(409, "No paused tournament")
+        pairs = row["rounds"][-1]["pairs"]
+        if body.pair >= len(pairs):
+            raise HTTPException(404, "Pairing not found")
+        pair = pairs[body.pair]
+        if pair.get("done") or (pair["matches"] and pair["matches"][-1]["result"] not in (
+            "draw", "timed_out", "missing",
+        )):
+            raise HTTPException(409, "Only an unresolved pairing can be adjudicated")
+        pair.update(done=True, winner=pair["players"][body.winner_index], adjudication=body.reason)
+        row["status"] = "playing"
+        store.raw_put(ref, row)
+        queue(platform, tournament_id, platform.now())
+        return {"resolved": True}
+
+    return retry_transaction(store, operation)
+
+
+def public_name(name):
+    return "Player" if PHONE_IDENTIFIER.fullmatch(name) else name
+
+
+def view(store, game, tournament_id, caller):
+    current = store.raw_get(store.ref("tournament_games", game.id)) or {}
+    identity = tournament_id or current.get("id")
+    row = store.raw_get(store.ref("tournaments", identity)) if identity else None
+    if not row or row["game_id"] != game.id:
+        if tournament_id:
+            raise HTTPException(404, "Tournament not found")
+        return {"name": game.name, "status": "closed", "capacity": CAPACITY, "entry_tokens": ENTRY}
+    names = {e["id"]: public_name(e["name"]) for e in row["entrants"]}
+    user = store.get_user(caller) if caller else None
+    known_ids = {user.id, *user.replaced_user_ids} if user else set()
+    return {
+        "id": row["id"], "name": row["name"], "status": row["status"], "capacity": CAPACITY,
+        "entry_tokens": ENTRY, "rules": row["rules"], "entered": bool(known_ids.intersection(names)),
+        "entrant_count": len(names), "registered_account": bool(user and signed_in(user)),
+        "start": row.get("start"), "champion": names.get(row.get("winner")),
+        "rounds": [
+            {"start": day["start"],
+             "pairs": [{"players": [names[uid] for uid in p["players"]],
+                        "winner": names.get(p["winner"]), "yours": bool(known_ids.intersection(p["players"])),
+                        "games": [{"code": m["code"], "result": m["result"],
+                                   "winner": names.get(m.get("winner"))} for m in p["matches"]]}
+                       for p in day["pairs"]]}
+            for day in row["rounds"]
+        ],
+    }
+
+
+def finish_review(platform, tournament_id, token, job_ref):
+    """Review the recorded timing and results outside the scheduling transaction."""
+    from game_platform.game_builder_responses import run_responses
+
+    store = platform._store
+    ref = store.ref("tournaments", tournament_id)
+    row = retry_transaction(store, lambda: store.raw_get(ref))
+    if not row or row["status"] != "review":
+        return
+    entries = {entry["id"]: i + 1 for i, entry in enumerate(row["entrants"])}
+    evidence, flags = [], []
+    for day_index, day in enumerate(row["rounds"], 1):
+        for pair in day["pairs"]:
+            for record in pair["matches"]:
+                match = store.get_match(record["id"])
+                if not match:
+                    flags.append(f"Missing match {record['code']}.")
+                    continue
+                times = [[], []]
+                previous = match.created_at
+                for move in match.moves:
+                    if len(times[move.player_index]) < 60:
+                        times[move.player_index].append(round((move.created_at - previous).total_seconds(), 2))
+                    previous = move.created_at
+                if pair.get("adjudication") or not match.moves:
+                    flags.append(f"Check {record['code']} (day {day_index}, {record['result']}).")
+                evidence.append({"day": day_index, "code": record["code"],
+                                 "players": [entries[uid] for uid in record["players"]],
+                                 "winner": entries.get(record.get("winner")),
+                                 "result": record["result"], "moves": len(match.moves), "seconds": times})
+    key = getattr(platform, "_tournament_review_key", None)
+    findings = []
+    try:
+        if not key:
+            raise ValueError("Review agent unavailable")
+        review = run_responses(
+            key,
+            "Review this completed tournament for strong evidence of intentional losing, "
+            "collusion or automation. Inputs are pseudonymous match results and move timings. "
+            "Do not infer guilt from isolated fast moves, draws or ordinary losses. "
+            "Return only substantiated concerns, citing the match codes and observable pattern. "
+            "An empty findings array means no clear concern in the available evidence.",
+            json.dumps(evidence, separators=(",", ":")),
+            schema={"type": "object", "properties": {
+                "findings": {"type": "array", "items": {"type": "string"}},
+            }, "required": ["findings"], "additionalProperties": False},
+            effort="low", timeout_seconds=40,
+        )
+        findings = json.loads(review)["findings"]
+        if not isinstance(findings, list) or any(not isinstance(item, str) for item in findings):
+            raise ValueError("Invalid tournament review")
+    except Exception as error:
+        LOG.warning("Tournament review unavailable (%s)", type(error).__name__)
+        flags.append("Automated integrity review unavailable.")
+    flags.extend(finding[:600] for finding in findings[:25])
+
+    def save():
+        job = store.raw_get(job_ref)
+        current = store.raw_get(ref)
+        if not job or job.get("lease") != token or not current or current["status"] != "review":
+            return
+        current["review_findings"] = flags
+        if flags:
+            current["status"] = "held"
+            alert(platform, current, "Tournament prize held",
+                  f"Review {len(flags)} findings for {current['name']} before releasing the prize.")
+        else:
+            award(platform, current)
+        store.raw_put(ref, current)
+        store.raw_put(job_ref, None)
+
+    retry_transaction(store, save)
+
+
+def prize_room_id(tournament_id: str) -> str:
+    return hashlib.sha256(("tournament-prize/" + tournament_id).encode()).hexdigest()
+
+
+def award(platform, row):
+    """Send a private chat event using one reserved prize and one atomic commit."""
+    from game_platform import messenger_feed, messenger_inbox
+
+    store = platform._store
+    winner = platform._opponent_account(row["winner"])
+    if not winner or winner.deletion_requested_at is not None or not signed_in(winner):
+        row["status"] = "held"
+        row.setdefault("review_findings", []).append("Winner's account is unavailable.")
+        alert(platform, row, "Tournament prize held", "The winner's account is unavailable.")
+        return
+    card = store.raw_get(store.ref("tournament_gift_cards", row["card"]))
+    try:
+        prize_cipher().decrypt(card["encrypted"].encode())
+    except (HTTPException, InvalidToken, TypeError, KeyError):
+        row["status"] = "held"
+        row.setdefault("review_findings", []).append("Reserved gift card is unavailable.")
+        alert(platform, row, "Tournament prize held", "Check access to the reserved gift card.")
+        return
+    room_id = prize_room_id(row["id"])
+    room = {"id": room_id, "title": "BuildPlay Tournament", "prize": row["id"],
+            "members": {winner.id: winner.display_name, PRIZE_SENDER: "BuildPlay Tournament"}}
+    event = {"id": str(uuid.UUID(row["id"])), "room": room, "sender": PRIZE_SENDER,
+             "kind": "text", "text": "Your tournament prize is ready."}
+    store.raw_put(store.ref("messenger_rooms", room_id), room)
+    messenger_inbox.incoming(store, winner.id, room_id, PRIZE_SENDER, event["id"], False)
+    messenger_feed.append(store, f"inbox/{winner.id}", event)
+    messenger_feed.append(store, f"thread/{winner.id}/{room_id}", event)
+    notice = UserNotification(id=platform._new_notification_id(), event="tournament",
+                              title="You won the tournament", body=event["text"],
+                              url=f"/portal#chat={room_id}", created_at=platform.now())
+    store.put_user(replace(winner, notifications=(notice, *winner.notifications)[:100]))
+    row.update(status="awarded", prize_recipient=winner.id)
+
+
+def reveal(store, tournament_id, caller):
+    row = store.raw_get(store.ref("tournaments", tournament_id))
+    if not row or row["status"] != "awarded" or caller != row["prize_recipient"]:
+        raise HTTPException(404, "Prize unavailable")
+    card = store.raw_get(store.ref("tournament_gift_cards", row["card"]))
+    try:
+        return prize_cipher().decrypt(card["encrypted"].encode()).decode()
+    except (InvalidToken, KeyError, TypeError):
+        raise HTTPException(503, "Prize storage is unavailable") from None
+
+
+def approve(platform, tournament_id):
+    store = platform._store
+
+    def operation():
+        ref = store.ref("tournaments", tournament_id)
+        row = store.raw_get(ref)
+        if not row or row["status"] not in ("held", "awarded"):
+            raise HTTPException(409, "This prize is unavailable for approval")
+        if row["status"] == "held":
+            award(platform, row)
+            store.raw_put(ref, row)
+        return {"awarded": row["status"] == "awarded"}
+
+    return retry_transaction(store, operation)
+
+
+def resume(platform, tournament_id):
+    store = platform._store
+
+    def operation():
+        ref = store.ref("tournaments", tournament_id)
+        row = store.raw_get(ref)
+        if not row or row["status"] not in ("paused", "playing", "review", "cancelling"):
+            raise HTTPException(409, "This tournament cannot be resumed")
+        if row["status"] == "paused":
+            row["status"] = "playing"
+            store.raw_put(ref, row)
+        queue(platform, tournament_id, platform.now(), review=row["status"] == "review")
+        return {"queued": True}
+
+    return retry_transaction(store, operation)
+
+
+def cancel(platform, tournament_id):
+    """Refund each fee idempotently. The active pointer stays locked until done."""
+    store = platform._store
+    ref = store.ref("tournaments", tournament_id)
+
+    def begin():
+        row = store.raw_get(ref)
+        if not row or row["status"] == "awarded":
+            raise HTTPException(409, "This tournament cannot be cancelled")
+        if row["status"] != "cancelled":
+            row["status"] = "cancelling"
+            store.raw_put(ref, row)
+            queue(platform, tournament_id, platform.now())
+
+    retry_transaction(store, begin)
+    return {"cancelling": True}
+
+
+def refund_next(platform, ref, row):
+    store = platform._store
+    refunded = set(row.get("refunded", ()))
+    entry = next((entry for entry in row["entrants"] if entry["id"] not in refunded), None)
+    if entry:
+        user = platform._opponent_account(entry["id"])
+        if user is not None:
+            source = row["id"] + "/" + entry["id"]
+            if platform._award_tokens(user, ENTRY, reason="tournament_refund", source=source):
+                store.put_user(replace(user, token_balance=user.token_balance + ENTRY))
+        row["refunded"] = sorted(refunded | {entry["id"]})
+        queue(platform, row["id"], platform.now())
+    else:
+        pool_ref = store.ref("tournament_prizes", "inventory")
+        pool = store.raw_get(pool_ref) or {"available": []}
+        store.raw_put(pool_ref, {"available": [*pool["available"], row["card"]]})
+        row["status"] = "cancelled"
+    store.raw_put(ref, row)

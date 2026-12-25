@@ -125,6 +125,7 @@ INTERNAL_COLLECTIONS = ANALYTICS_KINDS | frozenset(
         "match_deletion_fences",
         "messenger_rooms", "messenger_events", "messenger_receipts", "messenger_discovery",
         "address_book", "contact_notices",
+        "tournaments", "tournament_games", "tournament_prizes", "tournament_gift_cards",
     }
 )
 COLLECTIONS = frozenset(TYPES) | INTERNAL_COLLECTIONS

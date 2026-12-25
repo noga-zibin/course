@@ -1,3 +1,4 @@
+import {TournamentMode} from './Tournament';
 import type {ComputerDifficulty} from '../core/computer-difficulty';
 import {ComputerDifficultyDialog} from './ComputerDifficulty';
 import {PassAndPlayDialog} from './PassAndPlay';
@@ -390,6 +391,8 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
         <Copy muted>{copyText('Play one shared match with everyone. The first legal move from your seat’s players counts.')}</Copy>
         <View style={s.modeAction}><Button disabled={Boolean(starting)||!p.network} onPress={()=>chooseMode('community')}>{starting==='community'?copyText('Opening match…'):copyText('Community match')}</Button></View>
     </Card>,
+    communityAllowed&&onlineAllowed&&counts.includes(2)&&game.game_code&&
+      <TournamentMode key="tournament" code={game.game_code}/>,
   ].filter(Boolean);
   if(walkthroughOpen){
     const walkthrough=walkthroughOf(game);

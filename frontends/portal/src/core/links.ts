@@ -3,7 +3,13 @@ export type PublicPage = {kind:'public'; id:typeof publicPages[number]; lang?:st
 
 export type CommunityLink = {kind:'community'; id:string; playerCount?:number};
 
-export type PlayerLink = PublicPage | CommunityLink | {kind: 'match'; id: string}
+export type TournamentLink = {kind:'tournament'; id:string; edition?:string};
+
+export function tournamentPath(code: string, edition?: string) {
+  return '/tournament/' + encodeURIComponent(code) + (edition ? '?edition=' + encodeURIComponent(edition) : '');
+}
+
+export type PlayerLink = PublicPage | CommunityLink | TournamentLink | {kind: 'match'; id: string}
   | {kind: 'game' | 'invite' | 'rematch' | 'chat' | 'friend' | 'feedback' | 'approvals' | 'user' | 'app-login'; id: string}
   | {kind: 'screen'; id: 'games' | 'matches' | 'local' | 'chats' | 'calls' | 'store' | 'daily-seed' | 'streak' | 'leaderboard' | 'record' | 'build' | 'feedback' | 'approvals' | 'analytics'};
 
@@ -37,6 +43,11 @@ export function playerLink(raw: string, baseUrl: string): PlayerLink | null {
   if (community && community[1].length <= 64) {
     return community[2] ? {kind:'community', id:community[1], playerCount:Number(community[2])}
       : {kind:'community', id:community[1]};
+  }
+  const tournament = /^\/tournament\/([a-z0-9]+(?:-[a-z0-9]+)*)\/?$/.exec(path);
+  if (tournament && tournament[1].length <= 64) {
+    const edition = url.searchParams.get('edition');
+    return {kind:'tournament', id:tournament[1], edition:edition && /^[a-f0-9]{32}$/.test(edition) ? edition : undefined};
   }
   const game = /^\/game\/([A-Za-z0-9_-]{1,128})\/?$/.exec(path);
   if (game) return {kind: 'game', id: game[1]};
