@@ -736,8 +736,7 @@ def test_concurrent_random_matchmaking_claims_a_turn_once_and_replays_request(st
 
 
 def test_legacy_game_codes_are_backfilled_once_and_remain_reserved(store):
-    api = api_for(store)
-    platform = api.client.app.state.platform
+    api = Api(store=store)
     owner = api.new_user("Game code owner")
     first = api.new_game(owner=owner)
     second = api.new_game(owner=owner)
@@ -755,7 +754,7 @@ def test_legacy_game_codes_are_backfilled_once_and_remain_reserved(store):
     store.ensure_game_codes()
     assert {store.game_id_by_code("amber"), store.game_id_by_code("amber-2")} == {first, second}
     code = store.get_game(first).game_code
-    platform.update_game(game_id=first, name="Renamed Amber")
+    api.platform.update_game(game_id=first, name="Renamed Amber")
     assert store.get_game(first).game_code == code
     assert store.get_game_version(first, 1).game_code == code
     store.delete_game(first)
