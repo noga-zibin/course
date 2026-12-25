@@ -700,6 +700,7 @@ export function Matches({readable=false,onOpenCode}:{readable?:boolean;onOpenCod
       </>:bulkConfirm&&<>
         <Copy>{copyText('Delete {v0} matches? This cannot be undone.',{v0:bulkConfirm.length})}</Copy>
         {!!breakdown&&<Copy small muted>{breakdown}</Copy>}
+        <Copy small muted>{copyText('Only the matches loaded on this screen are included.')}</Copy>
         {bulkConfirm.some(target=>target.local)&&<Copy small muted>{copyText('Single-player matches are deleted from your account and this device.')}</Copy>}
         {bulkConfirm.some(target=>!target.local&&target.match.status==='over')&&<Copy small muted>{copyText('Finished multiplayer matches are removed from your list. Other players can still see them.')}</Copy>}
         {bulkConfirm.some(({local,match})=>!local&&match.status==='waiting_for_players'&&!match.random_opponent&&match.owner_user_id===cloudIdentity)&&<Copy small muted>{copyText('Waiting lobbies you own close for everyone and refund any tokens.')}</Copy>}

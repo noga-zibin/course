@@ -371,7 +371,7 @@ def test_remove_category_includes_unloaded_matches_and_only_the_callers_category
         assert result["failures"] == 0
         assert {row["id"] for row in api.ok("GET", "/matches", as_user=owner)} == {computer["id"], multiplayer}
         assert {row["id"] for row in api.ok("GET", "/matches", as_user=other)} == {other_save["id"]}
-        assert sync(api, owner, saves[0]).status_code == 409
+        assert sync(api, owner, saves[0], revision=1).status_code == 409
         assert api.ok("POST", path, as_user=owner, json=body) == {"removed_ids": [], "failures": 0}
     finally:
         if platform is not None:

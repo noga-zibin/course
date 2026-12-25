@@ -6043,7 +6043,9 @@ class GamePlatform:
                 if caller_id not in match.active_human_user_ids:
                     return False
                 if match.token_pot:
-                    raise ConflictError("an ongoing paid match requires an individual leave preview")
+                    raise ConflictError(
+                        "an ongoing paid match cannot be deleted; preview and confirm leaving instead"
+                    )
                 self.leave_match(caller_id=caller_id, match_id=match_id)
                 # Reload the persisted move history before writing visibility.
                 left = self._get_match(match_id)
