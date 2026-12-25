@@ -2048,7 +2048,7 @@ def list_games(
     return payload.response(request)
 
 
-@router.get("/games/suggestions")
+@router.get("/games/suggestions", include_in_schema=False)
 def game_suggestions(
     platform: Platform,
     response: Response,
