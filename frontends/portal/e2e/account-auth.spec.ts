@@ -228,7 +228,9 @@ test('the homepage requires login, orders providers first and confirms guest sig
   const google=login.getByRole('button',{name:'Test Google sign-in',exact:true});
   await expect(google).toHaveAttribute('data-locale','en');
   await login.getByTestId('login-language').click();
-  await login.getByRole('button',{name:/中文/}).click();
+  await expect(login.getByRole('button',{name:/Language: Hindi · /})).toBeVisible();
+  await expect(login.getByRole('button',{name:/Language: Arabic · /})).toBeVisible();
+  await login.getByRole('button',{name:/Language: Chinese · .*中文/}).click();
   await expect(page.locator('html')).toHaveAttribute('lang','zh');
   await expect(google).toHaveCount(1);
   await expect(google).toHaveAttribute('data-locale','zh_CN');

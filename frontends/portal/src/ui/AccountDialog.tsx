@@ -32,6 +32,8 @@ import {AvatarPicker} from './AvatarPicker';
 import {configuredOAuthProviders, oauthStartUrl, OAUTH_PROVIDER_LABELS} from '../core/feature-bundle';
 import {phoneLoginCountries, phoneLoginCallingCode, type CountryCode} from '../core/phone-login';
 
+const languageNamesInLatinScript: Record<string, string> = {zh: 'Chinese', hi: 'Hindi', ar: 'Arabic'};
+
 type LinkedLogin = {kind:string; identifier?:string; google_email?:string};
 
 // Brand marks for the OAuth provider buttons (simple-icons paths, 24x24).
@@ -107,8 +109,13 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
   const {p,openPlayerUrl}=useApp(), t=(key:string,fallback:string)=>text(p,key,fallback);
   const [method,setMethod]=useState(''),[name,setName]=useState(''),[identifier,setIdentifier]=useState(''),[code,setCode]=useState(''),[verification,setVerification]=useState('');
   const [languagesOpen,setLanguagesOpen]=useState(false),[more,setMore]=useState(false);
-  const languages=getLocales().map(item=>({value:item.code,label:item.native_name||item.name||item.code}));
-  const currentLanguage=languages.find(item=>item.value===p.locale)?.label??p.locale;
+  const languages=getLocales().map(item=>{
+    const nativeName=item.native_name||item.name||item.code;
+    const latinName=languageNamesInLatinScript[item.code];
+    const label=latinName&&latinName!==nativeName ? `${latinName} · ${nativeName}` : nativeName;
+    return {value:item.code,label,nativeName};
+  });
+  const currentLanguage=languages.find(item=>item.value===p.locale)?.nativeName??p.locale;
   const languageLabel=t('ui.language.label','Language');
   const loginScroll=useRef<React.ComponentRef<typeof ScrollView>>(null);
   const revealMethod=useRef('');
