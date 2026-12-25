@@ -3,7 +3,7 @@ import React,{useEffect,useState} from 'react';
 import {Dimensions,Platform,View,StatusBar} from 'react-native';
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
 import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context';
-import {activate,buttonReady,delay,hasDialog,registered,waitForDialogs} from './controls';
+import {activate,activateMatchCheckboxes,buttonReady,delay,hasDialog,registered,waitForDialogs} from './controls';
 import {colors} from './src/ui/components';
 import {createCases} from './pairedCases';
 import {Extra} from './extra';
@@ -298,7 +298,12 @@ export default function Paired(){
             }
             continue;
           }
-          await activate(command);
+          const individualMatchCount=command==='Select all'&&['platform-saved-bulk','platform-saved-two','platform-saved-leave'].includes(state)
+            ?state==='platform-saved-two'?2:1
+            :0;
+          // Keep the existing capture keys for the individual-selection cases.
+          if(individualMatchCount)await activateMatchCheckboxes(individualMatchCount);
+          else await activate(command);
           if(command==='Choose phone country or region'){
             // The closed form can still be on screen after the press resolves.
             await waitForLayout(()=>countrySearch&&registered('Search countries or regions','')&&
@@ -419,9 +424,8 @@ export default function Paired(){
             const [field,draft]=command.split('=');
             await waitForLayout(()=>registered(field,draft),'Build draft');
           }
-          if(command==='Select all'&&['platform-saved-bulk','platform-saved-two','platform-saved-leave'].includes(state)){
-            const count=state==='platform-saved-two'?2:1;
-            await waitForLayout(()=>registered(`Delete selected (${count})`)&&
+          if(individualMatchCount){
+            await waitForLayout(()=>registered(`Delete selected (${individualMatchCount})`)&&
               !registered('Delete selected (0)'),'selected match count');
           }
           if(state==='platform-saved-leave'&&command==='Delete selected (1)'){

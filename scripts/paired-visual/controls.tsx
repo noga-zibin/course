@@ -58,6 +58,19 @@ export async function activate(command){
   throw Error('Missing '+key+' among '+Array.from(registry).map(item=>item.keys.filter(Boolean).join('/')).join(', ').slice(0,650));
 }
 
+export async function activateMatchCheckboxes(count){
+  for(let attempt=0;attempt<12;attempt++){
+    const checkboxes=Array.from(registry).filter(item=>item.keys.includes('Select match')&&
+      !item.disabled&&typeof item.press==='function');
+    if(checkboxes.length===count){
+      for(const checkbox of checkboxes)await checkbox.press();
+      return;
+    }
+    await delay(120);
+  }
+  throw Error('Missing '+count+' match checkboxes');
+}
+
 // A mounted Modal can expose working callbacks before UIKit presents it.
 // Wait for the actual native presentation and ignore dialogs since unmounted.
 const pending = new Set();
