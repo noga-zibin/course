@@ -1067,7 +1067,13 @@ test('profile storage cleanup keeps login and cookie recovery survives local sto
   expect(await page.evaluate(key=>localStorage.getItem(key),key)).toBeNull();
   expect(await page.evaluate(()=>localStorage.getItem('game-platform.current-account.v1'))).toBe(user.id);
   await page.screenshot({path:info.outputPath('profile-storage.png')});
-  const snapshot=await page.evaluate(async id=>{
+  // Close the Portal before simulating storage loss so its background cache
+  // writes cannot recreate the localStorage snapshot before recovery starts.
+  await page.close();
+  const storagePage=await context.newPage();
+  await storagePage.route('**/fixture-account-storage',route=>route.fulfill({contentType:'text/html',body:'<!doctype html>'}));
+  await storagePage.goto('/fixture-account-storage');
+  const snapshot=await storagePage.evaluate(async id=>{
     const key='buildplay.shared.v1.'+encodeURIComponent(location.origin)+'.'+id;
     const data=JSON.parse(localStorage.getItem(key)!) ?? {version:1, responses:{},local:{},queues:{},conflicts:{},archives:[],archivedMatches:[],selectedId:null};
     data.chatDrafts=[{id:'offline',stamp:1,room:'chat',text:'unsent',error:'review'}];
@@ -1087,7 +1093,7 @@ test('profile storage cleanup keeps login and cookie recovery survives local sto
     localStorage.clear();
     return key;
   },user.id);
-  await page.close();
+  await storagePage.close();
   const restarted=await context.newPage();
   const restored=restarted.waitForResponse('**/auth/browser-session/restore');
   await restarted.goto('/portal?release=new',{waitUntil:'commit'});
