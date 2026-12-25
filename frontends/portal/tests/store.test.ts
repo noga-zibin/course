@@ -44,8 +44,8 @@ function mockedFetch(extra: (url: URL, init: RequestInit) => any = () => undefin
   }) as typeof fetch;
   return () => { globalThis.fetch = original; };
 }
-function testRuntime() {
-  return async (game: any, name: string, args: unknown[], ctx: unknown, seed: number|string, now: number) => {
+function testRuntime(): NonNullable<ConstructorParameters<typeof PortalStore>[0]> {
+  return async (game, name, args, ctx, seed, now) => {
     assert.doesNotMatch(JSON.stringify({ game, args, ctx }), /credential-never-in-game/);
     const result = JSON.parse(vm.runInNewContext(rulesSource(game, name, args, ctx, seed, now), {}, { timeout: 3000 }));
     if (!result.ok) throw new Error(result.message); return result.result;

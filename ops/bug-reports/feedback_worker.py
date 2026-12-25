@@ -21,7 +21,8 @@ import urllib.parse
 import feedback_agent as agent
 import feedback_queue as queue
 import review
-from build_policy import contains_question
+from agent_content import REFERENCE
+from build_policy import contains_question, proposal_bytes
 from game_builder_codex import CodexSessionLost
 
 
@@ -582,7 +583,7 @@ def disposition(message, *, state="closed", next_steps="", **details):
 def platform_review(state, config, job, row, api, policy, proposal, resume_game, *, delegated=False):
     # Never put the report, reporter identity, ledger, transcript or attachments
     # in this checkout. A reviewer only needs the small, independently validated file.
-    data = agent.proposal_bytes(proposal)
+    data = proposal_bytes(proposal)
     automatic_approval = auto_approves(row)
     approved = (delegated or automatic_approval
                 or bool(policy["explicitly_authorized"] and row.get("platform_proposal") == proposal))
@@ -755,7 +756,7 @@ def trusted_turn(state, config, job, row, evidence, api, policy):
                                             "source": job["source"], "history_newest_first": history,
                                             "portal_conversation": turns, "attachments": attachments,
                                             "reporter_can_reply": contactable}))
-        policy_path = agent.REFERENCE / agent.POLICY
+        policy_path = REFERENCE / agent.POLICY
         prompt = agent.agent_text("feedback/trusted", report=row["id"], reporter=row.get("reporter_user_id"),
                                   policy=policy_path, evidence=evidence_file)
         initial_update = (contactable and row["status"] == "open"
