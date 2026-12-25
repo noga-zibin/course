@@ -105,17 +105,20 @@ function AccountPortrait({picture,baseUrl}:{picture?:string;baseUrl:string}) {
 }
 
 export function AccountDialog({visible,onClose,required=false,loginError,children}: {children?:React.ReactNode;visible:boolean;onClose:()=>void;required?:boolean;loginError?:string|null}) {
-  const narrowProfile=useWindowDimensions().width<360;
+  const {width}=useWindowDimensions();
+  const narrowProfile=width<360;
+  const compactLanguages=width<600;
   const {p,openPlayerUrl}=useApp(), t=(key:string,fallback:string)=>text(p,key,fallback);
   const [method,setMethod]=useState(''),[name,setName]=useState(''),[identifier,setIdentifier]=useState(''),[code,setCode]=useState(''),[verification,setVerification]=useState('');
   const [languagesOpen,setLanguagesOpen]=useState(false),[more,setMore]=useState(false);
   const languages=getLocales().map(item=>{
     const nativeName=item.native_name||item.name||item.code;
     const latinName=languageNamesInLatinScript[item.code];
-    const label=latinName&&latinName!==nativeName ? `${latinName} · ${nativeName}` : nativeName;
-    return {value:item.code,label,nativeName};
+    const accessibilityLabel=latinName&&latinName!==nativeName ? `${latinName} · ${nativeName}` : nativeName;
+    const shortLabel=compactLanguages&&latinName ? latinName : nativeName;
+    return {value:item.code,label:compactLanguages ? shortLabel : accessibilityLabel,accessibilityLabel,shortLabel};
   });
-  const currentLanguage=languages.find(item=>item.value===p.locale)?.nativeName??p.locale;
+  const currentLanguage=languages.find(item=>item.value===p.locale)?.shortLabel??p.locale;
   const languageLabel=t('ui.language.label','Language');
   const loginScroll=useRef<React.ComponentRef<typeof ScrollView>>(null);
   const revealMethod=useRef('');
