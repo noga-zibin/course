@@ -11,9 +11,16 @@ record_android_failure() {
   fi
   local layers
   # In 51469983297 AudioPreview delivered the entire tone while captures
-  # still showed chat. Record window state and compositor layers at failure.
+  # still showed chat. Capture the framebuffer independently of Maestro
+  # before querying the window state and compositor layers.
+  local framebuffer="$GITHUB_WORKSPACE/shots/compositor-failure"
   # Limit the log to system media tags and redact URIs in their messages.
   {
+    if timeout 10s adb exec-out screencap -p > "$framebuffer.tmp" && [[ -s "$framebuffer.tmp" ]]; then
+      mv "$framebuffer.tmp" "$framebuffer.png"
+    else
+      rm -f "$framebuffer.tmp"
+    fi
     timeout 10s adb shell dumpsys window windows | awk '
       /^[[:space:]]*Window #[0-9]+ Window\{/ {
         viewer = /com[.]android[.]music\//
