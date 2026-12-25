@@ -1,3 +1,4 @@
+import {FocusGlyph} from './FocusGlyph';
 import {live} from '../core/live';
 import {foreground} from './useLiveUpdates';
 import {manualHistoryAnchor,PagedScrollView,PageBoundary,Progressive} from './PagedScrollView';
@@ -221,7 +222,10 @@ const canPlayInChat=(game:ChatGame)=>(game.supported_match_kinds?.includes('mult
   && (game.allowed_player_counts?.some(count=>count>=2)??true);
 
 type ChatMenu = {open:()=>void;onForward?:()=>boolean;expanded:boolean;count?:number;onVisibilityChange?:(visible:boolean)=>void};
-type MatchChatNavigation = {close:()=>void;actions:React.ReactNode;room?:string};
+type MatchChatNavigation = {
+  close:()=>void;actions:React.ReactNode;room?:string;
+  compact:boolean;fullscreen:boolean;toggleFullscreen:()=>void;
+};
 
 function ChatIcon({label,children,onPress,expanded,hint}: {label:string;hint?:string;children:React.ReactNode;onPress:()=>void|Promise<unknown>;expanded?:boolean}){
   const {pending,perform}=usePendingAction();
@@ -247,10 +251,18 @@ function MatchChatClose({close}:{close:()=>void}){
   return <ChatIcon label={copyText('Close')} onPress={close}><NavigationGlyph kind="close"/></ChatIcon>;
 }
 
+function MatchChatFullscreen({navigation}:{navigation:MatchChatNavigation}){
+  return <ChatIcon label={navigation.fullscreen?'Exit full screen':'Full screen'} onPress={navigation.toggleFullscreen}>
+    <FocusGlyph focused={navigation.fullscreen}/>
+  </ChatIcon>;
+}
+
 function MatchChatBar({navigation}:{navigation:MatchChatNavigation}){
   return <>
-    <View style={[s.chatBar,{backgroundColor:colors.surface,borderColor:colors.border}]} testID="chat-bar">
+    <View style={[s.chatBar,!navigation.fullscreen&&s.dockedBar,{backgroundColor:colors.surface,borderColor:colors.border}]} testID="chat-bar">
       <MatchChatClose close={navigation.close}/>
+      <View style={{flex:1}}/>
+      <MatchChatFullscreen navigation={navigation}/>
     </View>
     {navigation.actions}
   </>;
@@ -315,6 +327,8 @@ function Thread({onPreview,onPageBack,matchReactionId,shared,removeShared,reveal
   const {height:windowHeight,width:windowWidth}=useWindowDimensions();
   const communication=feed.page.communication;
   const canChat=communication?.allowed===true;
+  const compactMatchChat=matchNavigation?.compact;
+  const dockedMatchChat=matchNavigation?.fullscreen===false;
   const consentAction=usePendingAction();
   const changeConsent=(peer:string,allowed:boolean)=>consentAction.perform(()=>run(async()=>{
     await p.actions.messengerRequest('PUT',path+'/consent',{peer,allowed});
@@ -630,8 +644,10 @@ function Thread({onPreview,onPageBack,matchReactionId,shared,removeShared,reveal
     </View>;
   });
 
+  const emojiPicker=<Row>{ANIMAL_EMOJI.map(emoji=><Button compact secondary key={emoji}
+    disabled={sendingText||reactionBlocked} onPress={()=>chooseAnimal(emoji)}>{emoji}</Button>)}</Row>;
   return <View style={[s.threadFrame,fill&&s.fill,{backgroundColor:colors.background}]}>
-    <View style={[s.chatBar,windowWidth<410&&{gap:1,paddingHorizontal:2},{backgroundColor:colors.surface,borderColor:colors.border}]} testID="chat-bar">
+    <View style={[s.chatBar,dockedMatchChat&&s.dockedBar,(windowWidth<410||compactMatchChat)&&{gap:1,paddingHorizontal:2},{backgroundColor:colors.surface,borderColor:colors.border}]} testID="chat-bar">
       {matchNavigation?<MatchChatClose close={matchNavigation.close}/>
         :menu?<><ChatMenuButton menu={menu}/><ChatIcon label={pageLabels.back()} onPress={()=>{if(!onPageBack?.())back();}}><NavigationGlyph kind="back"/></ChatIcon>
           {menu.onForward&&<ChatIcon label={pageLabels.forward()} onPress={()=>{menu.onForward?.();}}><NavigationGlyph kind="forward"/></ChatIcon>}</>
@@ -643,9 +659,10 @@ function Thread({onPreview,onPageBack,matchReactionId,shared,removeShared,reveal
           style={{flex:1}} nameStyle={{fontWeight:'800'}}/>
         {muted&&<NavigationGlyph kind="bellOff" color={colors.muted} size={16}/>}
       </Pressable>
-      {(menu||matchNavigation)&&openAgent&&<ChatIcon label={copyText('Personal agent')} onPress={()=>openAgent(room.id)}><AgentMark/></ChatIcon>}
-      {canChat&&<><ChatIcon label={copyText('Audio call')} onPress={()=>run(()=>send('audio'))}><NavigationGlyph kind="calls"/></ChatIcon>
+      {!compactMatchChat&&(menu||matchNavigation)&&openAgent&&<ChatIcon label={copyText('Personal agent')} onPress={()=>openAgent(room.id)}><AgentMark/></ChatIcon>}
+      {canChat&&!compactMatchChat&&<><ChatIcon label={copyText('Audio call')} onPress={()=>run(()=>send('audio'))}><NavigationGlyph kind="calls"/></ChatIcon>
       <ChatIcon label={copyText('Video call')} onPress={()=>run(()=>send('video'))}><NavigationGlyph kind="video"/></ChatIcon></>}
+      {matchNavigation&&<MatchChatFullscreen navigation={matchNavigation}/>}
       <ChatIcon label={copyText('Conversation options')} expanded={settings} onPress={showSettings}>
         <Text style={{fontWeight:'800',color:colors.text,fontSize:18}}>•••</Text>
       </ChatIcon>
@@ -655,6 +672,11 @@ function Thread({onPreview,onPageBack,matchReactionId,shared,removeShared,reveal
       {settings&&direct&&<PlayerMatchActivity id={direct} onOpen={()=>setSettings(false)}/>}
       <Row>
         {(menu||matchNavigation)&&<Button compact secondary onPress={()=>{setSettings(false);back();}}>{copyText('Chats')}</Button>}
+        {compactMatchChat&&openAgent&&<Button compact secondary icon={<AgentMark/>} onPress={()=>{setSettings(false);openAgent(room.id);}}>{copyText('Personal agent')}</Button>}
+        {compactMatchChat&&canChat&&<>
+          <Button compact secondary icon={<NavigationGlyph kind="calls"/>} onPress={()=>{setSettings(false);void run(()=>send('audio'));}}>{copyText('Audio call')}</Button>
+          <Button compact secondary icon={<NavigationGlyph kind="video"/>} onPress={()=>{setSettings(false);void run(()=>send('video'));}}>{copyText('Video call')}</Button>
+        </>}
         <Button compact secondary icon={<NavigationGlyph kind="games" size={18}/>} onPress={()=>{setSettings(false);setGames(true);}}>{copyText('Play')}</Button>
         <Button secondary compact icon={<NavigationGlyph kind={muted?'notifications':'bellOff'} size={18}/>} disabled={muteAction.pending}
           onPress={()=>muteAction.perform(()=>run(()=>setMuted(!muted)))}>{copyText(muted?'Unmute chat':'Mute chat')}</Button>
@@ -731,14 +753,15 @@ function Thread({onPreview,onPageBack,matchReactionId,shared,removeShared,reveal
       </Row>
     </View>}
     {canChat&&(fill?!!queued.length&&<ScrollView style={s.threadOptions} contentContainerStyle={s.section} keyboardShouldPersistTaps="handled">{attachmentDrafts}</ScrollView>:attachmentDrafts)}
-    {(canChat||!!matchReactionId)&&animalsOpen&&<Row>{ANIMAL_EMOJI.map(emoji=><Button compact secondary key={emoji} disabled={sendingText||reactionBlocked} onPress={()=>chooseAnimal(emoji)}>{emoji}</Button>)}</Row>}
+    {(canChat||!!matchReactionId)&&animalsOpen&&(dockedMatchChat?
+      <ScrollView style={s.threadOptions} keyboardShouldPersistTaps="handled">{emojiPicker}</ScrollView>:emojiPicker)}
     {/* A failed first read leaves permission unknown. Keep the draft visible
         without mounting any send, attachment or paste actions until recovery. */}
-    {!communication&&!!feed.error&&<Row style={[s.composerBar,{backgroundColor:colors.surface,borderColor:colors.border}]}>
+    {!communication&&!!feed.error&&<Row style={[s.composerBar,dockedMatchChat&&s.dockedComposer,{backgroundColor:colors.surface,borderColor:colors.border}]}>
       <TextInput accessibilityLabel={copyText('Message')} placeholder={copyText('Message')} placeholderTextColor={colors.muted}
         style={s.composer} value={draft} editable={false} accessibilityState={{disabled:true}}/>
     </Row>}
-    {canChat&&<Row style={[s.composerBar,{backgroundColor:colors.surface,borderColor:colors.border}]}>
+    {canChat&&<Row style={[s.composerBar,dockedMatchChat&&s.dockedComposer,{backgroundColor:colors.surface,borderColor:colors.border}]}>
       <AttachmentPicker onPick={sendAttachments} action={mediaAction}/>
       <PhotoPaste onError={()=>notify('Could not paste this photo. Choose a photo of 32 MB or less.')}
         onPhoto={photo=>{void sendAttachments([photo]);}}>
@@ -1187,6 +1210,7 @@ const s=StyleSheet.create({
   split:{flexDirection:'row',gap:0},
   threadFrame:{flexGrow:1,flexShrink:1,minWidth:0},
   chatBar:{minHeight:CHAT_BAR_HEIGHT,flexShrink:0,flexDirection:'row',alignItems:'center',gap:6,paddingHorizontal:8,borderBottomWidth:StyleSheet.hairlineWidth},
+  dockedBar:{minHeight:48},
   chatIcon:{width:44,height:44,borderRadius:14,alignItems:'center',justifyContent:'center'},
   chatIdentity:{flex:1,minWidth:0,minHeight:44,flexDirection:'row',alignItems:'center',gap:8},
   listContent:{gap:14},
@@ -1201,6 +1225,7 @@ const s=StyleSheet.create({
   consentBar:{paddingHorizontal:12,paddingVertical:10,backgroundColor:colors.surface,borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:colors.border},
   composerBar:{flexWrap:'nowrap',gap:6,padding:8,borderTopWidth:StyleSheet.hairlineWidth},
   pinnedMatch:{flexShrink:0,paddingHorizontal:8,paddingVertical:4,borderTopWidth:StyleSheet.hairlineWidth},
+  dockedComposer:{paddingVertical:4},
   composer:{flex:1,minWidth:0,width:'100%',borderRadius:14,backgroundColor:colors.raised,padding:12,color:colors.text,
     // Smaller text makes iPhone browsers zoom on focus, pushing Send off screen.
     ...(Platform.OS==='web'?{fontSize:16}:{})},

@@ -450,9 +450,25 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
     const messages=Array.from({length:24},(_,i)=>({
       room,id:'match-chat-'+i,stamp:Date.now()+i,sender:guest.id,kind:'text',text:'Match message '+i,
     }));
-    await page.route(new RegExp(thread+'(?:[?].*)?$'),route=>route.fulfill({json:{
-      room,older:null,items:new URL(route.request().url()).searchParams.has('after')?[]:messages,
-    }}));
+    await page.route(new RegExp(thread+'(?:[?].*)?$'),route=>{
+      if(route.request().method()==='POST'){
+        const {nonce,text}=route.request().postDataJSON();
+        const message={room,id:nonce,stamp:messages.at(-1)!.stamp+1,sender:host.id,kind:'text',text};
+        messages.push(message);
+        return route.fulfill({json:message});
+      }
+      const after=Number(new URL(route.request().url()).searchParams.get('after'));
+      return route.fulfill({json:{room,older:null,items:messages.filter(item=>item.stamp>after)}});
+    });
+    const current=await request.get('/matches/'+match.id,{headers:{'X-User-Id':host.id,'X-User-Password':host.password}});
+    expect(current.ok(),await current.text()).toBeTruthy();
+    const started=await current.json();
+    const hostSeat=started.players.find((player:{user_id:string})=>player.user_id===host.id);
+    const hostStarts=started.turn_of_player_indices.includes(hostSeat.player_index);
+    if(!hostStarts){
+      await guestPage.getByRole('button',{name:'Cell 1',exact:true}).click();
+      await expectPaintedMarks(page,1);
+    }
     const matchUrl=page.url();
     await page.setViewportSize({width:260,height:667});
     await expect(page.getByTestId('toolbar-brand')).toHaveCount(0);
@@ -461,36 +477,72 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
     await page.setViewportSize({width:390,height:667});
     await expect(page.getByTestId('toolbar-match-chat')).toHaveAccessibleName('Chats');
     await rememberBoard(page);
-    const chat=page.getByRole('dialog',{name:'Chats',exact:true});
+    const chat=page.getByTestId('match-chat');
+    const board=page.getByTestId('game-stage');
     const bar=chat.getByTestId('chat-bar');
-    const latest=chat.getByText('Match message 23',{exact:true});
-    // The bar mounts before the thread finishes scrolling to the last message.
+    const composer=chat.getByRole('textbox',{name:'Message',exact:true});
+    const send=chat.getByRole('button',{name:'Send',exact:true});
+    const expand=bar.getByRole('button',{name:'Full screen',exact:true});
+    const restore=bar.getByRole('button',{name:'Exit full screen',exact:true});
     const openChat=()=>page.getByTestId('toolbar-match-chat').click()
       .then(async()=>{
-        await expect(latest).toBeInViewport({ratio:1});
+        await expect(chat.getByText(messages.at(-1)!.text,{exact:true})).toBeInViewport({ratio:1});
         await expect.poll(()=>chat.getByTestId('chat-transcript').evaluate(node=>
           node.scrollTop>0&&node.scrollHeight-node.clientHeight-node.scrollTop<=2)).toBe(true);
       });
     await openChat();
     await expect(bar.getByRole('button',{name:guest.display_name,exact:true})).toBeVisible();
+    await expect(page.getByTestId('match-menu-button')).toBeVisible();
+    await expect(composer).toBeInViewport({ratio:1});
+    await expect(send).toBeInViewport({ratio:1});
+    const phoneBoard=(await board.boundingBox())!;
+    const phoneChat=(await chat.boundingBox())!;
+    expect(phoneChat.width).toBe(390);
+    expect(phoneChat.y).toBeGreaterThanOrEqual(phoneBoard.y+phoneBoard.height-1);
+    expect(phoneChat.height).toBeLessThan(phoneBoard.height);
+    await page.screenshot({path:info.outputPath('phone-match-chat.png')});
+
+    await composer.fill('Playing with chat open');
+    await expand.click();
+    await expect(board).toBeHidden();
     await expect(page.getByTestId('match-menu-button')).toHaveCount(0);
     expect(await bar.boundingBox()).toMatchObject({x:0,y:0,width:390});
-    expect(await chat.evaluate(element=>[[1,1],[innerWidth-2,innerHeight-2],[innerWidth/2,innerHeight/2]]
-      .every(([x,y])=>element.contains(document.elementFromPoint(x,y))))).toBe(true);
-    await expect(bar.getByRole('button',{name:'Menu',exact:true})).toHaveCount(0);
-    await expect(chat.getByRole('heading',{name:'Chats',exact:true})).toHaveCount(0);
-    await expect(chat.getByText('Match message 23',{exact:true})).toBeInViewport({ratio:1});
-    await expect(chat.getByRole('textbox',{name:'Message',exact:true})).toBeInViewport({ratio:1});
-    await expect(chat.getByRole('button',{name:'Send',exact:true})).toBeInViewport({ratio:1});
+    await expect(composer).toHaveValue('Playing with chat open');
     await page.screenshot({path:info.outputPath('full-screen-match-chat.png')});
+    await restore.click();
+    await expect(board).toBeVisible();
+    await expect(composer).toHaveValue('Playing with chat open');
+    await expect(send).toBeInViewport({ratio:1});
     await bar.getByRole('button',{name:'Close',exact:true}).click();
     await expect(chat).toHaveCount(0);
-    await expect(page.getByTestId('game-stage')).toBeVisible();
     await assertBoardUnchanged(page);
     expect(page.url()).toBe(matchUrl);
 
-    // Local games have no chat. Exercise the inbox toolbar from a real
-    // multiplayer thread as well as closing directly from the thread.
+    await page.setViewportSize({width:820,height:1180});
+    await openChat();
+    const tabletBoard=(await board.boundingBox())!;
+    const tabletChat=(await chat.boundingBox())!;
+    expect(tabletChat.x).toBeGreaterThanOrEqual(tabletBoard.x+tabletBoard.width-1);
+    expect(tabletChat.y).toBeCloseTo(tabletBoard.y,0);
+    expect(tabletChat.width).toBeLessThan(tabletBoard.width);
+    await expect(composer).toBeInViewport({ratio:1});
+    await composer.fill('Playing with chat open');
+    const sent=page.waitForResponse(response=>new URL(response.url()).pathname===thread&&response.request().method()==='POST');
+    await send.click();
+    expect((await sent).ok()).toBeTruthy();
+    await expect(composer).toHaveValue('');
+    await expect(chat.getByText('Playing with chat open',{exact:true})).toBeInViewport({ratio:1});
+    await board.getByRole('button',{name:hostStarts?'Cell 1':'Cell 2',exact:true}).click();
+    await expectPaintedMarks(page,hostStarts?1:2);
+    await expect(composer).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('tablet-match-chat.png')});
+    await bar.getByRole('button',{name:'Close',exact:true}).click();
+    await expect(chat).toHaveCount(0);
+    await page.setViewportSize({width:390,height:667});
+    await expect(board).toBeVisible();
+    await rememberBoard(page);
+
+    // The same match chat can still open the conversation list.
     await openChat();
     await expect(bar.getByRole('button',{name:guest.display_name,exact:true})).toBeVisible();
     await expect(chat.getByRole('textbox',{name:'Message',exact:true})).toBeInViewport({ratio:1});

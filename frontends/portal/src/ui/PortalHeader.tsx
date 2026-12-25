@@ -36,8 +36,8 @@ function AccountActions({account,baseUrl,unread,ready,onAccount,onNotifications,
     </Pressable>;
   })}</>;
 }
-export function ToolbarLinks({safeWidth,inMatch,onAgent,onMatchChat,onMatchDetails,onGames,navigation,centered,turnStatus,turnPending,clock,reportControls,...actions}:Actions&{
-  safeWidth:number;inMatch:boolean;onAgent?:()=>void;onMatchChat?:()=>void;onMatchDetails?:()=>void;onGames:()=>void;navigation:PageNavigation;centered:boolean;turnStatus?:string;turnPending?:React.ReactNode;clock?:React.ReactNode;reportControls:React.ReactNode;
+export function ToolbarLinks({safeWidth,inMatch,onAgent,onMatchChat,matchChatOpen,onMatchDetails,onGames,navigation,centered,turnStatus,turnPending,clock,reportControls,...actions}:Actions&{
+  safeWidth:number;inMatch:boolean;onAgent?:()=>void;onMatchChat?:()=>void;matchChatOpen?:boolean;onMatchDetails?:()=>void;onGames:()=>void;navigation:PageNavigation;centered:boolean;turnStatus?:string;turnPending?:React.ReactNode;clock?:React.ReactNode;reportControls:React.ReactNode;
 }){
   const {onBack,canGoBack,onForward}=navigation;
   const tight=safeWidth<(onAgent?380:336);
@@ -93,7 +93,7 @@ export function ToolbarLinks({safeWidth,inMatch,onAgent,onMatchChat,onMatchDetai
     {centered&&agent}
     {onMatchDetails&&<Pressable testID="match-details-button" accessibilityRole="button" accessibilityLabel={copyText('Match details')}
       style={({pressed})=>[s.iconButton,{width:buttonWidth},pressed&&s.pressed]} onPress={onMatchDetails}><NavigationGlyph kind="info"/></Pressable>}
-    {showChat&&<Pressable testID="toolbar-match-chat" accessibilityRole="button" accessibilityLabel={copyText('Chats')}
+    {showChat&&<Pressable testID="toolbar-match-chat" accessibilityRole="button" accessibilityLabel={copyText('Chats')} accessibilityState={{expanded:matchChatOpen}}
       style={[s.iconButton,{width:buttonWidth}]} onPress={onMatchChat}><NavigationGlyph kind="chats"/></Pressable>}
     {reportControls}
     <AccountActions {...actions} compact tight={tight} buttonWidth={buttonWidth}/>

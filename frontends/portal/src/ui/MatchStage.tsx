@@ -8,7 +8,7 @@ import {CosmeticName} from './CosmeticName';
 import {matchPlayerLabel, onlinePlayerIndex} from '../core/player-label';
 import type {LocalMatch} from '../core/types';
 import {matchOutcome} from '../core/results';
-import {copyText,moveCountLabel,playerCountLabel,rematchCostLabel,tokenCountLabel} from '../platform/i18n';
+import {copyText,getDirection,moveCountLabel,playerCountLabel,rematchCostLabel,tokenCountLabel} from '../platform/i18n';
 import React,{useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {ActivityIndicator,Platform,StyleSheet,View,useWindowDimensions} from 'react-native';
 import {shareInvite} from '../platform/share';
@@ -37,12 +37,14 @@ import {GameVoteCard} from './GameVote';
 import {MatchCode} from './MatchCode';
 import {foreground} from './useLiveUpdates';
 
-export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=false,menuOpen=false,onCloseMenu,detailsOpen=false,onCloseDetails,menuHeader,menuExtras,menuFooter,history,onMenuDismissed}:{focused?:boolean;openChat:()=>void;chat?:(actions:ReactNode)=>ReactNode;closeChat:()=>void;invitePrompt?:boolean;menuOpen?:boolean;onCloseMenu:()=>void;detailsOpen?:boolean;onCloseDetails:()=>void;menuHeader?:ReactNode;menuExtras?:ReactNode;menuFooter?:ReactNode;history:MatchHistoryController;onMenuDismissed?:()=>void}) {
+export function MatchStage({focused=false,openChat,chat,chatFullscreen=false,closeChat,invitePrompt=false,menuOpen=false,onCloseMenu,detailsOpen=false,onCloseDetails,menuHeader,menuExtras,menuFooter,history,onMenuDismissed}:{focused?:boolean;openChat:()=>void;chat?:(actions:ReactNode,compact:boolean)=>ReactNode;chatFullscreen?:boolean;closeChat:()=>void;invitePrompt?:boolean;menuOpen?:boolean;onCloseMenu:()=>void;detailsOpen?:boolean;onCloseDetails:()=>void;menuHeader?:ReactNode;menuExtras?:ReactNode;menuFooter?:ReactNode;history:MatchHistoryController;onMenuDismissed?:()=>void}) {
   const {p,run,navigate,notifyStatus,openAccount,openMatch,showSelectedMatch}=useApp(),t=(key:string,fallback:string)=>text(p,key,fallback);
   const match=p.selectedMatch!, game=p.game;
   const gameTitle=game?.name||matchGameName(match,p,copyText('Tic-tac-toe'))||copyText('Match');
   const display=game?.match_display;
   const {width,height}=useWindowDimensions();
+  const sideChat=Boolean(chat&&!chatFullscreen&&(width>=768||(width>=540&&width>height&&height<500)));
+  const chatWidth=Math.max(272,Math.round(width*0.20));
   const fillBoard=fillsMatchLandscape(display,width,height);
   const boardPresentation=useMemo(()=>matchBoardPresentation(display,fillBoard),[display,fillBoard]);
   const showDestinations=Boolean(display?.show_destinations &&
@@ -293,7 +295,7 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
   const localOutcome=over&&singlePlayer&&!dailySeed&&match.players.length>1?matchOutcome(match,null)?.kind:undefined;
   const localCompetition=localOutcome==='winner'||localOutcome==='draw'||localOutcome==='defeat';
   const iconOnlyShare=localCompetition&&(frame?.width??width)<520;
-  return <View testID={over?'finished-match':undefined} style={fittedBoard?{flex:1,minHeight:0,minWidth:0}:{gap:22,minWidth:0}}>
+  const board=(reactions:ReactNode)=><View testID={over?'finished-match':undefined} style={[fittedBoard?styles.fill:styles.unfitted,chat&&!fittedBoard&&styles.fill,chatFullscreen&&styles.hidden]}>
     {waiting&&details}
     {community&&!waiting&&!over&&<Row testID="community-turn" style={{paddingHorizontal:14,paddingVertical:6,backgroundColor:colors.surface}}>
       <Copy small muted>{seat?copyText('Community match · You play as Player {v0}',{v0:seat.player_index+1}):copyText('Community match')}</Copy>
@@ -334,7 +336,7 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
         <Button onPress={p.actions.dismissLocalTurnFeedback}>{copyText("Pass the device")}</Button>
       </Card>
       :match.awaitingHandoff?<Card style={{alignItems:'center',padding:40}}><Title small>{copyText("Pass the device")}</Title>{handoffNotice&&<Copy>{handoffNotice}</Copy>}<Copy muted>{copyText("The next player’s board stays hidden until they are ready.")}</Copy><Button onPress={()=>run(()=>p.actions.revealLocal())}>{copyText("I’m ready")}</Button></Card>
-      :(game?.declarative_ui&&message||sendingMove)?<View testID={game?.declarative_ui&&message?'game-stage':undefined} style={[{backgroundColor:colors.surface,width:'100%',minWidth:0},fittedBoard&&{flex:1,minHeight:0}]} onLayout={event=>{if(fittedBoard){const {width,height}=event.nativeEvent.layout;setFrame({width,height});}}}>
+      :(game?.declarative_ui&&message||sendingMove)?<View testID={game?.declarative_ui&&message?'game-stage':undefined} style={[{backgroundColor:colors.surface,width:'100%',minWidth:0},fittedBoard&&{flex:1,minHeight:0}]} onLayout={event=>{if(fittedBoard){const {width,height}=event.nativeEvent.layout;if(width>0&&height>0)setFrame({width,height});}}}>
         <View ref={boardInput} pointerEvents={locked?'none':'auto'} accessibilityElementsHidden={locked}
           importantForAccessibility={locked?'no-hide-descendants':'auto'} style={!game?.declarative_ui||!message?undefined:boardFrame?{...boardFrame,alignSelf:'center',marginVertical:'auto'}:fittedBoard?{flex:1,minHeight:0}:undefined}>
           {game?.declarative_ui&&message?<GameRenderer movePreview={!!preview} suppressAutoAdvance={!!hint} identity={game} spec={game.declarative_ui} movePulse={game.match_display?.move_pulse} message={message} showToolbar={false} menuActionId={menuActionId} onMenuActionChange={menuActionId?setMenuAction:undefined} showDestinationsAfterSelection={showDestinations} publicView={game.all_state_public===true} omitPieceId={hasInstructions?display?.instructions_piece:undefined} boardPresentation={boardPresentation} frameHeight={fittedBoard?(boardFrame?.height??frame?.height):undefined} fillFrame={Boolean(boardFrame)} fullscreen={focused} soundEnabled={Platform.OS==='web'&&soundEnabled} presentationHistory={p.actions.presentationHistory()} contextKey={`${p.account?.id||'visitor'}:${match.id}:${game.version}`} onMove={submit} onAnimationStateChange={history.onAnimationStateChange} onInputPendingChange={history.onInputPendingChange} onScene={onBoardScene} onError={(error,stage)=>{if(hint)cancel();history.stopPlayback();setRendererError(error.message);reportGameFailure(error,stage);}}/>
@@ -345,7 +347,7 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
           <View style={styles.moveSpinner}><ActivityIndicator color={colors.accent} size="large"/></View>
         </View>}
       </View>:<Empty>{copyText("Loading the match’s saved game version…")}</Empty>}
-    {!community&&<MatchReactions key={`reactions:${sharingScope}`} match={match} openChat={openChat} chat={chat} closeChat={closeChat}/>}
+    {!community&&reactions}
     {rendererError&&<Notice error>{rendererError}</Notice>}
     {computerSetup?.scope===sharingScope&&<ComputerDifficultyDialog onClose={()=>setComputerSetup(null)}
       onChoose={difficulty=>{
@@ -384,8 +386,22 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
       </>}
     </Dialog>
   </View>;
+  return <MatchReactions key={sharingScope} match={match} openChat={openChat} closeChat={closeChat}>
+    {(reactions,picker)=><View style={[(fittedBoard||chat)&&styles.fill,sideChat&&{flexDirection:getDirection()==='rtl'?'row-reverse':'row'}]}>
+      {board(reactions)}
+      {chat&&<View testID="match-chat" style={[styles.chat,{backgroundColor:colors.background,borderColor:colors.border},chatFullscreen?styles.fill:sideChat?
+        {width:chatWidth,borderLeftWidth:StyleSheet.hairlineWidth}:styles.bottomChat]}>
+        {chat(picker,(sideChat?chatWidth:width)<360)}
+      </View>}
+    </View>}
+  </MatchReactions>;
 }
 const styles=StyleSheet.create({
+  fill: {flex:1, minWidth:0, minHeight:0},
+  hidden: {display:'none'},
+  unfitted: {gap:22, minWidth:0},
+  chat: {minWidth:0, minHeight:0, overflow:'hidden', flexShrink:0},
+  bottomChat: {flexBasis:'40%', minHeight:204, borderTopWidth:StyleSheet.hairlineWidth},
   moveOverlay: {alignItems:'center', justifyContent:'center', zIndex:1},
   moveSpinner: {padding:12, borderRadius:30, backgroundColor:colors.surface},
 });

@@ -3,7 +3,7 @@ import {matchPlayerLabel} from '../core/player-label';
 import type {Match} from '../core/types';
 import {copyText} from '../platform/i18n';
 import {matchKind} from './match-kind';
-import {Copy, Dialog, colors} from './components';
+import {Copy, colors} from './components';
 import {ReactionEmote} from './ReactionEmote';
 import {useApp} from './context';
 import React, {useEffect, useRef, useState} from 'react';
@@ -15,7 +15,10 @@ import Animated, {FadeIn, FadeOut} from 'react-native-reanimated';
 const enterReaction = Platform.OS === 'android' ? undefined : FadeIn.duration(200);
 const exitReaction = FadeOut.duration(500);
 
-export function MatchReactions({match, chat, openChat, closeChat}: {match: Match; openChat:()=>void; chat?:(actions:React.ReactNode)=>React.ReactNode; closeChat:()=>void}) {
+export function MatchReactions({match, openChat, closeChat, children}: {
+  match:Match;openChat:()=>void;closeChat:()=>void;
+  children:(overlay:React.ReactNode,picker:React.ReactNode)=>React.ReactNode;
+}) {
   const {p, run} = useApp();
   const [lastSentAt, setLastSentAt] = useState<number | null>(null);
   const [shown, setShown] = useState<MatchReaction[]>([]);
@@ -67,8 +70,8 @@ export function MatchReactions({match, chat, openChat, closeChat}: {match: Match
   };
   const send = (emote: string) => {
     if (!isReactionEmote(emote) || coolingDown) return;
-    closeChat();
     if (local) {
+      closeChat();
       setLastSentAt(Date.now());
       // Pass-and-play shares one device, so the reaction is shown locally:
       // the player whose turn it is just reacted for everyone at the table.
@@ -89,7 +92,7 @@ export function MatchReactions({match, chat, openChat, closeChat}: {match: Match
   // the picker, and an unknown id in the poll falls back to the happy face.
   const face = (emote: string): ReactionEmoteId => isReactionEmote(emote) ? emote : 'gg';
 
-  return <><View testID="match-reactions" pointerEvents="box-none" style={styles.overlay}>
+  const overlay=<View testID="match-reactions" pointerEvents="box-none" style={styles.overlay}>
     <View pointerEvents="box-none" style={styles.chips}>
       {shown.map(reaction => (
         <Animated.View key={reaction.id} entering={enterReaction} exiting={exitReaction}>
@@ -101,21 +104,20 @@ export function MatchReactions({match, chat, openChat, closeChat}: {match: Match
         </Animated.View>
       ))}
     </View>
-    </View>
-    {chat&&<Dialog visible instant fullScreen hideHeader title={copyText('Chats')} onClose={closeChat}>
-      {chat(canReact && (local || !p.messengerAvailable || match.players.filter(player=>player.active!==false && player.kind==='human').length>8) && <View testID="reaction-picker" style={styles.emoteRow}>
-        {REACTION_EMOTES.map(emote => (
-          <Pressable key={emote} testID={`reaction-pick-${emote}`} accessibilityRole="button"
-            accessibilityLabel={copyText(REACTION_EMOTE_LABELS[emote])}
-            disabled={coolingDown} onPress={() => send(emote)}
-            style={[styles.emoteItem, coolingDown && styles.dimmed]}>
-            <ReactionEmote emote={emote} size={40} />
-            <Copy small>{copyText(REACTION_EMOTE_LABELS[emote])}</Copy>
-          </Pressable>
-        ))}
-      </View>)}
-    </Dialog>}
-  </>;
+  </View>;
+  const picker=canReact && (local || !p.messengerAvailable || match.players.filter(player=>player.active!==false && player.kind==='human').length>8) &&
+    <View testID="reaction-picker" style={styles.emoteRow}>
+      {REACTION_EMOTES.map(emote => (
+        <Pressable key={emote} testID={`reaction-pick-${emote}`} accessibilityRole="button"
+          accessibilityLabel={copyText(REACTION_EMOTE_LABELS[emote])}
+          disabled={coolingDown} onPress={() => send(emote)}
+          style={[styles.emoteItem, coolingDown && styles.dimmed]}>
+          <ReactionEmote emote={emote} size={40} />
+          <Copy small>{copyText(REACTION_EMOTE_LABELS[emote])}</Copy>
+        </Pressable>
+      ))}
+    </View>;
+  return children(overlay,picker);
 }
 
 const styles = StyleSheet.create({
