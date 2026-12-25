@@ -19,6 +19,7 @@ from game_platform.game_logic import GameLogicError
 from game_platform.public_game_state import verify_public_view
 from game_platform.match_display import MatchDisplay
 from game_platform.models import GameRules, MatchKind, without_game_credentials
+from game_platform.request_limits import acquire_game_validation
 from game_platform.schemas import GameOut, Name, PlayerCounts
 from game_platform.service import InvalidRequestError
 
@@ -717,13 +718,8 @@ def make_router(platform_dependency, require_local):
     router = APIRouter()
 
     def validation_slot(request: Request, local=Depends(require_local)):
-        slots = request.app.state.import_slots
-        if not slots.acquire(blocking=False):
-            raise HTTPException(429, 'Validation capacity is busy', headers={'Retry-After': '15'})
-        try:
+        with acquire_game_validation(request):
             yield
-        finally:
-            slots.release()
 
     async def read_upload(request, model):
         if request.headers.get('content-type', '').split(';')[0].lower() != 'application/json':

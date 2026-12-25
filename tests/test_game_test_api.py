@@ -52,6 +52,37 @@ def test_javascript_evaluates_isolated_snippets_before_submission(api):
     assert second == {"ok": True, "result": "undefined"}
 
 
+def test_authoring_retries_share_rate_and_cpu_budget(api, monkeypatch):
+    rate = api.client.app.state.game_validation_rate
+    now = 0
+    cpu = {"process_cpu_percent": 80, "machine_cpu_percent": 0}
+    monkeypatch.setattr(rate.buckets, "clock", lambda: now)
+    monkeypatch.setattr(rate, "cpu_usage", lambda: cpu)
+    play_path = "/game-test/play"
+    candidate = {"submission_id": "missing"}
+
+    overloaded = api.builder.post(play_path, json=candidate)
+    assert overloaded.status_code == 503
+    assert overloaded.headers["Retry-After"] == "5"
+    assert overloaded.headers["X-BuildPlay-Busy"] == "1"
+
+    cpu["process_cpu_percent"] = 10
+    for _ in range(3):
+        assert api.builder.post(play_path, json=candidate).status_code == 404
+    javascript = "/game-test/javascript"
+    limited = api.builder.post(javascript, json={"source": "1 + 1"})
+    assert limited.status_code == 429
+    assert limited.headers["Retry-After"] == "3"
+    assert limited.headers["X-BuildPlay-Busy"] == "1"
+    assert limited.headers["Cache-Control"] == "no-store"
+
+    now += 2
+    assert api.builder.post(play_path, json=candidate).headers["Retry-After"] == "1"
+    now += 1
+    assert api.builder.post(javascript, json={"source": "1 + 1"}).json() == {"ok": True, "result": 2}
+    assert api.builder.post(play_path, json=candidate).status_code == 429
+
+
 @pytest.mark.parametrize(("source", "profile", "error"), [
     ("while (true) {}", "server", "time limit"),
     ("({toJSON() { while (true) {} }})", "server", "time limit"),

@@ -802,6 +802,12 @@ def read_core(core, name, args):
                           args.get("line_count", 100), args.get("column", 0))
 
 
+class GameApiBusy(TransientBuildError):
+    def __init__(self, status: int, retry_after: int):
+        self.retry_after = retry_after
+        super().__init__(f"BuildPlay's game API returned HTTP {status}. Retry after {retry_after} seconds.")
+
+
 class BuildAgent:
     def __init__(self, codex_user, origin, *, cache_dir=None, namespace="default", current_games=None, api_key=None, credit_monitor=None):
         self.codex_user = codex_user
@@ -831,21 +837,32 @@ class BuildAgent:
 
     def game_api(self, path, *, body=None, method=None):
         read_only = body is None and method in (None, "GET")
-        delays = (*RETRY_DELAYS, None) if read_only else (None,)
-        for delay in delays:
+        read_delays = iter(RETRY_DELAYS if read_only else ())
+        wait_budget = 60
+        while True:
             try:
                 return self.request_game_api(path, body=body, method=method,
                                              timeout=20 if read_only else 220)
+            except GameApiBusy as exc:
+                delay = exc.retry_after
+                if delay > wait_budget:
+                    raise
+                wait_budget -= delay
             except TransientBuildError:
+                delay = next(read_delays, None)
                 if delay is None:
                     raise
-                time.sleep(delay)
+            time.sleep(delay)
 
     def request_game_api(self, path, *, body, method, timeout):
         try:
             return request_json(self.origin, path, body=body, method=method, timeout=timeout)
         except HTTPError as exc:
             with exc:
+                if exc.code in {429, 503} and exc.headers and exc.headers.get("X-BuildPlay-Busy") == "1":
+                    wait = exc.headers.get("Retry-After", "")
+                    if re.fullmatch(r"[0-9]{1,3}", wait):
+                        raise GameApiBusy(exc.code, max(1, int(wait))) from None
                 if exc.code in TRANSIENT_HTTP:
                     raise TransientBuildError(f"BuildPlay's game API temporarily returned HTTP {exc.code}.") from None
                 if exc.code >= 500:

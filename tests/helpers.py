@@ -3,6 +3,7 @@
 import datetime as dt
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from itertools import count
 from typing import Any
 
 import httpx
@@ -167,6 +168,10 @@ class Api:
             )
         )
         self.platform = platform
+        # Authoring fixtures run entire workflows without waiting between HTTP calls.
+        validation_rate = self.client.app.state.game_validation_rate
+        validation_rate.buckets.clock = count(step=3).__next__
+        validation_rate.cpu_usage = lambda: {"process_cpu_percent": 0, "machine_cpu_percent": 0}
         self._names_by_user_id: dict[str, str] = {}
         self.passwords_by_user_id: dict[str, str] = {}
         # Test-only fixture administrators; production games have no user owner.

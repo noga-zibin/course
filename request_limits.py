@@ -1,17 +1,22 @@
-"""Admission for the single active API worker. All bookkeeping runs on its event loop."""
+"""Public request and game validation admission for the single active API worker."""
 import asyncio
 import hashlib
 import ipaddress
+import math
 import os
 import re
+import threading
 import time
 import uuid
 from collections import Counter, OrderedDict, deque
+from contextlib import contextmanager
 from dataclasses import dataclass
 
-from game_platform.resource_events import limit_hit
+from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import JSONResponse
+
+from game_platform.resource_events import limit_hit
 
 MAX_WAIT = 2.0
 MAX_ACTIVE = 96
@@ -43,21 +48,66 @@ class Buckets:
         self.entries = OrderedDict()
 
     def take(self, key, rate, capacity, cost=1, report=limit_hit):
-        now = self.clock()
-        last, tokens = self.entries.pop(key, (now, capacity))
-        tokens = min(capacity, tokens + (now - last) * rate)
-        allowed = tokens >= cost
-        if not allowed:
+        delay = self.retry_after(key, rate, capacity, cost)
+        if delay:
             category = key[0] if isinstance(key, tuple) else key
             rule = {"user": "account_rate", "client": "visitor_rate", "guest": "guest_network_rate",
                     "guests": "guest_global_rate", "assets": "asset_rate", "signup": "signup_network_rate",
                     "signups": "signup_global_rate"}.get(category, "request_rate")
             report(rule)
+        return not delay
+
+    def retry_after(self, key, rate, capacity, cost=1):
+        """Spend tokens if available, otherwise return the seconds until enough refill."""
+        now = self.clock()
+        last, tokens = self.entries.pop(key, (now, capacity))
+        tokens = min(capacity, tokens + (now - last) * rate)
+        allowed = tokens >= cost
         self.entries[key] = (now, tokens - cost if allowed else tokens)
         if len(self.entries) > MAX_KEYS:
             limit_hit("rate_key_capacity")
             self.entries.popitem(last=False)
-        return allowed
+        return 0 if allowed else (cost - tokens) / rate
+
+
+class GameValidationRate:
+    """Shared by the authoring endpoints in the active API worker."""
+
+    def __init__(self, cpu_usage):
+        self.cpu_usage = cpu_usage
+        self.buckets = Buckets()
+        self.lock = threading.Lock()
+
+    def check(self):
+        cpu = self.cpu_usage()
+        # Process utilization is measured as a percentage of one core.
+        if max(cpu["process_cpu_percent"] or 0, cpu["machine_cpu_percent"] or 0) >= 80:
+            raise validation_busy(503, "Server CPU is busy. Retry later.", 5)
+        with self.lock:
+            # 20 starts per minute across imports, edits and game-test validation.
+            # Each start costs three seconds of credit, with room for three starts.
+            delay = self.buckets.retry_after("game_validation", rate=1, capacity=9, cost=3)
+        if delay:
+            raise validation_busy(429, "Game validation rate limit reached. Retry later.", math.ceil(delay))
+
+
+def validation_busy(status, detail, delay):
+    # The handler has not started, so callers can safely retry writes.
+    return HTTPException(status, detail, headers={
+        "Retry-After": str(delay), "Cache-Control": "no-store", "X-BuildPlay-Busy": "1",
+    })
+
+
+@contextmanager
+def acquire_game_validation(request: Request):
+    slots = request.app.state.import_slots
+    if not slots.acquire(blocking=False):
+        raise validation_busy(429, "Game validation capacity is busy. Retry later.", 15)
+    try:
+        request.app.state.game_validation_rate.check()
+        yield
+    finally:
+        slots.release()
 
 
 @dataclass(eq=False)

@@ -14,7 +14,6 @@ import secrets
 import subprocess
 import sys
 import time
-from contextlib import contextmanager
 from typing import Literal
 
 TRACE_KIND = "game_test_traces"
@@ -1027,24 +1026,12 @@ def make_router(platform_dependency, require_local):
     from game_platform.agent_import import GameImport, GameSubmission
     from game_platform import game_builder_javascript
     from game_platform.game_testing import MAX_PATH_BYTES, MAX_REGRESSIONS, ReplayPath
+    from game_platform.request_limits import acquire_game_validation
 
     router = APIRouter(dependencies=[Depends(require_local)])
 
-    @contextmanager
-    def acquire_validation_slot(request: Request):
-        # Share the import budget: test-page checks spawn the same expensive
-        # validators and must not provide an unbounded bypass around POST /games.
-        slots = request.app.state.import_slots
-        if not slots.acquire(blocking=False):
-            raise HTTPException(429, "game validation is busy; try again later",
-                                headers={"Retry-After": "15"})
-        try:
-            yield
-        finally:
-            slots.release()
-
     def validation_slot(request: Request):
-        with acquire_validation_slot(request):
+        with acquire_game_validation(request):
             yield
 
     class JavaScriptIn(BaseModel):
@@ -1126,7 +1113,7 @@ def make_router(platform_dependency, require_local):
             raise HTTPException(422, "the player count is not supported in this play mode")
 
     def evaluate_javascript(request, payload):
-        with acquire_validation_slot(request):
+        with acquire_game_validation(request):
             return game_builder_javascript.evaluate(payload.source, payload.profile)
 
     @router.post("/game-test/javascript", openapi_extra={"requestBody": {

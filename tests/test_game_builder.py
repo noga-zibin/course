@@ -1437,6 +1437,28 @@ def test_game_api_retries_temporary_reads_without_replaying_writes(monkeypatch, 
     assert attempts == [method] * request_count
 
 
+def test_game_api_retries_writes_rejected_before_admission(monkeypatch):
+    agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
+    delays = []
+    calls = []
+    refusals = iter(((429, "3"), (503, "5")))
+    body = {"submission_id": "example", "revision": 1, "events": []}
+
+    def request(_origin, path, **kwargs):
+        calls.append((path, kwargs["body"]))
+        refusal = next(refusals, None)
+        if refusal:
+            status, delay = refusal
+            raise HTTPError(path, status, "Busy", {"X-BuildPlay-Busy": "1", "Retry-After": delay}, BytesIO(b""))
+        return {"status": "playing"}
+
+    monkeypatch.setattr(game_builder, "request_json", request)
+    monkeypatch.setattr(game_builder.time, "sleep", delays.append)
+    assert agent.game_api("/game-test/play", body=body) == {"status": "playing"}
+    assert delays == [3, 5]
+    assert calls == [("/game-test/play", body)] * 3
+
+
 @pytest.mark.parametrize("requested", [False, True])
 def test_creation_replans_an_oversized_series_before_locking(monkeypatch, requested):
     from game_platform.game_builder_team import SERIES_INTENT

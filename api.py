@@ -34,6 +34,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, StrictBool, TypeAd
 from game_platform.invariants import InvariantRequest, InvariantReport, check_invariants
 from game_platform import i18n, match_board_preview, observability, portal_analytics, ratings, refresh_versions
 from game_platform.resource_events import limit_hit
+from game_platform.request_limits import GameValidationRate, RequestLimits
 from game_platform.cosmetics import public_appearance
 from game_platform.deploy.retain_portal_entry_scripts import is_archivable_asset
 from game_platform.game_input_metrics import game_input_metrics
@@ -3897,6 +3898,7 @@ def create_app(
     app.state.browser_audit_enabled = browser_audit_enabled
     monitor = monitor if monitor is not None else observability.Monitor()
     app.state.monitor = monitor
+    app.state.game_validation_rate = GameValidationRate(monitor.cpu_usage)
     observability.set_current(monitor)
     app.state.public_base_url = public_base_url
     app.state.started_at = time.monotonic()
@@ -4008,7 +4010,6 @@ def create_app(
     app.add_middleware(GZipMiddleware, compresslevel=6)
     app.add_middleware(_PrivateResponseCacheMiddleware)
     if resource_limits:
-        from game_platform.request_limits import RequestLimits
         app.add_middleware(RequestLimits, trusted=_is_local_automation)
     # Allow REST API requests from other domains (browser cross-origin requests).
     # Player APIs authenticate with explicit headers.
