@@ -369,7 +369,9 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
     else return run(()=>start(mode));
   };
   const modes=[
-    computerAllowed&&!solo&&<Card key="computer" testID="play-computer" style={modeCard}><Title small>{computerTitle}</Title><Copy muted>{copyText('A match against computers, saved to your account. Your seat is chosen randomly.')}</Copy>
+    computerAllowed&&!solo&&<Card key="computer" testID="play-computer" style={modeCard}><Title small>{computerTitle}</Title><Copy muted>{players===2
+      ? copyText('Play against one computer opponent. Your match is saved to your account, and your seat is chosen randomly.')
+      : copyText('A match against computers, saved to your account. Your seat is chosen randomly.')}</Copy>
         {!p.network&&!game.server_code&&<Copy small muted>{copyText('Connect once to download this game before playing offline.')}</Copy>}
         <View style={s.modeAction}><Button disabled={Boolean(starting)} onPress={()=>chooseMode('computer')}>{computerTitle}</Button></View>
     </Card>,
