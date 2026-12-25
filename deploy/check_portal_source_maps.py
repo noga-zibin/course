@@ -5,14 +5,29 @@ when running npm run build:portal. The entry script in manifest.json carries the
 portalBundle ID, and metro-symbolicate can resolve offsets for a known script
 using its listed map. Offset-only frames can have multiple candidate scripts.
 Leave frames from bundles without a matching map unresolved.
+
+Deployments rebuild against the exact tested artifact and retain the verified
+maps under the root-only release-state directory. Look up the reported bundle
+ID in directory names of the form <bundle>-<revision>. If matching releases
+have different candidate scripts or yield different locations, leave the
+offset unresolved.
 """
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
+import shutil
 import sys
 import tarfile
+import tempfile
+import time
+
+
+PRIVATE_ARCHIVE = Path("/opt/game-platform/release-state/portal-source-maps")
+ARCHIVED_RELEASE = re.compile(r"[a-f0-9]{32}-[a-f0-9]{40}")
+RETENTION_SECONDS = 7 * 24 * 60 * 60
 
 
 def verified_bundle(artifact, maps, revision):
@@ -53,6 +68,51 @@ def verified_bundle(artifact, maps, revision):
     return match[1]
 
 
+def retain_bundle(artifact, maps, revision, archive, *, now=None):
+    if not re.fullmatch(r"[a-f0-9]{40}", revision):
+        raise ValueError("Invalid Portal revision")
+    bundle = verified_bundle(artifact, maps, revision)
+    archive.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if archive.is_symlink() or archive.stat().st_mode & 0o077:
+        raise ValueError("Portal source-map archive must be private")
+
+    destination = archive / f"{bundle}-{revision}"
+    if destination.exists():
+        verified_bundle(artifact, destination, revision)
+    else:
+        with tempfile.TemporaryDirectory(dir=archive) as staging:
+            pending = Path(staging) / "release"
+            pending.mkdir(mode=0o700)
+            manifest = json.loads((maps / "manifest.json").read_text())
+            for name in ("manifest.json", *(file["name"] for file in manifest["files"])):
+                copy = pending / name
+                shutil.copyfile(maps / name, copy)
+                copy.chmod(0o600)
+            verified_bundle(artifact, pending, revision)
+            pending.rename(destination)
+
+    now = time.time() if now is None else now
+    # Touch the release entry on redeploy and keep at least three releases
+    # even when the Portal has gone longer than a week between deployments.
+    os.utime(destination, (now, now))
+    releases = sorted(
+        (item for item in archive.iterdir()
+         if ARCHIVED_RELEASE.fullmatch(item.name) and not item.is_symlink() and item.is_dir()),
+        key=lambda item: item.stat().st_mtime,
+        reverse=True,
+    )
+    for old in releases[3:]:
+        if old != destination and old.stat().st_mtime <= now - RETENTION_SECONDS:
+            shutil.rmtree(old)
+    return bundle
+
+
 if __name__ == "__main__":
-    archive, private_maps, commit = sys.argv[1:]
-    print(verified_bundle(archive, Path(private_maps), commit))
+    artifact, private_maps, commit = sys.argv[1:4]
+    if sys.argv[4:] == ["--retain"]:
+        bundle = retain_bundle(artifact, Path(private_maps), commit, PRIVATE_ARCHIVE)
+        print(f"Retained private source maps for Portal bundle {bundle}.")
+    elif not sys.argv[4:]:
+        print(verified_bundle(artifact, Path(private_maps), commit))
+    else:
+        raise SystemExit("Unexpected Portal source-map arguments")

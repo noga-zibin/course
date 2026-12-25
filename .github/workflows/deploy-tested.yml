@@ -99,6 +99,26 @@ jobs:
               print(f'revision={sha}', file=output)
           print(f'Validated successful CI run {run_id} and artifact for {sha}.')
           PY
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.provenance.outputs.revision }}
+          path: tested-source
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: tested-source/frontends/portal/package-lock.json
+      - name: Rebuild private Portal source maps when supported
+        working-directory: tested-source
+        run: |
+          if ! git grep -q 'def retain_bundle' -- deploy/check_portal_source_maps.py; then
+            echo 'The tested revision predates source-map retention.'
+            exit 0
+          fi
+          npm --prefix frontends/portal ci
+          GITHUB_SHA="$TESTED_SHA" BUILDPLAY_PORTAL_SOURCE_MAPS="$RUNNER_TEMP/portal-release-maps" npm run build:portal
+          python3 deploy/check_portal_source_maps.py ../portal-web.tar.gz "$RUNNER_TEMP/portal-release-maps" "$TESTED_SHA"
       - name: Deploy exact tested source and web build, preserving private configuration
         env:
           VM_HOST: ${{ secrets.GCP_VM_HOST }}
@@ -117,6 +137,11 @@ jobs:
           staging=$(ssh -i "$key" "$VM_USER@$VM_HOST" 'umask 077; mktemp -d /tmp/buildplay-tested.XXXXXXXX')
           [[ "$staging" =~ ^/tmp/buildplay-tested\.[A-Za-z0-9]{8}$ ]]
           scp -i "$key" portal-web.tar.gz "$VM_USER@$VM_HOST:$staging/portal-web.tar.gz"
+          if [ -d "$RUNNER_TEMP/portal-release-maps" ]; then
+            scp -pr -i "$key" "$RUNNER_TEMP/portal-release-maps" "$VM_USER@$VM_HOST:$staging/maps"
+            ssh -i "$key" "$VM_USER@$VM_HOST" \
+              "trap 'rm -rf -- $staging/maps' EXIT; sudo python3 - $staging/portal-web.tar.gz $staging/maps $TESTED_SHA --retain" < tested-source/deploy/check_portal_source_maps.py
+          fi
           ssh -i "$key" "$VM_USER@$VM_HOST" \
             "sudo bash -s -- '$TESTED_SHA' '$ARCHIVE_SHA' '$CI_RUN_ID' '$staging' '$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT' '$FIRESTORE_WRITE_MODE' '$GITHUB_SHA'" <<'REMOTE'
           set -Eeuo pipefail

@@ -273,6 +273,18 @@ jobs:
           else
             echo "Skipping a superseded deployment."
           fi
+      - uses: actions/setup-node@v4
+        if: steps.revision.outputs.current == 'true'
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontends/portal/package-lock.json
+      - name: Rebuild private Portal source maps
+        if: steps.revision.outputs.current == 'true'
+        run: |
+          npm --prefix frontends/portal ci
+          BUILDPLAY_PORTAL_SOURCE_MAPS="$RUNNER_TEMP/portal-release-maps" npm run build:portal
+          python3 deploy/check_portal_source_maps.py portal-web.tar.gz "$RUNNER_TEMP/portal-release-maps" "$GITHUB_SHA"
       - name: Deploy over SSH
         if: steps.revision.outputs.current == 'true'
         env:
@@ -286,6 +298,12 @@ jobs:
           ssh-keyscan -H "$VM_HOST" >> ~/.ssh/known_hosts
           [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
           scp -i ~/.ssh/id_deploy portal-web.tar.gz "$VM_USER@$VM_HOST:/tmp/buildplay-web-$GITHUB_SHA.tar.gz"
+          map_staging=$(ssh -i ~/.ssh/id_deploy "$VM_USER@$VM_HOST" 'umask 077; mktemp -d /tmp/buildplay-maps.XXXXXXXX')
+          [[ "$map_staging" =~ ^/tmp/buildplay-maps\.[A-Za-z0-9]{8}$ ]]
+          trap 'ssh -i ~/.ssh/id_deploy "$VM_USER@$VM_HOST" "rm -rf -- $map_staging"' EXIT
+          scp -pr -i ~/.ssh/id_deploy "$RUNNER_TEMP/portal-release-maps" "$VM_USER@$VM_HOST:$map_staging/maps"
+          ssh -i ~/.ssh/id_deploy "$VM_USER@$VM_HOST" \
+            "sudo python3 - /tmp/buildplay-web-$GITHUB_SHA.tar.gz $map_staging/maps $GITHUB_SHA --retain" < deploy/check_portal_source_maps.py
           ssh -i ~/.ssh/id_deploy "$VM_USER@$VM_HOST" \
             "sudo mkdir -p /opt/game-platform/web-builds/$GITHUB_SHA && sudo tar -xzf /tmp/buildplay-web-$GITHUB_SHA.tar.gz -C /opt/game-platform/web-builds/$GITHUB_SHA"
           ssh -i ~/.ssh/id_deploy "$VM_USER@$VM_HOST" \

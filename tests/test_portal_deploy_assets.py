@@ -12,28 +12,27 @@ from fastapi.testclient import TestClient
 import pytest
 
 from game_platform import api
-from game_platform.deploy.check_portal_source_maps import verified_bundle
+from game_platform.deploy.check_portal_source_maps import retain_bundle, verified_bundle
 from game_platform.deploy.retain_portal_entry_scripts import RETENTION_SECONDS, retain_entry_scripts
 from game_platform.deploy.verify_portal_startup import MATCH_SHELL, ScriptSources, verify_startup
 
 
-def test_private_portal_maps_match_the_tested_release(tmp_path):
+def portal_map_fixture(tmp_path, revision, bundle, source_name):
     app = tmp_path / "app"
     bundle_dir = app / "_expo/static/js/web"
     bundle_dir.mkdir(parents=True)
     private_maps = tmp_path / "private"
-    private_maps.mkdir()
+    private_maps.mkdir(mode=0o700)
     archive = tmp_path / "web.tar.gz"
-    revision = "a" * 40
-    bundle = "b" * 32
     filename = f"index-{bundle}.js"
     script = f"/static/app/_expo/static/js/web/{filename}"
     javascript = b"window.started = true;"
-    (bundle_dir / filename).write_bytes(javascript)
+    script_file = bundle_dir / filename
+    script_file.write_bytes(javascript)
     (app / "entry.json").write_text(json.dumps({"scripts": [script], "chunks": []}))
     (app / "version.json").write_text(json.dumps({"commit": revision}))
     map_file = private_maps / (filename + ".map")
-    map_file.write_text(json.dumps({"version": 3, "mappings": "AAAA", "sources": ["startup.ts"], "names": []}))
+    map_file.write_text(json.dumps({"version": 3, "mappings": "AAAA", "sources": [source_name], "names": []}))
     (private_maps / "manifest.json").write_text(json.dumps({"commit": revision, "files": [{
         "url": script, "name": map_file.name, "sha256": hashlib.sha256(javascript).hexdigest(),
     }]}))
@@ -43,15 +42,50 @@ def test_private_portal_maps_match_the_tested_release(tmp_path):
             output.add(app, arcname="app")
 
     package()
+    return archive, private_maps, script_file, map_file, package
+
+
+def test_private_portal_maps_match_the_tested_release(tmp_path):
+    revision, bundle = "a" * 40, "b" * 32
+    archive, private_maps, script_file, map_file, package = portal_map_fixture(
+        tmp_path, revision, bundle, "startup.ts",
+    )
     assert verified_bundle(archive, private_maps, revision) == bundle
-    (bundle_dir / filename).write_bytes(b"window.started = false;")
+    script_file.write_bytes(b"window.started = false;")
     package()
     with pytest.raises(ValueError, match="differs from the tested artifact"):
         verified_bundle(archive, private_maps, revision)
-    shutil.copyfile(map_file, bundle_dir / map_file.name)
+    shutil.copyfile(map_file, script_file.with_suffix(".js.map"))
     package()
     with pytest.raises(ValueError, match="public artifact contains a source map"):
         verified_bundle(archive, private_maps, revision)
+
+
+def test_source_map_archive_keeps_the_release_for_a_previous_bundle(tmp_path):
+    old_revision, old_bundle = "a" * 40, "b" * 32
+    new_revision, new_bundle = "c" * 40, "d" * 32
+    old_artifact, old_maps, _, old_map, _ = portal_map_fixture(
+        tmp_path / "old", old_revision, old_bundle, "previous.ts",
+    )
+    new_artifact, new_maps, _, new_map, _ = portal_map_fixture(
+        tmp_path / "new", new_revision, new_bundle, "current.ts",
+    )
+    archive = tmp_path / "archive"
+    retain_bundle(old_artifact, old_maps, old_revision, archive)
+    retain_bundle(new_artifact, new_maps, new_revision, archive)
+    shutil.rmtree(old_maps)
+    shutil.rmtree(new_maps)
+
+    old_release = archive / f"{old_bundle}-{old_revision}"
+    new_release = archive / f"{new_bundle}-{new_revision}"
+    assert verified_bundle(old_artifact, old_release, old_revision) == old_bundle
+    assert json.loads((old_release / old_map.name).read_text())["sources"] == ["previous.ts"]
+    assert json.loads((new_release / new_map.name).read_text())["sources"] == ["current.ts"]
+    assert archive.stat().st_mode & 0o777 == 0o700
+    assert old_release.stat().st_mode & 0o777 == 0o700
+    assert (old_release / old_map.name).stat().st_mode & 0o777 == 0o600
+    with pytest.raises(ValueError, match="unexpected revision"):
+        retain_bundle(old_artifact, new_release, old_revision, archive)
 
 
 def test_portal_deploy_keeps_two_previous_hashed_entry_scripts(tmp_path):
