@@ -1566,13 +1566,12 @@ def test_structured_move_body_receives_actor_id_and_seat(monkeypatch, local_id):
 
     def materials(operation, draft, **details):
         assert operation == "rehearse"
-        assert draft["hidden_alternative_names"] == aliases
         if "incompleteBody" in draft["server_code"]:
             raise game_builder.BuildError("Fix the incomplete body")
         rehearsals.append(game_builder_materials.rehearse(draft))
         return rehearsals[-1]
 
-    def respond(_instructions, _prompt, *, advance, **_):
+    def respond(_instructions, _prompt, *, advance, call_tool, **_):
         prompt, schema = advance(json.dumps(example_plan()))
         assert schema is game_builder.RULE_STAGE and game_builder.RULE_BODY_BINDINGS in prompt
         assert "hidden_alternative_names" in schema["required"]
@@ -1595,6 +1594,9 @@ def test_structured_move_body_receives_actor_id_and_seat(monkeypatch, local_id):
         edit = {"field": "computer_move", "find": "incompleteBody", "source": "return {};"}
         prompt, schema = advance(json.dumps(dict(changes=[edit], state_fields=[], view_fields=[], move_variants=[])))
         assert schema is game_builder.PRESENTATION_STAGE, prompt
+        assert call_tool("read_game_draft", {"fields": ["hidden_alternative_names"]}) == {
+            "hidden_alternative_names": aliases,
+        }
         raise game_builder.Published()
 
     monkeypatch.setattr(agent, "read_contract", lambda _: [])
