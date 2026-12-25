@@ -2014,10 +2014,8 @@ class QueryStore:
         marker = self.ref("migration", "game-codes-v1")
         if self.raw_get(marker):
             return 0
-        games = self._list_all("games", detail=False, fresh=True)
-        games.sort(key=lambda game: (
-            game.deleted, not game.published, not game.is_declarative, game.created_at, game.id,
-        ))
+        games = self._list_all("games", [("deleted", "==", False)], detail=False, fresh=True)
+        games.sort(key=lambda game: (not game.published, game.created_at, game.id))
 
         def migrate(game_id):
             ref = self.ref("games", game_id)
@@ -2025,7 +2023,7 @@ class QueryStore:
             if not row or row.get("tombstone"):
                 return 0
             _, game = self._cached_game_metadata("games", row)
-            if game.game_code:
+            if game.deleted or not game.is_declarative or game.game_code:
                 return 0
             code = self._reserve_game_code(game).game_code
             metadata = json.loads(row["json"])
@@ -2038,8 +2036,8 @@ class QueryStore:
         # even for catalogs with large game headers.
         assigned = 0
         for game in games:
-            if game.game_code is None:
-                assigned += retry_transaction(self, lambda: migrate(game.id))
+            if game.is_declarative and game.game_code is None and retry_transaction(self, lambda: migrate(game.id)):
+                assigned += 1
         self.raw_put(marker, {"complete": True})
         return assigned
 

@@ -885,10 +885,9 @@ class InMemoryStore:
     def ensure_game_codes(self) -> int:
         with self.operation_lock:
             games = [game for game_id in self._game_versions
-                     if (game := self.get_game(game_id)) is not None and game.game_code is None]
-            games.sort(key=lambda game: (
-                game.deleted, not game.published, not game.is_declarative, game.created_at, game.id,
-            ))
+                     if (game := self.get_game(game_id)) is not None
+                     and not game.deleted and game.is_declarative and game.game_code is None]
+            games.sort(key=lambda game: (not game.published, game.created_at, game.id))
             for game in games:
                 code = self._reserve_game_code(game)
                 self._game_versions[game.id] = [

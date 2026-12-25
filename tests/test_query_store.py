@@ -742,6 +742,8 @@ def test_legacy_game_codes_are_backfilled_once_and_remain_reserved(store):
     second = api.new_game(owner=owner)
     assert store.get_game(first).game_code == "amber"
     assert store.get_game(second).game_code == "amber-2"
+    archived = store.add_game_version(replace(store.get_game(first), id="archived-game", name="Archived Game"))
+    store.delete_game(archived.id)
     with store.atomic():
         for game_id, code in ((first, "amber"), (second, "amber-2")):
             ref = store.ref("games", game_id)
@@ -751,7 +753,9 @@ def test_legacy_game_codes_are_backfilled_once_and_remain_reserved(store):
             store.raw_put(ref, {**row, "json": json.dumps(metadata)})
             store.raw_put(store.ref("game_codes", code), None)
 
-    store.ensure_game_codes()
+    assert store.ensure_game_codes() == 2
+    assert store.get_game(archived.id).game_code is None
+    assert store.game_id_by_code("archived-game") is None
     assert {store.game_id_by_code("amber"), store.game_id_by_code("amber-2")} == {first, second}
     code = store.get_game(first).game_code
     api.platform.update_game(game_id=first, name="Renamed Amber")
