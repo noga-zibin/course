@@ -481,9 +481,18 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
     await expect(page.getByTestId('toolbar-account')).toBeInViewport({ratio:1});
     await page.setViewportSize({width:390,height:667});
     await expect(page.getByTestId('toolbar-match-chat')).toHaveAccessibleName('Chats');
-    await rememberBoard(page);
     const chat=page.getByTestId('match-chat');
     const board=page.getByTestId('game-stage');
+    const rememberPhoneBoard=async()=>{
+      // The dock and the board's header clearance update independently on resize.
+      await expect(page.getByTestId('match-floating-controls')).toHaveCSS('height','92px');
+      await expect.poll(()=>board.evaluate(node=>{
+        const dock=document.querySelector('[data-testid="match-floating-controls"]');
+        return dock!==null&&node.getBoundingClientRect().top>=dock.getBoundingClientRect().bottom;
+      })).toBe(true);
+      await rememberBoard(page);
+    };
+    await rememberPhoneBoard();
     const bar=chat.getByTestId('chat-bar');
     const composer=chat.getByRole('textbox',{name:'Message',exact:true});
     const send=chat.getByRole('button',{name:'Send',exact:true});
@@ -562,7 +571,7 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
     await expect(chat).toHaveCount(0);
     await page.setViewportSize({width:390,height:667});
     await expect(board).toBeVisible();
-    await rememberBoard(page);
+    await rememberPhoneBoard();
 
     // The same match chat can still open the conversation list.
     await openChat();
