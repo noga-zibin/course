@@ -21,7 +21,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import asdict, dataclass, replace
 from fractions import Fraction
 from functools import cache
-from typing import Any, Final, Literal
+from typing import Any, Final, Literal, cast
 from urllib.parse import parse_qs, urlsplit
 
 from pydantic import JsonValue
@@ -5973,9 +5973,9 @@ class GamePlatform:
             if match.tournament_id:
                 from game_platform.query_store import QueryStore
 
-                store = self._store
-                if not isinstance(store, QueryStore):
+                if not getattr(self._store, "scalable", False):
                     raise ForbiddenError("this match is view only")
+                store = cast(QueryStore, self._store)
                 row = store.raw_get(store.ref("tournaments", match.tournament_id))
                 if not row or row["status"] not in ("playing", "paused"):
                     raise ForbiddenError("this match is view only")

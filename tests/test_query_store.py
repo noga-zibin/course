@@ -2135,11 +2135,14 @@ def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch):
     from fastapi import FastAPI
     from pydantic import SecretStr
 
-    from game_platform import game_builder_responses, tournament
+    from game_platform import game_builder_responses, observability, tournament
     from game_platform.models import LinkedAccount
+    from game_platform.store import Store
 
     api = api_for(store)
-    platform: ScalablePlatform = cast(FastAPI, api.client.app).state.platform
+    app = cast(FastAPI, api.client.app)
+    platform: ScalablePlatform = app.state.platform
+    platform._store = cast(Store, observability.TimedStore(store, app.state.monitor))
     now = dt.datetime(2026, 7, 4, 16, 59, tzinfo=dt.UTC)
     monkeypatch.setattr(platform, "_clock", lambda: now)
     monkeypatch.setattr(platform, "_wake_after", lambda _: None)
@@ -2161,6 +2164,8 @@ def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch):
     game = platform.get_game(api.new_game(owner=guest, allowed_player_counts=(2,)))
     code = game.game_code
     assert code
+    discovery = api.ok("GET", f"/tournaments/{code}")
+    assert discovery["status"] == "closed"
     gift = SecretStr("TEST-TOURNAMENT-PRIZE")
     assert tournament.load_cards(store, [gift, gift]) == {"added": 1, "available": 1}
     opened = tournament.open_tournament(platform, game, code, tournament.OpenTournament(

@@ -16,7 +16,7 @@ from functools import lru_cache
 from collections.abc import Awaitable, Callable, Sequence
 from http import HTTPStatus
 from pathlib import Path
-from typing import Annotated, Final, Literal
+from typing import Annotated, Final, Literal, cast
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from game_platform import tournament
@@ -2368,9 +2368,9 @@ def match_community_by_code(
 
 def _tournament_store(platform: GamePlatform) -> QueryStore:
     store = platform._store
-    if not isinstance(store, QueryStore):
+    if not getattr(store, "scalable", False):
         raise HTTPException(503, "Tournaments require query storage")
-    return store
+    return cast(QueryStore, store)
 
 
 @router.get("/tournaments/{game_code}")
@@ -3181,7 +3181,7 @@ def community_match_page(
 @router.api_route("/tournament/{game_code}", methods=["GET", "HEAD"], include_in_schema=False)
 def tournament_page(game_code: str, request: Request, platform: Platform) -> HTMLResponse:
     store = platform._store
-    row = tournament.find(store, game_code) if isinstance(store, QueryStore) else None
+    row = tournament.find(store, game_code) if getattr(store, "scalable", False) else None
     if row:
         name = row["name"]
     else:
