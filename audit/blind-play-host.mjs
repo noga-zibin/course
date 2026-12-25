@@ -10,7 +10,9 @@ import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 import {isDeepStrictEqual} from 'node:util';
-import {observePage, recheckTerminalObservation, waitForScrollLayout} from './blind-play-observation.mjs';
+import {
+  observePage, recheckTerminalObservation, recheckWalkthroughObservation, visibleWalkthroughEnd, waitForScrollLayout,
+} from './blind-play-observation.mjs';
 
 const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -284,7 +286,9 @@ async function run({browser, origin, setup, game, record, evidence}) {
   }
 
   async function saveObservation(observation, delivered = true) {
-    const {screenshot, synchronized, milestones: position, disputedFinishedMatch, ...view} = observation;
+    const {
+      screenshot, synchronized, milestones: position, disputedFinishedMatch, disputedWalkthroughPage, ...view
+    } = observation;
     const ordinal = screenshotNumber + 1;
     const image = `frame-${String(ordinal).padStart(5, '0')}.jpg`;
     const events = [{kind: 'observation', seat, sequence, ordinal, image, digest: digest(screenshot),
@@ -447,11 +451,19 @@ async function run({browser, origin, setup, game, record, evidence}) {
           const caption = page.getByTestId('walkthrough-text');
           const walkthroughFinished = await caption.isVisible() &&
             await caption.textContent() === 'Match finished' && await page.getByTestId('walkthrough-exit-end').isVisible();
-          return {walkthroughFinished, finishedMatch: await settledMatch(page)};
+          const route = new URL(page.url());
+          const onGameWalkthrough = route.pathname === '/portal' && route.hash === '#game=' + encodeURIComponent(game.id);
+          const walkthroughEnd = onGameWalkthrough ? await page.evaluate(visibleWalkthroughEnd) : null;
+          return {walkthroughFinished, walkthroughEnd, finishedMatch: await settledMatch(page)};
         };
         const observation = await observePage(page, session.scrollPoint, readMilestones);
-        const settled = await recheckTerminalObservation(page, observation, readMilestones,
-          match => verifiedFinishes.has(match) && !uiMilestones.has(`finished_board:${seat}:${match}`));
+        let settled;
+        if (observation.disputedFinishedMatch) {
+          settled = await recheckTerminalObservation(page, observation, readMilestones,
+            match => verifiedFinishes.has(match) && !uiMilestones.has(`finished_board:${seat}:${match}`));
+        } else if (!uiMilestones.has(`walkthrough_finished:${seat}`)) {
+          settled = await recheckWalkthroughObservation(page, observation, readMilestones);
+        }
         session.scrollPoint = undefined;
         if (new URL(page.url()).origin !== origin) fail();
         if (settled) await saveObservation(observation, false);

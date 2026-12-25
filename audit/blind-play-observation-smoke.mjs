@@ -1,7 +1,9 @@
 // Deterministic real-browser capture boundaries for the trusted observation host.
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
-import {observePage, recheckTerminalObservation} from './blind-play-observation.mjs';
+import {
+  observePage, recheckTerminalObservation, recheckWalkthroughObservation, visibleWalkthroughEnd,
+} from './blind-play-observation.mjs';
 
 const browser = await chromium.launch({args: ['--no-sandbox']});
 try {
@@ -47,6 +49,7 @@ try {
   assert.equal(transition.synchronized, false);
   assert.equal(transition.milestones, null);
   assert.equal(transition.disputedFinishedMatch, 'synthetic-match');
+  assert.equal(transition.disputedWalkthroughPage, null);
 
   let recheckCaptures = 0;
   first.screenshot = async options => {
@@ -119,6 +122,121 @@ try {
   assert.match(settledReadyImage.text, /New board ready/);
   assert.equal(settledReadyImage.controls[0].disabled, true);
   assert.equal(settledReadyImage.synchronized, true);
+
+  // The real last-step footer can be visible while the board is still
+  // settling. Use a generic walkthrough shell with the same outer controls.
+  const walkthrough = await reviewerPage('Initial action');
+  const walkthroughMarkup = `<style>body { min-height: 1300px; }</style>
+  <div id="walkthrough-spacer"></div>
+  <main data-testid="walkthrough">
+    <div data-testid="walkthrough-stage">Walkthrough board</div>
+    <p data-testid="walkthrough-text">Waiting for the board</p>
+    <button data-testid="walkthrough-exit-end">Exit walkthrough</button>
+    <button data-testid="walkthrough-begin-play" disabled>Begin play</button>
+  </main>`;
+  await walkthrough.setContent(walkthroughMarkup);
+  const takeWalkthrough = walkthrough.screenshot.bind(walkthrough);
+  const readWalkthrough = async () => {
+    const walkthroughEnd = await walkthrough.evaluate(visibleWalkthroughEnd);
+    return {finishedMatch: null, walkthroughFinished: walkthroughEnd.complete, walkthroughEnd};
+  };
+  const ready = () => walkthrough.evaluate(() => {
+    document.querySelector('[data-testid="walkthrough-text"]').textContent = 'Match finished';
+    document.querySelector('[data-testid="walkthrough-begin-play"]').disabled = false;
+  });
+  const measureLayout = () => walkthrough.evaluate(() => ({
+    pageTop: visualViewport.pageTop,
+    viewport: [visualViewport.width, visualViewport.height],
+    footerTop: document.querySelector('[data-testid="walkthrough-exit-end"]').getBoundingClientRect().top,
+  }));
+  assert.deepEqual((await readWalkthrough()).walkthroughEnd, {atEnd: true, complete: false});
+  const initialLayout = await measureLayout();
+  walkthrough.screenshot = async options => {
+    await ready();
+    await walkthrough.evaluate(() => {
+      document.getElementById('walkthrough-spacer').style.height = '100px';
+      window.scrollTo(0, 30);
+    });
+    return takeWalkthrough(options);
+  };
+  const disputedWalkthrough = await observePage(walkthrough, undefined, readWalkthrough);
+  const shiftedLayout = await measureLayout();
+  assert.notEqual(shiftedLayout.pageTop, initialLayout.pageTop, 'The first bracket spans a measured scroll change');
+  assert.notEqual(shiftedLayout.footerTop, initialLayout.footerTop, 'The final controls reflow in the first bracket');
+  assert.deepEqual(shiftedLayout.viewport, initialLayout.viewport);
+  const originalWalkthroughPixels = Buffer.from(disputedWalkthrough.screenshot);
+  assert.equal(disputedWalkthrough.synchronized, false);
+  assert.equal(disputedWalkthrough.milestones, null);
+  assert.equal(disputedWalkthrough.disputedFinishedMatch, null);
+  assert(disputedWalkthrough.disputedWalkthroughPage);
+
+  let walkthroughCaptures = 0;
+  walkthrough.screenshot = async options => {
+    walkthroughCaptures++;
+    return takeWalkthrough(options);
+  };
+  let otherSeatSamples = 0;
+  assert.equal(await recheckWalkthroughObservation(second, disputedWalkthrough, () => { otherSeatSamples++; }), null,
+    'A disputed image is bound to its own page and fixed seat');
+  assert.equal(otherSeatSamples, 0);
+  assert.equal(walkthroughCaptures, 0);
+  const recoveredWalkthrough = await recheckWalkthroughObservation(walkthrough, disputedWalkthrough, readWalkthrough);
+  assert.equal(walkthroughCaptures, 1, 'One fresh bracket corroborates the final walkthrough');
+  assert.deepEqual(await measureLayout(), shiftedLayout, 'The fresh bracket keeps its settled layout');
+  assert.equal(recoveredWalkthrough.synchronized, true);
+  assert.equal(recoveredWalkthrough.milestones.walkthroughFinished, true);
+  assert(recoveredWalkthrough.screenshot.equals(originalWalkthroughPixels));
+  assert(disputedWalkthrough.screenshot.equals(originalWalkthroughPixels));
+  assert.equal(disputedWalkthrough.milestones, null, 'Do not attach the new evidence to the old frame');
+
+  await walkthrough.getByTestId('walkthrough-text').evaluate(node => { node.hidden = true; });
+  assert.deepEqual((await readWalkthrough()).walkthroughEnd, {atEnd: true, complete: false});
+  assert.equal(await recheckWalkthroughObservation(walkthrough, disputedWalkthrough, readWalkthrough), null,
+    'The final footer alone does not prove the walkthrough is finished');
+  assert.equal(walkthroughCaptures, 2);
+  await walkthrough.getByTestId('walkthrough-text').evaluate(node => { node.hidden = false; });
+  await walkthrough.getByTestId('walkthrough-begin-play').evaluate(node => {
+    node.style.position = 'absolute';
+    node.style.top = '1000px';
+  });
+  assert.deepEqual((await readWalkthrough()).walkthroughEnd, {atEnd: true, complete: false});
+  assert.equal(await recheckWalkthroughObservation(walkthrough, disputedWalkthrough, readWalkthrough), null,
+    'Off-screen completion controls cannot corroborate the captured board');
+  assert.equal(walkthroughCaptures, 3);
+  await walkthrough.getByTestId('walkthrough-begin-play').evaluate(node => {
+    node.style.position = '';
+    node.style.top = '';
+  });
+
+  let allowScreenshot;
+  walkthrough.screenshot = () => {
+    walkthroughCaptures++;
+    return new Promise(resolve => { allowScreenshot = resolve; });
+  };
+  assert.equal(await recheckWalkthroughObservation(walkthrough, disputedWalkthrough, readWalkthrough), null,
+    'A timed-out recheck keeps the original observation');
+  assert.equal(walkthroughCaptures, 4);
+  allowScreenshot(originalWalkthroughPixels);
+
+  walkthrough.screenshot = async options => {
+    const pixels = await takeWalkthrough(options);
+    await walkthrough.evaluate(() => window.scrollTo(0, 50));
+    return pixels;
+  };
+  assert.equal(await recheckWalkthroughObservation(walkthrough, disputedWalkthrough, readWalkthrough), null,
+    'A layout change inside the fresh bracket still prevents binding');
+  walkthrough.screenshot = takeWalkthrough;
+
+  await walkthrough.reload();
+  await walkthrough.setContent(walkthroughMarkup);
+  await ready();
+  await walkthrough.evaluate(() => window.scrollTo(0, 0));
+  assert.deepEqual((await readWalkthrough()).walkthroughEnd, {atEnd: true, complete: true});
+  assert.equal(await recheckWalkthroughObservation(walkthrough, disputedWalkthrough, readWalkthrough), null,
+    'A different document is ineligible even at the original URL with a finished walkthrough');
+  await walkthrough.goto('about:blank#different-game');
+  assert.equal(await recheckWalkthroughObservation(walkthrough, disputedWalkthrough, readWalkthrough), null,
+    'A different route is ineligible');
 } finally {
   await browser.close();
 }

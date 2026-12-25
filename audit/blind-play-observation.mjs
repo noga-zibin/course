@@ -138,6 +138,31 @@ export function visibleFrame({offsetX, offsetY, width, height}) {
   return {text: lines.join('\n').slice(0, 6000), controls, documentEpoch: performance.timeOrigin, layout};
 }
 
+// Read only the outer Portal walkthrough. The last-step footer can appear
+// before the renderer settles, so it can trigger a recheck but cannot prove it.
+export function visibleWalkthroughEnd() {
+  const walkthrough = document.querySelector('[data-testid="walkthrough"]');
+  function visible(node, unobscured = true) {
+    if (!node || node.closest('[hidden],[aria-hidden="true"]') ||
+        !node.checkVisibility({opacityProperty: true, visibilityProperty: true})) return false;
+    const bounds = node.getBoundingClientRect();
+    const left = Math.max(0, bounds.left), right = Math.min(innerWidth, bounds.right);
+    const top = Math.max(0, bounds.top), bottom = Math.min(innerHeight, bounds.bottom);
+    if (right <= left || bottom <= top) return false;
+    if (!unobscured) return true;
+    const painted = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+    return Boolean(painted && node.contains(painted));
+  }
+  const stage = walkthrough?.querySelector('[data-testid="walkthrough-stage"]');
+  const exit = walkthrough?.querySelector('[data-testid="walkthrough-exit-end"]');
+  const begin = walkthrough?.querySelector('[data-testid="walkthrough-begin-play"]');
+  const caption = walkthrough?.querySelector('[data-testid="walkthrough-text"]');
+  const atEnd = visible(stage, false) && visible(exit);
+  const complete = atEnd && visible(begin) && !begin.closest(':disabled,[aria-disabled="true"],[inert]') &&
+    visible(caption) && caption.textContent === 'Match finished';
+  return {atEnd, complete};
+}
+
 async function samplePage(page, width, height, readMilestones) {
   try {
     const route = page.url();
@@ -200,6 +225,19 @@ function samePosition(first, second) {
     isDeepStrictEqual(first.position, second.position);
 }
 
+function mainPageIdentity(sample) {
+  if (!sample) return null;
+  const {url, documentEpoch, layout} = sample.position.frames[0];
+  const [, , viewportWidth, viewportHeight] = layout;
+  return {frame: sample.frames[0], route: sample.position.route, url, documentEpoch, viewportWidth, viewportHeight};
+}
+
+function sameMainPage(first, second) {
+  return first && second && first.frame === second.frame && first.route === second.route &&
+    first.url === second.url && first.documentEpoch === second.documentEpoch &&
+    first.viewportWidth === second.viewportWidth && first.viewportHeight === second.viewportHeight;
+}
+
 function bindMetadata(page, {width, height, screenshot, before, after}) {
   const preceding = previousFrames.get(page);
   const prior = preceding?.screenshot.equals(screenshot) ? preceding : {screenshot};
@@ -221,12 +259,18 @@ function bindMetadata(page, {width, height, screenshot, before, after}) {
     prior.sample = {frames: after.frames, position: after.position};
   }
   previousFrames.set(page, prior);
+  // The initial paint may reflow or scroll within the same document. Only
+  // the fresh bracket must agree on layout before it can bind metadata.
+  const recoveryPage = !synchronized && after?.position.milestones?.walkthroughEnd?.atEnd
+    ? mainPageIdentity(after) : null;
   return {
     width, height, screenshot, synchronized,
     text: textMatches ? after.text : '',
     controls: controlsMatch ? after.controls : [],
     milestones: synchronized ? after.position.milestones : null,
     disputedFinishedMatch: synchronized ? null : after?.position.milestones?.finishedMatch ?? null,
+    disputedWalkthroughPage: recoveryPage && sameMainPage(mainPageIdentity(before), recoveryPage)
+      ? recoveryPage : null,
   };
 }
 
@@ -240,15 +284,12 @@ export async function observePage(page, scrollPoint, readMilestones = () => null
   throw new Error('Mobile scroll layout changed during observation');
 }
 
-export async function recheckTerminalObservation(page, initial, readMilestones, verifiedFinish) {
-  const match = initial.disputedFinishedMatch;
-  if (!match || !verifiedFinish(match)) return null;
+async function captureRecheck(page, readMilestones) {
   // A slow additional capture must not delay delivery of the original frame
   // or update its metadata after the reviewer receives it.
   const cancelTimeout = new AbortController();
-  let capture;
   try {
-    capture = await Promise.race([
+    return await Promise.race([
       capturePage(page, readMilestones),
       delay(600, null, {signal: cancelTimeout.signal}),
     ]);
@@ -257,8 +298,27 @@ export async function recheckTerminalObservation(page, initial, readMilestones, 
   } finally {
     cancelTimeout.abort();
   }
+}
+
+export async function recheckTerminalObservation(page, initial, readMilestones, verifiedFinish) {
+  const match = initial.disputedFinishedMatch;
+  if (!match || !verifiedFinish(match)) return null;
+  const capture = await captureRecheck(page, readMilestones);
   if (!capture || capture.before?.position.milestones?.finishedMatch !== match ||
       capture.after?.position.milestones?.finishedMatch !== match) return null;
   const checked = bindMetadata(page, capture);
   return checked.milestones?.finishedMatch === match ? checked : null;
+}
+
+export async function recheckWalkthroughObservation(page, initial, readMilestones) {
+  const original = initial.disputedWalkthroughPage;
+  if (!original || page.mainFrame() !== original.frame || page.url() !== original.route) return null;
+  const capture = await captureRecheck(page, readMilestones);
+  if (!capture || capture.width !== initial.width || capture.height !== initial.height ||
+      ![capture.before, capture.after].every(sample => sameMainPage(original, mainPageIdentity(sample)) &&
+        sample.position.milestones?.walkthroughFinished && sample.position.milestones.walkthroughEnd?.complete)) {
+    return null;
+  }
+  const checked = bindMetadata(page, capture);
+  return checked.milestones?.walkthroughFinished ? checked : null;
 }
