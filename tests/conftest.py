@@ -2,6 +2,7 @@ from zlib import crc32
 
 import pytest
 
+from game_platform.resource_events import flush_limits
 from game_platform.tests.helpers import Api
 
 
@@ -29,6 +30,14 @@ def pytest_collection_modifyitems(config, items):
             deselected.append(item)
     items[:] = selected
     config.hook.pytest_deselected(items=deselected)
+
+
+@pytest.fixture(autouse=True)
+def flush_test_resource_events():
+    yield
+    # A limit hit can schedule a delayed summary. Emit it during the originating
+    # test's teardown so it cannot appear in a later test's captured logs.
+    flush_limits()
 
 
 @pytest.fixture
