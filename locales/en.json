@@ -169,6 +169,8 @@
   "error.push_subscription_not_found": "push subscription not found",
   "error.push_not_yours": "you can only delete your own push subscriptions",
   "end_reason.finished": "Finished",
+  "notify.tournament_started": "Your {game} tournament match has started.",
+  "notify.tournament_check_in": "Your {game} tournament match is ready for check-in.",
   "notify.turn": "{name} moved. Your turn in {game}",
   "notify.chat_invite_accepted": "{name} accepted your chat invite.",
   "notify.opponent": "Your opponent",

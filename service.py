@@ -5163,6 +5163,7 @@ class GamePlatform:
         move: JsonValue,
         made_by_user_id: str,
         leaving: bool = False,
+        move_received_at: dt.datetime | None = None,
         payout_order: dict[int, int | Fraction] | None = None,
     ) -> Match:
         """Saves the match a logic result describes: the new state, the move
@@ -5173,6 +5174,26 @@ class GamePlatform:
             match, result, reason="left_match" if leaving else "match_ended",
         )
         now = self._clock()
+        banks = match.time_banks_ms
+        starts = match.bank_turn_starts
+        if banks and move_received_at is not None:
+            mover = mover_seat.player_index
+            updated_banks = list(banks)
+            updated_starts: list[dt.datetime | None] = []
+            for i, started in enumerate(starts):
+                has_turn = i in (turn_indices or ())
+                # Simultaneous turns retain their elapsed time unless that seat moved.
+                if i != mover and started is not None and has_turn:
+                    updated_starts.append(started)
+                    continue
+                if started is not None:
+                    elapsed = move_received_at - started - dt.timedelta(seconds=match.delay_seconds)
+                    used_ms = max(0, elapsed // dt.timedelta(milliseconds=1))
+                    bonus_ms = match.increment_seconds * 1000 if i == mover else 0
+                    updated_banks[i] = max(0, banks[i] - used_ms) + bonus_ms
+                updated_starts.append(now if has_turn else None)
+            banks = tuple(updated_banks)
+            starts = tuple(updated_starts)
         record = Move(
             move_number=len(match.moves) + 1,
             player_index=mover_seat.player_index,
@@ -5203,6 +5224,8 @@ class GamePlatform:
                 token_payouts=payouts_by_index,
                 pending_leave=None,
                 turn_started_at=now if turn_indices is not None and match.turn_seconds else None,
+                time_banks_ms=banks,
+                bank_turn_starts=starts,
             ),
             payout_order=payout_order,
         )
@@ -5320,6 +5343,7 @@ class GamePlatform:
             raise PlatformError(
                 "the game's server code failed in newMatch"
             ) from error
+        started_at = self._clock()
         saved = self._save(
             replace(
                 match,
@@ -5333,7 +5357,11 @@ class GamePlatform:
                 turn_of_player_indices=turn_indices,
                 token_pot=pot,
                 token_payouts=payouts,
-                turn_started_at=self._clock() if match.turn_seconds else None,
+                turn_started_at=started_at if match.turn_seconds else None,
+                bank_turn_starts=tuple(
+                    started_at if i in (turn_indices or ()) else None
+                    for i in range(len(match.time_banks_ms))
+                ),
             )
         )
         portal_analytics.after_commit(self._store, saved.effective_match_kind)
@@ -5607,6 +5635,8 @@ class GamePlatform:
     ) -> Match:
         with self._lock:
             match = self._get_owned_match(caller_id=caller_id, match_id=match_id)
+            if match.tournament_id:
+                raise ForbiddenError("tournament matches start through check-in")
             if match.status != "waiting_for_players":
                 raise ConflictError("the match has already started")
             if match.matchmaking_elo_floor is not None:
@@ -5645,6 +5675,8 @@ class GamePlatform:
         owner gets rid of a player who can't, or won't, let the match start."""
         with self._lock:
             match = self._get_owned_match(caller_id=caller_id, match_id=match_id)
+            if match.tournament_id:
+                raise ForbiddenError("tournament matches start through check-in")
             if match.status != "waiting_for_players":
                 raise ConflictError("players can only be removed before the match starts")
             if match.matchmaking_elo_floor is not None:
@@ -5692,6 +5724,8 @@ class GamePlatform:
         decides the complete result; without that handler the match ends
         and the pot is split equally."""
         if match.status == "waiting_for_players":
+            if match.tournament_id:
+                raise ForbiddenError("tournament seats are assigned by the bracket")
             if match.matchmaking_elo_floor is not None:
                 return self._leave_random_lobby(match, caller_id)
             if caller_id == match.owner_user_id:
@@ -6027,6 +6061,10 @@ class GamePlatform:
             raise ConflictError("it is not your turn")
         if seat.player_index not in (match.turn_of_player_indices or frozenset()):
             raise ForbiddenError("it is not your turn")
+        received_at = self._clock() if match.time_banks_ms else None
+        deadline = match.turn_deadline if received_at is not None else None
+        if deadline is not None and received_at is not None and received_at >= deadline:
+            raise ConflictError("the time to move ran out")
         try:
             result = self._call_logic(
                 game, match, "applyMove", match.state, match.player_id_of(seat), move
@@ -6037,6 +6075,7 @@ class GamePlatform:
             match,
             result=result,
             mover_seat=seat,
+            move_received_at=received_at,
             move=move,
             # Shared rounds record the seat without collecting an account roster.
             made_by_user_id="" if match.community_match else caller_id,
@@ -7746,7 +7785,9 @@ class GamePlatform:
         if now < deadline:
             return match
         turn = match.turn_of_player_indices or frozenset()
-        late = [seat for seat in match.seats if seat.player_index in turn and seat.kind == "human"]
+        late = [seat for seat in match.seats
+                if seat.player_index in turn and seat.kind == "human"
+                and (not match.time_banks_ms or match.banked_turn_deadline(seat.player_index) == deadline)]
         timeouts = tuple(
             SeatTimeout(player_index=seat.player_index, user_id=seat.user_id, at=deadline)
             for seat in late
@@ -7769,7 +7810,7 @@ class GamePlatform:
         payout_order = ratings.split_payout_order(
             updated, {seat.player_index for seat in recipients}, rank_without_tokens=bool(waiting),
         ) if recipients else None
-        updated = replace(self._ended_by_timeout(updated), token_pot=0,
+        updated = replace(self._ended_by_timeout(updated, late_indices), token_pot=0,
                           token_payouts=payouts if updated.token_pot else updated.token_payouts,
                           pending_leave=None)
         saved = self._save(updated, payout_order=payout_order)
@@ -7780,9 +7821,8 @@ class GamePlatform:
         )
         return saved
 
-    def _ended_by_timeout(self, match: Match) -> Match:
+    def _ended_by_timeout(self, match: Match, late: set[int]) -> Match:
         if match.tournament_id:
-            late = match.turn_of_player_indices or frozenset()
             waiting = [seat.player_index for seat in match.seats if seat.player_index not in late]
             outcome = {"kind": "win", "winner_indices": waiting} if len(waiting) == 1 else {"kind": "draw"}
             match = replace(match, outcome=outcome)

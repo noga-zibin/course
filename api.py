@@ -2395,6 +2395,12 @@ def tournament_enter(game_code: str, body: tournament.EntryRequest, platform: Pl
     return tournament.registration(platform, game_code, caller_id, body)
 
 
+@router.post("/tournaments/{game_code}/ready")
+def tournament_ready(game_code: str, body: tournament.ReadyRequest, platform: Platform, caller_id: CallerId):
+    _tournament_store(platform)
+    return tournament.ready(platform, game_code, caller_id, body)
+
+
 @router.post("/admin/tournaments/gift-cards", include_in_schema=False)
 def tournament_upload_cards(body: tournament.GiftCards, platform: Platform, request: Request):
     _require_local(request)

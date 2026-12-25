@@ -13,7 +13,7 @@ from dataclasses import replace
 
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import HTTPException
-from pydantic import BaseModel, Field, SecretStr, StrictBool, field_validator
+from pydantic import BaseModel, Field, SecretStr, StrictBool, field_validator, model_validator
 
 from game_platform.game_codes import GAME_CODE_PATTERN, MAX_GAME_CODE_LENGTH
 from game_platform.models import Match, PHONE_IDENTIFIER, Seat, UserNotification
@@ -32,14 +32,38 @@ class PairUnavailable(Exception):
     pass
 
 
+class TournamentTiming(BaseModel):
+    ready_seconds: int = Field(default=300, ge=0, le=86400, strict=True)
+    turn_seconds: int | None = Field(default=60, gt=0, le=86400, strict=True)
+    bank_seconds: int | None = Field(default=600, gt=0, le=86400, strict=True)
+    increment_seconds: int = Field(default=0, ge=0, le=3600, strict=True)
+    delay_seconds: int = Field(default=0, ge=0, le=3600, strict=True)
+
+    @model_validator(mode="after")
+    def validate_clocks(self):
+        if self.turn_seconds is None and self.bank_seconds is None:
+            raise ValueError("Set a turn limit, a time bank, or both")
+        if self.increment_seconds and self.delay_seconds:
+            raise ValueError("Choose increment or delay")
+        if self.bank_seconds is None and (self.increment_seconds or self.delay_seconds):
+            raise ValueError("Extra time requires a time bank")
+        return self
+
+
 class OpenTournament(BaseModel):
     rules: str = Field(min_length=20, max_length=8000)
     alert_user_id: str = Field(min_length=1, max_length=128)
+    timing: TournamentTiming | None = None
 
 
 class EntryRequest(BaseModel):
     tournament_id: str = Field(pattern=r"^[a-f0-9]{32}$")
     accept_rules: StrictBool
+
+
+class ReadyRequest(BaseModel):
+    tournament_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    match_code: str = Field(min_length=1, max_length=64)
 
 
 class GiftCards(BaseModel):
@@ -124,14 +148,15 @@ def open_tournament(platform, game, code, body):
             raise HTTPException(409, "Upload a prize before opening registration")
         card = pool["available"][0]
         store.raw_put(pool_ref, {"available": pool["available"][1:]})
+        timing = body.timing or TournamentTiming.model_validate(old.get("timing", {}))
         tournament_id = uuid.uuid4().hex
         store.raw_put(store.ref("tournaments", tournament_id), {
             "id": tournament_id, "game_id": game.id, "game_version": game.version,
             "code": code, "name": game.name, "status": "registration",
             "entrants": [], "rounds": [], "rules": body.rules, "card": card,
-            "operator": operator.id,
+            "operator": operator.id, "timing": timing.model_dump(),
         })
-        store.raw_put(pointer, {"id": tournament_id})
+        store.raw_put(pointer, {"id": tournament_id, "timing": timing.model_dump()})
         return {"id": tournament_id}
 
     return retry_transaction(store, operation)
@@ -231,26 +256,91 @@ def start_match(platform, row, pair, index):
     if users[0].id == users[1].id:
         raise PairUnavailable("Merged tournament entries need operator review")
     now = platform.now()
+    # Editions already opened retain their published timing.
+    timing = TournamentTiming.model_validate(row["timing"]) if "timing" in row else (
+        TournamentTiming(ready_seconds=0, turn_seconds=TURN_SECONDS, bank_seconds=None)
+    )
+    bank = timing.bank_seconds
     match = Match(
         id=match_id, game_id=game.id, game_version=game.version, owner_user_id=users[0].id,
         tournament_id=row["id"], match_kind="multiplayer", target_player_count=2,
         status="waiting_for_players", state=None, turn_of_player_indices=None,
         end_reason=None, moves=(), hidden_for_user_ids=frozenset(),
         created_at=now, updated_at=now, seed=platform._new_seed(), seed_version=3,
-        turn_seconds=TURN_SECONDS,
+        turn_seconds=timing.turn_seconds,
+        time_banks_ms=(bank * 1000,) * 2 if bank is not None else (),
+        increment_seconds=timing.increment_seconds, delay_seconds=timing.delay_seconds,
         seats=tuple(Seat(player_index=i, kind="human", user_id=user.id,
                          logic_player_id=f"{match_id}:seat:{i}") for i, user in enumerate(users)),
     )
     match = platform._assign_match_invite(match)
-    match = platform._begin_match(match, game)
-    pair["matches"].append({
-        "id": match.id, "code": match.invite_code,
-        "players": players, "result": None,
-    })
+    record = {"id": match.id, "code": match.invite_code, "players": players, "result": None}
+    pair["matches"].append(record)
+    if not timing.ready_seconds:
+        begin_match(platform, match, game)
+        return
+    record.update(ready=[], ready_by=now + dt.timedelta(seconds=timing.ready_seconds))
+    platform._save(match)
     platform._notify_match_event(
-        "notify.random_match_started", match=match, recipient_ids=match.human_user_ids,
+        "notify.tournament_check_in", match=match, recipient_ids=match.human_user_ids,
+        tag_suffix="tournament-check-in",
+        url=f"/tournament/{row['code']}?edition={row['id']}",
+    )
+
+
+def begin_match(platform, match, game):
+    saved = platform._begin_match(match, game)
+    platform._notify_match_event(
+        "notify.tournament_started", match=saved, recipient_ids=saved.human_user_ids,
         tag_suffix="tournament-start",
     )
+
+
+def ready(platform, code, caller, body):
+    store = platform._store
+
+    def operation():
+        ref = store.ref("tournaments", body.tournament_id)
+        row = store.raw_get(ref)
+        if not row or row["code"] != code:
+            raise HTTPException(404, "Tournament not found")
+        user = platform._require_user(caller)
+        identities = {user.id, *user.replaced_user_ids}
+        for day in reversed(row["rounds"]):
+            for pair in day["pairs"]:
+                for record in pair["matches"]:
+                    if record["code"] != body.match_code:
+                        continue
+                    players = identities.intersection(record["players"])
+                    if len(players) != 1:
+                        raise HTTPException(403, "Only assigned players can check in")
+                    (player,) = players
+                    checked_in = record.get("ready", [])
+                    if player in checked_in:
+                        return view(store, row, caller)
+                    now = platform.now()
+                    if (row["status"] != "playing" or record.get("result") or
+                            record.get("ready_by", now) <= now):
+                        raise HTTPException(409, "Check-in is closed")
+                    checked_in.append(player)
+                    if len(checked_in) == 2:
+                        queue(platform, row["id"], now)
+                    store.raw_put(ref, row)
+                    return view(store, row, caller)
+        raise HTTPException(404, "Tournament match not found")
+
+    return retry_transaction(store, operation)
+
+
+def close_check_in(platform, match, record):
+    ready_ids = set(record["ready"])
+    seats = [i for i, player in enumerate(record["players"]) if player in ready_ids]
+    outcome = {"kind": "win", "winner_indices": seats} if seats else {"kind": "draw"}
+    saved = platform._save(replace(match, status="over", end_reason="timed_out", outcome=outcome))
+    platform._notify_match_event(
+        "notify.match_over", match=saved, recipient_ids=saved.human_user_ids, tag_suffix="over",
+    )
+    return saved
 
 
 def alert(platform, row, title, body):
@@ -298,6 +388,7 @@ def advance(platform, tournament_id):
         return
 
     running = False
+    next_check = now + dt.timedelta(seconds=10)
     retry_pair = None
     for pair in day["pairs"]:
         if pair.get("done"):
@@ -307,6 +398,24 @@ def advance(platform, tournament_id):
         if match is None:
             record["result"] = "missing"
             continue
+        if match.status == "waiting_for_players" and "ready_by" in record:
+            if len(record["ready"]) == 2:
+                game = store.get_game_version(match.game_id, match.game_version)
+                if game is None or not game.server_code:
+                    row["status"] = "paused"
+                    alert(platform, row, "Tournament paused", "The tournament game version is unavailable.")
+                else:
+                    begin_match(platform, match, game)
+                    record["started"] = True
+                    queue(platform, tournament_id, now)
+                store.raw_put(ref, row)
+                return
+            if now < record["ready_by"]:
+                next_check = min(next_check, record["ready_by"])
+                running = True
+                continue
+            match = close_check_in(platform, match, record)
+            record["result"] = "no_show"
         if match.status != "over":
             running = True
             continue
@@ -314,11 +423,12 @@ def advance(platform, tournament_id):
         if winner:
             slot = next(i for i, seat in enumerate(match.seats) if seat.user_id == winner)
             pair["winner"] = record["players"][slot]
-        record["result"] = ("win" if winner else "draw") if match.end_reason == "finished" else match.end_reason
+        if record["result"] != "no_show":
+            record["result"] = ("win" if winner else "draw") if match.end_reason == "finished" else match.end_reason
         record["winner"] = pair["winner"]
         if winner:
             pair["done"] = True
-        elif len(pair["matches"]) < 3 and now < next_start(day["start"]):
+        elif record["result"] != "no_show" and len(pair["matches"]) < 3 and now < next_start(day["start"]):
             retry_pair = retry_pair or pair
 
     if retry_pair is not None:
@@ -330,11 +440,11 @@ def advance(platform, tournament_id):
         else:
             queue(platform, tournament_id, now)
     elif running:
-        queue(platform, tournament_id, now + dt.timedelta(seconds=10))
+        queue(platform, tournament_id, next_check)
     elif not all(p.get("done") for p in day["pairs"]):
         row["status"] = "paused"
-        alert(platform, row, "Tournament tie needs review",
-              "A bracket pairing has no winner. Check the replays before deciding how to proceed.")
+        alert(platform, row, "Tournament pairing needs review",
+              "A bracket pairing has no winner. Check the results before advancing it.")
     elif len(days) == DAYS:
         row.update(status="review", winner=day["pairs"][0]["winner"])
         queue(platform, tournament_id, now, review=True)
@@ -360,7 +470,7 @@ def resolve(platform, tournament_id, body):
             raise HTTPException(404, "Pairing not found")
         pair = pairs[body.pair]
         if pair.get("done") or (pair["matches"] and pair["matches"][-1]["result"] not in (
-            "draw", "timed_out", "missing",
+            "draw", "timed_out", "missing", "no_show",
         )):
             raise HTTPException(409, "Only an unresolved pairing can be adjudicated")
         pair.update(done=True, winner=pair["players"][body.winner_index], adjudication=body.reason)
@@ -394,12 +504,17 @@ def view(store, row, caller):
         "entry_tokens": ENTRY, "rules": row["rules"], "entered": bool(known_ids.intersection(names)),
         "entrant_count": len(names), "registered_account": bool(user and signed_in(user)),
         "start": row.get("start"), "champion": names.get(row.get("winner")),
+        "timing": row.get("timing"),
         "rounds": [
             {"start": day["start"],
              "pairs": [{"players": [names[uid] for uid in p["players"]],
                         "winner": names.get(p["winner"]), "yours": bool(known_ids.intersection(p["players"])),
                         "games": [{"code": m["code"], "result": m["result"],
-                                   "winner": names.get(m.get("winner"))} for m in p["matches"]]}
+                                   "winner": names.get(m.get("winner")),
+                                **({"ready_by": m["ready_by"],
+                                    "checked_in": bool(known_ids.intersection(m["ready"]))}
+                                   if "ready_by" in m and not m.get("started") and not m["result"] else {})}
+                               for m in p["matches"]]}
                        for p in day["pairs"]]}
             for day in row["rounds"]
         ],

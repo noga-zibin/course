@@ -1122,6 +1122,8 @@ class MatchOut(BaseModel):
     # seats that ran out of time.
     turn_seconds: int | None = None
     turn_deadline: dt.datetime | None = None
+    time_banks_ms: tuple[int, ...] = Field(default=(), exclude_if=lambda banks: not banks)
+    bank_deadlines: list[dt.datetime | None] = Field(default_factory=list, exclude_if=lambda deadlines: not deadlines)
     timeouts: list[SeatTimeoutOut] = []
     # The server's time when this response was made, so clients can show a
     # countdown to [turn_deadline] even if the device's clock is off. (Left out of
@@ -1137,6 +1139,9 @@ class MatchOut(BaseModel):
         return cls(
             turn_seconds=match.turn_seconds,
             turn_deadline=match.turn_deadline,
+            time_banks_ms=match.time_banks_ms,
+            bank_deadlines=[match.bank_deadline(i) for i in range(len(match.time_banks_ms))]
+                           if match.status == "ongoing" else [],
             timeouts=[
                 SeatTimeoutOut(player_index=t.player_index, user_id=t.user_id, at=t.at)
                 for t in match.timeouts
