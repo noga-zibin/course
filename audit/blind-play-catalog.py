@@ -57,7 +57,7 @@ def saved_game(path, game_id, version):
     return {**game, "snapshot_source_sha256": hashlib.sha256(original).hexdigest()}
 
 
-def staged_game(game_id, version, submission_id, inputs_hash):
+def staged_game(game_id, version, submission_id, inputs_hash, *, base_version=None, base_updated_at=None):
     # Task worktrees need not be named game_platform.
     checkout = Path(__file__).resolve().parents[1]
     spec = importlib.util.spec_from_file_location(
@@ -68,17 +68,15 @@ def staged_game(game_id, version, submission_id, inputs_hash):
 
     from game_platform.agent_import import GameImport, prepare
     from game_platform.e2e.catalog import catalog_game
-    from game_platform.game_traces import canonical_json
+    from game_platform.game_traces import verify_deferred_edit_readback
     from game_platform.schemas import GameOut
 
     package = json.loads(read(AUTHORING, "/game-test/submission?" + urlencode({"submission_id": submission_id})))
-    stored = package["body"]
-    actual_hash = hashlib.sha256(canonical_json(stored).encode("utf-8")).hexdigest()
-    if package["submission_id"] != submission_id or actual_hash != inputs_hash:
-        raise ValueError("The staged package does not match the trusted submission")
+    stored = verify_deferred_edit_readback(
+        package, submission_id=submission_id, inputs_hash=inputs_hash, game_id=game_id,
+        base_version=base_version, base_updated_at=base_updated_at,
+    )
     body = GameImport.model_validate(stored)
-    if body.game_id != game_id:
-        raise ValueError("The staged edit does not target the requested game")
     # Compute the same canonical localization and display fields from the
     # already validated artifact. The disposable host runs the actual game.
     rendered = prepare(body, changed_fields={"translations", "walkthrough"})
@@ -109,10 +107,12 @@ def staged_game(game_id, version, submission_id, inputs_hash):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("game_id")
-    parser.add_argument("version", type=int)
+    parser.add_argument("version", type=int, help="Game version to emit in the catalog")
     parser.add_argument("output", type=Path)
     parser.add_argument("--submission-id")
     parser.add_argument("--inputs-hash")
+    parser.add_argument("--base-version", type=int, help="Verify the stage against this pinned base version")
+    parser.add_argument("--base-updated-at", help="Verify the stage against this pinned base update time (ISO 8601)")
     parser.add_argument("--snapshot", type=Path,
                         help="An exact private baseline saved before a metadata revision")
     args = parser.parse_args()
@@ -121,11 +121,17 @@ def main():
             args.submission_id and (not re.fullmatch(r"[a-f0-9]{32}", args.submission_id) or
                                     not re.fullmatch(r"[a-f0-9]{64}", args.inputs_hash))):
         parser.error("Provide a valid pinned game and, for a staged package, both submission ID and inputs hash")
+    if ((args.base_version is not None and args.base_version < 1)
+            or ((args.base_version is not None or args.base_updated_at is not None) and not args.submission_id)):
+        parser.error("Base revision pins require a staged package and a positive base version if given")
     try:
         if args.snapshot:
             game = saved_game(args.snapshot, args.game_id, args.version)
         elif args.submission_id:
-            game = staged_game(args.game_id, args.version, args.submission_id, args.inputs_hash)
+            game = staged_game(
+                args.game_id, args.version, args.submission_id, args.inputs_hash,
+                base_version=args.base_version, base_updated_at=args.base_updated_at,
+            )
         else:
             game = public_game(args.game_id, args.version)
         if game.get("renderer_type") != "declarative":

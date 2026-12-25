@@ -142,7 +142,8 @@ def test_replay_records_automatic_computer_moves_before_the_first_human_event():
 
 def test_deferred_partial_edit_preserves_artifacts_and_rejects_a_stale_target(api):
     publish = "/game-test/publish"
-    original = submit(api)
+    search_only_name = "Synthetic hidden search name"
+    original = submit(api, {**BODY, "hidden_alternative_names": [search_only_name]})
     complete(api, original)
     game = api.ok("POST", publish, json=original)
     stage = "/game-test/edits/" + game["game_id"]
@@ -160,12 +161,36 @@ def test_deferred_partial_edit_preserves_artifacts_and_rejects_a_stale_target(ap
         return {key: response.json()[key] for key in ("submission_id", "inputs_hash")}
 
     candidate = stage_candidate()
-    staged = api.ok("GET", "/game-test/submission", params={"submission_id": candidate["submission_id"]})["body"]
+    readback = api.ok("GET", "/game-test/submission", params={"submission_id": candidate["submission_id"]})
+    path = "/games/" + game["game_id"]
+    current = api.ok("GET", path)
+    assert current["version"] == game["version"]
+    expected = {**candidate, "game_id": game["game_id"], "base_version": game["version"],
+                "base_updated_at": current["updated_at"]}
+    staged = traces.verify_deferred_edit_readback(readback, **expected)
+    assert traces.verify_deferred_edit_readback(readback, **candidate, game_id=game["game_id"]) == staged
+    assert set(readback) == {"submission_id", "game_name", "created_at", "body", "projection"}
+    assert "hidden_alternative_names" not in staged
+    assert search_only_name not in json.dumps(readback)
+    with pytest.raises(ValueError, match="did not attest"):
+        traces.verify_deferred_edit_readback({**readback, "projection": None}, **expected)
+    with pytest.raises(ValueError, match="does not match"):
+        traces.verify_deferred_edit_readback(
+            {**readback, "body": {**staged, "description": "Different bytes"}}, **expected,
+        )
+    with pytest.raises(ValueError, match="does not match"):
+        traces.verify_deferred_edit_readback(readback, **{**expected, "base_version": game["version"] + 1})
+    with pytest.raises(ValueError, match="does not match"):
+        traces.verify_deferred_edit_readback(readback, **{**expected, "inputs_hash": "0" * 64})
+    with pytest.raises(ValueError, match="trusted base update time"):
+        traces.verify_deferred_edit_readback(readback, **{**expected, "base_updated_at": "2000-01-01T00:00:00Z"})
     for key in ("unit_tests", "images"):
         assert staged[key] == BODY[key]
     assert staged["translations"] == edit["translations"]
     complete(api, candidate)
-    path = "/games/" + game["game_id"]
+    assert api.request("POST", publish, json={
+        **candidate, "inputs_hash": readback["projection"]["sha256"],
+    }).status_code == 409
     assert api.request("PATCH", path, json=edit).status_code == 422
     assert api.ok("GET", path)["version"] == game["version"]
     api.ok("PATCH", path, json={"popularity_score": 35})
@@ -179,9 +204,26 @@ def test_deferred_partial_edit_preserves_artifacts_and_rejects_a_stale_target(ap
     platform = api.client.app.state.platform
     after = platform.find_game_by_id(game["game_id"])
     assert after.popularity_score == 35
+    assert after.hidden_alternative_names == (search_only_name,)
     assert after.import_package["unit_tests"] == staged["unit_tests"]
     assert after.import_package["images"] == staged["images"]
     assert {key: after.import_package["translations"][key] for key in edit["translations"]} == edit["translations"]
+
+
+def test_legacy_full_readback_needs_exact_digest_and_cannot_prove_base_revision():
+    body = {"game_id": "fixture", "description": "Legacy", "hidden_alternative_names": ["Fixture alias"]}
+    response = {"submission_id": "legacy-fixture", "body": body}
+    expected = {"submission_id": response["submission_id"], "game_id": body["game_id"],
+                "inputs_hash": traces._submission_hash(body, deferred=True)}
+    assert traces.verify_deferred_edit_readback(response, **expected) == body
+    with pytest.raises(ValueError, match="full stored submission"):
+        traces.verify_deferred_edit_readback(
+            {**response, "body": {"game_id": body["game_id"], "description": body["description"]}}, **expected,
+        )
+    with pytest.raises(ValueError, match="did not attest the deferred edit base"):
+        traces.verify_deferred_edit_readback(response, **expected, base_version=1)
+    with pytest.raises(ValueError, match="did not attest the deferred edit base"):
+        traces.verify_deferred_edit_readback(response, **expected, base_updated_at="2000-01-01T00:00:00Z")
 
 
 def test_stalled_guided_play_describes_failure_without_advancing(api, monkeypatch):

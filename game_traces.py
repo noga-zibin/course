@@ -46,6 +46,7 @@ VERIFIED_MODES = (MODE_PASS_AND_PLAY, MODE_AGAINST_COMPUTERS, MODE_MULTIPLAYER)
 STEP4_MIN_MOVES_PER_CONFIG = 1
 
 SERVER_CHECK_TIMEOUT_SECONDS = 90
+DEFERRED_EDIT_PROJECTION_FORMAT = "buildplay.deferred-edit.v1"
 
 
 # ---------------------------------------------------------------------------
@@ -57,6 +58,56 @@ def canonical_json(value) -> str:
     return json.dumps(
         value, sort_keys=True, separators=(",", ":"), ensure_ascii=False
     )
+
+
+def deferred_edit_projection_hash(readback, binding) -> str:
+    """Hash the redacted readback and its binding before adding the projection digest."""
+    envelope = {"readback": readback, "binding": binding}
+    return hashlib.sha256(canonical_json(envelope).encode("utf-8")).hexdigest()
+
+
+def _projection_datetime(value):
+    if not isinstance(value, str):
+        raise ValueError("The staged projection has no base update time")
+    parsed = dt.datetime.fromisoformat(value)
+    if parsed.utcoffset() is None:
+        raise ValueError("The staged projection base update time needs a time zone")
+    return parsed
+
+
+def verify_deferred_edit_readback(package, *, submission_id, inputs_hash, game_id,
+                                  base_version=None, base_updated_at=None):
+    """Verify an authorized loopback readback using a stage receipt and optional base pins."""
+    readback = dict(package)
+    body = readback.get("body")
+    if (not isinstance(body, dict) or body.get("game_id") != game_id
+            or readback.get("submission_id") != submission_id):
+        raise ValueError("The staged readback does not match the trusted submission")
+    if "projection" not in readback:
+        if base_version is not None or base_updated_at is not None:
+            raise ValueError("The server did not attest the deferred edit base")
+        if _submission_hash(body, deferred=True) != inputs_hash:
+            raise ValueError("The legacy readback does not match the full stored submission")
+        return body
+
+    projection = readback.pop("projection")
+    if not isinstance(projection, dict):
+        raise ValueError("The server did not attest the deferred edit projection")
+    binding = dict(projection)
+    digest = binding.pop("sha256", None)
+    version = binding.get("base_version")
+    if ("hidden_alternative_names" in body
+            or binding.get("format") != DEFERRED_EDIT_PROJECTION_FORMAT
+            or binding.get("inputs_hash") != inputs_hash
+            or binding.get("game_id") != game_id
+            or type(version) is not int or version < 1
+            or (base_version is not None and version != base_version)
+            or digest != deferred_edit_projection_hash(readback, binding)):
+        raise ValueError("The staged projection does not match the trusted submission")
+    actual_updated_at = _projection_datetime(binding.get("base_updated_at"))
+    if base_updated_at is not None and actual_updated_at != _projection_datetime(base_updated_at):
+        raise ValueError("The staged projection does not match the trusted base update time")
+    return body
 
 
 def inputs_hash(body_dict) -> str:
@@ -1187,16 +1238,45 @@ def make_router(platform_dependency, require_local):
 
     @router.get("/game-test/submission")
     def get_submission(submission_id: str, platform=Depends(platform_dependency)):
+        """Read a redacted submission using direct loopback.
+
+        A deferred edit with a recorded target includes an optional projection object.
+        Compare its inputs_hash with the stage receipt and check its format, game_id
+        and base_version. base_updated_at identifies the stored target revision.
+        Verify projection.sha256 over the UTF-8 JSON object with keys readback
+        (the response except projection) and binding (projection except sha256).
+        Canonical JSON sorts keys, uses compact separators and preserves Unicode.
+        Pin the base version and update time from the previously verified baseline
+        when that revision must match the stage. The candidate's output version
+        can remain unchanged after publication and does not establish its base.
+        Trust the response only on the authorized loopback connection. Server
+        checks and publication still use the full stored submission.
+        """
         store = store_of(platform)
         row = require_submission(store, submission_id)
         body = load_submission_body(store, row)
         body.pop("hidden_alternative_names", None)
-        return {
+        readback = {
             "submission_id": row["id"],
             "game_name": row["game_name"],
             "created_at": _iso(row["created_at"]),
             "body": body,
         }
+        target = row.get("target_revision")
+        if row.get("defer_publication") and target and "secret_hash" not in row:
+            version, updated_at = target
+            binding = {
+                "format": DEFERRED_EDIT_PROJECTION_FORMAT,
+                "inputs_hash": row["inputs_hash"],
+                "game_id": row["game_id"],
+                "base_version": version,
+                "base_updated_at": updated_at,
+            }
+            readback = {
+                **readback,
+                "projection": {**binding, "sha256": deferred_edit_projection_hash(readback, binding)},
+            }
+        return readback
 
     @router.post("/game-test/server-check", dependencies=[Depends(validation_slot)])
     def server_check(request: Request, payload: ServerCheckIn, platform=Depends(platform_dependency)):
