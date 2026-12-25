@@ -1,4 +1,4 @@
-import {createGame,uniqueName} from './helpers';
+import {confirmPassAndPlay,createGame,uniqueName} from './helpers';
 import {test,expect} from '@playwright/test';
 
 test('a game deep link requires login and resumes at the requested game',async({page,request,baseURL})=>{
@@ -33,7 +33,8 @@ test('a game deep link requires login and resumes at the requested game',async({
   const pass=page.getByTestId('play-pass').getByRole('button');
   await pass.scrollIntoViewIfNeeded();
   await expect(pass).toBeInViewport({ratio:1});
-  await pass.click().then(()=>expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeInViewport({ratio:1}));
+  await pass.click();
+  await confirmPassAndPlay(page).then(()=>expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeInViewport({ratio:1}));
   await expect(page.getByTestId('game-stage')).toBeVisible();
   await expect(page.locator('html')).not.toHaveAttribute('data-catalog-during-game-login','true');
 });
