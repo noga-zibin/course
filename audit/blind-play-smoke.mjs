@@ -164,6 +164,10 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, waitFo
     } else {
       const label = mode === 'computer' ? /^Play against the computer$/ : /^Pass and play$/;
       await tap(await waitControl(label, mode === 'pass_and_play' ? 160 : 400));
+      if (mode === 'computer') {
+        stage = 'choose Medium computer difficulty';
+        await tap(await waitControl(/^Medium$/));
+      }
       if (mode === 'pass_and_play') await tap(await waitControl(/^Start match$/, 160));
     }
     stage = `play ${mode}`;
