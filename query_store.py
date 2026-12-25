@@ -2015,7 +2015,9 @@ class QueryStore:
         if self.raw_get(marker):
             return 0
         games = self._list_all("games", detail=False, fresh=True)
-        games.sort(key=lambda game: (game.deleted, not game.published, game.created_at, game.id))
+        games.sort(key=lambda game: (
+            game.deleted, not game.published, not game.is_declarative, game.created_at, game.id,
+        ))
 
         def migrate(game_id):
             ref = self.ref("games", game_id)

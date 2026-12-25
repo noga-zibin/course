@@ -19,6 +19,7 @@ def test_create_and_get_a_game(api: Api) -> None:
     # Player counts are stored sorted.
     assert game == {
         "id": game["id"],
+        "game_code": "amber",
         "version": 1,
         "name": "Amber",
         "alternative_names": [],

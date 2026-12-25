@@ -114,6 +114,11 @@ PopularityScore = Annotated[float, Field(ge=0, le=100, allow_inf_nan=False,
 class GameImport(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     name: Name
+    game_code: str | None = Field(
+        default=None, min_length=1, max_length=MAX_GAME_CODE_LENGTH, pattern=GAME_CODE_PATTERN,
+        exclude_if=lambda value: value is None,
+        description="Unique permanent URL code using lowercase letters, numbers and single hyphens. "
+                    "Omit to derive it from the English game title.")
     alternative_names: AlternativeNames = Field(
         max_length=16, description='Other established names or spellings. Supply [] if there are none.')
     hidden_alternative_names: AlternativeNames = Field(
@@ -236,11 +241,6 @@ class GameImport(BaseModel):
 
 
 class GameSubmission(GameImport):
-    game_code: str | None = Field(
-        default=None, min_length=1, max_length=MAX_GAME_CODE_LENGTH, pattern=GAME_CODE_PATTERN,
-        exclude_if=lambda value: value is None,
-        description="Unique permanent URL code using lowercase letters, numbers and single hyphens. "
-                    "Omit to derive it from the English game title.")
     category: GameCategoryId = Field(
         description="Portal category ID from GET /v2/games/carousels. New Games and Popular Games are automatic.")
     popularity_score: PopularityScore
@@ -262,6 +262,8 @@ class _PartialGame(BaseModel):
 # a complete new package. The game ID comes from the PATCH path.
 _update_fields = {}
 for _name, _field in GameImport.model_fields.items():
+    if _name == "game_code":
+        continue
     _info = copy.deepcopy(_field)
     _info.default_factory = None
     _info.default = None
