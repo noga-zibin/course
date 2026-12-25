@@ -2272,9 +2272,16 @@ def test_only_host_delegation_can_skip_owner_decision_for_same_game(monkeypatch,
 @pytest.mark.parametrize("delegated", [False, True])
 def test_revision_rehearses_merged_package_and_keeps_patch_minimal(monkeypatch, delegated):
     agent = BuildAgent("builder", "http://127.0.0.1")
-    existing = {"server_code": "before", "allowed_player_counts": [2], "unit_tests": {"cases": []},
+    existing = {"name": "Example", "description": "Play Former Example.", "rules": "", "ui_instructions": "",
+                "alternative_names": ["Public Example", "Former Example Deluxe"],
+                "hidden_alternative_names": ("Former Example",),
+                "server_code": "before", "allowed_player_counts": [2], "unit_tests": {"cases": []},
                 "declarative_ui": {"strings": {}}, "walkthrough": {"steps": []}}
-    target = SimpleNamespace(model_dump=lambda **kw: dict(existing))
+
+    def model_dump(*, exclude, exclude_none):
+        return {key: value for key, value in existing.items() if key not in exclude}
+
+    target = SimpleNamespace(**existing, model_dump=model_dump)
     monkeypatch.setattr(game_builder, "merge_update", lambda *_: (target, set()))
     platform = SimpleNamespace(find_game_by_id=lambda key: target if key == "one" else None)
 
@@ -2290,6 +2297,10 @@ def test_revision_rehearses_merged_package_and_keeps_patch_minimal(monkeypatch, 
 
     def respond(_instructions, _prompt, **options):
         call = options["call_tool"]
+        package = call("read_current_game", {})
+        assert "hidden_alternative_names" not in package
+        assert package["alternative_names"] == ["Public Example"]
+        assert package["description"] == "Play Example."
         assert ("make_game_materials" in {t["name"] for t in options["tools"]}) == delegated
         assert not call("save_game_draft", {"fields": {"server_code": "after"}})["published"]
         assert call("rehearse_game_draft", {})["move_count"] == 1
