@@ -42,17 +42,31 @@ export function useNotificationDelivery(p: Portal, onOpen: (url: string) => Prom
       })().catch(reason => {const message=visibleErrorMessage(reason);if (stillCurrent()&&message!==null) error.current(message);});},
     });
     current.current = manager;
+    const updateStatus = async () => {
+      const result = await manager.status();
+      if (stillCurrent()) setStatus(result);
+    };
     const refresh = async () => {
       try {
         if ((latest.current.profile?.notifications_enabled ?? latest.current.account?.notifications_enabled) !== false) await manager.reconcile();
         else await manager.disable();
-        const result = await manager.status(); if (stillCurrent()) setStatus(result);
+        await updateStatus();
       } catch {if (stillCurrent()) setStatus({permission: 'unavailable', subscribed: false});}
     };
     void refresh();
     const resume = AppState.addEventListener('change', value => {if (value === 'active') void refresh();});
+    let browserPermission: PermissionStatus | undefined;
+    const permissionChanged = () => {void updateStatus().catch(() => {});};
+    if (Platform.OS === 'web') {
+      void navigator.permissions?.query({name:'notifications'}).then(result => {
+        if (!stillCurrent()) return;
+        browserPermission = result;
+        result.addEventListener('change', permissionChanged);
+      }).catch(() => { /* AppState still refreshes on resume. */ });
+    }
     return () => {
       active = false; resume.remove();
+      browserPermission?.removeEventListener('change', permissionChanged);
       if (current.current === manager) current.current = null;
       // Device enrollment outlives the screen/JS instance. Only moving away from
       // this account or server revokes it; disposal/password refresh keeps it.

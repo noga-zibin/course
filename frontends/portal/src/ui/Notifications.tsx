@@ -22,6 +22,7 @@ export function NotificationPreferences() {
   const updating = busy || toggle.pending;
   const previews = (p.profile?.message_previews_enabled ?? p.account?.message_previews_enabled) !== false;
   const enabled = (p.profile?.notifications_enabled ?? p.account?.notifications_enabled) !== false;
+  const blockedInBrowser = Platform.OS === 'web' && status?.permission === 'denied';
   return <Card style={{padding:16}}>
     <Row><Title small>{copyText('Push notifications')}</Title><View style={{flex:1}}/>{updating&&<LoadingSpinner color={colors.accent}/>}<Switch {...switchLayout} accessibilityLabel={copyText('Push notifications')} accessibilityState={{busy:updating}} value={enabled} disabled={updating || !p.network} trackColor={{true:colors.accent,false:colors.border}} onValueChange={value => {if (!updating) void toggle.perform(() => run(() => setEnabled(value)));}}/></Row>
     <Copy small>{!enabled ? copyText('Push notifications are off for your account.') : status?.subscribed && status.permission === 'granted' ? copyText('Enabled on this device') : status?.permission === 'denied' ? copyText('Notifications are blocked. Allow them in your browser or device settings.') : status?.reason ? copyText(status.reason) : status?.permission === 'unavailable' ? copyText('Push notifications are unavailable on this device.') : copyText('Not enabled on this device')}</Copy>
@@ -33,7 +34,7 @@ export function NotificationPreferences() {
         onValueChange={value => {if (!updating) void toggle.perform(() => run(() => p.actions.updateProfile({message_previews_enabled:value})));}}/>
     </Row>
     <Copy small muted>{copyText('Turn off to hide sender names, group names and message content in chat notifications on all your devices.')}</Copy>
-    {enabled && (!status?.subscribed || status.permission !== 'granted') && <Button secondary disabled={busy || !p.network || !status || status.permission === 'unavailable'} onPress={() => run(enableDevice)}>{copyText('Enable on this device')}</Button>}
+    {enabled && !blockedInBrowser && (!status?.subscribed || status.permission !== 'granted') && <Button secondary disabled={busy || !p.network || !status || status.permission === 'unavailable'} onPress={() => run(enableDevice)}>{copyText('Enable on this device')}</Button>}
   </Card>;
 }
 
