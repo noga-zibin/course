@@ -276,13 +276,11 @@ def run(work, sock, args):
     from game_platform import game_builder_sandbox as sandbox
     original_command = sandbox.command
     sandbox.command = lambda: ['sudo', '-n', *original_command()]
-    original_preview = preview.preview_command
-    preview.preview_command = lambda: ['sudo','-n', *original_preview()]
 
     def render_process(cmd, **kwargs):
         kwargs['stderr'] = subprocess.PIPE
         try:
-            return subprocess.run(cmd, **kwargs)
+            return subprocess.run(['sudo', '-n', *cmd], **kwargs)
         except subprocess.CalledProcessError as error:
             note('preview_error', detail=error.stderr.decode(errors='replace')[:600])
             raise
