@@ -74,7 +74,7 @@ def test_authoring_retries_share_rate_and_cpu_budget(api, monkeypatch):
     assert limited.status_code == 429
     assert limited.headers["Retry-After"] == "3"
     assert limited.headers["X-BuildPlay-Busy"] == "1"
-    assert limited.headers["Cache-Control"] == "no-store"
+    assert limited.headers["Cache-Control"] == "private, no-store"
 
     now += 2
     assert api.builder.post(play_path, json=candidate).headers["Retry-After"] == "1"
