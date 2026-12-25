@@ -179,8 +179,10 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
           style={{flex: 1,minHeight: 0}}>
           {board}
           {/* The board shrinks when a caption replaces the playback controls.
-              Paint the spacing too, so the previous SVG cannot show through above the text. */}
-          {!range && <View style={{backgroundColor: colors.background, paddingTop: 16,
+              Paint the spacing too, so the previous SVG cannot show through above the text.
+              React Native Web registers onLayout observation when the view mounts. */}
+          {!range && <View key={caption ? 'caption' : 'caption-space'}
+              style={{backgroundColor: colors.background, paddingTop: 16,
                 ...(caption ? {} : {height: captionHeight})}}
               onLayout={caption ? event => setCaptionHeight(Math.ceil(event.nativeEvent.layout.height)) : undefined}>
             {caption}
