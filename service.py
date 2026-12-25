@@ -5343,7 +5343,7 @@ class GamePlatform:
             raise PlatformError(
                 "the game's server code failed in newMatch"
             ) from error
-        started_at = self._clock()
+        started_at = self._clock() if match.turn_seconds or match.player_turn_starts else None
         saved = self._save(
             replace(
                 match,
