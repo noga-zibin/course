@@ -13,11 +13,13 @@ NAMES = {
     "appstore": "App Store Reviewer",
     "playstore": "Play Store Reviewer",
     **{f"dot{i}": f"Dot Tester {i}" for i in range(1, 21)},
+    **{f"codex{i}": f"Codex Test Reviewer {i}" for i in range(1, 21)},
 }
 STARTING_TOKENS = {
     "appstore": 1000,
     "playstore": 1000,
     **{f"dot{i}": _TEST_BALANCES[(i - 1) // 4] for i in range(1, 21)},
+    **{f"codex{i}": _TEST_BALANCES[(i - 1) // 4] for i in range(1, 21)},
     **{key: _TEST_BALANCES[(i - 1) // 4] for i, key in enumerate(MUSE_KEYS, 1)},
 }
 DOMAIN = "@review.buildplay.fun"
@@ -64,6 +66,26 @@ DIGESTS = {
     "muse18": "f689f37ec63ed50260973b3518375e8e6e215b1f6bb9eb336e84b5e8074df056",
     "muse19": "7d825081ddae15bd0f2bcbe89f9ed790fd560094ee41de9103488aee4a0724f2",
     "muse20": "7d140982a1dc999bcccc7ba11ffad548c34904194b2e00f5bea2e863f437be0d",
+    "codex1": "04da8e00ec1170aa0fef932249f342a0d70acfecfef5cd9e623bab876164a861",
+    "codex2": "180efe28e8b842ca90709eb58cc26a85b5c9e90c76605a967feb2508f5fe0a7f",
+    "codex3": "67a806666a8a04c83102becf6a93de4a2d0711f1d187f013fb3f78f3037f3c92",
+    "codex4": "4210e5c4b92d37a40091a62bc7b69c37c76216746550ba8dd11cdfc7c9abf612",
+    "codex5": "c50ad885a12a3161aa81fac00fcbcd3e6a148578eb82eeb2058a5046eb45761b",
+    "codex6": "4d7242dbaa3f132e53397c8fd3b6e2a6bdfa1c50e0a9f6a151ba889588a4c88a",
+    "codex7": "658ac68606c74dd18b60cb2253ce467d28bcc28355fc52b56b9def1e08a608d3",
+    "codex8": "599665f29316f50a3d0d349c232577d5df8ab432960faefde29047eeb84233ff",
+    "codex9": "61cd1c34397a5f35abe629e8f327e005f186009fee7c70601f3ef467f139f1bf",
+    "codex10": "86510f8b3528b506531a44f0bfb6f4486c8d5113eb037052acc06ba2a5796fc3",
+    "codex11": "6916ae0e875f1b783f59beab7fab0c2f96bdd51c59b0dc6b8187635909918857",
+    "codex12": "6d4d15c0486313a3e4072876c0afb7ada1fc8a6e7151a093988ed59605d28760",
+    "codex13": "90fe1ceb9927780d647b85af3947bd705e55d5be0ee2d21d2962cbc300e4545b",
+    "codex14": "5d75443aade210862683489532f6b82d545418dda5f8f9a8600dea3bfb2724da",
+    "codex15": "6c4dbafe49c1406e8adb8ceef4e760d9ca00435e83251ab00dd109cb88c6872e",
+    "codex16": "5ed440e353be690c1d7279f42d8fe405846ded89e73344e2d1bf19239195a381",
+    "codex17": "5ddddf6dc8e7b44c8a4730f84dc1d3c217da4246dc5abd239c7c94a2f95b5c40",
+    "codex18": "963f231c5aa5ab3c6ada47d24641cb7e16142609342fc060681c34fdf6d68591",
+    "codex19": "cbbafe6560210a1f896071f82ca17b8307bf6f9177fb843db44612824af71319",
+    "codex20": "789629024ed765cd2865bdab7e6584a2baa5165ca2ffc7633022d25779b04c61",
 }
 
 
