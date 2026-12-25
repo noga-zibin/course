@@ -532,7 +532,7 @@ test('mixed script group, long name and typed reply in right-to-left mode',async
   const account=page.getByRole('dialog',{name:'Account menu'});
   const night=account.getByRole('button',{name:/Theme:.*Game Night/});
   await night.click().then(()=>expect(night).toHaveAttribute('aria-pressed','true'));
-  await account.getByRole('button').filter({hasText:'العربية'}).last().click().then(()=>
+  await account.getByRole('button',{name:/Arabic · العربية$/}).click().then(()=>
     expect(page.locator('html')).toHaveAttribute('dir','rtl'));
   await page.keyboard.press('Escape');
   const room={id:'e'.repeat(64),title:'أصدقاء في نيويورك — Friday afternoon conversation',

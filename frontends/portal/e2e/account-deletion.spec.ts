@@ -153,7 +153,7 @@ test('a saved request and its confirmation remain isolated to the selected accou
 
 test('the translated profile confirmation can be dismissed without a deletion request',async({page,request},info)=>{
   const user=await createUserWithFixedAvatar(request,'نور أحمد');await loginAs(page,user);await page.goto('/portal').then(()=>waitForAccountCatalog(page));
-  const dialog=await openAccount(page);await dialog.getByRole('button').filter({hasText:'العربية'}).last().click();
+  const dialog=await openAccount(page);await dialog.getByRole('button',{name:/Arabic · العربية$/}).click();
   await expect(page.locator('html')).toHaveAttribute('dir','rtl');
   const confirmation=dialog.getByTestId('account-deletion-confirmation');
   const requestDeletion=dialog.getByRole('button',{name:copy['Request account deletion'].ar,exact:true});
