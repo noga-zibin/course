@@ -615,13 +615,13 @@ def test_legacy_tester_rows_do_not_take_public_leaderboard_places():
 def test_test_creators_earn_audience_without_public_rankings():
     from game_platform.engagement import PLACEMENT_MATCHES
 
-    api = Api(store=query_store("test_creator_audience"))
+    store = InMemoryStore()
+    api = Api(store=store)
     platform = api.platform
-    store = platform._store
     creator = platform.review_player("codex39")
     player = platform.review_player("codex40")
     game = api.new_game(owner=creator.id, allowed_player_counts=(2,))
-    store.set_game_creator(game, creator.id)
+    store._set_game_creator(game, creator.id)
     store.put_user(replace(creator, created_game_ids=(game,),
                            game_rated_counts={game: PLACEMENT_MATCHES - 1}))
     store.put_user(replace(player, game_rated_counts={game: PLACEMENT_MATCHES - 2}))
