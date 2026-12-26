@@ -726,9 +726,12 @@ def restricted_turn(state, config, job, row, api, policy, *, delegated=False):
     result = disposition(message, links=reply.get("links", []))
     if stage == "ready":
         # The version-bound Build response supplies a publication signal, but no check results.
-        result.update(changes_summary="Build reported publication complete.",
-                      investigation="Build reported publication complete. The response did not include "
-                                    "results for the requested behavior or a live play check.")
+        publication = "Build reported publication complete."
+        verification = "This update has no results for the requested behavior or a live play check."
+        result.update(message=f"{message}\n\n{verification}",
+                      changes_summary=publication,
+                      investigation=f"{publication} {verification}",
+                      rationale=f"{publication} {verification}")
     return result
 
 

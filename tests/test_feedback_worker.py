@@ -814,15 +814,18 @@ def test_approved_game_stays_isolated_and_a_decline_never_invokes_an_agent(worke
     policy = {"authorization_declined": False, "authorization_pending": False, "explicitly_authorized": True}
     row = {"id": "a" * 32, "updated_at": "v2", "game_approval": True, "game_id": "selected"}
     api = Mock()
-    api.request.return_value = {"stage": "ready", "message": "Updated."}
+    links = [{"label": "Play", "href": "/game"}]
+    api.request.return_value = {"stage": "ready", "message": "Updated.", "links": links}
     monkeypatch.setattr(worker.agent, "invoke", Mock(side_effect=AssertionError("unexpected trusted agent")))
     def dispatch():
         return worker.restricted_turn(tmp_path, {}, {}, row, api, policy)
     result = dispatch()
     assert result["state"] == "closed"
-    assert result["message"] == "Updated."
+    verification = "This update has no results for the requested behavior or a live play check."
+    assert result["message"] == "Updated.\n\n" + verification
+    assert result["links"] == links
     assert result["changes_summary"] == "Build reported publication complete."
-    assert "did not include results" in result["investigation"]
+    assert result["investigation"] == result["rationale"] == result["changes_summary"] + " " + verification
     api.request.assert_called_once_with("/admin/bug-reports/" + row["id"] + "/build",
         method="POST", body={"version": "v2", "approve_game": True})
     policy["authorization_declined"] = True
