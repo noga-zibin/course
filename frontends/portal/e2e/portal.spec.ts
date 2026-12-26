@@ -304,7 +304,9 @@ test('the address bar shares a multiplayer lobby and keeps the same link after p
   await expect(page.getByText('Who can join?',{exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Find an open match',exact:true})).toHaveCount(0);
   await expect(page.getByTestId('play-computer').getByRole('button',{name:'Play against the computer',exact:true})).toBeVisible();
-  const creation=page.waitForRequest(request=>request.method()==='POST'&&new URL(request.url()).pathname==='/matches');
+  const leaderboard=page.getByTestId('game-leaderboard');
+  await showFully(leaderboard);
+  await page.screenshot({path:info.outputPath('shared-lobby-leaderboard.png')});
   await showFully(page.getByTestId('play-online'));
   await expect(invite).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('shared-lobby-invite-choice.png')});
@@ -313,12 +315,16 @@ test('the address bar shares a multiplayer lobby and keeps the same link after p
   const options=setup.getByRole('button',{name:'Match options',exact:true});
   const createInvite=setup.getByRole('button',{name:'Create invite',exact:true});
   await options.click();
-  await setup.getByRole('button',{name:'Time per move: 3 min',exact:true}).click();
+  const threeMinutes=setup.getByRole('button',{name:'Time per move: 3 min',exact:true});
+  await threeMinutes.click();
+  await expect(threeMinutes).toHaveAttribute('aria-pressed','true');
   await expect(createInvite).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('shared-lobby-timed-options.png')});
   await setup.getByRole('button',{name:'Time per move: No clock',exact:true}).click();
   await options.click();
   const share=page.getByRole('button',{name:'Share link',exact:true});
   // The pending save has its own held-request journey in network-feedback.
+  const creation=page.waitForRequest(request=>request.method()==='POST'&&new URL(request.url()).pathname==='/matches');
   await createInvite.click().then(()=>showFully(share));
   const submitted=await creation,body=submitted.postDataJSON();
   expect(body).toEqual({game_id:created.id,bet_per_player:0,turn_seconds:null,match_kind:'multiplayer',target_player_count:2,num_computer_opponents:0,client_match_id:expect.any(String)});
@@ -374,6 +380,7 @@ test('the address bar shares a multiplayer lobby and keeps the same link after p
     const alert=page.getByTestId('foreground-notification');
     await expect(alert).toContainText('Copied link guest',{timeout:15000});
     await expect(alert).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('shared-lobby-guest-joined-alert.png')});
     await alert.getByRole('button',{name:'Dismiss',exact:true}).click();
     await expect(alert).toHaveCount(0);
     await joined.reload().then(playable);
@@ -1530,6 +1537,11 @@ test('Daily Challenge lets players learn and practice before reserving the ranke
   const saved=page.waitForResponse(response=>response.request().method()==='POST'
     &&new URL(response.url()).pathname==='/matches/single-player-sync'&&response.ok());
   await button('Practice with a computer').click();
+  const difficulty=page.getByRole('dialog',{name:'Computer difficulty',exact:true});
+  for(const name of ['Easy','Medium','Hard']){
+    await expect(difficulty.getByRole('button',{name,exact:true})).toBeInViewport({ratio:1});
+  }
+  await page.screenshot({path:info.outputPath('daily-practice-difficulty.png')});
   await chooseComputerDifficulty(page);
   await page.getByTestId('game-stage').locator('svg').first().waitFor();
   await (await saved).finished();
@@ -1556,9 +1568,19 @@ test('Daily Challenge lets players learn and practice before reserving the ranke
     await ready.dispose();
     if(!state.label)break;
     const cell=page.getByRole('button',{name:state.label,exact:true});
+    if(turn===1){
+      await expectPaintedMarks(page,2);
+      await expect(cell).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath('daily-ranked-first-exchange.png')});
+    }
     await cell.click();
     await expect(cell).toHaveCount(0);
   }
   await expect(finishedActions.getByTestId('daily-seed-banner')).toHaveCount(1);
   await expect(finishedActions.getByTestId('finished-board-outcome')).toHaveCount(0);
+  await expect(finishedActions.getByTestId('daily-seed-banner')).toBeInViewport({ratio:1});
+  for(const name of ['Play again (practice)','Share match']){
+    await expect(finishedActions.getByRole('button',{name,exact:true})).toBeInViewport({ratio:1});
+  }
+  await page.screenshot({path:info.outputPath('daily-ranked-finished.png')});
 });
