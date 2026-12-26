@@ -1110,6 +1110,52 @@ def test_trusted_game_handoff_is_durable_and_platform_review_stays_bounded(worke
     assert "delegate_game" not in api.request.call_args.kwargs["body"] and len(repos) == 2
 
 
+def test_published_build_schedules_live_verification_without_reentering_build(worker, tmp_path, monkeypatch):
+    row = {"id": "b" * 32, "reporter_user_id": "trusted", "updated_at": "v1", "status": "open",
+           "feedback_state": "investigating"}
+    with worker.queue.database(tmp_path) as db:
+        worker.queue.enqueue(db, row["id"], "first", "reply", {"version": "v1"})
+
+    def get_job():
+        with worker.queue.database(tmp_path) as db:
+            return dict(db.execute("SELECT * FROM jobs WHERE finished IS NULL").fetchone())
+
+    policy = {"preauthorized": True, "explicitly_authorized": False,
+              "authorization_pending": False, "authorization_declined": False}
+    monkeypatch.setattr(worker.review, "authorizations", lambda *_: {})
+    monkeypatch.setattr(worker.review, "with_review_policy", lambda *_: {"_review_policy": policy})
+    plan = "Open the live game and check that the help panel opens and closes."
+    trusted = Mock(return_value={"state": "delegate_game", "next_steps": plan})
+    monkeypatch.setattr(worker, "trusted_turn", trusted)
+    api = Mock()
+    api.get.return_value = row
+    api.request.return_value = {"stage": "running"}
+    monkeypatch.setattr(worker.review, "BugAPI", lambda _: api)
+
+    worker.process(tmp_path, {}, get_job())
+    poll = get_job()
+    assert json.loads(poll["input"])["build_verification"] == plan
+    published = {**row, "updated_at": "v2", "status": "handling", "feedback_state": "pending",
+                 "feedback_run": poll["run"]}
+    api.request.side_effect = [{"stage": "ready", "message": "Published."}, published]
+    worker.process(tmp_path, {}, poll)
+
+    status = api.request.call_args.kwargs["body"]
+    assert status["status"] == "handling" and status["feedback"]["state"] == "pending"
+    assert plan in status["resolution"]
+    followup = get_job()
+    evidence = json.loads(followup["input"])
+    assert followup["source"] == "followup"
+    assert evidence == {"version": "v2", "pending_delay": 600}
+    trusted.assert_called_once()
+
+    api.request.reset_mock()
+    trusted.return_value = worker.disposition("Checked the live release.")
+    worker.investigate(tmp_path, {}, followup, published, evidence, api)
+    assert trusted.call_count == 2
+    api.request.assert_not_called()
+
+
 def test_verified_platform_change_resumes_delegated_game_on_new_version(worker, tmp_path, monkeypatch):
     identifier = "b" * 32
     with worker.queue.database(tmp_path) as db:

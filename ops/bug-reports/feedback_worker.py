@@ -272,6 +272,11 @@ RELEASE_VERIFICATION_INSTRUCTIONS = (
     "this turn makes no change, use no_change scope and pending with the next internal action. "
     "Start another implementation or Build when the reporter asks for a change or the evidence "
     "shows one is needed. "
+    "When choosing delegate_game, put any required post-publication behavior checks in "
+    "next_steps, with their expected results. Leave next_steps empty if publication alone "
+    "satisfies the request. The worker will use a nonempty plan to schedule a separate "
+    "verification review of the published release. In that review, use the existing live "
+    "release and keep blocked checks pending with the next internal action. "
     "On a scheduled follow-up that stays pending with an empty commit, leave the reporter "
     "message empty when the update only records internal verification progress and the "
     "reporter has no action to take. "
@@ -668,7 +673,7 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
         return result
 
 
-def restricted_turn(state, config, job, row, api, policy, *, delegated=False):
+def restricted_turn(state, config, job, row, api, policy, *, delegated=False, build_verification=""):
     if policy["authorization_declined"]:
         return disposition("The proposed change was declined. No changes were made.")
     if policy["authorization_pending"] and not auto_approves(row):
@@ -751,6 +756,8 @@ def restricted_turn(state, config, job, row, api, policy, *, delegated=False):
                       changes_summary=publication,
                       investigation=f"{publication} {verification}",
                       rationale=f"{publication} {verification}")
+        if build_verification:
+            result.update(state="pending", score=None, next_steps=build_verification)
     return result
 
 
@@ -765,29 +772,37 @@ def investigate(state, config, job, row, evidence, api):
     delegated = bool(eligible and evidence.get("delegated_by") == row["reporter_user_id"]
                      and evidence.get("version") == row["updated_at"])
     if delegated:
-        result = restricted_turn(state, config, job, row, api, policy, delegated=True)
+        result = restricted_turn(state, config, job, row, api, policy, delegated=True,
+                                 build_verification=evidence.get("build_verification", ""))
     elif direct:
         result = trusted_turn(state, config, job, row, evidence, api, policy)
         if result["state"] == "delegate_game":
+            build_verification = result["next_steps"]
             # Save before the first poll. Recovery and later polls must not invoke
             # the general agent again or silently authorize a different turn.
             with queue.database(state) as db:
-                payload = {**evidence, "version": row["updated_at"], "delegated_by": row["reporter_user_id"]}
+                evidence = {**evidence, "version": row["updated_at"], "delegated_by": row["reporter_user_id"],
+                            "build_verification": build_verification}
                 changed = db.execute("UPDATE jobs SET input=? WHERE seq=? AND report=? AND finished IS NULL",
-                                     (json.dumps(payload), job["seq"], row["id"]))
+                                     (json.dumps(evidence), job["seq"], row["id"]))
                 if not changed.rowcount:
                     return None
                 queue.log_event(db, job["seq"], "game delegated")
             delegated = True
-            result = restricted_turn(state, config, job, row, api, policy, delegated=True)
+            result = restricted_turn(state, config, job, row, api, policy, delegated=True,
+                                     build_verification=build_verification)
     else:
         result = restricted_turn(state, config, job, row, api, policy)
     if result is not None and row.get("too_long"):
         result["too_long"] = False
     if result is None:
         return None
-    return {"result": result, "expected": row["updated_at"], "status": row["status"], "trusted": direct,
-            **({"delegated_by": row["reporter_user_id"]} if delegated else {})}
+    prepared = {"result": result, "expected": row["updated_at"], "status": row["status"], "trusted": direct}
+    if delegated:
+        prepared["delegated_by"] = row["reporter_user_id"]
+        if evidence.get("build_verification"):
+            prepared["build_verification"] = evidence["build_verification"]
+    return prepared
 
 
 def trusted_turn(state, config, job, row, evidence, api, policy):
@@ -826,7 +841,10 @@ def trusted_turn(state, config, job, row, evidence, api, policy):
             if (response.get("scope") != "game_change" or response.get("commit")
                     or response.get("game_id") or response.get("changes_summary")):
                 raise ReviewResultError("Delegate before selecting or modifying a game")
-            return {"state": "delegate_game"}
+            next_steps = response.get("next_steps", "")
+            if not isinstance(next_steps, str) or len(next_steps) > 4500:
+                raise ReviewResultError("Invalid result field next_steps")
+            return {"state": "delegate_game", "next_steps": next_steps.strip()}
         result = checked_result(
             response, contactable,
             handled_reply=job["source"] == "reply" and (row["status"] == "handled" or row.get("reply_to_handled", False)),
@@ -916,16 +934,21 @@ def process(state, config, job):
             raise RuntimeError("Report write was not confirmed")
     if stage == "pending_owner" and row.get("feedback_state") == "closed":
         stage = "closed"  # Includes crash recovery after a duplicate was saved.
+    followup = {"version": row["updated_at"]}
+    # A platform proposal can resume Build. A ready game awaiting verification
+    # needs a trusted review of the live release instead of another Build poll.
+    if result.get("resume_game"):
+        if saved.get("delegated_by"):
+            followup["delegated_by"] = saved["delegated_by"]
+        if saved.get("build_verification"):
+            followup["build_verification"] = saved["build_verification"]
     if stage in ("closed", "verified"):
         review.complete_authorization(state, config, row["id"])
         if stage == "verified" and result.get("resume_game"):
             with queue.database(state) as db:
                 queue.enqueue(db, row["id"], "resume:" + job["run"], "followup",
-                              {"version": row["updated_at"], "delegated_by": saved.get("delegated_by")})
+                              followup)
     if stage in ("pending", "pending_verification"):
-        followup = {"version": row["updated_at"]}
-        if saved.get("delegated_by"):
-            followup["delegated_by"] = saved["delegated_by"]
         delay = 600
         priority = 5
         delay_key = "verification_delay" if stage == "pending_verification" else "pending_delay"
