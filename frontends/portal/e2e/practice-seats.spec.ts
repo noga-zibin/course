@@ -515,6 +515,8 @@ test('pass-and-play replay keeps each private hand attributed to its frame viewe
   await page.goto('/portal#game=practice-seat-fixture').then(()=>page.getByTestId('play-computer').waitFor());
   await page.getByRole('button',{name:'Players: 4',exact:true}).click();
   const pass=page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true});
+  await showFully(page.getByTestId('game-leaderboard'));
+  await page.screenshot({path:info.outputPath('private-replay-leaderboard.png')});
   await showFully(pass);
   await pass.click();
   const names=page.getByRole('dialog',{name:'Pass and play',exact:true}).getByRole('textbox');
@@ -526,6 +528,10 @@ test('pass-and-play replay keeps each private hand attributed to its frame viewe
   await expect.poll(()=>third.evaluate((input:HTMLInputElement)=>
     input.value.slice(input.selectionStart??0,input.selectionEnd??0))).toBe('Player 3');
   await names.first().fill('Alex Rivera');
+  const start=page.getByRole('dialog',{name:'Pass and play',exact:true}).getByRole('button',{name:'Start match',exact:true});
+  await showFully(start);
+  await expect(start).toBeEnabled();
+  await page.screenshot({path:info.outputPath('private-replay-player-setup.png')});
   await confirmPassAndPlay(page).then(()=>expect(page.getByRole('button',{name:'I’m ready',exact:true})).toBeVisible());
   await expect(page.getByRole('dialog',{name:'Pass and play',exact:true})).toHaveCount(0);
   await expect(page).toHaveURL(/#match=local-/);
@@ -560,7 +566,9 @@ test('pass-and-play replay keeps each private hand attributed to its frame viewe
       await page.screenshot({path:info.outputPath(`private-handoff-${seat+1}.png`)});
       await ready.click();
     }
-    await expect(page.getByText(`Your seat ${seat+1}`,{exact:true})).toBeVisible();
+    await expect(page.getByText(`Your seat ${seat+1}`,{exact:true})).toBeInViewport({ratio:1});
+    await expect(page.getByText(`Hand belongs to local-player-${seat}`,{exact:true})).toBeInViewport({ratio:1});
+    await expect(page.getByText(`Painted move ${seat}`,{exact:true})).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath(`private-seat-${seat+1}.png`)});
     // The vote prompt follows the final paint and cloud acknowledgement.
     // On reload the match is already over and the prompt should stay closed.
@@ -576,9 +584,10 @@ test('pass-and-play replay keeps each private hand attributed to its frame viewe
   for(let frame=3;frame>=0;frame--){
     const previous=page.getByRole('button',{name:'Previous move',exact:true});
     if(isMobile)await previous.tap();else await previous.click();
-    await expect(page.getByText(`Move ${frame} of 4`,{exact:true})).toBeVisible();
-    await expect(page.getByText(`Your seat ${frame+1}`,{exact:true})).toBeVisible();
-    await expect(page.getByText(`Hand belongs to local-player-${frame}`,{exact:true})).toBeVisible();
+    await expect(page.getByText(`Move ${frame} of 4`,{exact:true})).toBeInViewport({ratio:1});
+    await expect(page.getByText(`Your seat ${frame+1}`,{exact:true})).toBeInViewport({ratio:1});
+    await expect(page.getByText(`Hand belongs to local-player-${frame}`,{exact:true})).toBeInViewport({ratio:1});
+    await expect(page.getByText(`Painted move ${frame}`,{exact:true})).toBeInViewport({ratio:1});
     await expect(page.getByRole('button',{name:'Advance',exact:true})).toHaveCount(0);
     await page.screenshot({path:info.outputPath(`private-replay-${frame}.png`)});
   }
@@ -600,6 +609,7 @@ test('pass-and-play replay keeps each private hand attributed to its frame viewe
   await ready.click();
   await expect(page.getByRole('button',{name:'Advance',exact:true})).toBeInViewport({ratio:1});
   await expect(page.getByText('Hand belongs to local-player-0',{exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('private-replay-rematch-opening.png')});
   const nextId=new URLSearchParams(new URL(page.url()).hash.slice(1)).get('match')!;
   expect(await savedMatch(page,nextId)).toMatchObject({match_kind:'pass_and_play',move_count:0});
   expect((await savedMatch(page,nextId)).players).toHaveLength(4);
