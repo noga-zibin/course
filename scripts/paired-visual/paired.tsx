@@ -508,6 +508,14 @@ export default function Paired(){
             await waitForLayout(()=>registered(`Delete selected (${individualMatchCount})`)&&
               !registered('Delete selected (0)'),'selected match count');
           }
+          if(state==='platform-saved-bulk'&&command==='Delete selected (1)'){
+            await waitForLayout(()=>buttonReady('Delete 1 match'),'saved match deletion confirmation');
+            await waitForDialogs();
+          }
+          if(state==='platform-saved-bulk'&&command==='Delete 1 match'){
+            await waitForLayout(()=>globalThis.reviewNotice==='Deleted 1 match.'&&
+              !registered('Delete 1 match')&&buttonReady('Games'),'deleted saved match and empty list');
+          }
           if(state==='platform-saved-leave'&&command==='Delete selected (1)'){
             await waitForLayout(()=>registered('Confirm leaving')&&registered('Close dialog'),'leave confirmation');
           }

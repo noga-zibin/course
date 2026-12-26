@@ -415,7 +415,7 @@ assert data.count(entry)==1
 path.write_text(data.replace(entry, '''<View key={board.date+entry.user_id}
   onLayout={entry.rank===1?globalThis.reviewStandings(board.date):undefined} style='''))
 # A chat can first render the inbox, then the room, then the search results.
-# Observe layout of the actual error notice, not completion of the mock API.
+# Observe layout of error notices and the saved-match deletion receipt.
 path=portal/'src/ui/components.tsx'
 notice='<View role={role} style={[styles.notice,'
 notice_text='<Copy style={[{flex: 1}, error && {color: colors.error}]}>{children}</Copy>'
@@ -425,7 +425,7 @@ data=data.replace(notice_text,notice_text.replace('<Copy ','''<Copy
     testID={globalThis.reviewInviteScroll&&error?'review-invite-error':undefined} '''))
 path.write_text(data.replace(notice,'''<View onLayout={event=>{
     const {width,height}=event.nativeEvent.layout;
-    if(error && width>0 && height>0)globalThis.reviewNotice=message;
+    if((error || message==='Deleted 1 match.') && width>0 && height>0)globalThis.reviewNotice=message;
   }} role={role} style={[styles.notice,'''))
 # Wait for populated inbox rows and the conversation's own scroll view.
 # The inbox preview and the player's public appearance resolve separately.
