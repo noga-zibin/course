@@ -138,14 +138,31 @@ test('choosing a login method on a phone brings its fields and actions into view
   await page.route('**/auth/config',route=>route.fulfill({
     json:{google_client_id:'fixture-google-client',oauth_providers:['apple','github','discord'],email_login_enabled:true,phone_login_enabled:true},
   }));
-  await page.goto('/');
-  const login=page.getByRole('dialog',{name:'Log in',exact:true});
-  await expect(login.getByRole('button',{name:'Test Google sign-in'})).toBeVisible();
-  await page.getByRole('button',{name:'More options',exact:true}).click();
-  for(const [method,action] of [['Email','Email me a sign-in link'],['Phone number','Send code'],['Guest','Continue as guest']]){
-    await login.getByRole('button',{name:method==='Guest'?'Play as guest':'Continue with: '+method,exact:true}).click();
-    await expect(login.getByRole('button',{name:action,exact:true})).toBeInViewport({ratio:1});
-    await expect(login.getByRole('textbox')).toBeInViewport({ratio:1});
+  let releaseSite!:()=>void;
+  const siteReady=new Promise<void>(resolve=>{releaseSite=resolve;});
+  await page.route(/\/static\/app\/_expo\/static\/js\/web\/portalSite-[a-f0-9]+\.js$/,async route=>{
+    await siteReady;
+    await route.continue();
+  });
+  try {
+    await page.goto('/',{waitUntil:'commit'});
+    const login=page.getByRole('dialog',{name:'Log in',exact:true});
+    await expect(login.getByRole('button',{name:'Test Google sign-in'})).toBeVisible();
+    await page.getByRole('button',{name:'More options',exact:true}).click();
+    for(const [method,action] of [['Email','Email me a sign-in link'],['Phone number','Send code'],['Guest','Continue as guest']]){
+      await login.getByRole('button',{name:method==='Guest'?'Play as guest':'Continue with: '+method,exact:true}).click();
+      if(method==='Phone number'){
+        await expect(login.getByRole('textbox',{name:'Phone number'})).toBeVisible();
+        const country=login.getByRole('button',{name:'Choose phone country or region'});
+        await expect(country).toHaveCount(0);
+        releaseSite();
+        await expect(country).toBeVisible();
+      }
+      await expect(login.getByRole('button',{name:action,exact:true})).toBeInViewport({ratio:1});
+      await expect(login.getByRole('textbox')).toBeInViewport({ratio:1});
+    }
+  } finally {
+    releaseSite();
   }
 });
 

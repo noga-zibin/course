@@ -453,6 +453,8 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
     {allowed&&methods.length>0&&(!required||more||!!selected)&&<View style={{gap:18}} onLayout={event=>{
       // Reveal the newly opened form once. Don't move it again as the player types.
       if(!required||!selected||revealMethod.current!==selected)return;
+      // The deferred country picker changes the height of the phone form on web.
+      if(Platform.OS==='web'&&selected==='phone'&&!verification&&!PhoneCountryPicker)return;
       revealMethod.current='';
       const {y,height}=event.nativeEvent.layout;
       const scroll=loginScroll.current,rev=revision.current;
