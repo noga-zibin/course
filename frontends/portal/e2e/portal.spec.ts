@@ -673,10 +673,26 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
   await page.goto(`/portal#game=${created.id}`).then(()=>expect(walkthrough).toBeInViewport({ratio:1}));
   const stage=page.getByTestId('walkthrough-stage');
   const painted=(count:number)=>expectPaintedMarks(page,count,stage);
+  const openingStatus=await page.evaluateHandle(()=>{
+    const opening={text:''};
+    const observer=new MutationObserver(()=>{
+      const status=document.querySelector('[data-testid="walkthrough-loading"]');
+      if(!status?.textContent?.trim())return;
+      opening.text=status.textContent;
+      observer.disconnect();
+    });
+    observer.observe(document.body,{childList:true,subtree:true});
+    return opening;
+  });
   await walkthrough.click()
     .then(()=>expect(stage.locator('svg').first()).toBeVisible());
   const next=page.getByTestId('walkthrough-next'),caption=page.getByTestId('walkthrough-text');
   const body=page.getByTestId('walkthrough-body-scroll'),footer=page.getByTestId('walkthrough-navigation');
+  await expect(caption).toHaveText('Make a line of three.');
+  await expect(page.getByTestId('walkthrough-position')).toHaveText('Step 1 of 12');
+  await expect(next).toBeEnabled();
+  expect((await openingStatus.jsonValue()).text).toMatch(/\S/);
+  await expect(page.getByTestId('walkthrough-loading')).toHaveCount(0);
   await expect(next).toBeInViewport();
   await expect(body).toBeVisible();
   const bodyBounds=await body.boundingBox(),footerBounds=await footer.boundingBox();

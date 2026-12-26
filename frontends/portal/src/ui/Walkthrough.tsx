@@ -127,10 +127,13 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
           onMove={() => { /* a walkthrough is watched, not played */ }}
           onError={(failure, stage) => { setError(failure.message); reportGameFailure(failure, stage); }}/>
       </View>
-    : <Copy muted>{t('ui.state.loading', 'Loading…')}</Copy>;
-  const caption = !range && (!current || positionReady) && <Copy accessibilityLiveRegion="polite" testID="walkthrough-text">
-    {finished ? t('ui.match.finished', 'Match finished') : current ? current.text : t('ui.state.loading', 'Loading…')}
-  </Copy>;
+    : null;
+  const starting = !error && (!current || (current.isFirst && !positionReady));
+  const caption = starting
+    ? <Copy muted accessibilityLiveRegion="polite" testID="walkthrough-loading">{t('ui.state.loading', 'Loading…')}</Copy>
+    : !range && current && positionReady && <Copy accessibilityLiveRegion="polite" testID="walkthrough-text">
+        {finished ? t('ui.match.finished', 'Match finished') : current.text}
+      </Copy>;
   const navigationControls = range && current
     ? <WalkthroughRemote key={range.start} {...range} index={current.index}
         moveCount={current.moveCount} totalMoves={current.totalMoves}
@@ -181,7 +184,7 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
           {/* The board shrinks when a caption replaces the playback controls.
               Paint the spacing too, so the previous SVG cannot show through above the text.
               React Native Web registers onLayout observation when the view mounts. */}
-          {!range && <View key={caption ? 'caption' : 'caption-space'}
+          {(starting || !range) && <View key={caption ? 'caption' : 'caption-space'}
               style={{backgroundColor: colors.background, paddingTop: 16,
                 ...(caption ? {} : {height: captionHeight})}}
               onLayout={caption ? event => setCaptionHeight(Math.ceil(event.nativeEvent.layout.height)) : undefined}>
