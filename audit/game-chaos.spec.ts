@@ -237,8 +237,13 @@ for(const {game,players,scenario} of cases)test(`${game.name} [${game.id}@${game
         expect(response.ok(),'Read authoritative match').toBe(true);
         return await response.json() as OnlineMatch;
       };
-      const painted=async(count:number)=>Promise.all([...onlinePages.values()].map(client=>
-        expect(client.getByTestId('game-stage')).toHaveAttribute('data-painted-move-count',String(count),{timeout:8000})));
+      const painted=async(count:number)=>{
+        // The Portal pauses live updates and polling for background pages.
+        for(const client of onlinePages.values()){
+          await client.bringToFront();
+          await expect(client.getByTestId('game-stage')).toHaveAttribute('data-painted-move-count',String(count),{timeout:8000});
+        }
+      };
       expect(match.game_version,'Match must pin the candidate version').toBe(game.version);
       expect(match.move_count,'Start in a fresh two-player match').toBe(0);
       await painted(0);
@@ -247,6 +252,7 @@ for(const {game,players,scenario} of cases)test(`${game.name} [${game.id}@${game
         const result:PointerResult={step:index,passed:false};
         pointerPoints.push(result);
         page=clientFor(step.seat);
+        await page.bringToFront();
         const current=await readMatch();
         expect(current.move_count,'No unexpected move before input').toBe(count);
         expect(current.turn_of_player_indices,'Requested seat must be on turn').toContain(step.seat);
