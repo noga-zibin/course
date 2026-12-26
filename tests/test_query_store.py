@@ -880,11 +880,14 @@ def test_community_round_and_first_move_are_shared_across_instances(store):
 
 
 def test_invite_accept_retries_aborted_join_without_duplicate_admission(store, monkeypatch):
+    from typing import cast
+
+    from fastapi import FastAPI
     from google.api_core.exceptions import Aborted
 
     api = api_for(store)
     owner, guest = api.new_user("Owner"), api.new_user("Guest")
-    platform = api.client.app.state.platform
+    platform = cast(FastAPI, api.client.app).state.platform
     match = platform.create_match(caller_id=owner, game_id=api.new_game(owner=owner))
     token = match.invite_code
     assert token is not None
