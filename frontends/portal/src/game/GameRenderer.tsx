@@ -452,12 +452,13 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
       while(alive.current&&motionUntil.current>Date.now())
         await new Promise(resolve=>setTimeout(resolve,Math.min(motionUntil.current-Date.now(),10000)));
     };
-    // History and player profiles can arrive after the board is playable.
+    // History, player profiles and translated copy can arrive after the board is playable.
     // Refresh their presentation without cancelling input on the current turn.
     // A rejected submission must still use the normal re-arm path.
     const authorityJSON=(value:StateMessage)=>JSON.stringify({
       ...value,
       presentation_history:undefined,
+      strings:undefined,
       players:Array.isArray(value.players)?value.players.map(player=>({...player,name:undefined,picture_url:undefined})):value.players,
     });
     if(!sent.current&&latest.current&&authorityJSON(incoming)===authorityJSON(latest.current)){

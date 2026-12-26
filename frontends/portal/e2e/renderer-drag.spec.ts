@@ -201,12 +201,13 @@ test('a genuine authoritative change cancels a held touch without submitting a s
   expect(await page.evaluate(()=>(window as any).__moves)).toEqual([]);
 });
 
-test('late history and player profiles keep controls enabled and preserve a held drag',async({page,request,isMobile})=>{
+test('late history, player profiles and translated copy preserve board input',async({page,request,isMobile})=>{
   const pkg=spec(`const gameUI={reduce(m){const s=m.type==='ui_event'?m.state_changed:m;return {scene:{
     pieces:[{id:'token',type:'token',board:'board',position:{cell:'0'},actions:['move'],move_targets:['destination'],aria_label:'Source token'}],
     targets:[{id:'destination',board:'board',position:{cell:'12'},label:'Bottom destination'}],
     labels:[{id:'history',x:220,y:20,text:'History entries '+(s.presentation_history||[]).length},
-      {id:'player',x:220,y:40,text:s.players[0].name}]},
+      {id:'player',x:220,y:40,text:s.players[0].name},
+      {id:'turn',x:220,y:60,text:s.strings?.turn||'Your turn'}]},
     ...(m.type==='ui_event'?{make_move:m.event}:{})}}};`);
   const player={player_index:0,player_id:'p0',kind:'human',name:'Player 1',picture_url:''};
   await mount(page,request,pkg,state({players:[player]}));
@@ -237,6 +238,13 @@ test('late history and player profiles keep controls enabled and preserve a held
     presentation_history:history,players:[{...player,name:'Alice',picture_url:'/alice.png'}],
   }));
   await expect(page.getByText('Alice',{exact:true})).toBeVisible();
+  await expect(held).toHaveCount(1);
+  await page.evaluate(message=>window.postMessage(message,'*'),state({
+    presentation_history:history,players:[{...player,name:'Alice',picture_url:'/alice.png'}],
+    strings:{turn:'Make a move'},
+  }));
+  await expect(page.getByText('Make a move',{exact:true})).toBeVisible();
+  await expect(source).toBeEnabled();
   await expect(held).toHaveCount(1);
   const destination=(await page.getByRole('button',{name:'Bottom destination',exact:true}).locator('rect').boundingBox())!;
   if(cdp){
