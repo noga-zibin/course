@@ -272,6 +272,11 @@ RELEASE_VERIFICATION_INSTRUCTIONS = (
     "this turn makes no change, use no_change scope and pending with the next internal action. "
     "Start another implementation or Build when the reporter asks for a change or the evidence "
     "shows one is needed. "
+    "When a scheduled follow-up follows an unpublished Build failure, review the saved "
+    "failure and the original request and corrections. Identify what must change before "
+    "another Build can succeed. Use the authorized Build workflow when there is an actionable "
+    "recovery. If progress remains blocked internally, keep the outcome pending and record "
+    "the next internal action. Carry forward publication and the required verification. "
     "When choosing delegate_game, put any required post-publication behavior checks in "
     "next_steps, with their expected results. Leave next_steps empty if publication alone "
     "satisfies the request. The worker will use a nonempty plan to schedule a separate "
@@ -736,8 +741,14 @@ def restricted_turn(state, config, job, row, api, policy, *, delegated=False, bu
         return disposition("A trusted reviewer needs to approve this game change.", state="pending_owner",
                            next_steps=message, game_approval=True)
     if delegated and stage in ("awaiting_reply", "failed"):
-        # The builder owns repair and validation. Only a question can transfer
-        # the next action to the reporter.
+        # Persisted Build outcomes carry the report version. Access and
+        # authority failures returned directly by the route do not.
+        if stage == "failed" and reply.get("version") == row["updated_at"]:
+            return disposition(
+                message, state="pending", links=reply.get("links", []),
+                next_steps="Review the Build blocker and determine the internal repair "
+                "needed before trying publication and the requested checks again.",
+            )
         if stage == "failed" or not contains_question(message):
             return disposition(message, links=reply.get("links", []))
     if stage in ("awaiting_reply", "failed"):
