@@ -244,9 +244,10 @@ test('late history, player profiles and translated copy preserve board input',as
     strings:{turn:'Make a move'},
   }));
   await expect(page.getByText('Make a move',{exact:true})).toBeVisible();
-  await expect(source).toBeEnabled();
   await expect(held).toHaveCount(1);
-  const destination=(await page.getByRole('button',{name:'Bottom destination',exact:true}).locator('rect').boundingBox())!;
+  const target=page.getByRole('button',{name:'Bottom destination',exact:true});
+  await expect(target).toBeEnabled();
+  const destination=(await target.locator('rect').boundingBox())!;
   if(cdp){
     const canvas=(await page.getByLabel('Game board. Use pieces and highlighted destinations.').boundingBox())!;
     await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:destination.x+destination.width/2,y:Math.min(canvas.y+canvas.height-1,destination.y+destination.height/2+54),id:1}]});
