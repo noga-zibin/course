@@ -602,6 +602,22 @@ test('verified link asks before merging and lets the player stay or switch witho
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('game-platform.accounts.v1')!).map((user:any)=>user.id))).toEqual([bob.id]);
 });
 
+test('the phone-width Account menu shows native language names and lets players select them',async({page,request})=>{
+  await page.setViewportSize({width:390,height:844});
+  const user=await createUser(request,'Language picker fixture');
+  await seedAccounts(page,[user]);
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
+  await selectDrawerItem(page,'account');
+  const dialog=page.getByRole('dialog',{name:'Account menu',exact:true});
+  for(const [name,script] of [['Chinese','中文'],['Hindi','हिन्दी'],['Arabic','العربية']]){
+    const option=dialog.getByRole('button',{name:new RegExp(`^Language: ${name} · ${script}`)});
+    await expect(option).toContainText(script);
+    await expect(option).toBeInViewport({ratio:1});
+  }
+  await dialog.getByRole('button',{name:/^Language: Chinese · 中文/}).click();
+  await expect(page.locator('html')).toHaveAttribute('lang','zh');
+});
+
 test('switching saved accounts requires logout and explicit signed-out state survives reload',async({page,request},info)=>{
   const alice=await createUser(request,'Logout Alice fixture'),bob=await createUser(request,'Saved Bob fixture');
   await seedAccounts(page,[alice,bob]);await verifiedSignInFixtures(page,[alice,bob]);await page.goto('/portal').then(()=>waitForAccountCatalog(page));
