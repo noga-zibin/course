@@ -818,7 +818,11 @@ def test_approved_game_stays_isolated_and_a_decline_never_invokes_an_agent(worke
     monkeypatch.setattr(worker.agent, "invoke", Mock(side_effect=AssertionError("unexpected trusted agent")))
     def dispatch():
         return worker.restricted_turn(tmp_path, {}, {}, row, api, policy)
-    assert dispatch()["state"] == "closed"
+    result = dispatch()
+    assert result["state"] == "closed"
+    assert result["message"] == "Updated."
+    assert result["changes_summary"] == "Build reported publication complete."
+    assert "did not include results" in result["investigation"]
     api.request.assert_called_once_with("/admin/bug-reports/" + row["id"] + "/build",
         method="POST", body={"version": "v2", "approve_game": True})
     policy["authorization_declined"] = True

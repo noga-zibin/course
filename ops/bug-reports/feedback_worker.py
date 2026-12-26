@@ -355,6 +355,9 @@ AUDIT_EVIDENCE_INSTRUCTIONS = (
     "additional Build responses unconfirmed unless other events identify them. A review "
     "completed event establishes worker completion. Confirm the Build outcome or saved "
     "report disposition only when separate evidence establishes it. "
+    "A saved Build readiness reply is evidence of reported publication. Check separately "
+    "for evidence that the requested behavior was exercised and that the published game "
+    "was checked live. "
     "If finished is set and the packet has no terminal event after the running poll, "
     "report the poll-to-finish interval even if a later attempt "
     "is visible. Leave the terminal disposition and Build outcome unconfirmed unless other "
@@ -720,7 +723,13 @@ def restricted_turn(state, config, job, row, api, policy, *, delegated=False):
         return disposition(message, state="pending_user", next_steps=message, links=reply.get("links", []))
     if stage not in ("answered", "ready"):
         raise ReviewResultError("Unexpected Build result")
-    return disposition(message, links=reply.get("links", []))
+    result = disposition(message, links=reply.get("links", []))
+    if stage == "ready":
+        # The version-bound Build response supplies a publication signal, but no check results.
+        result.update(changes_summary="Build reported publication complete.",
+                      investigation="Build reported publication complete. The response did not include "
+                                    "results for the requested behavior or a live play check.")
+    return result
 
 
 def investigate(state, config, job, row, evidence, api):
