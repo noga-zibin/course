@@ -402,7 +402,15 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
     }
     if (Platform.OS === 'web' && target?.kind === 'app-login') { setAppSession(target.id); return; }
     const epoch=++navigation.current;
-    if(!attributed&&mode!=='restore')await p.actions.rememberAttribution(raw);
+    if(!attributed&&mode!=='restore'){
+      const attribution=p.actions.rememberAttribution(raw);
+      const plainNativeScreen=Platform.OS!=='web'&&target?.kind==='screen'&&
+        !homeUrl.searchParams.has('campaign')&&!fragment.has('campaign')&&!homeUrl.searchParams.has('next');
+      // A plain screen link has no attribution to save. Let legacy cleanup
+      // finish independently so a foreground resume can show the destination.
+      if(plainNativeScreen)void attribution.catch(()=>{});
+      else await attribution;
+    }
     if(epoch!==navigation.current||!target)return;
 
     const {kind,id}=target;
