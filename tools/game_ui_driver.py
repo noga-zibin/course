@@ -126,7 +126,10 @@ def request(base, path, data=None, *, method=None):
             # creation retries match the same recorded candidate.
             publication = path == "/games/declarative" or method == "PATCH"
             read_only = (method or ("POST" if data is not None else "GET")) == "GET"
-            retryable = (exc.code == 429 or (exc.code == 409 and publication)
+            # A marked CPU rejection happens before the server starts the write.
+            cpu_busy = (exc.code == 503 and exc.headers is not None
+                        and exc.headers.get("X-BuildPlay-Busy") == "1")
+            retryable = (exc.code == 429 or cpu_busy or (exc.code == 409 and publication)
                          or (read_only and exc.code in (502, 503, 504)))
             if retryable and attempt < 4:
                 retry_after = exc.headers.get("Retry-After", "")

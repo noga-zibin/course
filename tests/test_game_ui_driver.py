@@ -2,9 +2,10 @@
 
 import io
 import json
-from pathlib import Path
 import stat
 import urllib.error
+from email.message import Message
+from pathlib import Path
 
 import pytest
 
@@ -77,6 +78,35 @@ def test_publication_retries_a_concurrent_catalog_update(monkeypatch, method, pa
     assert len(requests) == 2 and requests[0] == requests[1]
     assert requests[0][0] == (method or "POST")
 
+
+@pytest.mark.parametrize("busy", [True, False])
+def test_authoring_write_retries_only_a_marked_cpu_busy_response(monkeypatch, busy):
+    requests = []
+    delays = []
+
+    def opening(request, **kwargs):
+        requests.append((request.get_method(), request.data))
+        if len(requests) == 1:
+            headers = Message()
+            headers["Retry-After"] = "7"
+            if busy:
+                headers["X-BuildPlay-Busy"] = "1"
+            raise urllib.error.HTTPError(request.full_url, 503, "Service unavailable", headers, io.BytesIO(b'{}'))
+        return io.BytesIO(b'{"passed":true}')
+
+    monkeypatch.setattr(release.urllib.request.OpenerDirector, "open", lambda self, req, **kw: opening(req, **kw))
+    monkeypatch.setattr(release.time, "sleep", delays.append)
+    payload = {"submission_id": "reviewed-candidate"}
+    expected = ("POST", json.dumps(payload).encode())
+    if busy:
+        assert release.request("http://127.0.0.1:8003", "/game-test/server-check", payload) == {"passed": True}
+        assert requests == [expected, expected]
+        assert delays == [7]
+    else:
+        with pytest.raises(RuntimeError, match="HTTP 503"):
+            release.request("http://127.0.0.1:8003", "/game-test/server-check", payload)
+        assert requests == [expected]
+        assert delays == []
 
 
 def test_explicit_scene_path_checks_each_input_and_plays_the_expected_move():
