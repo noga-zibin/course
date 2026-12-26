@@ -879,6 +879,37 @@ def test_community_round_and_first_move_are_shared_across_instances(store):
         first.close_workers()
 
 
+def test_invite_accept_retries_aborted_join_without_duplicate_admission(store, monkeypatch):
+    from google.api_core.exceptions import Aborted
+
+    api = api_for(store)
+    owner, guest = api.new_user("Owner"), api.new_user("Guest")
+    platform = api.client.app.state.platform
+    match = platform.create_match(caller_id=owner, game_id=api.new_game(owner=owner))
+    token = match.invite_code
+    assert token is not None
+    put_invite = store.put_invite
+    attempts = 0
+
+    def abort_once(invite):
+        nonlocal attempts
+        put_invite(invite)
+        attempts += 1
+        if attempts == 1:
+            raise ConflictError("concurrent update; reload and retry") from Aborted("test contention")
+
+    monkeypatch.setattr(store, "put_invite", abort_once)
+    path = f"/invites/{token}/accept"
+    assert api.ok("POST", path, as_user=guest)["id"] == match.id
+    assert store.get_match(match.id).human_user_ids.count(guest) == 1
+    assert attempts == 2
+
+    assert api.ok("POST", path, as_user=guest)["id"] == match.id
+    assert attempts == 2
+    saved = store.get_invite(token)
+    assert [entry.user_id for entry in saved.acceptances] == [guest]
+
+
 def test_two_instances_cannot_allocate_the_same_invite_code(store):
     from concurrent.futures import ThreadPoolExecutor
     import threading
