@@ -1392,6 +1392,25 @@ test('short invitation starts the match after guest sign-in and lets the guest m
   await page.screenshot({path:info.outputPath('restored-opening-move.png')});
 });
 
+test('retrying a match invitation clears the admission error',async({page,request})=>{
+  const host=await account(request,'Invite retry host'), guest=await account(request,'Invite retry guest');
+  const created=await game(request,uniqueName('Invite retry'));
+  const headers={'X-User-Id':host.id,'X-User-Password':host.password};
+  const response=await request.post('/matches',{headers,data:{game_id:created.id}});
+  expect(response.ok()).toBeTruthy();
+  const match=await response.json();
+  await loginAs(page,guest);
+  const notice=page.getByText('Something went wrong',{exact:true});
+  await page.route(`**/invites/${match.invite_code}/accept`,route=>route.fulfill({
+    status:409,json:{code:'unknown',detail:'concurrent update; reload and retry'},
+  }),{times:1});
+  await page.goto(`/match/${match.invite_code}`);
+  await expect(notice).toBeVisible();
+  await page.getByRole('button',{name:'Join match',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeEnabled();
+  await expect(notice).toHaveCount(0);
+});
+
 test('a signed-in player opening a started match watches without taking a seat',async({page,request},info)=>{
   const host=await account(request,'Full invite host'),opponent=await account(request,'Full invite opponent'),viewer=await account(request,'Full invite spectator'),created=await game(request,uniqueName('Full invite'));
   const headers={'X-User-Id':host.id,'X-User-Password':host.password};

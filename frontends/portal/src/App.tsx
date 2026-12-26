@@ -8,6 +8,7 @@ import {PageLayout} from './ui/PageLayout';
 import {randomUUID} from 'expo-crypto';
 import {matchPlayerLabel} from './core/player-label';
 import {AccountScopeChangedError,visibleErrorMessage} from './core/account-scope';
+import {InviteAcceptConflict} from './core/api';
 import {prepareAlertSounds,playAlertSound} from './platform/alert-sound';
 import {copyText} from './platform/i18n';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
@@ -193,7 +194,17 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
   useEffect(()=>recordDiagnosticPage({screen,gameId:p.selectedGameId,matchId:p.selectedMatch?.id,matchMenuOpen}),[screen,p.selectedGameId,p.selectedMatch?.id,matchMenuOpen]);
   useEffect(()=>{const frame=requestAnimationFrame(()=>content.current?.scrollTo({x:0,y:0,animated:false}));return()=>cancelAnimationFrame(frame);},[fittedBoard]);
   const t = (key: string, fallback: string) => text(p,key,fallback);
-  const run = useCallback(async (task: () => Promise<unknown>) => {try { await task(); } catch (error) {if(error instanceof MatchNoLongerExistsError)return;const message=visibleErrorMessage(error);if(message!==null)setNotice(message);}}, []);
+  const run = useCallback(async (task: () => Promise<unknown>) => {
+    try {
+      await task();
+    } catch (error) {
+      if(error instanceof MatchNoLongerExistsError)return;
+      const message=visibleErrorMessage(error);
+      // A retry clears the Portal action error before attempting admission again.
+      if(error instanceof InviteAcceptConflict && portal.getSnapshot().error===message)return;
+      if(message!==null)setNotice(message);
+    }
+  }, []);
   const routeBase = Platform.OS === 'web' ? window.location.origin : process.env.EXPO_PUBLIC_API_URL || 'https://buildplay.fun';
   const errorScope=reportScope(p.baseUrl||routeBase,p.account?.id);
   const {askForReports,reportPrompt}=useAutomaticPrompt(errorScope,!!p.account);

@@ -20,6 +20,7 @@ export function portalDimensions(){
 
 export class ApiError extends Error { constructor(public status: number, message: string, public detail?: any, public code?: string) { super(message); } }
 export class InvitationStateConflict extends ApiError {}
+export class InviteAcceptConflict extends InvitationStateConflict {}
 export class ApiTimeoutError extends Error { name='ApiTimeoutError'; }
 export class OfflineReadError extends TypeError {}
 export class InactiveSignInError extends Error { name='InactiveSignInError'; }
@@ -39,12 +40,14 @@ function invitationConflictError(action:string, value:unknown, requestId?:string
   if(value && typeof value==='object' && 'code' in value && typeof value.code==='string' &&
      value.code.trim() && 'detail' in value && typeof value.detail==='string' && value.detail.trim()){
     if(inviteConflictReasons[action]?.has(value.code)){
-      return new InvitationStateConflict(409,value.detail,undefined,value.code);
+      const Conflict = action === 'invite_accept' ? InviteAcceptConflict : InvitationStateConflict;
+      return new Conflict(409,value.detail,undefined,value.code);
     }
     responseClass='unrecognized';
   }
   reportInvitationConflict(action,requestId,action==='invite_accept'?responseClass??'incomplete':undefined);
-  return new ApiError(409,t('ui.error_page.title_error',{},'Something went wrong'));
+  const Conflict = action === 'invite_accept' ? InviteAcceptConflict : ApiError;
+  return new Conflict(409,t('ui.error_page.title_error',{},'Something went wrong'));
 }
 
 export class PortalApi {
