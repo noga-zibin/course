@@ -411,24 +411,31 @@ test('fixed-count and solo games skip the selector and mixed games default above
   await expect(page.getByRole('button',{name:'Advance',exact:true})).toBeVisible();
 });
 
-test('computer batch playback keeps the full host queue outside the twelve-entry reducer history',async({page},info)=>{
+test('computer batch playback keeps the full host queue outside the twelve-entry reducer history',async({page,isMobile},info)=>{
   const batch={...fixture,id:'practice-batch',server_code:`const game={
     newMatch(ctx){return {state:{n:0,seat:0,left:0},turn:[ctx.players[0].id]};},
     applyMove(s,id,m,ctx){if(id!==ctx.players[s.seat].id||m.go!==true)throw new InvalidMove('Wrong player');s.n++;s.left--;if(s.seat===0||s.left===0){s.seat=(s.seat+1)%ctx.players.length;s.left=4;}return {state:s,turn:[ctx.players[s.seat].id]};},
     viewFor(s,id){return {...s,private_for:id};},computerMove(){return {go:true};}
   };`,declarative_ui:{...fixture.declarative_ui,motion:{move_ms:120},ui_code:`const gameUI={reduce(message){const m=message.type==='ui_event'?message.state_changed:message;return {scene:{pieces:[{id:'token',type:'token',board:'board',position:{x:40+(m.view.n%8)*40,y:140},aria_label:'Batch token',actions:[]}],labels:[{id:'step',x:10,y:30,text:'Accepted step '+m.view.n},{id:'history',x:10,y:65,text:'Reducer history '+m.presentation_history.length}],controls:m.acting_for_player_index===0?[{id:'advance',kind:'button',label:'Advance'}]:[]},...(message.type==='ui_event'?{make_move:{go:true}}:{})};}};`}};
   await page.emulateMedia({reducedMotion:'no-preference'});
-  await page.setViewportSize({width:390,height:844});
+  if(isMobile)await page.setViewportSize({width:390,height:844});
   await randomSeat(page,0);
   await page.route(url=>/^\/games\/practice-batch(?:\/versions\/1)?$/.test(url.pathname),route=>route.fulfill({json:batch}));
   await page.clock.install();
   await page.goto('/portal#game=practice-batch').then(()=>page.getByTestId('play-computer').waitFor());
   await page.getByRole('button',{name:'Players: 4',exact:true}).click();
   await page.getByTestId('play-computer').getByRole('button',{name:'Play against the computer',exact:true}).click();
+  const difficulty=page.getByRole('dialog',{name:'Computer difficulty',exact:true});
+  for(const name of ['Easy','Medium','Hard']){
+    await expect(difficulty.getByRole('button',{name,exact:true})).toBeInViewport({ratio:1});
+  }
+  await page.screenshot({path:info.outputPath('batch-computer-difficulty.png')});
   await chooseComputerDifficulty(page);
-  await expect(page.getByText('Accepted step 0',{exact:true})).toBeVisible();
+  await expect(page.getByText('Accepted step 0',{exact:true})).toBeInViewport({ratio:1});
   const advance=page.getByRole('button',{name:'Advance',exact:true});
   await expect(advance).toBeEnabled();
+  await expect(advance).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('batch-opening-board.png')});
   await page.clock.pauseAt(new Date(Date.now()+1000));
   await page.evaluate(()=>{
     (window as any).__batchPaint=[];
