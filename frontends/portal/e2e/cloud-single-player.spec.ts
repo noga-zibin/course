@@ -1,4 +1,4 @@
-import {confirmPassAndPlay,expectPaintedMarks,showFully,currentMatchId,ensureMatchDetailsClosed,ensureMatchDetailsOpen,createGame,createUser,createUserWithFixedAvatar,loginAs,uniqueName,chooseComputerDifficulty} from './helpers';
+import {capturePassAndPlaySetup,confirmPassAndPlay,expectPaintedMarks,showFully,currentMatchId,ensureMatchDetailsClosed,ensureMatchDetailsOpen,createGame,createUser,createUserWithFixedAvatar,loginAs,uniqueName,chooseComputerDifficulty} from './helpers';
 import {test,expect} from '@playwright/test';
 
 test.use({serviceWorkers:'allow'});
@@ -22,14 +22,22 @@ for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline t
   // The leaderboard changes how far the play options can scroll. Wait for
   // the downloaded game's ranking before centering the pass-and-play button.
   if(gameId){
-    const ranking=page.getByText('No ranked players yet.',{exact:true});
+    const leaderboard=page.getByTestId('game-leaderboard');
+    const ranking=leaderboard.getByText('No ranked players yet.',{exact:true});
     await page.goto(`/portal#game=${gameId}`).then(()=>expect(ranking).toBeVisible());
+    await showFully(leaderboard);
+    await page.screenshot({path:info.outputPath('cloud-downloaded-leaderboard.png')});
   }else await page.goto('/portal#local');
   const pass=page.getByRole('button',{name:'Pass and play',exact:true});
   await showFully(pass);
   await pass.click();
+  await capturePassAndPlaySetup(page,info.outputPath('cloud-pass-and-play-setup.png'));
   await confirmPassAndPlay(page);
-  await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
+  const openingCell=page.getByRole('button',{name:'Cell 1',exact:true});
+  await expect(openingCell).toBeEnabled();
+  await expect(openingCell).toBeInViewport({ratio:1});
+  await expect(page.getByRole('button',{name:'Cell 9',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('cloud-opening-board.png')});
   const id=await currentMatchId(page);
   await ensureMatchDetailsOpen(page);
   const savedLabel=page.getByText('Saved in the cloud',{exact:true});
@@ -94,6 +102,9 @@ for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline t
     await second.goto(`/portal#match=${id}`)
       .then(()=>expect(second.getByTestId('game-stage').getByRole('img',{name:'X',exact:true})).toHaveCount(2,{timeout:30000}))
       .then(()=>expectPaintedMarks(second,3));
+    await expect(second.getByRole('button',{name:'Cell 5',exact:true})).toBeEnabled();
+    await expect(second.getByRole('button',{name:'Cell 5',exact:true})).toBeInViewport({ratio:1});
+    await second.screenshot({path:info.outputPath('cloud-resumed-board.png')});
     await ensureMatchDetailsOpen(second);
     const resumed=second.getByText(/3 moves/);
     await resumed.scrollIntoViewIfNeeded();
@@ -111,6 +122,12 @@ for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline t
       await page.screenshot({path:info.outputPath(`cloud-received-${count}.png`)});
       await expect(target).toHaveCount(0);
     }
+    const actions=second.getByTestId('finished-board-actions');
+    await expect(actions.getByTestId('finished-board-outcome')).toContainText(`Winner: ${owner.display_name}`);
+    for(const name of ['Play again','Share match']){
+      await expect(actions.getByRole('button',{name,exact:true})).toBeInViewport({ratio:1});
+    }
+    await second.screenshot({path:info.outputPath('cloud-finished-board.png')});
     await ensureMatchDetailsOpen(second);
     const outcome=second.getByTestId('match-outcome');
     await outcome.scrollIntoViewIfNeeded();
