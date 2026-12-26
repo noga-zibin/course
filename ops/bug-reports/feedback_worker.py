@@ -27,6 +27,7 @@ from game_builder_codex import CodexSessionLost
 
 
 NEW_YORK = ZoneInfo("America/New_York")
+FEEDBACK_MESSAGE_LIMIT = 4000
 
 
 def approval_requested_at(row):
@@ -383,7 +384,11 @@ AUDIT_EVIDENCE_INSTRUCTIONS = (
     "event to the recorded finish. Leave attempt timing, retry execution and any stall "
     "unconfirmed when their events are absent.\n"
     "A trusted report file is a report snapshot and can be shared by several runs. "
-    "Its top-level investigation and status describe the latest saved outcome. "
+    "The top-level status and update time describe the current report. A reporter reply "
+    "can reopen it while retaining the previous investigation and changes summary. "
+    "When those fields repeat an earlier dated agent reply, credit that outcome to its "
+    "own review window. Require later agent evidence before crediting a correction or "
+    "new verification. "
     "Use the snapshot update time, dated turns and event times to attribute outcome "
     "details to each run. Compare a dated reply close to job finish separately from "
     "any later snapshot update. Explain how strongly the timing supports attribution "
@@ -437,7 +442,7 @@ def checked_result(result, contactable, *, handled_reply=False, current_state=No
     elif stage not in agent.STATES:
         raise ReviewResultError("Unknown outcome")
     for field, limit in {"investigation": 11000, "next_steps": 4500, "changes_summary": 2000,
-                         "rationale": 2000, "message": 4000, "commit": 40}.items():
+                         "rationale": 2000, "message": FEEDBACK_MESSAGE_LIMIT, "commit": 40}.items():
         if not isinstance(result[field], str) or len(result[field]) > limit:
             raise ReviewResultError(f"Invalid result field {field}")
     if not result["investigation"].strip() or not result["rationale"].strip():
@@ -728,7 +733,10 @@ def restricted_turn(state, config, job, row, api, policy, *, delegated=False):
         # The version-bound Build response supplies a publication signal, but no check results.
         publication = "Build reported publication complete."
         verification = "This update has no results for the requested behavior or a live play check."
-        result.update(message=f"{message}\n\n{verification}",
+        suffix = f"\n\n{verification}"
+        if len(message) + len(suffix) > FEEDBACK_MESSAGE_LIMIT:
+            message = message[:FEEDBACK_MESSAGE_LIMIT - len(suffix) - 1].rstrip() + "…"
+        result.update(message=message + suffix,
                       changes_summary=publication,
                       investigation=f"{publication} {verification}",
                       rationale=f"{publication} {verification}")

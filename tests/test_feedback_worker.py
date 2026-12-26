@@ -810,19 +810,26 @@ def test_delegated_build_only_waits_for_a_clarification(worker, tmp_path, stage,
     assert result["next_steps"] == (message if expected == "pending_user" else "")
 
 
-def test_approved_game_stays_isolated_and_a_decline_never_invokes_an_agent(worker, tmp_path, monkeypatch):
+@pytest.mark.parametrize("build_message", ["Updated.", "x" * 4000])
+def test_approved_game_stays_isolated_and_a_decline_never_invokes_an_agent(
+        worker, tmp_path, monkeypatch, build_message):
     policy = {"authorization_declined": False, "authorization_pending": False, "explicitly_authorized": True}
     row = {"id": "a" * 32, "updated_at": "v2", "game_approval": True, "game_id": "selected"}
     api = Mock()
     links = [{"label": "Play", "href": "/game"}]
-    api.request.return_value = {"stage": "ready", "message": "Updated.", "links": links}
+    api.request.return_value = {"stage": "ready", "message": build_message, "links": links}
     monkeypatch.setattr(worker.agent, "invoke", Mock(side_effect=AssertionError("unexpected trusted agent")))
     def dispatch():
         return worker.restricted_turn(tmp_path, {}, {}, row, api, policy)
     result = dispatch()
     assert result["state"] == "closed"
     verification = "This update has no results for the requested behavior or a live play check."
-    assert result["message"] == "Updated.\n\n" + verification
+    suffix = "\n\n" + verification
+    if len(build_message) == 4000:
+        assert result["message"] == "x" * (3999 - len(suffix)) + "…" + suffix
+        assert len(result["message"]) == 4000
+    else:
+        assert result["message"] == build_message + suffix
     assert result["links"] == links
     assert result["changes_summary"] == "Build reported publication complete."
     assert result["investigation"] == result["rationale"] == result["changes_summary"] + " " + verification
