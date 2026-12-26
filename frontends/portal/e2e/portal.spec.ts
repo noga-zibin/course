@@ -893,10 +893,15 @@ test('full localized instructions remain available between public turns, at game
   await expect(page.getByTestId('game-instructions')).toContainText(created.game_logic_rules);
   await expect(page.getByTestId('game-instructions')).not.toContainText(created.translations.ar.game_logic_rules);
   const pass=page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true});
+  await showFully(page.getByTestId('game-leaderboard'));
+  await page.screenshot({path:info.outputPath('instructions-game-leaderboard.png')});
   await showFully(pass);
   await pass.click();
+  await capturePassAndPlaySetup(page,info.outputPath('instructions-pass-and-play-setup.png'));
   await confirmPassAndPlay(page).then(()=>expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeEnabled());
-  await expect(page.getByTestId('game-stage')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeInViewport({ratio:1});
+  await expect(page.getByRole('button',{name:'Cell 9',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('instructions-opening-board.png')});
   const boardBounds=await page.getByTestId('game-stage').boundingBox();await ensureMatchDetailsOpen(page);
   const savedStatus=page.getByText('Saved in the cloud',{exact:true});
   await showFully(savedStatus);
@@ -908,7 +913,14 @@ test('full localized instructions remain available between public turns, at game
     if(index){
       await expect(page.getByTestId('game-stage')).toBeVisible();await expect(page.getByRole('button',{name:'I’m ready'})).toHaveCount(0);
       await ensureMatchDetailsOpen(page);
-      await page.getByRole('button',{name:'How to play',exact:true}).click();await expect(page.getByTestId('game-instructions')).toContainText(created.game_logic_rules);
+      await page.getByRole('button',{name:'How to play',exact:true}).click();
+      const instructions=page.getByTestId('game-instructions');
+      await expect(instructions).toContainText(created.game_logic_rules);
+      if(index===1){
+        await expect(instructions).toContainText(created.game_ui_rules);
+        await expect(instructions).toBeInViewport({ratio:1});
+        await page.screenshot({path:info.outputPath('instructions-during-play.png')});
+      }
       await page.getByRole('button',{name:'Close dialog',exact:true}).click();
     }
     await ensureMatchDetailsClosed(page);
