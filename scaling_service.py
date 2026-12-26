@@ -808,9 +808,13 @@ class ScalablePlatform(GamePlatform):
         remove = super()._remove_match_in_category
         return bool(self._retry_transaction(lambda: remove(caller_id, match_id, category)))
 
-    def accept_invite(self, **kwargs):
+    def accept_invite(self, *, caller_id: str, token: str, visitor_id: str | None = None) -> Match:
         accept = super().accept_invite
-        return self._retry_transaction(lambda: accept(**kwargs))
+        match = self._retry_transaction(
+            lambda: accept(caller_id=caller_id, token=token, visitor_id=visitor_id)
+        )
+        assert match is not None
+        return match
 
     def view_invite(self, token, **kwargs):
         view = super().view_invite

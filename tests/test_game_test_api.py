@@ -759,7 +759,8 @@ def test_requested_pointer_scenarios_gate_only_the_bound_deferred_edit(api, monk
         code=original.client_code, server_code=original.server_code, game_schemas=original.game_schemas(),
         import_package=agent_import.prepare(original, changed_fields=set()),
     )
-    body, _ = agent_import.merge_update(game, agent_import.GameUpdate(description="An audited edit."))
+    patch = agent_import.GameUpdate.model_validate({"description": "An audited edit."})
+    body, _ = agent_import.merge_update(game, patch)
     scenarios = [{"steps": [{"seat": 0, "label": "Empty slot", "x": 0.5, "y": 0.5,
                             "outcome": "move", "move": {"add": 1}}]}]
     payload = {"game_name": body.name, "body": body.model_dump(),

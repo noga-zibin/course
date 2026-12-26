@@ -18,7 +18,7 @@ def step(seat, label, x=0.5, *, select=False):
 
 def fixture(covered):
     candidate = AUDIT["smoke_candidate"]()
-    candidate["pointer_scenarios"] = [PointerScenario(steps=steps).model_dump() for steps in (
+    candidate["pointer_scenarios"] = [PointerScenario.model_validate({"steps": steps}).model_dump() for steps in (
         [step(0, "Empty slot")],
         [step(0, "Empty slot", 0.25), step(1, "Occupied slot: Move", select=True), step(1, "Commit slot")],
     )]
