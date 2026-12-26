@@ -175,17 +175,17 @@ class PassTier:
 
 
 PASS_TIERS: tuple[PassTier, ...] = (
-    PassTier(id="first-match", name="Play your first match", goal="matches", target=1, reward_tokens=5),
-    PassTier(id="first-win", name="Win your first game", goal="wins", target=1, reward_tokens=5),
-    PassTier(id="three-games", name="Play 3 different games", goal="games", target=3, reward_tokens=10),
-    PassTier(id="five-wins", name="Win 5 games", goal="wins", target=5, reward_tokens=15),
+    PassTier(id="first-match", name="Finish your first multiplayer match", goal="matches", target=1, reward_tokens=5),
+    PassTier(id="first-win", name="Win your first multiplayer match", goal="wins", target=1, reward_tokens=5),
+    PassTier(id="three-games", name="Finish multiplayer matches in 3 different games", goal="games", target=3, reward_tokens=10),
+    PassTier(id="five-wins", name="Win 5 multiplayer matches", goal="wins", target=5, reward_tokens=15),
     PassTier(id="three-day-streak", name="Reach a 3-day streak", goal="streak", target=3, reward_tokens=20),
-    PassTier(id="ten-wins", name="Win 10 games", goal="wins", target=10, reward_item_id="frame-bronze"),
-    PassTier(id="five-games", name="Play 5 different games", goal="games", target=5, reward_tokens=25),
+    PassTier(id="ten-wins", name="Win 10 multiplayer matches", goal="wins", target=10, reward_item_id="frame-bronze"),
+    PassTier(id="five-games", name="Finish multiplayer matches in 5 different games", goal="games", target=5, reward_tokens=25),
     PassTier(id="seven-day-streak", name="Reach a 7-day streak", goal="streak", target=7, reward_item_id="frame-silver"),
-    PassTier(id="twenty-five-wins", name="Win 25 games", goal="wins", target=25, reward_item_id="frame-gold"),
-    PassTier(id="ten-games", name="Play 10 different games", goal="games", target=10, reward_item_id=_CAPYBARA.id),
-    PassTier(id="fifty-wins", name="Win 50 games", goal="wins", target=50, reward_item_id="frame-platinum"),
+    PassTier(id="twenty-five-wins", name="Win 25 multiplayer matches", goal="wins", target=25, reward_item_id="frame-gold"),
+    PassTier(id="ten-games", name="Finish multiplayer matches in 10 different games", goal="games", target=10, reward_item_id=_CAPYBARA.id),
+    PassTier(id="fifty-wins", name="Win 50 multiplayer matches", goal="wins", target=50, reward_item_id="frame-platinum"),
 )
 PASS_TIER_BY_ID = {tier.id: tier for tier in PASS_TIERS}
 

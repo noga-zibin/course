@@ -6,9 +6,9 @@ from game_platform import core_rewards
 # New non-currency goals. A single event is recorded permanently, even if
 # the friendship ends, a game is later removed or its rating changes.
 EXTRA = (
-    ("ten-matches", "Play 10 multiplayer matches", "matches", 10),
-    ("hundred-matches", "Play 100 multiplayer matches", "matches", 100),
-    ("world-tour", "Play 25 different multiplayer games", "games", 25),
+    ("ten-matches", "Finish 10 multiplayer matches", "matches", 10),
+    ("hundred-matches", "Finish 100 multiplayer matches", "matches", 100),
+    ("world-tour", "Finish multiplayer matches in 25 different games", "games", 25),
     ("play-friend", "Finish a multiplayer match with a friend", "social", 1),
     ("invite", "Bring a player to BuildPlay with your invitation", "social", 1),
     ("design", "Start a new game design in Build", "creating", 1),

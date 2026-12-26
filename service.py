@@ -8038,6 +8038,7 @@ class GamePlatform:
             index: user.game_ratings.get(match.game_id, ratings.INITIAL_RATING)
             for index, user in players.items()
         }
+        placed_testers = set()
         for index, rating in ratings.updated_ratings(before, order).items():
             user = players[index]
             count = user.game_rated_counts.get(match.game_id, 0) + 1
@@ -8047,7 +8048,19 @@ class GamePlatform:
             ))
             if not user.is_tester:
                 board = engagement.ranked(board, user.id, rating, count)
+            elif count >= engagement.PLACEMENT_MATCHES:
+                placed_testers.add(user.id)
         self._store.put_leaderboard(match.game_id, board)
+        if placed_testers:
+            # Testers complete placements without appearing on public boards.
+            # A test creator can earn Audience from another test player's placement.
+            game = self._store.get_game(match.game_id)
+            if game and game.creator_user_id and placed_testers.difference({game.creator_user_id}):
+                creator = self._store.get_user(game.creator_user_id)
+                if (creator and creator.is_tester and not creator.replaced_by_user_id
+                        and not creator.deletion_started_at and "audience" not in creator.badge_dates):
+                    self._store.put_user(achievements.award(
+                        creator, core_rewards.day_ny(self._clock()), "audience"))
 
     # ---- Daily missions and streaks (engagement.py) ----
 
