@@ -14,11 +14,12 @@ test.beforeEach(async({baseURL,page,request},info)=>{if(!baseURL||!['127.0.0.1',
 async function account(request:APIRequestContext,name:string){const response=await request.post('/users',{data:{display_name:name}});expect(response.ok()).toBeTruthy();return response.json();}
 async function game(request:APIRequestContext,name:string){const id=await createGame(request,name);const response=await request.get(`/games/${id}`);expect(response.ok(),await response.text()).toBeTruthy();return response.json();}
 
-async function startBundledPassAndPlay(page:Page){
+async function startBundledPassAndPlay(page:Page,setupPath?:string){
   const start=page.getByRole('button',{name:'Pass and play',exact:true});
   // The gallery captures after navigation, which can finish on the loading screen.
   await page.goto('/portal#local').then(()=>expect(start).toBeInViewport({ratio:1}));
   await start.click();
+  if(setupPath)await capturePassAndPlaySetup(page,setupPath);
   await confirmPassAndPlay(page);
 }
 
@@ -74,8 +75,13 @@ test('host controls and the offline starter game retain all eight languages with
   test.setTimeout(120000);
   const copy=(source:string,locale:string)=>locale==='en'?source:(sharedCopy as Record<string,Record<string,string>>)[source][locale];
   const locales=(await (await request.get('/i18n/locales')).json()).locales;
-  await startBundledPassAndPlay(page);
-  await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
+  await startBundledPassAndPlay(page,info.outputPath('starter-language-pass-and-play-setup.png'));
+  await expect(page.getByTestId('board-input-pending')).toHaveCount(0);
+  const firstCell=page.getByRole('button',{name:'Cell 1',exact:true});
+  await expect(firstCell).toHaveAttribute('aria-disabled','false');
+  await expect(firstCell).toBeInViewport({ratio:1});
+  await expect(page.getByRole('button',{name:'Cell 9',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('starter-language-opening.png')});
   await ensureMatchDetailsOpen(page);await expect(page.getByText('Saved in the cloud',{exact:true})).toBeVisible();await ensureMatchDetailsClosed(page);
   // Constructed roster fixtures exercise the API's valid 200-codepoint names;
   // they are local layout evidence, not a claim of multiplayer browser play.
@@ -107,7 +113,19 @@ test('host controls and the offline starter game retain all eight languages with
       const previews=copy('Show message previews',locale);
       await showFully(page.getByRole('switch',{name:previews,exact:true}));
       await expect(page.getByText(previews,{exact:true})).toBeInViewport({ratio:1});
+      const pushLabel=copy('Account push notifications',locale);
+      await expect(page.getByRole('switch',{name:pushLabel,exact:true})).toBeInViewport({ratio:1});
+      await expect(page.getByText(pushLabel,{exact:true})).toBeInViewport({ratio:1});
+      await expect(page.getByRole('button',{name:copy('Enable on this device',locale),exact:true})).toBeInViewport({ratio:1});
       await page.screenshot({path:info.outputPath(`account-previews-${locale}${suffix}.png`)});
+      if(locale==='en'){
+        const accountMenu=page.getByRole('dialog');
+        const rules=accountMenu.getByRole('button',{name:'Community rules',exact:true});
+        await showFully(rules);
+        await expect(accountMenu.getByRole('button',{name:'Privacy',exact:true})).toBeInViewport({ratio:1});
+        await expect(accountMenu.getByRole('button',{name:'Support',exact:true})).toBeInViewport({ratio:1});
+        await page.screenshot({path:info.outputPath(`account-resources${suffix}.png`)});
+      }
     };
     await captureAccount('');
     if(initialViewport.width<accountViewport.width){
