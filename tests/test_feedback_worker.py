@@ -137,7 +137,8 @@ def test_restart_after_report_write_finishes_outbox_without_another_agent(worker
         job = db.execute("SELECT * FROM jobs").fetchone()
         assert db.execute("SELECT count(*) FROM jobs").fetchone()[0] == 1
     api = Mock()
-    api.get.return_value = {"id": identifier, "feedback_run": job["run"]}
+    api.get.return_value = {"id": identifier, "status": "handled", "updated_at": "v2",
+                            "feedback_run": job["run"], "feedback_state": "closed"}
     monkeypatch.setattr(worker.review, "BugAPI", lambda *_: api)
     monkeypatch.setattr(worker.review, "complete_authorization", lambda *_: None)
     worker.process(tmp_path, {}, job)
