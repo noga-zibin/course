@@ -574,6 +574,29 @@ test('profile phone region with no matches',async({page},info)=>{
   await page.screenshot({path:info.outputPath('phone-region-search-recovered.png')});
 });
 
+test('Community match shows the assigned seat and whose turn it is',async({page},info)=>{
+  for(const [state,player,status] of [
+    ['turn',1,'Your turn'],
+    ['waiting',2,'Waiting for another player'],
+  ] as const){
+    await page.goto(`/portal?visual-case=platform-saved-community-${state}`);
+    const turn=page.getByTestId('community-turn');
+    await expect(turn.getByText(`Community match · You play as Player ${player}`,{exact:true})).toBeInViewport({ratio:1});
+    await expect(turn.getByText(status,{exact:true})).toBeInViewport({ratio:1});
+    const stage=page.getByTestId('game-stage');
+    await expect(stage.locator('svg').first()).toBeInViewport({ratio:1});
+    await expect(page.getByTestId('board-input-pending')).toHaveCount(0);
+    const cell=stage.getByRole('button',{name:'Cell 1',exact:true});
+    if(state==='turn'){
+      await expect(cell).toBeInViewport({ratio:1});
+      await expect(cell).toHaveAttribute('aria-disabled','false');
+    }else{
+      await expect(cell).toHaveCount(0);
+    }
+    await page.screenshot({path:info.outputPath(`community-seat-${state}.png`)});
+  }
+});
+
 test('offline game setup and missing walkthrough package',async({page},info)=>{
   await page.goto('/portal?visual-case=platform-edge-download');
   for(const id of ['play-computer','play-pass']){
