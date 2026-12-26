@@ -85,15 +85,16 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
   const {width}=useWindowDimensions();
   const narrowProfile=width<360;
   const {p,openPlayerUrl}=useApp(), t=(key:string,fallback:string)=>text(p,key,fallback);
-  const compactLoginLanguages=width<600&&(required||!p.account);
+  const compactLanguages=width<600;
+  const signingIn=required||!p.account;
   const [method,setMethod]=useState(''),[name,setName]=useState(''),[identifier,setIdentifier]=useState(''),[code,setCode]=useState(''),[verification,setVerification]=useState('');
   const [languagesOpen,setLanguagesOpen]=useState(false),[more,setMore]=useState(false);
   const languages=getLocales().map(item=>{
     const nativeName=item.native_name||item.name||item.code;
     const latinName=languageNamesInLatinScript[item.code];
     const accessibilityLabel=latinName&&latinName!==nativeName ? `${latinName} · ${nativeName}` : nativeName;
-    const shortLabel=compactLoginLanguages&&latinName ? latinName : nativeName;
-    return {value:item.code,label:compactLoginLanguages ? shortLabel : accessibilityLabel,accessibilityLabel,shortLabel};
+    const shortLabel=compactLanguages&&signingIn&&latinName ? latinName : nativeName;
+    return {value:item.code,label:compactLanguages ? shortLabel : accessibilityLabel,accessibilityLabel,shortLabel};
   });
   const currentLanguage=languages.find(item=>item.value===p.locale)?.shortLabel??p.locale;
   const languageLabel=t('ui.language.label','Language');
