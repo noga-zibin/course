@@ -84,8 +84,8 @@ function AccountPortrait({picture,baseUrl}:{picture?:string;baseUrl:string}) {
 export function AccountDialog({visible,onClose,required=false,loginError,children}: {children?:React.ReactNode;visible:boolean;onClose:()=>void;required?:boolean;loginError?:string|null}) {
   const {width}=useWindowDimensions();
   const narrowProfile=width<360;
-  const compactLoginLanguages=required&&width<600;
   const {p,openPlayerUrl}=useApp(), t=(key:string,fallback:string)=>text(p,key,fallback);
+  const compactLoginLanguages=width<600&&(required||!p.account);
   const [method,setMethod]=useState(''),[name,setName]=useState(''),[identifier,setIdentifier]=useState(''),[code,setCode]=useState(''),[verification,setVerification]=useState('');
   const [languagesOpen,setLanguagesOpen]=useState(false),[more,setMore]=useState(false);
   const languages=getLocales().map(item=>{
