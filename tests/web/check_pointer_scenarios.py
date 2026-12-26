@@ -36,8 +36,9 @@ def fixture(covered):
           const m=input.type==='ui_event'?input.state_changed:input;
           const n=(m.view||m.state).n;
           const active=m.status==='ongoing'&&m.acting_for_player_index!=null;
+          // Every client sees the piece. Only the acting client receives its destination.
           const scene={pieces:n===1?[{id:'source',type:'token',board:'board',position:{cell:'0'},
-            actions:['move'],move_targets:['commit'],aria_label:'Occupied slot'}]:[],
+            ...(active?{actions:['move'],move_targets:['commit']}:{actions:[]}),aria_label:'Occupied slot'}]:[],
             targets:!active?[]:n===0?[{id:'empty',board:'board',position:{cell:'0'},aria_label:'Empty slot'}]:
             [{id:'commit',board:'board',position:{cell:'2'},aria_label:'Commit slot'}],
             labels:COVERED&&n<2?[{id:'decor',text:'██',x:47,y:42,font_size:30,color:'#324453'}]:[]};
