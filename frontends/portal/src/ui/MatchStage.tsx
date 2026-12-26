@@ -104,11 +104,16 @@ export function MatchStage({focused=false,openChat,chat,chatFullscreen=false,clo
   const onlineSeat=onlinePlayerIndex(match,p.account?.id);
   const owner=Boolean(p.account&&[p.account.id,p.account.canonical_user_id,p.profile?.id].includes(match.owner_user_id)),local=Boolean(match.localMode),seat=match.players.find(player=>player.active!==false&&(match.localMode==='computer'?player.kind==='human':player.player_index===onlineSeat)),participant=local||Boolean(seat),waiting=match.status==='waiting_for_players',over=match.status==='over';
   const voteMatchScope=JSON.stringify([p.baseUrl,p.account?.id,match.id]);
-  const [paintedFinal,setPaintedFinal]=useState('');
+  const [paintedLive,setPaintedLive]=useState<{scope:string;count:number;final:boolean}|null>(null);
   const onBoardScene=useCallback<MatchHistoryController['onScene']>((scene,applied)=>{
     history.onScene(scene,applied);
-    if(!preview&&!applied.replay)setPaintedFinal(applied.status==='over'?`${voteMatchScope}:${applied.move_count}`:'');
+    if(preview||applied.replay)return;
+    const final=applied.status==='over';
+    const count=applied.move_count;
+    setPaintedLive(current=>Platform.OS!=='web'&&!final?null:
+      current?.scope===voteMatchScope&&current.count===count&&current.final===final?current:{scope:voteMatchScope,count,final});
   },[history.onScene,voteMatchScope,preview]);
+  const paintedCount=paintedLive?.scope===voteMatchScope?paintedLive.count:null;
   const playedWhileOpen=useRef('');
   useEffect(()=>{
     if(match.status==='ongoing')playedWhileOpen.current=voteMatchScope;
@@ -329,7 +334,7 @@ export function MatchStage({focused=false,openChat,chat,chatFullscreen=false,clo
   // A single submission can finish several computer turns. The stored match
   // ends before the board finishes presenting those turns in sequence.
   const showingFinalBoard=over&&(playedWhileOpen.current!==voteMatchScope||p.replayIndex!==null||
-    !game?.declarative_ui||!message||rendererError||match.awaitingHandoff||paintedFinal===`${voteMatchScope}:${match.move_count}`);
+    !game?.declarative_ui||!message||rendererError||match.awaitingHandoff||(paintedLive?.final&&paintedCount===match.move_count));
   const showBoardOutcome=match.end_reason!=='timed_out'||Boolean(match.outcome);
   const localOutcome=over&&singlePlayer&&!dailySeed&&match.players.length>1?matchOutcome(match,null)?.kind:undefined;
   const localCompetition=localOutcome==='winner'||localOutcome==='draw'||localOutcome==='defeat';
@@ -380,7 +385,7 @@ export function MatchStage({focused=false,openChat,chat,chatFullscreen=false,clo
         <Copy muted>{handoffPlayer?copyText('Everyone else should look away.'):copyText('The next player’s board stays hidden until they are ready.')}</Copy>
         <Button onPress={()=>run(()=>p.actions.revealLocal())}>{copyText('I’m ready')}</Button>
       </Card>
-      :(game?.declarative_ui&&message||sendingMove)?<View testID={game?.declarative_ui&&message?'game-stage':undefined} style={[{backgroundColor:colors.surface,width:'100%',minWidth:0},fittedBoard&&{flex:1,minHeight:0}]} onLayout={event=>{if(fittedBoard){const {width,height}=event.nativeEvent.layout;if(width>0&&height>0)setFrame({width,height});}}}>
+      :(game?.declarative_ui&&message||sendingMove)?<View testID={game?.declarative_ui&&message?'game-stage':undefined} {...(Platform.OS==='web'&&paintedCount!==null&&!preview&&p.replayIndex===null?{dataSet:{paintedMoveCount:String(paintedCount)}}:{})} style={[{backgroundColor:colors.surface,width:'100%',minWidth:0},fittedBoard&&{flex:1,minHeight:0}]} onLayout={event=>{if(fittedBoard){const {width,height}=event.nativeEvent.layout;if(width>0&&height>0)setFrame({width,height});}}}>
         <View ref={boardInput} pointerEvents={locked?'none':'auto'} accessibilityElementsHidden={locked}
           importantForAccessibility={locked?'no-hide-descendants':'auto'} style={!game?.declarative_ui||!message?undefined:boardFrame?{...boardFrame,alignSelf:'center',marginVertical:'auto'}:fittedBoard?{flex:1,minHeight:0}:undefined}>
           {game?.declarative_ui&&message?<GameRenderer movePreview={!!preview} suppressAutoAdvance={!!hint} identity={game} spec={game.declarative_ui} movePulse={game.match_display?.move_pulse} message={message} showToolbar={false} menuActionId={menuActionId} onMenuActionChange={menuActionId?setMenuAction:undefined} showDestinationsAfterSelection={showDestinations} publicView={game.all_state_public===true} omitPieceId={hasInstructions?display?.instructions_piece:undefined} boardPresentation={boardPresentation} frameHeight={fittedBoard?(boardFrame?.height??frame?.height):undefined} fillFrame={Boolean(boardFrame)} fullscreen={focused} soundEnabled={Platform.OS==='web'&&soundEnabled} presentationHistory={p.actions.presentationHistory()} contextKey={`${p.account?.id||'visitor'}:${match.id}:${game.version}`} onMove={submit} onAnimationStateChange={history.onAnimationStateChange} onInputPendingChange={history.onInputPendingChange} onScene={onBoardScene} onError={(error,stage)=>{if(hint)cancel();history.stopPlayback();setRendererError(error.message);reportGameFailure(error,stage);}}/>

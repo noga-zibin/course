@@ -77,6 +77,11 @@ def browser_report(candidate, *, vm=False):
         env.update(E2E_GAME_CATALOG=str(catalog), CHAOS_ALL_ROSTERS="1", CHAOS_SEED=str(SEED),
                    CHAOS_EXTENDED_CASES="1",
                    CHAOS_REPORT=str(report), CHAOS_OUTPUT_DIR=str(directory / "results"))
+        scenarios = candidate.get("pointer_scenarios", [])
+        if scenarios:
+            pointer_file = directory / "pointer.json"
+            pointer_file.write_text(json.dumps(scenarios), encoding="utf-8")
+            env.update(CHAOS_POINTER_FILE=str(pointer_file), E2E_MATCH_SEED=str(SEED))
         command = [str(REPO / "node_modules/.bin/playwright"),
                    "test", "-c", "playwright.chaos.config.ts"]
         if vm:
@@ -100,10 +105,19 @@ def browser_report(candidate, *, vm=False):
                 raise
         runs = []
         replays = []
+        pointer_runs = []
         offline_startups = 0
         raw = json.loads(report.read_text())
         for suite in raw["suites"]:
             for result in test_runs(suite):
+                pointer = next((item for item in result["attachments"] if item["name"] == "pointer-replay.json"), None)
+                if pointer is not None:
+                    run = json.loads(base64.b64decode(pointer["body"]) if "body" in pointer
+                                     else Path(pointer["path"]).read_bytes())
+                    if result["status"] != ("failed" if run["error"] is not None else "passed"):
+                        raise IncompleteBrowserRun("pointer replay disagrees with the browser verdict")
+                    pointer_runs.append(run)
+                    continue
                 attachment = next(a for a in result["attachments"] if a["name"] == "chaos-replay.json")
                 replay = json.loads(base64.b64decode(attachment["body"]) if "body" in attachment
                                     else Path(attachment["path"]).read_bytes())
@@ -126,12 +140,18 @@ def browser_report(candidate, *, vm=False):
                              "actions": len(replay["actions"]), "moves": replay["savedMoveCount"], "failed": failed})
                 if failed and len(replays) < 4:
                     replays.append(replay)
-        expected = {(project, count) for project in ("chromium", "mobile") for count in game["allowed_player_counts"]}
+        expected = (set() if scenarios else
+                    {(project, count) for project in ("chromium", "mobile") for count in game["allowed_player_counts"]})
         if len(runs) != len(expected) or {(r["project"], r["players"]) for r in runs} != expected:
             raise IncompleteBrowserRun("the report is missing a roster or device")
+        expected_pointer = {(project, index) for project in ("chromium", "mobile") for index in range(len(scenarios))}
+        if (len(pointer_runs) != len(expected_pointer)
+                or {(r["project"], r["scenario"]) for r in pointer_runs} != expected_pointer):
+            raise IncompleteBrowserRun("the report is missing a pointer scenario or device")
         if offline_startups and offline_startups == sum(run["failed"] for run in runs):
             raise IncompleteBrowserRun("a Playwright run went offline before starting the board")
-        return {"inputs_hash": candidate["inputs_hash"], "seed": SEED, "runs": runs, "replays": replays}
+        return {"inputs_hash": candidate["inputs_hash"], "seed": SEED, "runs": runs, "replays": replays,
+                "pointer_runs": pointer_runs}
 
 
 def development_candidate(body):
@@ -249,7 +269,7 @@ def drain_queue(shard, shards):
                 report = browser_report(candidate)
                 stage = "record result"
                 call(path, payload=report)
-                print(f'Recorded {len(report["runs"])} private browser runs', flush=True)
+                print(f'Recorded {len(report["runs"]) + len(report["pointer_runs"])} private browser runs', flush=True)
             except (OSError, ValueError, StopIteration, KeyError, subprocess.SubprocessError) as error:
                 # Public workflow logs must never include a draft, report or test output.
                 if isinstance(error, IncompleteBrowserRun):

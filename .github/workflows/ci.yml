@@ -211,6 +211,9 @@ jobs:
       - name: Check the submission browser audit on performance candidates
         if: matrix.shard == 1 && startsWith(github.ref, 'refs/heads/codex/performance-check/')
         run: PYTHONPATH=.. python audit/submission-browser.py smoke
+      - name: Check exact pointer scenarios with and without decorative occlusion
+        if: matrix.shard == 1
+        run: PYTHONPATH=.. python tests/web/check_pointer_scenarios.py
       - name: Check web cold time to first draw
         if: matrix.shard == 1
         env:

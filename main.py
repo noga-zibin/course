@@ -296,6 +296,8 @@ def main() -> None:
             email_sender=make_email_sender(config.auth.email),
             cors_allow_origins=config.server.cors_allow_origins,
             public_base_url=config.server.public_base_url,
+            pointer_audit_enabled=(config.firestore.enabled
+                                   and config.server.public_base_url.rstrip("/") == "https://buildplay.fun"),
             game_builder_api_key=builder_key,
             game_builder_credit_monitor=credit_monitor,
             agent_usage=agent_usage,

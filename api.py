@@ -4083,6 +4083,7 @@ def create_app(
     cors_allow_origins: Sequence[str] = ("*",),
     public_base_url: str = "",
     browser_audit_enabled: bool = False,
+    pointer_audit_enabled: bool = False,
     game_builder_codex_user: str = "",
     game_builder_api_key: str | None = None,
     game_builder_credit_monitor=None,
@@ -4116,6 +4117,7 @@ def create_app(
         hashlib.sha256(f"Bearer {master_password}".encode()).digest() if master_password.strip() else None
     )
     app.state.browser_audit_enabled = browser_audit_enabled
+    app.state.pointer_audit_enabled = pointer_audit_enabled
     monitor = monitor if monitor is not None else observability.Monitor()
     app.state.monitor = monitor
     app.state.game_validation_rate = GameValidationRate(monitor.cpu_usage)

@@ -742,6 +742,68 @@ def test_creating_game_does_not_queue_or_require_browser_chaos(api):
     assert published['status'] == 'published'
 
 
+def test_requested_pointer_scenarios_gate_only_the_bound_deferred_edit(api, monkeypatch):
+    from game_platform import agent_import, game_browser_audit as browser, ui_authoring
+
+    monkeypatch.setattr(agent_import, "verify_submission", lambda body, **kw:
+                        agent_import.prepare(body, changed_fields=kw.get("changed_fields") or set()))
+    app = api.client.app
+    app.state.pointer_audit_enabled = True
+    platform = app.state.platform
+    store = platform._store
+    original = agent_import.GameImport.model_validate({
+        **BODY, "allowed_player_counts": [2], "supported_match_kinds": ["multiplayer"],
+    })
+    game = platform.import_agent_game(
+        name=original.name, description=original.description, rules=original.game_rules(),
+        code=original.client_code, server_code=original.server_code, game_schemas=original.game_schemas(),
+        import_package=agent_import.prepare(original, changed_fields=set()),
+    )
+    body, _ = agent_import.merge_update(game, agent_import.GameUpdate(description="An audited edit."))
+    scenarios = [{"steps": [{"seat": 0, "label": "Empty slot", "x": 0.5, "y": 0.5,
+                            "outcome": "move", "move": {"add": 1}}]}]
+    payload = {"game_name": body.name, "body": body.model_dump(),
+               "defer_publication": True, "pointer_scenarios": scenarios}
+    legacy = gt.record_submission(store, game_name=body.name, body_dict=body.model_dump(),
+                                  browser_version=game.version + 1)
+    base = "/game-test/browser-audit"
+    assert api.client.get(base + "/queue").status_code == 401
+    app.dependency_overrides[browser.worker_identity] = lambda: "42"
+    assert api.client.get(base + "/jobs/" + legacy["id"]).status_code == 404
+
+    for passes in (False, True):
+        receipt = api.ok("POST", "/game-test/submissions", json=payload)
+        identifier = receipt["submission_id"]
+        binding = {"submission_id": identifier, "inputs_hash": receipt["inputs_hash"]}
+        store.raw_put(ui_authoring.progress_ref(store, identifier), {"complete": True})
+        gt.record_row(store, {"kind": "server_check", "submission_id": identifier, "passed": True})
+        assert api.client.get(base + "/queue").json() == {"submissions": [identifier]}
+        job_path = base + "/jobs/" + identifier
+        job = api.client.get(job_path).json()
+        assert job["game"]["version"] == game.version + 1
+        assert job["game"]["description"] == body.description
+        assert job["pointer_scenarios"] == scenarios
+        publish = "/game-test/publish"
+        status = {"submission_id": identifier, "pointer_status": True}
+        assert api.ok("POST", "/game-test/server-check", json=status)["state"] == "pending"
+        denied = api.request("POST", publish, json=binding)
+        assert denied.status_code == 409 and "pointer scenarios" in denied.json()["detail"]
+        report = {"inputs_hash": receipt["inputs_hash"], "seed": browser.SEED, "runs": [], "replays": []}
+        assert api.client.put(job_path, json=report).status_code == 422
+        report["pointer_runs"] = [
+            {"project": project, "scenario": 0, "error": None if passes else "Occluded",
+             "points": [{"step": 0, "point": [30, 20], "hit": passes, "passed": passes}]}
+            for project in ("chromium", "mobile")
+        ]
+        assert api.client.put(job_path, json=report).status_code == 204
+        assert api.ok("POST", "/game-test/server-check", json=status)["state"] == ("passed" if passes else "failed")
+        if passes:
+            assert api.ok("POST", publish, json=binding)["status"] == "published"
+            assert platform.find_game_by_id(game.id).description == body.description
+        else:
+            assert api.request("POST", publish, json=binding).status_code == 409
+
+
 def test_multiplayer_only_authoring_scenarios_accept_a_shared_opening_turn():
     from game_platform.agent_import import GameImport
     from game_platform.ui_authoring import Play, scenarios

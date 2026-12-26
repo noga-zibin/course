@@ -1,13 +1,16 @@
 import fs from 'node:fs';
-import {test,expect,errors,type Page,type CDPSession,type BrowserContext} from '@playwright/test';
+import {test,expect,errors,devices,type Page,type CDPSession,type BrowserContext} from '@playwright/test';
 import {confirmPassAndPlay,createUser,loginAs,uniqueName} from '../frontends/portal/e2e/helpers';
 
 type Game = {id:string; name:string; version:number; renderer_type:string; allowed_player_counts:number[]; supported_match_kinds?:string[]};
-type OnlineMatch = {id:string; invite_code:string; status:string; move_count:number; turn_of_player_indices:number[]|null; players:{player_index:number;user_id:string}[]};
+type OnlineMatch = {id:string; invite_code:string; game_version:number; status:string; move_count:number; turn_of_player_indices:number[]|null; players:{player_index:number;user_id:string}[]};
 type Point = {x:number; y:number};
 type Control = Point & {label:string; selected:boolean};
 type Action = {kind:string; from?:Point; to?:Point; label?:string};
 type Issue = {kind:string; step:number; detail:string};
+type PointerStep = Point & {seat:0|1;label:string;outcome:'select'|'move';move?:Record<string,unknown>};
+type PointerScenario = {steps:PointerStep[]};
+type PointerResult = {step:number;point?:[number,number];hit?:boolean;passed:boolean};
 
 const catalogPath=process.env.E2E_GAME_CATALOG;
 if(!catalogPath)throw new Error('E2E_GAME_CATALOG must point to a versioned catalog snapshot');
@@ -69,21 +72,27 @@ async function drag(page:Page,touch:CDPSession|null,from:Point,to:Point){
   await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
 }
 
-const cases=games.flatMap(game=>(process.env.CHAOS_ALL_ROSTERS?game.allowed_player_counts:[Math.min(...game.allowed_player_counts)])
-  .map(players=>({game,players})));
+const scenarios:PointerScenario[]=process.env.CHAOS_POINTER_FILE
+  ?JSON.parse(fs.readFileSync(process.env.CHAOS_POINTER_FILE,'utf8')):[];
+const cases:{game:Game;players:number;scenario?:number}[]=games.flatMap(game=>[
+  ...(scenarios.length?[]:process.env.CHAOS_ALL_ROSTERS?game.allowed_player_counts:[Math.min(...game.allowed_player_counts)]).map(players=>({game,players})),
+  ...scenarios.map((_,scenario)=>({game,players:2,scenario})),
+]);
 
-for(const {game,players} of cases)test(`${game.name} [${game.id}@${game.version}] · ${players} players`,async({page:hostPage,context,request,baseURL,isMobile},info)=>{
+for(const {game,players,scenario} of cases)test(`${game.name} [${game.id}@${game.version}] · ${players} players${scenario===undefined?'':` · pointer ${scenario+1}`}`,async({page:hostPage,context,request,baseURL,isMobile},info)=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname)){
     throw new Error('Game chaos requires a disposable loopback server');
   }
   const origin=new URL(baseURL).origin;
   await context.route(url=>url.protocol.startsWith('http')&&url.origin!==origin,route=>route.abort());
-  const mode=(!game.supported_match_kinds||game.supported_match_kinds.includes('pass_and_play'))
+  const mode=scenario!==undefined?'online':(!game.supported_match_kinds||game.supported_match_kinds.includes('pass_and_play'))
     ?'pass':game.supported_match_kinds.includes('multiplayer')?'online':'computer';
   let page=hostPage, onlineMatch:OnlineMatch|undefined;
   const onlinePages=new Map<string,Page>();
   const onlineContexts:BrowserContext[]=[];
   const headers=(user:{id:string;password:string})=>({'X-User-Id':user.id,'X-User-Password':user.password});
+  const pointerPoints:PointerResult[]=[];
+  const pointerRequests:{page:Page;move:unknown}[]=[];
   const random=randomStream(seed);
   const pick=<T,>(items:T[])=>items[Math.floor(random()*items.length)];
   const actions:Action[]=[];
@@ -108,6 +117,9 @@ for(const {game,players} of cases)test(`${game.name} [${game.id}@${game.version}
     page.on('request',req=>{
       const path=new URL(req.url()).pathname;
       if(req.method()!=='POST')return;
+      if(scenario!==undefined&&onlineMatch&&path===`/matches/${onlineMatch.id}/moves`){
+        pointerRequests.push({page,move:req.postDataJSON().move});
+      }
       if(path==='/client-errors'){
         const {kind,message}=req.postDataJSON();
         if(['game_error','render_error','script_error','unhandled_rejection','unexpected_error'].includes(kind))issue(kind,message);
@@ -165,7 +177,7 @@ for(const {game,players} of cases)test(`${game.name} [${game.id}@${game.version}
       await expect(count).toHaveAttribute('aria-pressed','true');
     }
     if(mode==='online'){
-      await expect(page.getByTestId('play-pass')).toHaveCount(0);
+      if(scenario===undefined)await expect(page.getByTestId('play-pass')).toHaveCount(0);
       await expect(page.getByTestId('play-online')).toBeVisible();
       const created=await request.post('/matches',{headers:headers(owner),data:{game_id:game.id,target_player_count:players}});
       expect(created.ok(),await created.text()).toBeTruthy();
@@ -178,7 +190,7 @@ for(const {game,players} of cases)test(`${game.name} [${game.id}@${game.version}
         expect(joined.ok(),await joined.text()).toBeTruthy();
         onlineMatch=await joined.json();
         const peerContext=await context.browser()!.newContext({
-          baseURL,viewport:hostPage.viewportSize(),isMobile,hasTouch:isMobile,
+          ...devices[isMobile?'Pixel 7':'Desktop Chrome'],baseURL,serviceWorkers:'block',
         });
         onlineContexts.push(peerContext);
         await peerContext.route(url=>url.protocol.startsWith('http')&&url.origin!==origin,route=>route.abort());
@@ -217,8 +229,68 @@ for(const {game,players} of cases)test(`${game.name} [${game.id}@${game.version}
     if(process.env.CHAOS_CAPTURE_BOARD){
       await info.attach('initial-board.png',{body:await stage.screenshot(),contentType:'image/png'});
     }
+    if(scenario!==undefined){
+      const match=onlineMatch!;
+      const clientFor=(seat:number)=>onlinePages.get(match.players.find(player=>player.player_index===seat)!.user_id)!;
+      const readMatch=async()=>{
+        const response=await request.get(`/matches/${match.id}`,{headers:headers(owner),timeout:4000});
+        expect(response.ok(),'Read authoritative match').toBe(true);
+        return await response.json() as OnlineMatch;
+      };
+      const painted=async(count:number)=>Promise.all([...onlinePages.values()].map(client=>
+        expect(client.getByTestId('game-stage')).toHaveAttribute('data-painted-move-count',String(count),{timeout:8000})));
+      expect(match.game_version,'Match must pin the candidate version').toBe(game.version);
+      expect(match.move_count,'Start in a fresh two-player match').toBe(0);
+      await painted(0);
+      let count=0;
+      for(const [index,step] of scenarios[scenario].steps.entries()){
+        const result:PointerResult={step:index,passed:false};
+        pointerPoints.push(result);
+        page=clientFor(step.seat);
+        const current=await readMatch();
+        expect(current.move_count,'No unexpected move before input').toBe(count);
+        expect(current.turn_of_player_indices,'Requested seat must be on turn').toContain(step.seat);
+        const control=page.getByTestId('game-stage').getByRole('button',{name:step.label,exact:true});
+        await expect(control).toBeVisible({timeout:5000});
+        await expect(control).toBeEnabled({timeout:5000});
+        await control.scrollIntoViewIfNeeded({timeout:5000});
+        const hit=await control.evaluate((node,{x,y})=>{
+          const box=node.getBoundingClientRect();
+          const left=Math.max(0,box.left),right=Math.min(innerWidth,box.right);
+          const top=Math.max(0,box.top),bottom=Math.min(innerHeight,box.bottom);
+          if(right<=left||bottom<=top)throw new Error('Control has no viewport intersection');
+          const pixel=(start:number,end:number,fraction:number)=>{
+            const inset=Math.min(0.01,(end-start)/2);
+            return Math.min(end-inset,Math.max(start+inset,start+(end-start)*fraction));
+          };
+          const point:[number,number]=[pixel(left,right,x),pixel(top,bottom,y)];
+          return {point,over:node.contains(document.elementFromPoint(...point))};
+        },{x:step.x,y:step.y});
+        result.point=hit.point;
+        result.hit=hit.over;
+        expect(hit.over,`Point for ${step.label} is occluded`).toBe(true);
+        if(step.outcome==='select')await expect(control).not.toHaveAttribute('aria-selected','true');
+        const before=pointerRequests.length;
+        if(isMobile)await page.touchscreen.tap(...hit.point);
+        else await page.mouse.click(...hit.point);
+        if(step.outcome==='select'){
+          await expect(control).toHaveAttribute('aria-selected','true',{timeout:5000});
+          await page.waitForTimeout(500);
+          expect(pointerRequests.length,'Selection must not submit a move').toBe(before);
+          expect((await readMatch()).move_count).toBe(count);
+        }else{
+          count+=1;
+          await expect.poll(async()=>(await readMatch()).move_count,{timeout:8000}).toBe(count);
+          await painted(count);
+          expect(pointerRequests.length,'Exactly one move must be submitted per commit').toBe(before+1);
+          expect(pointerRequests[before].page===page,'The acting client must submit the move').toBe(true);
+          expect(pointerRequests[before].move,'Submitted move must match the scenario').toEqual(step.move);
+        }
+        result.passed=true;
+      }
+    }
     const touches=new Map<Page,CDPSession>();
-    for(let i=0;i<72;i++){
+    for(let i=0;scenario===undefined&&i<72;i++){
       if(matchStatus==='over')break;
       const nextPage=activePage();
       if(nextPage!==page){
@@ -302,6 +374,10 @@ for(const {game,players} of cases)test(`${game.name} [${game.id}@${game.version}
     }
     await Promise.all(pending);
     await Promise.all(onlineContexts.map(context=>context.close()));
+    if(scenario!==undefined){
+      await info.attach('pointer-replay.json',{body:JSON.stringify({project:info.project.name,scenario,points:pointerPoints,
+        error:issues.length?issues[0].detail.slice(0,800):null}),contentType:'application/json'});
+    }
     const result={game,project:info.project.name,players,seed,practiceSeed,viewport:page.viewportSize(),
       initialBoard,actions,offeredMoveCount,savedMoveCount,matchStatus,issues};
     await info.attach('chaos-replay.json',{body:JSON.stringify(result,null,2),contentType:'application/json'});

@@ -13,12 +13,14 @@ from pydantic import BaseModel, Field
 from starlette.responses import Response
 
 from game_platform import game_traces
+from game_platform.pointer_scenarios import PointerRun
 from game_platform.service import InvalidRequestError
 
 ISSUER = "https://token.actions.githubusercontent.com"
 AUDIENCE = "https://buildplay.fun/game-test/browser-audit"
 WORKFLOW = "yoav-zibin/course/.github/workflows/game-submission-browser.yml@refs/heads/main"
 PENDING = "browser_audit_pending"
+POINTER_PENDING = "browser_pointer_pending"
 RESULT = "browser_audit_result"
 SEED = 271828
 
@@ -31,15 +33,17 @@ def edit_audit_ref(store, game_id, version, inputs_hash):
     return store.ref(game_traces.TRACE_KIND, f"browser-edit:{game_id}:{version}:{inputs_hash}")
 
 
-def enqueue(store, row, *, body, version, runtime_schemas):
+def enqueue(store, row, *, body, version, runtime_schemas, pointer_scenarios=None):
     job = {
         "kind": PENDING, "submission_id": row["submission_id"], "inputs_hash": row["inputs_hash"],
         "game_id": body.get("game_id"), "version": version, "counts": body["allowed_player_counts"],
     }
     if runtime_schemas is not None:
         job["runtime_schemas"] = runtime_schemas
+    if pointer_scenarios:
+        job.update(kind=POINTER_PENDING, pointer_plan=game_traces.canonical_json(pointer_scenarios))
     store.raw_put(audit_ref(store, row["submission_id"]), job)
-    if job["game_id"] is not None:
+    if job["game_id"] is not None and not row.get("defer_publication"):
         store.raw_put(edit_audit_ref(store, job["game_id"], version, job["inputs_hash"]),
                       {"submission_id": row["submission_id"]})
 
@@ -49,10 +53,11 @@ def evidence(store, row, *, game_id, version=None):
     if (not job or job["game_id"] != game_id
             or (version is not None and job["version"] != version)):
         return {"state": "missing"}
-    if job["kind"] == PENDING:
-        return {"state": "pending", "submission_id": row["id"]}
+    plan = {"pointer_scenarios": json.loads(job["pointer_plan"])} if "pointer_plan" in job else {}
+    if job["kind"] in {PENDING, POINTER_PENDING}:
+        return {"state": "pending", "submission_id": row["id"], **plan}
     return {"state": job["state"], "submission_id": row["id"],
-            "run_id": job["run_id"], **json.loads(job["report"])}
+            **plan, "run_id": job["run_id"], **json.loads(job["report"])}
 
 
 def status_for(store, body, *, game_id, version=None):
@@ -87,6 +92,7 @@ def candidate(store, job):
     )
     return {
         "submission_id": job["submission_id"], "inputs_hash": job["inputs_hash"],
+        "pointer_scenarios": json.loads(job.get("pointer_plan", "[]")),
         "game": {
             "id": job["game_id"] or "submission-" + job["submission_id"],
             "version": job["version"], "name": body["name"], "description": body["description"],
@@ -95,6 +101,7 @@ def candidate(store, job):
             "all_state_public": body["all_state_public"], "allowed_player_counts": body["allowed_player_counts"],
             "public_rules_state": row.get("public_rules_state", False),
             "supported_match_kinds": body.get("supported_match_kinds"),
+            "match_display": body.get("match_display"),
             **({"pass_and_play_handoff": body["pass_and_play_handoff"]} if "pass_and_play_handoff" in body else {}),
             "allows_join_mid_match": body["allows_join_mid_match"],
             "allows_leave_mid_match": body["allows_leave_mid_match"],
@@ -164,12 +171,27 @@ class BrowserRun(BaseModel):
 class BrowserReport(BaseModel):
     inputs_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
     seed: int
-    runs: list[BrowserRun] = Field(min_length=2, max_length=20)
+    runs: list[BrowserRun] = Field(max_length=20)
     replays: list[dict] = Field(max_length=4)
+    pointer_runs: list[PointerRun] = Field(default_factory=list, max_length=4)
+
+
+def pointer_failed(job, runs):
+    scenarios = json.loads(job.get("pointer_plan", "[]"))
+    expected = {(project, index) for project in ("chromium", "mobile") for index in range(len(scenarios))}
+    if len(runs) != len(expected) or {(run.project, run.scenario) for run in runs} != expected:
+        raise HTTPException(422, "Incomplete pointer scenario matrix")
+    for run in runs:
+        count = len(scenarios[run.scenario]["steps"])
+        if (len(run.points) > count or [point.step for point in run.points] != list(range(len(run.points)))
+                or any(point.passed and (point.point is None or point.hit is not True) for point in run.points)
+                or (run.error is None and (len(run.points) != count or not all(point.passed for point in run.points)))):
+            raise HTTPException(422, "Invalid pointer scenario evidence")
+    return any(run.error is not None for run in runs)
 
 
 def available(job, now):
-    return (job.get("kind") == PENDING
+    return (job.get("kind") in {PENDING, POINTER_PENDING}
             and job.get("lease_until", 0) <= now and job.get("retry_after", 0) <= now)
 
 
@@ -211,16 +233,18 @@ def record_result(store, submission_id, report, run_id, *, lease_token=None):
                 raise HTTPException(409, "Browser audit lease expired")
         elif not available(job, now):
             raise HTTPException(409, "Browser audit is reserved for the VM worker")
-        expected = {(project, count) for project in ("chromium", "mobile") for count in job["counts"]}
+        expected = (set() if "pointer_plan" in job else
+                    {(project, count) for project in ("chromium", "mobile") for count in job["counts"]})
         actual = {(run.project, run.players) for run in report.runs}
         if report.seed != SEED or actual != expected or len(report.runs) != len(expected):
             raise HTTPException(422, "Incomplete browser audit")
         payload = json.dumps(report.model_dump(exclude={"inputs_hash"}), ensure_ascii=False)
         if len(payload.encode("utf-8")) > 200_000:
             raise HTTPException(413, "Browser audit report is too large")
-        failed = any(run.failed for run in report.runs)
-        if failed != bool(report.replays):
+        baseline_failed = any(run.failed for run in report.runs)
+        if baseline_failed != bool(report.replays):
             raise HTTPException(422, "Failed browser audit must include a replay")
+        failed = pointer_failed(job, report.pointer_runs) or baseline_failed
         job.pop("lease_token", None)
         job.pop("lease_until", None)
         job.pop("retry_after", None)
@@ -232,16 +256,22 @@ def make_router(platform_dependency, require_local):
     router = APIRouter(prefix="/game-test/browser-audit", include_in_schema=False)
 
     def store_of(request, platform):
-        if not request.app.state.browser_audit_enabled or not game_traces.traces_supported(platform._store):
+        state = request.app.state
+        if (not (state.browser_audit_enabled or state.pointer_audit_enabled)
+                or not game_traces.traces_supported(platform._store)):
             raise HTTPException(404, "Browser audit is disabled")
         return platform._store
+
+    def job_enabled(request, job):
+        state = request.app.state
+        return state.pointer_audit_enabled if "pointer_plan" in job else state.browser_audit_enabled
 
     @router.post("/status", dependencies=[Depends(require_local)])
     def status(payload: BrowserStatusRequest, request: Request, platform=Depends(platform_dependency)):
         store = store_of(request, platform)
         row = game_traces.submission_by_id(store, payload.submission_id)
         job = store.raw_get(audit_ref(store, row["id"])) if row else None
-        if job is None:
+        if job is None or not job_enabled(request, job):
             return {"state": "missing"}
         return evidence(store, row, game_id=job["game_id"])
 
@@ -249,24 +279,31 @@ def make_router(platform_dependency, require_local):
     def queue(request: Request, limit: int = Query(default=4, ge=1, le=48),
               platform=Depends(platform_dependency), run_id=Depends(worker_identity)):
         store = store_of(request, platform)
-        jobs = store._query(game_traces.TRACE_KIND, (("kind", "==", PENDING),), limit=limit)
+        kinds = ([POINTER_PENDING] if request.app.state.pointer_audit_enabled else []) + (
+            [PENDING] if request.app.state.browser_audit_enabled else [])
         now = time.time()
-        return {"submissions": [job["submission_id"] for doc in jobs
-                                if available(job := doc.to_dict(), now)]}
+        jobs = [job["submission_id"] for kind in kinds
+                for doc in store._query(game_traces.TRACE_KIND, (("kind", "==", kind),), limit=limit)
+                if available(job := doc.to_dict(), now)]
+        return {"submissions": jobs[:limit]}
 
     @router.get("/jobs/{submission_id}")
     def job(submission_id: str, request: Request, platform=Depends(platform_dependency),
             run_id=Depends(worker_identity)):
         store = store_of(request, platform)
         row = store.raw_get(audit_ref(store, submission_id))
-        if not row or not available(row, time.time()):
+        if not row or not job_enabled(request, row) or not available(row, time.time()):
             raise HTTPException(404, "No available browser audit")
         return candidate(store, row)
 
     @router.put("/jobs/{submission_id}", status_code=204)
     def complete(submission_id: str, report: BrowserReport, request: Request,
                  platform=Depends(platform_dependency), run_id=Depends(worker_identity)):
-        record_result(store_of(request, platform), submission_id, report, run_id)
+        store = store_of(request, platform)
+        job = store.raw_get(audit_ref(store, submission_id))
+        if not job or not job_enabled(request, job):
+            raise HTTPException(404, "No available browser audit")
+        record_result(store, submission_id, report, run_id)
         return Response(status_code=204)
 
     return router

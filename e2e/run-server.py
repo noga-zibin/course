@@ -18,10 +18,18 @@ if (config.server.host != "127.0.0.1" or config.firestore.enabled
         or config.auth.google.client_id):
     raise RuntimeError("Expected a disposable loopback configuration")
 
-if ready_file := os.environ.get("E2E_READY_FILE"):
+ready_file = os.environ.get("E2E_READY_FILE")
+match_seed = os.environ.get("E2E_MATCH_SEED")
+if ready_file or match_seed is not None:
     import uvicorn
 
+    original_run = uvicorn.run
+
     def run_with_ready_port(app, **options):
+        if match_seed is not None:
+            app.state.platform._new_seed = lambda: int(match_seed)
+        if not ready_file:
+            return original_run(app, **options)
         # Keep the reserved socket open throughout startup. A different
         # local server cannot take the port between discovery and launch.
         with socket.create_server(("127.0.0.1", 0), backlog=256) as listener:

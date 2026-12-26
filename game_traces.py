@@ -16,6 +16,8 @@ import sys
 import time
 from typing import Literal
 
+from game_platform.pointer_scenarios import PointerScenario
+
 TRACE_KIND = "game_test_traces"
 CHUNK_CHARS = 180_000
 MAX_MOVES_PER_MATCH = 1000
@@ -177,7 +179,7 @@ def submission_by_id(store, submission_id):
 
 def record_submission(store, *, game_name, body_dict, browser_version=None, runtime_schemas=None,
                       public_rules_state=False, ui_required=False, defer_publication=False, target_revision=None,
-                      build_id=None):
+                      build_id=None, pointer_scenarios=None):
     """Step 1: store the exact import payload under test, chunked like a
     game body, and return the submission row."""
     submission_id = secrets.token_hex(16)
@@ -198,6 +200,8 @@ def record_submission(store, *, game_name, body_dict, browser_version=None, runt
         row["public_rules_state"] = True
     if ui_required:
         row["ui_required"] = True
+    if pointer_scenarios:
+        row["pointer_scenarios_required"] = True
     if defer_publication:
         row["defer_publication"] = True
         row["target_revision"] = target_revision
@@ -217,7 +221,8 @@ def record_submission(store, *, game_name, body_dict, browser_version=None, runt
                           {"submission_id": submission_id})
         if browser_version is not None:
             from game_platform.game_browser_audit import enqueue
-            enqueue(store, row, body=body_dict, version=browser_version, runtime_schemas=runtime_schemas)
+            enqueue(store, row, body=body_dict, version=browser_version, runtime_schemas=runtime_schemas,
+                    pointer_scenarios=pointer_scenarios)
     return {"id": submission_id, **row}
 
 
@@ -1100,6 +1105,7 @@ def make_router(platform_dependency, require_local):
         body: dict
         defer_publication: bool = Field(default=False, strict=True)
         build_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+        pointer_scenarios: list[PointerScenario] = Field(default_factory=list, max_length=2)
 
     class PublishIn(BaseModel, extra="forbid"):
         submission_id: str = Field(pattern=r"^[0-9a-f]{32}$")
@@ -1108,6 +1114,7 @@ def make_router(platform_dependency, require_local):
     class ServerCheckIn(BaseModel):
         submission_id: str
         regressions: list[ReplayPath] | None = Field(default=None, max_length=MAX_REGRESSIONS)
+        pointer_status: bool = Field(default=False, strict=True)
 
     class MoveIn(BaseModel):
         submission_id: str
@@ -1204,6 +1211,15 @@ def make_router(platform_dependency, require_local):
 
     @router.post("/game-test/submissions", status_code=201, dependencies=[Depends(validation_slot)])
     def submit_inputs(request: Request, payload: SubmissionIn, platform=Depends(platform_dependency)):
+        """Stage a candidate. Deferred two-player multiplayer edits may include up to two ordered pointer scenarios.
+
+        Each step uses an exact English board button label and a point normalized to its viewport-clipped bounds.
+        The runner starts a fresh match per scenario and device; use earlier legal moves to set up later steps.
+        A select step requires an unselected control to become selected without a move; a move step requires the
+        supplied move and the resulting move count rendered by both clients. A blocked point fails, with no fallback.
+        Poll POST /game-test/server-check with submission_id and pointer_status: true for the two browser results.
+        The same submission must pass before deferred publication; existing server, play and review checks still apply.
+        """
         store = store_of(platform)
         try:
             model = GameImport if payload.body.get("game_id") else GameSubmission
@@ -1218,6 +1234,14 @@ def make_router(platform_dependency, require_local):
         target = game_edit_target(platform, body.game_id) if body.game_id else None
         if payload.build_id and (not payload.defer_publication or payload.game_name != body.name):
             raise HTTPException(422, "Build requires deferred review of the named candidate")
+        scenarios = [scenario.model_dump() for scenario in payload.pointer_scenarios]
+        if scenarios:
+            if not payload.defer_publication or not target or 2 not in mode_player_counts(body, MODE_MULTIPLAYER):
+                raise HTTPException(422, "Pointer scenarios require a deferred edit supporting two-player multiplayer")
+            if len(canonical_json(scenarios).encode()) > 8192:
+                raise HTTPException(422, "Pointer scenarios exceed 8192 bytes")
+            if not request.app.state.pointer_audit_enabled:
+                raise HTTPException(503, "The browser audit is unavailable")
         verified = (verify_submission(body, capture_regressions=True)
                     if payload.defer_publication else verify_submission(body))
         row = record_submission(
@@ -1229,6 +1253,8 @@ def make_router(platform_dependency, require_local):
             defer_publication=payload.defer_publication,
             build_id=payload.build_id,
             target_revision=[target.version, _iso(target.updated_at)] if target else None,
+            browser_version=target.version + 1 if scenarios and target is not None else None,
+            pointer_scenarios=scenarios,
         )
         return {
             "submission_id": row["id"],
@@ -1280,8 +1306,15 @@ def make_router(platform_dependency, require_local):
 
     @router.post("/game-test/server-check", dependencies=[Depends(validation_slot)])
     def server_check(request: Request, payload: ServerCheckIn, platform=Depends(platform_dependency)):
+        """Run server checks, or read the pointer audit for this submission with pointer_status: true."""
         store = store_of(platform)
         row = require_submission(store, payload.submission_id)
+        if payload.pointer_status:
+            from game_platform.game_browser_audit import evidence
+
+            if payload.regressions is not None or not row.get("pointer_scenarios_required"):
+                raise HTTPException(422, "Pointer status requires a submission with pointer scenarios and no regressions")
+            return evidence(store, row, game_id=row["game_id"])
         body = stored_body(store, row)
         if payload.regressions is None:
             report = run_server_checks_subprocess(body)
@@ -1342,6 +1375,11 @@ def make_router(platform_dependency, require_local):
                     # A retry may see the new target revision after a successful edit.
                     return {"status": "published", "game_id": row["game_id"],
                             "version": row["version"], "name": body.name}
+                if submission.get("pointer_scenarios_required"):
+                    from game_platform.game_browser_audit import evidence
+
+                    if evidence(store, submission, game_id=submission["game_id"])["state"] != "passed":
+                        raise HTTPException(409, "Requested pointer scenarios must pass on this submission before publication")
         target = None
         if body.game_id:
             target = game_edit_target(platform, body.game_id)

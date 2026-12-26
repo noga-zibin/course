@@ -19,7 +19,7 @@ from typing import get_args
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from game_platform.agent_content import document as reference_document, prompt as agent_text
 from game_platform.agent_usage import UNAVAILABLE, UsageContext
@@ -51,6 +51,7 @@ from game_platform.game_ui_actions import offered_events
 from game_platform.i18n import LOCALE_CODES
 from game_platform.match_display import MatchDisplay
 from game_platform.observability import log_event
+from game_platform.pointer_scenarios import PointerScenario
 from game_platform.report_build import BuildDeleted, ReportBuild
 from game_platform.service import InvalidRequestError
 from game_platform.ui_authoring import MAX_PLAY_EVENTS
@@ -593,7 +594,17 @@ TOOLS = [
              "properties": {key: {"type": "array", "items": {"type": "string"}}
                             for key in ("metadata", "captions", "client")},
          }}}),
-    tool("test_game_draft", "Run test_game on the current draft and advance guided play until a decision is needed."),
+    tool("test_game_draft", "Test the draft. For a two-player multiplayer edit, optionally require one or two "
+         "browser pointer scenarios before publication. Each is {steps:[{seat,label,x,y,outcome,move?}]}. "
+         "Use seat 0 or 1, an exact English board button label and normalized coordinates (0.5,0.5 is center). "
+         "Use outcome select for aria-selected without a move; for outcome move include the exact expected move "
+         "object. Set up positions using preceding move steps. End each scenario with a move (max 8 steps). "
+         "Keep the same requirements when correcting the candidate; omit the list to reuse it.",
+         {"pointer_scenarios": {"type": "array", "minItems": 1, "maxItems": 2,
+                                "items": {"type": "object", "additionalProperties": True}}},
+         optional=("pointer_scenarios",)),
+    tool("pointer_scenario_status", "Read the exact tested edit's desktop mouse and mobile web touch results. "
+         "After a pass, continue play_game to finish the existing review and publication flow."),
 ]
 
 
@@ -971,11 +982,12 @@ class BuildAgent:
             return (DOC_ROOT / name).read_text() if name.endswith(".json") else reference_document(name)
         raise BuildError("Unknown authoring document.")
 
-    def stage_tests(self, body, stage, regressions=None, build_id=None):
+    def stage_tests(self, body, stage, regressions=None, build_id=None, *, pointer_scenarios=None):
         stage("validating")
         tested = self.game_api("/game-test/submissions",
                                body={"game_name": body.name, "defer_publication": True,
                                      "body": body.model_dump(exclude_none=True),
+                                     **({"pointer_scenarios": pointer_scenarios} if pointer_scenarios else {}),
                                      **({"build_id": build_id} if build_id else {})})
         if tested["inputs_hash"] != digest(body.model_dump()):
             raise BuildError("The submitted package differs from the tested candidate.")
@@ -1183,6 +1195,7 @@ class BuildAgent:
                                      {"summary": {"type": "string", "minLength": 5, "maxLength": 500}}))
         attempts = 0
         tested = None
+        pointer_scenarios = []
         play_progress = {}
         guided_restarts = {}
         accepted_play_events = 0
@@ -1302,6 +1315,7 @@ class BuildAgent:
         def call_tool(name, args, *, collecting=False):
             nonlocal snapshots, rehearsed_key, visual_key, candidate, proposal_checked
             nonlocal attempts, tested, draft, last_error, rehearsal, rehearsals, play_progress, accepted_play_events
+            nonlocal pointer_scenarios
             check_time()
             check_play_size = False
             pending_submission = None
@@ -1493,9 +1507,20 @@ class BuildAgent:
                     self.check_candidate_fields(updated)
                     draft, tested = updated, None
                     return {"remaining_locales": sorted(locales - translations.keys())}
+                if name == "pointer_scenario_status":
+                    if not tested or not pointer_scenarios:
+                        raise BuildError("Stage a draft with pointer scenarios first.")
+                    return self.game_api("/game-test/server-check", body={**tested, "pointer_status": True})
                 if name == "test_game_draft":
                     if not draft:
                         raise BuildError("Save draft fields before testing the draft.")
+                    if "pointer_scenarios" in args:
+                        if not game_id or not 1 <= len(args["pointer_scenarios"]) <= 2:
+                            raise BuildError("Set one or two pointer scenarios on an existing game edit.")
+                        requested = [scenario.model_dump() for scenario in
+                                     TypeAdapter(list[PointerScenario]).validate_python(args["pointer_scenarios"])]
+                        if requested != pointer_scenarios:
+                            pointer_scenarios, tested = requested, None
                     name, args = "test_game", {"package": draft}
                 if name == "test_game":
                     self.check_candidate_fields(args["package"])
@@ -1549,7 +1574,8 @@ class BuildAgent:
                         if pending_submission is None:
                             raise BuildError("Run test_game with the candidate first.")
                         check_time()
-                        tested = self.stage_tests(pending_submission, stage, walk_regressions, row.get("id"))
+                        tested = self.stage_tests(pending_submission, stage, walk_regressions, row.get("id"),
+                                                  **({"pointer_scenarios": pointer_scenarios} if pointer_scenarios else {}))
                     stage("play_tests", submission_id=tested["submission_id"])
                     progress = (self.play_suggested(tested) if name == "play_suggested"
                                 else self.play_events(tested, args))
@@ -1565,6 +1591,11 @@ class BuildAgent:
                 # Scenario counts for smaller checklists require a submission.
                 defer = check_play_size and len(team.plan["mechanics"]) >= 12
                 report = None if defer else read_play()
+                if pointer_scenarios and report and report["status"] == "review":
+                    audit = self.game_api("/game-test/server-check", body={**tested, "pointer_status": True})
+                    report["pointer_audit"] = audit
+                    if audit["state"] != "passed":
+                        return report
                 if (defer or report["status"] == "review" or
                         (check_play_size and report["status"] == "playing" and report.get("scenario_count", 0) >= 12)):
                     fingerprint = digest(candidate)
