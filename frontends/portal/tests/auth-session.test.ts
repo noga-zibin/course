@@ -6,6 +6,8 @@ import {AccountRepository} from '../src/core/repository';
 import {rulesSource} from '../src/game/runtimeSource';
 import {createCredentialVault} from '../src/platform/credential-vault';
 import {ACCOUNTS_KEY,CURRENT_KEY,loadSavedLogin} from '../src/platform/credentials';
+import {accountStorageKey} from '../src/core/account-data';
+import {accountOverflowMarker} from '../src/platform/account-overflow';
 import {exclusive} from '../src/platform/storage';
 import {InactiveSignInError} from '../src/core/api';
 import {diagnosticSnapshot} from '../src/core/diagnostics';
@@ -351,11 +353,14 @@ test('an unavailable selection cannot restore a different saved login or undo lo
   } finally { f.restore(); }
 });
 
-test('cookie recovery releases the write lock when the overflow read stalls', async t => {
+for (const marker of [undefined,accountOverflowMarker]) test(
+  `cookie recovery releases the write lock when the overflow read stalls (${marker?'existing marker':'missing marker'})`, async t => {
   t.mock.timers.enable({apis:['setTimeout']});
   const f=fixture(url=>url.pathname==='/auth/browser-session/restore'?accounts[0]:undefined);
   delete f.saved[ACCOUNTS_KEY];
   delete f.saved[CURRENT_KEY];
+  const snapshotKey=accountStorageKey(base,accounts[0].id);
+  if(marker)f.saved[snapshotKey]=marker;
   let opens=0;
   let writeTail=Promise.resolve();
   const globals={
@@ -389,6 +394,7 @@ test('cookie recovery releases the write lock when the overflow read stalls', as
     assert.equal(finished,true,'recovery and the next write should both finish');
     assert.equal(f.saved[ACCOUNTS_KEY],undefined);
     assert.equal(f.saved[CURRENT_KEY],undefined);
+    assert.equal(f.saved[snapshotKey],marker);
   } finally {
     for(const [key,descriptor] of descriptors){
       if(descriptor)Object.defineProperty(globalThis,key,descriptor);

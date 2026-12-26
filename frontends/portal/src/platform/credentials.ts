@@ -65,11 +65,15 @@ export async function saveAccounts(accounts: Account[], _base?: string): Promise
 
 const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
-async function readRecoverySnapshot(key: string) {
+async function needsRecoverySnapshotMarker(key: string) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
-      readOverflowAccount(key).catch(() => null),
+      storage.getItem(key).then(async value => {
+        if (value !== null) return false;
+        const snapshot = await readOverflowAccount(key).catch(() => null);
+        return typeof snapshot === 'string';
+      }),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error('Saved account data did not respond.')), 4000);
       }),
@@ -124,12 +128,9 @@ export async function loadSavedLogin(base?: string, allowRecovery = true): Promi
         // Erasing the primary store can also lose the pointer to an intact
         // overflow save. Only reconnect the recovered account's own snapshot.
         const key = accountStorageKey(base,account.id);
-        if (await storage.getItem(key) === null) {
-          // A stalled read must release the shared storage lock. Keep the login
-          // unpublished so a retry can recover the existing save intact.
-          const snapshot = await readRecoverySnapshot(key);
-          if (typeof snapshot === 'string') await storage.setItem(key,accountOverflowMarker);
-        }
+        // Reading an existing marker can also stall in IndexedDB. Keep the
+        // login unpublished and release the shared lock if either read stalls.
+        if (await needsRecoverySnapshotMarker(key)) await storage.setItem(key,accountOverflowMarker);
         if (await loadCurrentAccount(base) !== null || await storage.getItem(ACCOUNTS_KEY) !== null) return false;
         await storage.setItem(ACCOUNTS_KEY, JSON.stringify(cleanAccounts([account])));
         await storage.setItem(CURRENT_KEY, account.id);
