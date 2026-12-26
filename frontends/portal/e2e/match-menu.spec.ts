@@ -444,6 +444,9 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
   const host=await createUser(request,uniqueName('Menu lobby host')),guest=await createUser(request,uniqueName('Menu lobby guest'));
   await loginAs(page,host);
   const invite=await openPlayOption(page,gameId,'online');
+  await showFully(page.getByTestId('game-leaderboard'));
+  await page.screenshot({path:info.outputPath('match-menu-lobby-leaderboard.png')});
+  await showFully(invite);
   const created=page.waitForResponse(response=>new URL(response.url()).pathname==='/matches'&&response.request().method()==='POST');
   await invite.click();
   const share=page.getByRole('button',{name:'Share link',exact:true});
@@ -459,6 +462,8 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
   await expect(seats).toBeInViewport({ratio:1});
   await expect(page.getByTestId('match-menu-button')).toBeVisible();await expect(page.getByRole('button',{name:'Start match',exact:true})).toHaveCount(0);
   await expect(page.getByTestId('match-menu-button')).toHaveAccessibleName('Menu');
+  await expect(share).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('match-menu-host-waiting.png')});
   const guestContext=await browser.newContext({baseURL,viewport:page.viewportSize()});
   try{
     const guestPage=await guestContext.newPage();await loginAs(guestPage,guest);await guestPage.goto(`/portal#match=${match.id}`);
@@ -467,6 +472,7 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
     await showFully(guestPage.getByText('Friends who open this link join an available seat or watch the match.',{exact:true}));
     await join.scrollIntoViewIfNeeded();
     await expect(join).toBeInViewport({ratio:1});
+    await guestPage.screenshot({path:info.outputPath('match-menu-guest-join.png')});
     await join.click();
     for(const playerPage of [page,guestPage]){
       await expect(playerPage.getByTestId('game-stage')).toBeVisible();await expect(playerPage.getByTestId('drawer-items')).toHaveCount(0);
@@ -494,6 +500,10 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
     const started=await current.json();
     const hostSeat=started.players.find((player:{user_id:string})=>player.user_id===host.id);
     const hostStarts=started.turn_of_player_indices.includes(hostSeat.player_index);
+    const firstPlayer=hostStarts?page:guestPage;
+    await expect(firstPlayer.getByRole('button',{name:'Cell 1',exact:true})).toBeEnabled();
+    await expect(firstPlayer.getByRole('button',{name:'Cell 9',exact:true})).toBeInViewport({ratio:1});
+    await firstPlayer.screenshot({path:info.outputPath('match-menu-opening-turn.png')});
     if(!hostStarts){
       await guestPage.getByRole('button',{name:'Cell 1',exact:true}).click();
       await expectPaintedMarks(page,1);
@@ -549,6 +559,7 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
     await expect(chat.getByRole('button',{name:'Laugh',exact:true})).toBeEnabled();
     await expect(composer).toBeInViewport({ratio:1});
     await expect(send).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('phone-match-chat-reactions.png')});
     await page.keyboard.press('Enter');
     await expect(chat.getByTestId('reaction-picker')).toHaveCount(0);
 
@@ -633,6 +644,7 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
     await leave.click();
     const leaveDialog=page.getByRole('dialog',{name:'Resign this match?',exact:true});
     await expect(leaveDialog.getByRole('button',{name:'Preview leaving',exact:true})).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('match-menu-preview-leaving.png')});
     await page.getByRole('button',{name:'Close dialog',exact:true}).click();
     await expect(matchDetails(page).getByRole('button',{name:'Resign',exact:true})).toBeVisible();
     await page.getByRole('button',{name:'Close dialog',exact:true}).click();
@@ -643,8 +655,12 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
     await open.scrollIntoViewIfNeeded();
     await expect(open).toBeInViewport({ratio:1});
     await page.goto('/portal#local');await page.getByRole('button',{name:'Pass and play',exact:true}).click();
+    await capturePassAndPlaySetup(page,info.outputPath('match-menu-local-setup.png'));
     await confirmPassAndPlay(page);
     await expect(page.getByTestId('match-menu-button')).toHaveAttribute('aria-expanded','false');await expect(matchMenu(page)).toHaveCount(0);
+    await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeEnabled();
+    await expect(page.getByRole('button',{name:'Cell 9',exact:true})).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('match-menu-local-opening-board.png')});
   }finally{await guestContext.close();}
 });
 
