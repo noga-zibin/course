@@ -1406,6 +1406,10 @@ test('retrying a match invitation clears the admission error',async({page,reques
   }),{times:1});
   await page.goto(`/match/${match.invite_code}`);
   await expect(notice).toBeVisible();
+  const consent=page.getByRole('dialog',{name:'Send automatic error reports?',exact:true});
+  await consent.getByRole('button',{name:'Don’t send',exact:true}).click();
+  await expect(consent).toBeHidden();
+  await expect(notice).toBeVisible();
   await page.getByRole('button',{name:'Join match',exact:true}).click();
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeEnabled();
   await expect(notice).toHaveCount(0);
