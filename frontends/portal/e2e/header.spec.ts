@@ -586,18 +586,26 @@ test('game details and browsing share the left drawer without a full-screen butt
   await loginAs(page,player);
   await stubAccountCatalog(page.context());
   for(const width of [320,390,1440]){
+    const title=page.getByTestId('game-detail-scroll').getByRole('heading',{name,exact:true});
     await page.setViewportSize({width,height:844});await page.goto(`/portal#game=${id}`)
-      .then(()=>expect(page.getByTestId('game-detail-scroll').getByRole('heading',{name,exact:true})).toBeVisible());
+      .then(()=>expect(title).toBeVisible());
     const menu=page.getByTestId('match-menu-button'),focus=page.getByTestId('match-focus-button');
     await expect(page.getByTestId('header-games')).toHaveCount(0);
     await expect(focus).toHaveCount(0);
+    await showFully(page.getByTestId('game-leaderboard'));
+    await page.screenshot({path:info.outputPath(`drawer-game-leaderboard-${width}.png`)});
     if(width<1440){
       await showFully(page.getByTestId('play-online').getByRole('button',{name:'Invite your friends to play',exact:true}));
+    }else{
+      await showFully(title);
     }
     await menu.click();
     const games=page.getByTestId('header-games'),matches=page.getByTestId('header-matches');
     const box=(await games.boundingBox())!;expect(box.x).toBeLessThan(60);
     expect(box.y+box.height).toBeLessThanOrEqual((await matches.boundingBox())!.y);
+    await expect(games).toBeInViewport({ratio:1});
+    await expect(matches).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath(`drawer-over-game-details-${width}.png`)});
     await matches.click();await expect(page).toHaveURL(/#matches$/);
     await menu.click();await expect(matches).toHaveAttribute('aria-current','page');
     await page.getByTestId('header-chats').click();await page.getByTestId('chat-calls').click();await expect(page).toHaveURL(/#calls$/);
@@ -617,6 +625,10 @@ test('game details and browsing share the left drawer without a full-screen butt
     }
     if(width<1440){
       await showFully(page.getByRole('dialog').getByRole('button',{name:'Request account deletion',exact:true}));
+      const previews=page.getByRole('switch',{name:'Show message previews',exact:true});
+      await showFully(previews);
+      await expect(page.getByText('Show message previews',{exact:true})).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath(`drawer-account-previews-${width}.png`)});
     }
     await closeTopDialog(page);
     await page.getByTestId('toolbar-brand').click().then(()=>waitForAccountCatalog(page));await expect(page.getByRole('combobox',{name:'Search games',exact:true})).toBeVisible();
