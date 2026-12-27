@@ -64,7 +64,7 @@ test('the mobile login dialog can send a bug report while signed out', async ({p
   await expect(bug).toBeVisible();
 });
 
-test('Google sign-in can recover when its script initially fails to load', async ({page}) => {
+test('Google sign-in can recover when its script initially fails to load', async ({page}, info) => {
   await page.route('**/auth/config', route => route.fulfill({json: {google_client_id: 'fixture-client'}}));
   let loads = 0;
   await page.route('https://accounts.google.com/gsi/client**', route => ++loads === 1 ? route.abort() : route.fulfill({
@@ -77,10 +77,14 @@ test('Google sign-in can recover when its script initially fails to load', async
   }));
   await page.goto('/');
   const login = page.getByRole('dialog', {name: 'Log in', exact: true});
-  await expect(login.getByText('Could not load Google sign-in. Check your connection.')).toBeVisible();
-  await login.getByRole('button', {name: 'Retry', exact: true}).click();
-  await expect(login.getByRole('button', {name: 'Test Google sign-in', exact: true})).toBeVisible();
+  const retry = login.getByRole('button', {name: 'Retry', exact: true});
+  await expect(login.getByText('Could not load Google sign-in. Check your connection.')).toBeInViewport({ratio:1});
+  await expect(retry).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('google-script-error-and-retry.png')});
+  await retry.click();
+  await expect(login.getByRole('button', {name: 'Test Google sign-in', exact: true})).toBeInViewport({ratio:1});
   await expect(login.getByRole('alert')).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('google-script-recovered.png')});
   expect(loads).toBe(2);
 });
 
@@ -132,7 +136,7 @@ test('login providers keep a common icon column and centered labels when resized
   }
 });
 
-test('choosing a login method on a phone brings its fields and actions into view',async({page})=>{
+test('choosing a login method on a phone brings its fields and actions into view',async({page},info)=>{
   await page.setViewportSize({width:375,height:740});
   await verifiedSignInFixtures(page,[]);
   await page.route('**/auth/config',route=>route.fulfill({
@@ -148,8 +152,14 @@ test('choosing a login method on a phone brings its fields and actions into view
     await page.goto('/',{waitUntil:'commit'});
     const login=page.getByRole('dialog',{name:'Log in',exact:true});
     await expect(login.getByRole('button',{name:'Test Google sign-in'})).toBeVisible();
+    await expect(login.getByRole('button',{name:'Continue with: Email',exact:true})).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('phone-login-ready.png')});
     await page.getByRole('button',{name:'More options',exact:true}).click();
-    for(const [method,action] of [['Email','Email me a sign-in link'],['Phone number','Send code'],['Guest','Continue as guest']]){
+    for(const [method,action,checkpoint] of [
+      ['Email','Email me a sign-in link','email'],
+      ['Phone number','Send code','phone'],
+      ['Guest','Continue as guest','guest'],
+    ]){
       await login.getByRole('button',{name:method==='Guest'?'Play as guest':'Continue with: '+method,exact:true}).click();
       if(method==='Phone number'){
         await expect(login.getByRole('textbox',{name:'Phone number'})).toBeVisible();
@@ -157,9 +167,11 @@ test('choosing a login method on a phone brings its fields and actions into view
         await expect(country).toHaveCount(0);
         releaseSite();
         await expect(country).toBeVisible();
+        await expect(country).toBeInViewport({ratio:1});
       }
       await expect(login.getByRole('button',{name:action,exact:true})).toBeInViewport({ratio:1});
       await expect(login.getByRole('textbox')).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath(`phone-login-${checkpoint}-form.png`)});
     }
   } finally {
     releaseSite();
@@ -172,7 +184,11 @@ test('a wrong code shows the correction beside the phone-sized login form',async
   await page.route('**/auth/email/start',route=>route.fulfill({json:{verification_id:'fixture-code'}}));
   await page.route('**/auth/email/verify',route=>route.fulfill({status:400,json:{code:'wrong_code',detail:'wrong code'}}));
   await page.goto('/');
-  await page.getByRole('button',{name:'Continue with: Email',exact:true}).click();
+  const emailOption=page.getByRole('button',{name:'Continue with: Email',exact:true});
+  await expect(emailOption).toBeInViewport({ratio:1});
+  await expect(page.getByRole('button',{name:'Test Google sign-in',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('wrong-code-login-options.png')});
+  await emailOption.click();
   await page.getByRole('textbox',{name:'Email',exact:true}).fill('player@example.test');
   await page.getByRole('button',{name:'Send code',exact:true}).click();
   const code=page.getByRole('textbox',{name:'Verification code',exact:true});
@@ -186,6 +202,8 @@ test('a wrong code shows the correction beside the phone-sized login form',async
   await page.screenshot({path:info.outputPath('wrong-code-inline.png')});
   await code.fill('222222');
   await expect(error).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Verify',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('wrong-code-corrected.png')});
 });
 
 test('a sign-in link confirmation belongs only to the address that requested it',async({page},info)=>{
@@ -636,7 +654,7 @@ test('switching saved accounts requires logout and explicit signed-out state sur
   await expect(page.getByRole('button',{name:`Sign in as ${alice.display_name}`,exact:true})).toHaveCount(0);
 });
 
-test('app login confirms the selected account and leaves a direct return link', async ({page, request}) => {
+test('app login confirms the selected account and leaves a direct return link', async ({page, request}, info) => {
   const verifier = randomBytes(32).toString('hex');
   const challenge = createHash('sha256').update(verifier).digest('hex');
   const started = await request.post('/auth/app-sessions?browser_only=1', {data: {challenge}});
@@ -653,9 +671,12 @@ test('app login confirms the selected account and leaves a direct return link', 
   const login = new URL(loginUrl);
   login.hash += '&invite=app-login-match-invite';
   await page.goto(login.pathname + login.hash);
+  const google = page.getByRole('button', {name: 'Test Google sign-in', exact: true});
+  await expect(google).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('app-login-options.png')});
   await page.evaluate(id => { (window as any).__testGoogle.token = id; }, user.id);
   const signup = page.waitForRequest(req => req.method()==='POST' && new URL(req.url()).pathname==='/auth/google');
-  await page.getByRole('button', {name: 'Test Google sign-in', exact: true}).click().then(()=>waitForAccountCatalog(page));
+  await google.click().then(()=>waitForAccountCatalog(page));
   expect((await signup).postDataJSON().invite_token).toBe('app-login-match-invite');
   const confirm = page.getByRole('button', {name: `Continue as ${user.display_name}`, exact: true});
   await expect(confirm).toBeVisible();
@@ -663,6 +684,7 @@ test('app login confirms the selected account and leaves a direct return link', 
   await expect(page.getByTestId('daily-seed-play')).toBeVisible();
   await expect(page.getByText('Loading games…',{exact:true})).toHaveCount(0);
   expect(confirmations).toBe(0);
+  await page.screenshot({path:info.outputPath('app-login-confirm-account.png')});
 
   await confirm.click();
   const link = page.getByRole('link', {name: 'Open BuildPlay', exact: true});
@@ -670,6 +692,7 @@ test('app login confirms the selected account and leaves a direct return link', 
   await expect(link).toBeInViewport({ratio:1});
   await expect(link).not.toHaveAttribute('target', '_blank');
   expect(confirmations).toBe(1);
+  await page.screenshot({path:info.outputPath('app-login-return-link.png')});
   const callback = new URL((await link.getAttribute('href'))!);
   expect(callback.protocol).toBe('buildplay:');
   expect(callback.hostname).toBe('auth');
@@ -900,7 +923,11 @@ test('relay delivery guidance appears only for an active Apple relay code reques
   await page.route('**/auth/email/start', route => route.fulfill({json: {verification_id: 'fixture-verification'}}));
   await page.goto('/');
   const login = page.getByRole('dialog', {name: 'Log in', exact: true});
-  await login.getByRole('button', {name: 'Continue with: Email', exact: true}).click();
+  const emailOption = login.getByRole('button', {name: 'Continue with: Email', exact: true});
+  await expect(emailOption).toBeInViewport({ratio:1});
+  await expect(login.getByRole('button',{name:'Test Google sign-in',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('relay-login-options.png')});
+  await emailOption.click();
   const email = login.getByRole('textbox', {name: 'Email', exact: true});
   const send = login.getByRole('button', {name: 'Send code', exact: true});
   const hint = login.getByText(/inbox and spam folder where Apple forwards/);
