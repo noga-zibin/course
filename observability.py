@@ -674,7 +674,7 @@ class Monitor:
         self.count("gameplay_prolonged_retries")
         log_event(
             "gameplay_retry_wait", "A gameplay request spent more than five seconds retrying admission",
-            level=logging.WARNING, alert="minor" if self.may_alert("gameplay_retry_wait") else None,
+            level=logging.WARNING,
             admission_request_id=admission_request_id, operation=operation, platform=platform,
             retry_count=retry_count, wait_ms=wait_ms,
         )

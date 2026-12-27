@@ -50,6 +50,7 @@ def built() -> dict[str, dict[str, Any]]:
 def test_minor_alerts_only_email_and_major_alerts_also_page() -> None:
     result = built()
     assert result["log-minor.json"]["notificationChannels"] == MINOR
+    assert result["log-gameplay-retry.json"]["notificationChannels"] == MINOR
     assert result["log-major.json"]["notificationChannels"] == MAJOR
     for name, tier in [("memory-high", "minor"), ("cpu-high", "minor"), ("disk-high", "minor"),
                        ("memory-critical", "major"), ("cpu-critical", "major"), ("disk-critical", "major"),
@@ -78,6 +79,9 @@ def test_the_log_policies_match_the_servers_alert_field_and_log_name() -> None:
     minor, major = built()["log-minor.json"], built()["log-major.json"]
     assert minor["conditions"][0]["conditionMatchedLog"]["filter"] == 'log_id("game_platform") AND jsonPayload.alert="minor"'
     assert major["conditions"][0]["conditionMatchedLog"]["filter"] == 'log_id("game_platform") AND jsonPayload.alert="major"'
+    assert built()["log-gameplay-retry.json"]["conditions"][0]["conditionMatchedLog"]["filter"] == (
+        'log_id("game_platform") AND jsonPayload.event="gameplay_retry_wait"'
+    )
     # a page may repeat sooner than an email
     assert int(major["alertStrategy"]["notificationRateLimit"]["period"][:-1]) < int(
         minor["alertStrategy"]["notificationRateLimit"]["period"][:-1])
@@ -388,7 +392,7 @@ def test_setup_makes_a_channel_per_admin_and_emails_all_of_them(tmp_path: Path) 
     assert made["log-minor.json"]["notificationChannels"] == emails
     assert made["log-major.json"]["notificationChannels"] == emails  # with nothing else, a major alert still emails them
     assert "major alerts only send email" in output  # and the script says so
-    assert len([c for c in calls if "policies create" in c]) == 9
+    assert len([c for c in calls if "policies create" in c]) == 10
 
 
 def test_setup_adds_text_and_pagerduty_for_major_alerts_only(tmp_path: Path) -> None:

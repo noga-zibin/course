@@ -73,6 +73,26 @@ def _log_policy(tier: str, channels: list[str]) -> dict[str, Any]:
     }
 
 
+def gameplay_retry_policy(channels: list[str]) -> dict[str, Any]:
+    title = "BuildPlay: gameplay retries exceeded five seconds"
+    return {
+        "displayName": title,
+        "documentation": _documentation(
+            title, "A player waited more than five seconds after an API admission refusal. "
+            "Filter Cloud Logging for `jsonPayload.event=\"gameplay_retry_wait\"` to see "
+            "the operation, platform, retry count, and elapsed wait.",
+        ),
+        "combiner": "OR",
+        "severity": SEVERITY["minor"],
+        "conditions": [{
+            "displayName": "Gameplay retry wait over five seconds",
+            "conditionMatchedLog": {"filter": f'log_id("{LOG_ID}") AND jsonPayload.event="gameplay_retry_wait"'},
+        }],
+        "alertStrategy": {"notificationRateLimit": {"period": "300s"}, "autoClose": "1800s"},
+        "notificationChannels": channels,
+    }
+
+
 def _threshold_policy(
     name: str,
     tier: str,
@@ -181,6 +201,7 @@ def build_policies(
     policies = {
         "log-minor.json": _log_policy("minor", channels["minor"]),
         "log-major.json": _log_policy("major", channels["major"]),
+        "log-gameplay-retry.json": gameplay_retry_policy(channels["minor"]),
         "uptime-failing.json": _uptime_policy(uptime_check_id, channels["major"], host),
     }
     for name, tier, title, metric_filter, threshold, minutes, why in HOST_ALERTS:
