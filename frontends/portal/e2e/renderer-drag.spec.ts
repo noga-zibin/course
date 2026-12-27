@@ -201,7 +201,7 @@ test('a genuine authoritative change cancels a held touch without submitting a s
   expect(await page.evaluate(()=>(window as any).__moves)).toEqual([]);
 });
 
-test('late history, player profiles and translated copy preserve board input',async({page,request,isMobile})=>{
+test('late history, player profiles and translated copy preserve board input',async({page,request,isMobile},info)=>{
   const pkg=spec(`const gameUI={reduce(m){const s=m.type==='ui_event'?m.state_changed:m;return {scene:{
     pieces:[{id:'token',type:'token',board:'board',position:{cell:'0'},actions:['move'],move_targets:['destination'],aria_label:'Source token'}],
     targets:[{id:'destination',board:'board',position:{cell:'12'},label:'Bottom destination'}],
@@ -222,6 +222,7 @@ test('late history, player profiles and translated copy preserve board input',as
   const history=[{move_count:0,view:{},last_move_player_index:null}];
   await page.evaluate(message=>window.postMessage(message,'*'),state({presentation_history:history,players:[player]}));
   await expect(page.getByText('History entries 1',{exact:true})).toBeVisible();
+  await page.screenshot({path:info.outputPath('drag-late-history.png')});
   expect(await page.evaluate(()=>(window as any).__historyDisabled)).toBe(false);
   const box=(await source.locator('ellipse').first().boundingBox())!;
   const start={x:box.x+box.width/2,y:box.y+box.height/2};
@@ -239,6 +240,7 @@ test('late history, player profiles and translated copy preserve board input',as
   }));
   await expect(page.getByText('Alice',{exact:true})).toBeVisible();
   await expect(held).toHaveCount(1);
+  await page.screenshot({path:info.outputPath('drag-held-through-profile-update.png')});
   await page.evaluate(message=>window.postMessage(message,'*'),state({
     presentation_history:history,players:[{...player,name:'Alice',picture_url:'/alice.png'}],
     strings:{turn:'Make a move'},
@@ -247,6 +249,8 @@ test('late history, player profiles and translated copy preserve board input',as
   await expect(held).toHaveCount(1);
   const target=page.getByRole('button',{name:'Bottom destination',exact:true});
   await expect(target).toBeEnabled();
+  await expect(target).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('drag-held-through-copy-update.png')});
   const destination=(await target.locator('rect').boundingBox())!;
   if(cdp){
     const canvas=(await page.getByLabel('Game board. Use pieces and highlighted destinations.').boundingBox())!;
@@ -256,6 +260,9 @@ test('late history, player profiles and translated copy preserve board input',as
     await page.mouse.move(destination.x+destination.width/2,destination.y+destination.height/2,{steps:8});await page.mouse.up();
   }
   await expect.poll(()=>page.evaluate(()=>(window as any).__moves)).toEqual([{type:'drop',id:'token',piece_id:'token',target_id:'destination'}]);
+  await expect(held).toHaveCount(0);
+  await expect(page.getByText('Sending move…',{exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('drag-drop-submitted.png')});
 });
 
 test('a stationary touch selects the piece without revealing host selection controls',async({page,request})=>{

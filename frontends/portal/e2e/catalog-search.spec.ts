@@ -161,7 +161,7 @@ test('submitting before remote suggestions arrive opens the result once',async({
   await captureCommunityAndLeaderboard(page,info);
 });
 
-test('a server rerank preserves the keyboard-highlighted game',async({page,request})=>{
+test('a server rerank preserves the keyboard-highlighted game',async({page,request},info)=>{
   await loginAs(page,await createUser(request,uniqueName('Keyboard search')));
   const observed=await catalog(page);
   let release!:()=>void;
@@ -178,9 +178,13 @@ test('a server rerank preserves the keyboard-highlighted game',async({page,reque
     await expect(page.getByRole('option').first()).toHaveText('Cobalt Alpha');
     await search.press('ArrowDown');
     await expect(alpha).toHaveAttribute('aria-selected','true');
+    await expect(alpha).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('search-highlight-before-rerank.png')});
     release();
     await expect(page.getByRole('option').first()).toHaveText('Cobalt Bravo');
     await expect(alpha).toHaveAttribute('aria-selected','true');
+    await expect(alpha).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('search-highlight-after-rerank.png')});
     await search.press('Enter');
     await expect(page.getByRole('heading',{name:'Cobalt Alpha',exact:true})).toBeVisible();
     expect(observed.opens).toEqual([games[0].id]);
