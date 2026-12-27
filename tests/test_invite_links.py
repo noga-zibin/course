@@ -4,6 +4,8 @@ import base64
 import re
 from unittest.mock import patch
 
+from fastapi import FastAPI
+
 from game_platform import match_board_preview
 from game_platform.tests.helpers import Api
 
@@ -115,7 +117,9 @@ def test_match_link_previews_joining_and_watching_without_recording_invite_views
     assert '<meta property="og:image:height" content="630">' in response.text
     assert 'id="root"' in response.text
     jpeg = b"\xff\xd8preview\xff\xd9"
-    rate = api.client.app.state.game_validation_rate
+    app = api.client.app
+    assert isinstance(app, FastAPI)
+    rate = app.state.game_validation_rate
     with patch.object(match_board_preview, "render_scenes", return_value=[
         {"jpeg": base64.b64encode(jpeg).decode("ascii")},
     ]) as render:
