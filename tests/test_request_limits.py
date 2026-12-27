@@ -160,9 +160,11 @@ def test_gameplay_can_use_reserved_slots_after_background_burst():
             kind = "batch" if index < 8 else ""
             tickets.append(await queue.acquire(owner, index >= 40, kind, unexpected_wait))
 
-        ordinary = asyncio.create_task(queue.acquire(("user", "next"), False, ""))
+        waits = []
+        ordinary = asyncio.create_task(queue.acquire(("user", "next"), False, "", waits.append))
         await asyncio.sleep(0)
         assert not ordinary.done()
+        assert waits == ["active_requests"]
         for index in range(16):
             owner = ("user", "player" if index < 4 else f"live-{index}")
             tickets.append(await queue.acquire(owner, index >= 8, "", unexpected_wait, gameplay=True))

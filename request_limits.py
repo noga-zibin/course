@@ -142,22 +142,22 @@ def validation_busy(rule, status, detail, delay):
 
 
 @contextmanager
+def _validation_slot(slot: threading.BoundedSemaphore):
+    if not slot.acquire(blocking=False):
+        raise validation_busy("validation_slots", 429, "Game validation capacity is busy. Retry later.", 15)
+    try:
+        yield
+    finally:
+        slot.release()
+
+
+@contextmanager
 def acquire_game_validation(request: Request, *, public_probe=False):
     rate = request.app.state.game_validation_rate
     slot = rate.public_slot if public_probe else rate.authoring_slot
-    slots = request.app.state.import_slots
-    if not slots.acquire(blocking=False):
-        raise validation_busy("validation_slots", 429, "Game validation capacity is busy. Retry later.", 15)
-    try:
-        if not slot.acquire(blocking=False):
-            raise validation_busy("validation_slots", 429, "Game validation capacity is busy. Retry later.", 15)
-        try:
-            rate.check(public_probe=public_probe)
-            yield
-        finally:
-            slot.release()
-    finally:
-        slots.release()
+    with _validation_slot(request.app.state.import_slots), _validation_slot(slot):
+        rate.check(public_probe=public_probe)
+        yield
 
 
 @dataclass(eq=False)
@@ -171,8 +171,16 @@ class Ticket:
     active: bool = False
 
 
-def available(limit, reserve, gameplay):
+def _capacity_for_class(limit: int, reserve: int, gameplay: bool) -> int:
     return limit if gameplay else limit - min(reserve, limit // 4)
+
+
+def _active_limits(gameplay: bool) -> tuple[int, int, int]:
+    return (
+        _capacity_for_class(MAX_ACTIVE, GAMEPLAY_ACTIVE_RESERVE, gameplay),
+        _capacity_for_class(MAX_GUESTS, GAMEPLAY_GUEST_RESERVE, gameplay),
+        _capacity_for_class(MAX_IDENTITY_ACTIVE, GAMEPLAY_IDENTITY_RESERVE, gameplay),
+    )
 
 
 class Admission:
@@ -189,9 +197,7 @@ class Admission:
             self.dispatch_class(gameplay)
 
     def dispatch_class(self, gameplay):
-        active_limit = available(MAX_ACTIVE, GAMEPLAY_ACTIVE_RESERVE, gameplay)
-        guest_limit = available(MAX_GUESTS, GAMEPLAY_GUEST_RESERVE, gameplay)
-        identity_limit = available(MAX_IDENTITY_ACTIVE, GAMEPLAY_IDENTITY_RESERVE, gameplay)
+        active_limit, guest_limit, identity_limit = _active_limits(gameplay)
         for line in self.waiting:  # linked accounts first within each priority
             for ticket in list(line):
                 if self.running >= active_limit:
@@ -218,8 +224,8 @@ class Admission:
 
     async def acquire(self, owner, guest, kind, report=limit_hit, *, gameplay=False):
         line = self.waiting[int(guest)]
-        line_limit = available(MAX_WAITING_PER_CLASS, GAMEPLAY_ACTIVE_RESERVE, gameplay)
-        owner_limit = available(MAX_IDENTITY_WAITING, GAMEPLAY_IDENTITY_RESERVE, gameplay)
+        line_limit = _capacity_for_class(MAX_WAITING_PER_CLASS, GAMEPLAY_ACTIVE_RESERVE, gameplay)
+        owner_limit = _capacity_for_class(MAX_IDENTITY_WAITING, GAMEPLAY_IDENTITY_RESERVE, gameplay)
         if len(line) >= line_limit or sum(t.owner == owner for t in line) >= owner_limit:
             report("admission_queue" if len(line) >= line_limit else "identity_queue")
             return None
@@ -228,10 +234,15 @@ class Admission:
         line.append(t)
         self.dispatch()
         if not t.active:
-            report("active_requests" if self.running >= available(MAX_ACTIVE, GAMEPLAY_ACTIVE_RESERVE, gameplay) else
-                      "active_guests" if guest and self.guests >= available(MAX_GUESTS, GAMEPLAY_GUEST_RESERVE, gameplay) else
-                      "active_identity" if self.counts[owner] >= available(MAX_IDENTITY_ACTIVE, GAMEPLAY_IDENTITY_RESERVE, gameplay) else
-                      "active_" + kind if kind else "admission_wait")
+            active_limit, guest_limit, identity_limit = _active_limits(gameplay)
+            if self.running >= active_limit:
+                report("active_requests")
+            elif guest and self.guests >= guest_limit:
+                report("active_guests")
+            elif self.counts[owner] >= identity_limit:
+                report("active_identity")
+            else:
+                report("active_" + kind if kind else "admission_wait")
         try:
             await asyncio.wait_for(t.ready, max(0, t.deadline - time.monotonic()))
             if time.monotonic() < t.deadline:

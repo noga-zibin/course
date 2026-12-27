@@ -416,6 +416,15 @@ def test_capacity_and_timeout_release_slots(api, monkeypatch):
         assert api.request('POST', '/games', as_user=owner, json=payload()).status_code == 429
     finally:
         slots.release(); slots.release()
+
+    with api.client.app.state.game_validation_rate.authoring_slot:
+        busy = api.request('POST', '/games', as_user=owner, json=payload())
+        assert busy.status_code == 429
+        assert busy.headers['Retry-After'] == '15'
+        assert busy.headers['X-BuildPlay-Busy'] == '1'
+        assert slots.acquire(blocking=False) and slots.acquire(blocking=False)
+        slots.release(); slots.release()
+
     def timeout(*args, **kwargs): raise subprocess.TimeoutExpired('validator', 20)
     monkeypatch.setattr(subprocess, 'run', timeout)
     assert api.request('POST', '/games', as_user=owner, json=payload()).status_code == 422
