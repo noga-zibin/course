@@ -202,13 +202,18 @@ test('a genuine authoritative change cancels a held touch without submitting a s
 });
 
 test('late history, player profiles and translated copy preserve board input',async({page,request,isMobile},info)=>{
-  const pkg=spec(`const gameUI={reduce(m){const s=m.type==='ui_event'?m.state_changed:m;return {scene:{
+  const pkg={
+    ...spec(`const gameUI={reduce(m){const s=m.type==='ui_event'?m.state_changed:m;return {scene:{
     pieces:[{id:'token',type:'token',board:'board',position:{cell:'0'},actions:['move'],move_targets:['destination'],aria_label:'Source token'}],
     targets:[{id:'destination',board:'board',position:{cell:'12'},label:'Bottom destination'}],
     labels:[{id:'history',x:220,y:20,text:'History entries '+(s.presentation_history||[]).length},
       {id:'player',x:220,y:40,text:s.players[0].name},
       {id:'turn',x:220,y:60,text:s.strings?.turn||'Your turn'}]},
-    ...(m.type==='ui_event'?{make_move:m.event}:{})}}};`);
+    ...(m.type==='ui_event'?{make_move:m.event}:{})}}};`),
+    // Keep the bottom-row target's SVG stroke inside the viewport.
+    viewport:{width:408,height:408},
+    boards:[{id:'board',kind:'grid',x:4,y:4,width:400,height:400,rows:4,columns:4}],
+  };
   const player={player_index:0,player_id:'p0',kind:'human',name:'Player 1',picture_url:''};
   await mount(page,request,pkg,state({players:[player]}));
   const source=page.getByRole('button',{name:'Source token: Move',exact:true});await expect(source).toBeEnabled();
