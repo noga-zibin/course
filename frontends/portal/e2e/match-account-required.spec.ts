@@ -1,4 +1,4 @@
-import {confirmPassAndPlay,createGame,showFully,uniqueName} from './helpers';
+import {capturePassAndPlaySetup,confirmPassAndPlay,createGame,showFully,uniqueName} from './helpers';
 import {test,expect} from '@playwright/test';
 
 test('a game deep link requires login and resumes at the requested game',async({page,request,baseURL},info)=>{
@@ -11,8 +11,14 @@ test('a game deep link requires login and resumes at the requested game',async({
   for(const mode of ['play-computer','play-online','play-pass']){
     await expect(page.getByTestId(mode)).toHaveCount(0);
   }
-  await login.getByRole('button',{name:'Play as guest',exact:true}).click();
+  const guest=login.getByRole('button',{name:'Play as guest',exact:true});
+  await expect(guest).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('game-link-login.png')});
+  await guest.click();
   await login.getByRole('textbox').fill('Guest player');
+  const continueAsGuest=login.getByRole('button',{name:'Continue as guest',exact:true});
+  await expect(continueAsGuest).toBeEnabled();
+  await page.screenshot({path:info.outputPath('game-link-guest-details.png')});
   // A transient catalog render can disappear before an ordinary locator check.
   await page.evaluate(()=>{
     const catalog='[data-testid="game-search"]';
@@ -26,10 +32,15 @@ test('a game deep link requires login and resumes at the requested game',async({
     watch.observe(document.body,{childList:true,subtree:true});
   });
   const destination=page.getByRole('heading',{name:gameName,exact:true});
-  await login.getByRole('button',{name:'Continue as guest',exact:true}).click()
+  await continueAsGuest.click()
     .then(()=>expect(destination).toBeVisible());
   await expect(login).toBeHidden();
   await expect(page).toHaveURL(new RegExp(`/game/${game}$`));
+  await expect(destination).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('resumed-game-detail.png')});
+  const invite=page.getByTestId('play-online').getByRole('button');
+  await showFully(invite);
+  await page.screenshot({path:info.outputPath('resumed-game-multiplayer.png')});
   const leaderboard=page.getByTestId('game-leaderboard');
   await showFully(leaderboard);
   await expect(leaderboard.getByText('No ranked players yet.',{exact:true})).toBeInViewport({ratio:1});
@@ -39,9 +50,14 @@ test('a game deep link requires login and resumes at the requested game',async({
   await pass.scrollIntoViewIfNeeded();
   await expect(pass).toBeInViewport({ratio:1});
   await pass.click();
-  await confirmPassAndPlay(page).then(()=>expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeInViewport({ratio:1}));
+  await capturePassAndPlaySetup(page,info.outputPath('resumed-game-setup.png'));
+  await confirmPassAndPlay(page);
+  const cell=page.getByRole('button',{name:'Cell 1',exact:true});
+  await expect(cell).toBeEnabled();
+  await expect(cell).toBeInViewport({ratio:1});
   await expect(page.getByTestId('game-stage')).toBeVisible();
   await expect(page.locator('html')).not.toHaveAttribute('data-catalog-during-game-login','true');
+  await page.screenshot({path:info.outputPath('resumed-game-opening-board.png')});
 });
 
 test('a permanent community link resumes at the active match after guest login',async({page,request},info)=>{
