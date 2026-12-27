@@ -493,6 +493,33 @@ def test_admin_custom_push_targets_one_enabled_account_and_uses_its_inbox() -> N
     assert notifier.messages == [message]
 
 
+def test_admin_announcement_linked_to_a_match_keeps_its_own_inbox_entry() -> None:
+    api, _ = _api_with_notifier()
+    alice, bob = api.new_user("alice"), api.new_user("bob")
+    _subscribe_ok(api, bob, "https://push.example.com/s/bob")
+    game = api.new_game(owner=alice)
+    match = api.new_match(owner=alice, game_id=game, joiners=[bob], start=True)
+    assert api.move(match, as_user=alice, next_turn=1).status_code == 201
+    path = "/users/me/notifications"
+    turn, = api.ok("GET", path, as_user=bob)["items"]
+    assert (turn["event"], turn["match_id"]) == ("turn", match)
+
+    response = api.local.post("/admin/push/send", json={
+        "user_id": bob, "title": "Announcement", "body": "Check out this match.", "url": turn["url"],
+    })
+    assert response.status_code == 202, response.text
+    announcement = response.json()["notification_id"]
+    inbox = api.ok("GET", path, as_user=bob)
+    assert inbox["unread_count"] == 2
+    assert {item["id"]: item.get("match_id") for item in inbox["items"]} == {
+        announcement: None, turn["id"]: match,
+    }
+
+    api.ok("POST", f"{path}/{announcement}/read", as_user=bob)
+    remaining, = api.ok("GET", path, as_user=bob)["items"]
+    assert remaining["id"] == turn["id"]
+
+
 # Real delivery (WebPushNotifier)
 
 

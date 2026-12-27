@@ -7197,6 +7197,9 @@ class GamePlatform:
             self._push_notifier.enqueue(messages)
 
     def _notification_match_id(self, item: UserNotification) -> str | None:
+        if item.event == "announcement":
+            # Announcements keep their own inbox entries even with match links.
+            return None
         if item.match_id is not None:
             return item.match_id
         # Existing inboxes have no grouping field. Preserve their original
@@ -7213,11 +7216,14 @@ class GamePlatform:
         return None
 
     def _notification_entries(self, user: User, *, include_read: bool = True) -> tuple[UserNotification, ...]:
-        return tuple(
-            item if item.match_id is not None or item.read_at is not None and not include_read else replace(
-                item, match_id=self._notification_match_id(item),
-            ) for item in user.notifications
-        )
+        entries = []
+        for item in user.notifications:
+            if include_read or item.read_at is None:
+                match_id = self._notification_match_id(item)
+                if item.match_id != match_id:
+                    item = replace(item, match_id=match_id)
+            entries.append(item)
+        return tuple(entries)
 
     def _remove_match_notifications(self, match_id: str, recipient_ids: Iterable[str]) -> None:
         for user_id in dict.fromkeys(recipient_ids):
@@ -7232,6 +7238,8 @@ class GamePlatform:
 
     @staticmethod
     def _notification_group(item: UserNotification) -> tuple[str, str]:
+        if item.event == "announcement":
+            return "notification", item.id
         if item.match_id:
             return "match", item.match_id
         fields = parse_qs(urlsplit(item.url).fragment)
@@ -7249,8 +7257,11 @@ class GamePlatform:
                            cursor: str | None = None) -> dict[str, Any]:
         """Unread updates, newest per match, from the fresh authenticated account."""
         entries = caller.notifications
-        if any(item.match_id is None and item.read_at is None for item in entries):
-            # Resolve historical links and read their inbox in the same transaction.
+        if any(item.read_at is None and (
+            item.match_id is not None if item.event == "announcement" else item.match_id is None
+        ) for item in entries):
+            # Resolve historical links and clear inferred announcement matches
+            # while reading the inbox in the same transaction.
             with self._lock:
                 user = self._require_user(caller.id)
                 entries = self._notification_entries(user, include_read=False)

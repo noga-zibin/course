@@ -18,6 +18,7 @@ export class NotificationHistory {
 
 /** Match updates share one inbox row, including invitations and rematches. */
 export function notificationMatchKey(item: InAppNotification, baseUrl: string): string {
+  if (item.event === 'announcement') return `notification:${item.id}`;
   if (item.match_id) return `match:${item.match_id}`;
   const target = notificationTarget(item.url, baseUrl);
   if (target?.kind === 'feedback' && item.event === 'feedback') return `feedback:${target.id}`;
@@ -37,6 +38,7 @@ export function pendingNotifications(items: InAppNotification[], baseUrl: string
 }
 
 export function notificationIsForMatch(item:InAppNotification, matchId:string, inviteCode:string|null|undefined, baseUrl:string):boolean {
+  if(item.event==='announcement')return false;
   if(item.match_id)return item.match_id===matchId;
   const target=notificationTarget(item.url,baseUrl);
   if(target?.kind==='match'||target?.kind==='rematch')return target.id===matchId;
