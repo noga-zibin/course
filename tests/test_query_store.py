@@ -2553,6 +2553,7 @@ def test_tournament_history_includes_an_edition_cancelled_before_scheduling(stor
     opened = tournament.open_tournament(platform, game, code, tournament.OpenTournament(
         rules="Players agree to compete fairly and play each turn.",
     ))
+    assert opened is not None
     edition = opened["id"]
     tournament.cancel(platform, edition)
     platform.run_due_jobs()
