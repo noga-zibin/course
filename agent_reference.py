@@ -40,8 +40,11 @@ def public_package(game):
         result["images"] = [_strings(images[0], ("caption", "svg"))]
     translations = package.get("translations")
     if isinstance(translations, dict):
-        result["translations"] = {code: _translation(row) for code, row in translations.items()
-                                  if code in i18n.LOCALE_CODES and isinstance(row, dict)}
+        result["translations"] = {
+            code: public_game_translation(game, _translation(row))
+            for code, row in translations.items()
+            if code in i18n.LOCALE_CODES and isinstance(row, dict)
+        }
     return result
 
 
