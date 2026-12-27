@@ -142,6 +142,7 @@ def test_existing_thread_advances_past_a_newly_inherited_archive(monkeypatch):
 
 def test_tournament_prize_thread_follows_a_verified_account_merge(monkeypatch):
     from cryptography.fernet import Fernet
+    from fastapi import FastAPI
     from pydantic import SecretStr
 
     from game_platform import tournament
@@ -153,7 +154,9 @@ def test_tournament_prize_thread_follows_a_verified_account_merge(monkeypatch):
     api = Api()
     platform = ScalablePlatform(store=store, clock=api.platform._clock, computer_move_delay_seconds=0)
     api.platform = platform
-    api.client.app.state.platform = platform
+    app = api.client.app
+    assert isinstance(app, FastAPI)
+    app.state.platform = platform
     monkeypatch.setenv("BUILDPLAY_TOURNAMENT_PRIZE_KEY", Fernet.generate_key().decode())
 
     def linked_user(name):
