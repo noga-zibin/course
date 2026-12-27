@@ -2623,12 +2623,15 @@ def test_regular_tournament_notice_late_entry_and_token_payout(store, monkeypatc
     assert store.get_user(first).token_balance == 1000
 
     api.ok("POST", path + "/enter", as_user=first, json={**body, "tournament_id": first_edition})
+    first_membership = tournament.membership_collection(store, first).document(first_ref.id)
+    assert store.raw_get(first_membership) == {"entered": True}
     new_leave = {**legacy_leave, "entry_id": status(first)["withdrawal_entry_id"]}
     assert new_leave != legacy_leave
     assert api.request("POST", path + "/leave", as_user=first, json=legacy_leave).status_code == 409
     assert store.get_user(first).token_balance == 750
     api.ok("POST", path + "/leave", as_user=first, json=new_leave)
     assert store.get_user(first).token_balance == 1000
+    assert store.raw_get(first_membership) is None
 
     api.ok("POST", path + "/enter", as_user=first, json=body)
     scheduled_leave = {**legacy_leave, "entry_id": status(first)["withdrawal_entry_id"]}
@@ -2781,8 +2784,13 @@ def test_regular_tournament_notice_late_entry_and_token_payout(store, monkeypatc
     assert archived["id"] == edition and archived["matches"]
     assert all(match["status"] == "over" for match in archived["matches"])
     assert "entrants" not in archived and "card" not in archived
+    store.raw_put(store.ref("meta", "tournament-memberships-v1"), {"complete": True})
+    membership = tournament.membership_collection(store, first).document(ref.id)
+    assert store.raw_get(membership) == {"entered": True}
+    store.raw_put(membership, None)
     while not tournament.backfill_memberships(store):
         pass
+    assert store.raw_get(membership) == {"entered": True}
     assert api.ok("GET", personal_path + "?history=true", as_user=first) == history
     winner, runner_up = (store.get_user(awarded[key]) for key in ("winner", "runner_up"))
     assert winner and winner.token_balance == 2000

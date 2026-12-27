@@ -254,7 +254,8 @@ def registration(platform, code, caller, body, game=None):
         platform._record_token_movement(user, -fee, reason="tournament_entry", source=entry_source(row, entry))
         user = replace(user, token_balance=user.token_balance - fee)
         store.put_user(user)
-        row["entrants"].append(entry)
+        # Keep the original entrants available for the transaction's index diff.
+        row = {**row, "entrants": [*row["entrants"], entry]}
         if row["status"] == "registration" and len(row["entrants"]) >= row.get("minimum", CAPACITY):
             if "tier" in row:
                 row.update(status="scheduled", start=first_start(now + NOTICE), noticed=[])
@@ -309,7 +310,7 @@ def leave(platform, code, caller, body):
                 user = replace(user, token_balance=user.token_balance + fee)
         if fee:
             store.put_user(user)
-        row["entrants"] = [entry for entry in row["entrants"] if entry["id"] not in known_ids]
+        row = {**row, "entrants": [entry for entry in row["entrants"] if entry["id"] not in known_ids]}
         store.raw_put(ref, row)
         return view(store, row, caller, platform.now())
 
@@ -808,7 +809,7 @@ def update_memberships(store, ref, before, after):
 
 
 def membership_progress(store):
-    return store.ref("meta", "tournament-memberships-v1")
+    return store.ref("meta", "tournament-memberships-v2")
 
 
 def backfill_memberships(store):
@@ -826,8 +827,10 @@ def backfill_memberships(store):
             store.raw_put(progress_ref, {"complete": True})
             return True
         document = docs[0]
-        for user_id in sorted(entrant_ids(document.to_dict())):
-            store.raw_put(membership_collection(store, user_id).document(document.id), {"entered": True})
+        for user_id in sorted(entrant_ids(store.raw_get(document.reference))):
+            membership = membership_collection(store, user_id).document(document.id)
+            if store.raw_get(membership) is None:
+                store.raw_put(membership, {"entered": True})
         store.raw_put(progress_ref, {"after": document.id})
         return False
 
