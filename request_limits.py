@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
+from game_platform.observability import Monitor
 from game_platform.resource_events import limit_hit, rejection
 
 MAX_WAIT = 2.0
@@ -30,12 +31,16 @@ GAMEPLAY_GUEST_RESERVE = 8
 GAMEPLAY_IDENTITY_RESERVE = 4
 GAMEPLAY_PRESSURE_ACTIVE = 8
 BACKGROUND_RETRY_SECONDS = 30
+GAMEPLAY_RETRY_ALERT_MS = 5000
+GAMEPLAY_RETRY_WINDOW = 60
+MAX_GAMEPLAY_REFUSALS = 4096
 VISITOR_LOG_KEY = os.urandom(32)
 MAX_KEYS = 16384
 UPLOAD = re.compile(r"/messenger/rooms/[^/]+/attachments/[^/]+/?")
 COVER = re.compile(r"/games/[^/]+/versions/[^/]+/cover/?")
 MATCH_READ = re.compile(r"/(?:v2/)?matches/[^/]+(?:/(?:game|history|moves))?")
 MATCH_WRITE = re.compile(r"/matches/[^/]+/(?:moves|join|ready|start|rematch)")
+GAMEPLAY_RETRY = re.compile(r"([a-f0-9]{16}):([0-3]):([0-9]{1,5})")
 # Catalog prefetch must leave room for the next browser's static assets.
 ASSET_NETWORK_RESERVE = 40
 ASSET_GLOBAL_RESERVE = 150
@@ -255,12 +260,35 @@ class Admission:
 
 
 class RequestLimits:
-    def __init__(self, app, trusted, gameplay_pressure=lambda: None):
+    def __init__(self, app, trusted, gameplay_pressure=lambda: None, monitor: Monitor | None = None):
         self.app = app
         self.trusted = trusted
         self.buckets = Buckets()
         self.queue = Admission(gameplay_pressure)
         self.verified = OrderedDict()
+        self.gameplay_refusals = OrderedDict()
+        self.monitor = monitor
+
+    def record_gameplay_retry(self, value, client, *, report_only):
+        match = GAMEPLAY_RETRY.fullmatch(value)
+        if not match or self.monitor is None:
+            return False
+        request_id, attempts, wait = match.groups()
+        refusal = self.gameplay_refusals.get(request_id)
+        if refusal is None:
+            return False
+        refused_at, original_client, operation, platform, alerted = refusal
+        elapsed = time.monotonic() - refused_at
+        if client != original_client or elapsed > GAMEPLAY_RETRY_WINDOW:
+            return False
+        if not report_only:
+            self.monitor.count("gameplay_retries")
+        if not alerted and int(wait) > GAMEPLAY_RETRY_ALERT_MS and elapsed > GAMEPLAY_RETRY_ALERT_MS / 1000:
+            self.gameplay_refusals[request_id] = (refused_at, original_client, operation, platform, True)
+            self.monitor.note_gameplay_retry_wait(request_id, operation, platform, int(attempts),
+                                                 min(int(wait), round(elapsed * 1000)))
+            return True
+        return not report_only
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or scope.get("buildplay.batch_item"):
@@ -279,6 +307,18 @@ class RequestLimits:
                 headers["X-BuildPlay-Busy"] = "1"
                 if request_id := scope.get("buildplay.admission_request_id"):
                     headers["X-Request-Id"] = request_id
+                    if operation and self.monitor is not None:
+                        headers["X-BuildPlay-Retry-Receipt"] = request_id
+                        now = time.monotonic()
+                        while self.gameplay_refusals and (
+                            len(self.gameplay_refusals) >= MAX_GAMEPLAY_REFUSALS
+                            or now - next(iter(self.gameplay_refusals.values()))[0] > GAMEPLAY_RETRY_WINDOW
+                        ):
+                            self.gameplay_refusals.popitem(last=False)
+                        platform = request.headers.get("x-portal-platform", "")
+                        self.gameplay_refusals[request_id] = (
+                            now, client, operation, platform if platform in ("web", "ios", "android") else "unknown", False,
+                        )
             await JSONResponse({"detail": detail}, status, headers)(scope, receive, send)
 
         upload = False
@@ -305,10 +345,21 @@ class RequestLimits:
         owner = ("user", identity) if identity else ("client", host, visitor)
         # Only previously authenticated accounts can use the reserve. Guests
         # with verified credentials qualify too, within their shared guest cap.
-        gameplay = bool(identity and (
-            (request.method == "GET" and MATCH_READ.fullmatch(path)) or
-            (request.method == "POST" and MATCH_WRITE.fullmatch(path))
-        ))
+        operation = None
+        if request.method == "GET" and MATCH_READ.fullmatch(path):
+            operation = "match_read"
+        elif request.method == "POST" and MATCH_WRITE.fullmatch(path):
+            operation = "match_move" if path.endswith("/moves") else "match_action"
+        gameplay = bool(identity and operation)
+        client = (host, visitor)
+        if retry := headers.get("x-buildplay-gameplay-retry"):
+            report_only = request.method == "POST" and path == "/client-errors"
+            if report_only or operation:
+                recognized = self.record_gameplay_retry(retry, client, report_only=report_only)
+                if report_only and recognized:
+                    # A valid receipt is tiny and deduplicated. Confirm it
+                    # before ordinary admission so a live burst cannot hide it.
+                    return await JSONResponse({"ok": True}, 202, {"Cache-Control": "no-store"})(scope, receive, send)
 
         def report(rule):
             request_id = scope.get("buildplay.admission_request_id")

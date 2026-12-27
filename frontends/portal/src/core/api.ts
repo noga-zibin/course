@@ -79,6 +79,7 @@ export class PortalApi {
     const controller = new AbortController(); const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const headers: Record<string, string> = { 'Accept-Language': this.locale(), 'X-Visitor-Id': await visitorId() };
+      if (gameplay) headers['X-Portal-Platform'] = clientPlatform;
       const campaign=await readCampaignCode();
       if(campaign&&campaign!==account?.password)headers['X-Campaign-Code']=campaign;
       if (account) { headers['X-User-Id'] = account.id; headers['X-User-Password'] = account.password; }

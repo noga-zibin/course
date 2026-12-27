@@ -9,6 +9,8 @@ type Pending = {
 const clocks = new WeakMap<typeof fetch, Map<string, RequestClock>>();
 const QUEUE_LIMIT = 100;
 const PRIORITY_QUEUE_RESERVE = 8;
+const GAMEPLAY_RETRY_HEADER = 'X-BuildPlay-Gameplay-Retry';
+const GAMEPLAY_RETRY_ALERT_MS = 5000;
 export function gameplayMatchId(method: string, path: string) {
   const pathname = path.split('?', 1)[0];
   if (method === 'GET') return /^\/(?:v2\/)?matches\/([^/]+)(?:\/(?:game|history|moves))?$/.exec(pathname)?.[1];
@@ -49,24 +51,44 @@ export async function pacedFetch(fetcher: typeof fetch, base: string, path: stri
   const clock = clocks.get(fetcher)?.get(base);
   const gameplay = Boolean(gameplayMatchId(options.method ?? 'GET', path));
   const foreground = priority || (gameplay && (options.method === 'POST' || Boolean(gameplayRetry)));
-  const send = (single: boolean) => clock
-    ? clock.enqueue(path, options, single || foreground, foreground)
-    : fetcher(base + path, options);
+  const send = (single: boolean, retry?: string) => {
+    const outgoing = retry ? {...options, headers: {...options.headers, [GAMEPLAY_RETRY_HEADER]: retry}} : options;
+    return clock ? clock.enqueue(path, outgoing, single || foreground, foreground) : fetcher(base + path, outgoing);
+  };
   let response = await send(false);
   // Only retry a rejected admission (before the endpoint ran), never an
   // ambiguous write failure or an endpoint's own application rate limit.
   if (!admissionBusy(response) || (!gameplay && !(clock || options.method === 'GET'))) return response;
   if (!gameplay && response.status !== 429) return response;
   gameplayRetry?.(true);
+  const firstRefusal = gameplay && foreground ? response.headers.get('X-BuildPlay-Retry-Receipt') : null;
+  const receipt = firstRefusal && /^[a-f0-9]{16}$/.test(firstRefusal) ? firstRefusal : null;
+  const started = performance.now();
+  let attempts = 0, reported = false;
+  const reportValue = () => `${receipt}:${attempts}:${Math.min(99999,Math.floor(performance.now() - started))}`;
+  const reportWait = () => {
+    if (!receipt || reported || performance.now() - started <= GAMEPLAY_RETRY_ALERT_MS) return;
+    reported = true;
+    // A long Retry-After or a stalled in-flight retry may leave no next
+    // gameplay request to carry the measurement. Send the receipt alone.
+    void Promise.resolve().then(() => fetcher(base + '/client-errors', {
+      method: 'POST', credentials: 'omit', keepalive: true,
+      headers: {'X-Visitor-Id': options.headers['X-Visitor-Id'] ?? '', [GAMEPLAY_RETRY_HEADER]: reportValue()},
+    })).catch(() => {});
+  };
+  const alertTimer = receipt ? setTimeout(reportWait,GAMEPLAY_RETRY_ALERT_MS + 10) : undefined;
   try {
     const retries = gameplay ? 3 : 1;
     for (let attempt = 0; attempt < retries && admissionBusy(response); attempt++) {
       const delay = Math.max(retryAfterMs(response), 1000 * 2 ** attempt);
       if (!await waitForRetry(Math.min(delay + Math.random() * 250, 2_147_483_647), options.signal)) break;
-      response = await send(true);
+      attempts++;
+      response = await send(true,receipt ? reportValue() : undefined);
     }
     return response;
   } finally {
+    clearTimeout(alertTimer);
+    reportWait();
     gameplayRetry?.(false);
   }
 }

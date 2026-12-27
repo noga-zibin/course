@@ -4233,14 +4233,16 @@ def create_app(
     app.add_middleware(_PrivateResponseCacheMiddleware)
     if resource_limits:
         app.add_middleware(RequestLimits, trusted=_is_local_automation,
-                           gameplay_pressure=app.state.game_validation_rate.note_gameplay_pressure)
+                           gameplay_pressure=app.state.game_validation_rate.note_gameplay_pressure,
+                           monitor=monitor)
     # Allow REST API requests from other domains (browser cross-origin requests).
     # Player APIs authenticate with explicit headers.
     if cors_allow_origins:
         app.add_middleware(
             CORSMiddleware,
             allow_origins=list(cors_allow_origins),
-            expose_headers=["X-BuildPlay-Busy", "Retry-After", refresh_versions.VERSION, refresh_versions.CLOCK],
+            expose_headers=["X-BuildPlay-Busy", "Retry-After", "X-BuildPlay-Retry-Receipt",
+                            refresh_versions.VERSION, refresh_versions.CLOCK],
             allow_methods=["*"],
             allow_headers=["*"],
         )

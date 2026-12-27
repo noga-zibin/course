@@ -109,7 +109,9 @@ test('a refused live move reports its retry and honors Retry-After with the same
   const fetcher: typeof fetch = async (_path, options) => {
     calls.push(options!);
     return calls.length === 1
-      ? new Response(null,{status:429,headers:{'X-BuildPlay-Busy':'1','Retry-After':'3'}})
+      ? new Response(null,{status:429,headers:{
+        'X-BuildPlay-Busy':'1','Retry-After':'3','X-BuildPlay-Retry-Receipt':'1234567890abcdef',
+      }})
       : new Response(null,{status:201});
   };
   const options = {method:'POST',body:'{"move":1}',headers:{'Idempotency-Key':'move-1'},
@@ -122,8 +124,43 @@ test('a refused live move reports its retry and honors Retry-After with the same
   assert.equal(calls.length,1);
   t.mock.timers.tick(251);
   assert.equal((await pending).status,201);
-  assert.deepEqual(calls,[options,options]);
+  assert.equal(calls.length,2);
+  assert.deepEqual(calls[0],options);
+  assert.equal(calls[1].body,options.body);
+  assert.equal(new Headers(calls[1].headers).get('Idempotency-Key'),'move-1');
+  assert.match(new Headers(calls[1].headers).get('X-BuildPlay-Gameplay-Retry')!,/^1234567890abcdef:1:\d+$/);
   assert.deepEqual(notices,[true,false]);
+});
+
+test('a five-second gameplay wait reports its retry count even before the next retry', async t => {
+  t.mock.timers.enable({apis:['Date','setTimeout']});
+  t.mock.method(performance,'now',()=>Date.now());
+  const calls: {path: string; options: RequestInit}[] = [];
+  const receipt = '1234567890abcdef';
+  const fetcher: typeof fetch = async (url, options) => {
+    const path = new URL(String(url)).pathname;
+    calls.push({path,options:options!});
+    if (path === '/client-errors') return new Response(null,{status:202});
+    return new Response(null,{status:429,headers:{
+      'X-BuildPlay-Busy':'1','Retry-After':'10','X-BuildPlay-Retry-Receipt':receipt,
+    }});
+  };
+  const controller = new AbortController();
+  const options = {method:'POST',headers:{'X-Visitor-Id':'player','X-User-Password':'fixture'},
+    signal:controller.signal};
+  const pending = pacedFetch(fetcher,'https://play.test','/matches/sample/moves',options);
+  await Promise.resolve();
+  t.mock.timers.tick(5000);
+  assert.equal(calls.length,1);
+  t.mock.timers.tick(10);
+  await Promise.resolve();
+  const reports = calls.filter(call=>call.path==='/client-errors');
+  assert.equal(reports.length,1);
+  assert.equal(new Headers(reports[0].options.headers).has('X-User-Password'),false);
+  assert.equal(new Headers(reports[0].options.headers).get('X-BuildPlay-Gameplay-Retry'),`${receipt}:0:5010`);
+  controller.abort();
+  assert.equal((await pending).status,429);
+  assert.equal(calls.length,2);
 });
 
 test('reports local queue overflow on the next send without another request', async () => {

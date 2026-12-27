@@ -7,6 +7,7 @@ from starlette.responses import Response
 
 from game_platform import request_limits as limits
 from game_platform.api import create_app
+from game_platform.observability import Monitor
 
 
 def test_refill_bounded_keys_and_subnet(monkeypatch):
@@ -218,3 +219,28 @@ def test_gameplay_pressure_pauses_background_work_without_spending_its_budget(mo
     now += 30
     for _ in range(3):
         rate.check()
+
+
+def test_prolonged_gameplay_receipt_is_checked_and_alerted_once(monkeypatch):
+    now = 100.
+    monkeypatch.setattr(limits.time, "monotonic", lambda: now)
+    monkeypatch.setattr(limits, "MAX_WAITING_PER_CLASS", 0)
+    monitor = Monitor()
+    alerts = []
+    monkeypatch.setattr(monitor, "note_gameplay_retry_wait", lambda *fields: alerts.append(fields))
+    client = TestClient(limits.RequestLimits(Response(), trusted=lambda request: False, monitor=monitor))
+    visitor = {"X-Visitor-Id": "player", "X-Portal-Platform": "ios"}
+    refusal = client.post("/matches/example/moves", headers=visitor)
+    receipt = refusal.headers["X-BuildPlay-Retry-Receipt"]
+    retry = {"X-BuildPlay-Gameplay-Retry": f"{receipt}:2:6000"}
+    assert refusal.status_code == 429
+
+    now += 4
+    assert client.post("/client-errors", headers={**visitor, **retry}).status_code == 429
+    now += 2
+    assert client.post("/client-errors", headers={**retry, "X-Visitor-Id": "different"}).status_code == 429
+    assert alerts == []
+    assert client.post("/client-errors", headers={**visitor, **retry}).status_code == 202
+    assert client.post("/client-errors", headers={**visitor, **retry}).status_code == 429
+    assert client.post("/matches/example/moves", headers={**visitor, **retry}).status_code == 429
+    assert alerts == [(receipt, "match_move", "ios", 2, 6000)]

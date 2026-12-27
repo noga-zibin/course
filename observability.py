@@ -669,6 +669,16 @@ class Monitor:
         with self._lock:
             self._counts[name] += 1
 
+    def note_gameplay_retry_wait(self, admission_request_id: str, operation: str, platform: str,
+                                 retry_count: int, wait_ms: int) -> None:
+        self.count("gameplay_prolonged_retries")
+        log_event(
+            "gameplay_retry_wait", "A gameplay request spent more than five seconds retrying admission",
+            level=logging.WARNING, alert="minor" if self.may_alert("gameplay_retry_wait") else None,
+            admission_request_id=admission_request_id, operation=operation, platform=platform,
+            retry_count=retry_count, wait_ms=wait_ms,
+        )
+
     # Event loop lag
 
     def bind_loop(self, loop: asyncio.AbstractEventLoop, thread_id: int | None = None) -> None:
