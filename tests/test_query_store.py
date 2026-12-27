@@ -2246,6 +2246,7 @@ def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch, mo
 
     from cryptography.fernet import Fernet
     from fastapi import FastAPI
+    from google.api_core.exceptions import Aborted
     from pydantic import SecretStr
 
     from game_platform import app_content, game_builder_responses, observability, tournament
@@ -2401,9 +2402,32 @@ def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch, mo
         resolved = store.raw_get(ref)
         assert resolved["rounds"][0]["pairs"][0]["winner"] == winner.id
         return
-    platform.run_due_jobs()
+    if mode == "default":
+        begin_match = tournament.begin_match
+        attempts = []
+
+        def abort_once(platform, pending_match, game):
+            begin_match(platform, pending_match, game)
+            attempts.append(pending_match.id)
+            if len(attempts) == 1:
+                raise ConflictError("concurrent update; reload and retry") from Aborted("test contention")
+
+        # Simulate a conflict after staging the board and start notification.
+        # A single worker pass must retry while the original lease is valid.
+        with monkeypatch.context() as contention:
+            contention.setattr(tournament, "begin_match", abort_once)
+            platform.run_due_jobs()
+        assert attempts == [match.id, match.id]
+        for entrant_id in (winner.id, other.id):
+            player = store.get_user(entrant_id)
+            assert player is not None
+            starts = [notice for notice in player.notifications
+                      if notice.match_id == match.id and notice.event == "tournament_started"]
+            assert len(starts) == 1
+    else:
+        platform.run_due_jobs()
     match = store.get_match(match.id)
-    assert match.status == "ongoing"
+    assert match is not None and match.status == "ongoing"
     if mode == "resign":
         path = f"/matches/{match.id}"
         api.ok("POST", path + "/maybeLeave", as_user=other.id)
