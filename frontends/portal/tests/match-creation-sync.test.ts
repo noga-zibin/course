@@ -18,8 +18,10 @@ async function fixture(){
   await repository.mutate('alice',data=>{data.creations={lobby:{requestId:'stable-request',body:{game_id:'g',match_kind:'multiplayer',client_match_id:'lobby'}}};data.responses['/matches/lobby']={id:'lobby',match_kind:'multiplayer',game_id:'g',game_version:1};});
   return repository;
 }
-function api(run:(body:any)=>any):PortalApi{return {request:async(method:string,path:string,body:any,_account:any,key:string)=>{
-  assert.equal(method,'POST');assert.equal(path,'/matches');assert.equal(key,'stable-request');return run(body);
+function api(run:(body:any)=>any):PortalApi{return {request:async(method:string,path:string,body:any,_account:any,key:string,_linkOpen?:boolean,_timeoutMs?:number,priority?:boolean)=>{
+  assert.equal(method,'POST');assert.equal(path,'/matches');assert.equal(key,'stable-request');
+  assert.equal(priority,true);
+  return run(body);
 }} as unknown as PortalApi;}
 const extraFields=[{type:'extra_forbidden',loc:['body','match_kind']},{type:'extra_forbidden',loc:['body','client_match_id']}];
 

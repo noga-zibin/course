@@ -25,7 +25,9 @@ export async function syncMatchCreations(api:PortalApi,repository:AccountReposit
     try {
       options.guard();
       options.onSending?.(id);
-      const match=await api.request<Match>('POST','/matches',creation.body,account,creation.requestId);options.guard();
+      // The shareable invitation is ready only after the server confirms the lobby.
+      const match=await api.request<Match>('POST','/matches',creation.body,account,creation.requestId,undefined,undefined,true);
+      options.guard();
       if(match?.id!==id || match.match_kind!=='multiplayer')throw new Error('Invalid cloud lobby response; the saved creation was kept.');
       const committed=await repository.mutate(account.id,current=>{
         options.guard();if(current.creations?.[id]?.requestId!==creation.requestId)return false;
