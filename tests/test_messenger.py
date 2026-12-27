@@ -146,10 +146,14 @@ def test_tournament_prize_thread_follows_a_verified_account_merge(monkeypatch):
 
     from game_platform import tournament
     from game_platform.models import LinkedAccount
+    from game_platform.scaling_service import ScalablePlatform
 
     store = query_store("merged_prize")
-    api = Api(store=store)
-    platform = api.platform
+    store.raw_put(store.ref("meta", "account_lookups"), {"ready": True})
+    api = Api()
+    platform = ScalablePlatform(store=store, clock=api.platform._clock, computer_move_delay_seconds=0)
+    api.platform = platform
+    api.client.app.state.platform = platform
     monkeypatch.setenv("BUILDPLAY_TOURNAMENT_PRIZE_KEY", Fernet.generate_key().decode())
 
     def linked_user(name):
@@ -180,6 +184,9 @@ def test_tournament_prize_thread_follows_a_verified_account_merge(monkeypatch):
         "into_user_id": survivor.id, "into_password": survivor.password,
     })
     assert merged["id"] == survivor.id
+    (former_login,) = winner.linked_accounts
+    linked = store.find_linked_account(former_login.kind, former_login.identifier)
+    assert linked is not None and linked.id == survivor.id
 
     notice = api.ok("GET", "/users/me/notifications", as_user=survivor.id)["items"][0]
     assert notice["url"] == f"/portal#chat={room}"
