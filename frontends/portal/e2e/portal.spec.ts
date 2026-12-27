@@ -586,7 +586,7 @@ test('the first play-mode tap works while an uncached game is downloading',async
   } finally {release();}
 });
 
-test('How to play opens from a catalog summary while the game package is downloading',async({page,request},info)=>{
+test('Read rules opens from a catalog summary while the game package is downloading',async({page,request},info)=>{
   await loginAs(page,await account(request,'Instructions viewer'));
   const created=await game(request,uniqueName('Downloading instructions'));
   const card={id:created.id,version:created.version,name:created.name,description:created.description,
@@ -604,7 +604,8 @@ test('How to play opens from a catalog summary while the game package is downloa
     const play=page.getByRole('link',{name:'Play '+card.name,exact:true}).first();
     await page.goto('/portal').then(()=>showFully(play));
     await play.click();
-    const detailRules=page.getByRole('button',{name:'How to play',exact:true});
+    const detailRules=page.getByRole('button',{name:'Read rules',exact:true});
+    await expect(page.getByTestId('game-detail-walkthrough')).toHaveAccessibleName('Start tutorial');
     await expect(detailRules).toHaveAttribute('aria-expanded','false');
     await detailRules.click();
     await expect(detailRules).toHaveAttribute('aria-expanded','true');
