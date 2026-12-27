@@ -2422,7 +2422,9 @@ def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch, mo
     response = api.client.get(chat, headers=headers)
     assert response.status_code == 200
     assert response.headers["cache-control"] == "private, no-store"
-    assert gift.get_secret_value() in response.json()["items"][0]["text"]
+    assert response.json()["items"][0]["text"] == (
+        f"You won a ${denomination} Amazon.com Gift Card. Claim code: {gift.get_secret_value()}"
+    )
     assert gift.get_secret_value() not in api.client.get("/messenger/inbox", headers=headers).text
     assert gift.get_secret_value() not in api.request("GET", f"/tournaments/{code}").text
     archive = api.request("GET", "/v2/users/me/tournaments?history=true", as_user=winner.id)

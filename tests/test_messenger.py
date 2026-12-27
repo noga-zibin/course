@@ -150,7 +150,7 @@ def test_tournament_prize_thread_follows_a_verified_account_merge(monkeypatch):
     from game_platform.scaling_service import ScalablePlatform
 
     store = query_store("merged_prize")
-    store.raw_put(store.ref("meta", "account_lookups"), {"ready": True})
+    store.raw_put(store.collection("meta").document("account_lookups"), {"ready": True})
     api = Api()
     platform = ScalablePlatform(store=store, clock=api.platform._clock, computer_move_delay_seconds=0)
     api.platform = platform
@@ -196,7 +196,7 @@ def test_tournament_prize_thread_follows_a_verified_account_merge(monkeypatch):
     response = api.request("GET", path, as_user=survivor.id)
     assert response.status_code == 200
     assert response.headers["cache-control"] == "private, no-store"
-    assert claim in response.json()["items"][0]["text"]
+    assert response.json()["items"][0]["text"] == f"You won a $20 Amazon.com Gift Card. Claim code: {claim}"
     assert set(response.json()["room"]["members"]) == {survivor.id, tournament.PRIZE_SENDER}
     assert api.request("GET", path, as_user=outsider).status_code == 404
     assert claim not in api.request("GET", "/messenger/inbox", as_user=survivor.id).text

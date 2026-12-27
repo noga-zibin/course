@@ -1144,7 +1144,8 @@ def reveal(platform, tournament_id, caller):
         raise HTTPException(404, "Prize unavailable")
     card = store.raw_get(store.ref("tournament_gift_cards", row["card"]))
     try:
-        return prize_cipher().decrypt(card["encrypted"].encode()).decode()
+        code = prize_cipher().decrypt(card["encrypted"].encode()).decode()
+        return code, row.get("gift_card_usd", 20)
     except (InvalidToken, KeyError, TypeError):
         raise HTTPException(503, "Prize storage is unavailable") from None
 

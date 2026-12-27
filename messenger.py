@@ -708,8 +708,8 @@ def install(app):
         if stored.get("prize"):
             response.headers["Cache-Control"] = "private, no-store"
             if page["items"]:
-                code = tournament.reveal(platform, stored["prize"], caller_id)
-                page["items"] = [dict(item, text=f"You won a $20 Amazon.com Gift Card. Claim code: {code}")
+                code, amount = tournament.reveal(platform, stored["prize"], caller_id)
+                page["items"] = [dict(item, text=f"You won a ${amount} Amazon.com Gift Card. Claim code: {code}")
                                  if item["sender"] == tournament.PRIZE_SENDER else item
                                  for item in page["items"]]
         if receipts is not None:
