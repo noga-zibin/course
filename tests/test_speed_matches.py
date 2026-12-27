@@ -7,16 +7,18 @@ from game_platform.tests.helpers import TEST_DECLARATIVE_UI
 from game_platform.tests.helpers import legacy_computer_match
 
 import datetime as dt
+import json
 import threading
 from collections.abc import Sequence
 from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import TypeAdapter
 
 from game_platform.api import create_app
 from game_platform.json_file_store import JsonFileStore, read_snapshot
-from game_platform.models import GameRules
+from game_platform.models import GameRules, Match
 from game_platform.push import PushMessage
 from game_platform.tests.helpers import TEST_GAME_SCHEMAS
 
@@ -173,6 +175,30 @@ def kinds(match) -> list[str]:
 
 
 # Choosing
+
+
+def test_legacy_tournament_bank_starts_keep_their_deadlines() -> None:
+    adapter = TypeAdapter(Match)
+    first = START
+    second = START + dt.timedelta(seconds=4)
+    match = adapter.validate_json(json.dumps({
+        "id": "match", "game_id": "game", "game_version": 1, "owner_user_id": "alice",
+        "status": "ongoing", "state": {}, "turn_of_player_indices": [0, 1],
+        "end_reason": None, "moves": [], "hidden_for_user_ids": [],
+        "created_at": first.isoformat(), "updated_at": second.isoformat(),
+        "seats": [
+            {"player_index": 0, "kind": "human", "user_id": "alice"},
+            {"player_index": 1, "kind": "human", "user_id": "bob"},
+        ],
+        "tournament_id": "edition", "time_banks_ms": [12000, 3000], "delay_seconds": 2,
+        "bank_turn_starts": [first.isoformat(), second.isoformat()],
+    }))
+    assert match.bank_deadline(0) == first + dt.timedelta(seconds=14)
+    assert match.bank_deadline(1) == second + dt.timedelta(seconds=5)
+    assert match.turn_deadline == second + dt.timedelta(seconds=5)
+    saved = adapter.dump_json(match)
+    assert "bank_turn_starts" not in json.loads(saved)
+    assert adapter.validate_json(saved).turn_deadline == match.turn_deadline
 
 
 def test_only_60_180_or_600_seconds_are_accepted() -> None:

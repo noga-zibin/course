@@ -4,6 +4,7 @@ from game_platform.tests.helpers import TEST_MASTER, local_client
 import json
 import logging
 import time
+from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 
@@ -11,7 +12,7 @@ import pytest
 from fastapi import Body, HTTPException
 from fastapi.testclient import TestClient
 
-from game_platform import observability
+from game_platform import observability, tournament
 from game_platform.api import create_app
 from game_platform.config import MonitoringConfig
 from game_platform.game_logic import GameLogicError, GameLogicTimeout, InvalidMoveError
@@ -72,6 +73,26 @@ def test_a_log_line_is_one_json_object_google_cloud_logging_understands() -> Non
     assert entry["message"] == "hello you"
     assert (entry["event"], entry["alert"], entry["game_id"], entry["n"]) == ("demo", "minor", "g1", 3)
     assert entry["timestamp"].endswith("Z")
+
+
+def test_tournament_attention_emits_a_monitoring_alert_after_commit(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    after: list[Callable[[], None]] = []
+    platform = SimpleNamespace(_store=SimpleNamespace(_local=SimpleNamespace(uow={"after": after})))
+    tournament.alert(platform, {"id": "edition", "code": "game"}, "Tournament paused", "Check the bracket.")
+    assert not events(caplog, "tournament_needs_attention")
+
+    (send,) = after
+    send()
+    (record,) = (
+        record for record in caplog.records if getattr(record, "_event", None) == "tournament_needs_attention"
+    )
+    entry = json.loads(JsonFormatter().format(record))
+    assert entry["alert"] == "minor"
+    assert entry["tournament_id"] == "edition"
+    assert entry["game_code"] == "game"
+    assert entry["message"] == "Tournament paused: Check the bracket."
 
 
 def test_an_exception_is_logged_with_its_type_and_stack_trace() -> None:

@@ -8,9 +8,9 @@ import datetime as dt
 import hashlib
 import re
 from dataclasses import dataclass, field
-from typing import Any, Final, Literal
+from typing import Annotated, Any, Final, Literal
 
-from pydantic import JsonValue
+from pydantic import AliasChoices, Field, JsonValue
 
 from game_platform.match_timing import MatchTiming
 
@@ -751,7 +751,10 @@ class Match:
     ready_player_indices: frozenset[int] = frozenset()
     # Time banks hold the balance at the start of each seat's clock.
     time_banks_ms: tuple[int, ...] = ()
-    player_turn_starts: tuple[dt.datetime | None, ...] = ()
+    player_turn_starts: Annotated[
+        tuple[dt.datetime | None, ...],
+        Field(validation_alias=AliasChoices("player_turn_starts", "bank_turn_starts")),
+    ] = ()
     increment_seconds: int = 0
     delay_seconds: int = 0
     # Seats that ran out of time, oldest first; their people can still watch.

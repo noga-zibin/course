@@ -502,7 +502,7 @@ def alert(platform, row, title, body):
     def send():
         observability.log_event(
             "tournament_needs_attention", f"{title}: {body}",
-            level=logging.WARNING, log=LOG,
+            level=logging.WARNING, alert="minor", log=LOG,
             tournament_id=tournament_id, game_code=game_code,
         )
 
@@ -608,6 +608,7 @@ def advance(platform, tournament_id):
             if len(record["ready"]) == 2:
                 game = store.get_game_version(match.game_id, match.game_version)
                 if game is None or not game.server_code:
+                    record["result"] = "missing"
                     row["status"] = "paused"
                     alert(platform, row, "Tournament paused", "The tournament game version is unavailable.")
                 else:

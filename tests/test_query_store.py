@@ -2234,7 +2234,10 @@ def test_private_media_survives_migration_and_new_worker(store, tmp_path):
     assert cold.raw_get(cold.ref("storage_usage", owner))["media_bytes"] == len(new) + len(data)
 
 
-@pytest.mark.parametrize("mode", ["default", "increment", "delay", "simultaneous", "one-no-show", "both-no-show", "resign"])
+@pytest.mark.parametrize("mode", [
+    "default", "increment", "delay", "simultaneous", "one-no-show", "both-no-show",
+    "resign", "missing-game",
+])
 def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch, mode, caplog):
     """Use a two-place edition to exercise the entire paid flow in one round."""
     import datetime as dt
@@ -2373,6 +2376,19 @@ def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch, mo
         return
 
     api.ok("POST", path, as_user=other.id, json=ready)
+    if mode == "missing-game":
+        with monkeypatch.context() as unavailable:
+            unavailable.setattr(store, "get_game_version", lambda *_args, **_kwargs: None)
+            platform.run_due_jobs()
+        paused = store.raw_get(ref)
+        assert paused["status"] == "paused"
+        assert paused["rounds"][0]["pairs"][0]["matches"][0]["result"] == "missing"
+        assert tournament.resolve(platform, edition, tournament.ResolvePair(
+            pair=0, winner_index=0, reason="Game version unavailable",
+        )) == {"resolved": True}
+        resolved = store.raw_get(ref)
+        assert resolved["rounds"][0]["pairs"][0]["winner"] == winner.id
+        return
     platform.run_due_jobs()
     match = store.get_match(match.id)
     assert match.status == "ongoing"
