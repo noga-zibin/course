@@ -119,14 +119,15 @@ test('ten signed-in players complete a four-day tournament',async({browser,baseU
         await at(plus(start,-3601));
         expect(await reminders()).toHaveLength(0);
         await at(plus(start,-3600));
-        const notified=(await bracket()).rounds[day].pairs.filter(pair=>!pair.bye).flatMap(pair=>pair.players);
+        const openingPairs=(await bracket()).rounds[day].pairs;
+        const notified=openingPairs.flatMap(pair=>pair.players);
         expect((await reminders()).map(item=>item.recipient).sort()).toEqual(
           notified.map(name=>sessions.get(name)!['X-User-Id']).sort());
         if(day===0){
-          const page=pageFor(notified[0]);
+          const page=pageFor(openingPairs.find(pair=>!pair.bye)!.players[0]);
           await page.goto('/portal');
           await selectDrawerItem(page,'notifications');
-          const notice=page.getByRole('button').filter({hasText:/tournament starts within an hour/i}).first();
+          const notice=page.getByRole('button').filter({hasText:/Round 1: You play/}).first();
           await expect(notice).toBeVisible();
           await notice.click();
           await expect(page.getByTestId('tournament-page')).toBeVisible();

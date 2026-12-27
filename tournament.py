@@ -32,6 +32,7 @@ MAX_ENTRANTS = 256
 ENTRY = 300
 TURN_SECONDS = 60
 NOTICE = dt.timedelta(hours=1)
+FINAL_NOTICE = dt.timedelta(minutes=1)
 PAST_STATUSES = {"review", "held", "awarded", "cancelling", "cancelled"}
 Tier = Literal["regular", "gift_card"]
 EST = dt.timezone(dt.timedelta(hours=-5), "EST")
@@ -344,7 +345,7 @@ def notify_entrant(platform, row, user, key, tag, *, starts_at=None, **params):
                                 url=url, tag=f"tournament-{row['id']}-{tag}", notification_id=notice.id)
                     for item in store.list_push_subscriptions(user_id=user.id)]
         if messages:
-            store._local.uow["after"].append(lambda: platform._push_notifier.enqueue(messages))
+            platform._push_notifier.enqueue(messages)
     return user
 
 
@@ -511,26 +512,46 @@ def alert(platform, row, title, body):
     platform._store._local.uow["after"].append(send)
 
 
-def round_reminders(platform, row, ref, round_data, player_ids, now, *, first=False):
-    """Send a round's reminders in bounded transactions before its start."""
-    start = round_data["start"]
+def round_reminders(platform, row, ref, day, now):
+    """Send each reminder once in bounded transactions before the round opens."""
+    start = day["start"]
     reminder_at = start - NOTICE
     if now < reminder_at:
         queue(platform, row["id"], reminder_at)
         return
-    noticed = round_data.setdefault("noticed", [])
+    final_at = start - FINAL_NOTICE
+    final = now >= final_at
+    number = len(row["rounds"])
+    # First-round editions already record their hour reminders on the edition.
+    history = row if number == 1 and not final else day
+    noticed = history.setdefault("final_noticed" if final else "noticed", [])
     sent = set(noticed)
-    pending = [uid for uid in player_ids if uid not in sent]
-    key = "notify.tournament_reminder" if first else "notify.tournament_round_reminder"
-    tag = "reminder" if first else f"reminder-{len(row['rounds'])}"
-    for uid in pending[:12]:
+    pending = [
+        (uid, pair["players"])
+        for pair in day["pairs"]
+        if not pair.get("done") or (not final and len(pair["players"]) == 1)
+        for uid in pair["players"] if uid not in sent
+    ]
+    tag = "reminder" if number == 1 else f"reminder-{number}"
+    if final:
+        tag += "-final"
+    names = {entry["id"]: public_name(entry["name"]) for entry in row["entrants"]}
+    start_label = start.astimezone(EST).strftime("%Y-%m-%d %H:%M EST")
+    for uid, players in pending[:12]:
         user = platform._opponent_account(uid)
         if user and user.deletion_requested_at is None:
-            notify_entrant(platform, row, user, key, tag, starts_at=start)
+            if len(players) == 1:
+                notify_entrant(platform, row, user, "notify.tournament_bye", tag,
+                               round=number, next_round=number + 1)
+            else:
+                opponent = names[players[1] if uid == players[0] else players[0]]
+                key = "notify.tournament_pairing_final" if final else "notify.tournament_pairing"
+                notify_entrant(platform, row, user, key, tag, starts_at=start,
+                               round=number, opponent=opponent, start=start_label)
         noticed.append(uid)
     if pending:
         platform._store.raw_put(ref, row)
-    queue(platform, row["id"], now if len(pending) > 12 else start)
+    queue(platform, row["id"], now if len(pending) > 12 else start if final else final_at)
 
 
 def advance(platform, tournament_id):
@@ -566,15 +587,13 @@ def advance(platform, tournament_id):
             if now < start:
                 store.raw_put(ref, row)
         if now < start:
-            players = [uid for pair in days[0]["pairs"] if not pair.get("done") for uid in pair["players"]]
-            round_reminders(platform, row, ref, row, players, now, first=True)
+            round_reminders(platform, row, ref, days[0], now)
             return
         row["status"] = "playing"
     day = days[-1]
     if now < day["start"]:
         if "tier" in row and len(days) > 1:
-            players = [uid for pair in day["pairs"] if not pair.get("done") for uid in pair["players"]]
-            round_reminders(platform, row, ref, day, players, now)
+            round_reminders(platform, row, ref, day, now)
         else:
             queue(platform, tournament_id, day["start"])
         return
@@ -853,6 +872,7 @@ def personal_view(store, row, known_ids, now):
     entries = [entry for entry in row["entrants"] if entry["id"] in known_ids]
     status = row["status"]
     upcoming = row.get("start") if status == "scheduled" else None
+    next_match = None
     current = None
     matches = []
     eliminated = False
@@ -863,8 +883,10 @@ def personal_view(store, row, known_ids, now):
                 continue
             first_round_bye |= number == 1 and len(pair["players"]) == 1
             eliminated = bool(pair.get("done") and pair["winner"] not in known_ids)
-            if status == "playing" and not pair.get("done") and not pair["matches"]:
+            if status in ("scheduled", "playing") and not pair.get("done") and not pair["matches"]:
                 upcoming = day["start"]
+                next_match = {"round": number, "start": upcoming,
+                              "players": [names[uid] for uid in pair["players"]]}
             for record in pair["matches"]:
                 result = record["result"]
                 match = store.get_match(record["id"]) if not result else None
@@ -891,7 +913,8 @@ def personal_view(store, row, known_ids, now):
         "first_round_bye": first_round_bye, "first_round_finalized": bool(row["rounds"]),
         "champion": names.get(row.get("winner")), "runner_up": names.get(row.get("runner_up")),
         "withdrawal_entry_id": withdrawal_entry_id(row, now, entries),
-        "past": status in PAST_STATUSES or eliminated, "current_match": current, "matches": matches,
+        "past": status in PAST_STATUSES or eliminated, "current_match": current,
+        "next_match": next_match, "matches": matches,
     }
 
 

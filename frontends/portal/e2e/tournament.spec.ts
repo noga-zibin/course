@@ -247,14 +247,22 @@ test('five entrants play a three-day Tic-tac-toe tournament and receive prizes',
     const confirmation=await showNotification(ava,/has reached its minimum/i);
     await expect(confirmation.getByTestId('tournament-countdown')).toHaveText('Starts in 01:15:00');
 
-    await atEleven(15,async()=>(await bracket()).rounds[0].pairs.filter(pair=>!pair.bye).flatMap(pair=>pair.players),
-      '-reminder',/tournament starts within an hour/i);
+    await atEleven(15,accounts.map(account=>account.display_name),
+      '-reminder',/Round 1: You (play|have a bye)/);
     const locked=await bracket();
     expect(locked.can_enter).toBe(false);
     const lockedOpening=locked.rounds[0].pairs;
     expect(lockedOpening.every(pair=>!pair.games.length)).toBe(true);
     const byes=lockedOpening.filter(pair=>pair.bye);
     expect(byes).toHaveLength(3);
+    const openingNotices=(await read<Push[]>(request,'/__tournament/push')).filter(push=>push.tag.endsWith('-reminder'));
+    for(const pair of lockedOpening){
+      for(const name of pair.players){
+        const body=openingNotices.find(push=>push.recipient===accountFor(name).id)?.body;
+        if(pair.bye)expect(body).toContain('You have a bye and don’t need to check in. You advance to Round 2.');
+        else expect(body).toContain(`You play ${pair.players.find(player=>player!==name)} at 2026-12-15 12:00 EST`);
+      }
+    }
     const starter=lockedOpening.find(pair=>!pair.bye)!.players[0];
     const byeCard=await showBracket(byes[0].players[0]);
     const byeAtLock=byeCard.getByTestId('tournament-summary');
@@ -281,6 +289,18 @@ test('five entrants play a three-day Tic-tac-toe tournament and receive prizes',
     await expect(countdown).toHaveText('Starts in 00:00:10');
     await starterPage.clock.setFixedTime(new Date('2026-12-15T16:59:51Z'));
     await expect(countdown).toHaveText('Starts in 00:00:09');
+    const finalReminders=async()=>(await read<Push[]>(request,'/__tournament/push')).filter(push=>push.tag.endsWith('-reminder-final'));
+    await advance('2026-12-15T16:58:59Z');
+    expect(await finalReminders()).toHaveLength(0);
+    await advance('2026-12-15T16:59:00Z');
+    const playing=lockedOpening.find(pair=>!pair.bye)!.players;
+    expect((await finalReminders()).map(push=>push.recipient).sort()).toEqual(playing.map(name=>accountFor(name).id).sort());
+    for(const name of playing){
+      const notice=await showNotification(name,/Final reminder: .* Round 1 vs\./);
+      await expect(notice.getByTestId('tournament-countdown')).toHaveText('Starts in 00:01:00');
+    }
+    await advance('2026-12-15T16:59:00Z');
+    expect(await finalReminders()).toHaveLength(2);
     await advance('2026-12-15T17:00:00Z');
     await showBracket(starter);
     await expect(countdown).toHaveCount(0);
@@ -338,15 +358,23 @@ test('five entrants play a three-day Tic-tac-toe tournament and receive prizes',
     const byePage=pageFor(byePlayer);
     const byeDetails=await showBracket(byePlayer);
     const byeSummary=byeDetails.getByTestId('tournament-summary');
-    await expect(byeSummary.getByText(/^Round starts Dec 16, 2026/)).toBeVisible();
+    const byePair=(await bracket()).rounds[1].pairs.find(pair=>pair.players.includes(byePlayer))!;
+    await expect(byeSummary.getByText('Your next match · Round 2',{exact:true})).toBeVisible();
+    await expect(byeSummary.getByText(byePair.players.join(' vs. '),{exact:true})).toBeVisible();
+    await expect(byeSummary.getByText(/^Dec 16, 2026 at 12:00 PM EST/)).toBeVisible();
     await expect(byeSummary.getByTestId('tournament-countdown')).toHaveText('Starts in 23:59:50');
     await selectDrawerItem(byePage,'matches');
     const byeEntry=byePage.getByTestId(`my-tournament-${edition}`);
-    await expect(byeEntry.getByText(/^Round starts Dec 16, 2026/)).toBeVisible();
+    await expect(byeEntry.getByText('Your next match · Round 2',{exact:true})).toBeVisible();
+    await expect(byeEntry.getByText(byePair.players.join(' vs. '),{exact:true})).toBeVisible();
+    await expect(byeEntry.getByText(/^Dec 16, 2026 at 12:00 PM EST/)).toBeVisible();
     await expect(byeEntry.getByTestId('tournament-countdown')).toHaveText('Starts in 23:59:50');
 
     const semifinalists=[first.winner,...byes.map(pair=>pair.players[0])];
-    await atEleven(16,semifinalists,'-reminder-2',/next .* round starts within an hour/i);
+    await atEleven(16,semifinalists,'-reminder-2',/Round 2: You play/);
+    await advance('2026-12-16T16:59:00Z');
+    const roundTwoFinal=(await read<Push[]>(request,'/__tournament/push')).filter(push=>push.tag.endsWith('-reminder-2-final'));
+    expect(roundTwoFinal.map(push=>push.recipient).sort()).toEqual(semifinalists.map(name=>accountFor(name).id).sort());
     await advance('2026-12-16T17:00:00Z');
     const semifinals=(await bracket()).rounds[1].pairs;
     expect(semifinals).toHaveLength(2);
@@ -356,7 +384,7 @@ test('five entrants play a three-day Tic-tac-toe tournament and receive prizes',
     for(const match of semifinalMatches)finalists.push((await play(match)).winner);
     await advance('2026-12-16T17:00:10Z');
 
-    await atEleven(17,finalists,'-reminder-3',/next .* round starts within an hour/i);
+    await atEleven(17,finalists,'-reminder-3',/Round 3: You play/);
     await advance('2026-12-17T17:00:00Z');
     const final=(await bracket()).rounds[2].pairs;
     expect(final).toHaveLength(1);

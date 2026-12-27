@@ -7,7 +7,7 @@ import {formatActivityTimestamp} from './activity-timestamp';
 import {Button, Card, colors, Copy, Notice, Row, Title} from './components';
 import {useApp, type Portal} from './context';
 import {checkInTournamentMatch, FirstRoundNotice, tierName, tournamentEndpoint, tournamentStatus, TournamentWithdrawalDialog} from './Tournament';
-import {startTime, TournamentStart} from './TournamentStart';
+import {startTime,TournamentMatchStart,TournamentStart,type UpcomingTournamentMatch} from './TournamentStart';
 import {foreground} from './useLiveUpdates';
 
 type TournamentMatch = {
@@ -21,6 +21,7 @@ type PersonalTournament = {
   runner_up_tokens?:number; gift_card_usd?:number; start:string|null; next_start:string|null;
   champion?:string; runner_up?:string; withdrawal_entry_id?:string|null;
   first_round_bye?:boolean; first_round_finalized?:boolean; current_match:TournamentMatch|null; matches:TournamentMatch[];
+  next_match?:UpcomingTournamentMatch|null;
 };
 type TournamentPage = {active:PersonalTournament[]; items:PersonalTournament[]; next_cursor:string|null};
 const endpoint='/v2/users/me/tournaments';
@@ -171,7 +172,8 @@ export function TournamentReminder({data,selected,openTournament,openMatch,openM
       <View style={{flex:1,minWidth:160}}>
         <Copy accessibilityLiveRegion="polite" style={{fontWeight:'800'}}>{copyText(label)}</Copy>
         <Copy small>{row.name} · {tierName(row.tier,row.tier_name)}</Copy>
-        {!match&&row.next_start&&<TournamentStart startsAt={row.next_start} locale={p.locale} small/>}
+        {!match&&(row.next_match?<TournamentMatchStart match={row.next_match} locale={p.locale} small/>:
+          row.next_start&&<TournamentStart startsAt={row.next_start} locale={p.locale} small/>)}
       </View>
       <Button compact disabled={canCheckIn&&(!p.network||Boolean(data.checkIn&&!data.checkIn.error))}
         busy={Boolean(canCheckIn&&checkIn&&!checkIn.error)} onPress={()=>{
@@ -219,6 +221,7 @@ function TournamentCard({row,past,onOpenMatch,onLeave,leaving,data}:{row:Persona
     {!past&&<FirstRoundNotice finalized={row.first_round_finalized} bye={row.first_round_bye}
       scheduled={row.status==='scheduled'}/>}
     {past&&row.start?<Copy>{copyText('First matches: {v0}',{v0:formatActivityTimestamp(row.start,p.locale)})}</Copy>
+      :row.next_match?<TournamentMatchStart match={row.next_match} locale={p.locale}/>
       :start?<TournamentStart startsAt={start} locale={p.locale} counting={row.status==='scheduled'||row.status==='playing'} label={roundStart?'Round starts {v0}':'First matches: {v0}'}/>
       :row.status==='registration'&&<Copy>{copyText('Starts after at least {v0} players enter',{v0:row.minimum})}</Copy>}
     {row.tier==='regular'

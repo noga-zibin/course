@@ -4,8 +4,8 @@ import {Copy} from './components';
 
 const second=1000;
 
-export function startTime(value:string) {
-  return new Intl.DateTimeFormat(undefined,{
+export function startTime(value:string,locale?:string) {
+  return new Intl.DateTimeFormat(locale,{
     year:'numeric',month:'short',day:'numeric',hour:'numeric',
     minute:'2-digit',timeZoneName:'short',
   }).format(new Date(value));
@@ -43,10 +43,22 @@ export function TournamentStart({startsAt,locale,label,small,muted,counting=true
   startsAt:string;locale:string;label?:string;small?:boolean;muted?:boolean;counting?:boolean;
 }) {
   const countdown=useTournamentCountdown(counting?startsAt:undefined,locale);
-  const date=startTime(startsAt);
+  const date=startTime(startsAt,locale);
   return <>
     <Copy small={small} muted={muted}>{label?copyText(label,{v0:date}):date}</Copy>
     {countdown&&<Copy small={small} testID="tournament-countdown"
       style={{fontWeight:'700',fontVariant:['tabular-nums']}}>{countdown}</Copy>}
+  </>;
+}
+
+export type UpcomingTournamentMatch = {round:number;start:string;players:string[]};
+
+export function TournamentMatchStart({match,locale,small}:{
+  match:UpcomingTournamentMatch;locale:string;small?:boolean;
+}) {
+  return <>
+    <Copy small={small} style={{fontWeight:'700'}}>{copyText('Your next match · Round {v0}',{v0:match.round})}</Copy>
+    <Copy small={small}>{match.players.join(' vs. ')}</Copy>
+    <TournamentStart startsAt={match.start} locale={locale} small={small}/>
   </>;
 }

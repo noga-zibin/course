@@ -110,7 +110,7 @@ export function NotificationItem({item,onOpen,tournaments}: {
   const openingBye=tournament?.first_round_bye&&startsAt&&tournament.start&&
     Date.parse(startsAt)===Date.parse(tournament.start);
   const countdown=useTournamentCountdown(openingBye?undefined:startsAt,p.locale);
-  const start=countdown&&startsAt?startTime(startsAt):'';
+  const start=countdown&&startsAt?startTime(startsAt,p.locale):'';
   const accessibilityLabel=[item.title+'.',item.body,start,countdown,actionLabel].filter(Boolean).join(' ');
   return <Pressable accessibilityRole="button" accessibilityLabel={playerText(accessibilityLabel)} accessibilityState={{disabled:opening,busy:opening}} disabled={opening} testID={`notification-${item.id}`}
     onPress={()=>perform(async()=>{setError('');try{await onOpen(item);}catch(reason){setError(visibleErrorMessage(reason)??'');}})}

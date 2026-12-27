@@ -6,7 +6,7 @@ import {tournamentPath, type TournamentLink, type TournamentTier} from '../core/
 import {formatActivityTimestamp} from './activity-timestamp';
 import {Button, Card, colors, Copy, Dialog, Notice, Row, Title} from './components';
 import {useApp} from './context';
-import {startTime, TournamentStart} from './TournamentStart';
+import {startTime,TournamentMatchStart,TournamentStart} from './TournamentStart';
 
 type BracketGame = {code:string; result:string|null; winner?:string|null; ready_by?:string; checked_in?:boolean};
 type Timing = {
@@ -252,8 +252,9 @@ export function TournamentPage({target,watch,onChange}:{target:TournamentLink;wa
     row?.status==='playing'&&lastRound?.pairs.some(pair=>!pair.bye)&&
       lastRound.pairs.every(pair=>!pair.games.length)?lastRound.start:undefined;
   const firstRoundBye=row?.rounds?.[0]?.pairs.some(pair=>pair.yours&&pair.bye);
-  const upcomingRound=nextStart&&row?.status==='playing'&&
-    (!row.entered||lastRound?.pairs.some(pair=>pair.yours&&!pair.bye))?nextStart:undefined;
+  const ownPair=nextStart&&lastRound?.pairs.find(pair=>pair.yours&&!pair.bye&&!pair.games.length);
+  const nextMatch=ownPair&&lastRound?{round:row?.rounds?.length??1,start:lastRound.start,players:ownPair.players}:undefined;
+  const upcomingRound=nextStart&&row?.status==='playing'&&!row.entered?nextStart:undefined;
   const summaryStart=upcomingRound??(firstRoundBye?undefined:row?.start);
   useEffect(()=>{
     let active=true;
@@ -361,7 +362,7 @@ export function TournamentPage({target,watch,onChange}:{target:TournamentLink;wa
         {row.entrant_count!=null?' · '+copyText('{v0} entered',{v0:row.entrant_count}):''}</Copy>}
       {row?.entered&&<FirstRoundNotice finalized={Boolean(row.rounds?.length)} bye={firstRoundBye}
         scheduled={row.status==='scheduled'}/>}
-      {summaryStart&&<TournamentStart startsAt={summaryStart} locale={p.locale}
+      {nextMatch?<TournamentMatchStart match={nextMatch} locale={p.locale}/>:summaryStart&&<TournamentStart startsAt={summaryStart} locale={p.locale}
         counting={row?.status==='scheduled'||row?.status==='playing'} label={upcomingRound?'Round starts {v0}':'First matches: {v0}'}/>}
       {row?.champion&&<Copy>{copyText('Winner: {v0}',{v0:row.champion})}</Copy>}
       {row?.runner_up&&<Copy>{copyText('Second place: {v0}',{v0:row.runner_up})}</Copy>}
@@ -392,7 +393,8 @@ export function TournamentPage({target,watch,onChange}:{target:TournamentLink;wa
       if(!pairs.length)return null;
       return <Card key={index} style={{gap:10}}>
         <Title small>{day.pairs.length===1?copyText('Final'):copyText('Round {v0}',{v0:index+1})}</Title>
-        {pairs.some(pair=>!pair.bye)&&<TournamentStart startsAt={day.start} locale={p.locale} counting={row.status==='scheduled'||row.status==='playing'} muted/>}
+        {pairs.some(pair=>!pair.bye)&&<TournamentStart startsAt={day.start} locale={p.locale}
+          counting={nextMatch?.round!==index+1&&(row.status==='scheduled'||row.status==='playing')} muted/>}
         {pairs.map((pair,position)=><View key={position} style={{gap:4}}>{showPair(pair)}</View>)}
       </Card>;
     }):<BracketTree rounds={row.rounds} counting={row.status==='scheduled'||row.status==='playing'}>{showPair}</BracketTree>:null}
