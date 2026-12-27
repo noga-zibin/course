@@ -629,6 +629,7 @@ test('New chat keeps the public look on activity failure and refreshes equipped 
     await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
     await expect(dialog).toHaveCount(0);
   }
+  await page.unrouteAll({behavior:'wait'});
 });
 
 test('people can watch an active player and manage guest blocking from Account',async({page,request},info)=>{
@@ -719,6 +720,8 @@ test('people can watch an active player and manage guest blocking from Account',
   await expect(dialog.getByRole('button',{name:'Block all guests',exact:true})).toBeInViewport({ratio:1});
   expect(guestsBlocked).toBe(false);
   await page.screenshot({path:info.outputPath('guests-allowed.png')});
+  // Account can still be loading storage capabilities after the dialog is ready.
+  await page.unrouteAll({behavior:'wait'});
 });
 
 test('the attachment button opens the browser picker and sends selected photos, videos and files',async({page,request})=>{
