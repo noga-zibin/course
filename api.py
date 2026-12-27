@@ -41,7 +41,7 @@ from game_platform import i18n, match_board_preview, observability, portal_analy
 from game_platform.resource_events import limit_hit
 from game_platform.request_limits import GameValidationRate, RequestLimits
 from game_platform.cosmetics import public_appearance
-from game_platform.deploy.retain_portal_entry_scripts import is_archivable_asset
+from game_platform.deploy.retain_portal_entry_scripts import ENTRY_PREFIX, HASHED_SCRIPT, is_archivable_asset
 from game_platform.game_input_metrics import game_input_metrics
 from game_platform.public_payload import PublicPayload, cached_public_payload
 from game_platform.models import Match, MatchStatus, User
@@ -3980,30 +3980,39 @@ class _PrivateResponseCacheMiddleware:
 class _VersionedStaticCacheMiddleware:
     """Immutable caching for versioned static files.
 
-    The pages reference their scripts and styles with a ?v= version in the
-    URL, so a changed file is a changed URL: a browser may keep a versioned
-    response for a year and never revalidate it. Unversioned static files
-    keep the default revalidation behaviour (see [_revalidate_pages]).
+    Portal bundles carry a fingerprint in their filename. Other scripts and
+    styles use ?v= in their URL. Unversioned static files keep the default
+    revalidation behaviour (see [_revalidate_pages]).
     """
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if (
-            scope["type"] != "http"
-            or not scope["path"].startswith("/static/")
-            or b"v=" not in scope.get("query_string", b"")
-        ):
+        if scope["type"] != "http" or not scope["path"].startswith("/static/"):
+            await self.app(scope, receive, send)
+            return
+
+        path = scope["path"]
+        fingerprinted_script = path.startswith(ENTRY_PREFIX) and HASHED_SCRIPT.fullmatch(
+            path.removeprefix(ENTRY_PREFIX)
+        ) is not None
+        if not fingerprinted_script and b"v=" not in scope.get("query_string", b""):
             await self.app(scope, receive, send)
             return
 
         async def send_immutable(message: Message) -> None:
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
+                content_type = headers.get("content-type", "").lower()
                 # Admin HTML may have a version query too. It must reauthorize
                 # every visit instead of being reused as an immutable asset.
-                if not headers.get("content-type", "").lower().startswith("text/html") and not scope["path"].endswith(".html"):
+                if fingerprinted_script:
+                    if message["status"] == HTTPStatus.NOT_MODIFIED or (
+                        message["status"] == HTTPStatus.OK and content_type.startswith("text/javascript")
+                    ):
+                        headers["Cache-Control"] = "public, max-age=31536000, immutable"
+                elif not content_type.startswith("text/html") and not path.endswith(".html"):
                     headers["Cache-Control"] = "public, max-age=31536000, immutable"
             await send(message)
 

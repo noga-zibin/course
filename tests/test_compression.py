@@ -2,8 +2,8 @@
 
 Responses are gzipped on their way out (clients that ask for it get far
 fewer bytes for the big payloads: game lists, match lists, the portal
-script), and static files referenced with a ?v= version may be cached
-immutably — the URL is the version, so a changed file is a new URL.
+script), and fingerprinted Portal scripts and static files referenced with a
+?v= version may be cached immutably.
 Unversioned pages and scripts keep revalidating on every load.
 """
 
@@ -45,15 +45,32 @@ def test_the_portal_script_is_gzipped(api: Api) -> None:
 
 
 def test_versioned_static_files_are_cached_immutably(api: Api) -> None:
-    response = api.client.get(portal_script(api) + "?v=12345")
+    response = api.client.get("/static/app/compat.js?v=12345")
     assert response.status_code == 200
     assert response.headers["cache-control"] == "public, max-age=31536000, immutable"
 
 
-def test_unversioned_static_files_still_revalidate(api: Api) -> None:
-    response = api.client.get(portal_script(api))
-    assert response.status_code == 200
+def test_fingerprinted_portal_scripts_are_cached_immutably(api: Api) -> None:
+    manifest = api.client.get("/static/app/entry.json").json()
+    for url in manifest["scripts"] + manifest["chunks"]:
+        response = api.client.get(url)
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "public, max-age=31536000, immutable"
+        unchanged = api.client.get(url, headers={"If-None-Match": response.headers["etag"]})
+        assert unchanged.status_code == 304
+        assert unchanged.headers["cache-control"] == response.headers["cache-control"]
+
+
+def test_missing_fingerprinted_script_can_be_retried(api: Api) -> None:
+    response = api.client.get("/static/app/_expo/static/js/web/missing-0123456789abcdef.js")
+    assert response.status_code == 404
     assert "immutable" not in response.headers.get("cache-control", "")
+
+
+def test_unversioned_static_files_still_revalidate(api: Api) -> None:
+    response = api.client.get("/static/app/compat.js")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-cache"
 
 
 def test_the_portal_page_still_revalidates(api: Api) -> None:
