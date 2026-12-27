@@ -15,7 +15,7 @@ from dataclasses import replace
 from http.client import HTTPException as HTTPClientError
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import get_args
+from typing import Callable, get_args
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
@@ -831,6 +831,7 @@ class BuildAgent:
         self.api_key = api_key
         self.credit_monitor = credit_monitor
         self.usage_context: UsageContext | None = None
+        self.renew_lease: Callable[[], None] | None = None
         self.origin = origin
         self.core_repository = CoreRepository(cache_dir / "core.git") if cache_dir else None
         self.catalog = CatalogFile(cache_dir / f"catalog-{namespace}" if cache_dir else None, current_games=current_games)
@@ -855,7 +856,8 @@ class BuildAgent:
     def game_api(self, path, *, body=None, method=None):
         read_only = body is None and method in (None, "GET")
         read_delays = iter(RETRY_DELAYS if read_only else ())
-        wait_budget = 60
+        # Give live play several chances to drain before ending the build step.
+        wait_budget = 300
         while True:
             try:
                 return self.request_game_api(path, body=body, method=method,
@@ -865,6 +867,12 @@ class BuildAgent:
                 if delay > wait_budget:
                     raise
                 wait_budget -= delay
+                if self.renew_lease:
+                    self.renew_lease()
+                time.sleep(delay)
+                if self.renew_lease:
+                    self.renew_lease()
+                continue
             except TransientBuildError:
                 delay = next(read_delays, None)
                 if delay is None:
@@ -2345,8 +2353,12 @@ def run_turn(agent, platform, store, row, *, usage=None):
             stage("ready", message="Your game is ready. Keep chatting here to revise it.")
             return
         messages = store.messages(row)
-        if usage is not None and (context := store.usage_context(row, usage)) is not None:
+        if isinstance(agent, BuildAgent):
             agent = copy(agent)
+            agent.renew_lease = lambda: stage(store.stage(row))
+        if usage is not None and (context := store.usage_context(row, usage)) is not None:
+            if not isinstance(agent, BuildAgent):
+                agent = copy(agent)
             agent.usage_context = context
         catalog_review = None
         if not row["game_id"]:
@@ -2467,6 +2479,9 @@ def install(app, *, codex_user="", origin="", api_key=None, credit_monitor=None,
         while not stopped.is_set():
             wake.clear()
             try:
+                if pressure := app.state.game_validation_rate.background_pressure():
+                    stopped.wait(pressure[1])
+                    continue
                 for pending in store.due():
                     if stopped.is_set():
                         return

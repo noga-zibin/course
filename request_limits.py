@@ -26,10 +26,17 @@ MAX_BATCH_ACTIVE = 8
 MAX_KIND_ACTIVE = 4
 MAX_WAITING_PER_CLASS = 96
 MAX_IDENTITY_WAITING = 32
+GAMEPLAY_ACTIVE_RESERVE = 16
+GAMEPLAY_GUEST_RESERVE = 8
+GAMEPLAY_IDENTITY_RESERVE = 4
+GAMEPLAY_PRESSURE_ACTIVE = 8
+BACKGROUND_RETRY_SECONDS = 30
 VISITOR_LOG_KEY = os.urandom(32)
 MAX_KEYS = 16384
 UPLOAD = re.compile(r"/messenger/rooms/[^/]+/attachments/[^/]+/?")
 COVER = re.compile(r"/games/[^/]+/versions/[^/]+/cover/?")
+MATCH_READ = re.compile(r"/(?:v2/)?matches/[^/]+(?:/(?:game|history|moves))?")
+MATCH_WRITE = re.compile(r"/matches/[^/]+/(?:moves|join|ready|start|rematch)")
 # Catalog prefetch must leave room for the next browser's static assets.
 ASSET_NETWORK_RESERVE = 40
 ASSET_GLOBAL_RESERVE = 150
@@ -81,40 +88,71 @@ class Buckets:
 class GameValidationRate:
     """Shared by the authoring endpoints in the active API worker."""
 
-    def __init__(self, cpu_usage):
+    def __init__(self, cpu_usage, cpu_pressure):
         self.cpu_usage = cpu_usage
+        self.cpu_pressure = cpu_pressure
         self.buckets = Buckets()
         self.lock = threading.Lock()
+        self.gameplay_busy_until = 0.
+        self.authoring_slot = threading.BoundedSemaphore(1)
+        self.public_slot = threading.BoundedSemaphore(1)
 
-    def check(self, *, public_probe=False):
+    def note_gameplay_pressure(self):
+        with self.lock:
+            self.gameplay_busy_until = time.monotonic() + BACKGROUND_RETRY_SECONDS
+
+    def background_pressure(self):
+        with self.lock:
+            remaining = self.gameplay_busy_until - time.monotonic()
+        if remaining > 0:
+            return "validation_gameplay", math.ceil(remaining)
+        if self.cpu_pressure():
+            return "validation_cpu_pressure", BACKGROUND_RETRY_SECONDS
         cpu = self.cpu_usage()
         # Process utilization is measured as a percentage of one core.
         if max(cpu["process_cpu_percent"] or 0, cpu["machine_cpu_percent"] or 0) >= 80:
-            raise validation_busy(503, "Server CPU is busy. Retry later.", 5)
+            return "validation_cpu_utilization", BACKGROUND_RETRY_SECONDS
+        return None
+
+    def check(self, *, public_probe=False):
+        if pressure := self.background_pressure():
+            rule, delay = pressure
+            raise validation_busy(rule, 503, "Server is busy with live play or CPU work. Retry later.", delay)
         with self.lock:
             # Keep public reducer probes from spending local authoring credit.
             # Each budget allows 20 starts per minute with a burst of three.
             key = "public_reducer_probe" if public_probe else "game_validation"
             delay = self.buckets.retry_after(key, rate=1, capacity=9, cost=3)
         if delay:
-            raise validation_busy(429, "Game validation rate limit reached. Retry later.", math.ceil(delay))
+            raise validation_busy("validation_rate", 429, "Game validation rate limit reached. Retry later.",
+                                  math.ceil(delay))
 
 
-def validation_busy(status, detail, delay):
+def validation_busy(rule, status, detail, delay):
     # The handler has not started, so callers can safely retry writes.
-    return HTTPException(status, detail, headers={
+    limit_hit(rule)
+    error = HTTPException(status, detail, headers={
         "Retry-After": str(delay), "Cache-Control": "no-store", "X-BuildPlay-Busy": "1",
     })
+    error.limit_logged = True
+    return error
 
 
 @contextmanager
 def acquire_game_validation(request: Request, *, public_probe=False):
+    rate = request.app.state.game_validation_rate
+    slot = rate.public_slot if public_probe else rate.authoring_slot
     slots = request.app.state.import_slots
     if not slots.acquire(blocking=False):
-        raise validation_busy(429, "Game validation capacity is busy. Retry later.", 15)
+        raise validation_busy("validation_slots", 429, "Game validation capacity is busy. Retry later.", 15)
     try:
-        request.app.state.game_validation_rate.check(public_probe=public_probe)
-        yield
+        if not slot.acquire(blocking=False):
+            raise validation_busy("validation_slots", 429, "Game validation capacity is busy. Retry later.", 15)
+        try:
+            rate.check(public_probe=public_probe)
+            yield
+        finally:
+            slot.release()
     finally:
         slots.release()
 
@@ -126,26 +164,40 @@ class Ticket:
     kind: str
     deadline: float
     ready: asyncio.Future
+    gameplay: bool = False
     active: bool = False
 
 
+def available(limit, reserve, gameplay):
+    return limit if gameplay else limit - min(reserve, limit // 4)
+
+
 class Admission:
-    def __init__(self):
+    def __init__(self, gameplay_pressure=lambda: None):
         self.waiting = (deque(), deque())
         self.counts = Counter()
         self.running = 0
         self.guests = 0
+        self.gameplay = 0
+        self.gameplay_pressure = gameplay_pressure
 
     def dispatch(self):
-        for line in self.waiting:  # verified linked accounts first
+        for gameplay in (True, False):
+            self.dispatch_class(gameplay)
+
+    def dispatch_class(self, gameplay):
+        active_limit = available(MAX_ACTIVE, GAMEPLAY_ACTIVE_RESERVE, gameplay)
+        guest_limit = available(MAX_GUESTS, GAMEPLAY_GUEST_RESERVE, gameplay)
+        identity_limit = available(MAX_IDENTITY_ACTIVE, GAMEPLAY_IDENTITY_RESERVE, gameplay)
+        for line in self.waiting:  # linked accounts first within each priority
             for ticket in list(line):
-                if self.running >= MAX_ACTIVE:
+                if self.running >= active_limit:
                     return
-                if ticket.ready.done() or time.monotonic() >= ticket.deadline:
+                if ticket.gameplay != gameplay or ticket.ready.done() or time.monotonic() >= ticket.deadline:
                     continue
-                if ticket.guest and self.guests >= MAX_GUESTS:
+                if ticket.guest and self.guests >= guest_limit:
                     break
-                if self.counts[ticket.owner] >= MAX_IDENTITY_ACTIVE:
+                if self.counts[ticket.owner] >= identity_limit:
                     continue
                 kind_limit = MAX_BATCH_ACTIVE if ticket.kind == "batch" else MAX_KIND_ACTIVE
                 if ticket.kind and self.counts[ticket.kind] >= kind_limit:
@@ -153,23 +205,29 @@ class Admission:
                 line.remove(ticket)
                 self.running += 1
                 self.guests += ticket.guest
+                self.gameplay += gameplay
+                if gameplay and self.gameplay >= GAMEPLAY_PRESSURE_ACTIVE:
+                    self.gameplay_pressure()
                 self.counts[ticket.owner] += 1
                 self.counts[ticket.kind] += 1
                 ticket.active = True
                 ticket.ready.set_result(True)
 
-    async def acquire(self, owner, guest, kind, report=limit_hit):
+    async def acquire(self, owner, guest, kind, report=limit_hit, *, gameplay=False):
         line = self.waiting[int(guest)]
-        if len(line) >= MAX_WAITING_PER_CLASS or sum(t.owner == owner for t in line) >= MAX_IDENTITY_WAITING:
-            report("admission_queue" if len(line) >= MAX_WAITING_PER_CLASS else "identity_queue")
+        line_limit = available(MAX_WAITING_PER_CLASS, GAMEPLAY_ACTIVE_RESERVE, gameplay)
+        owner_limit = available(MAX_IDENTITY_WAITING, GAMEPLAY_IDENTITY_RESERVE, gameplay)
+        if len(line) >= line_limit or sum(t.owner == owner for t in line) >= owner_limit:
+            report("admission_queue" if len(line) >= line_limit else "identity_queue")
             return None
-        t = Ticket(owner, guest, kind, time.monotonic() + MAX_WAIT, asyncio.get_running_loop().create_future())
+        t = Ticket(owner, guest, kind, time.monotonic() + MAX_WAIT, asyncio.get_running_loop().create_future(),
+                   gameplay=gameplay)
         line.append(t)
         self.dispatch()
         if not t.active:
-            report("active_requests" if self.running >= MAX_ACTIVE else
-                      "active_guests" if guest and self.guests >= MAX_GUESTS else
-                      "active_identity" if self.counts[owner] >= MAX_IDENTITY_ACTIVE else
+            report("active_requests" if self.running >= available(MAX_ACTIVE, GAMEPLAY_ACTIVE_RESERVE, gameplay) else
+                      "active_guests" if guest and self.guests >= available(MAX_GUESTS, GAMEPLAY_GUEST_RESERVE, gameplay) else
+                      "active_identity" if self.counts[owner] >= available(MAX_IDENTITY_ACTIVE, GAMEPLAY_IDENTITY_RESERVE, gameplay) else
                       "active_" + kind if kind else "admission_wait")
         try:
             await asyncio.wait_for(t.ready, max(0, t.deadline - time.monotonic()))
@@ -188,6 +246,7 @@ class Admission:
         if t.active:
             self.running -= 1
             self.guests -= t.guest
+            self.gameplay -= t.gameplay
             for key in (t.owner, t.kind):
                 self.counts[key] -= 1
                 if not self.counts[key]:
@@ -198,11 +257,11 @@ class Admission:
 
 
 class RequestLimits:
-    def __init__(self, app, trusted):
+    def __init__(self, app, trusted, gameplay_pressure=lambda: None):
         self.app = app
         self.trusted = trusted
         self.buckets = Buckets()
-        self.queue = Admission()
+        self.queue = Admission(gameplay_pressure)
         self.verified = OrderedDict()
 
     async def __call__(self, scope, receive, send):
@@ -246,6 +305,12 @@ class RequestLimits:
         if not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", visitor):
             visitor = ""
         owner = ("user", identity) if identity else ("client", host, visitor)
+        # Only previously authenticated accounts can use the reserve. Guests
+        # with verified credentials qualify too, within their shared guest cap.
+        gameplay = bool(identity and (
+            (request.method == "GET" and MATCH_READ.fullmatch(path)) or
+            (request.method == "POST" and MATCH_WRITE.fullmatch(path))
+        ))
 
         def report(rule):
             request_id = scope.get("buildplay.admission_request_id")
@@ -274,8 +339,10 @@ class RequestLimits:
                     return True
                 self.buckets.refund(network_key, cost)
                 return False
-            return (take(owner, 30, 100, cost, report)
-                    and (linked or (take(("guest", host), 70, 160, cost, report) and take("guests", 200, 400, cost, report))))
+            return (take(owner, 30, 100, cost, report, reserve=0 if gameplay else 10)
+                    and (linked or (
+                        take(("guest", host), 70, 160, cost, report, reserve=0 if gameplay else 16)
+                        and take("guests", 200, 400, cost, report, reserve=0 if gameplay else 40))))
 
         if not charge(1):
             return await reject(429, "Request limit reached")
@@ -291,7 +358,7 @@ class RequestLimits:
         download = request.method == "GET" and path.startswith("/messenger/rooms/") and "/attachments/" in path
         kind = ("batch" if path == "/batch" else "upload" if upload else "download" if download
                 else "large" if large else "")
-        ticket = await self.queue.acquire(owner, not linked, kind, report)
+        ticket = await self.queue.acquire(owner, not linked, kind, report, gameplay=gameplay)
         if not ticket:
             return await reject(429, "Server busy. Please retry")
         hint = scope["buildplay.identity"] = {}

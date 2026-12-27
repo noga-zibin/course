@@ -1,13 +1,13 @@
 import {CLOCK,VERSION,RefreshCache,refreshable,updateClock} from './refresh-versions';
 import {clientPlatform} from '../platform/client-platform';
-import {enablePacing,pacedFetch} from './request-pacing';
+import {admissionBusy,enablePacing,gameplayMatchId,pacedFetch,retryAfterMs} from './request-pacing';
 import {visitorId} from './visitor';
 import {rememberDiagnosticSecrets,startDiagnosticRequest} from './diagnostics';
 import type { Account } from './types';
 import { readCampaignCode } from './attribution';
 import {expectedActionRejection,invitationConflictAction,isApprovalsAccessDenied,isCallGameConflict,isFriendCodeBadRequest,isMatchReactionRateLimit,reportHttpError,reportInvitationConflict,safeRequestId} from './reporting';
 import type {InviteAcceptResponseClass} from './reporting';
-import {t} from '../platform/i18n';
+import {copyText,t} from '../platform/i18n';
 export function portalDimensions(){
   const headers:Record<string,string>={'X-Portal-Platform':clientPlatform};
   try {
@@ -19,6 +19,11 @@ export function portalDimensions(){
 }
 
 export class ApiError extends Error { constructor(public status: number, message: string, public detail?: any, public code?: string) { super(message); } }
+export class GameplayBusyError extends ApiError {
+  constructor(status: number, public retryAfter: number) {
+    super(status, copyText('The server is busy. Try again shortly.'));
+  }
+}
 export class InvitationStateConflict extends ApiError {}
 export class InviteAcceptConflict extends InvitationStateConflict {}
 export class ApiTimeoutError extends Error { name='ApiTimeoutError'; }
@@ -53,10 +58,13 @@ function invitationConflictError(action:string, value:unknown, requestId?:string
 export class PortalApi {
   private cache = new RefreshCache();
   clearRefreshCache() { this.cache = new RefreshCache(); }
-  constructor(public baseUrl: string, private locale: () => string = () => 'en', public fetcher: typeof fetch = fetch) {}
+  constructor(public baseUrl: string, private locale: () => string = () => 'en', public fetcher: typeof fetch = fetch,
+    private watchGameplayRetry?: (matchId: string) => (active: boolean) => void) {}
   async request<T = any>(method: string, path: string, body?: any, account?: Account | null, requestId?: string, linkOpen?:boolean, timeoutMs=20000, priority=false): Promise<T> {
     if (!path.startsWith('/') || path.startsWith('//') || /[\r\n]/.test(path)) throw new Error('Invalid API path');
     if(account)rememberDiagnosticSecrets([account.password]);
+    const gameplay = gameplayMatchId(method,path);
+    const watchRetry = gameplay ? this.watchGameplayRetry?.(gameplay) : undefined;
     const cache=this.cache;
     const started=performance.now();
     const payload=body===undefined?undefined:JSON.stringify(body);
@@ -88,7 +96,7 @@ export class PortalApi {
       if (key) headers[VERSION] = saved?.version ?? '0';
       const fetcher = this.fetcher;
       fetchStarted=performance.now();
-      const response = await pacedFetch(fetcher, this.baseUrl, path, { method, headers, body: payload, signal: controller.signal, cache: 'no-store' }, priority);
+      const response = await pacedFetch(fetcher, this.baseUrl, path, { method, headers, body: payload, signal: controller.signal, cache: 'no-store' }, priority, watchRetry);
       responseResolved=performance.now();
       const invitationAction=invitationConflictAction(method,new URL(path,'https://buildplay.invalid').pathname,response.status);
       let invitationResponseClass:InviteAcceptResponseClass|undefined;
@@ -106,6 +114,7 @@ export class PortalApi {
       received=true;finish(response.status,{...timings(performance.now()),responseBytes:text.length,
         requestId:invitationAction?invitationRequestId:responseRequestId||requestId,
         serverTiming:invitationAction?undefined:response.headers.get('server-timing')?.slice(0,300)});
+      if (gameplay && admissionBusy(response)) throw new GameplayBusyError(response.status,retryAfterMs(response));
       const version = response.headers.get(VERSION);
       const unchanged = response.status === 204 && saved && version === saved.version;
       try {

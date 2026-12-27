@@ -47,6 +47,8 @@ from game_platform.config import MonitoringConfig
 
 logger = logging.getLogger("game_platform.events")
 CLIENT_CLOSED_REQUEST = 499
+BACKGROUND_CPU_PRESSURE_PERCENT = 10
+BACKGROUND_LOOP_LAG_MS = 150
 
 Alert = Literal["minor", "major"]
 
@@ -466,6 +468,29 @@ def read_cpu() -> tuple[float, int | None, int | None]:
         return process, None, None
 
 
+def cpu_stall_percent(path: Path) -> float:
+    """Ten-second CPU stall average, or zero when Linux PSI is unavailable."""
+    try:
+        for line in path.read_text().splitlines():
+            if line.startswith("some avg10="):
+                return float(line.split()[1].removeprefix("avg10="))
+    except (OSError, ValueError):
+        pass
+    return 0.
+
+
+def read_cpu_pressure() -> float:
+    host = cpu_stall_percent(Path("/proc/pressure/cpu"))
+    try:
+        for line in Path("/proc/self/cgroup").read_text().splitlines():
+            if line.startswith("0::/") and line != "0::/":
+                group = Path("/sys/fs/cgroup") / line.removeprefix("0::/")
+                return max(host, cpu_stall_percent(group / "cpu.pressure"))
+    except OSError:
+        pass
+    return host
+
+
 # The monitor: counts what happens and raises alerts
 
 
@@ -503,6 +528,7 @@ class Monitor:
             collections.deque(maxlen=120)
         )
         self._cpu_samples.append((clock(), *cpu()))
+        self._cpu_pressure = (float("-inf"), 0.)
         # ...memory readings as (at, rss), for growth...
         self._rss_samples: collections.deque[tuple[float, int]] = collections.deque(maxlen=1000)
         # ...event loop lag measurements as (at, ms), and the stack found by the last block.
@@ -720,6 +746,14 @@ class Monitor:
         with self._lock:
             lags = [ms for at, ms in self._lag_samples if now - at <= 60]
         return round(max(lags)) if lags else None
+
+    def background_cpu_pressure(self) -> bool:
+        now = self._clock()
+        with self._lock:
+            at, pressure = self._cpu_pressure
+            return (now - at <= 10 and pressure >= BACKGROUND_CPU_PRESSURE_PERCENT) or any(
+                now - sampled <= 10 and lag >= BACKGROUND_LOOP_LAG_MS for sampled, lag in self._lag_samples
+            )
 
     # Store calls
 
@@ -1019,9 +1053,11 @@ class Monitor:
     def tick(self) -> None:
         """Reports stuck requests and high memory, then (once per interval) a metrics
         line with the totals since the last one."""
-        self._check_event_loop()
+        pressure = read_cpu_pressure()
         with self._lock:
+            self._cpu_pressure = (self._clock(), pressure)
             self._cpu_samples.append((self._clock(), *self._cpu()))
+        self._check_event_loop()
         self._check_stuck_requests()
         self._check_memory()
         if self._clock() - self._window_started >= self.config.metrics_interval_seconds:

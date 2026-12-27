@@ -1442,7 +1442,7 @@ def test_game_api_retries_writes_rejected_before_admission(monkeypatch):
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
     delays = []
     calls = []
-    refusals = iter(((429, "3"), (503, "5")))
+    refusals = iter(((429, "3"), (503, "30"), (503, "30")))
     body = {"submission_id": "example", "revision": 1, "events": []}
 
     def request(_origin, path, **kwargs):
@@ -1459,8 +1459,8 @@ def test_game_api_retries_writes_rejected_before_admission(monkeypatch):
     monkeypatch.setattr(game_builder, "request_json", request)
     monkeypatch.setattr(game_builder.time, "sleep", delays.append)
     assert agent.game_api("/game-test/play", body=body) == {"status": "playing"}
-    assert delays == [3, 5]
-    assert calls == [("/game-test/play", body)] * 3
+    assert delays == [3, 30, 30]
+    assert calls == [("/game-test/play", body)] * 4
 
 
 @pytest.mark.parametrize("requested", [False, True])

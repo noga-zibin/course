@@ -94,6 +94,7 @@ export function MatchStage({focused=false,openChat,chat,chatFullscreen=false,clo
   },[game,fittedBoard]);
   const singlePlayer=isSinglePlayerMatch(match),randomOpponent=Boolean(match.random_opponent),community=Boolean(match.community_match);
   const sendingMove=!singlePlayer&&p.sendingMoveIds.includes(match.id);
+  const retrying=p.retryingMatchIds.includes(encodeURIComponent(match.id));
   const creatingMatch=p.creatingMatchIds.includes(match.id);
   const {state:hint,cancel,proceed}=history.hint;
   const preview=hint?.suggestion;
@@ -340,6 +341,7 @@ export function MatchStage({focused=false,openChat,chat,chatFullscreen=false,clo
   const localCompetition=localOutcome==='winner'||localOutcome==='draw'||localOutcome==='defeat';
   const iconOnlyShare=localCompetition&&(frame?.width??width)<520;
   const board=(reactions:ReactNode)=><View testID={over?'finished-match':undefined} style={[fittedBoard?styles.fill:styles.unfitted,chat&&!fittedBoard&&styles.fill,chatFullscreen&&styles.hidden]}>
+    {retrying&&<Notice busy role="status">{copyText('The server is busy. Retrying automatically…')}</Notice>}
     {(waiting||missedCheckIn)&&details}
     {community&&!waiting&&!over&&<Row testID="community-turn" style={{paddingHorizontal:14,paddingVertical:6,backgroundColor:colors.surface}}>
       <Copy small muted>{seat?copyText('Community match · You play as Player {v0}',{v0:seat.player_index+1}):copyText('Community match')}</Copy>

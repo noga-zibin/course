@@ -478,7 +478,7 @@ async def batch_gets(request: Request, requests: str, response: Response) -> lis
         )
     charge = request.scope.get("buildplay.charge")
     if charge and len(items) > 1 and not charge(len(items) - 1):
-        raise HTTPException(429, "Request limit reached", headers={"Retry-After": "1"})
+        raise HTTPException(429, "Request limit reached", headers={"Retry-After": "1", "X-BuildPlay-Busy": "1"})
     slots = asyncio.Semaphore(MAX_PARALLEL_BATCH_ITEMS)
     deadline = request.scope.get("buildplay.deadline", time.monotonic() + 1)
     budget = [4 * 1024 * 1024]
@@ -4108,8 +4108,7 @@ def create_app(
     mimetypes.init()
     mimetypes.add_type("text/javascript", ".js")
     app = FastAPI(title="BuildPlay", openapi_url=None, docs_url=None, redoc_url=None)
-    # The import endpoint validates at most two games at a time (POST /games);
-    # a third concurrent import gets 429 with Retry-After 15.
+    # One authoring request and one public probe can validate concurrently.
     app.state.import_slots = threading.BoundedSemaphore(2)
     app.state.platform = platform if platform is not None else GamePlatform()
     app.state.automation_port = automation_port
@@ -4120,7 +4119,7 @@ def create_app(
     app.state.pointer_audit_enabled = pointer_audit_enabled
     monitor = monitor if monitor is not None else observability.Monitor()
     app.state.monitor = monitor
-    app.state.game_validation_rate = GameValidationRate(monitor.cpu_usage)
+    app.state.game_validation_rate = GameValidationRate(monitor.cpu_usage, monitor.background_cpu_pressure)
     observability.set_current(monitor)
     app.state.public_base_url = public_base_url
     app.state.started_at = time.monotonic()
@@ -4233,7 +4232,8 @@ def create_app(
     app.add_middleware(GZipMiddleware, compresslevel=6)
     app.add_middleware(_PrivateResponseCacheMiddleware)
     if resource_limits:
-        app.add_middleware(RequestLimits, trusted=_is_local_automation)
+        app.add_middleware(RequestLimits, trusted=_is_local_automation,
+                           gameplay_pressure=app.state.game_validation_rate.note_gameplay_pressure)
     # Allow REST API requests from other domains (browser cross-origin requests).
     # Player APIs authenticate with explicit headers.
     if cors_allow_origins:

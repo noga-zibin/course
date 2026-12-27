@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import time
 import urllib.error
@@ -113,7 +114,9 @@ def save_private(path, data):
 
 def request(base, path, data=None, *, method=None):
     raw = None if data is None else json.dumps(data, ensure_ascii=False).encode()
-    for attempt in range(5):
+    attempt = 0
+    busy_budget = 300
+    while True:
         req = urllib.request.Request(base + path, data=raw, method=method,
                                      headers={"Content-Type": "application/json"})
         try:
@@ -126,15 +129,20 @@ def request(base, path, data=None, *, method=None):
             # creation retries match the same recorded candidate.
             publication = path == "/games/declarative" or method == "PATCH"
             read_only = (method or ("POST" if data is not None else "GET")) == "GET"
-            # A marked CPU rejection happens before the server starts the write.
-            cpu_busy = (exc.code == 503 and exc.headers is not None
-                        and exc.headers.get("X-BuildPlay-Busy") == "1")
-            retryable = (exc.code == 429 or cpu_busy or (exc.code == 409 and publication)
+            # A marked refusal happens before the server starts the write.
+            headers = exc.headers or {}
+            busy = exc.code in (429, 503) and headers.get("X-BuildPlay-Busy") == "1"
+            retry_after = headers.get("Retry-After", "")
+            wait = max(1, int(retry_after)) if re.fullmatch(r"[0-9]{1,3}", retry_after) else 5
+            if busy and wait <= busy_budget:
+                busy_budget -= wait
+                time.sleep(wait)
+                continue
+            retryable = ((exc.code == 429 and not busy) or (exc.code == 409 and publication)
                          or (read_only and exc.code in (502, 503, 504)))
-            if retryable and attempt < 4:
-                retry_after = exc.headers.get("Retry-After", "")
-                wait = int(retry_after) if retry_after.isdigit() else 5
+            if not busy and retryable and attempt < 4:
                 time.sleep(min(60, max(wait, 5 * 2**attempt)))
+                attempt += 1
                 continue
             safe_path = urllib.parse.urlsplit(path).path
             raise RuntimeError(f"{safe_path}: HTTP {exc.code}: {detail[:5000]}") from None

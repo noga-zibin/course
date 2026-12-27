@@ -17,7 +17,7 @@ import {matchRow} from '../ui/match-kind';
 import type {InviteShareChannel} from './invite-sharing';
 import {withoutPersonalReferral} from './account-data';
 import { useSyncExternalStore } from 'react';
-import { PortalApi, ApiError, ApiTimeoutError, InactiveSignInError, InvitationStateConflict, OfflineReadError } from './api';
+import { PortalApi, ApiError, ApiTimeoutError, GameplayBusyError, InactiveSignInError, InvitationStateConflict, OfflineReadError } from './api';
 import {REACTION_COOLDOWN_MS} from './reactions';
 import {diagnosticPath,recordDiagnosticEvent,setDiagnosticScope} from './diagnostics';
 import { AccountRepository, emptyAccountData, equal, requestId } from './repository';
@@ -57,7 +57,8 @@ function matchRowCounts(rows:Record<string,MatchRowPage>):MatchRowCounts {
 export { t } from '../platform/i18n';
 
 const queuedMoveMessage = 'Action saved on this device. It will sync after reconnecting.';
-const initial = (): PortalState => ({ pendingLink: null, attentionCounts: null, chatDrafts:[], savedAddressBook: undefined, sendingMoveIds: [], blockedReactionMatchIds: [], creatingMatchIds: [], deletingMatchIds: [], matchDeletion: null, ready: false, baseUrl: '', account: null, accounts: [], profile: null, deletionUpdating: false, profiles: {}, authConfig: {}, games: [], popularGames: [], recentGames: [], gameCategories: [], categoryGames: {}, myMatches: [], matchGames: {}, savedGames: [], savedGamesReady: false, recentGamesReady: false, catalogRowsReady: false, matchIndexReady: false, matchCursors:undefined, notificationsReady: false, notifications: [], notificationCursor: null, unreadNotifications: 0, notificationPrompt: false, creationReminder: false, notificationPromptReady: false, localMatches: [], selectedMatch: null, matchLinkLoading: false, selected: null, selectedGame: null, game: null, selectedGameId: null, selectedGameLoading: false, history: null, replayIndex: null, pending: 0, conflicts: {}, network: isOnline(), loading: false, statusMessage: '', error: null, storageError: null, locale: 'en', query: '', cursors: {} });
+const queuedBusyMoveMessage = 'The server is busy. Your move is saved and will retry automatically.';
+const initial = (): PortalState => ({ pendingLink: null, attentionCounts: null, chatDrafts:[], savedAddressBook: undefined, sendingMoveIds: [], retryingMatchIds: [], blockedReactionMatchIds: [], creatingMatchIds: [], deletingMatchIds: [], matchDeletion: null, ready: false, baseUrl: '', account: null, accounts: [], profile: null, deletionUpdating: false, profiles: {}, authConfig: {}, games: [], popularGames: [], recentGames: [], gameCategories: [], categoryGames: {}, myMatches: [], matchGames: {}, savedGames: [], savedGamesReady: false, recentGamesReady: false, catalogRowsReady: false, matchIndexReady: false, matchCursors:undefined, notificationsReady: false, notifications: [], notificationCursor: null, unreadNotifications: 0, notificationPrompt: false, creationReminder: false, notificationPromptReady: false, localMatches: [], selectedMatch: null, matchLinkLoading: false, selected: null, selectedGame: null, game: null, selectedGameId: null, selectedGameLoading: false, history: null, replayIndex: null, pending: 0, conflicts: {}, network: isOnline(), loading: false, statusMessage: '', error: null, storageError: null, locale: 'en', query: '', cursors: {} });
 const listPaths: Record<ListKind, string> = { games: '/games', myMatches: '/matches', savedGames: '/users/me/saved-games' };
 type ListFormat = 'paged' | 'array';
 function sameTurn(previous: Match | null, current: Match | null | undefined) {
@@ -202,12 +203,14 @@ export class PortalStore {
   private inviteAcceptance:{key:string;pending:Promise<Match|null>}|null=null;
   private retryAfter = 0;
   private syncCompatibilityRetryAfter = 0;
-  private api = new PortalApi('', getLocale);
+  private api = new PortalApi('', getLocale, fetch, id => this.watchGameplayRetry(id));
   private repository = new AccountRepository();
   private turnCheckpoint?:Promise<void>;
   private get turnSaveError(){return copyText('Move is in memory. Device storage could not save it yet. Keep the app open while it retries.');}
   private volatileResponses = new Map<string,Map<string,any>>();
   private sendingMoves = new Map<string, symbol>();
+  private retryingMatches = new Map<symbol, string>();
+  private moveRetry?: {generation: number; timer: ReturnType<typeof setTimeout>; at: number};
   private deletingMatches = new Map<string, Promise<void>>();
   private unknownOnlineMoves = new Map<string,{moveCount:number;message:string}>();
   getSnapshot = () => this.state;
@@ -217,7 +220,8 @@ export class PortalStore {
       update.selected = update.selectedMatch;
       // A lost reply may be reconciled by a background refresh, with no new
       // user action to clear the notice. Never clear an unrelated failure.
-      if (this.state.error === queuedMoveMessage && !Object.hasOwn(update, 'error') &&
+      if ((this.state.error === queuedMoveMessage || this.state.error === copyText(queuedBusyMoveMessage)) &&
+          !Object.hasOwn(update, 'error') &&
           (update.selectedMatch?.id !== this.state.selectedMatch?.id || !update.selectedMatch?.pending || update.selectedMatch.conflict)) {
         update.error = null;
       }
@@ -278,6 +282,16 @@ export class PortalStore {
       throw error;
     }
     finally { if (loading) { try { guard(); this.patch({ loading: false }); } catch { /* The new account owns its loading state. */ } } }
+  }
+  private watchGameplayRetry(id: string) {
+    const generation = this.generation;
+    const token = Symbol();
+    return (active: boolean) => {
+      if (generation !== this.generation) return;
+      if (active) this.retryingMatches.set(token,id);
+      else this.retryingMatches.delete(token);
+      this.patch({retryingMatchIds: [...new Set(this.retryingMatches.values())]});
+    };
   }
   private startSendingMove(id: string) {
     const token = Symbol();
@@ -915,7 +929,7 @@ export class PortalStore {
       const base = (baseUrl ?? (typeof location !== 'undefined' ? location.origin : process.env.EXPO_PUBLIC_API_URL || 'https://buildplay.fun')).replace(/\/$/, '');
       this.localOnly = localOnly;
       this.loginFirst = nativeLaunch || typeof document !== 'undefined';
-      this.api = new PortalApi(base, getLocale, localOnly ? async () => { throw new Error('This test launch runs entirely on this device.'); } : fetch); this.repository = new AccountRepository(base); this.patch({ baseUrl: base, network: !localOnly && isOnline() });
+      this.api = new PortalApi(base, getLocale, localOnly ? async () => { throw new Error('This test launch runs entirely on this device.'); } : fetch, id => this.watchGameplayRetry(id)); this.repository = new AccountRepository(base); this.patch({ baseUrl: base, network: !localOnly && isOnline() });
       // This public read can overlap local account, translation and game
       // restoration. Apply it only after restoring the cached capabilities.
       const fetchCapabilities = () => this.api.request('GET','/storage/capabilities');
@@ -1819,7 +1833,7 @@ export class PortalStore {
     const target=loginAttribution??await newAccountAttribution(this.state.accounts);current();
     const switching = this.state.account?.id !== id;
     const { ready, baseUrl, accounts, authConfig, locale, storageError, presentation } = this.state;
-    this.unknownOnlineMoves.clear(); this.sendingMoves.clear(); this.deletingMatches.clear();
+    this.unknownOnlineMoves.clear(); this.sendingMoves.clear(); this.retryingMatches.clear(); this.deletingMatches.clear();
     // Keep the requested destination visible while the new account loads its
     // own data. The account reset clears the visitor's match and game data.
     const pendingGame = this.requestedLink === gameLink ? gameLink : null;
@@ -1905,7 +1919,7 @@ export class PortalStore {
     await saveAccounts(accounts,this.state.baseUrl).catch(warning);guard();
     // Follow any older selection write; it must not resurrect another login.
     await this.writeSelection('visitor',guard).catch(warning);guard();const { ready, baseUrl, authConfig, locale,storageError,presentation } = this.state;
-    this.unknownOnlineMoves.clear(); this.sendingMoves.clear(); this.deletingMatches.clear();
+    this.unknownOnlineMoves.clear(); this.sendingMoves.clear(); this.retryingMatches.clear(); this.deletingMatches.clear();
     this.data = emptyAccountData(); this.patch({ ...initial(), ready, baseUrl, accounts,authConfig, authConfigReady:true, locale,storageError, presentation, browserRecoveryFailed:undefined, missingMatchWarning:undefined, matchRowCounts:undefined, network: !this.localOnly && isOnline() }); await this.reloadData();guard();this.patch(cachedCarousels(this.data.responses, false));await this.refresh();guard();
   }
   private async attribution(): Promise<MatchAttribution> {if(this.bootstrapPromise&&!this.state.ready)await this.bootstrapPromise;return newAccountAttribution(this.state.accounts);}
@@ -2358,7 +2372,20 @@ export class PortalStore {
     if(item?.attachment)await forgetChatFile(id).catch(()=>{});
     guard();await this.reloadData();
   }
+  private scheduleMoveRetry(error: GameplayBusyError) {
+    const generation = this.generation;
+    const delay = Math.max(5000,error.retryAfter) + Math.random() * 500;
+    const at = Date.now() + delay;
+    if (this.moveRetry?.generation === generation && this.moveRetry.at >= at) return;
+    if (this.moveRetry) clearTimeout(this.moveRetry.timer);
+    const timer = setTimeout(() => {
+      this.moveRetry = undefined;
+      if (generation === this.generation) void this.sync().catch(() => {});
+    }, Math.min(delay,2_147_483_647));
+    this.moveRetry = {generation,timer,at};
+  }
   private async sync(freshRequestId?: string, matchId?: string, finishFreshMove?: () => void): Promise<void> {
+    if (!freshRequestId && this.moveRetry?.generation === this.generation && Date.now() < this.moveRetry.at) return;
     if (this.localOnly || !this.state.account || !isOnline() || (!freshRequestId && Date.now() < Math.max(this.retryAfter,this.syncCompatibilityRetryAfter))) return;
     if (this.syncPromise) { await this.syncPromise; return this.sync(freshRequestId,matchId,finishFreshMove); }
     const account = this.state.account; const guard = this.capture();
@@ -2397,7 +2424,9 @@ export class PortalStore {
       for (const {before, after} of confirmed) {guard(); await this.offerNotificationPrompt(before, after);}
     }).catch(error => {
       guard();
-      if (error instanceof RetryableSyncCompatibilityError) {
+      if (error instanceof GameplayBusyError) {
+        this.scheduleMoveRetry(error);
+      } else if (error instanceof RetryableSyncCompatibilityError) {
         this.syncCompatibilityRetryAfter = Date.now() + 10000;
       } else {
         const unavailable = error instanceof ApiError ? error.status >= 500 :
@@ -2441,6 +2470,7 @@ export class PortalStore {
           updated = await this.api.request<Match>('POST', `/matches/${encodeURIComponent(match.id)}/moves`, entry.body, account, entry.requestId);
         } catch (requestError) {
           guard();
+          if (requestError instanceof GameplayBusyError) throw requestError;
           this.unknownOnlineMoves.set(match.id,{moveCount:match.move_count,
             message: 'The outcome of this unsaved action is unknown. Use the server version to continue.'});
           this.publishData(this.data);
@@ -2459,10 +2489,10 @@ export class PortalStore {
       try {
         await this.sync(entry.requestId, match.id, finishMove);
       } catch (error) {
-        if (error instanceof ApiError && error.status !== 409 && error.status < 500) throw error;
+        if (error instanceof ApiError && !(error instanceof GameplayBusyError) && error.status !== 409 && error.status < 500) throw error;
         guard();
         if (this.state.selectedMatch?.id === match.id && this.data.queues[match.id]?.some(item => item.requestId === entry.requestId)) {
-          this.patch({ error: queuedMoveMessage });
+          this.patch({ error: error instanceof GameplayBusyError ? copyText(queuedBusyMoveMessage) : queuedMoveMessage });
         }
       }
     } finally {

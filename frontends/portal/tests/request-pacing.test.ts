@@ -103,6 +103,29 @@ test('without pacing, only a refused read gets one retry', async t => {
   assert.equal(attempts,4);
 });
 
+test('a refused live move reports its retry and honors Retry-After with the same request key', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const calls: RequestInit[] = [], notices: boolean[] = [];
+  const fetcher: typeof fetch = async (_path, options) => {
+    calls.push(options!);
+    return calls.length === 1
+      ? new Response(null,{status:429,headers:{'X-BuildPlay-Busy':'1','Retry-After':'3'}})
+      : new Response(null,{status:201});
+  };
+  const options = {method:'POST',body:'{"move":1}',headers:{'Idempotency-Key':'move-1'},
+    signal:new AbortController().signal};
+  const pending = pacedFetch(fetcher,'https://play.test','/matches/sample/moves',options,false,
+    active => notices.push(active));
+  await Promise.resolve();
+  assert.deepEqual(notices,[true]);
+  t.mock.timers.tick(2999);
+  assert.equal(calls.length,1);
+  t.mock.timers.tick(251);
+  assert.equal((await pending).status,201);
+  assert.deepEqual(calls,[options,options]);
+  assert.deepEqual(notices,[true,false]);
+});
+
 test('reports local queue overflow on the next send without another request', async () => {
   const calls: Headers[] = [];
   const fetcher: typeof fetch = async (_input, options) => {

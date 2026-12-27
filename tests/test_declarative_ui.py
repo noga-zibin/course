@@ -294,7 +294,7 @@ def test_public_reducer_probe_checks_cpu_and_has_its_own_rate_budget(api, monkey
 
     busy = api.client.post(path, json=body)
     assert busy.status_code == 503
-    assert busy.headers["Retry-After"] == "5"
+    assert busy.headers["Retry-After"] == "30"
     assert busy.headers["X-BuildPlay-Busy"] == "1"
 
     cpu["process_cpu_percent"] = 0

@@ -9,6 +9,7 @@ integrations.
 import datetime as dt
 import hashlib
 import json
+import os
 import re
 import secrets
 import subprocess
@@ -1609,7 +1610,7 @@ def make_router(platform_dependency, require_local):
             raise HTTPException(409, str(exc))
         return {"session_id": session["session_id"], "move_count": 0, "status": "open"}
 
-    @router.post("/game-test/sessions/{session_id}/moves", status_code=201)
+    @router.post("/game-test/sessions/{session_id}/moves", status_code=201, dependencies=[Depends(validation_slot)])
     def append_move(request: Request, session_id: str, payload: SessionMoveIn, platform=Depends(platform_dependency)):
         store = store_of(platform)
         row = owned_session(store, payload.submission_id, session_id)
@@ -1720,6 +1721,9 @@ def _compact_checks(checks):
 
 if __name__ == "__main__":
     try:
+        if hasattr(os, "nice"):
+            # The disposable validator competes with live requests on this VM.
+            os.nice(10)
         from game_platform.agent_import import GameImport
         if "--build-check" in sys.argv[1:]:
             from game_platform.game_builder_worker import restrict

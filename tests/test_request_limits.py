@@ -74,9 +74,9 @@ def test_visitor_bursts_still_share_a_network_cap(monkeypatch):
     with TestClient(create_app(resource_limits=True)) as client:
         def send(visitor):
             return client.post("/matches", headers={"X-Visitor-Id": visitor, "Content-Length": "3000000"}).status_code
-        assert all(send("a") == 413 for _ in range(100))
+        assert all(send("a") == 413 for _ in range(90))
         assert send("a") == 429
-        assert all(send("b") == 413 for _ in range(60))
+        assert all(send("b") == 413 for _ in range(54))
         assert send("c") == 429
 
 
@@ -142,7 +142,7 @@ def test_admission_samples_link_only_previously_verified_accounts(monkeypatch):
 
 
 
-def test_normal_bursts_fit_without_waiting():
+def test_gameplay_can_use_reserved_slots_after_background_burst():
     async def check():
         queue = limits.Admission()
 
@@ -150,19 +150,70 @@ def test_normal_bursts_fit_without_waiting():
             raise AssertionError(rule)
 
         tickets = []
-        for index in range(96):
-            if index < 48:
-                owner = ("user", "player" if index < 32 else f"linked-{index}")
+        for index in range(80):
+            if index < 40:
+                owner = ("user", "player" if index < 28 else f"linked-{index}")
             else:
                 owner = ("client", f"guest-{index}")
             kind = "batch" if index < 8 else ""
-            tickets.append(await queue.acquire(owner, index >= 48, kind, unexpected_wait))
+            tickets.append(await queue.acquire(owner, index >= 40, kind, unexpected_wait))
+
+        ordinary = asyncio.create_task(queue.acquire(("user", "next"), False, ""))
+        await asyncio.sleep(0)
+        assert not ordinary.done()
+        for index in range(16):
+            owner = ("user", "player" if index < 4 else f"live-{index}")
+            tickets.append(await queue.acquire(owner, index >= 8, "", unexpected_wait, gameplay=True))
 
         assert queue.running == 96 and queue.guests == 48
         assert queue.counts["batch"] == 8
+        ordinary.cancel()
+        await asyncio.gather(ordinary, return_exceptions=True)
         assert not any(queue.waiting)
         for ticket in tickets:
             queue.release(ticket)
         assert not queue.counts and queue.running == 0
 
     asyncio.run(check())
+
+
+def test_verified_gameplay_retains_tokens_during_background_burst(monkeypatch):
+    monkeypatch.setattr(limits.Buckets, "clock", staticmethod(lambda: 0.))
+
+    async def record_identity(scope, receive, send):
+        scope["buildplay.identity"]["user"] = ("verified", True)
+        await Response()(scope, receive, send)
+
+    app = limits.RequestLimits(record_identity, trusted=lambda request: False)
+    headers = {"X-User-Id": "account", "X-User-Password": "fixture"}
+    client = TestClient(app)
+    assert client.get("/admission-test", headers=headers).status_code == 200
+    for _ in range(90):
+        assert client.get("/admission-test", headers=headers).status_code == 200
+    assert client.get("/admission-test", headers=headers).status_code == 429
+    for _ in range(10):
+        assert client.post("/matches/test/moves", headers=headers).status_code == 200
+    denied = client.post("/matches/test/moves", headers=headers)
+    assert denied.status_code == 429 and denied.headers["X-BuildPlay-Busy"] == "1"
+
+
+def test_gameplay_pressure_pauses_background_work_without_spending_its_budget(monkeypatch):
+    now = 100.
+    monkeypatch.setattr(limits.time, "monotonic", lambda: now)
+    rate = limits.GameValidationRate(lambda: {"process_cpu_percent": 0, "machine_cpu_percent": 0},
+                                     lambda: False)
+    queue = limits.Admission(rate.note_gameplay_pressure)
+
+    async def check():
+        tickets = [await queue.acquire(("user", index), False, "", gameplay=True) for index in range(8)]
+        for ticket in tickets:
+            queue.release(ticket)
+
+    asyncio.run(check())
+    with pytest.raises(limits.HTTPException) as rejected:
+        rate.check()
+    assert rejected.value.status_code == 503
+    assert rejected.value.headers["Retry-After"] == "30"
+    now += 30
+    for _ in range(3):
+        rate.check()

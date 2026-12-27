@@ -1,4 +1,4 @@
-import { ApiError, PortalApi } from './api';
+import { ApiError, GameplayBusyError, PortalApi } from './api';
 import { AccountRepository, equal } from './repository';
 import type { Account, AccountData, Conflict, Match } from './types';
 import {syncSinglePlayerMatches} from './single-player-sync';
@@ -63,7 +63,7 @@ export async function syncAccount(api: PortalApi, repository: AccountRepository,
           options.guard();
           // A stale expected count may mean a previously accepted request.
           // Reconcile history before deciding whether to retry it.
-          if (!(error instanceof ApiError) || error.status === 409 || error.status >= 500) throw error;
+          if (!(error instanceof ApiError) || error instanceof GameplayBusyError || error.status === 409 || error.status >= 500) throw error;
           conflict = {message: error.message};
         }
         options.guard();

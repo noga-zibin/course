@@ -30,6 +30,7 @@ function mockedFetch(extra: (url: URL, init: RequestInit) => any = () => undefin
   const cloud = new Map<string, any>();
   globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}) => {
     const url = new URL(String(input)); let value = await extra(url, init);
+    if (value instanceof Response) return value;
     if (value === undefined) {
       if (url.pathname === '/matches/single-player-sync') { const body=JSON.parse(init.body as string), previous=cloud.get(body.match.id); value={...body.match,cloud_revision:(previous?.cloud_revision || 0)+1,single_player_state:body.match}; cloud.set(value.id,value); }
       else if (url.pathname === '/matches' && init.method === 'GET') value=[...cloud.values()];
@@ -710,6 +711,48 @@ test('one multiplayer move can be sent while history and another match remain us
     release();
     restore();
   }
+});
+
+test('a refused move is visibly retrying and stays queued until the server accepts it', async t => {
+  browserStorage(true);
+  const match = {
+    id:'busy-match',game_id:'bundled-tictactoe',game_version:1,match_kind:'multiplayer',status:'ongoing',
+    players:[{id:'visitor',user_id:'visitor',kind:'human',player_index:0}],
+    state:{board:Array(9).fill(null)},turn_of_player_indices:[0],move_count:0,
+  };
+  const keys: (string|null)[] = [];
+  const restore = mockedFetch((url, init) => {
+    if (url.pathname === '/matches/busy-match/moves' && init.method === 'POST') {
+      keys.push(new Headers(init.headers).get('Idempotency-Key'));
+      if (keys.length === 1) return new Response('{}',{status:429,headers:{
+        'X-BuildPlay-Busy':'1','Retry-After':'1',
+      }});
+      return {...match,move_count:1,turn_of_player_indices:[1]};
+    }
+    if (url.pathname === '/matches/busy-match') return match;
+  });
+  try {
+    const store = new PortalStore(testRuntime());
+    await store.bootstrap('https://local.test');
+    await store.actions.selectMatch(match.id);
+    t.mock.timers.enable({apis:['setTimeout']});
+    const visible = new Promise<void>(resolve => {
+      const stop = store.subscribe(() => {
+        if (store.getSnapshot().retryingMatchIds.includes(match.id)) { stop(); resolve(); }
+      });
+    });
+    const sending = store.actions.submitMove({cell:0});
+    await visible;
+    assert.deepEqual(store.getSnapshot().sendingMoveIds,[match.id]);
+    assert.equal(store.getSnapshot().network,true);
+    t.mock.timers.tick(1250);
+    await sending;
+    assert.equal(keys.length,2);
+    assert.ok(keys[0]);
+    assert.equal(keys[1],keys[0]);
+    assert.equal(store.getSnapshot().selectedMatch?.move_count,1);
+    assert.deepEqual(store.getSnapshot().retryingMatchIds,[]);
+  } finally { restore(); }
 });
 
 test('gateway errors back off a durable move and retry with the same request key', async t => {

@@ -7,7 +7,34 @@ type Pending = {
   resolve: (response: Response) => void; reject: (error: unknown) => void;
 };
 const clocks = new WeakMap<typeof fetch, Map<string, RequestClock>>();
-const retryDelay = () => new Promise(resolve => setTimeout(resolve, 1000 + Math.random() * 250));
+export function gameplayMatchId(method: string, path: string) {
+  const pathname = path.split('?', 1)[0];
+  if (method === 'GET') return /^\/(?:v2\/)?matches\/([^/]+)(?:\/(?:game|history|moves))?$/.exec(pathname)?.[1];
+  if (method === 'POST') return /^\/matches\/([^/]+)\/(?:moves|join|ready|start|rematch)$/.exec(pathname)?.[1];
+}
+
+export function admissionBusy(response: Response) {
+  return (response.status === 429 || response.status === 503) && response.headers.get('X-BuildPlay-Busy') === '1';
+}
+
+export function retryAfterMs(response: Response) {
+  const header = response.headers.get('Retry-After');
+  if (header && /^\d+$/.test(header)) return Number(header) * 1000;
+  const date = header ? Date.parse(header) : NaN;
+  return Number.isFinite(date) ? Math.max(0, date - Date.now()) : 1000;
+}
+
+function waitForRetry(ms: number, signal: AbortSignal) {
+  if (signal.aborted) return Promise.resolve(false);
+  return new Promise<boolean>(resolve => {
+    const cancelled = () => { clearTimeout(timer); resolve(false); };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', cancelled);
+      resolve(true);
+    }, ms);
+    signal.addEventListener('abort', cancelled, {once: true});
+  });
+}
 
 export function enablePacing(fetcher: typeof fetch, base: string) {
   let servers = clocks.get(fetcher);
@@ -15,16 +42,30 @@ export function enablePacing(fetcher: typeof fetch, base: string) {
   if (!servers.has(base)) servers.set(base, new RequestClock(fetcher, base));
 }
 
-export async function pacedFetch(fetcher: typeof fetch, base: string, path: string, options: Options, priority = false) {
+export async function pacedFetch(fetcher: typeof fetch, base: string, path: string, options: Options,
+    priority = false, gameplayRetry?: (active: boolean) => void) {
   const clock = clocks.get(fetcher)?.get(base);
-  const response = await (clock ? clock.enqueue(path, options, priority, priority) : fetcher(base + path, options));
+  const gameplay = Boolean(gameplayMatchId(options.method ?? 'GET', path));
+  const send = (single: boolean) => clock
+    ? clock.enqueue(path, options, single || priority || gameplay, priority || gameplay)
+    : fetcher(base + path, options);
+  let response = await send(false);
   // Only retry a rejected admission (before the endpoint ran), never an
   // ambiguous write failure or an endpoint's own application rate limit.
-  if ((clock || options.method === 'GET') && response.status === 429 && response.headers.get('X-BuildPlay-Busy') === '1') {
-    await retryDelay();
-    return clock ? clock.enqueue(path, options, true, priority) : fetcher(base + path, options);
+  if (!admissionBusy(response) || (!gameplay && !(clock || options.method === 'GET'))) return response;
+  if (!gameplay && response.status !== 429) return response;
+  gameplayRetry?.(true);
+  try {
+    const retries = gameplay ? 3 : 1;
+    for (let attempt = 0; attempt < retries && admissionBusy(response); attempt++) {
+      const delay = Math.max(retryAfterMs(response), 1000 * 2 ** attempt);
+      if (!await waitForRetry(Math.min(delay + Math.random() * 250, 2_147_483_647), options.signal)) break;
+      response = await send(true);
+    }
+    return response;
+  } finally {
+    gameplayRetry?.(false);
   }
-  return response;
 }
 
 function groupHeaders(row: Pending) {

@@ -63,7 +63,7 @@ def test_authoring_retries_share_rate_and_cpu_budget(api, monkeypatch):
 
     overloaded = api.builder.post(play_path, json=candidate)
     assert overloaded.status_code == 503
-    assert overloaded.headers["Retry-After"] == "5"
+    assert overloaded.headers["Retry-After"] == "30"
     assert overloaded.headers["X-BuildPlay-Busy"] == "1"
 
     cpu["process_cpu_percent"] = 10
