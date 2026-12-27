@@ -14,6 +14,12 @@ type Match={id:string;status:string;move_count:number;end_reason:string;
 type Movement={id:string;user_id:string;amount:number;reason:string;source:string};
 type Push={recipient:string;tag:string;body:string};
 
+const finalViewports=[
+  {size:'phone',width:393,height:852},
+  {size:'tablet',width:820,height:1180},
+  {size:'laptop',width:1376,height:1032},
+];
+
 test('ten signed-in players complete a four-day tournament',async({browser,baseURL,request},info)=>{
   const disc=process.env.TOURNAMENT_REVIEW==='disc';
   async function read<T>(path:string,headers?:Record<string,string>):Promise<T> {
@@ -74,8 +80,7 @@ test('ten signed-in players complete a four-day tournament',async({browser,baseU
     expect(auth.is_verified).toBe(true);
     expect(auth.linked_accounts.map(account=>account.kind)).toContain('email');
     sessions.set(identity.display_name,{'X-User-Id':auth.user_id,'X-User-Password':auth.password});
-    const sizes=[[393,852],[820,1180],[1376,1032]];
-    const [width,height]=sizes[index%sizes.length];
+    const {width,height}=finalViewports[index%finalViewports.length];
     const page=await browser.newPage({baseURL,viewport:{width,height},timezoneId:'America/New_York',
       locale:'en-US',reducedMotion:'reduce',serviceWorkers:'block'});
     await page.clock.setFixedTime(new Date(now));
@@ -215,13 +220,20 @@ test('ten signed-in players complete a four-day tournament',async({browser,baseU
           }
           if(day===3){
             const winner=pageFor(participants[winningSeat]);
-            await expect(winner.getByTestId('finished-match')).toBeVisible();
+            const originalViewport=winner.viewportSize()!;
             // The match can finish on the server while the final move is still animating.
-            await expect(winner.getByTestId('game-stage')).toHaveAttribute('data-painted-move-count',String(result.move_count));
+            const finalBoard=winner.getByTestId('game-stage')
+              .and(winner.locator(`[data-painted-move-count="${result.move_count}"]`));
             const outcome=winner.getByTestId('finished-board-outcome');
-            await expect(outcome).toBeVisible();
-            await expect(outcome).toHaveText(/You won/);
-            await capture(winner,'final-board');
+            for(const {size,width,height} of finalViewports){
+              await winner.setViewportSize({width,height});
+              await expect(winner.getByTestId('finished-match')).toBeVisible();
+              await expect(finalBoard).toBeVisible();
+              await expect(outcome).toBeVisible();
+              await expect(outcome).toHaveText(/You won/);
+              await capture(winner,`final-board-${size}`);
+            }
+            await winner.setViewportSize(originalViewport);
           }
           played++;
         }
