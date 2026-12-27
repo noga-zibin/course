@@ -33,7 +33,7 @@ from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, StrictBool, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, StrictBool, TypeAdapter, ValidationError
 
 from game_platform.invariants import InvariantRequest, InvariantReport, check_invariants
 from game_platform.game_codes import is_valid_game_code
@@ -366,6 +366,7 @@ _BATCH_FORWARDED_HEADERS: Final = (
     "x-link-open",
     "accept-language",
 )
+_BATCH_JSON_BODY: Final = TypeAdapter(JsonValue)
 
 
 async def _dispatch_batch_item(request: Request, item: object, budget: list[int],
@@ -452,10 +453,16 @@ async def _dispatch_batch_item(request: Request, item: object, budget: list[int]
     if not raw:
         return BatchSubResponse(status=status, body=None)
     try:
-        body = json.loads(raw)
-    except json.JSONDecodeError:
-        body = raw.decode("utf-8", "replace")
-    return BatchSubResponse(status=status, body=body)
+        # Parse and validate in one pass, then reuse the validated JSON tree.
+        body = _BATCH_JSON_BODY.validate_json(raw)
+    except ValidationError:
+        # Preserve text responses and other encodings accepted by json.loads.
+        try:
+            body = json.loads(raw)
+        except json.JSONDecodeError:
+            body = raw.decode("utf-8", "replace")
+        return BatchSubResponse(status=status, body=body)
+    return BatchSubResponse.model_construct(status=status, body=body)
 
 
 @router.get("/batch")
