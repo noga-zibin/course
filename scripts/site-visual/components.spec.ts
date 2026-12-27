@@ -586,12 +586,15 @@ test('Community match shows the assigned seat and whose turn it is',async({page}
     const stage=page.getByTestId('game-stage');
     await expect(stage.locator('svg').first()).toBeInViewport({ratio:1});
     await expect(page.getByTestId('board-input-pending')).toHaveCount(0);
-    const cell=stage.getByRole('button',{name:'Cell 1',exact:true});
+    const cells=stage.getByRole('button',{name:/^Cell [1-9]$/});
     if(state==='turn'){
-      await expect(cell).toBeInViewport({ratio:1});
-      await expect(cell).toHaveAttribute('aria-disabled','false');
+      await expect(cells).toHaveCount(9);
+      for(const cell of await cells.all()){
+        await expect(cell).toBeInViewport({ratio:1});
+        await expect(cell).toHaveAttribute('aria-disabled','false');
+      }
     }else{
-      await expect(cell).toHaveCount(0);
+      await expect(cells).toHaveCount(0);
     }
     await page.screenshot({path:info.outputPath(`community-seat-${state}.png`)});
   }

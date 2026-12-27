@@ -303,6 +303,7 @@ function SavedCases({mode,p,match}){
   };
   const community=mode==='community-turn'||mode==='community-waiting';
   const communitySeat=mode==='community-turn'?0:1;
+  const communityCanMove=community&&communitySeat===0;
   // Keep the board behind Match details in the same turn as the dialog.
   const selectedMatch=community
     ?{...match,owner_user_id:'',community_match:true,community_player_index:communitySeat,
@@ -317,10 +318,12 @@ function SavedCases({mode,p,match}){
   const actions={...p.actions,
     presentationHistory:()=>[],
     presentationMessage:()=>({type:'state_changed',status:selectedMatch.status,move_count:selectedMatch.move_count,
-      my_player_index:community?communitySeat:0,acting_for_player_index:mode==='community-turn'?0:null,
+      my_player_index:community?communitySeat:0,acting_for_player_index:communityCanMove?communitySeat:null,
       players:community?selectedMatch.players:undefined,
       view:community
-        ?{board:Array(9).fill(-1),turn:0,winner:-1,over:false}
+        // The bundled game uses the viewer's legal moves to render its targets.
+        ?{board:Array(9).fill(-1),turn:0,winner:-1,over:false,
+          legal:communityCanMove?Array.from({length:9},(_,cell)=>({cell})):[]}
         :mode==='timer'
         ?{board:[0,0,-1,1,-1,-1,-1,-1,-1],turn:1,winner:-1,over:false}
         :{board:[0,0,0,1,1,-1,-1,-1,-1],winner:0,over:true}}),
