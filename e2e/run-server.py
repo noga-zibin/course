@@ -4,6 +4,7 @@ import os
 import runpy
 import socket
 import sys
+import threading
 from pathlib import Path
 
 import uvicorn
@@ -30,6 +31,9 @@ def run_fixture_server(app, **options):
     rate = app.state.game_validation_rate
     rate.cpu_pressure = lambda: False
     rate.cpu_usage = lambda: {"process_cpu_percent": 0, "machine_cpu_percent": 0}
+    # Two browser workers may import fixtures together. The fixture server
+    # keeps the shared two-slot ceiling and has no public probe workload.
+    rate.authoring_slot = threading.BoundedSemaphore(2)
     if match_seed is not None:
         app.state.platform._new_seed = lambda: int(match_seed)
     if not ready_file:
