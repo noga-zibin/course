@@ -616,7 +616,7 @@ def test_report_deletion_retires_only_its_queued_work(worker, tmp_path, monkeypa
     {"reporter_user_id": "reporter", "automatic": True},
     {"reporter_user_id": None, "automatic": False},
 ])
-def test_private_review_unit_uses_ledger_run(worker, tmp_path, monkeypatch, row):
+def test_private_review_uses_run_and_verification_instructions(worker, tmp_path, monkeypatch, row):
     invoke = Mock(return_value={"state": "pending"})
     monkeypatch.setattr(worker.agent, "invoke", invoke)
     repo = tmp_path / "repo"
@@ -629,8 +629,9 @@ def test_private_review_unit_uses_ledger_run(worker, tmp_path, monkeypatch, row)
                                       api, False, images=images)
 
     assert result == {"state": "pending"}
-    invoke.assert_called_once_with(repo, "prompt", worker.agent.REPORT, thread_file=thread, run=run,
-                                   images=images, security_review=False)
+    invoke.assert_called_once_with(repo, "prompt\n\n" + worker.RELEASE_VERIFICATION_INSTRUCTIONS,
+                                   worker.agent.REPORT, thread_file=thread, run=run, images=images,
+                                   security_review=False)
     api.request.assert_not_called()
 
 

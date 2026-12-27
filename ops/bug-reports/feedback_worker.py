@@ -530,13 +530,13 @@ def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, imag
             "on each affected client. Otherwise use pending_verification and record the missing "
             "evidence and the next internal check. " + CLOSURE_ASSESSMENT_INSTRUCTIONS
         )
+    prompt += "\n\n" + RELEASE_VERIFICATION_INSTRUCTIONS
     contract = agent.PLATFORM_PROPOSAL_REPORT if security_review else agent.REPORT
     if row.get("automatic") or not row.get("reporter_user_id"):
         return agent.invoke(repo, prompt, contract, thread_file=thread, run=job["run"], images=images,
                             security_review=security_review)
     if allow_delegation and not security_review:
         contract = agent.TRUSTED_REPORT
-    prompt += "\n\n" + RELEASE_VERIFICATION_INSTRUCTIONS
     path = repo.parent / "public-analysis.txt"
     if live_updates:
         prompt += agent.agent_text("feedback/initial", path=path)
