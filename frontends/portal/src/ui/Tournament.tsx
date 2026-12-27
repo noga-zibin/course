@@ -15,7 +15,7 @@ type Timing = {
 };
 type Pair = {players:string[]; winner:string|null; yours:boolean; bye?:boolean; games:BracketGame[]};
 type Day = {start:string; pairs:Pair[]};
-type HistoryEntry = {id:string;start:string;status:'awarded'|'cancelled';champion:string|null};
+type HistoryEntry = {id:string;start:string|null;status:'awarded'|'cancelled';champion:string|null};
 type HistoryPage = {items:HistoryEntry[];next_cursor:string|null};
 type Tournament = {
   id?:string; name:string; status:string; capacity:number; minimum:number; entry_tokens:number;
@@ -123,7 +123,7 @@ function TournamentHistory({code,tier,edition,viewedId}:{
     </Button></Row>}
     {expanded&&history?.items.map(item=><Row key={item.id} style={{justifyContent:'space-between'}}>
       <View style={{flex:1}}>
-        <Copy>{formatActivityTimestamp(item.start,p.locale)}</Copy>
+        {item.start&&<Copy>{formatActivityTimestamp(item.start,p.locale)}</Copy>}
         {item.champion&&<Copy muted small>{copyText('Winner: {v0}',{v0:item.champion})}</Copy>}
         {item.status==='cancelled'&&<Copy muted small>{copyText('Tournament cancelled')}</Copy>}
       </View>

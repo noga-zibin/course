@@ -764,29 +764,48 @@ def history(store, code, tier: Tier, cursor):
     scope = [store.namespace, "tournament-history", code, tier]
     collection = store.collection("tournaments")
     page_size = 12
-    query = (collection.where(filter=FieldFilter("code", "==", code))
-             .where(filter=FieldFilter("status", "in", ["awarded", "cancelled"]))
-             .order_by("start", direction="DESCENDING").order_by("__name__", direction="DESCENDING")
-             .select(["id", "tier", "status", "start", "entrants", "winner"]).limit(page_size + 1))
-    if after := decode_cursor(scope, cursor):
-        timestamp, doc_id = after.split("|")
-        query = query.start_after({"start": dt.datetime.fromisoformat(timestamp),
-                                   "__name__": collection.document(doc_id)})
-    with store._time_firestore():
-        documents = list(query.stream())
+    fields = ["id", "tier", "status", "start", "entrants", "winner"]
+    base = collection.where(filter=FieldFilter("code", "==", code))
+    after = decode_cursor(scope, cursor)
+    timestamp, doc_id = after.split("|") if after else ("", "")
+    documents = []
+    next_cursor = None
+    if not after or timestamp:
+        query = (base.where(filter=FieldFilter("status", "in", ["awarded", "cancelled"]))
+                 .where(filter=FieldFilter("start", "!=", None))
+                 .order_by("start", direction="DESCENDING").order_by("__name__", direction="DESCENDING"))
+        if after:
+            query = query.start_after({"start": dt.datetime.fromisoformat(timestamp),
+                                       "__name__": collection.document(doc_id)})
+        with store._time_firestore():
+            dated = list(query.select(fields).limit(page_size + 1).stream())
+        documents = [snapshot.to_dict() for snapshot in dated[:page_size]]
+        if len(dated) > page_size:
+            next_cursor = encode_cursor(scope, documents[-1]["start"].isoformat() + "|" + dated[page_size - 1].id)
+        doc_id = ""
+    if next_cursor is None:
+        # Ordering by start omits editions cancelled before a start was assigned.
+        # List those after the dated editions, in stable document order.
+        remaining = page_size - len(documents)
+        query = base.where(filter=FieldFilter("status", "==", "cancelled")).order_by("__name__")
+        if doc_id:
+            query = query.start_after({"__name__": collection.document(doc_id)})
+        with store._time_firestore():
+            cancelled = list(query.select(fields).limit(remaining + 1).stream())
+        for snapshot in cancelled[:remaining]:
+            row = snapshot.to_dict()
+            if row.get("start") is None:
+                documents.append(row)
+        if len(cancelled) > remaining:
+            last_id = cancelled[remaining - 1].id if remaining else doc_id
+            next_cursor = encode_cursor(scope, "|" + last_id)
     items = []
-    for document in documents[:page_size]:
-        row = document.to_dict() or {}
+    for row in documents:
         if row.get("tier", "gift_card") != tier:
             continue
         entrants = row.get("entrants", ())
         winner = next((public_name(entry["name"]) for entry in entrants if entry["id"] == row.get("winner")), None)
-        items.append({"id": row["id"], "start": row["start"], "status": row["status"], "champion": winner})
-    next_cursor = None
-    if len(documents) > page_size:
-        last = documents[page_size - 1]
-        last_row = last.to_dict() or {}
-        next_cursor = encode_cursor(scope, last_row["start"].isoformat() + "|" + last.id)
+        items.append({"id": row["id"], "start": row.get("start"), "status": row["status"], "champion": winner})
     return {"items": items, "next_cursor": next_cursor}
 
 

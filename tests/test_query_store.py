@@ -2493,6 +2493,7 @@ def test_tournament_history_pages_by_start_and_keeps_prize_details_private(store
     start = dt.datetime(2026, 12, 25, 17, tzinfo=dt.UTC)
     code = "tournament-history"
     expected = []
+    undated = []
     with store.atomic():
         for index in range(14):
             identity = f"{index:032x}"
@@ -2507,6 +2508,13 @@ def test_tournament_history_pages_by_start_and_keeps_prize_details_private(store
         store.raw_put(store.ref("tournaments", "current"), {
             "code": code, "tier": "regular", "status": "playing", "start": start + dt.timedelta(days=10),
         })
+        for index in range(20, 31):
+            identity = f"{index:032x}"
+            ref = store.ref("tournaments", identity)
+            undated.append((ref.id, identity))
+            store.raw_put(ref, {
+                "id": identity, "code": code, "tier": "regular", "status": "cancelled", "entrants": [],
+            })
     path = f"/tournaments/{code}/history"
     editions = [identity for _, _, identity in sorted(expected, reverse=True)]
     page = api.ok("GET", path, params={"tier": "regular"})
@@ -2514,8 +2522,48 @@ def test_tournament_history_pages_by_start_and_keeps_prize_details_private(store
     assert all(set(item) == {"id", "status", "start", "champion"} for item in page["items"])
     assert page["items"][0]["champion"] == "Winner"
     older = api.ok("GET", path, params={"tier": "regular", "cursor": page["next_cursor"]})
-    assert [item["id"] for item in older["items"]] == editions[12:]
-    assert older["next_cursor"] is None
+    cancellations = [identity for _, identity in sorted(undated)]
+    assert [item["id"] for item in older["items"]] == [*editions[12:], *cancellations[:10]]
+    oldest = api.ok("GET", path, params={"tier": "regular", "cursor": older["next_cursor"]})
+    assert oldest["items"] == [
+        {"id": cancellations[-1], "start": None, "status": "cancelled", "champion": None},
+    ]
+    assert oldest["next_cursor"] is None
+
+
+def test_tournament_history_includes_an_edition_cancelled_before_scheduling(store, monkeypatch):
+    import datetime as dt
+    from typing import cast
+
+    from cryptography.fernet import Fernet
+    from fastapi import FastAPI
+    from pydantic import SecretStr
+
+    from game_platform import app_content, tournament
+
+    api = api_for(store)
+    platform: ScalablePlatform = cast(FastAPI, api.client.app).state.platform
+    monkeypatch.setattr(platform, "_clock", lambda: dt.datetime(2026, 12, 25, 16, tzinfo=dt.UTC))
+    monkeypatch.setattr(platform, "_wake_after", lambda _: None)
+    monkeypatch.setenv("BUILDPLAY_TOURNAMENT_PRIZE_KEY", Fernet.generate_key().decode())
+    game = platform.get_game(api.new_game(owner=api.new_user("Organizer"), allowed_player_counts=(2,)))
+    code = game.game_code
+    assert code
+    tournament.load_cards(store, [SecretStr("TEST-GIFT-CARD")], app_content.tournaments.gift_card_usd)
+    opened = tournament.open_tournament(platform, game, code, tournament.OpenTournament(
+        rules="Players agree to compete fairly and play each turn.",
+    ))
+    edition = opened["id"]
+    tournament.cancel(platform, edition)
+    platform.run_due_jobs()
+
+    bracket = api.ok("GET", f"/tournaments/{code}", params={"edition": edition})
+    assert bracket["status"] == "cancelled" and bracket["start"] is None
+    history = api.ok("GET", f"/tournaments/{code}/history")
+    assert history == {
+        "items": [{"id": edition, "start": None, "status": "cancelled", "champion": None}],
+        "next_cursor": None,
+    }
 
 
 def test_review_accounts_can_enter_the_regular_bracket_and_legacy_entries_are_preserved(store, monkeypatch):
