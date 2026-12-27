@@ -21,7 +21,6 @@ export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuCount=0,menuEx
   const {timedRow,statusText,threeLines,lineCount}=matchDockStatus(controlWidth,split,{
     matchClock,matchStatus,compactTurnNames,
   });
-  const stackedPending=Boolean(matchPending&&!matchClock);
   const compactPending=controlWidth<(split?350:820);
   const statusStyle=[styles.historyStatus,threeLines&&{fontSize:12,lineHeight:14},timedRow&&{fontSize:12,lineHeight:13}];
   const point=bugControlOrigin(width,height,insets,size);
@@ -45,13 +44,10 @@ export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuCount=0,menuEx
       onPress={onMenuPress} style={buttonStyle} testID="match-menu-button"><MenuGlyph count={menuCount}/></Pressable>}
     {buttons.map((control,index)=><Pressable android_ripple={{color:'#465572'}} key={control.id} accessibilityRole="button" accessibilityLabel={control.label} accessibilityState={{disabled:control.disabled,busy:control.busy}} disabled={control.disabled}
       onPress={()=>{if(!control.disabled){recordDiagnosticEvent('press',{label:control.label});control.onPress();}}} style={state=>[buttonStyle(state),split&&{position:'absolute',left:index*slotWidth,top:45},control.disabled&&styles.disabled]} testID={control.id}>{control.busy?<LoadingSpinner decorative color="#eef0f5"/>:<HistoryGlyph kind={control.kind}/>}</Pressable>)}
-    {(matchStatus||matchClock)&&<View pointerEvents="none" style={[styles.historySummary,split&&{position:'absolute',left:44*buttons.length,right:0,top:47}]}>
-      {matchStatus&&<View style={[styles.statusLine,stackedPending&&styles.pendingStatus]}>
-        {matchPending&&matchClock&&<LoadingSpinner testID="board-input-pending" label={copyText('Loading game board')}/>}
-        <Text testID="history-status" accessibilityLabel={matchStatus} accessibilityLiveRegion="polite"
-          numberOfLines={stackedPending?2:lineCount} adjustsFontSizeToFit={timedRow} minimumFontScale={0.9}
-          style={[statusStyle,stackedPending&&styles.pendingActor]}>{statusText}</Text>
-        {stackedPending&&<BoardInputPending compact={compactPending}/>}
+    {(matchPending||matchStatus||matchClock)&&<View pointerEvents="none" style={[styles.historySummary,split&&{position:'absolute',left:44*buttons.length,right:0,top:47}]}>
+      {(matchPending||matchStatus)&&<View style={styles.statusLine}>
+        {matchPending?<BoardInputPending compact={compactPending}/>:<Text testID="history-status" accessibilityLabel={matchStatus} accessibilityLiveRegion="polite"
+          numberOfLines={lineCount} adjustsFontSizeToFit={timedRow} minimumFontScale={0.9} style={statusStyle}>{statusText}</Text>}
       </View>}
       {matchClock}
     </View>}
@@ -62,8 +58,6 @@ const styles=StyleSheet.create({position:{position:'absolute',flexDirection:'row
   button:{flex:1,minWidth:0,alignItems:'center',justifyContent:'center',borderRadius:7},disabled:{opacity:.35},
   historySummary:{flex:1,minWidth:0,alignSelf:'center',alignItems:'flex-end',marginHorizontal:8},
   statusLine:{flexDirection:'row',alignItems:'center',justifyContent:'flex-end',gap:4,maxWidth:'100%'},
-  pendingStatus:{flexDirection:'column',alignItems:'flex-end',gap:0},
-  pendingActor:{fontSize:12,lineHeight:13},
   historyStatus:{maxWidth:'100%',flexShrink:1,fontSize:14,fontWeight:'600',textAlign:'right',color:'#d7e0ed'}});
 
 function FullscreenControls({frame,travel,children}:{

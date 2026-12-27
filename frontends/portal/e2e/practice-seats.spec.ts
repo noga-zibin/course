@@ -462,8 +462,7 @@ test('computer batch playback keeps the full host queue outside the twelve-entry
   },{intervals:[10],timeout:20000}).toBe(true);
   await expect(advance).toBeDisabled();
   const pending=page.getByTestId('board-input-pending');
-  await expect(page.getByTestId('history-status')).toHaveText(/Current turn ·/);
-  await expect(page.getByTestId('history-status')).not.toContainText('Computer');
+  await expect(page.getByTestId('history-status')).toHaveCount(0);
   await expect(pending).toHaveAccessibleName('Loading game board');
   await expect(pending).toHaveText('Loading game board');
   await expect(pending).toBeInViewport({ratio:1});

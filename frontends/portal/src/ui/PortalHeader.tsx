@@ -85,10 +85,12 @@ export function ToolbarLinks({safeWidth,inMatch,onAgent,onMatchChat,matchChatOpe
     {centered&&<View pointerEvents="box-none" style={s.centerNavigation}>{historyButtons}</View>}
     {centered?<View pointerEvents="box-none" style={s.toolbarCenter}>
       {brand}
-      {turnStatus&&<View style={s.turnStatusLine}>{turnPending&&<BoardInputPending/>}{Platform.OS==='web'
-        ? <span data-testid="history-status" aria-live="polite" title={turnStatus} dir="auto"
-            style={{...s.turnStatus,lineHeight:'13px',display:'-webkit-box',WebkitLineClamp:2,WebkitBoxOrient:'vertical',overflow:'hidden',overflowWrap:'anywhere'}}>{turnStatus}</span>
-        : <Text testID="history-status" accessibilityLiveRegion="polite" numberOfLines={2} style={s.turnStatus}>{turnStatus}</Text>}</View>}
+      {(turnPending||turnStatus)&&<View style={s.turnStatusLine}>
+        {turnPending?<BoardInputPending/>:Platform.OS==='web'
+          ? <span data-testid="history-status" aria-live="polite" title={turnStatus} dir="auto"
+              style={{...s.turnStatus,lineHeight:'13px',display:'-webkit-box',WebkitLineClamp:2,WebkitBoxOrient:'vertical',overflow:'hidden',overflowWrap:'anywhere'}}>{turnStatus}</span>
+          : <Text testID="history-status" accessibilityLiveRegion="polite" numberOfLines={2} style={s.turnStatus}>{turnStatus}</Text>}
+      </View>}
     </View>:<>{historyButtons}{brand}{agent}</>}
     {centered?clock:<View style={{flex:1}}/>}
     {centered&&agent}

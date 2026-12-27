@@ -22,7 +22,6 @@ export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuCount=0,menuEx
   const {timedRow,statusText,threeLines,lineCount}=matchDockStatus(controlWidth,split,{
     matchClock,matchStatus,compactTurnNames,
   });
-  const stackedPending=Boolean(matchPending&&!matchClock);
   const compactPending=controlWidth<(split?350:820);
   const statusLine:React.CSSProperties={display:'flex',alignItems:'center',justifyContent:'flex-end',gap:4};
   const statusStyle:React.CSSProperties={
@@ -51,15 +50,10 @@ export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuCount=0,menuEx
     {onMenuPress&&<button type="button" data-testid="match-menu-button" aria-label={(menuLabel??copyText('Match menu'))} title={(menuLabel??copyText('Match menu'))} aria-description={menuCount?String(menuCount):undefined} aria-expanded={menuExpanded} onClick={onMenuPress} style={buttonStyle}><MenuGlyph count={menuCount}/></button>}
     {buttons.map((control,index)=><button key={control.id} type="button" data-testid={control.id} aria-label={control.label} title={control.label} aria-busy={control.busy} disabled={control.disabled}
       onClick={()=>{recordDiagnosticEvent('press',{label:control.label});control.onPress();}} style={{...buttonStyle,...(split?{position:'absolute' as const,top:45,left:index*44}:{}),opacity:control.disabled?.35:1,cursor:control.disabled?'default':'pointer'}}>{control.busy?<LoadingSpinner decorative color="#eef0f5"/>:<HistoryGlyph kind={control.kind}/>}</button>)}
-    {(matchStatus||matchClock)&&<div style={{flex:1,alignSelf:'center',...(split?{position:'absolute',left:44*buttons.length,right:0,top:47}:{}),minWidth:0,marginInline:6,textAlign:'right'}}>
-      {matchStatus&&<div style={stackedPending
-        ? {display:'flex',flexDirection:'column',alignItems:'flex-end'} : statusLine}>
-        {matchPending&&matchClock&&<LoadingSpinner testID="board-input-pending" label={copyText('Loading game board')}/>}
-        <span data-testid="history-status" aria-live="polite" title={matchStatus} aria-label={matchStatus} dir="auto"
-          style={stackedPending?{...statusStyle,fontSize:12,lineHeight:'13px',WebkitLineClamp:2,minWidth:0}:statusStyle}>
-          {statusText}
-        </span>
-        {stackedPending&&<BoardInputPending compact={compactPending}/>}
+    {(matchPending||matchStatus||matchClock)&&<div style={{flex:1,alignSelf:'center',...(split?{position:'absolute',left:44*buttons.length,right:0,top:47}:{}),minWidth:0,marginInline:6,textAlign:'right'}}>
+      {(matchPending||matchStatus)&&<div style={statusLine}>
+        {matchPending?<BoardInputPending compact={compactPending}/>:<span data-testid="history-status" aria-live="polite" title={matchStatus} aria-label={matchStatus} dir="auto"
+          style={statusStyle}>{statusText}</span>}
       </div>}
       {matchClock}
     </div>}
