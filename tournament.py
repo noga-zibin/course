@@ -244,7 +244,9 @@ def registration(platform, code, caller, body, game=None):
         if not registration_open(row, now):
             raise HTTPException(409, "Registration is closed")
         fee = row.get("entry_tokens", ENTRY)
-        if body.entry_tokens is not None and body.entry_tokens != fee:
+        # Older clients displayed the original fee and did not send a quote.
+        quoted_fee = ENTRY if body.entry_tokens is None else body.entry_tokens
+        if quoted_fee != fee:
             raise HTTPException(409, "The entry fee changed. Reload the tournament before entering.")
         platform._check_can_stake(user.id, fee)
         entry = {"id": user.id, "name": user.display_name, "entry_id": uuid.uuid4().hex}

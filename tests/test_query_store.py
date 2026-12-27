@@ -2282,7 +2282,9 @@ def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch, mo
     assert discovery["status"] == "closed"
     gift = SecretStr("TEST-TOURNAMENT-PRIZE")
     denomination = 35 if mode == "default" else 20
-    monkeypatch.setattr(app_content, "tournaments", app_content.TournamentSettings(gift_card_usd=denomination))
+    fee = 350 if mode == "default" else tournament.ENTRY
+    monkeypatch.setattr(app_content, "tournaments",
+                        app_content.TournamentSettings(gift_card_usd=denomination, entry_tokens=fee))
     assert tournament.load_cards(store, [gift, gift], denomination) == {"added": 1, "available": 1}
     timing = None
     if mode == "increment":
@@ -2296,10 +2298,20 @@ def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch, mo
     ))
     assert opened
     edition = opened["id"]
-    body = tournament.EntryRequest(tournament_id=edition, accept_rules=True)
-    response = api.request("POST", f"/tournaments/{code}/enter", as_user=guest, json=body.model_dump())
+    entry_url = f"/tournaments/{code}/enter"
+    legacy_body = {"tournament_id": edition, "accept_rules": True}
+    response = api.request("POST", entry_url, as_user=guest, json=legacy_body)
     assert response.status_code == 403
-    assert tournament.registration(platform, code, a.id, body) == {"entered": True}
+    if fee != tournament.ENTRY:
+        response = api.request("POST", entry_url, as_user=a.id, json=legacy_body)
+        assert response.status_code == 409
+        assert "The entry fee changed" in response.json()["detail"]
+        unchanged_account = store.get_user(a.id)
+        assert unchanged_account and unchanged_account.token_balance == 400
+        assert api.ok("GET", f"/tournaments/{code}")["entrant_count"] == 0
+    body = tournament.EntryRequest(tournament_id=edition, accept_rules=True,
+                                   entry_tokens=fee if fee != tournament.ENTRY else None)
+    assert api.ok("POST", entry_url, as_user=a.id, json=body.model_dump(exclude_none=True)) == {"entered": True}
     assert tournament.registration(platform, code, a.id, body) == {"entered": True}
     first_entry = api.ok("GET", f"/tournaments/{code}", as_user=a.id)
     left = api.ok("POST", f"/tournaments/{code}/leave", as_user=a.id, json={
@@ -2311,7 +2323,7 @@ def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch, mo
     assert tournament.registration(platform, code, b.id, body) == {"entered": True}
     for entrant_id in (a.id, b.id):
         account = store.get_user(entrant_id)
-        assert account and account.token_balance == 100
+        assert account and account.token_balance == 400 - fee
     ref = store.ref("tournaments", edition)
     row = store.raw_get(ref)
     assert "operator" not in row
