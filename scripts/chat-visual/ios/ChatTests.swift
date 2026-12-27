@@ -576,10 +576,10 @@ final class ChatTests: XCTestCase {
         let ended: XCUIElement
         if standalone {
             ended = waitForMarkerAfterSettle("chat-video-ended", settle: 105, timeout: 180)
-        } else if profile == "ipad" {
-            // In 51930800689 the first snapshot during AVKit startup
-            // stalled until about a minute after the tap. Leave the player
-            // alone during that interval and still require the native end event.
+        } else if profile == "ipad" || profile == "iphone" {
+            // On portrait iPad (51930800689) and iPhone (52155282318),
+            // an early accessibility query stalled while AVKit started.
+            // Let playback settle before querying the native end marker.
             ended = waitForMarkerAfterSettle("chat-video-ended", settle: 60, timeout: 90)
         } else {
             Thread.sleep(forTimeInterval: 3)
@@ -770,13 +770,16 @@ final class ChatTests: XCTestCase {
             if profile == "ipad" || profile == "wide" { previewStartup = 45 }
         }
         if previewStartup > 0 { Thread.sleep(forTimeInterval: previewStartup) }
-        XCTAssertTrue(element("chat-composer-send").waitForNonExistence(timeout: handoffTimeout - previewStartup),
-                      "Quick Look did not cover the conversation after opening the new audio message")
         // Quick Look presents the file title as an actions menu. Keep the
-        // name anchored so the old UUID prefix cannot pass this check.
-        let title = app.descendants(matching: .any).matching(
+        // name anchored so the old UUID prefix cannot pass this check. In
+        // 52155282318 Quick Look opened on the landscape iPad, but polling
+        // the disappearing chat composer stalled the accessibility query.
+        let title = app.navigationBars.buttons.matching(
             NSPredicate(format: "label MATCHES[c] %@", "^tone([.]wav)?(, Actions Menu)?$")).firstMatch
-        require(title, timeout: handoffTimeout)
+        require(title, timeout: handoffTimeout - previewStartup)
+        XCTAssertTrue(app.buttons.matching(identifier: "chat-composer-send").firstMatch
+            .waitForNonExistence(timeout: handoffTimeout - previewStartup),
+            "Quick Look did not cover the conversation after opening the new audio message")
         if standalone { XCTAssertFalse(element("Send").exists) }
         // Quick Look's elapsed-time bubble was still visible on iPhone
         // after 12 seconds in 51581436946. Give it a longer quiet period
