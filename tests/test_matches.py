@@ -1,3 +1,4 @@
+import datetime as dt
 from dataclasses import replace
 
 import httpx
@@ -570,6 +571,51 @@ const game = {
   },
 };
 """
+
+
+@pytest.mark.parametrize("bank_seconds", [None, 10], ids=["move-limit", "time-bank"])
+def test_clock_starts_for_the_player_who_inherits_a_leavers_turn(
+    api: Api, bank_seconds: int | None
+) -> None:
+    now = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
+    api.platform._clock = lambda: now
+    alice, bob, carol = (api.new_user(name) for name in ("Alice", "Bob", "Carol"))
+    game = api.create_game({
+        "name": "Timed leave fixture",
+        "allowed_player_counts": [3],
+        "allows_leave_mid_match": True,
+        "code": "<div></div>",
+        "server_code": _LEAVE_AND_PLAY_ON_GAME,
+    }, alice)
+    match = api.ok("POST", "/matches", as_user=alice, json={
+        "game_id": game["id"],
+        "timing": {
+            "ready_seconds": 0,
+            "turn_seconds": 10 if bank_seconds is None else None,
+            "bank_seconds": bank_seconds,
+            "increment_seconds": 2 if bank_seconds is not None else 0,
+        },
+    })
+    path = f"/matches/{match['id']}"
+    api.ok("POST", f"{path}/join", as_user=bob)
+    started = api.ok("POST", f"{path}/join", as_user=carol)
+    assert started["turn_of_player_indices"] == [0]
+    assert started["turn_deadline"] == "2026-01-01T00:00:10Z"
+    leaver, successor = started["players"][:2]
+
+    now += dt.timedelta(seconds=3)
+    api.ok("POST", f"{path}/maybeLeave", as_user=leaver["user_id"])
+    left = api.ok("POST", f"{path}/playerLeft", as_user=leaver["user_id"])
+
+    assert left["status"] == "ongoing"
+    assert left["turn_of_player_indices"] == [successor["player_index"]]
+    assert left["turn_deadline"] == "2026-01-01T00:00:13Z"
+    if bank_seconds is not None:
+        assert left["time_banks_ms"] == [7000, 10000, 10000]
+    now += dt.timedelta(seconds=10)
+    finished = api.ok("GET", path, as_user=successor["user_id"])
+    assert finished["end_reason"] == "timed_out"
+    assert [timeout["player_index"] for timeout in finished["timeouts"]] == [successor["player_index"]]
 
 
 @pytest.mark.parametrize("leave_throws", [False, True], ids=["invalid-continuation", "throw"])

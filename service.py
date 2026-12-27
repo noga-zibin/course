@@ -5243,7 +5243,7 @@ class GamePlatform:
                 if banks and started is not None:
                     elapsed = move_received_at - started - dt.timedelta(seconds=match.delay_seconds)
                     used_ms = max(0, elapsed // dt.timedelta(milliseconds=1))
-                    bonus_ms = match.increment_seconds * 1000 if i == mover else 0
+                    bonus_ms = match.increment_seconds * 1000 if i == mover and not leaving else 0
                     updated_banks[i] = max(0, banks[i] - used_ms) + bonus_ms
                 updated_starts.append(now if has_turn else None)
             banks = tuple(updated_banks)
@@ -5953,6 +5953,7 @@ class GamePlatform:
         saved = self._apply_logic_result(
             match, result=result, mover_seat=seat, made_by_user_id=caller_id,
             move={"type": "player_left"}, leaving=True, payout_order=payout_order,
+            move_received_at=self._clock() if match.player_turn_starts else None,
         )
         self._notify_leave(saved, caller_id=caller_id)
         return saved
