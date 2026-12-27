@@ -6,6 +6,7 @@ import socket
 import sys
 from pathlib import Path
 
+import uvicorn
 
 config_path = Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(config_path.parent))
@@ -20,27 +21,31 @@ if (config.server.host != "127.0.0.1" or config.firestore.enabled
 
 ready_file = os.environ.get("E2E_READY_FILE")
 match_seed = os.environ.get("E2E_MATCH_SEED")
-if ready_file or match_seed is not None:
-    import uvicorn
+original_run = uvicorn.run
 
-    original_run = uvicorn.run
 
-    def run_with_ready_port(app, **options):
-        if match_seed is not None:
-            app.state.platform._new_seed = lambda: int(match_seed)
-        if not ready_file:
-            return original_run(app, **options)
-        # Keep the reserved socket open throughout startup. A different
-        # local server cannot take the port between discovery and launch.
-        with socket.create_server(("127.0.0.1", 0), backlog=256) as listener:
-            ready = Path(ready_file)
-            pending = ready.with_suffix(".pending")
-            options["port"] = listener.getsockname()[1]
-            pending.write_text(str(options["port"]), encoding="ascii")
-            pending.replace(ready)
-            uvicorn.Server(uvicorn.Config(app, **options)).run(sockets=[listener])
+def run_fixture_server(app, **options):
+    # The browser and its disposable API compete for the same runner CPUs.
+    # Dedicated admission tests inject pressure, independent of runner load.
+    rate = app.state.game_validation_rate
+    rate.cpu_pressure = lambda: False
+    rate.cpu_usage = lambda: {"process_cpu_percent": 0, "machine_cpu_percent": 0}
+    if match_seed is not None:
+        app.state.platform._new_seed = lambda: int(match_seed)
+    if not ready_file:
+        return original_run(app, **options)
+    # Keep the reserved socket open throughout startup. A different
+    # local server cannot take the port between discovery and launch.
+    with socket.create_server(("127.0.0.1", 0), backlog=256) as listener:
+        ready = Path(ready_file)
+        pending = ready.with_suffix(".pending")
+        options["port"] = listener.getsockname()[1]
+        pending.write_text(str(options["port"]), encoding="ascii")
+        pending.replace(ready)
+        uvicorn.Server(uvicorn.Config(app, **options)).run(sockets=[listener])
 
-    uvicorn.run = run_with_ready_port
+
+uvicorn.run = run_fixture_server
 
 sys.argv = ["game_platform.main", "--config", str(config_path)]
 runpy.run_module("game_platform.main", run_name="__main__")

@@ -233,7 +233,7 @@ function PlatformState(){
   const p={...context.p,notifications:[],myMatches,localMatches:[],profiles:{},selectedMatch:match,
     games:[],savedGames:[],recentGames:[],popularGames:[],conflicts:{},cursors:{myMatches:hasMore?'cursor':null},
     matchIndexReady:true,
-    blockedReactionMatchIds:[],sendingMoveIds:mode==='sending'?[match.id]:[],creatingMatchIds:[],replayIndex:null,
+    blockedReactionMatchIds:[],sendingMoveIds:mode==='sending'?[match.id]:[],retryingMatchIds:[],creatingMatchIds:[],replayIndex:null,
     account:mode.startsWith('guest')?null:context.p.account,
     matchDeletion,
     actions:{...context.p.actions,presentationMessage:()=>null,localTurnFeedback:()=>handedOff?null:'Turn complete',
