@@ -468,6 +468,9 @@ test('select matches in each state and check the batch confirmation before cance
   await selectLoadedMatches(true);
   await button('Clear').click();
   await expect(button('Delete selected (0)')).toBeDisabled();
+  await expect(button('Delete selected (0)')).toBeInViewport({ratio:1});
+  await expect(page.getByRole('checkbox',{name:'Select match',checked:true})).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('match-selection-cleared.png')});
   await selectLoadedMatches(false);
   await button('Delete selected (3)').click();
   await expect(page.getByText('Only the matches loaded on this screen are included.')).toBeInViewport();
@@ -487,6 +490,8 @@ test('select matches in each state and check the batch confirmation before cance
   await button('Cancel').click();
   await expect(page.getByTestId(/^match-card-/)).toHaveCount(3);
   await expect(button('Select')).toBeInViewport({ratio:1});
+  await expect(page.getByRole('checkbox',{name:'Select match'})).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('match-selection-cancelled.png')});
 });
 
 test('Build history, game link, delete confirmation, detailed response and attachment',async({page,request},info)=>{
