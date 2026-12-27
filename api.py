@@ -3330,7 +3330,9 @@ def match_board_image(code: str, request: Request, platform: Platform) -> Respon
     if revision is None:
         raise HTTPException(404, "match board not found")
     try:
-        image = match_board_preview.board_image(platform, match, revision)
+        image = match_board_preview.board_image(
+            platform, match, revision, request.app.state.game_validation_rate.background_pressure,
+        )
     except match_board_preview.BoardPreviewUnavailable:
         # Keep the share card usable and let later crawls try the board again.
         return RedirectResponse(_PORTAL_LINK_ICON, headers={"Cache-Control": "no-store"})

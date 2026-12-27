@@ -1,5 +1,6 @@
 """Public URL entry points and verified native domain associations."""
 
+import base64
 import re
 from unittest.mock import patch
 
@@ -114,8 +115,22 @@ def test_match_link_previews_joining_and_watching_without_recording_invite_views
     assert '<meta property="og:image:height" content="630">' in response.text
     assert 'id="root"' in response.text
     jpeg = b"\xff\xd8preview\xff\xd9"
-    monkeypatch.setattr(match_board_preview, "board_image", lambda *_: jpeg)
-    image = api.client.get(image_path)
+    rate = api.client.app.state.game_validation_rate
+    with patch.object(match_board_preview, "render_scenes", return_value=[
+        {"jpeg": base64.b64encode(jpeg).decode("ascii")},
+    ]) as render:
+        with patch.object(rate, "cpu_pressure", return_value=True):
+            for method in ("GET", "HEAD"):
+                fallback = api.client.request(method, image_path, follow_redirects=False)
+                assert fallback.status_code == 307
+                assert fallback.headers["location"] == "/static/portal-icon-512.png"
+                assert fallback.headers["cache-control"] == "no-store"
+            assert api.client.get(image_path).headers["content-type"] == "image/png"
+            render.assert_not_called()
+        image = api.client.get(image_path)
+        with patch.object(rate, "cpu_pressure", return_value=True):
+            assert api.client.get(image_path).content == jpeg
+        render.assert_called_once()
     assert image.headers["content-type"] == "image/jpeg"
     assert image.content == jpeg
     head = api.client.head(image_path)

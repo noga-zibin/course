@@ -5,10 +5,12 @@ import logging
 import subprocess
 import threading
 from collections import OrderedDict
+from collections.abc import Callable
 
 from game_platform.declarative_ui import DeclarativeLogic
 from game_platform.game_builder_preview import render_scenes
 from game_platform.models import Match
+from game_platform.resource_events import limit_hit
 from game_platform.service import GamePlatform
 
 SIZE = (1200, 630)
@@ -32,7 +34,8 @@ def _cached_image(key: tuple[str, str]) -> bytes | None:
         return image
 
 
-def board_image(platform: GamePlatform, match: Match, revision: str) -> bytes | None:
+def board_image(platform: GamePlatform, match: Match, revision: str,
+                background_pressure: Callable[[], tuple[str, int] | None]) -> bytes | None:
     game = platform.get_game_version(match.game_id, match.game_version)
     spec = (game.import_package or {}).get("declarative_ui")
     if not isinstance(spec, dict):
@@ -47,6 +50,9 @@ def board_image(platform: GamePlatform, match: Match, revision: str) -> bytes | 
     try:
         if (image := _cached_image(key)) is not None:
             return image
+        if background_pressure() is not None:
+            limit_hit("match_preview_pressure")
+            raise BoardPreviewUnavailable
         message = platform.spectator_board_message(match)
         if message is None:
             return None
