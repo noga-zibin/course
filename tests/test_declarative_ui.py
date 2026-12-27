@@ -283,6 +283,34 @@ def test_probe_endpoints_are_bounded_and_do_not_publish(api):
     assert result.status_code == 200 and result.json()["client_code"] == client_document(spec())
 
 
+def test_public_reducer_probe_checks_cpu_and_has_its_own_rate_budget(api, monkeypatch):
+    rate = api.client.app.state.game_validation_rate
+    now = 0
+    cpu = {"process_cpu_percent": 80, "machine_cpu_percent": 0}
+    monkeypatch.setattr(rate.buckets, "clock", lambda: now)
+    monkeypatch.setattr(rate, "cpu_usage", lambda: cpu)
+    path = "/games/declarative/validate"
+    body = {"declarative_ui": spec(), "message": state_changed()}
+
+    busy = api.client.post(path, json=body)
+    assert busy.status_code == 503
+    assert busy.headers["Retry-After"] == "5"
+    assert busy.headers["X-BuildPlay-Busy"] == "1"
+
+    cpu["process_cpu_percent"] = 0
+    for _ in range(3):
+        assert api.client.post(path, json=body).status_code == 200
+    limited = api.client.post(path, json=body)
+    assert limited.status_code == 429
+    assert limited.headers["Retry-After"] == "3"
+    assert limited.headers["X-BuildPlay-Busy"] == "1"
+    local = api.builder.post("/game-test/javascript", json={"source": "1 + 1"})
+    assert local.json() == {"ok": True, "result": 2}
+
+    now += 3
+    assert api.client.post(path, json=body).status_code == 200
+
+
 @pytest.mark.parametrize("message", [
     None, [], {}, {"type": "ui_event", "event": {"type": "tap", "id": "a"}, "state_changed": None},
     {"type": "ui_event", "event": {"type": "drop", "id": "a"}, "state_changed": state_changed()},

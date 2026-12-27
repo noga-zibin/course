@@ -82,15 +82,16 @@ class GameValidationRate:
         self.buckets = Buckets()
         self.lock = threading.Lock()
 
-    def check(self):
+    def check(self, *, public_probe=False):
         cpu = self.cpu_usage()
         # Process utilization is measured as a percentage of one core.
         if max(cpu["process_cpu_percent"] or 0, cpu["machine_cpu_percent"] or 0) >= 80:
             raise validation_busy(503, "Server CPU is busy. Retry later.", 5)
         with self.lock:
-            # 20 starts per minute across imports, edits and game-test validation.
-            # Each start costs three seconds of credit, with room for three starts.
-            delay = self.buckets.retry_after("game_validation", rate=1, capacity=9, cost=3)
+            # Keep public reducer probes from spending local authoring credit.
+            # Each budget allows 20 starts per minute with a burst of three.
+            key = "public_reducer_probe" if public_probe else "game_validation"
+            delay = self.buckets.retry_after(key, rate=1, capacity=9, cost=3)
         if delay:
             raise validation_busy(429, "Game validation rate limit reached. Retry later.", math.ceil(delay))
 
@@ -103,12 +104,12 @@ def validation_busy(status, detail, delay):
 
 
 @contextmanager
-def acquire_game_validation(request: Request):
+def acquire_game_validation(request: Request, *, public_probe=False):
     slots = request.app.state.import_slots
     if not slots.acquire(blocking=False):
         raise validation_busy(429, "Game validation capacity is busy. Retry later.", 15)
     try:
-        request.app.state.game_validation_rate.check()
+        request.app.state.game_validation_rate.check(public_probe=public_probe)
         yield
     finally:
         slots.release()

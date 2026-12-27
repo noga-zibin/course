@@ -19,6 +19,8 @@ from fastapi import Request
 from jsonschema import Draft202012Validator
 from referencing import Registry
 
+from game_platform.request_limits import acquire_game_validation
+
 SCHEMA_PATH = Path(__file__).with_name("schemas") / "declarative-ui.schema.json"
 SCHEMA = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
 MAX_SPEC_BYTES = 350_000
@@ -719,10 +721,7 @@ def make_router(caller_dependency):
 
     @router.post("/games/declarative/validate")
     async def validate(request: Request, caller=Depends(caller_dependency)):
-        slots = request.app.state.import_slots
-        if not slots.acquire(blocking=False):
-            raise HTTPException(429, "Validation capacity is busy", headers={"Retry-After": "15"})
-        try:
+        with acquire_game_validation(request, public_probe=True):
             body = await _read_json(request)
             if not isinstance(body, dict) or set(body) - {"declarative_ui", "message", "local_state"} or not {"declarative_ui", "message"} <= set(body):
                 raise HTTPException(422, "Expected declarative_ui, message and optional local_state")
@@ -731,8 +730,6 @@ def make_router(caller_dependency):
                 return await run_in_threadpool(logic.reduce, body["message"], body.get("local_state"))
             except DeclarativeUIError as exc:
                 raise HTTPException(422, str(exc)) from exc
-        finally:
-            slots.release()
 
     @router.post("/games/declarative/client")
     async def client(request: Request, caller=Depends(caller_dependency)):
