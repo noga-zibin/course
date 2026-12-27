@@ -353,9 +353,11 @@ for(const {section,label,title} of coldCarousels){
     await page.route('**/messenger/presence',route=>route.fulfill({json:{online:[owner.id]}}));
     await page.route('**/messenger/match-changes*',route=>route.fulfill({json:{latest:1}}));
     const finished=section==='finished';
+    const initialState={board:Array<number>(9).fill(-1),turn:0,winner:-1,over:false};
+    const winningCells=[0,3,1,4,2];
     const items=Array.from({length:8},(_,index)=>({
       id:'history-'+index,game_id:'bundled-tictactoe',game_version:1,match_kind:'multiplayer',
-      ...(finished?{status:'over',end_reason:'finished',outcome:{kind:'win',winner_indices:[0]},move_count:5,turn_of_player_indices:null}
+      ...(finished?{status:'over',end_reason:'finished',outcome:{kind:'win',winner_indices:[0]},move_count:winningCells.length,turn_of_player_indices:null}
         :{status:'ongoing',move_count:0,turn_of_player_indices:[0]}),
       players:[
         {player_index:0,user_id:owner.id,kind:'human'},
@@ -371,9 +373,36 @@ for(const {section,label,title} of coldCarousels){
         next_cursor:requestedSection?null:'more',
         ...(finished?{total:items.length,non_tournament_total:items.length}:{})}}});
     });
-    await page.route('**/matches/history-*',route=>{
-      const id=new URL(route.request().url()).pathname.split('/').at(-1);
-      return route.fulfill({json:{...items.find(item=>item.id===id),state:{}}});
+    const histories=new Map(items.map(match=>{
+      const board=[...initialState.board];
+      const moves=finished?winningCells.map((cell,index)=>{
+        const playerIndex=index%2;
+        const over=index===winningCells.length-1;
+        board[cell]=playerIndex;
+        return {
+          move_number:index+1,player_index:playerIndex,made_by_user_id:match.players[playerIndex].user_id,
+          created_at:match.created_at,move:playerIndex===0?{cell}:null,
+          new_state:{board:[...board],turn:1-playerIndex,winner:over?0:-1,over},
+          next_turn_player_indices:over?null:[1-playerIndex],
+        };
+      }):[];
+      return [match.id,moves] as const;
+    }));
+    await page.route(url=>/^\/matches\/history-\d+$/.test(url.pathname),route=>{
+      const id=new URL(route.request().url()).pathname.split('/').at(-1)!;
+      return route.fulfill({json:{...items.find(item=>item.id===id),state:histories.get(id)?.at(-1)?.new_state??initialState}});
+    });
+    // Match rows can prefetch recent moves for offline use, including these synthetic matches.
+    await page.route(url=>/^\/v2\/matches\/history-\d+\/history$/.test(url.pathname),route=>{
+      const url=new URL(route.request().url());
+      const id=url.pathname.split('/')[3];
+      const moves=histories.get(id)!;
+      const start=Number(url.searchParams.get('start')??0);
+      const stop=start+Number(url.searchParams.get('limit')??50);
+      return route.fulfill({json:{
+        initial_state:initialState,initial_turn_player_indices:[0],
+        items:moves.slice(start,stop),total:moves.length,next_start:stop<moves.length?stop:null,
+      }});
     });
     const row=page.getByTestId(`multiplayer-${section}-carousel`);
     await page.goto('/portal#matches').then(()=>expect(card(page,items[0].id)).toBeInViewport({ratio:1}));

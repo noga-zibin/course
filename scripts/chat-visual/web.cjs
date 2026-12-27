@@ -103,7 +103,24 @@ async function capture(name,[engine,width,height,deviceScaleFactor,keyboard]){
         await expect.poll(()=>player.evaluate(video=>video.currentTime),{
           message:'Waiting for video playback to reach one second',
         }).toBeGreaterThanOrEqual(checkpoint);
-        await player.evaluate((video,time)=>{video.pause();video.currentTime=time;},checkpoint);
+        // A pending WebKit pause can overwrite the seek position. Wait for
+        // the pause event before setting the comparison frame.
+        await player.evaluate(async video=>{
+          if(video.paused)return;
+          await new Promise((resolve,reject)=>{
+            const controller=new AbortController();
+            const timeout=setTimeout(()=>{
+              controller.abort();
+              reject(new Error(`Video did not finish pausing at ${video.currentTime}s`));
+            },5000);
+            video.addEventListener('pause',()=>{
+              clearTimeout(timeout);
+              resolve();
+            },{once:true,signal:controller.signal});
+            video.pause();
+          });
+        });
+        await player.evaluate((video,time)=>{video.currentTime=time;},checkpoint);
         await expect.poll(()=>player.evaluate((video,time)=>({
           paused:video.paused,
           seeking:video.seeking,
