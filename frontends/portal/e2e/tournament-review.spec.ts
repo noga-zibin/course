@@ -217,6 +217,7 @@ test('ten signed-in players complete a four-day tournament',async({browser,baseU
             const winner=pageFor(participants[winningSeat]);
             await expect(winner.getByTestId('finished-match')).toBeVisible();
             // The match can finish on the server while the final move is still animating.
+            await expect(winner.getByTestId('game-stage')).toHaveAttribute('data-painted-move-count',String(result.move_count));
             const outcome=winner.getByTestId('finished-board-outcome');
             await expect(outcome).toBeVisible();
             await expect(outcome).toHaveText(/You won/);
