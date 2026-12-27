@@ -197,6 +197,10 @@ class InvalidRequestError(PlatformError):
     """The request's values don't make sense for the resource it targets."""
 
 
+class GameExecutionError(PlatformError):
+    """A game's server code failed or produced an invalid result."""
+
+
 class NoDailyChallenge(InvalidRequestError):
     """The published catalog currently has no game for a ranked challenge."""
 
@@ -4913,7 +4917,7 @@ class GamePlatform:
             return self._logic_for(game).has(function)
         except GameLogicError as error:
             self._record_logic_error(game, function, error, match=match)
-            raise PlatformError(f"the game's server code failed in {function}") from error
+            raise GameExecutionError(f"the game's server code failed in {function}") from error
 
     def _game_ctx(self, match: Match, *, pot: int | None = None) -> dict[str, Any]:
         """The ctx every game function receives: who is playing (by player
@@ -5027,7 +5031,7 @@ class GamePlatform:
             raise
         except GameLogicError as error:
             self._record_logic_error(game, function, error, match=match, args=args, invocation=invocation)
-            raise PlatformError(
+            raise GameExecutionError(
                 f"the game's server code failed in {function}"
             ) from error
         self._log_if_slow(
@@ -5935,10 +5939,10 @@ class GamePlatform:
         try:
             GameLogic._validate_result("playerLeft", result, self._game_ctx(match))
         except GameLogicError as error:
-            raise PlatformError(str(error)) from error
+            raise GameExecutionError(str(error)) from error
         turn = self._turn_indices(match, result)
         if turn is not None and (seat.player_index in turn or len(match.active_human_user_ids) < 3):
-            raise PlatformError("playerLeft must exclude the leaver and end when fewer than two humans remain")
+            raise GameExecutionError("playerLeft must exclude the leaver and end when fewer than two humans remain")
         payout_order = None
         if preview.get("equal_split"):
             payout_order = ratings.split_payout_order(match, {
@@ -6192,7 +6196,7 @@ class GamePlatform:
             try:
                 if self._remove_match_in_category(caller_id, match_id, category):
                     removed.append(match_id)
-            except (ForbiddenError, ConflictError, InvalidRequestError):
+            except (ForbiddenError, ConflictError, InvalidRequestError, GameExecutionError):
                 failures += 1
             except NotFoundError:
                 continue

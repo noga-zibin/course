@@ -1,6 +1,7 @@
 from dataclasses import replace
 
 import httpx
+import pytest
 
 from game_platform.tests.helpers import Api, ECHO_SERVER_CODE, error
 
@@ -569,6 +570,43 @@ const game = {
   },
 };
 """
+
+
+@pytest.mark.parametrize("leave_throws", [False, True], ids=["invalid-continuation", "throw"])
+def test_remove_ongoing_category_continues_after_a_game_leave_failure(api: Api, leave_throws: bool) -> None:
+    alice, bob = api.new_user("Alice"), api.new_user("Bob")
+    code = _LEAVE_AND_PLAY_ON_GAME
+    if leave_throws:
+        code = code.replace(
+            "return {state: state, turn: [others[0]], payouts: {}};",
+            'throw new Error("Broken leave hook");',
+        )
+    # The unmodified hook works with three players but cannot continue a
+    # two-player match after one leaves.
+    broken_game = api.create_game({
+        "name": "Leave failure fixture",
+        "allowed_player_counts": [2],
+        "code": "<div></div>",
+        "server_code": code,
+    }, alice)["id"]
+    broken = api.new_match(owner=alice, game_id=broken_game, joiners=[bob])
+    healthy_game = api.new_game(owner=alice, allowed_player_counts=(2,))
+    healthy = api.new_match(owner=alice, game_id=healthy_game, joiners=[bob])
+    for match_id in (broken, healthy):
+        match = api.platform._store.get_match(match_id)
+        assert match is not None and match.status == "ongoing"
+        seat = match.seat_of(alice)
+        assert seat is not None
+        api.platform._store.put_match(replace(match, turn_of_player_indices=frozenset({seat.player_index})))
+
+    result = api.ok("POST", "/matches/remove-category", as_user=alice, json={"category": "your-turn"})
+
+    assert result == {"removed_ids": [healthy], "failures": 1}
+    assert {row["id"] for row in api.ok("GET", "/matches", as_user=alice)} == {broken}
+    assert api.ok("GET", f"/matches/{broken}", as_user=alice)["status"] == "ongoing"
+    ended = api.ok("GET", f"/matches/{healthy}", as_user=bob)
+    assert ended["status"] == "over"
+    assert ended["move_count"] == 1
 
 
 def test_the_creator_who_left_cannot_delete_the_match(api: Api) -> None:
