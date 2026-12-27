@@ -333,18 +333,24 @@ export function TournamentPage({target,watch,onChange}:{target:TournamentLink;wa
   const showPair=(pair:Pair)=><>
     <Copy>{pair.players.join(' vs. ')}{pair.yours?' · '+copyText('Your pairing'):''}</Copy>
     {!pair.games.length&&<Copy muted>{pair.bye?copyText('Advances with a bye'):copyText('Scheduled')}</Copy>}
-    {pair.games.map((game,i)=><Row key={game.code}>
-      {game.ready_by?<Copy muted small>{copyText('Check in by {v0}',{v0:startTime(game.ready_by)})}</Copy>:
-        <Copy muted small>{game.winner?copyText('Winner: {v0}',{v0:game.winner}):
-          copyText(game.result?(finished[game.result]??game.result):'In progress')}</Copy>}
-      {game.winner&&game.result&&game.result!=='win'&&finished[game.result]&&
-        <Copy muted small>{copyText(finished[game.result])}</Copy>}
-      {game.ready_by&&pair.yours&&!game.checked_in&&row?.status==='playing'&&
-        <Button compact disabled={checkingIn||!p.network} onPress={()=>void ready(game)}>{copyText('I’m ready')}</Button>}
-      {(!game.ready_by||game.checked_in)&&game.result!=='missing'&&game.result!=='no_show'&&
-        <Button compact secondary onPress={()=>watch(game.code)}>
-          {copyText(!game.result&&pair.yours?'Open match':i?'Watch replay':'Watch match')}</Button>}
-    </Row>)}
+    {pair.games.map((game,i)=>{
+      const canCheckIn=game.ready_by&&pair.yours&&!game.checked_in&&row?.status==='playing';
+      return <View key={game.code} style={{gap:4}}>
+        {canCheckIn&&<Copy muted small>{copyText('Checking in opens the match. Play starts when both players are ready.')}</Copy>}
+        <Row>
+          {game.ready_by?<Copy muted small>{copyText('Check in by {v0}',{v0:startTime(game.ready_by)})}</Copy>:
+            <Copy muted small>{game.winner?copyText('Winner: {v0}',{v0:game.winner}):
+              copyText(game.result?(finished[game.result]??game.result):'In progress')}</Copy>}
+          {game.winner&&game.result&&game.result!=='win'&&finished[game.result]&&
+            <Copy muted small>{copyText(finished[game.result])}</Copy>}
+          {canCheckIn&&
+            <Button compact disabled={checkingIn||!p.network} onPress={()=>void ready(game)}>{copyText('I’m ready')}</Button>}
+          {(!game.ready_by||game.checked_in)&&game.result!=='missing'&&game.result!=='no_show'&&
+            <Button compact secondary onPress={()=>watch(game.code)}>
+              {copyText(!game.result&&pair.yours?'Open match':i?'Watch replay':'Watch match')}</Button>}
+        </Row>
+      </View>;
+    })}
   </>;
   return <View testID="tournament-page" style={{gap:12}}>
     <Card testID="tournament-summary" style={{gap:8}}>

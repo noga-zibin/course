@@ -309,10 +309,18 @@ test('five entrants play a three-day Tic-tac-toe tournament and receive prizes',
     const playIn=opening.filter(pair=>!pair.bye);
     expect(playIn).toHaveLength(1);
     const entrant=playIn[0].players[0];
+    const entrantPage=pageFor(entrant);
+    const originalViewport=entrantPage.viewportSize()!;
+    await entrantPage.setViewportSize({width:820,height:1024});
     const entrantBracket=await showBracket(entrant);
     await expect(entrantBracket.getByText('First place wins the full entry pool. Second place gets a separate prize equal to 10% of the pool, rounded down.',{exact:true})).toBeVisible();
     await expect(entrantBracket.getByText('First place: 1500 tokens · Second place: 150 tokens',{exact:true})).toBeVisible();
-    await capture(pageFor(entrant),'check-in',entrantBracket.getByRole('button',{name:'I’m ready',exact:true}));
+    const ready=entrantBracket.getByRole('button',{name:'I’m ready',exact:true});
+    const guidance=entrantBracket.getByText('Checking in opens the match. Play starts when both players are ready.',{exact:true});
+    await expect(guidance).toBeInViewport({ratio:1});
+    await expect(ready).toBeInViewport({ratio:1});
+    await entrantPage.setViewportSize(originalViewport);
+    await capture(entrantPage,'check-in',ready);
     for(const bye of byes){
       const name=bye.players[0];
       const card=await showBracket(name);
