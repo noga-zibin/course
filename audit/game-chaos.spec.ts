@@ -370,7 +370,14 @@ for(const {game,players,scenario} of cases)test(`${game.name} [${game.id}@${game
       // Mix rapid input with gaps for asynchronous rules and animations.
       if(i%4===3)await page.waitForTimeout(180);
     }
-    if(!issues.length)await page.waitForTimeout(400);
+    if(!issues.length){
+      await page.waitForTimeout(400);
+      if(mode!=='online'){
+        await expect.poll(()=>offeredMoveCount-savedMoveCount,{
+          timeout:12_000,message:'Expected all offered moves to be acknowledged',
+        }).toBe(0);
+      }
+    }
   }catch(error){
     issue(initialBoard?'interaction':'startup',String(error));
     if(!initialBoard)for(const failure of startupFailures)issue('startup-request',failure);
