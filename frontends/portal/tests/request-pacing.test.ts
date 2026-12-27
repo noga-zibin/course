@@ -135,13 +135,14 @@ test('reports local queue overflow on the next send without another request', as
   const base = 'https://queue.test';
   enablePacing(fetcher, base);
   const controller = new AbortController();
-  const send = (signal: AbortSignal) => pacedFetch(fetcher, base, '/me', {method: 'GET', headers: {}, signal});
+  const send = (signal: AbortSignal, path = '/me') => pacedFetch(fetcher, base, path, {method: 'GET', headers: {}, signal});
   await send(new AbortController().signal);
   const survivor = send(new AbortController().signal);
   const discarded = Promise.allSettled(Array.from({length: 99}, () => send(controller.signal)));
   await assert.rejects(send(controller.signal), /queue full/);
+  const gameplay = send(new AbortController().signal,'/matches/live');
   controller.abort();
-  await Promise.all([survivor, discarded]);
-  assert.equal(calls.length, 2);
+  await Promise.all([gameplay, survivor, discarded]);
+  assert.equal(calls.length, 3);
   assert.equal(calls[1].get('X-BuildPlay-Queue-Full'), '1');
 });

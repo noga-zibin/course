@@ -7,6 +7,8 @@ type Pending = {
   resolve: (response: Response) => void; reject: (error: unknown) => void;
 };
 const clocks = new WeakMap<typeof fetch, Map<string, RequestClock>>();
+const QUEUE_LIMIT = 100;
+const PRIORITY_QUEUE_RESERVE = 8;
 export function gameplayMatchId(method: string, path: string) {
   const pathname = path.split('?', 1)[0];
   if (method === 'GET') return /^\/(?:v2\/)?matches\/([^/]+)(?:\/(?:game|history|moves))?$/.exec(pathname)?.[1];
@@ -91,7 +93,8 @@ class RequestClock {
 
   enqueue(path: string, options: Options, single = false, priority = false): Promise<Response> {
     return new Promise((resolve, reject) => {
-      if (options.signal.aborted || this.pending.length >= 100) {
+      const limit = QUEUE_LIMIT + (priority ? PRIORITY_QUEUE_RESERVE : 0);
+      if (options.signal.aborted || this.pending.length >= limit) {
         if (!options.signal.aborted) this.overflow = true;
         reject(new TypeError('Request cancelled or queue full'));
         return;
