@@ -468,27 +468,30 @@ def read_cpu() -> tuple[float, int | None, int | None]:
         return process, None, None
 
 
-def cpu_stall_percent(path: Path) -> float:
-    """Ten-second CPU stall average, or zero when Linux PSI is unavailable."""
+def cpu_stall_percent(path: Path) -> float | None:
+    """Ten-second CPU stall average, if Linux PSI is available."""
     try:
         for line in path.read_text().splitlines():
             if line.startswith("some avg10="):
                 return float(line.split()[1].removeprefix("avg10="))
     except (OSError, ValueError):
         pass
-    return 0.
+    return None
 
 
 def read_cpu_pressure() -> float:
-    host = cpu_stall_percent(Path("/proc/pressure/cpu"))
+    # Waiting low-priority jobs elsewhere on a shared VM can raise host PSI
+    # even when the API worker still gets CPU promptly.
     try:
         for line in Path("/proc/self/cgroup").read_text().splitlines():
             if line.startswith("0::/") and line != "0::/":
                 group = Path("/sys/fs/cgroup") / line.removeprefix("0::/")
-                return max(host, cpu_stall_percent(group / "cpu.pressure"))
+                pressure = cpu_stall_percent(group / "cpu.pressure")
+                if pressure is not None:
+                    return pressure
     except OSError:
         pass
-    return host
+    return cpu_stall_percent(Path("/proc/pressure/cpu")) or 0.
 
 
 # The monitor: counts what happens and raises alerts
