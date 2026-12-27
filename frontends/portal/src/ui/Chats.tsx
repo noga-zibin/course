@@ -569,13 +569,18 @@ function Thread({onPreview,onPageBack,matchReactionId,shared,removeShared,reveal
       </Button>
     </View>;
   };
-  // Scroll events and viewport changes can precede the new bubble's layout.
-  // Follow only our own send, once, when its draft or delivered row has size.
+  // On native the bubble's layout event can precede the scroll view's
+  // updated content bounds. Let that layout commit before following the send.
   const revealSentMessage=(id:string)=>{
     if(followSentMessage.current!==id)return;
-    followSentMessage.current=null;
-    scroll.current.nearBottom=true;
-    transcript.current?.scrollToEnd({animated:false});
+    const reveal=()=>{
+      if(followSentMessage.current!==id)return;
+      followSentMessage.current=null;
+      scroll.current.nearBottom=true;
+      transcript.current?.scrollToEnd({animated:false});
+    };
+    if(Platform.OS==='web')reveal();
+    else requestAnimationFrame(reveal);
   };
   const renderRow=(row:TranscriptRow,showTime:boolean)=>{
     const time=showTime?formatActivityTimestamp(row.stamp,p.locale,{style:'time'}):'';
