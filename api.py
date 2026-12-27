@@ -3229,6 +3229,9 @@ def game_page(game_id: str) -> FileResponse:
     return FileResponse(_STATIC_DIR / "app/index.html", headers={"Cache-Control": "no-store"})
 
 
+_PORTAL_LINK_ICON = "/static/portal-icon-512.png"
+
+
 def _portal_link_page(
     request: Request, title: str, description: str, *, board_image_path: str | None = None,
 ) -> HTMLResponse:
@@ -3239,7 +3242,7 @@ def _portal_link_page(
         "og:type": "website",
         "og:site_name": "BuildPlay",
         "og:url": base_url + request.url.path,
-        "og:image": base_url + (board_image_path or "/static/portal-icon-512.png"),
+        "og:image": base_url + (board_image_path or _PORTAL_LINK_ICON),
         "og:image:alt": "Public match board on BuildPlay" if board_image_path else "BuildPlay logo",
     }
     if board_image_path:
@@ -3329,8 +3332,8 @@ def match_board_image(code: str, request: Request, platform: Platform) -> Respon
     try:
         image = match_board_preview.board_image(platform, match, revision)
     except match_board_preview.BoardPreviewUnavailable:
-        raise HTTPException(503, "match board temporarily unavailable",
-                            headers={"Cache-Control": "no-store", "Retry-After": "5"}) from None
+        # Keep the share card usable and let later crawls try the board again.
+        return RedirectResponse(_PORTAL_LINK_ICON, headers={"Cache-Control": "no-store"})
     if image is None:
         raise HTTPException(404, "match board not found")
     headers = {"Cache-Control": "public, max-age=60", "X-Content-Type-Options": "nosniff"}

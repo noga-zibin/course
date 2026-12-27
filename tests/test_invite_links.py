@@ -124,6 +124,17 @@ def test_match_link_previews_joining_and_watching_without_recording_invite_views
     assert int(head.headers["content-length"]) == len(jpeg)
     assert store.get_invite(token) == invite
 
+    def renderer_unavailable(*_):
+        raise match_board_preview.BoardPreviewUnavailable
+
+    monkeypatch.setattr(match_board_preview, "board_image", renderer_unavailable)
+    for method in ("GET", "HEAD"):
+        fallback = api.client.request(method, image_path, follow_redirects=False)
+        assert fallback.status_code == 307
+        assert fallback.headers["location"] == "/static/portal-icon-512.png"
+        assert fallback.headers["cache-control"] == "no-store"
+    assert api.client.get(image_path).headers["content-type"] == "image/png"
+
 
 def test_game_link_opens_the_portal_without_a_redirect(api: Api):
     response = api.request("GET", "/game/bundled-tictactoe")
