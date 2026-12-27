@@ -16,6 +16,8 @@ test('Privacy opens from the bottom of the profile and preserves the profile dra
   await page.goto('/portal#local');
   await expect(page.getByRole('button',{name:'Privacy',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Preferences',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('heading',{name:'Single-player matches',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('privacy-local-page.png')});
   const before=page.url(),pages=context.pages().length;
   await selectDrawerItem(page,'account');
   await page.getByRole('button',{name:'Edit profile',exact:true}).click();
@@ -44,6 +46,7 @@ test('Privacy opens from the bottom of the profile and preserves the profile dra
   const footer=policy.blocks.find(block=>block.kind==='footer')!.text;
   await showFully(content.getByText(footer,{exact:true}));
   await expect(content.getByRole('link',{name:'admin@buildplay.fun'})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('privacy-modal-contact.png')});
   await page.getByRole('button',{name:'Close dialog',exact:true}).last().click();
   await expect(content).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Privacy',exact:true})).toBeVisible();

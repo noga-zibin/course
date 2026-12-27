@@ -422,7 +422,7 @@ test('the Matches page acknowledges only visible turns and leaves both games pla
   await page.screenshot({path:info.outputPath('both-turns-after-reload.png')});
 });
 
-test('a free rematch starts with both players and the opponent can open it from the inbox',async({page,request})=>{
+test('a free rematch starts with both players and the opponent can open it from the inbox',async({page,request},info)=>{
   const alice=await createUser(request,'Rematch host'),bob=await createUser(request,'Rematch recipient');
   const match=await createMatch(request,bob,await createGame(request,uniqueName('Rematch game')));await acceptInvite(request,bob,alice,match.id);
   for(const [index,cell]of [0,3,1,4,2].entries()){
@@ -451,9 +451,18 @@ test('a free rematch starts with both players and the opponent can open it from 
   await expect(page.getByTestId('game-stage')).toBeVisible();
   await expect(page.getByRole('heading',{name:'Notifications',exact:true})).toHaveCount(0);
   expect((await inbox(request,bob)).items.some((item:any)=>item.id===entry.id)).toBe(false);
-  await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeEnabled();
+  const board=page.getByTestId('game-stage');
+  const firstCell=board.getByRole('button',{name:'Cell 1',exact:true});
+  await expect(firstCell).toBeEnabled();
+  await expect(board.locator('svg').first()).toBeInViewport({ratio:1});
+  await expectPaintedMarks(page,0,board);
+  await page.screenshot({path:info.outputPath('rematch-recipient-opening.png')});
   await move(request,bob,next.id,0,0);
   await expect(page.getByTestId('history-status')).toHaveText(`Waiting for ${alice.display_name}`);
+  await expectPaintedMarks(page,1,board);
+  await expect(board.getByRole('button',{name:/^Cell [1-9]$/})).toHaveCount(0);
+  await expect(board.locator('svg').first()).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('rematch-recipient-waiting.png')});
 });
 
 test('opening a paid rematch request leaves the stake untouched until the opponent accepts',async({page,request},info)=>{

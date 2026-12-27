@@ -348,6 +348,9 @@ for(const {section,label,title} of coldCarousels){
       pagination:true,messenger_delta:true,match_rows:true,catalog_carousels:true,game_carousels:true,
     }}));
     await page.route('**/v2/users/me/*-games?*',route=>route.fulfill({json:{items:[],next_cursor:null}}));
+    // The loopback backend lacks the paginated startup fallback and presence store.
+    await page.route('**/v2/matches?*',route=>route.fulfill({json:{items:[],next_cursor:null}}));
+    await page.route('**/messenger/presence',route=>route.fulfill({json:{online:[owner.id]}}));
     await page.route('**/messenger/match-changes*',route=>route.fulfill({json:{latest:1}}));
     const finished=section==='finished';
     const items=Array.from({length:8},(_,index)=>({
@@ -381,12 +384,15 @@ for(const {section,label,title} of coldCarousels){
       await expect(card(page,items[0].id).getByTestId('match-outcome')).toHaveText('You won');
     }
     expect(reads).toEqual([]);
+    const diagnostics=page.getByRole('button',{name:'Don’t send',exact:true});
+    await expect(diagnostics).toHaveCount(0);
     await page.screenshot({path:info.outputPath(`first-page-${section}-count.png`)});
     await row.evaluate(node=>{node.scrollLeft=310;});
     await expect(card(page,items[3].id)).toBeVisible();
     await expect(page.getByRole('heading',{name:`${label} · 8`,exact:true})).toBeInViewport({ratio:1});
     await frameCard(card(page,items[3].id));
     await expect(card(page,items[3].id).getByRole('heading',{name:/against Rival 4$/})).toBeInViewport({ratio:1});
+    await expect(diagnostics).toHaveCount(0);
     await page.screenshot({path:info.outputPath(`second-page-${section}-count.png`)});
     expect(reads).toEqual([section]);
   });
