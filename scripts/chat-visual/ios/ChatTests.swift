@@ -592,10 +592,11 @@ final class ChatTests: XCTestCase {
     }
 
     private func showVideoControls() {
-        if standalone {
+        if standalone || profile == "ipad" {
             // Brief taps left AVKit's controls hidden after playback ended
-            // on iPad (51475136510) and iPhone (51492758007). Press once
-            // inside the player, away from Play and the seek bar.
+            // on iPad (51475136510, 52063871638) and iPhone (51492758007).
+            // Press once relative to the live video frame, away from Play
+            // and the seek bar.
             let frame = require(element("chat-video-ended")).frame
             XCTAssertFalse(frame.isEmpty, "Video player has no visible frame")
             let target = CGPoint(x: frame.minX + frame.width * 0.35,

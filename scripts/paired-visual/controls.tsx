@@ -80,23 +80,42 @@ export async function activateMatchCheckboxes(count){
 // Wait for the actual native presentation and ignore dialogs since unmounted.
 const pending = new Set();
 const presented = new Set();
-export const hasDialog=()=>presented.size>0;
 export function ReviewModal({visible,...props}){
-  const marker=React.useRef({}).current;
+  const [resetting,setResetting]=React.useState(false);
+  const marker=React.useRef({dismiss:()=>setResetting(true)}).current;
+  const ios=Platform.OS==='ios';
   useLayoutEffect(()=>{
-    if(visible&&Platform.OS==='ios'){
-      presented.add(marker);
-      pending.add(marker);
-    }
-    return ()=>{pending.delete(marker);presented.delete(marker);};
-  },[visible,marker]);
-  return <Modal {...props} visible={visible}
-    animationType={Platform.OS==='ios'?'none':props.animationType}
-    onShow={event=>{pending.delete(marker);props.onShow?.(event);}}/>;
+    if(visible&&ios)pending.add(marker);
+    return ()=>{pending.delete(marker);};
+  },[visible,ios,marker]);
+  useLayoutEffect(()=>()=>{presented.delete(marker);},[marker]);
+  return <Modal {...props} visible={visible&&!resetting}
+    animationType={ios?'none':props.animationType}
+    onShow={event=>{
+      pending.delete(marker);
+      if(ios)presented.add(marker);
+      props.onShow?.(event);
+    }}
+    onDismiss={()=>{
+      presented.delete(marker);
+      if(!resetting)props.onDismiss?.();
+    }}/>;
 }
 export async function waitForDialogs(){
   // A slow simulator can take several seconds to present a newly mounted
   // Store modal. Stop as soon as onShow fires, before any child action.
   for(let attempt=0;pending.size&&attempt<120;attempt++)await delay(100);
   if(pending.size)throw Error('Dialog has not been presented');
+}
+
+export async function dismissReviewDialogs(){
+  // Keep the previous scenario mounted until UIKit has dismissed its dialogs.
+  // Unmounting first can leave the old window above the next scenario.
+  await waitForDialogs();
+  for(const dialog of Array.from(presented).reverse()){
+    if(!presented.has(dialog))continue;
+    dialog.dismiss();
+    for(let attempt=0;presented.has(dialog)&&attempt<120;attempt++)await delay(100);
+    if(presented.has(dialog))throw Error('Previous scenario dialog has not been dismissed');
+  }
 }

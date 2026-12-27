@@ -3,7 +3,7 @@ import React,{useEffect,useState} from 'react';
 import {Dimensions,Keyboard,Platform,View,StatusBar} from 'react-native';
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
 import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context';
-import {activate,activateMatchCheckboxes,buttonReady,delay,hasDialog,nativeInput,registered,waitForDialogs} from './controls';
+import {activate,activateMatchCheckboxes,buttonReady,delay,dismissReviewDialogs,nativeInput,registered,waitForDialogs} from './controls';
 import {colors} from './src/ui/components';
 import {createCases} from './pairedCases';
 import {Extra} from './extra';
@@ -145,12 +145,10 @@ export default function Paired(){
       renderError='';
       try{
         const [state,...commands]=key.split('+');
-        const dismissing=hasDialog();
+        if(Platform.OS==='ios')await dismissReviewDialogs();
         await present('reset-'+index,null);
         const inviteScroll=keyboardField?{current:null}:undefined;
         globalThis.reviewInviteScroll=inviteScroll;
-        // UIKit can keep presenting a dismissed window past the root layout.
-        if(dismissing)await delay(380);
         if(['platform-edge-streak','platform-edge-counted'].includes(state))await removeItem(WELCOME_BACK_SHOWN_KEY);
         // Selection can leave a free match. Staked matches use the
         // individual Leave action and must always preview the payout.
