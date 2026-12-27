@@ -1,5 +1,5 @@
 import {expect, test, type Page, type Route, type TestInfo} from '@playwright/test';
-import {expectPaintedMarks, expectTurnName, showFully, createGame, createUser, ensureMatchMenuOpen, loginAs, uniqueName, chooseComputerDifficulty} from './helpers';
+import {expectPaintedMarks, expectTurnName, showFully, createGame, createUser, ensureMatchDetailsClosed, ensureMatchDetailsOpen, ensureMatchMenuOpen, loginAs, uniqueName, chooseComputerDifficulty} from './helpers';
 
 async function captureRankedGameDetails(page:Page,info:TestInfo) {
   const leaderboard=page.getByTestId('game-leaderboard');
@@ -118,10 +118,17 @@ test('practice leaves an existing random-opponent request waiting', async ({page
   const response = await queued;
   expect(response.ok(), await response.text()).toBeTruthy();
   const lobby = await response.json();
+  expect(lobby.players[1]).toMatchObject({vacant:true,user_id:null});
   await expectTurnName(page,player.display_name);
   await expect(page.getByTestId('game-stage').locator('svg').first()).toBeInViewport({ratio:1});
   await expectPaintedMarks(page,0);
   await page.screenshot({path:info.outputPath('random-opponent-before-practice.png')});
+  await ensureMatchDetailsOpen(page);
+  const leave=page.getByRole('dialog',{name:'Match details',exact:true}).getByRole('button',{name:'Leave match',exact:true});
+  await showFully(leave);
+  await expect(leave).toBeEnabled();
+  await page.screenshot({path:info.outputPath('random-opponent-unmatched-details.png')});
+  await ensureMatchDetailsClosed(page);
   await ensureMatchMenuOpen(page);
   const browse = page.getByRole('button', {name: 'Play another game', exact: true});
   const practice = page.getByRole('button', {name: 'Play against the computer', exact: true});
@@ -132,6 +139,11 @@ test('practice leaves an existing random-opponent request waiting', async ({page
   // Fix the local seat so the gallery compares the same opening position.
   await page.evaluate(()=>{Math.random=()=>0;});
   await practice.click();
+  const difficulty=page.getByRole('dialog',{name:'Computer difficulty',exact:true});
+  for(const name of ['Easy','Medium','Hard']){
+    await expect(difficulty.getByRole('button',{name,exact:true})).toBeInViewport({ratio:1});
+  }
+  await page.screenshot({path:info.outputPath('random-opponent-practice-difficulty.png')});
   await chooseComputerDifficulty(page);
   await expect(page).toHaveURL(/\/match\/[a-z]+$/);
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toHaveAttribute('aria-disabled','false');
