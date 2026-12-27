@@ -52,7 +52,7 @@ for (const [stage, failure] of Object.entries(gameFailures)) {
   });
 }
 
-test('the report composer and send button stay visible below the preview on a short screen',async({page,request})=>{
+test('the report composer and send button stay visible below the preview on a short screen',async({page,request},info)=>{
   await loginAs(page,await createUser(request,uniqueName('Report player')));
   await page.setViewportSize({width:390,height:420});
   await stubAccountCatalog(page.context());
@@ -77,6 +77,7 @@ test('the report composer and send button stay visible below the preview on a sh
   await expect(dialog.getByTestId('bug-report-button')).toHaveCount(0);
   await expect(input).toBeFocused();
   await expect(input).toHaveValue('The report controls are visible on a short screen.');
+  await page.screenshot({path:info.outputPath('short-report-draft-with-preview.png')});
   const restore=dialog.getByRole('button',{name:'Restore screenshot'});
   const inputBox=await input.boundingBox();
   await dialog.getByRole('button',{name:'Remove screenshot'}).click().then(atEnd);
@@ -90,15 +91,19 @@ test('the report composer and send button stay visible below the preview on a sh
     return bounds.left-ring>=viewport.left && bounds.right+ring<=viewport.right;
   })).toBe(true);
   expect(await input.boundingBox()).toEqual(inputBox);
+  await page.screenshot({path:info.outputPath('short-report-preview-removed.png')});
   await restore.click().then(atEnd);
   await expect(image).toBeInViewport({ratio:1});
+  await expect(dialog.getByRole('button',{name:'Remove screenshot'})).toBeInViewport({ratio:1});
   await expect(send).toBeInViewport({ratio:1});
   await expect(input).toHaveValue('The report controls are visible on a short screen.');
+  await page.screenshot({path:info.outputPath('short-report-preview-restored.png')});
   const help=dialog.getByText('Describe what happened, what you expected, or the feature you would like.',{exact:true});
   await help.scrollIntoViewIfNeeded();
   await expect(help).toBeInViewport({ratio:1});
   await expect(input).toBeInViewport({ratio:1});
   await expect(send).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('short-report-instructions-and-send.png')});
 });
 
 test.describe('HTTP error reporting with an active service worker',()=>{
@@ -110,6 +115,8 @@ test.describe('HTTP error reporting with an active service worker',()=>{
       return route.fulfill({status:201,json:{id:'automatic-http-fixture',status:'open'}});
     });
     await page.goto('/portal');
+    await expect(page.getByRole('button',{name:'Play as guest',exact:true})).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('worker-report-before-consent.png')});
     await expect(page.locator('#site-bug-button')).toHaveCount(0);
     await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
     const missing='/missing-automatic-http-fixture';
@@ -141,11 +148,15 @@ test.describe('HTTP error reporting with an active service worker',()=>{
       method:'POST',status:405,operation:'service_health',
     });
     expect(JSON.stringify(sent)).not.toContain('fixture-query-value');
+    await expect(page.getByRole('button',{name:'Turn off automatic reports',exact:true})).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('worker-report-consent-recorded.png')});
 
     await context.setOffline(true);
     expect(await page.evaluate(()=>fetch('/offline-automatic-http-fixture').then(()=>false,()=>true))).toBe(true);
     await context.setOffline(false);
     expect((await page.goto('/navigation-automatic-http-fixture'))?.status()).toBe(404);
+    await expect(page.getByRole('link',{name:/^Back to games/})).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('worker-report-not-found.png')});
     expect(sent.some(body=>/offline-automatic-http-fixture|navigation-automatic-http-fixture/.test(body.text))).toBe(false);
   });
 });

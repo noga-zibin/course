@@ -19,7 +19,9 @@ async function startBundledPassAndPlay(page:Page,setupPath?:string){
   // The gallery captures after navigation, which can finish on the loading screen.
   await page.goto('/portal#local').then(()=>expect(start).toBeInViewport({ratio:1}));
   await start.click();
-  if(setupPath)await capturePassAndPlaySetup(page,setupPath);
+  if(setupPath){
+    await capturePassAndPlaySetup(page,setupPath);
+  }
   await confirmPassAndPlay(page);
 }
 
