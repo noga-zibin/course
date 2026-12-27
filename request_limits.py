@@ -12,11 +12,10 @@ from collections import Counter, OrderedDict, deque
 from contextlib import contextmanager
 from dataclasses import dataclass
 
-from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from game_platform.resource_events import limit_hit
+from game_platform.resource_events import limit_hit, rejection
 
 MAX_WAIT = 2.0
 MAX_ACTIVE = 96
@@ -130,11 +129,10 @@ class GameValidationRate:
 
 def validation_busy(rule, status, detail, delay):
     # The handler has not started, so callers can safely retry writes.
-    limit_hit(rule)
-    error = HTTPException(status, detail, headers={
+    error = rejection(rule, status, detail)
+    error.headers = {
         "Retry-After": str(delay), "Cache-Control": "no-store", "X-BuildPlay-Busy": "1",
-    })
-    error.limit_logged = True
+    }
     return error
 
 

@@ -2,6 +2,7 @@ import asyncio
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.exceptions import HTTPException
 from starlette.responses import Response
 
 from game_platform import request_limits as limits
@@ -210,7 +211,7 @@ def test_gameplay_pressure_pauses_background_work_without_spending_its_budget(mo
             queue.release(ticket)
 
     asyncio.run(check())
-    with pytest.raises(limits.HTTPException) as rejected:
+    with pytest.raises(HTTPException) as rejected:
         rate.check()
     assert rejected.value.status_code == 503
     assert rejected.value.headers["Retry-After"] == "30"

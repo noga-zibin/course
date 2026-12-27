@@ -461,7 +461,8 @@ export class PortalStore {
         if (cached) return cached;
         throw new InvalidListResponse();
       }
-      if ((retryTimeout && !retryTimeout()) || (error instanceof ApiError && error.status < 500)) throw error;
+      if ((retryTimeout && !retryTimeout()) || error instanceof GameplayBusyError ||
+          (error instanceof ApiError && error.status < 500)) throw error;
       // Startup reads can recover independently. A transport failure on
       // typed search still needs the offline fallback for downloaded titles.
       // Profile polling outlives the startup spinner. One dropped poll must
