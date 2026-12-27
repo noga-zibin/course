@@ -361,13 +361,14 @@ test('five entrants play a three-day Tic-tac-toe tournament and receive prizes',
     const byePair=(await bracket()).rounds[1].pairs.find(pair=>pair.players.includes(byePlayer))!;
     await expect(byeSummary.getByText('Your next match · Round 2',{exact:true})).toBeVisible();
     await expect(byeSummary.getByText(byePair.players.join(' vs. '),{exact:true})).toBeVisible();
-    await expect(byeSummary.getByText(/^Dec 16, 2026 at 12:00 PM EST/)).toBeVisible();
+    const roundTwoDate=/^Dec 16, 2026(?:,| at) 12:00 PM EST$/;
+    await expect(byeSummary.getByText(roundTwoDate)).toBeVisible();
     await expect(byeSummary.getByTestId('tournament-countdown')).toHaveText('Starts in 23:59:50');
     await selectDrawerItem(byePage,'matches');
     const byeEntry=byePage.getByTestId(`my-tournament-${edition}`);
     await expect(byeEntry.getByText('Your next match · Round 2',{exact:true})).toBeVisible();
     await expect(byeEntry.getByText(byePair.players.join(' vs. '),{exact:true})).toBeVisible();
-    await expect(byeEntry.getByText(/^Dec 16, 2026 at 12:00 PM EST/)).toBeVisible();
+    await expect(byeEntry.getByText(roundTwoDate)).toBeVisible();
     await expect(byeEntry.getByTestId('tournament-countdown')).toHaveText('Starts in 23:59:50');
 
     const semifinalists=[first.winner,...byes.map(pair=>pair.players[0])];
