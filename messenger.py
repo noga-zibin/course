@@ -247,9 +247,17 @@ def room_access(platform, caller, room_id):
     if not stored:
         raise HTTPException(404, "Conversation unavailable")
     if stored.get("prize"):
-        if caller == tournament.PRIZE_SENDER or caller not in stored["members"]:
+        recipient_id = next((uid for uid in stored["members"] if uid != tournament.PRIZE_SENDER), None)
+        recipient = platform._opponent_account(recipient_id) if recipient_id else None
+        if recipient is None or recipient.id != caller:
             raise HTTPException(404, "Conversation unavailable")
-        return feed.public_room(stored), stored, []
+        if recipient.id == recipient_id:
+            return feed.public_room(stored), stored, []
+        room = dict(stored, members={
+            recipient.id: recipient.display_name,
+            tournament.PRIZE_SENDER: stored["members"][tournament.PRIZE_SENDER],
+        })
+        return feed.public_room(room), stored, [recipient_id]
     members = {}
     former = []
     for uid, name in stored["members"].items():
@@ -700,7 +708,7 @@ def install(app):
         if stored.get("prize"):
             response.headers["Cache-Control"] = "private, no-store"
             if page["items"]:
-                code = tournament.reveal(store, stored["prize"], caller_id)
+                code = tournament.reveal(platform, stored["prize"], caller_id)
                 page["items"] = [dict(item, text=f"You won a $20 Amazon.com Gift Card. Claim code: {code}")
                                  if item["sender"] == tournament.PRIZE_SENDER else item
                                  for item in page["items"]]

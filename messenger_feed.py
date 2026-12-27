@@ -36,13 +36,12 @@ def append(store, stream, item, *, preceding_streams=()):
     head = store.raw_get(ref(store, stream)) or {"page": 0, "items": []}
     rows = head["items"]
     previous_stamp = rows[-1]["stamp"] if rows else -1
-    if not rows:
-        # A survivor's first message must sort after the retired thread,
-        # even when several pre-merge messages advanced its cursor past the clock.
-        for preceding in preceding_streams:
-            archived = store.raw_get(ref(store, preceding))
-            if archived and archived["items"]:
-                previous_stamp = max(previous_stamp, archived["items"][-1]["stamp"])
+    # A later merge can add a newer archive even after the survivor has
+    # written messages of their own. Keep new messages past both cursors.
+    for preceding in preceding_streams:
+        archived = store.raw_get(ref(store, preceding))
+        if archived and archived["items"]:
+            previous_stamp = max(previous_stamp, archived["items"][-1]["stamp"])
     stamp = max(time.time_ns() // 1000000, previous_stamp + 1)
     number = head["page"]
     owner = stream.split("/")[1]

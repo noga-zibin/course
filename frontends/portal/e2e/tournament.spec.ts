@@ -318,6 +318,16 @@ test('five entrants play a three-day Tic-tac-toe tournament and receive prizes',
     await expect(tree.getByRole('button',{name:'Watch match',exact:true})).toHaveCount(0);
     await capture(spectator,'opening-bracket',openingPair);
     const openingMatch=await checkIn(playIn[0]);
+    const openingPlayer=pageFor(openingMatch.names[0]);
+    await openingPlayer.getByTestId('match-details-button').click();
+    const matchDetails=openingPlayer.getByRole('dialog',{name:'Match details',exact:true});
+    const resign=matchDetails.getByRole('button',{name:'Resign',exact:true});
+    await expect(resign).toBeEnabled();
+    await resign.click();
+    const resignDialog=openingPlayer.getByRole('dialog',{name:'Resign this match?',exact:true});
+    await expect(resignDialog.getByRole('button',{name:'Preview leaving',exact:true})).toBeEnabled();
+    await resignDialog.getByRole('button',{name:'Close dialog',exact:true}).click();
+    await matchDetails.getByRole('button',{name:'Close dialog',exact:true}).click();
     await spectator.reload();
     await tree.getByRole('button',{name:'Watch match',exact:true}).click();
     await expect(spectator.getByTestId('game-stage')).toBeVisible();

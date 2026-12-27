@@ -122,6 +122,76 @@ def test_group_chat_notification_and_history_survive_account_merge(monkeypatch):
     assert all(item["id"] != hidden for item in api.ok("GET", path, as_user=second)["items"])
 
 
+def test_existing_thread_advances_past_a_newly_inherited_archive(monkeypatch):
+    monkeypatch.setattr(messenger_feed, "time", SimpleNamespace(time_ns=lambda: 2_000_000_000_000_000_000))
+    store = query_store("second_thread_merge")
+    current = "thread/survivor/room"
+    archive = "thread/former/room"
+    with store.atomic():
+        messenger_feed.append(store, current, {"id": "current"})
+        messenger_feed.append(store, archive, {"id": "archived-first"})
+        messenger_feed.append(store, archive, {"id": "archived-last"})
+    prior = messenger_feed.read_with_history(store, current, [archive], None, None)
+    with store.atomic():
+        messenger_feed.append(store, current, {"id": "after-merge"}, preceding_streams=(archive,))
+    result = messenger_feed.read_with_history(store, current, [archive], prior["latest"], None)
+    message, = result["items"]
+    assert message["id"] == "after-merge"
+    assert message["stamp"] > prior["latest"]
+
+
+def test_tournament_prize_thread_follows_a_verified_account_merge(monkeypatch):
+    from cryptography.fernet import Fernet
+    from pydantic import SecretStr
+
+    from game_platform import tournament
+    from game_platform.models import LinkedAccount
+
+    store = query_store("merged_prize")
+    api = Api(store=store)
+    platform = api.platform
+    monkeypatch.setenv("BUILDPLAY_TOURNAMENT_PRIZE_KEY", Fernet.generate_key().decode())
+
+    def linked_user(name):
+        user = platform.create_user(display_name=name, linked_accounts=(
+            LinkedAccount(kind="email", identifier=name + "@example.test", linked_at=platform.now()),
+        ))
+        api.passwords_by_user_id[user.id] = user.password
+        return user
+
+    winner = linked_user("Winner")
+    survivor = linked_user("Survivor")
+    outsider = api.new_user("Outsider")
+    claim = "SYNTHETIC-PRIZE-CODE"
+    tournament.load_cards(store, [SecretStr(claim)])
+    edition = uuid.uuid4().hex
+    with store.atomic():
+        inventory = tournament.inventory_ref(store, 20)
+        card, = store.raw_get(inventory)["available"]
+        store.raw_put(inventory, {"available": []})
+        row = {"id": edition, "winner": winner.id, "card": card, "status": "review"}
+        tournament.award(platform, row)
+        store.raw_put(store.ref("tournaments", edition), row)
+
+    room = tournament.prize_room_id(edition)
+    path = f"/messenger/rooms/{room}"
+    assert api.request("GET", path, as_user=winner.id).status_code == 200
+    merged = api.ok("POST", f"/users/{winner.id}/merge", as_user=winner.id, json={
+        "into_user_id": survivor.id, "into_password": survivor.password,
+    })
+    assert merged["id"] == survivor.id
+
+    notice = api.ok("GET", "/users/me/notifications", as_user=survivor.id)["items"][0]
+    assert notice["url"] == f"/portal#chat={room}"
+    response = api.request("GET", path, as_user=survivor.id)
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, no-store"
+    assert claim in response.json()["items"][0]["text"]
+    assert set(response.json()["room"]["members"]) == {survivor.id, tournament.PRIZE_SENDER}
+    assert api.request("GET", path, as_user=outsider).status_code == 404
+    assert claim not in api.request("GET", "/messenger/inbox", as_user=survivor.id).text
+
+
 def test_latest_group_match_follows_the_viewers_thread_across_pages():
     store = query_store("group_match")
     api = Api(store=store)

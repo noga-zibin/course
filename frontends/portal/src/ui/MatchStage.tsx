@@ -142,7 +142,9 @@ export function MatchStage({focused=false,openChat,chat,chatFullscreen=false,clo
   const availableSeat=!match.tournament_id&&!singlePlayer&&!randomOpponent&&waiting&&(awaitingRematch?Boolean(match.can_respond_to_rematch):targetPlayers!==null&&activePlayers<targetPlayers);
   const unmatchedOpening=isUnmatchedRandomOpening(match);
   const multiplayerResign=!singlePlayer&&match.status==='ongoing'&&!unmatchedOpening;
-  const canLeave=over?Boolean(p.account&&match.players.some(player=>player.kind==='human'&&player.user_id===p.account?.id)):participant&&!checkingIn&&(waiting||unmatchedOpening||Boolean(game?.allows_leave_mid_match));
+  const canLeave=over?Boolean(p.account&&match.players.some(player=>player.kind==='human'&&player.user_id===p.account?.id))
+    :participant&&!checkingIn&&(waiting||unmatchedOpening||Boolean(game?.allows_leave_mid_match)||
+      Boolean(match.tournament_id&&multiplayerResign));
   const turns=match.turn_of_player_indices||[];
   const waitingForOpponents=waitingForRandomOpponents(match);
   const yourTurn=participant&&!match.matchmaking_paused&&Boolean(seat&&turns.includes(seat.player_index));

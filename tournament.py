@@ -1134,9 +1134,13 @@ def award(platform, row):
     row.update(status="awarded", prize_recipient=winner.id)
 
 
-def reveal(store, tournament_id, caller):
+def reveal(platform, tournament_id, caller):
+    store = platform._store
     row = store.raw_get(store.ref("tournaments", tournament_id))
-    if not row or row["status"] != "awarded" or caller != row["prize_recipient"]:
+    if not row or row["status"] != "awarded":
+        raise HTTPException(404, "Prize unavailable")
+    recipient = platform._opponent_account(row["prize_recipient"])
+    if recipient is None or recipient.id != caller:
         raise HTTPException(404, "Prize unavailable")
     card = store.raw_get(store.ref("tournament_gift_cards", row["card"]))
     try:

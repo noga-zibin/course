@@ -5920,11 +5920,13 @@ class GamePlatform:
         if preview.get("move_count", len(match.moves)) != len(match.moves):
             raise ConflictError("the match changed since this leave was previewed")
         if match.tournament_id:
-            return self._save(replace(
+            saved = self._save(replace(
                 match, status="over", end_reason="player_left",
                 turn_of_player_indices=None, pending_leave=None,
                 outcome={"kind": "win", "winner_indices": [1 - seat.player_index]},
             ))
+            self._notify_leave(saved, caller_id=caller_id)
+            return saved
         result = {"state": match.state if preview.get("end") else preview.get("state"),
                   "turn": preview.get("turn"),
                   "payouts": preview.get("payouts", {})}

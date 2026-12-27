@@ -2234,7 +2234,7 @@ def test_private_media_survives_migration_and_new_worker(store, tmp_path):
     assert cold.raw_get(cold.ref("storage_usage", owner))["media_bytes"] == len(new) + len(data)
 
 
-@pytest.mark.parametrize("mode", ["default", "increment", "delay", "simultaneous", "one-no-show", "both-no-show"])
+@pytest.mark.parametrize("mode", ["default", "increment", "delay", "simultaneous", "one-no-show", "both-no-show", "resign"])
 def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch, mode, caplog):
     """Use a two-place edition to exercise the entire paid flow in one round."""
     import datetime as dt
@@ -2376,6 +2376,17 @@ def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch, mo
     platform.run_due_jobs()
     match = store.get_match(match.id)
     assert match.status == "ongoing"
+    if mode == "resign":
+        path = f"/matches/{match.id}"
+        api.ok("POST", path + "/maybeLeave", as_user=other.id)
+        api.ok("POST", path + "/playerLeft", as_user=other.id)
+        resigned = platform.get_match(match.id)
+        assert resigned is not None and tournament.match_winner(resigned) == winner.id
+        notices = api.ok("GET", "/users/me/notifications", as_user=winner.id)["items"]
+        finished, = (notice for notice in notices
+                     if notice["event"] == "match_over" and notice.get("match_id") == match.id)
+        assert finished["url"].endswith(f"/match/{match.invite_code}")
+        return
     turn_limit = {"increment": 9, "delay": 19}.get(mode, 60)
     assert match.turn_deadline == now + dt.timedelta(seconds=turn_limit)
     now += dt.timedelta(seconds=4)
