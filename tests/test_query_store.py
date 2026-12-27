@@ -2707,12 +2707,33 @@ def test_regular_tournament_notice_late_entry_and_token_payout(store, monkeypatc
     assert all(not pair["matches"] for pair in opening["pairs"])
     round_one_players = {uid for pair in opening["pairs"] if not pair.get("done") for uid in pair["players"]}
     assert len(round_one_players) == 2
-    assert set(locked["noticed"]) == round_one_players
+    assert set(locked["noticed"]) == set(entrants[:5])
+    names = {entry["id"]: entry["name"] for entry in locked["entrants"]}
+    play_in = next(pair["players"] for pair in opening["pairs"] if len(pair["players"]) == 2)
     for uid in entrants[:5]:
         item = personal(uid)[0]
         assert item["first_round_finalized"]
         assert item["first_round_bye"] == (uid not in round_one_players)
         assert bool(item["next_start"]) == (uid in round_one_players)
+        notice = store.get_user(uid).notifications[0]
+        if uid in round_one_players:
+            opponent = next(player for player in play_in if player != uid)
+            assert f"You play {names[opponent]} at 2026-12-25 12:00 EST" in notice.body
+            assert notice.tournament_starts_at == locked["start"]
+            assert item["next_match"]["round"] == 1
+            assert item["next_match"]["players"] == [names[player] for player in play_in]
+        else:
+            assert "You have a bye" in notice.body
+            assert notice.tournament_starts_at is None
+            assert item["next_match"] is None
+
+    now = locked["start"] - dt.timedelta(minutes=1)
+    assert store.raw_get(start_job)["due_at"] == now
+    platform.run_due_jobs()
+    assert set(store.raw_get(ref)["rounds"][0]["final_noticed"]) == round_one_players
+    for uid in entrants[:5]:
+        body = store.get_user(uid).notifications[0].body
+        assert body.startswith("Final reminder:") == (uid in round_one_players)
 
     now = locked["start"]
     assert status(first)["withdrawal_entry_id"] is None
