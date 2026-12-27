@@ -870,7 +870,10 @@ class InMemoryStore:
         latest = self._latest_version(game.id)
         code = latest.game_code if latest is not None else None
         if code is None and (assign_code or requested_game_code is not None):
-            code = self._reserve_game_code(latest or game, requested=requested_game_code)
+            code = self._reserve_game_code(game, requested=requested_game_code)
+            if latest is not None:
+                versions = [replace(version, game_code=code) if version is not None else None
+                            for version in versions]
         game = replace(game, game_code=code,
                        creator_user_id=latest.creator_user_id if latest else game.creator_user_id)
         versions.append(game)

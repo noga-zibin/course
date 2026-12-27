@@ -2039,7 +2039,8 @@ class QueryStore:
 
     def ensure_game_codes(self) -> int:
         """Assign legacy codes once, using only game headers and bounded writes."""
-        marker = self.ref("migration", "game-codes-v1")
+        # Revisit games that became declarative after the first backfill.
+        marker = self.ref("migration", "game-codes-v2")
         if self.raw_get(marker):
             return 0
         games = self._list_all("games", [("deleted", "==", False)], detail=False, fresh=True)
@@ -2078,7 +2079,7 @@ class QueryStore:
                 raise conflict("game version changed; reload and retry")
             code = current.game_code if current is not None else None
             if code is None and (assign_code or requested_game_code is not None):
-                code = self._reserve_game_code(current or game, requested=requested_game_code).game_code
+                code = self._reserve_game_code(game, requested=requested_game_code).game_code
             game = replace(game, game_code=code)
             self._put("game_versions", f"{game.id}@{game.version}", game)
             self._put("games", game.id, game)

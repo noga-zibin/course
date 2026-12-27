@@ -3150,7 +3150,7 @@ class GamePlatform:
             updated = replace(updated, updated_at=self._clock())
             if playable_package_changed:
                 updated = replace(updated, version=game.version + 1)
-                self._store.add_game_version(updated)
+                updated = self._store.add_game_version(updated, assign_code=not game.is_declarative)
             else:
                 self._store.put_game_version(updated)
             return updated

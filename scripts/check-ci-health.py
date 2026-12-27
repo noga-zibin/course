@@ -137,10 +137,9 @@ def job(run, name):
 def play_upload_jobs(run):
     name = PLAY_UPLOAD_JOB
     if run["run_attempt"] == 1:
-        if run["conclusion"] == "success":
-            upload = job(run, name)
-            if upload:
-                yield upload
+        upload = job(run, name)
+        if upload:
+            yield upload
         return
     # A failed rerun does not undo a publication from an earlier attempt.
     uploads = []
@@ -157,12 +156,14 @@ def play_upload_jobs(run):
 def latest_play_upload(runs):
     for run in runs:
         for upload in play_upload_jobs(run):
-            if upload["conclusion"] != "success" or not any(
-                    step["name"] == PLAY_PUBLISH_STEP and step["conclusion"] == "success"
-                    for step in upload["steps"]):
+            published_at = upload.get("completed_at")
+            if not published_at:
                 continue
-            # The publisher exits successfully if newer inputs supersede it
-            # after the workflow's initial freshness check.
+            step = next((step for step in upload["steps"] if step["name"] == PLAY_PUBLISH_STEP), None)
+            if not step or step["conclusion"] in (None, "skipped"):
+                continue
+            # The publisher can exit successfully without publishing, or
+            # record publication before a summary write or job cleanup fails.
             log = command("gh", "api", "--allow-escape-sequences",
                           f"repos/{REPO}/actions/jobs/{upload['id']}/logs")
             for line in reversed(log.splitlines()):
@@ -181,10 +182,12 @@ def latest_play_upload(runs):
                     if type(version) is not int or not 2 < version <= 2_100_000_000:
                         raise ValueError("Invalid published Play version code")
                     return {**run, "version_code": version, "run_attempt": upload["run_attempt"],
-                            "updated_at": upload["completed_at"], "status": "completed", "conclusion": "success"}
+                            "updated_at": published_at, "status": "completed", "conclusion": "success"}
                 if result["status"] == "superseded":
                     break
             else:
+                if step["conclusion"] != "success":
+                    continue
                 raise RuntimeError(f"Play publication result missing from job {upload['id']}")
     return None
 

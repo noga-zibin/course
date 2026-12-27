@@ -135,6 +135,28 @@ def test_migration_preserves_old_html_versions_in_legacy_detail(query_mode):
     assert api.platform._store.get_game_version(html.id, 1).code == html.code
 
 
+@pytest.mark.parametrize("query_mode", [False, True])
+def test_migrated_game_gets_a_community_link_after_code_backfill(query_mode):
+    api = catalog_api(query_mode)
+    owner = api.new_user("Migrator")
+    html = archive_html(api, owner)
+    store = api.platform._store
+    assert store.ensure_game_codes() == 0
+    assert store.get_game(html.id).game_code is None
+
+    body = GameImport.model_validate(payload())
+    migrated = api.platform.import_agent_game(
+        existing_game_id=html.id, name="Migrated counter",
+        description=body.description, rules=body.game_rules(), code=body.client_code,
+        server_code=body.server_code, game_schemas=body.game_schemas(),
+        import_package={"declarative_ui": body.declarative_ui},
+    )
+    assert migrated.game_code == "migrated-counter"
+    assert store.get_game_version(html.id, 1).game_code == migrated.game_code
+    assert api.ok("GET", f"/games/{html.id}")["game_code"] == migrated.game_code
+    assert api.client.head(f"/community/{migrated.game_code}").status_code == 200
+
+
 def test_unpublished_legacy_game_source_is_hidden_from_all_users(api):
     owner, stranger = api.new_user("Author"), api.new_user("Stranger")
     html = archive_html(api, owner)

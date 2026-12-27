@@ -162,6 +162,49 @@ def test_failed_play_rerun_keeps_the_previous_publication(monitor, monkeypatch):
     assert log.call_args.args[-1].endswith("/100/logs")
 
 
+@pytest.mark.parametrize("publish_conclusion", ["failure", "success"])
+def test_play_verifies_recorded_version_despite_failure_after_publication(
+    monitor, monkeypatch, tmp_path, publish_conclusion,
+):
+    source = "a" * 40
+    run = {"id": 42, "head_sha": source, "run_attempt": 1, "conclusion": "failure"}
+    next_run = {**run, "id": 43, "head_sha": "b" * 40}
+    upload = {
+        "id": 100, "run_attempt": 1, "conclusion": "failure", "completed_at": "2026-12-24T11:16:00Z",
+        "steps": [{"name": monitor.PLAY_PUBLISH_STEP, "conclusion": publish_conclusion}],
+    }
+    failed_upload = {**upload, "id": 101, "steps": [
+        {"name": monitor.PLAY_PUBLISH_STEP, "conclusion": "failure"},
+    ]}
+    monkeypatch.setattr(monitor, "job", lambda run, name: upload if run["id"] == 42 else failed_upload)
+    record = json.dumps({"status": "committed", "source": source, "versionCode": 42601})
+    log = Mock(side_effect=[
+        "2026-12-24T11:17:00Z Play publication failed: HTTP 503\n",
+        f"2026-12-24T11:15:25.7899954Z {record}\n",
+    ])
+    monkeypatch.setattr(monitor, "command", log)
+
+    delivery = monitor.latest_play_upload([next_run, run])
+    assert delivery == {
+        **run, "conclusion": "success", "status": "completed",
+        "updated_at": upload["completed_at"], "version_code": 42601,
+    }
+    assert [call.args[-1].split("/")[-2] for call in log.call_args_list] == ["101", "100"]
+
+    (tmp_path / "google-play-service-account.json").write_text(json.dumps({
+        "client_email": "publisher@example.test", "private_key": "fake",
+    }))
+    oauth = Mock()
+    oauth.json.return_value = {"access_token": "fake"}
+    monkeypatch.setattr(monitor.requests, "post", Mock(return_value=oauth))
+    name = f"BuildPlay 42601 ({source[:12]})"
+    monkeypatch.setattr(monitor, "get_json", Mock(return_value={"releases": [{
+        "releaseName": name, "releaseLifecycleState": "RELEASE_LIFECYCLE_STATE_PUBLISHED",
+        "activeArtifacts": [{"versionCode": "42601"}],
+    }]}))
+    assert monitor.check_play(delivery, tmp_path) == (True, f"published {name}, expected {name}")
+
+
 @pytest.mark.parametrize("upload_hour, expected", [(10, "426.1"), (11, "426.2"), (12, "426.3")])
 def test_testflight_version_uses_attempt_that_executed_job(monitor, monkeypatch, upload_hour, expected):
 
