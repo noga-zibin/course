@@ -18,10 +18,12 @@ for(const name of fs.readdirSync(root).filter(n=>n.endsWith('.spec.ts'))){
       const interaction=/\.(click|tap|fill|check|uncheck|press|selectOption|setInputFiles|goto|reload|goBack|hover|scrollIntoViewIfNeeded|setViewportSize|screenshot)\(/;
       // helpers.ts is outside the instrumented specs. Record helper captures
       // at the call site so the setup survives the next click and deduplication.
-      const explicit=/^await\s+(?:\w+\.screenshot|capturePassAndPlaySetup)\(/.test(call);
-      if(explicit||assertion.test(call)||interaction.test(call)||/^await\s+showFully\(/.test(call)){
+      const screenshot=/^await\s+(\w+)\.screenshot\(/.exec(call);
+      const setup=/^await\s+capturePassAndPlaySetup\(\s*(\w+)\s*,/.exec(call);
+      const screenshotPage=screenshot?.[1]??setup?.[1];
+      if(screenshotPage||assertion.test(call)||interaction.test(call)||/^await\s+showFully\(/.test(call)){
         const line=node.loc.start.line;
-        inserts.push([node.end,';await visualCheckpoint('+line+(explicit?',true':'')+');']);
+        inserts.push([node.end,';await visualCheckpoint('+line+(screenshotPage?','+screenshotPage:'')+');']);
       }
     }
   }});

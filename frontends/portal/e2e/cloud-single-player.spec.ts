@@ -69,8 +69,13 @@ for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline t
   await expect(pending).toBeInViewport({ratio:1});
   await expect(page.getByText(/3 moves/)).toBeVisible();
   await page.reload().then(()=>expect(crosses).toHaveCount(2)).then(()=>expectPaintedMarks(page,3));
+  await ensureMatchDetailsClosed(page);
   await expect(circle).toBeInViewport({ratio:1});
-  await expect(page.getByRole('button',{name:'Cell 5',exact:true})).toBeVisible();
+  const resumedCell=page.getByRole('button',{name:'Cell 5',exact:true});
+  await expect(resumedCell).toBeVisible();
+  await expect(resumedCell).toBeEnabled();
+  await expect(resumedCell).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('offline-restarted-board.png')});
   await ensureMatchDetailsOpen(page);
   await expect(page.getByText(/3 moves/)).toBeVisible();
   await expect(page.getByText('Saved locally · waiting to sync',{exact:true})).toBeVisible();
@@ -121,6 +126,12 @@ for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline t
       await showFully(original);
       await page.screenshot({path:info.outputPath(`cloud-received-${count}.png`)});
       await expect(target).toHaveCount(0);
+      if(count===4){
+        const winningCell=second.getByRole('button',{name:'Cell 3',exact:true});
+        await expect(winningCell).toBeEnabled();
+        await expect(winningCell).toBeInViewport({ratio:1});
+        await second.screenshot({path:info.outputPath('cloud-four-move-board.png')});
+      }
     }
     const actions=second.getByTestId('finished-board-actions');
     await expect(actions.getByTestId('finished-board-outcome')).toContainText(`Winner: ${owner.display_name}`);

@@ -67,7 +67,7 @@ function local(tab:Page){
   return !tab.isClosed()&&/^http:\/\/(localhost|127\.0\.0\.1):/.test(tab.url());
 }
 
-export async function visualCheckpoint(line:number,explicit=false){
+export async function visualCheckpoint(line:number,screenshotPage?:Page){
   if(!current)return;
   const {browser,primary,existing}=current;
   for(const context of browser.contexts()){
@@ -81,7 +81,9 @@ export async function visualCheckpoint(line:number,explicit=false){
           ([file,{s,f,b}])=>[file,{s,f,b}]))).catch(()=>null);
         if(counts)accumulate(counts);
       }
-      await capture(tab,line,explicit);
+      // Keep collecting other tabs for coverage, but only the page the
+      // journey chose is an explicit screenshot checkpoint.
+      await capture(tab,line,tab===screenshotPage);
     }
   }
 }
