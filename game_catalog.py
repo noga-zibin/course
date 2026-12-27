@@ -8,6 +8,8 @@ from functools import cached_property, lru_cache
 from pathlib import Path
 from unicodedata import normalize
 
+from pydantic import JsonValue
+
 from game_platform import engagement
 from game_platform.models import Game
 
@@ -52,6 +54,24 @@ def public_game_aliases(game: Game) -> list[str]:
     hidden = {normalize("NFC", alias).casefold() for alias in game.hidden_alternative_names}
     return [alias for alias in game.alternative_names
             if normalize("NFC", alias).casefold() not in hidden and public_game_text(game, alias) == alias]
+
+
+def public_game_translation(game: Game, row: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    result = dict(row)
+    for key in ("display_name", "short_description", "game_logic_rules", "game_ui_rules"):
+        text = row.get(key)
+        if isinstance(text, str):
+            result[key] = public_game_text(game, text)
+    for key in ("client_strings", "tutorial_strings"):
+        table = row.get(key)
+        if isinstance(table, dict):
+            # Tutorial and walkthrough translations are keyed by their source copy.
+            result[key] = {
+                public_game_text(game, source) if key == "tutorial_strings" else source:
+                    public_game_text(game, text) if isinstance(text, str) else text
+                for source, text in table.items()
+            }
+    return result
 
 
 def _search_title(value: str) -> str:

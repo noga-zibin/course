@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {PortalStore,type Game} from '../src/core';
 import {AccountRepository} from '../src/core/repository';
-import {gameSearchWords,gameSuggestionMatches,gameSuggestions} from '../src/core/game-search';
+import {gameSearchWords,gameSuggestionForSubmit,gameSuggestionMatches,gameSuggestions} from '../src/core/game-search';
 import {diagnosticSnapshot} from '../src/core/diagnostics';
 
 const game=(id:string,name:string):Game=>({id,name,version:1,description:'A shared game.',allowed_player_counts:[2]});
@@ -36,6 +36,17 @@ test('suggestions identify the best matching alternative name',()=>{
   assert.equal(gameSuggestionMatches([cedar],'cedar')[0].alternativeName,undefined);
   const localized={...cedar,name:'Éclat',_sourceText:{name:'Cedar'}};
   assert.equal(gameSuggestionMatches([localized],'éclat')[0].alternativeName,undefined);
+});
+
+test('the keyboard selection follows a game when server ranking changes its position',()=>{
+  const local=game('local','Cedar'),remote=game('remote','Connect Forks');
+  const initial=gameSuggestionMatches([local],'cedar');
+  const activeId=initial[0].game.id;
+  const ranked=gameSuggestionMatches([local],'cedar',6,[remote]);
+  assert.equal(ranked[0].game.id,'remote');
+  assert.equal(gameSuggestionForSubmit(ranked,activeId)?.game.id,'local');
+  assert.equal(gameSuggestionForSubmit(ranked,null)?.game.id,'remote');
+  assert.equal(gameSuggestionForSubmit(ranked.slice(0,1),activeId),undefined);
 });
 
 function fixture(){

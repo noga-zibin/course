@@ -26,7 +26,7 @@ def shared(tmp_path):
         package = {**game.import_package, "rules_text": RULES, "ui_text": "Select a square.",
                    "tutorial": {"text": "Begin here", "html": PRIVATE},
                    "images": [{"svg": SVG, "caption": "Board", "private": PRIVATE}, {"svg": PRIVATE}],
-                   "translations": {"es": {"game_logic_rules": "Juega", "extra": PRIVATE}},
+                   "translations": {"es": {"game_logic_rules": f"Juega a {PRIVATE}.", "extra": PRIVATE}},
                    "draft": PRIVATE, "unit_tests": {"text": PRIVATE}}
         store.put_game_version(replace(game, import_package=package, server_code=PRIVATE,
                                        hidden_alternative_names=(PRIVATE,)))
@@ -63,6 +63,8 @@ def test_public_reference_has_no_private_fields_or_remote_reads(shared):
         assert direct.status_code == 200 and direct.headers["cache-control"] == "no-store"
         assert direct.json() == result
     assert PRIVATE not in api.builder.get("/agent-reference").text
+    translated = catalog.reference({"file": "translation.json", "ref": 1, "locale": "es"})
+    assert json.loads(translated["text"])["game_logic_rules"] == f"Juega a {item['name']}."
     assert catalog.reference({"file": "cover.svg", "ref": 1})["text"] == SVG
     first = catalog.reference({"file": "rules.txt", "ref": 1})
     last = catalog.reference({"file": "rules.txt", "ref": 1, "offset": first["next_offset"]})

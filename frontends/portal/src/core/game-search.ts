@@ -47,3 +47,7 @@ export function gameSuggestionMatches(games: Game[], query: string, limit = 6, r
 export function gameSuggestions(games: Game[], query: string, limit = 6): Game[] {
   return gameSuggestionMatches(games,query,limit).map(({game})=>game);
 }
+
+export function gameSuggestionForSubmit(suggestions: ReturnType<typeof gameSuggestionMatches>, activeId: string | null) {
+  return activeId===null?suggestions[0]:suggestions.find(({game})=>game.id===activeId);
+}

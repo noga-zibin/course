@@ -12,7 +12,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from game_platform.scaling_service import ScalablePlatform
-from game_platform.schemas import GameSummaryOut
+from game_platform.schemas import GameOut, GameSummaryOut
 from game_platform.tests.fake_firestore import query_store
 from game_platform.tests.helpers import Api, FakeClock
 from game_platform.tests.test_server_matches import COUNTER_GAME
@@ -239,6 +239,37 @@ def test_catalog_indexes_alternative_name_prefixes(paginated_api):
         assert response.status_code == 200
         assert "hidden_alternative_names" not in response.text
         assert "Former Counter" not in response.text
+
+
+def test_public_game_copy_keeps_translations_after_redacting_aliases(api):
+    owner = api.new_user("Owner")
+    game = api.platform.find_game_by_id(api.new_game(owner=owner))
+    assert game is not None
+    tutorial = "Welcome to Former Counter."
+    caption = "This is the first move in Former Counter."
+    move = {"add": 1}
+    package = {**(game.import_package or {}),
+               "tutorial": {"text": tutorial},
+               "walkthrough": {"steps": [{"text": caption, "move": move}]},
+               "translations": {"es": {
+                   "game_logic_rules": "Juega a Former Counter.",
+                   "tutorial_strings": {tutorial: "Bienvenido a Former Counter.", caption: "Primera jugada."},
+                   "client_strings": {"title": "Former Counter"},
+               }}}
+    stored = replace(game, name="Current Counter", import_package=package,
+                     hidden_alternative_names=("Former Counter",))
+    public = GameOut.of(stored)
+    localized = public.translations["es"]
+    assert public.tutorial_text == "Welcome to Current Counter."
+    assert public.walkthrough == {"steps": [{"text": "This is the first move in Current Counter.", "move": move}]}
+    assert localized == {
+        "game_logic_rules": "Juega a Current Counter.",
+        "tutorial_strings": {public.tutorial_text: "Bienvenido a Current Counter.",
+                             "This is the first move in Current Counter.": "Primera jugada."},
+        "client_strings": {"title": "Current Counter"},
+    }
+    assert package["tutorial"]["text"] == tutorial
+    assert caption in package["translations"]["es"]["tutorial_strings"]
 
 
 def test_match_pages_preserve_membership_and_player_state_views(paginated_api):

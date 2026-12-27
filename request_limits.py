@@ -73,6 +73,10 @@ class Buckets:
             self.entries.popitem(last=False)
         return 0 if allowed else (required - tokens) / rate
 
+    def refund(self, key, cost):
+        last, tokens = self.entries[key]
+        self.entries[key] = (last, tokens + cost)
+
 
 class GameValidationRate:
     """Shared by the authoring endpoints in the active API worker."""
@@ -263,10 +267,13 @@ class RequestLimits:
 
         def charge(cost):
             if asset:
-                return (
-                    take(("assets", host), 80, 160, cost, report, reserve=ASSET_NETWORK_RESERVE if cover else 0)
-                    and take("assets", 400, 600, cost, report, reserve=ASSET_GLOBAL_RESERVE if cover else 0)
-                )
+                network_key = ("assets", host)
+                if not take(network_key, 80, 160, cost, report, reserve=ASSET_NETWORK_RESERVE if cover else 0):
+                    return False
+                if take("assets", 400, 600, cost, report, reserve=ASSET_GLOBAL_RESERVE if cover else 0):
+                    return True
+                self.buckets.refund(network_key, cost)
+                return False
             return (take(owner, 30, 100, cost, report)
                     and (linked or (take(("guest", host), 70, 160, cost, report) and take("guests", 200, 400, cost, report))))
 

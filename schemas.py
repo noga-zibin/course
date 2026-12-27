@@ -19,7 +19,7 @@ from pydantic import (
     model_validator,
 )
 from jsonschema.exceptions import SchemaError
-from game_platform.game_catalog import public_game_aliases, public_game_text
+from game_platform.game_catalog import public_game_aliases, public_game_text, public_game_translation
 from game_platform.game_codes import is_valid_game_code
 from game_platform.game_schemas import compile_game_schemas
 from game_platform.match_timing import MatchTiming
@@ -845,6 +845,8 @@ class GameOut(GameSummaryOut):
     def of(cls, game: Game) -> "GameOut":
         package = game.import_package or {}
         declarative_ui = package.get("declarative_ui")
+        walkthrough = package.get("walkthrough")
+        translations = package.get("translations", {})
         if game.hidden_alternative_names and isinstance(declarative_ui, dict):
             strings = declarative_ui.get("strings")
             if isinstance(strings, dict):
@@ -852,6 +854,16 @@ class GameOut(GameSummaryOut):
                     key: public_game_text(game, text) if isinstance(text, str) else text
                     for key, text in strings.items()
                 }}
+        if game.hidden_alternative_names:
+            if isinstance(translations, dict):
+                translations = {locale: public_game_translation(game, row) if isinstance(row, dict) else row
+                                for locale, row in translations.items()}
+            if isinstance(walkthrough, dict) and isinstance(steps := walkthrough.get("steps"), list):
+                walkthrough = {**walkthrough, "steps": [
+                    {**step, "text": public_game_text(game, text)}
+                    if isinstance(step, dict) and isinstance(text := step.get("text"), str) else step
+                    for step in steps
+                ]}
         return cls(
             **GameSummaryOut.of(game).model_dump(),
             match_display=game.match_display,
@@ -860,8 +872,8 @@ class GameOut(GameSummaryOut):
             game_ui_rules=public_game_text(game, package.get("ui_text", "")),
             tutorial_html=package.get("tutorial", {}).get("html", ""),
             tutorial_text=public_game_text(game, package.get("tutorial", {}).get("text", "")),
-            walkthrough=package.get("walkthrough"),
-            translations=package.get("translations", {}),
+            walkthrough=walkthrough,
+            translations=translations,
             code=game.code,
             client_code=game.code,
             server_code=game.server_code,

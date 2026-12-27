@@ -99,6 +99,19 @@ def test_cover_bursts_leave_room_for_static_files(monkeypatch, networks: int, ca
         assert client.get(script).status_code == 429
 
 
+def test_globally_throttled_cover_does_not_spend_network_asset_budget(monkeypatch):
+    monkeypatch.setattr(limits.Buckets, "clock", staticmethod(lambda: 0.))
+    host = "192.0.2.1"
+    middleware = limits.RequestLimits(Response(), trusted=lambda request: False)
+    middleware.buckets.entries["assets"] = (0., limits.ASSET_GLOBAL_RESERVE)
+    middleware.buckets.entries[("assets", host)] = (0., limits.ASSET_NETWORK_RESERVE + 1)
+    with TestClient(middleware, client=(host, 50000)) as client:
+        assert client.get("/games/example/versions/1/cover").status_code == 429
+        for _ in range(limits.ASSET_NETWORK_RESERVE + 1):
+            assert client.get("/static/shared/device-storage.js").status_code == 200
+        assert client.get("/static/shared/device-storage.js").status_code == 429
+
+
 def test_admission_samples_link_only_previously_verified_accounts(monkeypatch):
     samples = []
     monkeypatch.setattr(limits, "limit_hit", lambda rule, **fields: samples.append((rule, fields)))

@@ -8,7 +8,7 @@ import json
 
 from game_platform import app_content, avatars, cosmetics, i18n
 from game_platform.game_builder_catalog import categories
-from game_platform.game_catalog import public_game_aliases, public_game_text
+from game_platform.game_catalog import public_game_aliases, public_game_text, public_game_translation
 
 PAGE_CHARS = 4096
 GAME_FILES = ("game.json", "rules.txt", "controls.txt", "tutorial.txt", "move.json", "cover.svg", "translation.json")
@@ -61,7 +61,7 @@ def _game_file(game, file, locale):
         return (game.game_schemas or {}).get("move")
     if file == "translation.json":
         row = (package.get("translations") or {}).get(locale)
-        return _translation(row) if isinstance(row, dict) else None
+        return public_game_translation(game, _translation(row)) if isinstance(row, dict) else None
     if file == "rules.txt":
         return package.get("rules_text")
     if file == "controls.txt":

@@ -102,6 +102,7 @@ test('catalog keeps recent/popular discovery and offers bounded name suggestions
   await search.fill('?!');await expect(page.getByRole('listbox')).toHaveCount(0);expect(observed.queries).toEqual(['c']);
   await search.fill('co').then(()=>expect(page.getByRole('option')).toHaveCount(6));
   await expect.poll(()=>observed.queries.includes('co')).toBe(true);
+  await expect(loading).toHaveCount(0);
   await search.press('ArrowDown');
   const selected=page.getByRole('option').first();await expect(selected).toHaveAttribute('aria-selected','true');
   await expect(search).toHaveAttribute('aria-activedescendant',(await selected.getAttribute('id'))!);
@@ -148,6 +149,32 @@ test('submitting before remote suggestions arrive opens the result once',async({
   }finally{release();}
   expect(observed.opens).toEqual([games[5].id]);
   await captureCommunityAndLeaderboard(page,info);
+});
+
+test('a server rerank preserves the keyboard-highlighted game',async({page,request})=>{
+  await loginAs(page,await createUser(request,uniqueName('Keyboard search')));
+  const observed=await catalog(page);
+  let release!:()=>void;
+  const waiting=new Promise<void>(resolve=>{release=resolve;});
+  await page.route(url=>url.pathname==='/games/suggestions'&&url.searchParams.get('q')==='co',async route=>{
+    await waiting;
+    await route.fulfill({json:[games[1],games[0]]});
+  });
+  try{
+    await page.goto('/portal#games').then(()=>waitForCatalogPreview(page));
+    const search=page.getByRole('combobox',{name:'Search games',exact:true});
+    const alpha=page.getByRole('option',{name:'Cobalt Alpha',exact:true});
+    await search.fill('co');
+    await expect(page.getByRole('option').first()).toHaveText('Cobalt Alpha');
+    await search.press('ArrowDown');
+    await expect(alpha).toHaveAttribute('aria-selected','true');
+    release();
+    await expect(page.getByRole('option').first()).toHaveText('Cobalt Bravo');
+    await expect(alpha).toHaveAttribute('aria-selected','true');
+    await search.press('Enter');
+    await expect(page.getByRole('heading',{name:'Cobalt Alpha',exact:true})).toBeVisible();
+    expect(observed.opens).toEqual([games[0].id]);
+  }finally{release();}
 });
 
 test('late suggestions cannot replace newer typing and a real suggestion tap opens the chosen game',async({page,request},info)=>{
