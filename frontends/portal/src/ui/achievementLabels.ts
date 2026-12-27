@@ -22,7 +22,7 @@ const requirements: Record<string,string | readonly [key:string, fallback:string
   'invite': 'Bring a player to BuildPlay with your invitation',
   'design': 'Start a new game design in Build',
   'publish': 'Publish a new game through Build',
-  'audience': 'Have another player ranked in a game you created',
+  'audience': ['Have another player ranked in a game you created', 'Have another player earn a ranking in a game you created. They need at least 5 rated matches.'],
   'applause': 'Receive two likes on a game you created',
   'wardrobe': 'Unlock a cosmetic',
   'collector': 'Earn five other badges',

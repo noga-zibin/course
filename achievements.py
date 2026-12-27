@@ -13,7 +13,7 @@ EXTRA = (
     ("invite", "Bring a player to BuildPlay with your invitation", "social", 1),
     ("design", "Start a new game design in Build", "creating", 1),
     ("publish", "Publish a new game through Build", "creating", 1),
-    ("audience", "Have another player ranked in a game you created", "community", 1),
+    ("audience", "Have another player earn a ranking in a game you created. They need at least 5 rated matches.", "community", 1),
     ("applause", "Receive two likes on a game you created", "community", 1),
     ("wardrobe", "Unlock a cosmetic", "collecting", 1),
     ("collector", "Earn five other badges", "collecting", 5),

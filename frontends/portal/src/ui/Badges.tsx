@@ -82,6 +82,8 @@ export function Badges({data, update}:{data:RecordData; update:(data:RecordData)
     </View>
     {active && <Dialog visible title={icon(active.id)+' '+name(active)} onClose={()=>select('')}>
       <Copy>{requirement(active)}</Copy>
+      {(active.category === 'matches' || active.category === 'wins' || active.category === 'games' || active.id === 'play-friend') &&
+        <Copy small muted>{copyText('Only matches that reach the end of the game with at least two human players count.')}</Copy>}
       <Meter percent={tierProgressPercent(active)}/>
       <Copy muted>{active.progress}/{active.target} · {active.done ? copyText('Earned') : copyText('Locked')} {active.earned_on}</Copy>
       {active.reward_name ? <Copy>🎁 {reward(active)} {active.claimed ? '✓ '+copyText('Claimed') : ''}</Copy> : null}
