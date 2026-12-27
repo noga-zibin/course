@@ -142,9 +142,11 @@ def test_migrated_game_gets_a_community_link_after_code_backfill(query_mode):
     html = archive_html(api, owner)
     store = api.platform._store
     assert store.ensure_game_codes() == 0
-    assert store.get_game(html.id).game_code is None
+    stored_html = store.get_game(html.id)
+    assert stored_html is not None and stored_html.game_code is None
 
     body = GameImport.model_validate(payload())
+    assert body.client_code is not None
     migrated = api.platform.import_agent_game(
         existing_game_id=html.id, name="Migrated counter",
         description=body.description, rules=body.game_rules(), code=body.client_code,
@@ -152,7 +154,8 @@ def test_migrated_game_gets_a_community_link_after_code_backfill(query_mode):
         import_package={"declarative_ui": body.declarative_ui},
     )
     assert migrated.game_code == "migrated-counter"
-    assert store.get_game_version(html.id, 1).game_code == migrated.game_code
+    archived = store.get_game_version(html.id, 1)
+    assert archived is not None and archived.game_code == migrated.game_code
     assert api.ok("GET", f"/games/{html.id}")["game_code"] == migrated.game_code
     assert api.client.head(f"/community/{migrated.game_code}").status_code == 200
 
