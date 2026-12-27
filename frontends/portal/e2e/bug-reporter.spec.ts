@@ -34,8 +34,12 @@ for (const [stage, failure] of Object.entries(gameFailures)) {
       return route.fulfill({status:201,json:{id:'automatic-game-fixture',status:'open'}});
     });
     await loginAs(page,host);
-    await page.goto(`/portal#match=${match.id}`);
-    await page.getByRole('button',{name:'Allow automatic reports',exact:true}).click();
+    const consent=page.getByRole('dialog',{name:'Send automatic error reports?',exact:true});
+    const allow=consent.getByRole('button',{name:'Allow automatic reports',exact:true});
+    await page.goto(`/portal#match=${match.id}`).then(()=>expect(allow).toBeInViewport({ratio:1}));
+    await expect(consent.getByRole('button',{name:'Don’t send',exact:true})).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath(`${stage}-report-consent.png`)});
+    await allow.click();
     const gameReport=()=>sent.find(body=>body.diagnostics.automatic_error.kind==='game_error');
     await expect.poll(()=>gameReport()?.diagnostics.automatic_error.gameFailureStage).toBe(stage);
     const report=gameReport();
@@ -48,6 +52,7 @@ for (const [stage, failure] of Object.entries(gameFailures)) {
     const board=page.getByTestId('game-stage');
     await expect(board.getByRole('alert')).toBeInViewport({ratio:1});
     await expect(board.getByLabel('Loading game board',{exact:true})).toHaveCount(0);
+    await expect(consent).toHaveCount(0);
     await page.screenshot({path:info.outputPath(`${stage}-board-error.png`)});
   });
 }
