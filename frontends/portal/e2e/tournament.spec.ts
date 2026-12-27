@@ -188,7 +188,7 @@ test('five entrants play a three-day Tic-tac-toe tournament and receive prizes',
     for(const name of names){
       await expect(pageFor(name).getByTestId('finished-match')).toBeVisible();
     }
-    return {winner:names[0],loser:names[1]};
+    return {winner:names[0],loser:names[1],moveCount:result.move_count};
   };
 
   try{
@@ -350,7 +350,7 @@ test('five entrants play a three-day Tic-tac-toe tournament and receive prizes',
     await advance('2026-12-17T17:00:00Z');
     const final=(await bracket()).rounds[2].pairs;
     expect(final).toHaveLength(1);
-    const {winner,loser}=await play(await checkIn(final[0]));
+    const {winner,loser,moveCount}=await play(await checkIn(final[0]));
     const before=await Promise.all(accounts.map(account=>balance(account.display_name)));
     await advance('2026-12-17T17:00:10Z');
     const awarded=await bracket();
@@ -396,6 +396,10 @@ test('five entrants play a three-day Tic-tac-toe tournament and receive prizes',
     await capture(spectator,'archived-final',watchFinal);
     await watchFinal.click();
     await expect(spectator.getByTestId('finished-match')).toBeVisible();
+    await expect(spectator.getByTestId('finished-board-outcome')).toBeVisible();
+    const finalBoard=spectator.getByTestId('game-stage')
+      .and(spectator.locator(`[data-painted-move-count="${moveCount}"]`));
+    await capture(spectator,'archived-final-board',finalBoard);
   }finally{
     await Promise.all([...contexts,spectatorContext].map(context=>context.close()));
   }
