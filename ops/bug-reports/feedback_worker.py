@@ -643,9 +643,17 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
     approved = (delegated or automatic_approval
                 or bool(policy["explicitly_authorized"] and row.get("platform_proposal") == proposal))
     if proposal["major"] and not approved:
-        return disposition("A trusted reviewer needs to approve this platform change.",
-                           state="pending_owner", next_steps=proposal["summary"][:500],
-                           platform_proposal=proposal, resume_game=resume_game)
+        message = "The proposed platform change is awaiting a decision from our review team."
+        outcome = disposition(message, state="pending_owner", next_steps=proposal["summary"][:500],
+                              platform_proposal=proposal, resume_game=resume_game)
+        if row.get("feedback_state") == "pending_verification":
+            outcome["message"] = "Live verification is still pending. " + message
+            outcome["investigation"] = (
+                "The requested live checks remain outstanding. A trusted reviewer needs to decide on "
+                "the proposed platform work. After that decision, reassess how to exercise the "
+                "remaining checks on the existing live release."
+            )
+        return outcome
     commit = row.get("commit") or ""
     if not re.fullmatch("[0-9a-f]{40}", commit):
         commit = ""

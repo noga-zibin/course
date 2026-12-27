@@ -724,6 +724,12 @@ def test_platform_reviewer_gets_only_bounded_file_and_no_session(worker, tmp_pat
     def review(value):
         return worker.platform_review(tmp_path, {}, {"source": "owner_reply"}, row, Mock(), policy, value, True)
     assert review(proposal)["state"] == "pending_owner"
+    row["feedback_state"] = "pending_verification"
+    handoff = review(proposal)
+    assert handoff["state"] == "pending_owner"
+    assert handoff["next_steps"] == proposal["summary"]
+    assert "Live verification is still pending" in handoff["message"]
+    assert "remaining checks on the existing live release" in handoff["investigation"]
     call.assert_not_called()
     with pytest.raises(ValueError):
         review({**proposal, "summary": "語" * 400})
