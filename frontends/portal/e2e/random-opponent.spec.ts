@@ -150,7 +150,7 @@ test('practice leaves an existing random-opponent request waiting', async ({page
     move_count: 0, turn_of_player_indices:[0]});
 });
 
-test('multiplayer-only games omit private starts on the game page and on the opening board', async ({page, request}) => {
+test('multiplayer-only games omit private starts on the game page and on the opening board', async ({page, request},info) => {
   const player = await createUser(request, uniqueName('Multiplayer player'));
   const gameId = await createGame(request, uniqueName('Online Tic-tac-toe'), {supportedMatchKinds:['multiplayer']});
   await loginAs(page, player);
@@ -158,11 +158,18 @@ test('multiplayer-only games omit private starts on the game page and on the ope
   await expect(page.getByTestId('play-online')).toBeVisible();
   await expect(page.getByTestId('play-computer')).toHaveCount(0);
   await expect(page.getByTestId('play-pass')).toHaveCount(0);
+  await captureRankedGameDetails(page,info);
   const random=page.getByTestId('play-random').getByRole('button', {name:'Random opponent',exact:true});
   await showFully(random);
   await random.click();
   await expectTurnName(page,player.display_name);
+  const stage=page.getByTestId('game-stage');
+  await expect(stage.getByRole('button',{name:'Cell 1',exact:true})).toBeEnabled();
+  await expect(stage.locator('svg').first()).toBeInViewport({ratio:1});
+  await expectPaintedMarks(page,0,stage);
+  await page.screenshot({path:info.outputPath('multiplayer-only-opening.png')});
   await ensureMatchMenuOpen(page);
   await expect(page.getByRole('button', {name: 'Play against the computer', exact: true})).toHaveCount(0);
   await showFully(page.getByRole('button', {name: 'Play another game', exact: true}));
+  await page.screenshot({path:info.outputPath('multiplayer-only-match-menu.png')});
 });

@@ -551,6 +551,11 @@ test('catalog shows categories before personal rows and reserves carousel height
     const lowerHeading=page.getByRole('heading',{name:'Card Games',exact:true});
     await expect(lowerHeading).toBeVisible();
     await expect(page.getByRole('heading',{name:'New Games',exact:true})).toHaveCount(0);
+    const boardHeading=page.getByRole('heading',{name:'Classical Board Games',exact:true});
+    await expect(boardHeading).toBeInViewport({ratio:1});
+    await expect(favoritesLoading).toBeInViewport({ratio:1});
+    await expect(recentLoading).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('public-categories-before-personal-rows.png')});
     const offset=(element:Element)=>element.getBoundingClientRect().top-
       document.querySelector('[data-testid="page-content"]')!.getBoundingClientRect().top;
     // Show the space reserved for the delayed board row before it fills.
@@ -559,7 +564,7 @@ test('catalog shows categories before personal rows and reserves carousel height
     await expect(lowerHeading).toBeInViewport({ratio:1});
     const top=await lowerHeading.evaluate(offset);
     showCards();
-    await page.getByRole('heading',{name:'Classical Board Games',exact:true}).scrollIntoViewIfNeeded();
+    await boardHeading.scrollIntoViewIfNeeded();
     await expect(page.getByTestId('catalog-next-category-board')).toBeVisible();
     const finalTop=await lowerHeading.evaluate(offset);
     expect(finalTop).toBeCloseTo(top,0);
@@ -571,12 +576,17 @@ test('catalog shows categories before personal rows and reserves carousel height
       await row.scrollIntoViewIfNeeded();
       await expect(row.getByRole('button',{name:'Play',exact:true}).first()).toBeInViewport({ratio:1});
       await expect(first).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath(`${id}-before-personal-rows.png`)});
     }
     const card=await page.getByTestId('category-board').getByRole('link',{name:'Play Cobalt Alpha',exact:true}).elementHandle();
     showRecent();
     await expect(page.getByTestId('recentGames')).toBeVisible();
     await expect(recentLoading).toHaveCount(0);
     await expect(favoritesLoading).toBeVisible();
+    const recent=page.getByTestId('recentGames').getByRole('link',{name:`Play ${games[1].name}`,exact:true});
+    await showFully(recent);
+    await expect(recent).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('recently-played-before-favorites.png')});
     showFavorites();
     await expect(page.getByTestId('savedGames')).toBeVisible();
     await expect(favoritesLoading).toHaveCount(0);
