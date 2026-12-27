@@ -97,8 +97,11 @@ test('catalog keeps recent/popular discovery and offers bounded name suggestions
   await search.fill('c').then(async()=>{
     await expect(page.getByRole('option',{name:'Cobalt Alpha',exact:true})).toBeVisible();
     await expect.poll(()=>observed.queries).toEqual(['c']);
+    await expect(page.getByRole('option')).toHaveCount(6);
     await expect(loading).toHaveCount(0);
   });
+  await expect(page.getByRole('option').last()).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('single-letter-search-results.png')});
   await search.fill('?!');await expect(page.getByRole('listbox')).toHaveCount(0);expect(observed.queries).toEqual(['c']);
   await search.fill('co').then(()=>expect(page.getByRole('option')).toHaveCount(6));
   await expect.poll(()=>observed.queries.includes('co')).toBe(true);
@@ -106,6 +109,8 @@ test('catalog keeps recent/popular discovery and offers bounded name suggestions
   await search.press('ArrowDown');
   const selected=page.getByRole('option').first();await expect(selected).toHaveAttribute('aria-selected','true');
   await expect(search).toHaveAttribute('aria-activedescendant',(await selected.getAttribute('id'))!);
+  await expect(selected).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('keyboard-highlighted-search-result.png')});
   await search.press('Escape');await expect(page.getByRole('listbox')).toHaveCount(0);
   await search.fill('x'.repeat(80)).then(async()=>{
     await expect.poll(()=>observed.queries.some(query=>query.length===80)).toBe(true);
@@ -113,6 +118,8 @@ test('catalog keeps recent/popular discovery and offers bounded name suggestions
     await expect(page.getByText('No games found. Try another search.',{exact:true})).toBeVisible();
   });
   await expect(page.getByRole('option')).toHaveCount(0);
+  await expect(page.getByText('No games found. Try another search.',{exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('search-no-results.png')});
   const foxtrot=page.getByRole('option',{name:'Cobalt Foxtrot',exact:true});
   await search.fill('Cobalt fo').then(()=>expect(foxtrot).toBeVisible());
   await search.fill('ormer Co').then(()=>expect(foxtrot).toBeVisible());
@@ -140,8 +147,11 @@ test('submitting before remote suggestions arrive opens the result once',async({
   try{
     await page.goto('/portal#games').then(()=>waitForCatalogPreview(page));
     const search=page.getByRole('combobox',{name:'Search games',exact:true});
-    await search.fill('arctic fox');
+    const loading=page.getByTestId('game-search').getByText(/^Loading games/);
+    await search.fill('arctic fox').then(()=>loading.waitFor());
     await expect(page.getByRole('option')).toHaveCount(0);
+    await expect(loading).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('search-submit-pending-suggestions.png')});
     await search.press('Enter').then(async()=>{
       release();
       await expect(result).toBeVisible();
@@ -187,17 +197,24 @@ test('late suggestions cannot replace newer typing and a real suggestion tap ope
     await page.goto('/portal#games').then(()=>waitForCatalogPreview(page));const search=page.getByRole('combobox',{name:'Search games',exact:true});
     const first=page.waitForResponse(response=>new URL(response.url()).pathname==='/games/suggestions'&&new URL(response.url()).searchParams.get('q')==='co');
     await search.fill('co').then(()=>started);
+    const loading=page.getByTestId('game-search').getByText(/^Loading games/);
+    await expect(loading).toBeInViewport({ratio:1});
+    await expect(page.getByRole('option',{name:'Cobalt Alpha',exact:true})).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('search-first-query-pending.png')});
     const latest=page.waitForResponse(response=>new URL(response.url()).pathname==='/games/suggestions'&&new URL(response.url()).searchParams.get('q')==='quartz');
     await search.fill('quartz').then(async()=>{
       await (await latest).finished();
-      await expect(page.getByTestId('game-search').getByText(/^Loading games/)).toHaveCount(0);
+      await expect(loading).toHaveCount(0);
       await expect(page.getByRole('option',{name:'Quartz',exact:true})).toBeVisible();
     });
     await expect.poll(()=>observed.queries.includes('quartz')).toBe(true);
     release();await (await first).finished();
     await expect(page.getByRole('option')).toHaveCount(1);await expect(page.getByRole('option',{name:'Cobalt Alpha',exact:true})).toHaveCount(0);
-    if(info.project.name==='mobile')await page.getByRole('option',{name:'Quartz',exact:true}).tap();
-    else await page.getByRole('option',{name:'Quartz',exact:true}).click();
+    const quartz=page.getByRole('option',{name:'Quartz',exact:true});
+    await expect(quartz).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('search-latest-query-wins.png')});
+    if(info.project.name==='mobile')await quartz.tap();
+    else await quartz.click();
     await expect(page.getByRole('heading',{name:'Quartz',exact:true})).toBeVisible();
     await checkPlayChoices(page,info);
     expect(observed.invalid).toEqual([]);

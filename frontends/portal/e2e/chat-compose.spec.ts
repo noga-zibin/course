@@ -281,10 +281,12 @@ async function showInviteStarter(page:Page){
   await expect(starter.getByRole('button',{name:'Play',exact:true})).toBeInViewport({ratio:1});
 }
 
-test('signing in as the sender explains the invite even after leaving the link URL', async ({page,request})=>{
+test('signing in as the sender explains the invite even after leaving the link URL', async ({page,request},info)=>{
   const sender=await createUser(request,uniqueName('Returning sender'));
-  await page.goto('/user/'+sender.user_code);
-  await expect(page.getByRole('dialog',{name:'Log in',exact:true})).toBeVisible();
+  const login=page.getByRole('dialog',{name:'Log in',exact:true});
+  await page.goto('/user/'+sender.user_code).then(()=>login.waitFor());
+  await expect(login.getByRole('button',{name:'Play as guest',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('self-invite-login.png')});
   await page.evaluate(async user=>{
     await (window as any).BuildPlayStorage.setItem('game-platform.auth-response',JSON.stringify(user));
   },sender);
@@ -293,6 +295,7 @@ test('signing in as the sender explains the invite even after leaving the link U
   const warning=page.getByRole('status').filter({hasText:'You can’t invite yourself.'});
   await expect(warning).toBeVisible();
   await expect(warning).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('self-invite-warning.png')});
   await showInviteStarter(page);
   await expect.poll(()=>page.evaluate(()=>(window as any).BuildPlayStorage.getItem('game-platform.chat-invite.v1'))).toBeNull();
 });
@@ -336,11 +339,13 @@ test('a shared user link adds a friend and opens their conversation', async ({pa
   expect(await people.json()).toEqual(expect.arrayContaining([expect.objectContaining({id:friend.id,is_friend:true})]));
 });
 
-test('a chat invite still connects both players after the sign-in handoff leaves the invite URL', async ({page,request})=>{
+test('a chat invite still connects both players after the sign-in handoff leaves the invite URL', async ({page,request},info)=>{
   const sender=await createUser(request,uniqueName('Chat invite sender'));
   const recipient=await createUser(request,uniqueName('Chat invite recipient'));
-  await page.goto('/user/'+sender.user_code);
-  await expect(page.getByRole('dialog',{name:'Log in',exact:true})).toBeVisible();
+  const login=page.getByRole('dialog',{name:'Log in',exact:true});
+  await page.goto('/user/'+sender.user_code).then(()=>login.waitFor());
+  await expect(login.getByRole('button',{name:'Play as guest',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('chat-invite-login.png')});
   await page.evaluate(async user=>{
     await (window as any).BuildPlayStorage.setItem('game-platform.auth-response',JSON.stringify(user));
   },recipient);
@@ -351,6 +356,7 @@ test('a chat invite still connects both players after the sign-in handoff leaves
   expect((await accepted).ok()).toBeTruthy();
   await showFully(page.getByTestId('daily-seed-play'));
   await showInviteStarter(page);
+  await page.screenshot({path:info.outputPath('chat-invite-returned-games.png')});
   const headers={'X-User-Id':sender.id,'X-User-Password':sender.password};
   const people=await request.get('/messenger/people',{headers});
   expect(await people.json()).toEqual(expect.arrayContaining([expect.objectContaining({id:recipient.id,is_friend:true})]));
