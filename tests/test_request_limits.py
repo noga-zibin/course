@@ -215,6 +215,7 @@ def test_gameplay_pressure_pauses_background_work_without_spending_its_budget(mo
     with pytest.raises(HTTPException) as rejected:
         rate.check()
     assert rejected.value.status_code == 503
+    assert rejected.value.headers is not None
     assert rejected.value.headers["Retry-After"] == "30"
     now += 30
     for _ in range(3):
