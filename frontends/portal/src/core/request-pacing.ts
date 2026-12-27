@@ -48,8 +48,9 @@ export async function pacedFetch(fetcher: typeof fetch, base: string, path: stri
     priority = false, gameplayRetry?: (active: boolean) => void) {
   const clock = clocks.get(fetcher)?.get(base);
   const gameplay = Boolean(gameplayMatchId(options.method ?? 'GET', path));
+  const foreground = priority || (gameplay && (options.method === 'POST' || Boolean(gameplayRetry)));
   const send = (single: boolean) => clock
-    ? clock.enqueue(path, options, single || priority || gameplay, priority || gameplay)
+    ? clock.enqueue(path, options, single || foreground, foreground)
     : fetcher(base + path, options);
   let response = await send(false);
   // Only retry a rejected admission (before the endpoint ran), never an

@@ -59,7 +59,7 @@ export class PortalApi {
   private cache = new RefreshCache();
   clearRefreshCache() { this.cache = new RefreshCache(); }
   constructor(public baseUrl: string, private locale: () => string = () => 'en', public fetcher: typeof fetch = fetch,
-    private watchGameplayRetry?: (matchId: string) => (active: boolean) => void) {}
+    private watchGameplayRetry?: (matchId: string) => ((active: boolean) => void) | undefined) {}
   async request<T = any>(method: string, path: string, body?: any, account?: Account | null, requestId?: string, linkOpen?:boolean, timeoutMs=20000, priority=false): Promise<T> {
     if (!path.startsWith('/') || path.startsWith('//') || /[\r\n]/.test(path)) throw new Error('Invalid API path');
     if(account)rememberDiagnosticSecrets([account.password]);

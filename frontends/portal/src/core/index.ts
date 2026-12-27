@@ -284,6 +284,9 @@ export class PortalStore {
     finally { if (loading) { try { guard(); this.patch({ loading: false }); } catch { /* The new account owns its loading state. */ } } }
   }
   private watchGameplayRetry(id: string) {
+    const selected = this.state.selectedMatch?.id;
+    const opening = this.requestedLink?.kind === 'match' ? this.requestedLink.id : undefined;
+    if (![selected,opening].some(matchId => matchId && encodeURIComponent(matchId) === id)) return;
     const generation = this.generation;
     const token = Symbol();
     return (active: boolean) => {
