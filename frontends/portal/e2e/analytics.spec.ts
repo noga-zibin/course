@@ -2,7 +2,7 @@ import {expect,test} from '@playwright/test';
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {showFully,checkDrawer,createUser,loginAs,selectDrawerItem,uniqueName} from './helpers';
 
-test('trusted analytics starts with live users and expands all series in the table',async({page,request})=>{
+test('trusted analytics starts with live users and expands all series in the table',async({page,request},info)=>{
   const user=await createUser(request,uniqueName('Analytics'));
   await loginAs(page,user);
   await stubAccountCatalog(page.context());
@@ -104,15 +104,23 @@ test('trusted analytics starts with live users and expands all series in the tab
   const challengeFinish=picker.getByRole('button',{name:'Daily Challenge · Verified challenge finishes',exact:true});
   await expect(challenge).toHaveAttribute('aria-expanded','false');
   await expect(challengeFinish).toHaveCount(0);
+  await showFully(challenge);
+  await page.screenshot({path:info.outputPath('analytics-metric-groups-collapsed.png')});
   await challenge.click();
-  await expect(challengeFinish).toBeVisible();
+  await showFully(challengeFinish);
+  await page.screenshot({path:info.outputPath('analytics-daily-challenge-metrics.png')});
   await challenge.click();
   const pageViews=picker.getByRole('button',{name:'Page views',exact:true});
   await pageViews.click();
   await expect(pageViews).toHaveAttribute('aria-expanded','true');
   const calls=picker.getByRole('button',{name:'Page views · Calls',exact:true});
+  await showFully(calls);
+  await page.screenshot({path:info.outputPath('analytics-page-view-metrics.png')});
   await calls.click();
   await expect.poll(()=>queries.at(-1)?.get('metric')).toBe('page/calls');
+  await showFully(page.getByTestId('analytics-plot').getByText('Page views · Calls',{exact:true}));
+  await expect(firstCountry).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('analytics-calls-table.png')});
   await page.getByRole('button',{name:/Metric ·/}).click();
   await expect(pageViews).toHaveAttribute('aria-expanded','true');
   await expect(calls).toHaveAttribute('aria-pressed','true');

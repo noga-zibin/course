@@ -1,5 +1,5 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
-import {createUser,loginAs,selectDrawerItem,showFully,uniqueName} from './helpers';
+import {createUser,expectPaintedMarks,loginAs,selectDrawerItem,showFully,uniqueName} from './helpers';
 import {test,expect,type Page,type APIRequestContext} from '@playwright/test';
 
 const headers=(user:any)=>({'X-User-Id':user.id,'X-User-Password':user.password});
@@ -105,28 +105,42 @@ test('My record only fetches account data when signed in', async ({page, request
   await page.screenshot({path:info.outputPath('achievements-empty-record.png')});
 });
 
-test('the streak Play shortcut starts a real match and the next move counts', async ({page, request}) => {
+test('the streak Play shortcut starts a real match and the next move counts', async ({page, request}, info) => {
   const user = await createUser(request, uniqueName('Streak mission player'));
   await loginAs(page, user);
   const rewardRequests: string[] = [];
   page.on('request', pending => {
     if (new URL(pending.url()).pathname === '/me/daily-panel') rewardRequests.push(pending.url());
   });
-  await page.goto('/portal#streak');
   const panel = page.getByTestId('daily-panel');
-  await expect(panel.getByText('Streak milestones', {exact: true})).toBeVisible();
+  const milestones = panel.getByText('Streak milestones', {exact: true});
+  await page.goto('/portal#streak').then(() => expect(milestones).toBeVisible());
   await expect(panel.getByText(/Daily grant|Win 1 game today|Play 3 different games today|Keep your streak:/)).toHaveCount(0);
   expect(rewardRequests).toEqual([]);
   await page.getByTestId('daily-badge').click();
   await expect(page.getByTestId('daily-streak-status')).toHaveText('Complete any one mission to keep your streak.');
   await expect(page.getByTestId('daily-bonus')).toContainText('0/5');
   await expect(page.getByTestId('mission-challenge_finish')).toContainText('Finish today’s Daily Challenge');
-  await page.getByTestId('mission-moves').getByRole('button', {name: 'Play', exact: true}).click();
-  await page.getByTestId('game-stage').getByRole('button', {name: 'Cell 1', exact: true}).click();
+  const play = page.getByTestId('mission-moves').getByRole('button', {name: 'Play', exact: true});
+  await expect(play).toBeInViewport({ratio: 1});
+  await page.screenshot({path: info.outputPath('streak-mission-play.png')});
+  const stage = page.getByTestId('game-stage');
+  const opening = stage.getByRole('button', {name: 'Cell 1', exact: true});
+  const random = await page.evaluateHandle(() => Math.random);
+  await page.evaluate(() => { Math.random = () => 0.125; });
+  await play.click().then(() => expect(opening).toBeEnabled());
+  await random.evaluate(original => { Math.random = original; });
+  await random.dispose();
+  await expect(opening).toBeInViewport({ratio: 1});
+  await page.screenshot({path: info.outputPath('streak-mission-opening-board.png')});
+  await opening.click();
   await expect.poll(async () => {
     const response = await request.get('/users/me/daily', {headers: headers(user)});
     if (!response.ok()) return -1;
     const daily = await response.json();
     return daily.missions.find((mission: {id: string}) => mission.id === 'moves')?.progress;
   }).toBe(1);
+  await expect(stage.getByRole('button', {name: /^Cell \d$/}).first()).toBeEnabled();
+  await expectPaintedMarks(page, 2, stage);
+  await page.screenshot({path: info.outputPath('streak-mission-first-exchange.png')});
 });
