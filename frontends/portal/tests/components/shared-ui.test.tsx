@@ -108,6 +108,40 @@ test.each(['retry a failed first page', 'browse without a current edition'] as c
   },
 );
 
+test.each(['awarded', 'cancelled'] as const)(
+  'an older rewarded tournament lists the latest %s edition in its history', async status => {
+    const code = 'tic-tac-toe';
+    const viewed = 'a'.repeat(32);
+    const latest = 'b'.repeat(32);
+    const target = {kind: 'tournament', id: code, tier: 'gift_card', edition: viewed} as const;
+    const openTournament = jest.fn();
+    const previous = {id: viewed, status: 'awarded', start: '2026-12-23T17:00:00Z', champion: 'Previous winner'};
+    const newest = {id: latest, status, start: status === 'awarded' ? '2026-12-25T17:00:00Z' : null,
+      champion: status === 'awarded' ? 'Latest winner' : null};
+    const request = jest.fn(async (_method: string, path: string) => {
+      const url = new URL(path, 'https://portal.test');
+      if (url.pathname === `/tournaments/${code}/history`) {
+        return {items: [newest, previous], next_cursor: null};
+      }
+      if (url.pathname !== `/tournaments/${code}`) throw new Error('Unexpected request: ' + path);
+      return {...(url.searchParams.has('edition') ? previous : newest), name: 'Tic-tac-toe',
+        tier: 'gift_card', capacity: 64, minimum: 64, entry_tokens: 300};
+    });
+    const context = {openTournament,
+      p: {baseUrl: 'https://portal.test', locale: 'en', network: true, actions: {request}},
+    } as unknown as AppContext;
+    await render(<Context.Provider value={context}>
+      <TournamentPage target={target} watch={jest.fn()} onChange={jest.fn()}/>
+    </Context.Provider>);
+
+    await fireEvent.press(await screen.findByRole('button', {name: 'Show previous tournaments'}));
+    expect(screen.queryByRole('button', {name: 'Current tournament'})).toBeNull();
+    expect(screen.getByText(status === 'awarded' ? 'Winner: Latest winner' : 'Tournament cancelled')).toBeVisible();
+    await fireEvent.press(screen.getByRole('button', {name: 'View bracket'}));
+    expect(openTournament).toHaveBeenCalledWith(code, 'gift_card', latest);
+  },
+);
+
 test('clearing notifications uses the existing native dialog and keeps the confirmed snapshot', async () => {
   const clearNotifications = jest.fn(async (_throughId: string) => {});
   const onClose = jest.fn();

@@ -185,7 +185,7 @@ def install(app):
         if body.match_id:
             # Public boards may be watched anonymously. No board data, IDs,
             # message bodies or player-specific projections travel on this channel.
-            platform.get_match(body.match_id, caller_id=caller_id)
+            platform.get_match(body.match_id, caller_id=caller_id, attribute_recruitment=False)
             topics.append(("match", body.match_id))
         if not topics or (not caller_id and "x-user-id" in request.headers):
             raise HTTPException(401, "Sign in or open a public match")

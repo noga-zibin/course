@@ -18,6 +18,7 @@ type Timing = {
 type Pair = {players:string[]; winner:string|null; yours:boolean; bye?:boolean; games:BracketGame[]};
 type Day = {start:string; pairs:Pair[]};
 const roundFinished=(day:Day)=>day.pairs.length>0&&day.pairs.every(pair=>pair.bye||pair.winner);
+const finishedEdition=(status:string)=>status==='awarded'||status==='cancelled';
 type HistoryEntry = {id:string;start:string|null;status:'awarded'|'cancelled';champion:string|null};
 type HistoryPage = {items:HistoryEntry[];next_cursor:string|null};
 type Tournament = {
@@ -95,12 +96,13 @@ function TournamentHistory({code,tier,edition,viewedId}:{
     let active=true;
     setError(undefined);
     const read=async()=>{
-      const latest:Tournament|undefined=edition?
+      const candidate:Tournament|undefined=edition?
         await request('GET',tournamentEndpoint(code,undefined,tier),undefined,'inline').catch(reason=>{
           if(!(reason instanceof ApiError&&reason.status===404))throw reason;
           return undefined;
         }):undefined;
       if(!active)return;
+      const latest=candidate&&!finishedEdition(candidate.status)?candidate:undefined;
       setCurrent(latest);
       const page=await readHistoryPage(request,code,tier,viewedId,latest?.id);
       if(active)setHistory(page);
@@ -274,7 +276,7 @@ export function TournamentPage({target,watch,onChange}:{target:TournamentLink;wa
   const nextMatch=ownPair&&lastRound?{round:row?.rounds?.length??1,start:lastRound.start,players:ownPair.players}:undefined;
   const upcomingRound=nextStart&&row?.status==='playing'&&!row.entered?nextStart:undefined;
   const summaryStart=upcomingRound??(firstRoundBye?undefined:row?.start);
-  const archived=row?.status==='awarded'||row?.status==='cancelled';
+  const archived=Boolean(row&&finishedEdition(row.status));
   const openingRound=row?.rounds?.[0];
   const historicalSummary=archived||(!upcomingRound&&Boolean(openingRound&&roundFinished(openingRound)));
   useEffect(()=>{

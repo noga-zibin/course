@@ -56,6 +56,17 @@ def test_public_board_ticket_cannot_be_reused_or_receive_private_events(api: Api
         assert exc.value.code == 1008
 
 
+def test_authenticated_board_ticket_does_not_assign_a_recruiter(api: Api):
+    host, spectator = api.new_user("Host"), api.new_user("Spectator")
+    match = api.new_match(owner=host, game_id=api.new_game(owner=host, allowed_player_counts=(2,)))
+
+    assert ticket(api, spectator, match)
+    assert api.platform.get_user(spectator).invited_by_user_id is None
+
+    api.ok("GET", f"/matches/{match}", as_user=spectator)
+    assert api.platform.get_user(spectator).invited_by_user_id == host
+
+
 def test_committed_chat_and_presence_only_wake_the_intended_account():
     store = query_store()
     api = Api(store=store)

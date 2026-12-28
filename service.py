@@ -3441,7 +3441,7 @@ class GamePlatform:
 
     def get_match(self, match_id: str, *, caller_id: str | None = None,
                   visitor_id: str | None = None, track_open: bool = False,
-                  ensure_invite: bool = False) -> Match:
+                  ensure_invite: bool = False, attribute_recruitment: bool = True) -> Match:
         with self._lock:
             match = self._get_match(match_id)
             if match.community_match:
@@ -3449,7 +3449,7 @@ class GamePlatform:
             self._check_test_match_viewer(match, caller_id)
             if ensure_invite:
                 match = self._ensure_match_invite(match)
-            if caller_id is not None:
+            if caller_id is not None and attribute_recruitment:
                 self._attribute_recruitment(self._resolve_replaced(self._require_user(caller_id)), match=match, visitor_id=visitor_id)
             if track_open and match.matchmaking_elo_floor is None:
                 conversion_funnel.link_opened(self._store, match, at=self._clock(),
