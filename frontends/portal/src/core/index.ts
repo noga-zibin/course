@@ -200,7 +200,7 @@ export class PortalStore {
   private selectedInvite: {matchId: string; token: string} | null = null;
   private requestedLink:{kind:'match'|'invite'|'game';id:string}|null=null;
   private inviteMatchIds=new Map<string,string>();
-  private inviteAcceptance:{key:string;pending:Promise<Match|null>}|null=null;
+  private inviteAcceptance:{key:string;selection:number;response:Promise<Match>;pending:Promise<Match|null>}|null=null;
   private retryAfter = 0;
   private syncCompatibilityRetryAfter = 0;
   private api = new PortalApi('', getLocale, fetch, id => this.watchGameplayRetry(id));
@@ -1626,17 +1626,22 @@ export class PortalStore {
   }
   async acceptInvite(token:string, preview?: Match):Promise<Match|null>{
     const key=JSON.stringify([this.generation,this.state.baseUrl,this.state.account?.id,token]);
-    if(this.inviteAcceptance?.key===key)return this.inviteAcceptance.pending;
-    const pending=this.acceptInviteNow(token,preview);this.inviteAcceptance={key,pending};
+    const knownMatch=this.inviteMatchIds.get(token);
+    if(knownMatch && deletedMatch(this.data,knownMatch))return null;
+    const previous=this.inviteAcceptance?.key===key?this.inviteAcceptance:null;
+    if(previous?.selection===this.selection)return previous.pending;
+    // Reopening the link supersedes the old selection but can use its join response.
+    const response=previous?.response??this.request('POST', `/invites/${encodeURIComponent(token)}/accept`);
+    const pending=this.acceptInviteNow(token,response,preview);
+    this.inviteAcceptance={key,selection:this.selection,response,pending};
     try{return await pending;}finally{if(this.inviteAcceptance?.pending===pending)this.inviteAcceptance=null;}
   }
-  private async acceptInviteNow(token: string, preview?: Match) {
+  private async acceptInviteNow(token: string, response: Promise<Match>, preview?: Match) {
     this.patch({missingMatchWarning:undefined});
     const guard = this.capture(), selection = ++this.selection;
     const knownMatch=this.inviteMatchIds.get(token);
     const current=()=>{guard();return selection===this.selection && !(knownMatch && deletedMatch(this.data,knownMatch));};
-    if(!current())return null;
-    const match = await this.request('POST', `/invites/${encodeURIComponent(token)}/accept`).catch(async error=>{
+    const match = await response.catch(async error=>{
       if(!current())return null;
       if(preview && this.state.selectedMatch?.id !== preview.id){
         // Restore the lobby on a failed direct join. After a conflict the
@@ -1644,6 +1649,7 @@ export class PortalStore {
         const fallback = error instanceof InvitationStateConflict ? undefined : preview;
         const opening = this.selectMatch(preview.id, token, fallback, false);
         const fallbackSelection = this.selection;
+        if(this.inviteAcceptance?.response===response)this.inviteAcceptance.selection=fallbackSelection;
         await opening.catch(() => {});
         guard();
         if(fallbackSelection === this.selection && !deletedMatch(this.data,preview.id))throw error;
@@ -1654,8 +1660,11 @@ export class PortalStore {
       return null;
     });
     if (!match || !current() || deletedMatch(this.data,match.id)) return null;
-    await this.selectMatch(match.id, token, match); guard();
-    return match;
+    const opening=this.selectMatch(match.id,token,match);
+    const acceptedSelection=this.selection;
+    if(this.inviteAcceptance?.response===response)this.inviteAcceptance.selection=acceptedSelection;
+    await opening; guard();
+    return acceptedSelection===this.selection && !deletedMatch(this.data,match.id) ? match : null;
   }
   private async readMatchForOpen(id: string, current:()=>boolean, trackOpen?: boolean): Promise<Match | undefined> {
     const path = `/matches/${encodeURIComponent(id)}`;

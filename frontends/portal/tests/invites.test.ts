@@ -102,6 +102,37 @@ test('opening a usable invitation while signed in loads only the accepted board'
   }
 });
 
+test('reopening an invitation during acceptance opens the joined board with one POST', {timeout:3000}, async()=>{
+  const f=await fixture(true);
+  f.match.players=f.match.players.filter(player=>player.user_id==='host');
+  let release!:()=>void, entered!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  const started=new Promise<void>(resolve=>{entered=resolve;});
+  f.allowJoining(async()=>{entered();await gate;});
+  try {
+    const first=f.store.actions.openInvite('abcd',{joinSignedIn:true});
+    await started;
+    const reopened=f.store.actions.openInvite('abcd',{joinSignedIn:true});
+    // Let the second lookup reach acceptance while the POST is still held.
+    await new Promise<void>(resolve=>setImmediate(resolve));
+    assert.equal(f.calls.filter(call=>call.method==='GET'&&call.url.pathname==='/invites/abcd').length,2);
+    f.match.status='ongoing';
+    f.match.players.push({id:'viewer',user_id:'viewer',player_index:1,kind:'human'});
+    release();
+    assert.equal(await first,null);
+    const result=await reopened;
+    assert.equal(result?.joined,true);
+    assert.equal(result?.match.id,f.match.id);
+    const selected=f.store.getSnapshot().selectedMatch;
+    assert.equal(selected?.status,'ongoing');
+    assert.ok(selected?.players.some(player=>player.user_id==='viewer'));
+    assert.equal(f.calls.filter(call=>call.method==='POST'&&call.url.pathname==='/invites/abcd/accept').length,1);
+  } finally {
+    release();
+    f.restore();
+  }
+});
+
 test('an invitation can open and be accepted while match profiles are loading', {timeout:3000},async()=>{
   const f=await fixture(true);
   let release!:()=>void, entered!:()=>void;
