@@ -472,11 +472,24 @@ test('computer batch playback keeps the full host queue outside the twelve-entry
   await page.mouse.click(position.x+position.width/2,position.y+position.height/2);
   await expect(finalBoard).toBeVisible();
   await page.screenshot({path:info.outputPath('batch-human-board-pending.png')});
+  const focus=page.getByTestId('match-focus-button');
+  await focus.focus();
+  await page.keyboard.press('Enter');
+  const fullscreen=page.locator('[data-match-controls="focused"]');
+  const fullscreenPending=fullscreen.getByTestId('board-input-pending');
+  await expect(fullscreenPending).toHaveAccessibleName('Loading game board');
+  await expect(page.getByRole('progressbar',{name:'Loading game board'})).toHaveCount(1);
+  await expect(fullscreenPending).toBeInViewport({ratio:1});
+  await expect(fullscreenPending).toHaveCSS('pointer-events','none');
+  await expect(advance).toBeDisabled();
+  const fullscreenButtons=await fullscreen.boundingBox();
   await page.clock.resume();
   // Every accepted frame includes the package's settle/turn pause, so the
   // complete ordered batch can outlast the usual five-second UI assertion.
   await expect(advance).toBeEnabled({timeout:20000});
   await expect(pending).toHaveCount(0);
+  expect(await fullscreen.boundingBox()).toEqual(fullscreenButtons);
+  await focus.click();
   await expect(page.getByTestId('history-status')).toHaveText(/Current turn ·/);
   await expect(page.getByText('Reducer history 12',{exact:true})).toBeInViewport({ratio:1});
   await expect(page.getByTestId('history-hint')).toBeEnabled();

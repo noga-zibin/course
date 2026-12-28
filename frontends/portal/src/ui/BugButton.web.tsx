@@ -45,7 +45,8 @@ export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuCount=0,menuEx
     <button type="button" data-testid="bug-report-button" aria-label={bugButtonLabel()} title={bugButtonLabel()} onClick={openBugReport} style={reportButtonStyle}><BugGlyph/></button>
   </>;
   const frame:React.CSSProperties={position:'fixed',top:point.y,left:point.x,width:controlWidth,height:controlHeight,boxSizing:'border-box',display:'flex',background:'#171c2a',border:'1px solid #3b4760',borderRadius:8,zIndex:10,userSelect:'none'};
-  if(!docked)return <FullscreenControls frame={frame} travel={fullscreenTravel(screen.width,screen.height,insets)}>{reportControls}</FullscreenControls>;
+  if(!docked)return <FullscreenControls frame={frame} travel={fullscreenTravel(screen.width,screen.height,insets)}
+    pending={matchPending}>{reportControls}</FullscreenControls>;
   return <div data-testid={grouped?'match-floating-controls':undefined} data-match-controls="docked" dir="ltr" style={frame}>
     {onMenuPress&&<button type="button" data-testid="match-menu-button" aria-label={(menuLabel??copyText('Match menu'))} title={(menuLabel??copyText('Match menu'))} aria-description={menuCount?String(menuCount):undefined} aria-expanded={menuExpanded} onClick={onMenuPress} style={buttonStyle}><MenuGlyph count={menuCount}/></button>}
     {buttons.map((control,index)=><button key={control.id} type="button" data-testid={control.id} aria-label={control.label} title={control.label} aria-busy={control.busy} disabled={control.disabled}
@@ -61,11 +62,15 @@ export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuCount=0,menuEx
   </div>;
 }
 
-function FullscreenControls({frame,travel,children}:{
-  frame:React.CSSProperties;travel:BugPoint;children:React.ReactNode;
+function FullscreenControls({frame,travel,pending,children}:{
+  frame:React.CSSProperties;travel:BugPoint;pending?:boolean;children:React.ReactNode;
 }){
   const [offset,setOffset]=useState({x:0,y:0});
   const point=clampOffset(offset,travel);
+  const rightSpace=travel.x-point.x;
+  const leftSpace=point.x;
+  const placeOnRight=rightSpace>=leftSpace;
+  const availableSpace=Math.max(rightSpace,leftSpace);
   const drag=useRef<{id:number;start:BugPoint;origin:BugPoint;button:HTMLButtonElement|null;moved:boolean}|null>(null);
   const suppressClick=useRef(false);
   const pair=useRef<HTMLDivElement>(null);
@@ -116,5 +121,11 @@ function FullscreenControls({frame,travel,children}:{
       if(suppressClick.current&&event.detail!==0){event.preventDefault();event.stopPropagation();}
     }}>
     {children}
+    {pending&&<div style={{position:'absolute',top:'50%',transform:'translateY(-50%)',
+      ...(placeOnRight?{left:'calc(100% + 6px)'}:{right:'calc(100% + 6px)'}),
+      display:'flex',width:'max-content',maxWidth:Math.max(0,availableSpace-6),boxSizing:'border-box',padding:'4px 8px',
+      borderRadius:6,background:'#171c2a',overflow:'hidden',pointerEvents:'none'}}>
+      <BoardInputPending compact={availableSpace<150}/>
+    </div>}
   </div>;
 }
