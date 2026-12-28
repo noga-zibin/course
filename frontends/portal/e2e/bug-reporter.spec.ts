@@ -61,11 +61,13 @@ test('the report composer and send button stay visible below the preview on a sh
   await loginAs(page,await createUser(request,uniqueName('Report player')));
   await page.setViewportSize({width:390,height:420});
   await stubAccountCatalog(page.context());
-  await page.goto('/portal');
-  // At this height the catalog defers mounting the row beneath the challenge.
-  await page.getByRole('heading',{name:/^new games$/i}).scrollIntoViewIfNeeded();
-  await waitForAccountCatalog(page);
-  await page.getByTestId('page-title').scrollIntoViewIfNeeded();
+  await page.goto('/portal').then(async()=>{
+    // At this height the catalog defers mounting the row beneath the challenge.
+    const newGames=page.getByRole('heading',{name:/^new games$/i});
+    await newGames.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));
+    await waitForAccountCatalog(page);
+    await page.getByTestId('page-title').scrollIntoViewIfNeeded();
+  });
   const dialog=page.getByRole('dialog',{name:'Report a bug or feature request',exact:true});
   const preview=dialog.getByTestId('bug-report-scroll');
   const atEnd=()=>expect.poll(()=>preview.evaluate(node=>node.scrollTop>0&&node.scrollHeight-node.clientHeight-node.scrollTop<=2)).toBe(true);
@@ -119,8 +121,8 @@ test.describe('HTTP error reporting with an active service worker',()=>{
       sent.push(route.request().postDataJSON());
       return route.fulfill({status:201,json:{id:'automatic-http-fixture',status:'open'}});
     });
-    await page.goto('/portal');
-    await expect(page.getByRole('button',{name:'Play as guest',exact:true})).toBeInViewport({ratio:1});
+    const guest=page.getByRole('button',{name:'Play as guest',exact:true});
+    await page.goto('/portal').then(()=>expect(guest).toBeInViewport({ratio:1}));
     await page.screenshot({path:info.outputPath('worker-report-before-consent.png')});
     await expect(page.locator('#site-bug-button')).toHaveCount(0);
     await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);

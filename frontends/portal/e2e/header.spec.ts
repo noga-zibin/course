@@ -225,7 +225,14 @@ test('header Back and Forward follow browser page history and skip dialogs',asyn
   await expect(page).toHaveURL(/#matches$/);
   await expect(back).toBeEnabled();
   await page.getByTestId('toolbar-account').click();
-  const profile=page.getByRole('dialog').getByRole('heading',{name:'Header history',exact:true});
+  const account=page.getByRole('dialog',{name:'Account menu',exact:true});
+  const languages=account.getByRole('button',{name:/^Language: /});
+  await expect(languages).toHaveCount(8);
+  for(const language of await languages.all()){
+    await expect(language).toBeInViewport({ratio:1});
+  }
+  await page.screenshot({path:info.outputPath('matches-history-account-languages.png')});
+  const profile=account.getByRole('heading',{name:'Header history',exact:true});
   await showFully(profile);
   await expect(profile).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('matches-history-account.png')});
