@@ -98,13 +98,25 @@ test('trusted analytics starts with live users and expands all series in the tab
   await page.getByRole('button',{name:'Time range'}).click();
   await page.getByRole('button',{name:'Apply',exact:true}).click();
   await page.getByRole('button',{name:/Metric ·/}).click();
-  // The first screen ends at audio calls on desktop. Cover the challenge
-  // and page metrics in overlapping scroll positions before returning.
   const picker=page.getByRole('dialog',{name:'Metric',exact:true});
-  for(const name of ['Verified challenge finishes','Page views · Calls','Page views · Streak','Page views · Analytics']){
-    await showFully(picker.getByRole('button',{name,exact:true}));
-  }
-  await page.getByRole('button',{name:'Page views',exact:true}).click();
+  await expect(picker.getByRole('button',{name:'New website visitor funnel',exact:true})).toBeInViewport();
+  const challenge=picker.getByRole('button',{name:'Daily Challenge',exact:true});
+  const challengeFinish=picker.getByRole('button',{name:'Daily Challenge · Verified challenge finishes',exact:true});
+  await expect(challenge).toHaveAttribute('aria-expanded','false');
+  await expect(challengeFinish).toHaveCount(0);
+  await challenge.click();
+  await expect(challengeFinish).toBeVisible();
+  await challenge.click();
+  const pageViews=picker.getByRole('button',{name:'Page views',exact:true});
+  await pageViews.click();
+  await expect(pageViews).toHaveAttribute('aria-expanded','true');
+  const calls=picker.getByRole('button',{name:'Page views · Calls',exact:true});
+  await calls.click();
+  await expect.poll(()=>queries.at(-1)?.get('metric')).toBe('page/calls');
+  await page.getByRole('button',{name:/Metric ·/}).click();
+  await expect(pageViews).toHaveAttribute('aria-expanded','true');
+  await expect(calls).toHaveAttribute('aria-pressed','true');
+  await picker.getByRole('button',{name:'Page views · Total',exact:true}).click();
   await expect.poll(()=>queries.at(-1)?.get('dimension')).toBe('page');
   await showFully(table);
   await expect(table.getByText('Games',{exact:true})).toBeInViewport({ratio:1});

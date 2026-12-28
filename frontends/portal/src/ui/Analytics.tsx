@@ -69,8 +69,26 @@ function RangePicker({range,apply,close}:{range:Range;apply:(range:Range)=>void;
   </Dialog>;
 }
 
-function Picker({label,value,labels,change}:{label:string;value:string;labels:Labels;change:(key:string)=>void}){
+type OptionGroup = {title:string; options:Labels};
+
+function PickerGroup({title,options,value,choose}:OptionGroup & {value:string;choose:(key:string)=>void}){
+  const [expanded,setExpanded]=useState(()=>Object.hasOwn(options,value));
+  return <View style={{gap:6}}>
+    <Button secondary expanded={expanded} onPress={()=>setExpanded(!expanded)}
+      icon={<Copy muted>{expanded?'⌄':'›'}</Copy>}>{title}</Button>
+    {expanded&&<View style={{gap:6,marginStart:12,paddingStart:10,borderStartWidth:1,borderColor:colors.border}}>
+      {Object.entries(options).map(([key,name])=>
+        <Button key={key} secondary selected={value===key} label={title+' · '+name}
+          onPress={()=>choose(key)}>{name}</Button>)}
+    </View>}
+  </View>;
+}
+
+function Picker({label,value,labels,change,options=labels,groups=[]}:{
+  label:string;value:string;labels:Labels;change:(key:string)=>void;options?:Labels;groups?:OptionGroup[];
+}){
   const [open,setOpen]=useState(false);
+  const choose=(key:string)=>{change(key);setOpen(false);};
   return <View style={{flex:1,minWidth:126,gap:5}}>
     <Copy muted small>{label}</Copy>
     <Pressable accessibilityRole="button" accessibilityLabel={label+' · '+labels[value]} onPress={()=>setOpen(true)}
@@ -78,8 +96,11 @@ function Picker({label,value,labels,change}:{label:string;value:string;labels:La
       <Copy style={{fontWeight:'700',flex:1}}>{labels[value]}</Copy><Copy muted>⌄</Copy>
     </Pressable>
     {open&&<Dialog visible title={label} onClose={()=>setOpen(false)}>
-      <View style={{gap:6}}>{Object.entries(labels).map(([key,title])=>
-        <Button key={key} secondary selected={value===key} onPress={()=>{change(key);setOpen(false);}}>{title}</Button>)}</View>
+      <View style={{gap:6}}>
+        {Object.entries(options).map(([key,title])=>
+          <Button key={key} secondary selected={value===key} onPress={()=>choose(key)}>{title}</Button>)}
+        {groups.map(group=><PickerGroup key={group.title} {...group} value={value} choose={choose}/>)}
+      </View>
     </Dialog>}
   </View>;
 }
@@ -378,6 +399,15 @@ export function Analytics(){
     challenge_return:copyText('Consecutive daily finishes'),challenge_replay:copyText('Featured games played again')};
   for(const [id,name] of Object.entries(pages))metrics['page/'+id]=metrics.pages+' · '+name;
   metrics.web_funnel=copyText('New website visitor funnel');
+  const metricOptions={web_funnel:metrics.web_funnel,live:metrics.live,unique:metrics.unique};
+  const metricGroups:OptionGroup[]=[
+    {title:metrics.actions,options:{actions:copyText('Total'),...actions}},
+    {title:metrics.pages,options:{pages:copyText('Total'),...Object.fromEntries(
+      Object.entries(pages).map(([id,name])=>['page/'+id,name]))}},
+    {title:copyText('Daily Challenge'),options:{challenge_start:metrics.challenge_start,
+      challenge_finish:metrics.challenge_finish,challenge_return:metrics.challenge_return,
+      challenge_replay:metrics.challenge_replay}},
+  ];
   const dimensions:Labels={all:copyText('No breakdown'),platform:copyText('Platform'),country:copyText('Country'),
     trust:copyText('Trust status')};
   if(metric==='pages')dimensions.page=copyText('Page');
@@ -398,7 +428,7 @@ export function Analytics(){
       onPress={()=>showTable(mode)}>{mode?copyText('Table'):copyText('Graph')}</Button>)}</Row>}
     <Card style={{padding:14,gap:12}}>
       <Row style={{alignItems:'stretch'}}>
-        <Picker label={copyText('Metric')} labels={metrics} value={metric} change={m=>{
+        <Picker label={copyText('Metric')} labels={metrics} options={metricOptions} groups={metricGroups} value={metric} change={m=>{
           setMetric(m);
           if(m==='pages')group('page');else if(m==='actions')group('action');
           else if(m==='web_funnel'||dimension==='page'||dimension==='action')group('all');
