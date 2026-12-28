@@ -370,7 +370,7 @@ test('five entrants play a three-day Tic-tac-toe tournament and receive prizes',
     await expect(tree.getByTestId('tournament-round-2').getByText(/^Dec 16, 2026(?:,| at) 12:00 PM EST$/)).toBeVisible();
     await expect(tree.getByTestId('tournament-round-2').getByTestId('tournament-countdown')).toHaveText('Starts in 23:59:50');
 
-    const byePlayer=byes[0].players[0];
+    const byePlayer=byes[2].players[0];
     const byePage=pageFor(byePlayer);
     const byeDetails=await showBracket(byePlayer);
     const byeSummary=byeDetails.getByTestId('tournament-summary');
@@ -380,6 +380,13 @@ test('five entrants play a three-day Tic-tac-toe tournament and receive prizes',
     const roundTwoDate=/^Dec 16, 2026(?:,| at) 12:00 PM EST$/;
     await expect(byeSummary.getByText(roundTwoDate)).toBeVisible();
     await expect(byeSummary.getByTestId('tournament-countdown')).toHaveText('Starts in 23:59:50');
+    await byeDetails.getByRole('button',{name:'Show full bracket',exact:true}).click();
+    const byeTree=byeDetails.getByTestId('tournament-tree');
+    const pairingLabels=/^Pairing \d+$/;
+    await expect(byeTree.getByTestId('tournament-round-1').getByText(pairingLabels))
+      .toHaveText(['Pairing 3','Pairing 4','Pairing 1','Pairing 2']);
+    await expect(byeTree.getByTestId('tournament-round-2').getByText(pairingLabels))
+      .toHaveText(['Pairing 2','Pairing 1']);
     await selectDrawerItem(byePage,'matches');
     const byeEntry=byePage.getByTestId(`my-tournament-${edition}`);
     await expect(byeEntry.getByText('Your next match · Round 2',{exact:true})).toBeVisible();

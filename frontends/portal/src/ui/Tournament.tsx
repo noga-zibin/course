@@ -170,11 +170,30 @@ function fullBracket(rounds:Day[]):Day[] {
   return days;
 }
 
+function bracketOrder(days:Day[]) {
+  const order=days.map(day=>day.pairs.map((_,index)=>index));
+  const firstPair=days[0].pairs.findIndex(pair=>pair.yours);
+  if(firstPair<0)return order;
+
+  // Follow the player's branch from the final down, keeping each pair of feeders together.
+  for(let round=days.length-2;round>=0;round--){
+    const playerPair=Math.floor(firstPair/(2**round));
+    const feeders=order[round+1].flatMap(parent=>{
+      const first=parent*2;
+      const second=first+1;
+      return second===playerPair?[second,first]:[first,second];
+    });
+    order[round]=[...feeders,...order[round].slice(feeders.length)];
+  }
+  return order;
+}
+
 function BracketTree({rounds,counting,archived,children}:{
   rounds:Day[];counting:boolean;archived:boolean;children:(pair:Pair)=>React.ReactNode;
 }) {
   const {p}=useApp();
   const days=fullBracket(rounds);
+  const order=bracketOrder(days);
   const maxGames=Math.max(0,...rounds.flatMap(day=>day.pairs.map(pair=>pair.games.length)));
   const height=136+maxGames*76;
   const connectorWidth=24;
@@ -188,15 +207,15 @@ function BracketTree({rounds,counting,archived,children}:{
           {day.start&&<TournamentStart startsAt={day.start} locale={p.locale} counting={counting}
             historical={archived||roundFinished(day)} muted small/>}
         </View>
-        {day.pairs.map((pair,index)=><View key={index} style={{height:pitch,justifyContent:'center',paddingRight:connects?connectorWidth:0}}>
+        {order[round].map((pairIndex,index)=><View key={pairIndex} style={{height:pitch,justifyContent:'center',paddingRight:connects?connectorWidth:0}}>
           {connects&&<View pointerEvents="none" style={{position:'absolute',right:0,top:index%2?0:'50%',width:connectorWidth,height:pitch/2}}>
             <View style={{position:'absolute',width:connectorWidth/2,right:connectorWidth/2,top:index%2?'100%':0,borderTopWidth:1,borderColor:colors.border}}/>
             <View style={{position:'absolute',height:'100%',right:connectorWidth/2,borderRightWidth:1,borderColor:colors.border}}/>
             {index%2===0&&<View style={{position:'absolute',width:connectorWidth/2,right:0,top:'100%',borderTopWidth:1,borderColor:colors.border}}/>}
           </View>}
           <Card style={{gap:6,minHeight:100,padding:12,justifyContent:'center'}}>
-            <Copy small muted>{copyText('Pairing {v0}',{v0:index+1})}</Copy>
-            {children(pair)}
+            <Copy small muted>{copyText('Pairing {v0}',{v0:pairIndex+1})}</Copy>
+            {children(day.pairs[pairIndex])}
           </Card>
         </View>)}
       </View>;
