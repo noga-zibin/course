@@ -175,6 +175,11 @@ export default function Paired(){
           if(layout.width>0&&layout.height>0)equippedItems.add(id);
         };
         globalThis.reviewStoreArtwork=label=>()=>storeArtwork.add(label);
+        const storeSamples=new Set<string>();
+        globalThis.reviewStoreSample=Platform.OS==='ios'&&key==='shop+Names'?
+          id=>({nativeEvent:{layout}})=>{
+            if(layout.width>0&&layout.height>0)storeSamples.add(id);
+          }:undefined;
         let countrySearch=false;
         globalThis.reviewCountrySearch=({nativeEvent:{layout}})=>{
           countrySearch=layout.width>0&&layout.height>0;
@@ -622,6 +627,13 @@ export default function Paired(){
                 'decoded artwork for all five Store cards');
             }
           }
+        }
+        if(Platform.OS==='ios'&&key==='shop+Names'){
+          // The count can paint before the measured grid mounts its cards.
+          const names=['sunset','arcade','pulse'];
+          await waitForLayout(()=>names.every(name=>storeSamples.has('effect-'+name)&&
+            buttonReady('Preview: '+name)),'laid-out Store name effects and preview actions');
+          await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
         }
         if(key==='shop-partial+More+Collections'){
           await waitForLayout(()=>registered('Try complete look')&&!registered('Close dialog'),'partial collection cards');

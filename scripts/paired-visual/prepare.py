@@ -113,10 +113,12 @@ for name in ['components','Daily','Badges','ContactSelection','AccountDialog','P
         data=data.replace('<TextInput accessibilityLabel=', '<ReviewInput accessibilityLabel=')
         equipped_row='<View key={kind} style={s.equippedRow}>'
         avatar_art='<StoreGridImage source={{uri}} accessibilityLabel={label}'
-        assert data.count(equipped_row)==data.count(avatar_art)==1
+        item_sample='style={[s.sample,{height:small?92:124}]}'
+        assert data.count(equipped_row)==data.count(avatar_art)==data.count(item_sample)==1
         data=data.replace(equipped_row, '<View key={kind} style={s.equippedRow} '
             'onLayout={globalThis.reviewEquippedItem(item.id)}>')
         data=data.replace(avatar_art, avatar_art+' onLoad={globalThis.reviewStoreArtwork(label)}')
+        data=data.replace(item_sample, item_sample+' onLayout={globalThis.reviewStoreSample?.(item.id)}')
     if name=='AccountDialog':
         # The account form already owns the scroll ref it uses to reveal
         # login controls. Observe that ref instead of replacing it.
