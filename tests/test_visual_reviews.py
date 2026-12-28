@@ -27,49 +27,32 @@ def queue():
     return {"seen": [], "open": [], "history": []}
 
 
-def test_all_scheduled_failures_survive_later_success_and_legacy_launch(review, tmp_path):
-    old = tmp_path / "attempted"
-    old.mkdir()
-    (old / "visual-12-1").touch()
-    runs = [run(15, "workflow_dispatch"), run(14, result="success"), run(13), run(12)]
-    q = queue()
-    for _ in range(2):
-        review.discover(q, review.SITE, runs, tmp_path, None)
-    assert [r["id"] for r in q["open"]] == [12, 13]
-    assert q["latest_success"]["id"] == 14
-
-
 @pytest.mark.parametrize("workflow", ["site-visual.yml", "chat-visual.yml"])
-def test_scheduled_rerun_keeps_earlier_failure(review, tmp_path, workflow):
-    first = run(16)
-    rerun = run(16, result="success", run_attempt=2)
-    api = Mock(return_value=first)
+def test_latest_scheduled_audit_replaces_older_work(review, workflow):
     q = queue()
+    review.discover(q, workflow, [run(12), run(11)], None)
+    assert q["open"] == [review.record(run(12))]
+    latest = run(14, result="success")
     for _ in range(2):
-        review.discover(q, workflow, [rerun], tmp_path, api)
-    assert q["open"] == [review.record(first)]
-    assert q["latest_success"] == review.record(rerun)
-    api.assert_called_once_with("actions/runs/16/attempts/1")
+        review.discover(q, workflow, [run(15, "workflow_dispatch"), latest, run(13)], None)
+    assert q["open"] == [review.record(latest)]
+    assert q["latest_success"] == review.record(latest)
 
 
-def test_superseded_gate_attempts_and_device_timeouts(review, tmp_path):
-    q = queue()
-    old = tmp_path / "attempted"
-    old.mkdir()
-    (old / "11-1").write_text("Inspected and fixed")
-    (old / "12-1").touch()
-    api = Mock(side_effect=lambda path, **kw: {"jobs": [] if "/10/" in path else
-               [{"name": "Visual expectations", "conclusion": "failure"}]})
-    runs = [run(14, "push", "success"), run(13, "push", "cancelled"), run(12, "push"),
-            run(11, "push"), run(10, "push", "cancelled"), run(9, "workflow_dispatch")]
-    for _ in range(2):
-        review.discover(q, review.GATE, runs, tmp_path, api)
-    assert [r["id"] for r in q["open"]] == [12, 13]
-    assert api.call_count == 4
-    review.discover(q, review.GATE, [run(12, "push", run_attempt=2)], tmp_path, api)
-    assert q["open"][-1]["attempt"] == 2
-    assert review.GUIDES[review.GATE] == review.agent_text("ops/visual")
-    assert len(set(review.GUIDES.values())) == 3
+def test_migration_preserves_verification_and_drops_historical_work(review):
+    q = pending(review)
+    q["open"].append(review.record(run(2)))
+    q["check"]["count"] = 2
+    q["session"] = "old review"
+    review.coalesce(q)
+    assert q["open"] == [review.record(run(2))]
+    assert q["check"]["count"] == 1
+    assert "session" not in q
+    review.enqueue(q, run(3))
+    assert q["open"] == [review.record(run(3))]
+    assert "check" not in q and "superseded" in q["last_check"]["result"]
+    review.enqueue(q, run(2))
+    assert q["open"] == [review.record(run(3))]
 
 
 def pending(review, ready=True):
@@ -94,7 +77,7 @@ def test_waits_for_next_full_audit_and_tracks_its_attempt(review, tmp_path, monk
     api = Mock(return_value=dict(actual, status="completed", conclusion="failure"))
     review.verify(q, review.SITE, [], tmp_path, api)
     api.assert_called_once_with("actions/runs/2/attempts/1")
-    assert [r["id"] for r in q["open"]] == [1, 2]
+    assert [r["id"] for r in q["open"]] == [2]
     assert "check" not in q and not q["history"]
 
 
@@ -151,17 +134,16 @@ def test_blocked_web_release_reopens_waiting_review_once(review, tmp_path, resul
     q = pending(review)
     api = Mock(return_value={"jobs": [{"name": "Visual expectations", "conclusion": result}]})
     blocked = run(2, "push")
-    review.discover(q, review.GATE, [blocked], tmp_path, api)
+    review.discover(q, review.GATE, [blocked], api)
     assert "check" not in q and q["due"] == 0
     assert q["last_check"]["revision"] == "a" * 40
-    assert [r["id"] for r in q["open"]] == [1, 2] and not q["history"]
-    assert review.url(q["open"][-1]) in q["notice"]
+    assert [r["id"] for r in q["open"]] == [2] and not q["history"]
 
     # A second scan and a green web gate cannot clear a pending device review.
     q["check"] = pending(review)["check"]
     api.return_value["jobs"][0]["conclusion"] = "success"
-    review.discover(q, review.GATE, [run(3, "push", "success"), blocked], tmp_path, api)
-    assert q["check"] and len(q["open"]) == 2 and not q["history"]
+    review.discover(q, review.GATE, [run(3, "push", "success"), blocked], api)
+    assert q["check"] and len(q["open"]) == 1 and not q["history"]
 
 
 def test_recheck_waits_past_reviewed_attempt_for_new_deployment(review, tmp_path, monkeypatch):
@@ -185,26 +167,20 @@ def test_recheck_investigates_new_attempt_even_when_workflow_green(review, tmp_p
     q = pending(review, ready=False)
     latest = run(1, "workflow_dispatch", "success", post_release=True, run_attempt=2)
     api = Mock(return_value={"jobs": [{"name": "Visual expectations", "conclusion": "failure"}]})
-    review.discover(q, review.GATE, [latest], tmp_path, api)
+    review.discover(q, review.GATE, [latest], api)
     review.verify(q, review.GATE, [latest], tmp_path, api)
-    assert q["last_check"]["result"] == "failure"
-    assert [item["attempt"] for item in q["open"]] == [1, 2]
+    assert q["last_check"]["result"] == "superseded by newer screenshot evidence"
+    assert [item["attempt"] for item in q["open"]] == [2]
     assert not q["history"]
 
 
-def test_queued_rerun_does_not_hide_unseen_deployed_failure(review, tmp_path):
-    deployed = "b" * 40
-    title = "VM screenshots " + deployed
-    first = run(7, "workflow_dispatch", display_title=title)
-    latest, = review.release_runs([dict(first, run_attempt=2, status="queued", conclusion=None)])
-    api = Mock(return_value=first)
+def test_queued_rerun_leaves_latest_finished_deployment_in_place(review):
     q = queue()
-    review.discover(q, review.GATE, [latest], tmp_path, api)
-    assert q["open"] == [{"id": 7, "attempt": 1, "sha": deployed, "result": "failure"}]
-    api.assert_called_once_with("actions/runs/7/attempts/1")
-    api.reset_mock()
-    review.discover(q, review.GATE, [latest], tmp_path, api)
-    api.assert_not_called()
+    first = run(7, "workflow_dispatch", post_release=True)
+    review.discover(q, review.GATE, [first], None)
+    queued = dict(first, run_attempt=2, status="queued", conclusion=None)
+    review.discover(q, review.GATE, [queued], None)
+    assert q["open"] == [review.record(first)]
 
 
 def test_release_startup_failure_reaches_review_without_visual_jobs(review, tmp_path):
@@ -212,8 +188,8 @@ def test_release_startup_failure_reaches_review_without_visual_jobs(review, tmp_
     failed = run(7, "workflow_dispatch", "startup_failure", post_release=True)
     api = Mock(side_effect=AssertionError("Workflow failure needs no job lookup"))
 
-    review.discover(q, review.GATE, [failed], tmp_path, api)
-    review.discover(q, review.GATE, [failed], tmp_path, api)
+    review.discover(q, review.GATE, [failed], api)
+    review.discover(q, review.GATE, [failed], api)
     assert q["open"] == [review.record(failed)]
     api.assert_not_called()
 
@@ -283,11 +259,11 @@ def test_nonblocking_diffs_still_reach_the_agent_once(review, tmp_path):
     api = Mock(return_value={"jobs": jobs})
     successful = run(25, "push", "success")
     for _ in range(2):
-        review.discover(q, review.GATE, [successful], tmp_path, api)
+        review.discover(q, review.GATE, [successful], api)
     assert [item["id"] for item in q["open"]] == [25]
     assert review.gate_result(api, successful) == "success"
     jobs[1]["steps"][0]["conclusion"] = "skipped"
-    review.discover(q, review.GATE, [run(26, "push", "success")], tmp_path, api)
+    review.discover(q, review.GATE, [run(26, "push", "success")], api)
     assert len(q["open"]) == 1
 
 
@@ -304,7 +280,7 @@ def test_release_warning_uses_deployed_commit_even_if_main_advanced(review, tmp_
             {"name": "Post-release visual warning", "conclusion": "success"},
         ]},
     ]})
-    review.discover(q, review.GATE, runs, tmp_path, api)
+    review.discover(q, review.GATE, runs, api)
     assert [(r["id"], r["sha"]) for r in q["open"]] == [(22, sha)]
     assert review.gate_result(api, runs[0]) == "failure"
 
@@ -331,22 +307,16 @@ def test_reviewed_advisory_cannot_certify_a_full_release(review, tmp_path, monke
     assert not q["open"]
 
 
-@pytest.mark.parametrize("descendant,started,expected", [
-    (True, False, [3]), (False, False, [1, 3]), (True, True, [1, 3]),
-])
-def test_only_replaced_unstarted_deployments_skip_review(
-        review, tmp_path, monkeypatch, descendant, started, expected):
+def test_unstarted_deployments_do_not_replace_latest_finished_evidence(review):
     q = queue()
-    runs = list(review.release_runs([
-        run(4, "workflow_dispatch", None, display_title="Screenshot benchmark " + "d"*40),
-        run(3, "workflow_dispatch", "cancelled", display_title="VM screenshots " + "c"*40),
-        run(2, "workflow_dispatch", None, display_title="VM screenshots " + "b"*40),
-        run(1, "workflow_dispatch", "cancelled", display_title="VM screenshots " + "a"*40),
-    ]))
-    monkeypatch.setattr(review, "includes", lambda cwd, old, new:
-                        descendant and old == "a"*40 and new == "b"*40)
-    api = Mock(return_value={"jobs": [{"conclusion": "success"}] if started else []})
+    runs = [
+        run(4, "workflow_dispatch", "cancelled", post_release=True),
+        run(3, "workflow_dispatch", None, post_release=True),
+        run(2, "workflow_dispatch", "failure", post_release=True),
+        run(1, "workflow_dispatch", "failure", post_release=True),
+    ]
+    api = Mock(return_value={"jobs": []})
     for _ in range(2):
-        review.discover(q, review.GATE, runs, tmp_path, api, workspace=tmp_path)
-    assert [item["id"] for item in q["open"]] == expected
-    assert api.call_count == 2
+        review.discover(q, review.GATE, runs, api)
+    assert q["open"] == [review.record(runs[2])]
+    api.assert_called_once()

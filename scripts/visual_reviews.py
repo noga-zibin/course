@@ -66,79 +66,97 @@ def gate_result(api, run, *, include_advisories=False):
     return next((j["conclusion"] for j in jobs["jobs"] if j["name"] == "Visual expectations"), None)
 
 
-def review_attempts(runs, workflow, seen, api):
-    for run in reversed(runs):
-        if not run.get("post_release") and run["event"] != ("push" if workflow == GATE else "schedule"):
-            continue
-        # The run list exposes only the newest attempt, even while a rerun
-        # is queued. Recover unseen predecessors for every audited workflow.
-        for attempt in range(1, run["run_attempt"]):
-            if f"{run['id']}-{attempt}" in seen:
-                continue
-            prior = api(f"actions/runs/{run['id']}/attempts/{attempt}")
-            if run.get("post_release"):
-                prior = dict(prior, head_sha=run["head_sha"], post_release=True)
-            yield prior
-        yield run
+def run_order(item):
+    return item["id"], item["attempt"]
 
 
-def discover(queue, workflow, runs, state, api, *, workspace=None):
-    # The old attempted/ files were created on launch. Only written review
-    # decisions count as historical resolutions. Empty receipts need recovery.
-    for run in review_attempts(runs, workflow, queue["seen"], api):
+def coalesce(queue):
+    # Migrate older state without changing the meaning of an in-flight check.
+    if len(queue["open"]) <= 1:
+        return
+    check = queue.get("check")
+    if check and check["count"] == len(queue["open"]):
+        check["count"] = 1
+    elif check:
+        queue.pop("check")
+    queue["latest_review"] = max(queue["open"], key=run_order)
+    queue["open"] = [queue["latest_review"]]
+    queue.pop("session", None)
+    queue["due"] = 0
+
+
+def discover(queue, workflow, runs, api):
+    # Capture availability lags main. Use the newest finished run for this
+    # source, skipping unstarted cancellations and unrelated dispatches.
+    for run in runs:
         if run["status"] != "completed":
             continue
-        k = key(run)
-        if k in queue["seen"]:
+        if not run.get("post_release") and run["event"] != ("push" if workflow == GATE else "schedule"):
             continue
-        if workflow == GATE:
-            legacy = state / "attempted" / k
-            if (
-                (state / "checked-visual" / k).exists() or
-                (legacy.exists() and legacy.stat().st_size > 0)
-            ):
-                queue["seen"].append(k)
+        if run["conclusion"] == "cancelled":
+            if not run.get("post_release"):
                 continue
-            if run.get("post_release") and run["conclusion"] == "cancelled":
-                # Concurrency can evict a pending dispatch before it gets any jobs.
-                # Never discard a partially executed inspection or infer ancestry
-                # from the dispatch branch (it may have advanced since deployment).
+            k = key(run)
+            if k not in queue.get("unstarted", []):
                 jobs = api(f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs", per_page=100)
-                if not jobs["jobs"] and workspace and any(
-                    newer.get("post_release") and newer["id"] > run["id"]
-                    and newer["conclusion"] != "cancelled"
-                    and includes(workspace, run["head_sha"], newer["head_sha"])
-                    for newer in runs
-                ):
-                    queue["seen"].append(k)
-                    continue
-                enqueue(queue, run)
-                continue
-            result = gate_result(api, run, include_advisories=True)
-            legacy_success = not run.get("post_release") and run["conclusion"] == "success"
-            if result != "advisory" and (legacy_success or result not in ("failure", "timed_out")):
-                queue["seen"].append(k)
-                continue
-            # A blocked push cannot produce the post-release evidence we
-            # are waiting for. Reopen the work without closing any reviews.
-            if not run.get("post_release") and result in ("failure", "timed_out") and queue.get("check"):
-                queue["last_check"] = queue.pop("check")
-                queue["last_check"]["result"] = "interrupted by web failure"
-                queue["notice"] = f"Web screenshots blocked {url(record(run))}. Inspect the CI artifacts first."
-        elif run["conclusion"] == "success":
-            queue["latest_success"] = record(run)
-            queue["seen"].append(k)
+                if jobs["jobs"]:
+                    break
+                queue.setdefault("unstarted", []).append(k)
             continue
+        break
+    else:
+        return
+
+    k = key(run)
+    if k in queue["seen"] or not is_newer(queue, run):
+        return
+    if workflow == GATE:
+        result = gate_result(api, run, include_advisories=True)
+        needs_review = result == "advisory" or (
+            result in ("failure", "timed_out") and
+            (run.get("post_release") or run["conclusion"] != "success")
+        )
+        # Only deployed captures replace pending device work with a clean
+        # comparison. A green web gate supplies no native evidence.
+        catch_up = run.get("post_release") and result == "success" and queue["open"]
+        if needs_review:
+            enqueue(queue, run)
+            return
+        if catch_up:
+            if not queue.get("check"):
+                enqueue(queue, run)
+            return
+    elif run["conclusion"] == "success":
+        queue["latest_success"] = record(run)
+        if queue["open"]:
+            if not queue.get("check"):
+                enqueue(queue, run)
+            return
+    else:
         enqueue(queue, run)
+        return
+    queue["seen"].append(k)
+
+
+def is_newer(queue, run):
+    # Keep the watermark after verification, so an older run from a second
+    # source cannot reopen work when the current slot has been cleared.
+    previous = queue.get("latest_review", next(iter(queue["open"]), None))
+    return previous is None or run_order(record(run)) > run_order(previous)
 
 
 def enqueue(queue, run):
     k = key(run)
-    if k not in queue["seen"]:
+    if k not in queue["seen"] and is_newer(queue, run):
+        item = record(run)
         queue["seen"].append(k)
-        queue["open"].append(record(run))
+        queue["latest_review"] = item
+        queue["open"] = [item]
         queue["due"] = 0
-
+        queue.pop("session", None)
+        if queue.get("check"):
+            queue["last_check"] = queue.pop("check")
+            queue["last_check"]["result"] = "superseded by newer screenshot evidence"
 
 def git(cwd, *args):
     return subprocess.check_output(["git", *args], cwd=cwd, timeout=120, text=True).strip()
@@ -166,7 +184,12 @@ def verify(queue, workflow, runs, workspace, api):
     if workflow == GATE:
         # A push can replace a queued commit. A later green descendant also
         # exercises the fix, but never clears a failure the worker hasn't seen.
-        candidates = [r for r in runs if (r.get("post_release") or r["event"] == "push") and r["conclusion"] != "cancelled"]
+        current = queue["open"][0] if queue["open"] else None
+        candidates = [
+            r for r in runs if (r.get("post_release") or r["event"] == "push")
+            and r["conclusion"] != "cancelled"
+            and (current is None or run_order(record(r)) >= run_order(current))
+        ]
         # GitHub lists newest first. An older exact match must not hide a
         # later deployment that includes the reviewed revision.
         run = next((r for r in candidates if r["head_sha"] == target or
@@ -233,6 +256,10 @@ def verify(queue, workflow, runs, workspace, api):
         return
     closed = {"runs": queue["open"], "check": check, "report": queue["report"], "time": time.time()}
     queue["history"].append(closed)
+    if is_newer(queue, run):
+        queue["latest_review"] = record(run)
+    if key(run) not in queue["seen"]:
+        queue["seen"].append(key(run))
     queue["open"] = []
     for field in ("notice", "session", "report", "failures", "due"):
         queue.pop(field, None)
@@ -296,6 +323,14 @@ def reviewer(folder, queue, workflow, workspace):
                  notice=queue.get('notice', ''),
                  last_check=json.dumps(queue.get('last_check')),
                  journal=folder / 'progress.md')
+    baseline = queue["history"][-1]["check"]["run"] if queue["history"] else None
+    prompt += (
+        "\nReview only the single current run listed above. Compare its captures with "
+        "the current approved references. Use the last verified review as historical "
+        "context when useful: " + (url(baseline) if baseline else "none recorded") + ". "
+        "Carry forward unresolved findings only if relevant to the current captures. "
+        "Skip superseded attempts, and do not infer a pass for any missing captures."
+    )
     log = folder / f"worker-{int(time.time())}.log"
     args = ["codex", "-a", "never", "exec", "-s", "danger-full-access"]
     if queue.get("session"):
@@ -349,8 +384,8 @@ def summary(root, queues):
             lines.append("Latest successful scheduled audit " + url(q["latest_success"]))
         if q["open"]:
             status = "Verifying" if q.get("check") else "Reviewing" if q.get("working") else "Pending"
-            lines.append(f"{status} · {len(q['open'])} open attempts")
-            lines.extend(url(r) for r in q["open"][-5:])
+            lines.append(f"{status} · latest screenshot review")
+            lines.append(url(q["open"][0]))
             if q.get("notice"):
                 lines.append(q["notice"])
             check = q.get("check") or q.get("last_check")
@@ -419,21 +454,25 @@ def tick(workspace, state, api, *, poll_only=False):
         path = folder / "queue.json"
         q = json.loads(path.read_text()) if path.exists() else {"open": [], "seen": [], "history": []}
         queues[workflow] = q
+        coalesce(q)
         if q.pop("working", False):
             interrupted(folder, q, "interrupted")
         try:
-            # Full artifact window on startup and daily, plus overlapping
-            # incremental scans for pushes, reruns and delayed schedules.
-            full = time.time() - q.get("full_scan", 0) >= 86400
-            runs = recent(api, workflow, 14 if full else 1)
-            discover(q, workflow, runs, state, api)
+            runs = recent(api, workflow, 1)
             if workflow == GATE:
-                # Both checks need review. Only deployed captures verify new fixes.
-                runs = list(release_runs(recent(api, RELEASE, 14 if full else 1)))
-                discover(q, workflow, runs, state, api, workspace=workspace)
-            if full:
-                q["full_scan"] = time.time()
+                deployments = list(release_runs(recent(api, RELEASE, 1)))
+                candidates = sorted(runs + deployments, key=lambda run: run["id"], reverse=True)
+                runs = deployments
+            else:
+                candidates = runs
+            discover(q, workflow, candidates, api)
+            if workflow == GATE:
+                # A green push may have no deployed screenshots yet.
+                discover(q, workflow, runs, api)
+            verifying = q.get("check")
             verify(q, workflow, runs, workspace, api)
+            if verifying and not q.get("check"):
+                discover(q, workflow, runs, api)
             q.pop("error", None)
             if q["open"] and not q.get("check") and q.get("due", 0) <= time.time():
                 ready.append(workflow)
