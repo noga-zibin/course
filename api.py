@@ -2194,8 +2194,8 @@ def get_game(request: Request, platform: Platform, game_id: str, caller_id: Opti
     return cached_public_payload(platform, ("game-detail", game_id), render).response(request)
 
 
-@router.get("/games/by-code/{game_code}")
-def get_game_by_code(request: Request, platform: Platform, game_code: str) -> GameOut:
+@router.get("/games/by-code/{game_code}", response_model=GameOut)
+def get_game_by_code(request: Request, platform: Platform, game_code: str) -> Response:
     def render():
         game = platform.get_game_by_code(game_code)
         return PublicPayload.build(GameOut.of(game).model_dump_json().encode())
