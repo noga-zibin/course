@@ -65,16 +65,21 @@ test('the phone tournament reminder confirms check-in before the list refreshes'
 test('the tournament countdown hides on its bracket and returns when the player leaves',async({page,request})=>{
   await stubAccountCatalog(page.context());
   await loginAs(page,await createUser(request,uniqueName('Tournament player')));
+  const game=await createGame(request,uniqueName('Tournament fixture'));
+  const response=await request.get('/games/'+game);
+  expect(response.ok()).toBeTruthy();
+  const {game_code:code}=await response.json();
   const start=new Date(Date.now()+110_000).toISOString();
   const pair={players:['Player','Opponent'],winner:null,yours:true,games:[]};
-  const tournament={id:'a'.repeat(32),code:'test-game',name:'Test tournament',tier:'regular',status:'playing',
+  const tournament={id:'a'.repeat(32),code,name:'Test tournament',tier:'regular',status:'playing',
     entrant_count:10,minimum:10,entry_tokens:0,start,entered:true,rounds:[{start,pairs:[pair]}]};
   await page.route('**/storage/capabilities',route=>route.fulfill({json:{personal_tournaments:true}}));
   await page.route(url=>url.pathname==='/v2/users/me/tournaments',route=>route.fulfill({json:{
     active:[{...tournament,next_start:start,next_match:{round:1,start,players:pair.players},current_match:null,matches:[]}],
     items:[],next_cursor:null,
   }}));
-  await page.route(url=>url.pathname==='/tournaments/test-game',route=>route.fulfill({json:tournament}));
+  await page.route(url=>url.pathname==='/tournaments/'+code,route=>route.fulfill({json:tournament}));
+  await page.route(url=>url.pathname===`/tournaments/${code}/history`,route=>route.fulfill({json:{items:[],next_cursor:null}}));
   await page.goto('/portal');
   const reminder=page.getByTestId('tournament-reminder');
   const countdown=reminder.getByTestId('tournament-countdown');
@@ -87,7 +92,8 @@ test('the tournament countdown hides on its bracket and returns when the player 
   await expect(countdown).toBeVisible();
 
   // The current-bracket link only learns its edition from the server.
-  await page.goto('/tournament/test-game?tier=regular');
+  const bracket=await page.goto(`/tournament/${code}?tier=regular`);
+  expect(bracket?.ok()).toBeTruthy();
   await expect(summary.getByTestId('tournament-countdown')).toBeVisible();
   await expect(reminder).toHaveCount(0);
 });
