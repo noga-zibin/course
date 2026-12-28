@@ -22,6 +22,7 @@ MAX_IMAGE_BYTES = 1_200_000
 MAX_VISIBLE_TEXT = 12_000
 MAX_ACTIONS = 800
 LONG_SAME_DEVICE_ACTIONS = 4500
+LONG_FIXED_ONLINE_ACTIONS = 1600
 
 
 class PlaytestError(RuntimeError):
@@ -77,13 +78,13 @@ REPORT = record(
 REPORT_VALIDATOR = Draft202012Validator(REPORT)
 
 
-def long_same_device_report():
+def extended_report(action_limit):
     schema = deepcopy(REPORT)
     entries = [*schema["properties"]["grades"]["properties"].values(),
                schema["properties"]["findings"]["items"]]
     for entry in entries:
         observations = entry["properties"]["observations"]
-        observations["items"] = integer(1, LONG_SAME_DEVICE_ACTIONS)
+        observations["items"] = integer(1, action_limit)
     return schema
 
 
@@ -162,15 +163,21 @@ class BrowserObservation:
 
 
 class PlayerControls:
-    def __init__(self, browser, mode, *, allow_seat_switch=False, wait_for_turn=False, long_same_device=False):
+    def __init__(self, browser, mode, *, allow_seat_switch=False, wait_for_turn=False, long_same_device=False,
+                 fixed_online: tuple[int, int] | None = None):
         if long_same_device and (mode != "pass_and_play" or allow_seat_switch or wait_for_turn):
             raise ValueError("The extended budget requires ordinary same-device play.")
+        if fixed_online is not None and (mode != "multiplayer" or allow_seat_switch or wait_for_turn or long_same_device):
+            raise ValueError("The extended online budget requires an ordinary fixed online seat.")
         if wait_for_turn and (mode != "multiplayer" or allow_seat_switch):
             raise ValueError("Wait for turn requires a fixed online seat.")
         self.browser = browser
         self.mode = mode
         self.actions = self.observations = 0
         self.action_limit = LONG_SAME_DEVICE_ACTIONS if long_same_device else MAX_ACTIONS
+        if fixed_online is not None:
+            self.action_limit = LONG_FIXED_ONLINE_ACTIONS
+        self.fixed_online = fixed_online
         self.action_limit_reached = False
         self.view = None
         self.names = tuple(name for name in ACTION_SCHEMAS
@@ -200,7 +207,10 @@ class PlayerControls:
         if not isinstance(result, dict) or result.get("ok") is not True:
             return {"error": "The Portal did not accept that interaction. Observe the current view."}
         if name in {"observe", "wait_for_turn"}:
-            self.view = BrowserObservation.from_reply(result)
+            view = BrowserObservation.from_reply(result)
+            if self.fixed_online is not None and (view.seat, view.seats) != self.fixed_online:
+                raise PlaytestError("The Portal observation does not belong to the assigned reviewer seat.")
+            self.view = view
             self.observations += 1
             return self.view.model_content(self.observations)
         if name == "switch_seat":
@@ -217,7 +227,8 @@ class PlayerReview:
 
 
 def review_lane(codex_user, browser, *, mode, players, instructions, allow_seat_switch=False,
-                wait_for_turn=False, long_same_device=False, record_action_usage=None):
+                wait_for_turn=False, long_same_device=False, record_action_usage=None,
+                long_fixed_online_role: str | None = None, long_fixed_online_seat: int | None = None):
     """Assess one lane. The host independently verifies completed real play."""
     if mode not in MODES or type(players) is not int or not 1 <= players <= 10:
         raise ValueError("Choose a supported playtest mode and roster.")
@@ -225,16 +236,26 @@ def review_lane(codex_user, browser, *, mode, players, instructions, allow_seat_
         raise ValueError("The operator must configure the blind player instructions.")
     if long_same_device and players < 2:
         raise ValueError("The extended budget requires at least two same-device players.")
-    controls = PlayerControls(browser, mode, allow_seat_switch=allow_seat_switch,
-                              wait_for_turn=wait_for_turn, long_same_device=long_same_device)
-    schema = long_same_device_report() if long_same_device else REPORT
-    validator = Draft202012Validator(schema) if long_same_device else REPORT_VALIDATOR
+    fixed_online = None
+    if long_fixed_online_role is not None or long_fixed_online_seat is not None:
+        if (players < 2 or type(long_fixed_online_seat) is not int or not 1 <= long_fixed_online_seat <= players
+                or long_fixed_online_role != ("starter" if long_fixed_online_seat == 1 else "guest")):
+            raise ValueError("The extended online budget requires one exact fixed role and seat.")
+        if record_action_usage is None:
+            raise ValueError("The extended online budget requires a private action usage receipt.")
+        fixed_online = (long_fixed_online_seat, players)
+    controls = PlayerControls(browser, mode, allow_seat_switch=allow_seat_switch, wait_for_turn=wait_for_turn,
+                              long_same_device=long_same_device, fixed_online=fixed_online)
+    extended = long_same_device or fixed_online is not None
+    schema = extended_report(controls.action_limit) if extended else REPORT
+    validator = Draft202012Validator(schema) if extended else REPORT_VALIDATOR
     try:
         text = run_codex(
             codex_user, instructions, json.dumps({"mode": mode, "players": players}),
             schema=schema, tools=controls.tools(), call_tool=controls.call,
-            web_search=False, security_review=True, timeout_seconds=None if long_same_device else 900,
-            long_same_device_review=long_same_device,
+            web_search=False, security_review=True, timeout_seconds=None if extended else 900,
+            long_same_device_review=long_same_device, long_fixed_online_role=long_fixed_online_role,
+            long_fixed_online_seat=long_fixed_online_seat,
         )
     finally:
         if record_action_usage is not None:

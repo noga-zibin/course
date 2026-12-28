@@ -21,6 +21,7 @@ MODEL = "gpt-6.2-sol"
 IDLE_SECONDS = 240
 CATALOG_SECONDS = 900
 LONG_SAME_DEVICE_REVIEW_SECONDS = 2400
+LONG_FIXED_ONLINE_REVIEW_SECONDS = 2400
 EDIT_SECONDS = 1800
 CREATION_SECONDS = 2 * 60 * 60
 REVIEW_SECONDS = 180
@@ -183,19 +184,27 @@ class Session:
     def run(self, instructions, prompt, *, tools=(), call_tool=None, schema=None,
             web_search=False, effort="medium", advance=None, inputs=(), login=None, timeout_seconds=None,
             security_review=False, creation_deadline=None, renew_creation=None, initial_effort=None,
-            long_same_device_review=False):
+            long_same_device_review=False, long_fixed_online_role: str | None = None,
+            long_fixed_online_seat: int | None = None):
         self.security_review = security_review
         tools = list(tools)
         self.allowed_tools = {tool["name"] for tool in tools}
-        if long_same_device_review:
+        long_fixed_online = long_fixed_online_role is not None or long_fixed_online_seat is not None
+        if long_same_device_review or long_fixed_online:
             setup = json.loads(prompt)
+            expected_mode = "multiplayer" if long_fixed_online else "pass_and_play"
             if (not isinstance(setup, dict) or set(setup) != {"mode", "players"}
-                    or setup["mode"] != "pass_and_play"
+                    or setup["mode"] != expected_mode
                     or type(setup["players"]) is not int or not 2 <= setup["players"] <= 10
                     or self.allowed_tools != {"observe", "tap", "drag", "scroll", "key"} or len(tools) != 5
                     or not security_review or web_search or advance is not None or inputs
                     or timeout_seconds is not None or creation_deadline is not None or renew_creation is not None):
-                raise ValueError("The extended budget requires one restricted same-device player review.")
+                raise ValueError(f"The extended budget requires one restricted "
+                                 f"{'fixed online' if long_fixed_online else 'same-device'} player review.")
+            if long_fixed_online and (long_same_device_review or type(long_fixed_online_seat) is not int
+                                      or not 1 <= long_fixed_online_seat <= setup["players"]
+                                      or long_fixed_online_role != ("starter" if long_fixed_online_seat == 1 else "guest")):
+                raise ValueError("The extended online budget requires one exact fixed role and seat.")
         self.initialize()
         if login:
             self.request(0, "account/login/start", {"type": "chatgptAuthTokens", **login})
@@ -214,6 +223,8 @@ class Session:
         seconds = EDIT_SECONDS if author else CATALOG_SECONDS
         if long_same_device_review:
             seconds = LONG_SAME_DEVICE_REVIEW_SECONDS
+        elif long_fixed_online:
+            seconds = LONG_FIXED_ONLINE_REVIEW_SECONDS
         self.renew_creation = None
         if author and creation_deadline is not None:
             seconds = CREATION_SECONDS

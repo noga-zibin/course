@@ -7,9 +7,9 @@ import pytest
 from game_platform import player_playtest
 
 
-def observation():
+def observation(*, seat: int = 1, seats: int = 3):
     return {"ok": True, "view": {
-        "width": 390, "height": 844, "seat": 1, "seats": 3,
+        "width": 390, "height": 844, "seat": seat, "seats": seats,
         "text": "Rules. Choose how to play.",
         "screenshot": {
             "mime_type": "image/jpeg", "data": base64.b64encode(b"\xff\xd8\xffframe").decode(),
@@ -167,3 +167,88 @@ def test_restricted_same_device_transport_deadline(monkeypatch, extended, expect
         with pytest.raises(ValueError, match="restricted same-device"):
             session.run("Rubric", '{"mode":"multiplayer","players":4}',
                         tools=tools, security_review=True, long_same_device_review=True)
+
+
+@pytest.mark.parametrize("mode,role,seat,switch,wait,same_device", [
+    ("computer", "starter", 1, False, False, False),
+    ("pass_and_play", "starter", 1, False, False, True),
+    ("multiplayer", "guest", 1, False, False, False),
+    ("multiplayer", "starter", None, False, False, False),
+    ("multiplayer", "guest", 4, False, False, False),
+    ("multiplayer", "guest", 2, True, False, False),
+    ("multiplayer", "guest", 2, False, True, False),
+])
+def test_extended_online_review_requires_ordinary_exact_fixed_seat(mode, role, seat, switch, wait, same_device):
+    with pytest.raises(ValueError, match="extended"):
+        player_playtest.review_lane(
+            "test-runner", lambda _: observation(), mode=mode, players=3,
+            instructions="Fixed reviewer rubric", allow_seat_switch=switch, wait_for_turn=wait,
+            long_same_device=same_device, long_fixed_online_role=role, long_fixed_online_seat=seat,
+            record_action_usage=lambda _: None,
+        )
+
+
+@pytest.mark.parametrize("role,seat", [("starter", 1), ("guest", 2)])
+def test_extended_online_review_preserves_seat_and_action_citations(monkeypatch, role, seat):
+    usage = {}
+
+    def browser(_):
+        return observation(seat=seat)
+
+    def run(user, instructions, prompt, **options):
+        assert json.loads(prompt) == {"mode": "multiplayer", "players": 3}
+        assert (options["long_fixed_online_role"], options["long_fixed_online_seat"]) == (role, seat)
+        assert options["security_review"] and not options["web_search"]
+        assert {tool["name"] for tool in options["tools"]} == {"observe", "tap", "drag", "scroll", "key"}
+        call = options["call_tool"]
+        for _ in range(1600):
+            call("observe", {})
+        assert "action limit" in call("observe", {})["error"]
+        assessment = report()
+        assessment["grades"]["feedback"]["observations"] = [1600]
+        return json.dumps(assessment)
+
+    monkeypatch.setattr(player_playtest, "run_codex", run)
+    result = player_playtest.review_lane(
+        "test-runner", browser, mode="multiplayer", players=3,
+        instructions="Fixed reviewer rubric", long_fixed_online_role=role, long_fixed_online_seat=seat,
+        record_action_usage=usage.update,
+    )
+    assert result.observations == 1600
+    assert usage == {"review_action_limit": 1600, "actions_dispatched": 1600, "action_limit_reached": True}
+    assert not player_playtest.REPORT_VALIDATOR.is_valid(result.assessment)
+
+@pytest.mark.parametrize("assignment", [(2, 3), (1, 4)])
+def test_extended_online_observation_rejects_wrong_seat_or_roster(assignment):
+    controls = player_playtest.PlayerControls(lambda _: observation(), "multiplayer", fixed_online=assignment)
+    with pytest.raises(player_playtest.PlaytestError, match="assigned reviewer seat"):
+        controls.call("observe", {})
+    assert controls.view is None and controls.observations == 0
+
+
+def test_restricted_fixed_online_transport_deadline(monkeypatch):
+    from game_platform import game_builder_codex as transport
+
+    session = transport.Session.__new__(transport.Session)
+    thread = {"thread": {"id": "test"}, "model": transport.MODEL, "approvalPolicy": "never",
+              "sandbox": {"type": "readOnly"}, "runtimeWorkspaceRoots": []}
+    monkeypatch.setattr(transport.time, "monotonic", lambda: 100.0)
+    monkeypatch.setattr(session, "initialize", lambda: None)
+    monkeypatch.setattr(session, "request", lambda *args: thread)
+
+    def run_turn(thread_id, request_id, prompt, schema, effort, call_tool, web_search, deadline, inputs):
+        assert deadline == 2500
+        assert json.loads(prompt) == {"mode": "multiplayer", "players": 4}
+        return "done"
+
+    monkeypatch.setattr(session, "run_turn", run_turn)
+    prompt = '{"mode":"multiplayer","players":4}'
+    tools = [{"name": name} for name in ("observe", "tap", "drag", "scroll", "key")]
+    assert session.run("Rubric", prompt, tools=tools, security_review=True,
+                       long_fixed_online_role="guest", long_fixed_online_seat=4) == "done"
+    with pytest.raises(ValueError, match="exact fixed role and seat"):
+        session.run("Rubric", prompt, tools=tools, security_review=True,
+                    long_fixed_online_role="starter", long_fixed_online_seat=4)
+    with pytest.raises(ValueError, match="one restricted fixed online"):
+        session.run("Rubric", prompt, tools=tools, security_review=True, advance=lambda _: None,
+                    long_fixed_online_role="guest", long_fixed_online_seat=4)
