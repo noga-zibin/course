@@ -30,8 +30,7 @@ import {reportCacheFailure} from '../platform/cache-diagnostics';
 import {deliverChatDrafts,forgetChatFile,saveChatFile} from './chat-outbox';
 import { syncAccount } from './sync';
 import {RetryableSyncCompatibilityError} from './sync-compatibility';
-import {DELETED_MATCH, deletedMatch, hiddenMatchIds, hydrateSinglePlayer, localRevision, needsCloudSave, removedSavedMatch, savedMatchBranch, singlePlayerKind, singlePlayerSnapshot} from './single-player';
-import {isUnavailableGameVersionSave} from './single-player-sync';
+import {DELETED_MATCH, deletedMatch, hiddenMatchIds, hydrateSinglePlayer, localRevision, needsCloudSave, removedSavedMatch, savedMatchBranch, singlePlayerKind} from './single-player';
 import {chatReceipt,handsTurnToOpponent, pendingNotifications} from './notifications';
 import {cachedMatchIds, cachedMatchId, newerMatch, reconcileMatchCache, removeCachedMatches, retireSavedMatch} from './match-cache';
 import * as storage from '../platform/storage';
@@ -383,8 +382,7 @@ export class PortalStore {
         ? {game_id: gameId, game_version: gameVersion, game_name: board?.game_name}
         : undefined;
       return {id, count, kind: local ? 'single_player' : creation ? 'lobby' : 'move', game,
-        reason: conflict.message, hasConflictWithServer: !!conflict.remote, canOpen: !!board,
-        ...(local && isUnavailableGameVersionSave(conflict) ? {unavailableGameVersion: true} : {})};
+        reason: conflict.message, hasConflictWithServer: !!conflict.remote, canOpen: !!board};
     });
     const blockedSaves = blockedMatchSaves.reduce((total, save) => total + save.count, 0);
     this.patch({chatDrafts:data.chatDrafts??[],matchGames:this.downloadedGameNames(),profiles:{...profiles,...this.state.profiles},
@@ -2448,15 +2446,6 @@ export class PortalStore {
     // navigation to retire its pending device actions before review.
     return retainedBlockedSaveBoard(data, id);
   }
-  private async exportBlockedSave(id: string): Promise<LocalMatch | undefined> {
-    const account = this.state.account, guard = this.capture();
-    if (!account) return;
-    const data = await this.repository.read(account.id);
-    guard();
-    const match = data.local[id];
-    if (!match || !singlePlayerKind(match) || !needsCloudSave(match) || !isUnavailableGameVersionSave(data.conflicts[id])) return;
-    return singlePlayerSnapshot(match, match.owner_user_id || account.canonical_user_id || account.id);
-  }
   private async retryBlockedSave(id: string, reviewedReason: string) {
     const account = this.state.account, guard = this.capture();
     if (!account || this.localOnly || !isOnline()) throw new Error(copyText('Connect to the internet to retry this save.'));
@@ -3295,7 +3284,6 @@ export class PortalStore {
     refreshMatchList: () => this.refreshMatchList(),
     bootstrap: (baseUrl?: string, localOnly = false,initialUrl?:string) => this.bootstrap(baseUrl, localOnly,initialUrl), refresh: () => this.refresh(), syncPendingSaves: (manual = false) => this.syncPendingSaves(manual),
     blockedSaveBoard: (id: string) => this.blockedSaveBoard(id),
-    exportBlockedSave: (id: string) => this.exportBlockedSave(id),
     retryBlockedSave: (id: string, reason: string) => this.retryBlockedSave(id, reason),
     refreshProfile: () => this.refreshProfile(), refreshMatch: () => this.refreshMatch(),
     refreshLocalMatchFromStorage: (key?:string|null) => this.refreshLocalMatchFromStorage(key),

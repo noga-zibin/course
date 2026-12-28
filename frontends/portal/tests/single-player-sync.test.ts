@@ -243,53 +243,38 @@ test('compatibility recovery preserves genuine validation and previously synced 
   }
 });
 
-for (const legacy of [false, true]) {
-  test(`an unavailable game version preserves the saved match (${legacy ? 'previously blocked' : 'new rejection'})`, async () => {
+for (const format of ['new rejection', 'legacy conflict', 'structured conflict'] as const) {
+  test(`an unavailable game version retires only that saved match (${format})`, async () => {
     const {repository} = await fixture();
     const missing = local(), available = {...local(), id: 'still-available'};
     await repository.mutate('alice', data => {
       data.local[available.id] = available;
       data.selectedId = missing.id;
       data.responses[`/matches/${missing.id}`] = missing;
-      if (legacy) data.conflicts[missing.id] = {
+      if (format === 'legacy conflict') data.conflicts[missing.id] = {
         message: 'Cloud saving needs attention: game version not found. Your saved turns are preserved.',
+      };
+      if (format === 'structured conflict') data.conflicts[missing.id] = {
+        message: 'Version indisponible', code: 'game_version_not_found',
       };
     });
     const attempts: string[] = [];
-    let restored = false;
-    const api = mockApi(body => {
+    await syncSinglePlayerMatches(mockApi(body => {
       attempts.push(body.match.id);
       if (body.match.id === missing.id) {
-        assert.equal(body.expected_revision, 0);
-        assert.deepEqual(body.match, singlePlayerSnapshot(missing, account.id));
-        if (!restored) throw new ApiError(404, legacy ? 'game version not found' : 'Version indisponible',
-          undefined, legacy ? undefined : 'game_version_not_found');
+        if (format === 'legacy conflict') throw new ApiError(404, 'game version not found');
+        throw new ApiError(404, 'Version indisponible', undefined, 'game_version_not_found');
       }
       return cloud(body.match, 1);
-    });
-    const sync = () => syncSinglePlayerMatches(api, repository, account, {guard() {}});
-    await sync();
-    await sync();
-    assert.deepEqual(attempts, [missing.id, available.id]);
-    await repository.mutate('alice', data => {delete data.conflicts[missing.id];});
-    await sync();
+    }), repository, account, {guard() {}});
     const saved = await repository.read('alice');
-    assert.deepEqual(attempts, [missing.id, available.id, missing.id]);
-    assert.deepEqual(saved.local[missing.id].moves, missing.moves);
-    assert.equal(saved.conflicts[missing.id]?.code, 'game_version_not_found');
-    assert.deepEqual(saved.responses[`/matches/${missing.id}`], missing);
-    assert.equal(saved.selectedId, missing.id);
-    assert.equal(removedSavedMatch(saved, missing.id), false);
+    assert.deepEqual(attempts, [missing.id, available.id]);
+    assert.equal(saved.local[missing.id], undefined);
+    assert.equal(saved.conflicts[missing.id], undefined);
+    assert.equal(saved.responses[`/matches/${missing.id}`], undefined);
+    assert.equal(saved.selectedId, null);
+    assert.equal(removedSavedMatch(saved, missing.id), true);
     assert.equal(needsCloudSave(saved.local[available.id]), false);
-    restored = true;
-    await repository.mutate('alice', data => {delete data.conflicts[missing.id];});
-    await sync();
-    await sync();
-    const acknowledged = await repository.read('alice');
-    assert.deepEqual(attempts, [missing.id, available.id, missing.id, missing.id]);
-    assert.equal(acknowledged.local[missing.id].cloud_revision, 1);
-    assert.deepEqual(acknowledged.local[missing.id].moves, missing.moves);
-    assert.equal(needsCloudSave(acknowledged.local[missing.id]), false);
   });
 }
 
@@ -309,23 +294,4 @@ test('a game version restored since a previous rejection saves the original turn
   assert.equal(removedSavedMatch(saved, match.id), false);
   assert.equal(saved.conflicts[match.id], undefined);
   assert.equal(needsCloudSave(saved.local[match.id]), false);
-});
-
-test('a quota error while recording an unavailable version leaves the saved turns and pinned rules intact', async () => {
-  const match = local();
-  const {repository, storage} = await fixture(match);
-  const write = storage.setItem.bind(storage);
-  storage.setItem = async (key, value) => {
-    if (value.includes('"code":"game_version_not_found"')) {
-      throw Object.assign(new Error('Storage is full'), {name: 'QuotaExceededError'});
-    }
-    await write(key, value);
-  };
-  const api = mockApi(() => {throw new ApiError(404, 'game version not found');});
-  await assert.rejects(syncSinglePlayerMatches(api, repository, account, {guard() {}}), {name: 'QuotaExceededError'});
-  const saved = await repository.read(account.id);
-  assert.deepEqual(saved.local[match.id].moves, match.moves);
-  assert.deepEqual(saved.local[match.id].cloud_inflight?.snapshot, singlePlayerSnapshot(match, account.id));
-  assert.equal(saved.responses['/games/g/versions/3'].server_code, 'pinned exact rules');
-  assert.equal(needsCloudSave(saved.local[match.id]), true);
 });

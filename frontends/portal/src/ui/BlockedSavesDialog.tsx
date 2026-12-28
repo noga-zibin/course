@@ -1,5 +1,4 @@
 import React, {useState} from 'react';
-import {Platform} from 'react-native';
 import {visibleErrorMessage} from '../core/account-scope';
 import type {BlockedMatchSave} from '../core/types';
 import {copyText} from '../platform/i18n';
@@ -28,26 +27,6 @@ export function BlockedSavesDialog({onClose}: {onClose: () => void}) {
     onClose();
     await openMatch(id, board);
   });
-  const exportSave = async (id: string) => {
-    setError('');
-    try {
-      const snapshot = await p.actions.exportBlockedSave(id);
-      if (!snapshot) throw new Error(copyText('This saved match is no longer available for review.'));
-      const blob = new Blob([JSON.stringify(snapshot)], {type: 'application/json'});
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = 'buildplay-saved-match.json';
-      document.body.appendChild(link);
-      try {link.click();} finally {
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      }
-    } catch (failure) {
-      const message = visibleErrorMessage(failure);
-      if (message) setError(message);
-    }
-  };
   return <Dialog visible title={copyText('Review pending saves')} onClose={onClose}>
     {error && <Notice error>{error}</Notice>}
     {p.blockedMatchSaves.map(save => {
@@ -58,15 +37,11 @@ export function BlockedSavesDialog({onClose}: {onClose: () => void}) {
       return <Card key={save.id} testID={`blocked-save-${save.id}`}>
         <Title small>{name || copyText('Match {v0}', {v0: save.id.slice(-8)})}</Title>
         <Copy small muted>{kind}</Copy>
-        <Copy>{save.unavailableGameVersion
-          ? copyText('The cloud cannot use this match’s original game version. Your turns are still on this device. Retry if the original version becomes available again.')
-          : save.reason}</Copy>
+        <Copy>{save.reason}</Copy>
         <Row>
           {save.canOpen && <Button secondary compact onPress={() => open(save.id)}>{copyText('Open match')}</Button>}
           {!save.hasConflictWithServer && <Button secondary compact disabled={!p.network || p.syncingSaves}
             onPress={() => retry(save)}>{copyText('Retry save')}</Button>}
-          {Platform.OS === 'web' && save.unavailableGameVersion && <Button secondary compact
-            onPress={() => exportSave(save.id)}>{copyText('Export saved turns')}</Button>}
         </Row>
       </Card>;
     })}
