@@ -58,5 +58,5 @@ if __name__ == "__main__":
     with open(runner_info, "rb") as info:
         bundle_id = plistlib.load(info)["CFBundleIdentifier"]
     folder = runner_temp(simulator, bundle_id)
-    for stage in ("05-photo", "08-long"):
+    for stage in ("05-photo", "06-video-viewer", "08-long"):
         capture(simulator, folder, stage)

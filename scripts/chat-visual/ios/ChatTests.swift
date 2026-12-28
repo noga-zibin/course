@@ -60,7 +60,15 @@ final class ChatTests: XCTestCase {
             }
             let digit = require(keyboard.keys["1"].firstMatch)
             XCTAssertTrue(digit.isHittable, "Numeric keyboard key is covered or offscreen")
-            digit.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            // Send one physical press to the keyboard's screen coordinates.
+            // In 52209422205 XCTest synthesized a key-relative tap, but the
+            // visible number pad stayed open and the focused value stayed 600.
+            let key = digit.frame
+            let target = CGPoint(x: key.midX, y: key.midY)
+            XCTAssertFalse(key.isEmpty, "Numeric keyboard key has no visible frame")
+            XCTAssertTrue(keyboard.frame.contains(target), "Numeric key center is outside the software keyboard")
+            print("INVITE_KEYBOARD \(stage) key=\(key) target=\(target)")
+            pressScreen(target, duration: 0.2)
             let edited = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", original + "1"),
                                                    object: field)
             if XCTWaiter.wait(for: [edited], timeout: 5) != .completed {
@@ -206,7 +214,8 @@ final class ChatTests: XCTestCase {
     // A plain PNG attachment avoids recompression by XCTest.
     private func capture(_ name: String, settle: TimeInterval = 0.65) {
         Thread.sleep(forTimeInterval: settle)
-        if !standalone && profile == "iphone" && (name == "05-photo" || name == "08-long") {
+        if !standalone && profile == "iphone" &&
+            ["05-photo", "06-video-viewer", "08-long"].contains(name) {
             captureOnSimulatorHost(name)
             return
         }
@@ -249,8 +258,9 @@ final class ChatTests: XCTestCase {
 
     private func captureOnSimulatorHost(_ name: String) {
         // XCTest's screenshot service timed out after the assertions for
-        // 08-long in 51835447374 and 05-photo in 51886318306. Hold the live
-        // checkpoint in place while CoreSimulator captures the display.
+        // 08-long in 51835447374, 05-photo in 51886318306 and the ended
+        // video in 52209422205. Hold the live checkpoint while CoreSimulator
+        // captures the display.
         requestingFrame = name
         do {
             let folder = FileManager.default.temporaryDirectory
