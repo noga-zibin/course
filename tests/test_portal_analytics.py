@@ -1,4 +1,5 @@
 """Private, bounded analytics over the same presence and actions the Portal uses."""
+import datetime as dt
 import uuid
 from dataclasses import replace
 
@@ -11,6 +12,71 @@ from game_platform.tests.test_single_player_cloud import snapshot, sync
 
 PATH = "/users/me/analytics"
 WEB = ("web", "CA", "regular")
+
+
+@pytest.mark.parametrize("firestore", [False, True])
+def test_website_funnel_counts_first_arrivals_and_conversions_by_cohort(firestore):
+    api = Api(store=query_store("website_funnel") if firestore else None)
+    store = api.platform._store
+    analytics = api.client.app.state.analytics
+    now = analytics.minute * 60
+    analytics.clock = lambda: now
+    api.platform._clock = lambda: dt.datetime.fromtimestamp(now, dt.UTC)
+    arrival = now // 60
+    reader = api.new_user("Reviewer")
+    reviewer = store.get_user(reader)
+    assert reviewer is not None
+    store.put_user(replace(reviewer, trusted_reporter=True))
+
+    def visit(browser, source):
+        return api.request("POST", "/analytics/website-visit",
+                           headers={"X-Visitor-Id": browser, "X-Web-Visit-Source": source})
+
+    def signup(browser, source=None):
+        headers = {"X-Visitor-Id": browser}
+        if source:
+            headers["X-Web-Visit-Source"] = source
+        response = api.request("POST", "/users", headers=headers, json={"display_name": "Visitor"})
+        assert response.status_code == 201, response.text
+        user = response.json()
+        api.passwords_by_user_id[user["id"]] = user["password"]
+        return user["id"]
+
+    report_path = PATH + "?metric=web_funnel"
+
+    def report(start, end):
+        return api.ok("GET", f"{report_path}&start={start}&end={end}", as_user=reader)["web_funnel"]
+
+    assert visit("browser-invisible", "https://facebook.com/private").status_code == 400
+    assert visit("browser-dropoff", "google_search").status_code == 204
+    assert visit("browser-converts", "facebook").status_code == 204
+    assert visit("browser-converts", "google_search").status_code == 204
+    now += 120
+    player = signup("browser-converts")
+    signup("browser-converts")
+    signup("browser-race", "google_ads")
+    assert visit("browser-race", "direct").status_code == 204
+    assert api.request("GET", report_path, as_user=player).status_code == 403
+    assert api.request("GET", report_path + "&dimension=country", as_user=reader).status_code == 400
+
+    game = api.new_game(owner=reader, allowed_player_counts=(2,))
+    lobby = api.new_match(owner=player, game_id=game)
+    assert report(arrival, arrival)["match_starts"] == 0
+    now += 60
+    api.ok("POST", f"/matches/{lobby}/join", as_user=reader)
+    assert report(arrival, arrival) == {
+        "visitors": 2, "signups": 1, "match_starts": 1,
+        "sources": [
+            {"source": "facebook", "visitors": 1, "signups": 1, "match_starts": 1},
+            {"source": "google_search", "visitors": 1, "signups": 0, "match_starts": 0},
+        ],
+    }
+    assert report(arrival + 2, arrival + 2)["sources"] == [
+        {"source": "google_ads", "visitors": 1, "signups": 1, "match_starts": 0},
+    ]
+    now += WEEK * 60
+    signup("browser-dropoff")
+    assert report(arrival, arrival)["signups"] == 1
 
 
 def test_trusted_reports_use_authenticated_attribution_and_committed_actions():

@@ -57,6 +57,7 @@ function invitationConflictError(action:string, value:unknown, requestId?:string
 
 export class PortalApi {
   private cache = new RefreshCache();
+  webVisitSource?: string;
   clearRefreshCache() { this.cache = new RefreshCache(); }
   constructor(public baseUrl: string, private locale: () => string = () => 'en', public fetcher: typeof fetch = fetch,
     private watchGameplayRetry?: (matchId: string) => ((active: boolean) => void) | undefined) {}
@@ -79,6 +80,9 @@ export class PortalApi {
     const controller = new AbortController(); const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const headers: Record<string, string> = { 'Accept-Language': this.locale(), 'X-Visitor-Id': await visitorId() };
+      if (this.webVisitSource && !account && method === 'POST' && (path === '/users' || path.startsWith('/auth/'))) {
+        headers['X-Web-Visit-Source'] = this.webVisitSource;
+      }
       if (gameplay) headers['X-Portal-Platform'] = clientPlatform;
       const campaign=await readCampaignCode();
       if(campaign&&campaign!==account?.password)headers['X-Campaign-Code']=campaign;

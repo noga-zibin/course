@@ -30,7 +30,7 @@ PAGES = frozenset(("games", "game", "matches", "match", "chats", "calls", "store
                    "daily-seed", "streak", "leaderboard", "record", "build", "feedback",
                    "approvals", "analytics", "account", "notifications"))
 CHALLENGES = {"challenge_start", "challenge_finish", "challenge_return", "challenge_replay"}
-METRICS = {*CHALLENGES, "live", "unique", "actions", "pages", *ACTIONS, *("page/" + page for page in PAGES)}
+METRICS = {*CHALLENGES, "live", "unique", "actions", "pages", "web_funnel", *ACTIONS, *("page/" + page for page in PAGES)}
 logger = logging.getLogger(__name__)
 
 # FastAPI runs authentication and service operations in separate worker contexts.
@@ -229,6 +229,7 @@ class Analytics:
         self.account_worker = None
         self.storage = None
         self.load_accounts = None
+        self.load_web_funnel = None
         self.reports = {}
         self.readers = concurrent.futures.ThreadPoolExecutor(max_workers=2, thread_name_prefix="analytics-read")
         self.pending = set()
@@ -271,7 +272,7 @@ class Analytics:
         current = int(self.clock() // 60)
         end = current if end is None else end
         start = end - WEEK + 1 if start is None else start
-        if start > end or start > current - WEEK or not self.storage:
+        if start > end or not self.storage or (metric != "web_funnel" and start > current - WEEK):
             return self.query(metric, dimension, start, end)
         key = metric, dimension, start, end
 
@@ -299,6 +300,14 @@ class Analytics:
         return {**aggregate((), metric, dimension, start, end), "warming": True, "acquisition": None}
 
     def query(self, metric, dimension, start=None, end=None):
+        if metric == "web_funnel":
+            now = self.clock()
+            end = int(now // 60) if end is None else end
+            start = end - WEEK + 1 if start is None else start
+            if start > end:
+                raise ValueError("Select a start at or before the end")
+            funnel = self.load_web_funnel(start, end, now) if self.load_web_funnel else None
+            return {**aggregate((), metric, dimension, start, end), "warming": False, "web_funnel": funnel}
         with self.lock:
             now = self.clock()
             self._advance(now)

@@ -26,6 +26,8 @@
   "error.merge_shared_active_match": "wait until shared matches end before merging these accounts",
   "error.unauthorized": "missing or invalid X-User-Id / X-User-Password headers",
   "error.user_not_found": "user not found",
+  "error.invalid_website_visit": "Invalid website visit",
+  "error.website_visit_origin": "Website visits must be same-origin",
   "ui.games.category.popular": "Popular Games",
   "error.no_streak_to_revive": "there is no streak to revive",
   "error.streak_freeze_limit": "you already hold the most streak freezes",

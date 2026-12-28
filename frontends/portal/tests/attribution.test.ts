@@ -2,8 +2,21 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {rememberUrlAttribution,newAccountAttribution,readCampaignCode,forgetMatchAttribution,INVITE_KEY,MATCH_KEY,CAMPAIGN_KEY} from '../src/core/attribution';
 import {PortalApi} from '../src/core/api';
+import {websiteSource} from '../src/core/web-acquisition';
 function memory(){const values=new Map<string,string>();return {values,async getItem(key:string){return values.get(key)??null;},async setItem(key:string,value:string){values.set(key,value);},async removeItem(key:string){values.delete(key);}};}
 const base='https://buildplay.fun';
+test('website source recognizes tagged traffic, referring sites and shared links',()=>{
+  const classify=(path:string,referrer='')=>websiteSource(new URL(path,base),referrer);
+  assert.equal(classify('/game/chess','https://www.google.co.uk/'),'google_search');
+  assert.equal(classify('/?utm_source=Google&utm_medium=cpc','https://www.google.com/'),'google_ads');
+  assert.equal(classify('/?utm_source=fb','https://www.google.com/'),'facebook');
+  assert.equal(classify('/portal?campaign=fall-sale','https://l.facebook.com/'),'facebook');
+  assert.equal(classify('/portal?campaign=fall-sale'),'campaign_link');
+  assert.equal(classify('/portal?utm_source=private@example.test'),'other_campaign');
+  assert.equal(classify('/portal','https://facebook.com.evil.test/'),'other_referral');
+  assert.equal(classify('/match/abcd'),'shared_link');
+  assert.equal(classify('/portal',base+'/game/chess'),'direct');
+});
 test('latest match or invitation replaces the previous target while the first campaign survives navigation',async()=>{
   const store=memory();await rememberUrlAttribution(`${base}/portal?campaign=class-a#invite=first-token`,base,[],store);
   await rememberUrlAttribution(`${base}/portal?campaign=class-b#match=second-match`,base,[],store);await rememberUrlAttribution(`${base}/portal#games`,base,[],store);

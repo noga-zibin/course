@@ -9,7 +9,10 @@ import {useApp} from './context';
 type Series = {label:string; total:number; unique?:number; points?:(number|null)[]};
 type Range = {start:number; end:number};
 type Acquisition = {total:number; sources:Record<string,number>; logins:Record<string,number>};
-type Report = Range & {step:number; series:Series[]; samples:number; warming:boolean; estimated_unique?:boolean; acquisition?:Acquisition|null};
+type FunnelCounts = {visitors:number; signups:number; match_starts:number};
+type Funnel = FunnelCounts & {sources:(FunnelCounts & {source:string})[]};
+type Report = Range & {step:number; series:Series[]; samples:number; warming:boolean; estimated_unique?:boolean;
+  acquisition?:Acquisition|null; web_funnel?:Funnel|null};
 type Labels = Record<string,string>;
 const day=24*60,week=7*day;
 const now=()=>Math.floor(Date.now()/60000);
@@ -272,6 +275,46 @@ function AcquisitionTables({data,locale}:{data:Acquisition;locale:string}){
   </>;
 }
 
+function WebsiteFunnel({data,locale}:{data:Funnel;locale:string}){
+  const [source,selectSource]=useState('all');
+  const sourceNames:Labels={direct:copyText('Direct or unknown'),google_search:copyText('Google Search'),
+    google_ads:copyText('Google Ads'),bing:'Bing',duckduckgo:'DuckDuckGo',yahoo:'Yahoo',
+    facebook:'Facebook',instagram:'Instagram',meta:copyText('Facebook or Instagram'),reddit:'Reddit',
+    youtube:'YouTube',tiktok:'TikTok',linkedin:'LinkedIn',x:'X',
+    campaign_link:copyText('Campaign link'),other_campaign:copyText('Other tagged campaign'),
+    other_referral:copyText('Other referral'),shared_link:copyText('Shared link')};
+  const labels:Labels={all:copyText('All sources')};
+  for(const row of data.sources){
+    labels[row.source]=(sourceNames[row.source]??row.source)+' · '+row.visitors.toLocaleString(locale);
+  }
+  const selected=data.sources.find(row=>row.source===source);
+  const {visitors,signups,match_starts}=selected??data;
+  const percent=new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:1});
+  const stages=[
+    {label:copyText('Visited website'),count:visitors},
+    {label:copyText('Created an account'),count:signups,previous:visitors},
+    {label:copyText('Started or joined a match'),count:match_starts,previous:signups},
+  ];
+  return <Card testID="analytics-web-funnel" style={{padding:14,gap:12}}>
+    <Title small>{copyText('New website visitor funnel')}</Title>
+    <Copy muted small>{copyText('The selected dates group browsers by their first recorded visit. Account creation and the first match count within seven days of that visit. Recent cohorts are still in progress.')}</Copy>
+    {data.visitors===0?<Copy muted>{copyText('No website visits recorded in this time range.')}</Copy>:<>
+      <Row><Picker label={copyText('First traffic source')} value={selected?source:'all'} labels={labels} change={selectSource}/></Row>
+      {stages.map(({label,count,previous})=><View key={label} style={{gap:5}}>
+        <Row style={{justifyContent:'space-between'}}>
+          <Copy style={{flex:1,fontWeight:'600'}}>{label}</Copy>
+          <Copy style={{fontWeight:'700',fontVariant:['tabular-nums']}}>{count.toLocaleString(locale)}</Copy>
+        </Row>
+        <View style={{height:7,backgroundColor:colors.raised,borderRadius:4,overflow:'hidden'}}>
+          <View style={{height:7,width:`${100*count/visitors}%`,backgroundColor:palette[0]}}/>
+        </View>
+        {previous!==undefined&&previous>0&&<Copy muted small>{copyText('{count} did not reach this step ({rate})',{
+          count:(previous-count).toLocaleString(locale),rate:percent.format((previous-count)/previous)})}</Copy>}
+      </View>)}
+    </>}
+  </Card>;
+}
+
 export function Analytics(){
   const {p,navigate}=useApp();
   const [metric,setMetric]=useState('live'),[dimension,group]=useState('all');
@@ -334,6 +377,7 @@ export function Analytics(){
     challenge_start:copyText('Ranked challenge starts'),challenge_finish:copyText('Verified challenge finishes'),
     challenge_return:copyText('Consecutive daily finishes'),challenge_replay:copyText('Featured games played again')};
   for(const [id,name] of Object.entries(pages))metrics['page/'+id]=metrics.pages+' · '+name;
+  metrics.web_funnel=copyText('New website visitor funnel');
   const dimensions:Labels={all:copyText('No breakdown'),platform:copyText('Platform'),country:copyText('Country'),
     trust:copyText('Trust status')};
   if(metric==='pages')dimensions.page=copyText('Page');
@@ -350,16 +394,16 @@ export function Analytics(){
     Math.max(earliest+duration-1,Math.min(latest,activeRange.end+delta)));
   const format=(m:number)=>stamp(m,p.locale);
   return <>
-    <Row>{[false,true].map(mode=><Button key={String(mode)} compact secondary selected={table===mode}
-      onPress={()=>showTable(mode)}>{mode?copyText('Table'):copyText('Graph')}</Button>)}</Row>
+    {metric!=='web_funnel'&&<Row>{[false,true].map(mode=><Button key={String(mode)} compact secondary selected={table===mode}
+      onPress={()=>showTable(mode)}>{mode?copyText('Table'):copyText('Graph')}</Button>)}</Row>}
     <Card style={{padding:14,gap:12}}>
       <Row style={{alignItems:'stretch'}}>
         <Picker label={copyText('Metric')} labels={metrics} value={metric} change={m=>{
           setMetric(m);
           if(m==='pages')group('page');else if(m==='actions')group('action');
-          else if(dimension==='page'||dimension==='action')group('all');
+          else if(m==='web_funnel'||dimension==='page'||dimension==='action')group('all');
         }}/>
-        <Picker label={copyText('Break down by')} labels={dimensions} value={dimension} change={group}/>
+        {metric!=='web_funnel'&&<Picker label={copyText('Break down by')} labels={dimensions} value={dimension} change={group}/>}
       </Row>
       <Row>{[60,360,1440,week].map((minutes,i)=>
         <Button key={minutes} compact secondary selected={range===minutes} onPress={()=>setRange(minutes)}>
@@ -379,7 +423,9 @@ export function Analytics(){
     </Card>
     {editing&&<RangePicker range={activeRange} close={()=>edit(false)} apply={next=>{setRange(next);edit(false);}}/>}
     {failed?<><Notice error>{copyText('Could not load analytics.')}</Notice><Button secondary compact onPress={()=>retry(attempt+1)}>{copyText('Try again')}</Button></>
-      : !data?<Notice busy>{copyText('Loading…')}</Notice>
+      : !data||(metric==='web_funnel'&&data.warming)?<Notice busy>{copyText('Loading…')}</Notice>
+      : metric==='web_funnel'?data.web_funnel?<WebsiteFunnel data={data.web_funnel} locale={p.locale}/>:
+        <Notice error>{copyText('Website visitor data is unavailable.')}</Notice>
       : <Card testID="analytics-plot" style={{padding:14,gap:12}}>
         <Title small>{metrics[metric]}</Title>
         {data.warming&&<Copy muted small>{copyText('Loading earlier samples…')}</Copy>}

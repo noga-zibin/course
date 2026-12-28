@@ -7,6 +7,7 @@ matters, and raises a subclass of [PlatformError] when a request can't be honore
 import collections
 from game_platform.move_history import append_move, history_prefix
 from game_platform import achievements, conversion_funnel, engagement, ratings, recruitment_history
+from game_platform import web_funnel
 import datetime as dt
 import hashlib
 import hmac
@@ -1143,10 +1144,13 @@ class GamePlatform:
             user = self._attribute_recruitment(
                 user, invite_token=invite_token, invite_match_id=invite_match_id, invite_user_code=invite_user_code, signup=True, visitor_id=visitor_id)
             user = self._accept_chat_invite_on_login(user, invite_user_code)
+            website_visitor = web_funnel.signup(
+                self._store, visitor_id, getattr(portal_analytics.request_state.get(), "web_visit_source", None), now)
             conversion_funnel.record_event(self._store, "account_created", at=now,
                 identity="signup:" + user.id, user_id=user.id, visitor_id=visitor_id,
                 invite_source=user.invite_source, match_id=user.invited_via_match_id, owner_user_id=user.invited_by_user_id,
-                invite_allocation_id=self._allocation_for_token(invite_token))
+                invite_allocation_id=self._allocation_for_token(invite_token),
+                website_visitor=True if website_visitor else None)
             if acquisition := getattr(self._store, "acquisition", None):
                 if getattr(self._store, "scalable", False):
                     self._store._local.uow["after"].append(lambda: acquisition.signup(user))
@@ -2992,6 +2996,8 @@ class GamePlatform:
         if user is None:
             return
         user = self._resolve_replaced(user)
+        if start:
+            web_funnel.match_started(self._store, user, start.updated_at)
         recent = _dedupe((game_id, *user.recent_game_ids))
         # Count one independent start after a verified challenge. A replay
         # of the same seed or a delayed upload of an older match is excluded.
@@ -4454,6 +4460,7 @@ class GamePlatform:
                     )
                 )
             self._record_recent_game_for_user(caller_id, saved.game_id, occurred_at=saved.updated_at)
+            web_funnel.match_started(self._store, self._require_user(caller_id), saved.updated_at)
             self._record_previous_opponents(joined_match.active_human_user_ids, friends=joined_match.matchmaking_elo_floor is None, joining_user_id=caller_id)
             if opening_seat is not None:
                 self.record_match_start(

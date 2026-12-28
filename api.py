@@ -38,6 +38,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, StrictBool, TypeAd
 from game_platform.invariants import InvariantRequest, InvariantReport, check_invariants
 from game_platform.game_codes import is_valid_game_code
 from game_platform import i18n, match_board_preview, observability, portal_analytics, ratings, refresh_versions
+from game_platform import web_funnel
 from game_platform.resource_events import limit_hit
 from game_platform.request_limits import GameValidationRate, RequestLimits
 from game_platform.cosmetics import public_appearance
@@ -579,10 +580,15 @@ async def report_client_error(request: Request) -> dict[str, bool]:
 
 
 @router.get("/c/{campaign_code}")
-def campaign_link(platform: Platform, campaign_code: str) -> RedirectResponse:
+def campaign_link(platform: Platform, request: Request, campaign_code: str) -> RedirectResponse:
     platform.record_campaign_click(campaign_code=campaign_code)
+    params = {"campaign": campaign_code}
+    for name in ("utm_source", "utm_medium", "utm_campaign"):
+        value = request.query_params.get(name, "")
+        if 0 < len(value) <= 100:
+            params[name] = value
     return RedirectResponse(
-        f"/portal?{urlencode({'campaign': campaign_code})}",
+        f"/portal?{urlencode(params)}",
         status_code=HTTPStatus.FOUND,
     )
 
@@ -672,6 +678,19 @@ def create_user(
     return UserWithPasswordOut.of_user(user)
 
 
+@router.post("/analytics/website-visit", status_code=HTTPStatus.NO_CONTENT, include_in_schema=False)
+def website_visit(request: Request, platform: Platform,
+                  x_visitor_id: Annotated[str | None, Header()] = None,
+                  x_web_visit_source: Annotated[str | None, Header()] = None) -> Response:
+    if request.headers.get("sec-fetch-site") not in (None, "same-origin"):
+        raise HTTPException(403, "Website visits must be same-origin")
+    if x_web_visit_source not in web_funnel.SOURCES or not web_funnel.visitor(x_visitor_id):
+        raise HTTPException(400, "Invalid website visit")
+    with platform._lock:
+        web_funnel.visit(platform._store, x_visitor_id, x_web_visit_source, platform.now())
+    return Response(status_code=HTTPStatus.NO_CONTENT, headers={"Cache-Control": "no-store"})
+
+
 # The caller's own data. Declared before /users/{user_id} so "me" isn't taken for an id.
 
 
@@ -709,6 +728,8 @@ def analytics_report(request: Request, response: Response,
         allowed.add("page")
     if metric == "actions":
         allowed.add("action")
+    if metric == "web_funnel":
+        allowed = {"all"}
     params = request.query_params
     if (metric not in portal_analytics.METRICS or dimension not in allowed
             or any(key not in {"metric", "dimension", "start", "end", "lang"}
@@ -3929,6 +3950,7 @@ async def _choose_locale(
         saved="",
         accept_language=request.headers.get("accept-language"),
     )
+    request.state.web_visit_source = request.headers.get("x-web-visit-source")
     token = portal_analytics.request_state.set(request.state)
     try:
         response = await call_next(request)
@@ -4138,6 +4160,8 @@ def create_app(
     app.state.public_base_url = public_base_url
     app.state.started_at = time.monotonic()
     app.state.analytics = portal_analytics.Analytics()
+    app.state.analytics.load_web_funnel = lambda start, end, now: web_funnel.report(
+        app.state.platform._store, start, end, now)
     app.state.platform._store.acquisition = app.state.analytics.acquisition
     app.state.auth_config = auth_config if auth_config is not None else AuthConfig()
     app.state.platform._apple_oauth_config = app.state.auth_config.oauth.get("apple")

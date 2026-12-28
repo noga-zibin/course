@@ -43,6 +43,7 @@ import bundledPublic from './bundled-tictactoe-public.json';
 import bundledDifficulty from './bundled-tictactoe-difficulty.json';
 import { browserLogin } from '../platform/browser-login';
 import { rememberUrlAttribution, newAccountAttribution, appLoginAttribution, forgetMatchAttribution, purgePersonalAttribution,type MatchAttribution } from './attribution';
+import {recordWebsiteVisit, websiteSource} from './web-acquisition';
 import type {PhoneContact} from '../platform/contact-book';
 import type { Account, AccountData, CategoryCarousel, Game, GameCarousel, GameCategory, Match, LocalMatch, MatchRow, MatchCursors, MatchRowCounts, ListKind, PortalState, PracticeOptions } from './types';
 export * from './types';
@@ -955,6 +956,11 @@ export class PortalStore {
       // An explicit visitor marker or a removed selected account stays out.
       const account = (id === null ? accounts[0] : accounts.find(a => a.id === id)) || null;
       this.patch({ accounts, account });
+      if (webStartup && !accounts.length && incoming) {
+        const source = websiteSource(new URL(incoming, base), document.referrer);
+        this.api.webVisitSource = source;
+        void recordWebsiteVisit(source).catch(() => {});
+      }
       if (account) this.backUpCurrentLogin(account);
       let showLocalTranslations!:()=>void;
       const localTranslations=new Promise<void>(resolve=>{showLocalTranslations=resolve;});
