@@ -417,7 +417,11 @@ test('fixed-count and solo games skip the selector and mixed games default above
   await showFully(leaderboard);
   await page.screenshot({path:info.outputPath('solo-game-leaderboard.png')});
   await local.getByRole('button',{name:'Start game',exact:true}).click();
-  await expect(page.getByRole('button',{name:'Advance',exact:true})).toBeVisible();
+  const advance=page.getByRole('button',{name:'Advance',exact:true});
+  await expect(advance).toBeEnabled();
+  await expect(advance).toBeInViewport({ratio:1});
+  await expect(page.getByText('Your seat 1',{exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('solo-game-ready-board.png')});
 });
 
 test('computer batch playback keeps the full host queue outside the twelve-entry reducer history',async({page,isMobile},info)=>{

@@ -1,18 +1,21 @@
 import {randomUUID} from 'node:crypto';
 import {expect, test} from '@playwright/test';
 import {createGame, createUser, loginAs, uniqueName} from './helpers';
+import {stubDailyChallenge} from './daily-challenge';
 
-test('review and retry a blocked lobby that is absent from the match list', async ({page, request, baseURL}) => {
+test('review and retry a blocked lobby that is absent from the match list', async ({page, request, baseURL}, info) => {
   if (!baseURL || !['127.0.0.1', 'localhost'].includes(new URL(baseURL).hostname)) {
     throw new Error('This check requires a disposable loopback server.');
   }
   const owner = await createUser(request, uniqueName('Save review player'));
-  const gameId = await createGame(request, uniqueName('Save review Tic-tac-toe'));
+  const gameName = 'Save review Tic-tac-toe';
+  const gameId = await createGame(request, gameName);
   const retryId = randomUUID(), otherId = randomUUID(), retryKey = randomUUID();
   const reason = 'The lobby could not be saved. Its creation is preserved on this device.';
   const otherReason = 'The player count in this saved lobby needs review.';
   const key = `buildplay.shared.v1.${encodeURIComponent(baseURL)}.${owner.id}`;
   await loginAs(page, owner);
+  await stubDailyChallenge(page, 'not_played');
   await page.addInitScript(({key, gameId, retryId, retryKey, otherId, reason, otherReason}) => {
     if (window !== window.top || localStorage.getItem(key)) return;
     const creation = (id: string, requestId: string) => ({
@@ -33,12 +36,20 @@ test('review and retry a blocked lobby that is absent from the match list', asyn
   await page.goto('/portal#games');
   await expect(page.getByText(/pending saves: 2\./)).toBeVisible();
   await page.reload();
-  await page.getByRole('button', {name: 'Review saves', exact: true}).click();
+  const reviewSaves = page.getByRole('button', {name: 'Review saves', exact: true});
+  await expect(page.getByText(/pending saves: 2\./)).toBeInViewport({ratio: 1});
+  await expect(reviewSaves).toBeInViewport({ratio: 1});
+  await page.screenshot({path: info.outputPath('blocked-saves-home-notice.png')});
+  await reviewSaves.click();
   const review = page.getByRole('dialog', {name: 'Review pending saves', exact: true});
   const affected = review.getByTestId(`blocked-save-${retryId}`);
   const unrelated = review.getByTestId(`blocked-save-${otherId}`);
-  await expect(affected.getByText(reason, {exact: true})).toBeVisible();
-  await expect(unrelated.getByText(otherReason, {exact: true})).toBeVisible();
+  for (const [row, message] of [[affected, reason], [unrelated, otherReason]] as const) {
+    await expect(row.getByText(gameName, {exact: true})).toBeInViewport({ratio: 1});
+    await expect(row.getByText(message, {exact: true})).toBeInViewport({ratio: 1});
+    await expect(row.getByRole('button', {name: 'Retry save', exact: true})).toBeInViewport({ratio: 1});
+  }
+  await page.screenshot({path: info.outputPath('blocked-saves-both-lobbies.png')});
   expect(writes).toEqual([]);
 
   const response = page.waitForResponse(received => received.request().method() === 'POST'
@@ -55,4 +66,7 @@ test('review and retry a blocked lobby that is absent from the match list', asyn
   expect(data.conflicts[retryId]).toBeUndefined();
   expect(data.creations[otherId].body.client_match_id).toBe(otherId);
   expect(data.conflicts[otherId].message).toBe(otherReason);
+  await expect(unrelated.getByRole('button', {name: 'Retry save', exact: true})).toBeEnabled();
+  await expect(unrelated).toBeInViewport({ratio: 1});
+  await page.screenshot({path: info.outputPath('blocked-save-unrelated-lobby-remains.png')});
 });

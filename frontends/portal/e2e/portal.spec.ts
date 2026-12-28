@@ -1457,7 +1457,7 @@ test('short invitation starts the match after guest sign-in and lets the guest m
   await page.screenshot({path:info.outputPath('restored-opening-move.png')});
 });
 
-test('retrying a match invitation clears the admission error',async({page,request})=>{
+test('retrying a match invitation clears the admission error',async({page,request},info)=>{
   const host=await account(request,'Invite retry host'), guest=await account(request,'Invite retry guest');
   const created=await game(request,uniqueName('Invite retry'));
   const headers={'X-User-Id':host.id,'X-User-Password':host.password};
@@ -1474,10 +1474,17 @@ test('retrying a match invitation clears the admission error',async({page,reques
   const consent=page.getByRole('dialog',{name:'Send automatic error reports?',exact:true});
   await consent.getByRole('button',{name:'Don’t send',exact:true}).click();
   await expect(consent).toBeHidden();
-  await expect(notice).toBeVisible();
-  await page.getByRole('button',{name:'Join match',exact:true}).click();
-  await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeEnabled();
+  const join=page.getByRole('button',{name:'Join match',exact:true});
+  await expect(notice).toBeInViewport({ratio:1});
+  await expect(join).toBeInViewport({ratio:1});
+  await expect(join).toBeEnabled();
+  await page.screenshot({path:info.outputPath('invite-admission-error-and-retry.png')});
+  await join.click();
+  const cell=page.getByRole('button',{name:'Cell 1',exact:true});
+  await expect(cell).toBeEnabled();
+  await expect(cell).toBeInViewport({ratio:1});
   await expect(notice).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('invite-admission-recovered.png')});
 });
 
 test('a signed-in player opening a started match watches without taking a seat',async({page,request},info)=>{

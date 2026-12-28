@@ -1,7 +1,7 @@
 import {expect,test} from '@playwright/test';
 import {createGame,createUser,expectPaintedMarks,expectTurnName,loginAs,uniqueName} from './helpers';
 
-test('the visitor Join button stays at its original position as a six-seat lobby fills',async({baseURL,page,request,hasTouch})=>{
+test('the visitor Join button stays at its original position as a six-seat lobby fills',async({baseURL,page,request,hasTouch},info)=>{
   if (!baseURL || !['127.0.0.1','localhost'].includes(new URL(baseURL).hostname)) throw new Error('Disposable server required');
   await page.setViewportSize({width:390,height:844});
   // Keep the existing two-seat fixture examples valid while opening a six-seat lobby.
@@ -26,6 +26,7 @@ test('the visitor Join button stays at its original position as a six-seat lobby
   await expect(join).toBeInViewport({ratio:1});
   const initial=(await join.boundingBox())!;
   expect(initial.height).toBeGreaterThanOrEqual(44);
+  await page.screenshot({path:info.outputPath('join-before-roster-grows.png')});
 
   const joinPath=`/matches/${match.id}/join`;
   for (const name of ['Long named lobby guest one','Long named lobby guest two','Long named lobby guest three','Long named lobby guest four']) {
@@ -40,6 +41,7 @@ test('the visitor Join button stays at its original position as a six-seat lobby
     for(const edge of ['x','y','width','height'] as const)
       expect(Math.abs(current[edge]-initial[edge])).toBeLessThanOrEqual(1);
   }
+  await page.screenshot({path:info.outputPath('join-after-roster-grows.png')});
 
   const isJoin=(candidate:{url():string;method():string})=>
     candidate.method()==='POST'&&new URL(candidate.url()).pathname===joinPath;
@@ -55,6 +57,8 @@ test('the visitor Join button stays at its original position as a six-seat lobby
   expect(updated.players.filter((player:{user_id:string})=>player.user_id===(visitor.canonical_user_id||visitor.id))).toHaveLength(1);
   await expect(join).toHaveCount(0);
   expect(submitted).toBe(1);
+  await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('board-after-joining-grown-lobby.png')});
 });
 
 test('a live board receives the opponent move over the shared subscription',async({baseURL,page,request},info)=>{
