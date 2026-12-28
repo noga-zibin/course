@@ -374,28 +374,35 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
   const canEnter=row&&(row.can_enter??row.status==='registration')&&!row.entered;
   const finished:Record<string,string>={win:'Finished',draw:'Draw',timed_out:'Time expired',
     player_left:'Resigned',missing:'Match unavailable',no_show:'Missed check-in'};
-  const showPair=(pair:Pair)=><>
-    <Copy>{pair.players.join(' vs. ')}{pair.yours?' · '+copyText('Your pairing'):''}</Copy>
-    {!pair.games.length&&<Copy muted>{pair.bye?copyText('Advances with a bye'):copyText('Scheduled')}</Copy>}
-    {pair.games.map((game,i)=>{
-      const canCheckIn=game.ready_by&&pair.yours&&!game.checked_in&&row?.status==='playing';
-      return <View key={game.code} style={{gap:4}}>
-        {canCheckIn&&<Copy muted small>{copyText('Checking in opens the match. Play starts when both players are ready.')}</Copy>}
-        <Row>
-          {game.ready_by?<Copy muted small>{copyText('Check in by {v0}',{v0:startTime(game.ready_by)})}</Copy>:
-            <Copy muted small>{game.winner?copyText('Winner: {v0}',{v0:game.winner}):
-              copyText(game.result?(finished[game.result]??game.result):'In progress')}</Copy>}
-          {game.winner&&game.result&&game.result!=='win'&&finished[game.result]&&
-            <Copy muted small>{copyText(finished[game.result])}</Copy>}
-          {canCheckIn&&
-            <Button compact disabled={checkingIn||!p.network} onPress={()=>void ready(game)}>{copyText('I’m ready')}</Button>}
-          {(!game.ready_by||game.checked_in)&&game.result!=='missing'&&game.result!=='no_show'&&
-            <Button compact secondary onPress={()=>watch(game.code)}>
-              {copyText(!game.result&&pair.yours?'Open match':i?'Watch replay':'Watch match')}</Button>}
-        </Row>
-      </View>;
-    })}
-  </>;
+  const showPair=(pair:Pair)=>{
+    const liveGame=pair.yours&&row?.status==='playing'&&pair.games.find(game=>!game.result);
+    const games=liveGame&&liveGame!==pair.games[0]
+      ? [liveGame,...pair.games.filter(game=>game!==liveGame)]
+      : pair.games;
+    return <>
+      <Copy>{pair.players.join(' vs. ')}{pair.yours?' · '+copyText('Your pairing'):''}</Copy>
+      {!pair.games.length&&<Copy muted>{pair.bye?copyText('Advances with a bye'):copyText('Scheduled')}</Copy>}
+      {games.map(game=>{
+        const canCheckIn=game.ready_by&&pair.yours&&!game.checked_in&&row?.status==='playing';
+        const replay=game.result&&(game.result==='draw'||game!==pair.games[0]);
+        return <View key={game.code} style={{gap:4}}>
+          {canCheckIn&&<Copy muted small>{copyText('Checking in opens the match. Play starts when both players are ready.')}</Copy>}
+          <Row>
+            {game.ready_by?<Copy muted small>{copyText('Check in by {v0}',{v0:startTime(game.ready_by)})}</Copy>:
+              <Copy muted small>{game.winner?copyText('Winner: {v0}',{v0:game.winner}):
+                copyText(game.result?(finished[game.result]??game.result):'In progress')}</Copy>}
+            {game.winner&&game.result&&game.result!=='win'&&finished[game.result]&&
+              <Copy muted small>{copyText(finished[game.result])}</Copy>}
+            {canCheckIn&&
+              <Button compact disabled={checkingIn||!p.network} onPress={()=>void ready(game)}>{copyText('I’m ready')}</Button>}
+            {(!game.ready_by||game.checked_in)&&game.result!=='missing'&&game.result!=='no_show'&&
+              <Button compact secondary onPress={()=>watch(game.code)}>
+                {copyText(!game.result&&pair.yours?'Open match':replay?'Watch replay':'Watch match')}</Button>}
+          </Row>
+        </View>;
+      })}
+    </>;
+  };
   return <>
     {row&&<View testID="page-title"><Title>{row.name}</Title></View>}
     <View testID="tournament-page" style={{gap:12}}>
