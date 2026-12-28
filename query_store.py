@@ -516,8 +516,8 @@ class QueryStore:
         if visibility_removed:
             self._public_game_payloads.clear()
         elif game_header:
-            self._public_game_payloads.drop_where(lambda k: k[0].startswith("catalog-")
-                                                  or k[0] in ("game-detail", "game-version", "game-version-batch", "i18n-game-version"))
+            self._public_game_payloads.drop_where(lambda k: k[0].startswith(("catalog-", "game-detail"))
+                                                  or k[0] in ("game-version", "game-version-batch", "i18n-game-version"))
         elif kind == "game_versions":
             self._public_game_payloads.drop_where(
                 lambda k: k[0] in ("game-version", "game-version-batch") or k[0] == "i18n-game-version")

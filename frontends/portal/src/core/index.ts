@@ -199,7 +199,7 @@ export class PortalStore {
   private stopConnectivity?: () => void;
   private observations = new Map<string, any[]>();
   private selectedInvite: {matchId: string; token: string} | null = null;
-  private requestedLink:{kind:'match'|'invite'|'game';id:string}|null=null;
+  private requestedLink:{kind:'match'|'invite'|'game';id:string;fromLink?:boolean}|null=null;
   private inviteMatchIds=new Map<string,string>();
   private inviteAcceptance:{key:string;selection:number;response:Promise<Match>;pending:Promise<Match|null>}|null=null;
   private retryAfter = 0;
@@ -259,7 +259,8 @@ export class PortalStore {
     if (!game?.id || !game.name || !Number.isSafeInteger(game.version)) return;
     const translations = Object.fromEntries(Object.entries(game.translations || {}).map(([locale, value]: [string, any]) =>
       [locale,Object.fromEntries(['name','display_name'].filter(key => typeof value?.[key] === 'string').map(key => [key,value[key]]))]));
-    const metadata = {id:game.id,version:game.version,name:game._sourceText?.name || game.name,description:'',allowed_player_counts:game.allowed_player_counts || [],translations};
+    const metadata = {id:game.id,...(game.game_code ? {game_code:game.game_code} : {}),
+      version:game.version,name:game._sourceText?.name || game.name,description:'',allowed_player_counts:game.allowed_player_counts || [],translations};
     const key = `${game.id}@${game.version}`, names = this.data.responses['/portal/match-games'] || {};
     if (!equal(names[key],metadata)) await this.cache('/portal/match-games',{...names,[key]:metadata});
     this.patch({matchGames:this.downloadedGameNames()});
@@ -1488,9 +1489,17 @@ export class PortalStore {
     this.pendingPackages.set(key,pending);
     return pending;
   }
-  private async loadSelectedGame(token: number, id: string, version?: number, matchId?: string, prefetched?: Promise<Game|undefined>, openingBoard=false): Promise<Game|undefined> {
+  private async loadSelectedGame(token: number, id: string, version?: number, matchId?: string, prefetched?: Promise<Game|undefined>, openingBoard=false, fromLink=false): Promise<Game|undefined> {
     const guard = this.capture();
     try {
+      if (fromLink && id !== bundled.id && id.length <= 64 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)) {
+        try { return await this.loadPinnedGame(id, undefined, undefined, undefined, false, true); }
+        catch (error) {
+          guard();
+          if (!(error instanceof ApiError) || error.status !== 404) throw error;
+          // Older links may contain an ID with the same syntax as a code.
+        }
+      }
       return await this.pinnedGame(id,version,matchId,prefetched,openingBoard);
     } catch (error) {
       if (!(error instanceof ApiError) || error.status !== 404) throw error;
@@ -1504,10 +1513,12 @@ export class PortalStore {
       return undefined;
     }
   }
-  private async loadPinnedGame(id: string, version?: number, matchId?: string, prefetched?:Promise<Game|undefined>, openingBoard=false): Promise<Game> {
+  private async loadPinnedGame(id: string, version?: number, matchId?: string, prefetched?:Promise<Game|undefined>, openingBoard=false, byCode=false): Promise<Game> {
     if (id === bundled.id) return localizeGame(bundled as Game);
     const guard = this.capture();
-    const path = version === undefined ? `/games/${encodeURIComponent(id)}` : `/games/${encodeURIComponent(id)}/versions/${version}`;
+    const path = byCode ? `/games/by-code/${encodeURIComponent(id)}`
+      : version === undefined ? `/games/${encodeURIComponent(id)}` : `/games/${encodeURIComponent(id)}/versions/${version}`;
+    const matchesReference = (value: Game) => byCode ? value?.game_code === id : value?.id === id;
     const cached = version !== undefined && isValidDownloadedGame(this.data.responses[path],id,version);
     let game: Game;
     if (cached) {
@@ -1550,24 +1561,30 @@ export class PortalStore {
         if (version !== undefined || !(error instanceof ApiError)) {
           this.retryAfter = Date.now()+10000;this.patch({network:false});
         }
-        const previous = this.data.responses[path];
-        if (!isValidDownloadedGame(previous,id,version ?? previous?.version)) throw error;
-        game = await this.cached(path);guard();
+        const known = byCode ? Object.values(this.state.matchGames).find(item => item.game_code === id) : undefined;
+        const cachedPath = known ? `/games/${encodeURIComponent(known.id)}` : path;
+        const previous = this.data.responses[cachedPath];
+        if (!matchesReference(previous) || !isValidDownloadedGame(previous,previous?.id,version ?? previous?.version)) {
+          if (byCode && !(error instanceof ApiError)) return this.pinnedGame(id);
+          throw error;
+        }
+        game = await this.cached(cachedPath);guard();
       }
       if (version === undefined && game?.deleted === true) throw new ApiError(404, 'Game not found', {retired:true, name:game.name});
       if (!game?.declarative_ui) throw new Error('This game uses an earlier renderer. Open a current game to play.');
-      if (!isValidDownloadedGame(game,id,version ?? game.version)) throw new Error('The downloaded game package is incomplete or has the wrong version.');
+      if (!matchesReference(game) || !isValidDownloadedGame(game,game.id,version ?? game.version)) throw new Error('The downloaded game package is incomplete or has the wrong version.');
     }
-    if (!cached) await this.cache(path,game);
+    const packagePath=byCode ? `/games/${encodeURIComponent(game.id)}` : path;
+    if (!cached) await this.cache(packagePath,game);
     await this.rememberMatchGame(game);
     const exactPath=`/games/${game.id}/versions/${game.version}`;
-    if (!cached && path !== exactPath) await this.cache(exactPath, game);
+    if (!cached && packagePath !== exactPath) await this.cache(exactPath, game);
     // The player can switch languages while these storage writes are pending.
     return localizeGame(game);
   }
-  async selectGame(id: string) {
+  async selectGame(id: string, fromLink = false) {
     this.patch({missingMatchWarning:undefined});
-    this.requestedLink={kind:'game',id};
+    this.requestedLink={kind:'game',id,fromLink};
     const token = ++this.selection; const guard = this.capture(); const owner = this.identity();
     this.repository.protectGame(owner,id);
     // Clear the previous match before any await. A restored match must never be
@@ -1579,9 +1596,12 @@ export class PortalStore {
       try { await this.repository.mutate(owner, data => { guard(); if (token === this.selection) data.selectedId = null; },{optionalCache:true}); }
       catch (error) { guard(); reportCacheFailure('selection',error); }
       guard(); if (token !== this.selection) return;
-      const game = await this.loadSelectedGame(token,id); guard();
-      if (game && token === this.selection) this.patch({ selectedGameId: id, game });
-      return game;
+      const game = await this.loadSelectedGame(token,id,undefined,undefined,undefined,false,fromLink); guard();
+      if (game && token === this.selection) {
+        this.repository.protectGame(owner,game.id);
+        this.patch({ selectedGameId: game.id, game });
+        return game;
+      }
     } finally {
       if (token === this.selection) this.patch({ selectedGameLoading: false });
     }
@@ -1589,7 +1609,7 @@ export class PortalStore {
   private async rememberAttribution(url:string){
     const target=playerLink(url,this.state.baseUrl);
     this.requestedLink=target&&(target.kind==='match'||target.kind==='invite'||target.kind==='game')
-      ? {kind:target.kind,id:target.id} : null;
+      ? {kind:target.kind,id:target.id,fromLink:target.kind==='game'} : null;
     if(target?.kind!=='user'||!this.state.account)await rememberUrlAttribution(url,this.state.baseUrl,this.state.accounts);
   }
   async openInvite(token: string, {joinSignedIn = false} = {}) {
@@ -1867,7 +1887,7 @@ export class PortalStore {
       await this.reloadData(); guard();
       this.patch({ games: savedList(this.data.responses['/games']), myMatches: savedList(this.data.responses['/matches']), savedGames: savedList<Game>(this.data.responses[listPaths.savedGames]).map(localizeGame), ...cachedCarousels(this.data.responses, true) }); await this.refresh(); guard();
       const linkCompleted = await this.completeLinkLogin(target);guard();
-      if(pendingGame&&this.requestedLink===pendingGame){await this.selectGame(pendingGame.id);guard();}
+      if(pendingGame&&this.requestedLink===pendingGame){await this.selectGame(pendingGame.id,pendingGame.fromLink);guard();}
       const latest=await newAccountAttribution(this.state.accounts);guard();
       if(linkCompleted&&equal(latest,target))await forgetMatchAttribution();
     } finally {
@@ -3230,7 +3250,7 @@ export class PortalStore {
       guard();intentGuard?.();
       return this.saveLogin(auth,intentGuard);
     }),
-    selectGame: (id: string) => this.perform(() => this.selectGame(id)), selectMatch: (id: string, initialMatch?: Match) => this.perform(() => this.selectMatch(id, undefined, initialMatch)), clearMatch: () => this.clearMatch(), clearGame: () => this.clearGame(), importLogin: (response: any, mode?: 'muse-review') => this.perform(async()=>{
+    selectGame: (id: string, fromLink = false) => this.perform(() => this.selectGame(id,fromLink)), selectMatch: (id: string, initialMatch?: Match) => this.perform(() => this.selectMatch(id, undefined, initialMatch)), clearMatch: () => this.clearMatch(), clearGame: () => this.clearGame(), importLogin: (response: any, mode?: 'muse-review') => this.perform(async()=>{
       if (mode === 'muse-review') {
         const [login] = Array.isArray(response?.linked_accounts) ? response.linked_accounts : [];
         if (response.linked_accounts?.length === 1 && login?.kind === 'review' &&

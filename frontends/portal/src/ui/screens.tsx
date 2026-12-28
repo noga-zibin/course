@@ -29,7 +29,7 @@ import {walkthroughOf} from '../game/walkthrough';
 import {matchGameName} from './match-game';
 import {AgentTeaser} from './PersonalAgent';
 import {GameSearch} from './GameSearch';
-import {CatalogCovers, CoversContext, GameCover} from './GameCover';
+import {CatalogCovers, CoversContext, GameCover, GameDetailCover} from './GameCover';
 import {matchKind, matchRow, matchSection, multiplayerMatches, singlePlayerMatches, waitingForRandomOpponents, type MatchSection} from './match-kind';
 import {breakdownByKind, bulkIdentity, eligibleBulkTargets, matchBulkEligible, type BulkTarget} from './match-bulk-delete';
 import {readLocalUiTest} from '../platform/legacy';
@@ -40,12 +40,12 @@ import type {CoverTask} from './cover-queue';
 function useText() {const {p} = useApp(); return (key: string, fallback: string) => text(p,key,fallback);}
 function GameCard({game, height}: {game: Game; height: number}) {
   const {p,openGame,run} = useApp();
-  return <Card style={[s.gameCard,{height}]}><Pressable android_ripple={{color:'#465572'}} accessibilityRole="link" accessibilityLabel={copyText("Play {v0}",{v0:game.name})} onPress={()=>run(()=>openGame(game.id))} style={({pressed})=>({flex:1,gap:12,opacity:pressed?.75:1})}>
+  return <Card style={[s.gameCard,{height}]}><Pressable android_ripple={{color:'#465572'}} accessibilityRole="link" accessibilityLabel={copyText("Play {v0}",{v0:game.name})} onPress={()=>run(()=>openGame(game.id,game.game_code))} style={({pressed})=>({flex:1,gap:12,opacity:pressed?.75:1})}>
     <GameCover uri={game.cover_url?new URL(game.cover_url,p.baseUrl).href:undefined} label={playerText(game.name)}/>
     <Copy accessibilityRole="header" numberOfLines={2} style={s.gameCardTitle}>{game.name}</Copy><Copy small muted numberOfLines={3}>{game.description}</Copy>
     {Boolean(game.allowed_player_counts?.length)&&<Copy small numberOfLines={1} style={{color:colors.blue}}>{playerCountLabel(game.allowed_player_counts.length===1?game.allowed_player_counts[0]:[...game.allowed_player_counts].sort((a,b)=>a-b).join(', '))}</Copy>}
     <GameCardRating gameId={game.id} ratable={game.renderer_type!=='html'}/>
-  </Pressable><Row><Button compact onPress={()=>run(()=>openGame(game.id))}>{copyText("Play")}</Button></Row></Card>;
+  </Pressable><Row><Button compact onPress={()=>run(()=>openGame(game.id,game.game_code))}>{copyText("Play")}</Button></Row></Card>;
 }
 
 const GAME_CARD_WIDTH = 265;
@@ -453,6 +453,8 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
   </>;
   return <>
     <Card style={{borderTopWidth:3,borderTopColor:colors.purple}}>
+      {game.cover_url&&<GameDetailCover uri={new URL(game.cover_url,p.baseUrl).href}
+        label={playerText(game.name)} height={width<600?144:200}/>}
       <Row style={{justifyContent:'space-between',alignItems:'flex-start',flexWrap:'nowrap'}}><View style={{flex:1,minWidth:0,gap:8}}><Title>{game.name}</Title><Copy muted>{game.description}</Copy>{game.renderer_type!=='html'&&<GameRating gameId={game.id}/>}{counts.length===1&&<Copy small style={{color:colors.blue}}>{playerCountLabel(counts[0])}</Copy>}</View>{game.renderer_type!=='html'&&<Pressable testID="game-favorite-toggle" accessibilityRole="button" accessibilityLabel={favoriteLabel} accessibilityState={{checked:isFavorite,busy:favoriteSaving,disabled:favoriteSaving}} disabled={favoriteSaving} onPress={toggleFavorite} style={({pressed})=>[s.favoriteButton,pressed&&{opacity:0.7}]}><Copy style={{fontSize:32,lineHeight:38,fontWeight:'700',color:isFavorite?'#ffd43b':'#fff',textShadowColor:'#000',textShadowOffset:{width:0,height:1},textShadowRadius:2}}>{isFavorite?'★':'☆'}</Copy></Pressable>}</Row>
       <Row>
         <Button secondary compact testID="game-detail-rules" expanded={rulesExpanded}

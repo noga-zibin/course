@@ -2194,6 +2194,14 @@ def get_game(request: Request, platform: Platform, game_id: str, caller_id: Opti
     return cached_public_payload(platform, ("game-detail", game_id), render).response(request)
 
 
+@router.get("/games/by-code/{game_code}")
+def get_game_by_code(request: Request, platform: Platform, game_code: str) -> GameOut:
+    def render():
+        game = platform.get_game_by_code(game_code)
+        return PublicPayload.build(GameOut.of(game).model_dump_json().encode())
+    return cached_public_payload(platform, ("game-detail-by-code", game_code), render).response(request)
+
+
 @router.get("/games/{game_id}/match-display")
 def get_match_display(platform: Platform, game_id: str, caller_id: OptionalCallerId):
     game = platform.get_game(game_id, caller_id=caller_id, include_code=False)
@@ -3243,10 +3251,20 @@ def current_portal_entry() -> FileResponse:
     return FileResponse(_STATIC_DIR / "app/entry.json", headers={"Cache-Control": "no-store"})
 
 
-@debug_router.get("/game/{game_id}")
-def game_page(game_id: str) -> FileResponse:
+@debug_router.api_route("/game/{game_id}", methods=["GET", "HEAD"])
+def game_page(game_id: str, request: Request, platform: Platform) -> Response:
     if re.fullmatch(r"[A-Za-z0-9_-]{1,128}", game_id) is None:
         raise HTTPException(404, "game not found")
+    if re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", game_id):
+        try:
+            game = platform.get_game(game_id, include_code=False)
+        except NotFoundError:
+            game = None
+        if game and not game.deleted and game.game_code and game.game_code != game_id:
+            path = "/game/" + quote(game.game_code, safe="")
+            if request.url.query:
+                path += "?" + request.url.query
+            return RedirectResponse(path, status_code=308)
     return FileResponse(_STATIC_DIR / "app/index.html", headers={"Cache-Control": "no-store"})
 
 
@@ -3423,7 +3441,7 @@ def player_information(request: Request, platform: Platform) -> HTMLResponse:
     if page == "game-index":
         catalog = platform.game_catalog()
         for game in sorted(catalog.games.values(), key=lambda item: item.name.casefold()):
-            link = "https://buildplay.fun/game/" + quote(game.id, safe="")
+            link = "https://buildplay.fun/game/" + quote(game.game_code or game.id, safe="")
             body += (f'<article dir="auto"><h2><a href="{link}">{html.escape(game.name)}</a></h2>'
                      f'<p>{html.escape(public_game_text(game, game.description))}</p><small>v{game.version}</small></article>')
     else:

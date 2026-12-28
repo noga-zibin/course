@@ -36,7 +36,7 @@ from game_platform import daily_seed, game_messages, game_text, i18n, observabil
 from game_platform import avatars, live_updates, portal_analytics, user_entity_index
 from game_platform.avatars import user_avatar, STORE_AVATARS, computer_avatar
 from game_platform import core_rewards
-from game_platform.game_codes import GameCodeTaken, InvalidGameCode
+from game_platform.game_codes import GameCodeTaken, InvalidGameCode, is_valid_game_code
 from game_platform.cosmetics import Cosmetic, display_picture, find_cosmetic, merged_cosmetics, public_appearance
 from game_platform.match_timing import MatchTiming
 from game_platform.models import (
@@ -3225,16 +3225,22 @@ class GamePlatform:
                 target_player_count=target_player_count,
             )
 
-    def community_game(self, game_code: str, player_count: int | None = None) -> tuple[Game, int]:
-        game_id = self._store.game_id_by_code(game_code)
-        if game_id is None:
+    def get_game_by_code(self, game_code: str, *, include_code: bool = True, backfill: bool = False) -> Game:
+        if not is_valid_game_code(game_code):
+            raise NotFoundError("game not found")
+        game_id = self._plain_read(lambda: self._store.game_id_by_code(game_code))
+        if game_id is None and backfill:
             self._store.ensure_game_codes()
-            game_id = self._store.game_id_by_code(game_code)
+            game_id = self._plain_read(lambda: self._store.game_id_by_code(game_code))
         if game_id is None:
             raise NotFoundError("game not found")
-        game = self.get_game(game_id, include_code=False)
+        game = self.get_game(game_id, include_code=include_code)
         if game.deleted:
             raise NotFoundError("game not found")
+        return game
+
+    def community_game(self, game_code: str, player_count: int | None = None) -> tuple[Game, int]:
+        game = self.get_game_by_code(game_code, include_code=False, backfill=True)
         supported = [
             count for count in game.rules.allowed_player_counts
             if game.rules.supports_match_kind("pass_and_play" if count == 1 else "multiplayer")

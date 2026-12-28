@@ -172,6 +172,9 @@ test('Build starts a game or report in one conversation and follows the selected
   await loginAs(page,user);
   const id='a'.repeat(32),text='Improve the board contrast.',path='/me/feedback/'+id;
   const gameId=await createGame(request,uniqueName('Build link'));
+  const response=await request.get('/games/'+gameId);
+  expect(response.ok()).toBeTruthy();
+  const {game_code}=await response.json();
   const notes={name:'board-notes.txt',mime:'text/plain'};
   const contents='Use a purple board.';
   let sent=false;
@@ -184,7 +187,7 @@ test('Build starts a game or report in one conversation and follows the selected
   await page.route('**'+path,route=>route.fulfill({json:{id,text,state:'open',attachments:[notes],milestones:[],created_at:new Date().toISOString()}}));
   await page.route('**'+path+'/attachments/initial/0',route=>route.fulfill({contentType:notes.mime,body:contents}));
   await page.route('**'+path+'/events?*',route=>route.fulfill({json:{total:0,items:[],state:'investigating',
-    build_stage:'designing',game_id:gameId,game_name:'Board'}}));
+    build_stage:'designing',game_id:gameId,game_code,game_name:'Board'}}));
   const requests:string[]=[];
   page.on('request',request=>requests.push(new URL(request.url()).pathname));
   const input=page.getByRole('textbox',{name:'What game do you want to make?'});
@@ -207,7 +210,7 @@ test('Build starts a game or report in one conversation and follows the selected
   await start.click().then(()=>allow.waitFor());
   await allow.click().then(()=>page.getByTestId('build-stage').waitFor());
   await expect(page.getByTestId('build-stage')).toHaveText('Building the game');
-  await expect(page.getByRole('link',{name:'Play Board'})).toHaveAttribute('href','/game/'+gameId);
+  await expect(page.getByRole('link',{name:'Play Board'})).toHaveAttribute('href','/game/'+game_code);
   await expect(page.getByTestId('conversation-history').getByRole('button',{name:'Delete conversation'})).toBeVisible();
   const attachment=page.getByTestId('conversation-history').getByRole('button',{name:notes.name,exact:true});
   await attachment.scrollIntoViewIfNeeded();

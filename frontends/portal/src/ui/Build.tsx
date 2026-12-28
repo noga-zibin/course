@@ -12,6 +12,7 @@ import {portalBugReports} from '../core/bug-report-outbox';
 import {OAUTH_PROVIDER_LABELS} from '../core/feature-bundle';
 import {requestId} from '../core/random-id';
 import {notificationTarget} from '../core/notifications';
+import {gamePath} from '../core/links';
 import type {InAppNotification} from '../core/types';
 import {copyText} from '../platform/i18n';
 import {Button,Card,Copy,Dialog,Field,Notice,Row,Title,colors} from './components';
@@ -37,24 +38,25 @@ const stages: Record<string, string> = {
   proposal: 'In progress',
   approval: 'Awaiting approval',
 };
-type GameLink = {id: string; name: string};
+type GameLink = {id: string; name: string; game_code?: string};
+type OpenGame = (id: string, code?: string) => void;
 const stageLabel = (stage: string) => copyText(stages[stage] || 'Waiting to start');
-function PlayLink({game, onGame}: {game: GameLink; onGame: (id:string)=>void}) {
+function PlayLink({game, onGame}: {game: GameLink; onGame: OpenGame}) {
   const style = {color: colors.accent, textDecorationLine: 'underline' as const, fontSize: 16};
-  if (Platform.OS === 'web') return <a href={'/game/' + encodeURIComponent(game.id)}
+  if (Platform.OS === 'web') return <a href={gamePath(game.game_code||game.id)}
     style={style} onClick={event => {
       if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
-      onGame(game.id);
+      onGame(game.id,game.game_code);
     }}>{game.name}</a>;
-  return <Pressable accessibilityRole="link" onPress={() => onGame(game.id)}>
+  return <Pressable accessibilityRole="link" onPress={() => onGame(game.id,game.game_code)}>
     <Text style={style}>{game.name}</Text>
   </Pressable>;
 }
 
-type Progress={game_id?:string;game_name?:string;build_stage?:string;too_long?:boolean};
+type Progress={game_id?:string;game_code?:string;game_name?:string;build_stage?:string;too_long?:boolean};
 type Summary=Progress&{id:string;title:string;created_at:string;updated_at:string;state:string;verification_requested?:boolean};
-type Turn={links?:{id:string;name:string}[];id?:string;at:string;role:string;state:string;text:string;attachments?:AttachmentInfo[];analysis?:string;reproduced?:boolean};
+type Turn={links?:GameLink[];id?:string;at:string;role:string;state:string;text:string;attachments?:AttachmentInfo[];analysis?:string;reproduced?:boolean};
 type Detail=Summary&{turn_count?:number;text:string;screenshot:string|null;attachments?:AttachmentInfo[];milestones:Turn[]};
 type Index={items:Summary[];next_cursor?:string|null};
 type HistoryIndex=Index&{expanded?:boolean;olderError?:string};
@@ -90,7 +92,7 @@ function conversationGroups(items:Summary[]){
   return groups;
 }
 
-export function Build({selected,onSelect,readable,onGame}:{onGame:(id:string)=>void;selected:string;onSelect:(id:string)=>void;readable:boolean}){
+export function Build({selected,onSelect,readable,onGame}:{onGame:OpenGame;selected:string;onSelect:(id:string)=>void;readable:boolean}){
   const {p,openAccount}=useApp();
   const api=useMemo(()=>new PortalApi(p.baseUrl,()=>p.locale),[p.baseUrl,p.locale]);
   const [index,setIndex]=useState<HistoryIndex|null>(null);
@@ -219,7 +221,7 @@ export function Build({selected,onSelect,readable,onGame}:{onGame:(id:string)=>v
             <Pressable accessibilityRole="button" onPress={()=>onSelect(item.id)}>
               <Copy numberOfLines={2} style={{fontWeight:'700'}}>{item.title}</Copy><Copy small muted>{item.verification_requested?copyText('Your verification requested'):label(item.state)} · {formatActivityTimestamp(item.created_at,p.locale)}</Copy>
             </Pressable>
-            {item.game_id&&<PlayLink game={{id:item.game_id,name:copyText('Play {v0}',{v0:item.game_name||item.title})}} onGame={onGame}/>}
+            {item.game_id&&<PlayLink game={{id:item.game_id,game_code:item.game_code,name:copyText('Play {v0}',{v0:item.game_name||item.title})}} onGame={onGame}/>}
             <Row><Button secondary compact label={copyText('Delete conversation: {v0}',{v0:item.title})} onPress={()=>setDeleting(item)}>{copyText('Delete conversation')}</Button></Row>
           </Card>)}
         </View>)}
@@ -274,7 +276,7 @@ function RequesterDetails({user}:{user:Requester}){
   </View>;
 }
 
-function ApprovalContext({item,onGame,compact=false}:{item:Partial<Proposal>;onGame:(id:string)=>void;compact?:boolean}){
+function ApprovalContext({item,onGame,compact=false}:{item:Partial<Proposal>;onGame:OpenGame;compact?:boolean}){
   const [show,setShow]=useState(false);
   const user=item.requester;
   const contact=user?.logins.map(login=>login.phone||login.emails?.[0]).find(Boolean)||user?.email;
@@ -287,12 +289,12 @@ function ApprovalContext({item,onGame,compact=false}:{item:Partial<Proposal>;onG
       <RequesterDetails user={user}/>
     </Dialog></>:<><Copy small muted>{copyText('Requested by')}</Copy><RequesterDetails user={user}/></>
     :item.requester===null&&<Copy small muted>{copyText('Requester unavailable')}</Copy>}
-    {item.game_id?<PlayLink game={{id:item.game_id,name:copyText('Existing game')+' · '+(item.game_name||item.game_id)}} onGame={onGame}/>
+    {item.game_id?<PlayLink game={{id:item.game_id,game_code:item.game_code,name:copyText('Existing game')+' · '+(item.game_name||item.game_id)}} onGame={onGame}/>
       :!!item.draft_name&&<Copy small selectable>{copyText('New game')} · {item.draft_name}</Copy>}
   </View>;
 }
 
-export function Approvals({selected,onSelect,onGame}:{selected:string;onSelect:(id:string)=>void;onGame:(id:string)=>void}){
+export function Approvals({selected,onSelect,onGame}:{selected:string;onSelect:(id:string)=>void;onGame:OpenGame}){
   const {p,openAccount}=useApp();
   const api=useMemo(()=>new PortalApi(p.baseUrl,()=>p.locale),[p.baseUrl,p.locale]);
   const [items,setItems]=useState<Proposal[]|null>(null);
@@ -360,7 +362,7 @@ export function Approvals({selected,onSelect,onGame}:{selected:string;onSelect:(
 
 function Thread({id,api,back,readable,onRemoved,approval,onGame,onNew}:{
   onNew?:(id:string)=>void;
-  onGame?:(id:string)=>void;
+  onGame?:OpenGame;
   id:string;api:PortalApi;back:()=>void;readable:boolean;onRemoved:()=>void;
   approval?:{busy:boolean;error:string;onDecide:(item:Proposal,decision:Decision)=>void};
 }){
@@ -416,7 +418,7 @@ function Thread({id,api,back,readable,onRemoved,approval,onGame,onNew}:{
           const page=await api.request<Progress&{items:Turn[];total:number;state:string}>('GET',path+'/events?after='+offset.current,undefined,p.account);
           if(!live)return;
           setState(page.state);
-          setProgress({game_id:page.game_id,game_name:page.game_name,build_stage:page.build_stage,too_long:page.too_long});
+          setProgress({game_id:page.game_id,game_code:page.game_code,game_name:page.game_name,build_stage:page.build_stage,too_long:page.too_long});
           offset.current+=page.items.length;
           if(page.items.length)setEvents(previous=>[...previous,...page.items]);
           if(!page.items.length||offset.current>=page.total)break;
@@ -485,7 +487,7 @@ function Thread({id,api,back,readable,onRemoved,approval,onGame,onNew}:{
     {!compact&&<Row><Button secondary compact onPress={back}>{copyText(approval?'Approvals':'Back to Build')}</Button>
       {detail&&!approval&&<SafetyReport reference={id}/>}</Row>}
     {approval&&detail&&onGame&&<ApprovalContext item={detail} onGame={onGame} compact/>}
-    {!approval&&!!gameId&&onGame&&<PlayLink game={{id:gameId,name:copyText('Play {v0}',{v0:progress.game_name||detail?.game_name||gameId})}} onGame={onGame}/>}
+    {!approval&&!!gameId&&onGame&&<PlayLink game={{id:gameId,game_code:progress.game_code||detail?.game_code,name:copyText('Play {v0}',{v0:progress.game_name||detail?.game_name||gameId})}} onGame={onGame}/>}
     {detail&&<Copy small muted testID="build-stage" accessibilityLiveRegion="polite">{ended?copyText('Conversation ended'):progress.build_stage?stageLabel(progress.build_stage):label(state||detail.state)}</Copy>}
   </View>} reply={detail&&!approval?{
     label: copyText(ended?'What would you like to do?':'Reply'), sendLabel: copyText(ended?'Start conversation':'Send reply'), value: draft, maxLength: 4000,

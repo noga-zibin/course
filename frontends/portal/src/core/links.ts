@@ -1,4 +1,5 @@
 export const publicPages = ['/privacy','/delete-account','/support','/terms','/child-safety','/game-index'] as const;
+export const gamePath = (codeOrId: string) => '/game/' + encodeURIComponent(codeOrId);
 export type PublicPage = {kind:'public'; id:typeof publicPages[number]; lang?:string};
 
 export type CommunityLink = {kind:'community'; id:string; playerCount?:number};

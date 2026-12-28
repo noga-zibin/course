@@ -431,6 +431,39 @@ def feedback_view(row):
             "milestones": legacy_milestones(row), "attachments": row.get("attachments", [])}
 
 
+def feedback_game_links(platform, items):
+    """Resolve current codes for both new and existing Build conversations."""
+    from game_platform.service import NotFoundError
+    codes = {}
+
+    def code_for(game_id):
+        if game_id not in codes:
+            try:
+                game = platform.get_game(game_id, include_code=False)
+                codes[game_id] = game.game_code if not game.deleted else None
+            except NotFoundError:
+                codes[game_id] = None
+        return codes[game_id]
+
+    def turn_links(turn):
+        if not turn.get("links"):
+            return turn
+        return {**turn, "links": [
+            {**link, "game_code": code} if (code := code_for(link["id"])) else link
+            for link in turn["links"]
+        ]}
+
+    result = []
+    for item in items:
+        if (game_id := item.get("game_id")) and (code := code_for(game_id)):
+            item = {**item, "game_code": code}
+        for field in ("items", "milestones"):
+            if field in item:
+                item = {**item, field: [turn_links(turn) for turn in item[field]]}
+        result.append(item)
+    return result
+
+
 def approval_requester(platform, identifier):
     # Resolve merges and deletions on read. Never reuse the submission snapshot
     # or serialize login subjects, grants or entire provider profiles.
@@ -927,16 +960,16 @@ def make_router(platform_dependency, automation_dependency, caller_dependency):
         if limit is not None or cursor:
             items, next_cursor = feedback_page(platform._store, user.id, limit or 10, cursor)
             return {"trusted": trusted, "owner": owner, "next_cursor": next_cursor,
-                    "items": [reporter_view(item) for item in items]}
+                    "items": feedback_game_links(platform, map(reporter_view, items))}
         return {"trusted": trusted, "owner": owner,
-                "items": [reporter_view(item) for item in platform._store.user_feedback(user.id)]}
+                "items": feedback_game_links(platform, map(reporter_view, platform._store.user_feedback(user.id)))}
 
     @router.get("/me/feedback/{identifier}")
     def feedback_detail(identifier: str, request: Request, platform=Depends(platform_dependency),
                         caller=Depends(caller_dependency)):
         user = identity(platform, caller)
         row = own_report(platform, user, identifier)
-        return reporter_view(feedback_view(row))
+        return feedback_game_links(platform, [reporter_view(feedback_view(row))])[0]
 
     @router.delete("/me/feedback/{identifier}")
     def delete_feedback(identifier: str, platform=Depends(platform_dependency), caller=Depends(caller_dependency)):
@@ -956,7 +989,7 @@ def make_router(platform_dependency, automation_dependency, caller_dependency):
         result = platform._store.feedback_events(identifier, after, user.id)
         if result is None:
             raise HTTPException(404, "Feedback not found")
-        return reporter_view(result)
+        return feedback_game_links(platform, [reporter_view(result)])[0]
 
     @router.get("/me/feedback/{identifier}/attachments/{message}/{index}", include_in_schema=False)
     def feedback_media(identifier: str, message: str, index: int, platform=Depends(platform_dependency),
@@ -998,7 +1031,7 @@ def make_router(platform_dependency, automation_dependency, caller_dependency):
             if identifier not in requesters:
                 requesters[identifier] = approval_requester(platform, identifier)
             items.append(approval_summary(row, requesters[identifier]))
-        return {"items": sorted(items, key=lambda row: (row["requested_at"], row["id"]))}
+        return {"items": feedback_game_links(platform, sorted(items, key=lambda row: (row["requested_at"], row["id"])))}
 
     @router.get("/me/feedback-approvals/{identifier}")
     def approval_detail(request: Request, identifier: str, platform=Depends(platform_dependency),
@@ -1008,7 +1041,7 @@ def make_router(platform_dependency, automation_dependency, caller_dependency):
         if not row or not awaiting_decision(row):
             raise HTTPException(404, "Pending approval not found")
         requester = approval_requester(platform, row.get("reporter_user_id"))
-        return {**feedback_view(row), **approval_summary(row, requester)}
+        return feedback_game_links(platform, [{**feedback_view(row), **approval_summary(row, requester)}])[0]
 
     @router.get("/me/feedback-approvals/{identifier}/events")
     def approval_events(request: Request, identifier: str, after: int = Query(0, ge=0),
@@ -1017,7 +1050,7 @@ def make_router(platform_dependency, automation_dependency, caller_dependency):
         result = platform._store.feedback_events(identifier, after, None, approval=True)
         if result is None:
             raise HTTPException(404, "Pending approval not found")
-        return result
+        return feedback_game_links(platform, [result])[0]
 
     @router.get("/me/feedback-approvals/{identifier}/attachments/{message}/{index}", include_in_schema=False)
     def approval_media(request: Request, identifier: str, message: str, index: int,

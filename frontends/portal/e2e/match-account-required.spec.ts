@@ -5,9 +5,13 @@ test('a game deep link requires login and resumes at the requested game',async({
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Account checks require a disposable loopback server.');
   const gameName=uniqueName('Account-required game');
   const game=await createGame(request,gameName);
+  const response=await request.get('/games/'+game);
+  expect(response.ok()).toBeTruthy();
+  const {game_code}=await response.json();
+  const gamePath='/game/'+game_code;
   const login=page.getByRole('dialog',{name:'Log in',exact:true});
   // Keep the navigation checkpoint on the signed-out dialog once startup finishes.
-  await page.goto(`/game/${game}`).then(()=>expect(login).toBeVisible());
+  await page.goto(gamePath).then(()=>expect(login).toBeVisible());
   for(const mode of ['play-computer','play-online','play-pass']){
     await expect(page.getByTestId(mode)).toHaveCount(0);
   }
@@ -35,7 +39,7 @@ test('a game deep link requires login and resumes at the requested game',async({
   await continueAsGuest.click()
     .then(()=>expect(destination).toBeVisible());
   await expect(login).toBeHidden();
-  await expect(page).toHaveURL(new RegExp(`/game/${game}$`));
+  await expect(page).toHaveURL(new RegExp(gamePath+'$'));
   await expect(destination).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('resumed-game-detail.png')});
   const invite=page.getByTestId('play-online').getByRole('button');

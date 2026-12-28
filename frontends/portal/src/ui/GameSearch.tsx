@@ -40,7 +40,7 @@ export function GameSearch({catalogStatus}: {catalogStatus?:string}){
     },Platform.OS==='web'?0:150);
   };
   const close=()=>{pendingSubmit.current=null;setExpanded(false);setActiveId(null);};
-  const choose=({game}:{game:Game})=>{close();void run(()=>openGame(game.id));};
+  const choose=({game}:{game:Game})=>{close();void run(()=>openGame(game.id,game.game_code));};
   const submit=()=>{
     if(!visible)return;
     const selected=gameSuggestionForSubmit(suggestions,activeId);

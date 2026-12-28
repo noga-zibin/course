@@ -46,7 +46,7 @@ import {readLocalUiTest} from './platform/legacy';
 import {chatReceipt,NotificationHistory,notificationIsForMatch,notificationTarget} from './core/notifications';
 import {latestGroupMatchId,ongoingGroupMatch} from './core/group-match';
 import {useReadNotifications} from './ui/useReadNotifications';
-import {playerLink,matchInvitePath,communityMatchPath,tournamentPath,inAppDestination,type CommunityLink,type PublicPage,type TournamentLink} from './core/links';
+import {playerLink,gamePath,matchInvitePath,communityMatchPath,tournamentPath,inAppDestination,type CommunityLink,type PublicPage,type TournamentLink} from './core/links';
 import {callbackCode} from './platform/browser-login-protocol';
 import {subscribeAuthHandoff, takeStoredAuthResponse, takeOAuthLinkResult, takeMuseReviewResult} from './platform/auth-handoff';
 import {takeGoogleRedirect} from './platform/google-redirect';
@@ -233,11 +233,15 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
     setFriendCode('');setFriend('');setChat('');
   };
   const navigate = (next: Screen) => {showScreen(next);pageHistory.write(portalPath(next));};
-  const openGame = async (id: string, record=true) => {
+  const openGame = async (id: string, code?: string, mode?: 'push'|'initial'|'restore') => {
     clearInvite();closeMatchChat();onCloseMatchMenu();
+    const epoch=navigation.current;
     setScreen('games');
-    if(record)pageHistory.write(`/game/${encodeURIComponent(id)}`);
-    await p.actions.selectGame(id);
+    if(code)pageHistory.write(gamePath(code));
+    const game=await p.actions.selectGame(id,mode!==undefined);
+    if(epoch!==navigation.current||!game)return;
+    const canonical=game.game_code||code||game.id;
+    if(canonical!==code)pageHistory.write(gamePath(canonical),!!code||mode==='initial'||mode==='restore');
   };
   const writeMatchRoute=(id:string,code?:string|null,replace=false)=>{
     const path=Platform.OS==='web'&&code?matchInvitePath(code):null;
@@ -444,13 +448,11 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
     const encoded=encodeURIComponent(id);
     const path=kind==='community'?communityMatchPath(id,target.playerCount)
       :kind==='tournament'?tournamentPath(id,target.edition,target.tier)
-      :kind==='game'?'/game/'+encoded
       :kind==='invite'?matchInvitePath(id)||'/invite/'+encoded
       :kind==='user'?'/user/'+encoded
       :kind==='screen'?portalPath(id)
       :kind==='rematch'?matchPath(id):portalPath(kind+'='+encoded);
-    if(mode==='push'||mode==='initial'&&Platform.OS!=='web')pageHistory.write(path,mode==='initial');
-    else if(Platform.OS==='web'&&kind==='game')pageHistory.write(path,true);
+    if(kind!=='game'&&(mode==='push'||mode==='initial'&&Platform.OS!=='web'))pageHistory.write(path,mode==='initial');
 
     if(kind==='community'){
       clearInvite();
@@ -462,7 +464,7 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
       setTournament(target);
     }else if(kind==='invite')await openInvite(id,false,false);
     else if(kind==='match'||kind==='rematch')await openMatch(id,undefined,false);
-    else if(kind==='game')await openGame(id,false);
+    else if(kind==='game')await openGame(id,undefined,mode);
     else {
       showScreen(kind==='screen'?id:kind==='feedback'||kind==='approvals'?kind:'chats');
       if(kind==='feedback'||kind==='approvals')setFeedbackId(id);
@@ -954,9 +956,9 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
       : Store ? <Store key={chatScope}/>
       : screen==='daily-seed' ? <destinations.DailySeedPage/>
       : screen==='streak' ? <destinations.DailyPanel/>
-      : Build ? <Build onGame={id=>void openGame(id)} selected={screen==='feedback'?feedbackId:''} onSelect={openFeedback} readable={destinationVisible} key={JSON.stringify([p.baseUrl,p.account?.id])}/>
+      : Build ? <Build onGame={(id,code)=>void run(()=>openGame(id,code))} selected={screen==='feedback'?feedbackId:''} onSelect={openFeedback} readable={destinationVisible} key={JSON.stringify([p.baseUrl,p.account?.id])}/>
       : Analytics ? <Analytics key={chatScope}/>
-      : Approvals ? <Approvals onGame={id=>void openGame(id)} selected={feedbackId} onSelect={openApproval} key={JSON.stringify([p.baseUrl,p.account?.id])}/>
+      : Approvals ? <Approvals onGame={(id,code)=>void run(()=>openGame(id,code))} selected={feedbackId} onSelect={openApproval} key={JSON.stringify([p.baseUrl,p.account?.id])}/>
       : Leaderboard ? <Leaderboard/>
       : Record ? <Record/>
       : screen==='chats' ? chatView

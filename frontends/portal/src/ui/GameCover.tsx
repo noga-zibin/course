@@ -1,4 +1,4 @@
-import React,{createContext,useContext,useMemo,useSyncExternalStore} from 'react';
+import React,{createContext,useContext,useEffect,useMemo,useSyncExternalStore} from 'react';
 import {Image,Platform,StyleSheet,View} from 'react-native';
 import {parse,SvgAst} from 'react-native-svg';
 import {diagnosticPath,recordDiagnosticLog} from '../core/diagnostics';
@@ -55,6 +55,17 @@ export class CatalogCovers extends CoverQueue {
 
 export const CoversContext = createContext<CatalogCovers | null>(null);
 
+export function GameDetailCover({uri,label,height}:{uri:string;label:string;height:number}) {
+  const covers = useMemo(() => new CatalogCovers(), [uri]);
+  useEffect(() => {
+    covers.row('game-detail', () => [{key:uri,visible:true,load:signal => covers.load(uri,signal,true)}]);
+    return () => covers.close();
+  }, [covers,uri]);
+  return <CoversContext.Provider value={covers}>
+    <GameCover uri={uri} label={label} height={height}/>
+  </CoversContext.Provider>;
+}
+
 export function GameCover({uri,label,height}:{uri?:string;label:string;height?:number}) {
   const covers = useContext(CoversContext)!;
   const image = useSyncExternalStore(listener => covers.subscribe(uri,listener), () => covers.image(uri));
@@ -64,11 +75,11 @@ export function GameCover({uri,label,height}:{uri?:string;label:string;height?:n
     catch { if (uri) recordDiagnosticLog('warn','game_cover_load_failed',diagnosticPath(uri)); return null; }
   },[image,uri]);
   // The default box is the catalog card's 132-tall cover. A caller may pass a
-  // shorter height for a compact thumbnail (same art, same queue); the width
+  // custom height for a thumbnail or a detail page; the width
   // still comes from the parent.
   // Copy's normal 23-point line clips the upper half of a 44-point
   // diamond in native Text. Scale the line with the thumbnail glyph.
-  const fontSize = height===undefined ? 44 : Math.max(16,Math.round(44*height/132));
+  const fontSize = height===undefined ? 44 : Math.min(44,Math.max(16,Math.round(44*height/132)));
   return <View style={height===undefined?styles.cover:[styles.cover,{height}]}>
     {Platform.OS === 'web' && image
       ? <Image source={{uri:image}} style={StyleSheet.absoluteFill} resizeMode="contain" accessibilityLabel={label}/>
