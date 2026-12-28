@@ -315,6 +315,18 @@ test('empty fitted board space does not scroll or pan and retains real piece tap
   await page.screenshot({path:info.outputPath('fitted-after-tap.png')});
 });
 
+test('the computer card explains the mark assignment before starting Tic-Tac-Toe',async({page,request})=>{
+  const hint='You are randomly assigned X or O. X goes first.';
+  const id=await createGame(request,uniqueName('Tic-Tac-Toe'),{matchDisplay:{computer_setup_hint:{en:hint}}});
+  await loginAs(page,await account(request,'Computer player'));
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(`/portal#game=${id}`);
+  const card=page.getByTestId('play-computer');
+  await expect(card.getByText(hint,{exact:true})).toBeVisible();
+  await expect(card.getByText(/seat is chosen randomly/)).toHaveCount(0);
+  await expect(card.getByRole('button',{name:'Play against the computer',exact:true})).toBeEnabled();
+});
+
 test('the address bar shares a multiplayer lobby and keeps the same link after play starts',async({page,request,browser,baseURL},info)=>{
   const user=await account(request,'Reload player'),created=await game(request,uniqueName('Reload game'));
   await loginAs(page,user);

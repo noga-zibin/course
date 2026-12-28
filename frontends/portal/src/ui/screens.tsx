@@ -15,7 +15,7 @@ import {GameCardRating, GameRating} from './GameVote';
 import {GameLeaderboard} from './Daily';
 import {visibleErrorMessage} from '../core/account-scope';
 import {ApiError, OfflineReadError} from '../core/api';
-import {copyText,getDirection,moveCountLabel,playerCountLabel,playerText,tokenCountLabel} from '../platform/i18n';
+import {copyText,getDirection,getLocale,moveCountLabel,playerCountLabel,playerText,tokenCountLabel} from '../platform/i18n';
 import React, {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState} from 'react';
 import {FlatList, Platform, Pressable, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {categoryKey, CAROUSEL_PAGE_SIZE} from '../core';
@@ -353,6 +353,8 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
   const columns=width>=1160?4:width>=600?2:1;
   const modeCard=columns>1?s.modeCard:undefined;
   const computerTitle=copyText('Play against the computer');
+  const computerHints=game.match_display?.computer_setup_hint;
+  const computerHint=computerHints?.[getLocale()]??computerHints?.en;
   const multiplayerTitle=copyText('Multiplayer');
   const passTitle=t('ui.practice.pass','Pass and play');
   const inviteLabel=copyText('Invite your friends to play');
@@ -404,9 +406,11 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
     else return run(()=>start(mode));
   };
   const modes=[
-    computerAllowed&&!solo&&<Card key="computer" testID="play-computer" style={modeCard}><Title small>{computerTitle}</Title><Copy muted>{players===2
-      ? copyText('Play against one computer opponent. Your match is saved to your account, and your seat is chosen randomly.')
-      : copyText('A match against computers, saved to your account. Your seat is chosen randomly.')}</Copy>
+    computerAllowed&&!solo&&<Card key="computer" testID="play-computer" style={modeCard}><Title small>{computerTitle}</Title>
+        {computerHint ? <><Copy muted>{computerHint}</Copy><Copy muted>{copyText('A game saved to your account.')}</Copy></>
+          : <Copy muted>{players===2
+            ? copyText('Play against one computer opponent. Your match is saved to your account, and your seat is chosen randomly.')
+            : copyText('A match against computers, saved to your account. Your seat is chosen randomly.')}</Copy>}
         {!p.network&&!game.server_code&&<Copy small muted>{copyText('Connect once to download this game before playing offline.')}</Copy>}
         <View style={s.modeAction}><Button disabled={Boolean(starting)} onPress={()=>chooseMode('computer')}>{computerTitle}</Button></View>
     </Card>,

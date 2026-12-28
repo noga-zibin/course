@@ -130,6 +130,12 @@ class MatchDisplay(DisplayOptions):
     show_destinations: bool = False
     destinations_from_version: int | None = Field(default=None, ge=1)
     instructions_piece: Key | None = None
+    computer_setup_hint: dict[
+        Key, Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=240)]
+    ] = Field(default_factory=dict, max_length=16, description=(
+        "Short game-specific instructions shown before starting a computer match, keyed by locale. "
+        "Explain how the player is assigned a role and who moves first. Use 'en' as the fallback."
+    ))
     menu_action: Key | None = Field(
         default=None,
         description=("Scene button ID to show in the live Portal Match menu. In full-screen focus a fixed-frame "
