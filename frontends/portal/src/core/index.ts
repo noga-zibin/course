@@ -2430,10 +2430,10 @@ export class PortalStore {
           status: error instanceof ApiError ? error.status : undefined,
         });
       }
-      // An attempted pass can also make no progress during server backoff.
-      // Throttle automatic retries without discarding the previous failure.
+      // A skipped conflict may be resolved before the next refresh. Only
+      // back off after an error, leaving newly eligible saves ready to upload.
       const madeProgress = this.state.pending < count;
-      if (!madeProgress || failures.length) attempt.retryAfter = Date.now() + 10_000;
+      if (failures.length) attempt.retryAfter = Date.now() + 10_000;
       if (this.state.pending > this.state.blockedSaves && failures.length) {
         this.patch({saveSyncIssue: storageFailed ? 'storage' : 'retry'});
       } else if (madeProgress || this.state.pending === this.state.blockedSaves) {
