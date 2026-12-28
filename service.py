@@ -1962,15 +1962,12 @@ class GamePlatform:
                 user = replace(user, token_balance=user.token_balance + amount,
                                unminted_reward_tokens=0, updated_at=self._clock())
                 self._store.put_user(user)
-        # Shared test wallets can start empty and must stay empty across sign-ins.
-        if any(link.kind == "review" for link in user.linked_accounts):
+        amount = core_rewards.daily_login_grant_amount(user)
+        first = not user.verified_login_bonus_granted
+        today = self._utc_today().isoformat()
+        if not amount or not first and user.last_token_grant_day and user.last_token_grant_day >= today:
             return user
         issued = core_rewards.lifetime_free_tokens_issued(user)
-        first = not user.verified_login_bonus_granted
-        today = self._clock().astimezone(dt.timezone.utc).date().isoformat()
-        if issued >= 100 or not first and user.last_token_grant_day and user.last_token_grant_day >= today:
-            return user
-        amount = min(10, 100 - issued)
         self._record_token_movement(
             user, amount, reason="sign_in_bonus" if first else "daily_login",
         )
@@ -8789,11 +8786,10 @@ class GamePlatform:
             }
             issued = core_rewards.lifetime_free_tokens_issued(user)
             utc_today = now.astimezone(dt.timezone.utc).date().isoformat()
-            can_claim = bool(
-                user.linked_accounts and not any(link.kind == "review" for link in user.linked_accounts)
-                and issued < core_rewards.DAILY_GRANT_LIFETIME_CAP
-                and (not user.verified_login_bonus_granted
-                     or not user.last_token_grant_day or user.last_token_grant_day < utc_today))
+            grant_amount = core_rewards.daily_login_grant_amount(user)
+            can_claim = bool(grant_amount and (
+                not user.verified_login_bonus_granted
+                or not user.last_token_grant_day or user.last_token_grant_day < utc_today))
             return {
                 "day": today,
                 "token_balance": user.token_balance,
@@ -8806,6 +8802,7 @@ class GamePlatform:
                 "daily_grant": {
                     "amount": core_rewards.DAILY_GRANT_TOKENS,
                     "can_claim": can_claim,
+                    "can_earn_full_grant": grant_amount == core_rewards.DAILY_GRANT_TOKENS,
                     "lifetime_issued": issued,
                     "lifetime_cap": core_rewards.DAILY_GRANT_LIFETIME_CAP,
                 },

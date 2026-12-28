@@ -991,7 +991,8 @@ def test_review_aliases_have_separate_wallets_and_never_link(monkeypatch):
         assert seeded.is_tester
         assert seeded.token_balance == seeded.free_tokens_granted == expected[key]
         assert platform.claim_daily_login(caller_id=seeded.id).token_balance == expected[key]
-        assert not platform.daily_panel(caller_id=seeded.id)["daily_grant"]["can_claim"]
+        grant = platform.daily_panel(caller_id=seeded.id)["daily_grant"]
+        assert not grant["can_claim"] and not grant["can_earn_full_grant"]
         logins.append(seeded)
         remaining = max(0, expected[key] - 1)
         platform._store.put_user(replace(seeded, token_balance=remaining))

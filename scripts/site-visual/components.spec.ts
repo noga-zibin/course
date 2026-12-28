@@ -7,7 +7,7 @@ test.beforeEach(({page})=>{
 });
 for(const [state,text] of Object.entries({
   guest:'Log in to see your streak',loading:'Loading…',error:'Daily progress unavailable',
-  offline:'Offline',ready:'Daily grant ready',claimed:'is not available right now',
+  offline:'Offline',ready:'Daily grant ready',claimed:'42 tokens',
   boundary:'Reload the screen',graphics:'remaining',
 })){
   test('component states · '+state,async({page,baseURL})=>{
@@ -15,6 +15,7 @@ for(const [state,text] of Object.entries({
     await page.goto('/portal?visual-case='+state);
     await expect(page.getByTestId('visual-case')).toContainText(text);
     if(state==='ready')await expect(page.getByText('Allow and send',{exact:true})).toHaveCount(0);
+    if(state==='claimed')await expect(page.getByText(/Daily grant|Come back another day/)).toHaveCount(0);
     if(state==='ready'||state==='claimed'){
       await expect(page.getByText('Streak milestones',{exact:true})).toBeVisible();
       const reward=state==='ready'?page.getByRole('button',{name:'Claim',exact:true}):page.getByText('Claimed',{exact:true});

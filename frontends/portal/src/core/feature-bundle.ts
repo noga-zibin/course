@@ -37,7 +37,7 @@ export interface DailyPanelData {
   token_balance: number;
   unminted_reward_tokens: number;
   streak: {count: number; best: number; last_play_day: string | null};
-  daily_grant: {amount: number; can_claim: boolean; lifetime_issued: number; lifetime_cap: number};
+  daily_grant: {amount: number; can_claim: boolean; can_earn_full_grant: boolean; lifetime_issued: number; lifetime_cap: number};
   challenges: DailyChallenge[];
 }
 

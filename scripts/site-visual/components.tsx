@@ -46,7 +46,7 @@ const context={
       async dailyPanel(){
         if(state==='loading')return new Promise(()=>{});
         if(state==='offline'||state==='error')throw Error('Daily progress unavailable');
-        return {token_balance:42,daily_grant:{can_claim:state==='ready',amount:10},
+        return {token_balance:42,daily_grant:{can_claim:state==='ready',can_earn_full_grant:state==='ready',amount:10},
           challenges:[{id:'one',name:'Make a move',progress:1,target:1,completed:true},
             {id:'two',name:'Finish two games',progress:1,target:2,reward:3}]};
       },

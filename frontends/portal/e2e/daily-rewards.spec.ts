@@ -46,6 +46,8 @@ test('a retained verified session claims a real daily reward once and retains it
   await page.reload().then(()=>waitForAccountCatalog(page));await expectBalance(page,20,'after-focus');
   expect(claims).toHaveLength(1);
   expect(await profile(request,user)).toMatchObject({token_balance:20,free_tokens_granted:20,last_token_grant_day:new Date().toISOString().slice(0,10)});
+  await selectDrawerItem(page,'streak');
+  await expect(page.getByTestId('daily-panel').getByText('Come back another day for 10 more tokens.')).toBeVisible();
 });
 
 test('a retained guest session receives no daily reward or daily claim requests',async({page,request})=>{
@@ -55,6 +57,10 @@ test('a retained guest session receives no daily reward or daily claim requests'
   await page.reload().then(()=>waitForAccountCatalog(page));await expectBalance(page,0,'reload');
   await page.reload().then(()=>waitForAccountCatalog(page));await expectBalance(page,0,'second-reload');expect(claims).toHaveLength(0);
   expect(await profile(request,user)).toMatchObject({token_balance:0,free_tokens_granted:0,is_verified:false});
+  await selectDrawerItem(page,'streak');
+  const panel=page.getByTestId('daily-panel');
+  await expect(panel.getByText('0 tokens',{exact:true})).toBeVisible();
+  await expect(panel.getByText(/Daily grant|Come back another day/)).toHaveCount(0);
 });
 
 test('My record only fetches account data when signed in', async ({page, request}) => {

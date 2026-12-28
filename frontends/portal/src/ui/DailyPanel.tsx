@@ -33,7 +33,7 @@ export function DailyPanel() {
     return () => {
       current = false;
     };
-  }, [accountId, p.baseUrl, p.network, revision]);
+  }, [accountId, p.baseUrl, p.network, p.account?.free_tokens_granted, p.account?.last_token_grant_day, revision]);
 
   let content: React.ReactNode;
   if (!p.account) {
@@ -48,12 +48,13 @@ export function DailyPanel() {
   } else if (!panel) {
     content = <Copy muted>{copyText('Loading…')}</Copy>;
   } else {
+    const grant = panel.daily_grant;
     content = <>
       <Row style={s.summaryRow}>
         <Copy small muted>{panel.token_balance===1 ? copyText('1 token') : copyText('{tokens} tokens', {tokens: panel.token_balance})}</Copy>
-        <Copy small muted>{panel.daily_grant.can_claim
-          ? copyText('Daily grant ready: {amount} tokens', {amount: panel.daily_grant.amount})
-          : copyText('Daily grant of {amount} tokens is not available right now', {amount: panel.daily_grant.amount})}</Copy>
+        {grant.can_earn_full_grant && <Copy small muted>{grant.can_claim
+          ? copyText('Daily grant ready: {amount} tokens', {amount: grant.amount})
+          : copyText('Come back another day for {amount} more tokens.', {amount: grant.amount})}</Copy>}
       </Row>
       <View style={s.challenges}>
         {panel.challenges.map(challenge => <Row key={challenge.id} style={s.challenge}>

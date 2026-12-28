@@ -70,11 +70,18 @@ def test_daily_grant_never_doubles_across_paths():
     user = _verified(platform, "bob")
     # The lazy verified-login grant and POST /auth/daily-login share one path:
     # claiming twice on the same day pays once, 10 tokens, cap bookkeeping intact.
+    initial = platform.daily_panel(caller_id=user.id)["daily_grant"]
+    assert initial["can_claim"] and initial["can_earn_full_grant"]
     first = platform.claim_daily_login(caller_id=user.id)
     second = platform.claim_daily_login(caller_id=user.id)
     assert first.token_balance == second.token_balance == 10
     grants = [m for m in store.list_token_movements(limit=100) if m.amount > 0]
     assert len(grants) == 1
+    for issued, full_grant in ((10, True), (90, True), (95, False), (100, False)):
+        store.put_user(replace(second, free_tokens_granted=issued))
+        status = platform.daily_panel(caller_id=user.id)["daily_grant"]
+        assert not status["can_claim"]
+        assert status["can_earn_full_grant"] == full_grant
 
 
 def test_finish_updates_stats_and_mints_win_and_challenge_rewards():
