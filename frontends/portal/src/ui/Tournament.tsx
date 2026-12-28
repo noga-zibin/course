@@ -400,7 +400,7 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
             {game.winner&&game.result&&game.result!=='win'&&finished[game.result]&&
               <Copy muted small>{copyText(finished[game.result])}</Copy>}
             {canCheckIn&&
-              <Button compact disabled={checkingIn||!p.network} onPress={()=>void ready(game)}>{copyText('Check in')}</Button>}
+              <Button compact disabled={checkingIn||!p.network} onPress={()=>void ready(game)}>{copyText('I’m ready')}</Button>}
             {(!game.ready_by||game.checked_in)&&game.result!=='missing'&&game.result!=='no_show'&&
               <Button compact secondary onPress={()=>watch(game.code)}>
                 {copyText(!game.result&&pair.yours?'Open match':replay?'Watch replay':'Watch match')}</Button>}

@@ -131,7 +131,7 @@ test('ten signed-in players complete a four-day tournament',async({browser,baseU
           await expect(notice).toBeVisible();
           await notice.click();
           await expect(page.getByTestId('tournament-page')).toBeVisible();
-          await expect(page.getByRole('button',{name:'Check in',exact:true})).toHaveCount(0);
+          await expect(page.getByRole('button',{name:'I’m ready',exact:true})).toHaveCount(0);
         }
         await at(start);
         const opening=(await bracket()).rounds[day].pairs;
@@ -142,7 +142,7 @@ test('ten signed-in players complete a four-day tournament',async({browser,baseU
           const player=opening.find(pair=>pair.bye)!.players[0];
           const card=await open(player);
           await expect(card.getByText('Advanced with a bye',{exact:true}).first()).toBeVisible();
-          await expect(card.getByRole('button',{name:'Check in',exact:true})).toHaveCount(0);
+          await expect(card.getByRole('button',{name:'I’m ready',exact:true})).toHaveCount(0);
           await capture(pageFor(player),'first-round-bye');
         }
         for(const pair of pairs){
@@ -159,7 +159,7 @@ test('ten signed-in players complete a four-day tournament',async({browser,baseU
               await page.setViewportSize({width:393,height:852});
               await page.goto('/portal');
               const reminder=page.getByTestId('tournament-reminder');
-              const checkIn=reminder.getByRole('button',{name:'Check in',exact:true});
+              const checkIn=reminder.getByRole('button',{name:'I’m ready',exact:true});
               await expect(checkIn).toBeInViewport({ratio:1});
               await capture(page,'check-in');
               const [response]=await Promise.all([
@@ -175,7 +175,7 @@ test('ten signed-in players complete a four-day tournament',async({browser,baseU
               await reminder.getByRole('button',{name:'Open match',exact:true}).click();
             }else{
               const card=await open(name);
-              await card.getByRole('button',{name:'Check in',exact:true}).click();
+              await card.getByRole('button',{name:'I’m ready',exact:true}).click();
             }
             await expect(page).toHaveURL(new RegExp('/match/'+game.code+'$'));
             await at(now);

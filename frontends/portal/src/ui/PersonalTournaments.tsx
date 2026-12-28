@@ -188,7 +188,7 @@ export function TournamentReminder({data,matchId,tournamentId,openTournament,ope
           if(match?.status==='ongoing'||match?.checked_in)return openMatch(match.code);
           openTournament(row.code,row.tier,row.id);
         }}>
-        {copyText(canCheckIn?'Check in':match?'Open match':'Go to tournament')}
+        {copyText(canCheckIn?'I’m ready':match?'Open match':'Go to tournament')}
       </Button>
       {reminders.length>1&&<Button compact secondary onPress={openMatches}>{copyText('Matches')}</Button>}
     </Row>
@@ -247,7 +247,7 @@ function TournamentCard({row,past,onOpenMatch,onLeave,leaving,data}:{row:Persona
         disabled={canCheckIn&&(!p.network||Boolean(data?.checkIn&&!data.checkIn.error))}
         busy={Boolean(canCheckIn&&checkIn&&!checkIn.error)}
         onPress={()=>canCheckIn?data?.checkInMatch(row):onOpenMatch(current.code)}>
-        {copyText(canCheckIn?'Check in':'Open match')}</Button>}
+        {copyText(canCheckIn?'I’m ready':'Open match')}</Button>}
       <Button compact secondary={!!current||past} onPress={open}>{copyText(row.eliminated_round?'View bracket':'Tournament details')}</Button>
       {onLeave&&<Button compact secondary disabled={!p.network||leaving} onPress={onLeave}>
         {copyText('Leave tournament and refund {v0} tokens',{v0:row.entry_tokens})}

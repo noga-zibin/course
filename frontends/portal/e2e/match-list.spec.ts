@@ -42,7 +42,7 @@ test('the phone tournament reminder confirms check-in before the list refreshes'
     // The reminder can arrive while the Games catalog is still loading.
     await page.goto('/portal').then(()=>page.getByTestId('daily-seed-play').waitFor());
     const reminder=page.getByTestId('tournament-reminder');
-    const checkIn=reminder.getByRole('button',{name:'Check in',exact:true});
+    const checkIn=reminder.getByRole('button',{name:'I’m ready',exact:true});
     await expect(checkIn).toBeInViewport({ratio:1});
     const deadline=reminder.getByText(/^Check in by /);
     await expect(deadline).toBeInViewport({ratio:1});
