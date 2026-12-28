@@ -612,6 +612,19 @@ def test_ios_header_alone_cannot_confirm_loaded_cards(key):
             assert notice.stale_chat_frame(key, full), path
 
 
+@pytest.mark.parametrize("size", screens.LAYOUTS)
+def test_ios_ranked_result_rejects_stale_daily_challenge_actions(size):
+    module = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
+    notice = module_from_spec(module)
+    module.loader.exec_module(notice)
+    _, _, width, height, scale, _ = screens.LAYOUTS[size]
+    for key in ("today-ranked", "today-started", "today-not_played"):
+        path = screens.ROOT / "approved" / size / "ios" / (key + ".webp")
+        with Image.open(path) as image:
+            full = image.resize((width*scale, height*scale), Image.Resampling.NEAREST)
+            assert notice.ranked_result_visible(full) == (key == "today-ranked"), path
+
+
 @pytest.mark.parametrize('screen', ['record', 'platform-saved-record'])
 def test_ios_achievements_requires_painted_progress(screen):
     module = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")

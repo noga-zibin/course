@@ -153,12 +153,16 @@ def daily_standings_visible(image, yesterday):
 
 
 def ranked_result_visible(image):
-    # The loading card has the lime Daily Challenge heading but no
-    # filled Share result button below it.
+    # The ranked card has a compact Share result button. A stale card can
+    # paint a wider Play or Resume button in the same action row.
     scale = {1179: 3, 1640: 2, 2752: 2}.get(image.width, 1)
-    area = image.crop((0, 290*scale, 280*scale, 370*scale)).convert('RGB')
-    area = area.resize((280, 80), Image.Resampling.NEAREST)
-    return sum(g > 180 and g > r and g > 2*b for r,g,b in area.getdata()) > 1500
+    area = image.crop((0, 290*scale, 340*scale, 370*scale)).convert('RGB')
+    area = area.resize((340, 80), Image.Resampling.NEAREST)
+    row_widths = [
+        sum(g > 180 and g > r and g > 2*b for r,g,b in area.crop((0, y, area.width, y+1)).getdata())
+        for y in range(area.height)
+    ]
+    return 95 <= max(row_widths) <= 125 and sum(row_widths) > 1500
 
 
 def catalog_challenge_visible(image):
