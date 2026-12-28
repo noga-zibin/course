@@ -217,7 +217,7 @@ def aggregate(rows, metric, dimension, start, end):
 
 
 class Analytics:
-    def __init__(self, clock=time.time):
+    def __init__(self, clock=time.time, *, load_web_funnel=None):
         self.clock = clock
         self.sketch_key = secrets.token_bytes(32)
         self.lock = threading.Lock()
@@ -229,7 +229,7 @@ class Analytics:
         self.account_worker = None
         self.storage = None
         self.load_accounts = None
-        self.load_web_funnel = None
+        self.load_web_funnel = load_web_funnel
         self.reports = {}
         self.readers = concurrent.futures.ThreadPoolExecutor(max_workers=2, thread_name_prefix="analytics-read")
         self.pending = set()

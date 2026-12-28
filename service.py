@@ -6144,9 +6144,12 @@ class GamePlatform:
             game = self._store.get_game_version(match.game_id, match.game_version)
             if game is None or not game.server_code:
                 raise ConflictError("the match's game has no server code")
-            return self._make_move(
+            saved = self._make_move(
                 match, game, seat=seat, caller_id=caller_id, move=move
             )
+            if match.community_match:
+                web_funnel.match_started(self._store, user, saved.updated_at)
+            return saved
 
     def _make_move(
         self,

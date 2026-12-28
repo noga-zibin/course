@@ -2,10 +2,13 @@
 import datetime as dt
 import uuid
 from dataclasses import replace
+from typing import cast
 
 import pytest
+from fastapi import FastAPI
 
 from game_platform.portal_analytics import Analytics, FirestoreMinutes, LocalMinutes, WEEK, sketch_key, summarize
+from game_platform.store import Store
 from game_platform.tests.fake_firestore import FakeClient, query_store
 from game_platform.tests.helpers import Api
 from game_platform.tests.test_single_player_cloud import snapshot, sync
@@ -16,9 +19,9 @@ WEB = ("web", "CA", "regular")
 
 @pytest.mark.parametrize("firestore", [False, True])
 def test_website_funnel_counts_first_arrivals_and_conversions_by_cohort(firestore):
-    api = Api(store=query_store("website_funnel") if firestore else None)
+    api = Api(store=cast(Store, query_store("website_funnel")) if firestore else None)
     store = api.platform._store
-    analytics = api.client.app.state.analytics
+    analytics = cast(FastAPI, api.client.app).state.analytics
     now = analytics.minute * 60
     analytics.clock = lambda: now
     api.platform._clock = lambda: dt.datetime.fromtimestamp(now, dt.UTC)

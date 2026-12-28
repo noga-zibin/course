@@ -4159,9 +4159,8 @@ def create_app(
     observability.set_current(monitor)
     app.state.public_base_url = public_base_url
     app.state.started_at = time.monotonic()
-    app.state.analytics = portal_analytics.Analytics()
-    app.state.analytics.load_web_funnel = lambda start, end, now: web_funnel.report(
-        app.state.platform._store, start, end, now)
+    app.state.analytics = portal_analytics.Analytics(load_web_funnel=lambda start, end, now: web_funnel.report(
+        app.state.platform._store, start, end, now))
     app.state.platform._store.acquisition = app.state.analytics.acquisition
     app.state.auth_config = auth_config if auth_config is not None else AuthConfig()
     app.state.platform._apple_oauth_config = app.state.auth_config.oauth.get("apple")
