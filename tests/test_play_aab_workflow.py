@@ -13,8 +13,8 @@ WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/play-aab.yml
 PASSWORD = "synthetic password: = # & \\ only-for-tests"
 
 
-def step(name):
-    lines = WORKFLOW.read_text().splitlines()
+def step(name, workflow=WORKFLOW):
+    lines = workflow.read_text().splitlines()
     start = lines.index("      - name: " + name)
     start = next(i for i in range(start, len(lines)) if lines[i] == "        run: |") + 1
     body = []
@@ -23,6 +23,27 @@ def step(name):
             break
         body.append(line[10:] if line else "")
     return "\n".join(body)
+
+
+@pytest.mark.parametrize(("connected", "run_id", "digest", "error"), [
+    ("true", "123", "a" * 64, "Connected launch requires a Play-signed APK"),
+    ("false", "", "a" * 64, "require both a run ID and a SHA-256 digest"),
+    ("false", "123", "", "require both a run ID and a SHA-256 digest"),
+    ("false", "123", "a" * 64, None),
+    ("true", "", "", None),
+    ("false", "", "", None),
+])
+def test_play_delivery_smoke_keeps_aab_diagnostics_offline(connected, run_id, digest, error):
+    workflow = WORKFLOW.with_name("play-delivered-smoke.yml")
+    result = subprocess.run(["bash", "-c", step("Validate smoke mode", workflow)],
+                            env={**os.environ, "CONNECTED_LAUNCH": connected,
+                                 "AAB_RUN_ID": run_id, "AAB_SHA256": digest},
+                            capture_output=True, text=True)
+    if error:
+        assert result.returncode == 1
+        assert error in result.stderr
+    else:
+        assert result.returncode == 0, result.stderr
 
 
 @pytest.fixture

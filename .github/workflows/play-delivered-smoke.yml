@@ -33,6 +33,23 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 28
     steps:
+      - name: Validate smoke mode
+        env:
+          CONNECTED_LAUNCH: ${{ inputs.connected_launch }}
+          AAB_RUN_ID: ${{ inputs.aab_run_id }}
+          AAB_SHA256: ${{ inputs.aab_sha256 }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$AAB_RUN_ID" || -n "$AAB_SHA256" ]]; then
+            if [[ "$CONNECTED_LAUNCH" == true ]]; then
+              echo 'Connected launch requires a Play-signed APK. AAB diagnostics run offline.' >&2
+              exit 1
+            fi
+            if [[ ! "$AAB_RUN_ID" =~ ^[0-9]+$ || ! "$AAB_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+              echo 'AAB diagnostics require both a run ID and a SHA-256 digest.' >&2
+              exit 1
+            fi
+          fi
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.source_revision }}
@@ -51,7 +68,6 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
         run: |
           set -euo pipefail
-          [[ "$AAB_SHA256" =~ ^[0-9a-f]{64}$ ]]
           printf '%s  %s\n' "$AAB_SHA256" BuildPlay.aab | sha256sum -c -
           umask 077
           cd "$RUNNER_TEMP"
