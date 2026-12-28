@@ -696,8 +696,18 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
             raise ReviewResultError("Delegated platform review requested an owner decision")
         if (verifying_approved_proposal and result["state"] == "pending_owner"
                 and result["commit"] in ("", commit)):
-            result.update(state="pending_verification", scope="substantial", commit=commit,
-                          message="", changes_summary=result["changes_summary"] or row.get("changes_summary") or "")
+            if result["commit"]:
+                result.update(state="pending_verification", scope="substantial", message="",
+                              changes_summary=result["changes_summary"] or row.get("changes_summary") or "")
+            else:
+                # Keep the inherited revision available for investigation without treating it as the fix.
+                result.update(
+                    state="pending", scope="no_change",
+                    message="The remaining live checks are pending with our team.",
+                    next_steps=(f"Confirm whether the previously tracked revision {commit} changed the "
+                                "reported behavior before restoring release tracking. "
+                                + result["next_steps"]),
+                )
         if automatic_approval and result["state"] == "pending_owner":
             published = result["commit"] or (commit if row.get("feedback_state") == "pending_verification" else "")
             if published:

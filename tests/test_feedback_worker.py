@@ -800,9 +800,12 @@ def test_automatic_proposal_keeps_published_fix_when_reviewer_requests_more_appr
     verify.assert_called_once_with(repo, result, api)
 
 
-@pytest.mark.parametrize("reported_commit", ["", "a" * 40])
+@pytest.mark.parametrize(("reported_commit", "expected_state"), [
+    ("", "pending"),
+    ("a" * 40, "pending_verification"),
+])
 def test_approved_platform_verification_keeps_runner_prerequisite_pending(
-    worker, tmp_path, monkeypatch, reported_commit,
+    worker, tmp_path, monkeypatch, reported_commit, expected_state,
 ):
     repo = tmp_path / "course"
     repo.mkdir()
@@ -828,12 +831,18 @@ def test_approved_platform_verification_keeps_runner_prerequisite_pending(
     saved = worker.investigate(tmp_path, {}, {"source": "followup"}, row, {}, api)
     outcome = saved["result"]
 
-    assert outcome["state"] == "pending_verification"
-    assert outcome["commit"] == row["commit"]
-    assert outcome["changes_summary"] == row["changes_summary"]
-    assert outcome["message"] == ""
+    assert outcome["state"] == expected_state
+    assert outcome["commit"] == reported_commit
     assert outcome["reproduced"] is True
-    assert outcome["next_steps"] == "Provision a disposable browser test runner."
+    assert outcome["next_steps"].endswith("Provision a disposable browser test runner.")
+    if reported_commit:
+        assert outcome["changes_summary"] == row["changes_summary"]
+        assert outcome["message"] == ""
+    else:
+        assert outcome["scope"] == "no_change"
+        assert outcome["message"]
+        assert row["commit"] in outcome["next_steps"]
+    assert worker.checked_result(outcome, True, current_state=row["feedback_state"]) == outcome
     verify.assert_called_once_with(repo, outcome, api)
 
 
