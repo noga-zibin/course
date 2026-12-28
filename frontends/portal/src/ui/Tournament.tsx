@@ -15,6 +15,7 @@ type Timing = {
 };
 type Pair = {players:string[]; winner:string|null; yours:boolean; bye?:boolean; games:BracketGame[]};
 type Day = {start:string; pairs:Pair[]};
+const roundFinished=(day:Day)=>day.pairs.length>0&&day.pairs.every(pair=>pair.bye||pair.winner);
 type HistoryEntry = {id:string;start:string|null;status:'awarded'|'cancelled';champion:string|null};
 type HistoryPage = {items:HistoryEntry[];next_cursor:string|null};
 type Tournament = {
@@ -154,7 +155,9 @@ function fullBracket(rounds:Day[]):Day[] {
   return days;
 }
 
-function BracketTree({rounds,counting,children}:{rounds:Day[];counting:boolean;children:(pair:Pair)=>React.ReactNode}) {
+function BracketTree({rounds,counting,archived,children}:{
+  rounds:Day[];counting:boolean;archived:boolean;children:(pair:Pair)=>React.ReactNode;
+}) {
   const {p}=useApp();
   const days=fullBracket(rounds);
   const maxGames=Math.max(0,...rounds.flatMap(day=>day.pairs.map(pair=>pair.games.length)));
@@ -167,7 +170,8 @@ function BracketTree({rounds,counting,children}:{rounds:Day[];counting:boolean;c
       return <View key={round} testID={`tournament-round-${round+1}`} style={{width:260+(connects?connectorWidth:0)}}>
         <View style={{minHeight:88,gap:4}}>
           <Title small>{round===days.length-1?copyText('Final'):copyText('Round {v0}',{v0:round+1})}</Title>
-          {day.start&&<TournamentStart startsAt={day.start} locale={p.locale} counting={counting} muted small/>}
+          {day.start&&<TournamentStart startsAt={day.start} locale={p.locale} counting={counting}
+            historical={archived||roundFinished(day)} muted small/>}
         </View>
         {day.pairs.map((pair,index)=><View key={index} style={{height:pitch,justifyContent:'center',paddingRight:connects?connectorWidth:0}}>
           {connects&&<View pointerEvents="none" style={{position:'absolute',right:0,top:index%2?0:'50%',width:connectorWidth,height:pitch/2}}>
@@ -256,6 +260,9 @@ export function TournamentPage({target,watch,onChange}:{target:TournamentLink;wa
   const nextMatch=ownPair&&lastRound?{round:row?.rounds?.length??1,start:lastRound.start,players:ownPair.players}:undefined;
   const upcomingRound=nextStart&&row?.status==='playing'&&!row.entered?nextStart:undefined;
   const summaryStart=upcomingRound??(firstRoundBye?undefined:row?.start);
+  const archived=row?.status==='awarded'||row?.status==='cancelled';
+  const openingRound=row?.rounds?.[0];
+  const historicalSummary=archived||(!upcomingRound&&Boolean(openingRound&&roundFinished(openingRound)));
   useEffect(()=>{
     let active=true;
     const read=()=>{
@@ -369,6 +376,7 @@ export function TournamentPage({target,watch,onChange}:{target:TournamentLink;wa
       {row?.entered&&<FirstRoundNotice finalized={Boolean(row.rounds?.length)} bye={firstRoundBye}
         scheduled={row.status==='scheduled'}/>}
       {nextMatch?<TournamentMatchStart match={nextMatch} locale={p.locale}/>:summaryStart&&<TournamentStart startsAt={summaryStart} locale={p.locale}
+        historical={historicalSummary}
         counting={row?.status==='scheduled'||row?.status==='playing'} label={upcomingRound?'Round starts {v0}':'First matches: {v0}'}/>}
       {row?.champion&&<Copy>{copyText('Winner: {v0}',{v0:row.champion})}</Copy>}
       {row?.runner_up&&<Copy>{copyText('Second place: {v0}',{v0:row.runner_up})}</Copy>}
@@ -400,10 +408,11 @@ export function TournamentPage({target,watch,onChange}:{target:TournamentLink;wa
       return <Card key={index} style={{gap:10}}>
         <Title small>{day.pairs.length===1?copyText('Final'):copyText('Round {v0}',{v0:index+1})}</Title>
         {pairs.some(pair=>!pair.bye)&&<TournamentStart startsAt={day.start} locale={p.locale}
+          historical={archived||roundFinished(day)}
           counting={nextMatch?.round!==index+1&&(row.status==='scheduled'||row.status==='playing')} muted/>}
         {pairs.map((pair,position)=><View key={position} style={{gap:4}}>{showPair(pair)}</View>)}
       </Card>;
-    }):<BracketTree rounds={row.rounds} counting={row.status==='scheduled'||row.status==='playing'}>{showPair}</BracketTree>:null}
+    }):<BracketTree rounds={row.rounds} archived={archived} counting={row.status==='scheduled'||row.status==='playing'}>{showPair}</BracketTree>:null}
     <Card style={{gap:8}}>
       <Title small>{copyText('Rules')}</Title>
       <Copy>{copyText('Sign in with a linked account to enter. Once the minimum is reached, the tournament is scheduled for the next noon EST at least one hour away. Entries stay open until one hour before the tournament starts, while places remain.')}</Copy>

@@ -1,5 +1,6 @@
 import React, {useEffect,useMemo,useState} from 'react';
 import {copyText} from '../platform/i18n';
+import {formatActivityTimestamp} from './activity-timestamp';
 import {Copy} from './components';
 
 const second=1000;
@@ -39,11 +40,11 @@ export function useTournamentCountdown(startsAt:string|null|undefined, locale:st
   return copyText('Starts in {v0}',{v0:duration});
 }
 
-export function TournamentStart({startsAt,locale,label,small,muted,counting=true}:{
-  startsAt:string;locale:string;label?:string;small?:boolean;muted?:boolean;counting?:boolean;
+export function TournamentStart({startsAt,locale,label,small,muted,counting=true,historical=false}:{
+  startsAt:string;locale:string;label?:string;small?:boolean;muted?:boolean;counting?:boolean;historical?:boolean;
 }) {
-  const countdown=useTournamentCountdown(counting?startsAt:undefined,locale);
-  const date=startTime(startsAt,locale);
+  const countdown=useTournamentCountdown(counting&&!historical?startsAt:undefined,locale);
+  const date=historical?formatActivityTimestamp(startsAt,locale):startTime(startsAt,locale);
   return <>
     <Copy small={small} muted={muted}>{label?copyText(label,{v0:date}):date}</Copy>
     {countdown&&<Copy small={small} testID="tournament-countdown"
