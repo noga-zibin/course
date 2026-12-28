@@ -99,6 +99,8 @@ for(const width of [390,1440])test(`match keeps its fitted board unchanged benea
   await expect(matchMenu(page).getByTestId('drawer-items')).toBeVisible();
   await expect(title).toHaveCount(0);
   await expect(matchMenu(page).getByRole('button',{name:'Share match',exact:true})).toHaveCount(0);
+  await expect(matchMenu(page).getByRole('button',{name:'Close dialog',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath(`board-match-menu-${width}.png`)});
   await matchMenu(page).getByRole('button',{name:'Close dialog',exact:true}).click();
   await infoButton.focus();await page.keyboard.press('Enter');
   await expect(matchDetails(page)).toBeVisible();
@@ -118,9 +120,15 @@ for(const width of [390,1440])test(`match keeps its fitted board unchanged benea
   const currentTurn=matchDetails(page).getByText('Current turn',{exact:true});
   await currentTurn.scrollIntoViewIfNeeded();
   await expect(currentTurn).toBeInViewport({ratio:1});
-  await showFully(matchDetails(page).getByRole('button',{name:'How to play',exact:true}));
-  await matchDetails(page).getByRole('button',{name:'How to play',exact:true}).click();
+  const share=matchDetails(page).getByRole('button',{name:'Share match',exact:true});
+  const rules=matchDetails(page).getByRole('button',{name:'How to play',exact:true});
+  await showFully(share);
+  await expect(rules).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath(`menu-detail-actions-${width}.png`)});
+  await rules.click();
   await expect(page.getByTestId('game-instructions')).toContainText(game.game_logic_rules);
+  await expect(page.getByTestId('game-instructions')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath(`menu-rules-${width}.png`)});
   await page.getByRole('dialog',{name:'How to play',exact:true}).getByRole('button',{name:'Close dialog',exact:true}).click();
   await matchDetails(page).getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -160,8 +168,12 @@ for(const width of [390,1440])test(`match keeps its fitted board unchanged benea
         if(!menuBox||!remote)return null;
         return remote.y>=menuBox.y+menuBox.height;
       }).toBe(remoteWidth<640);
+      await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath(`board-and-remote-resized-${remoteWidth}.png`)});
     }
     await menu.click();await page.getByTestId('header-matches').click();
+    await expect(page.getByRole('button',{name:'Open match',exact:true})).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('menu-return-to-matches.png')});
     await menu.click();
     await expect(page.getByTestId('header-matches')).toHaveAttribute('aria-current','page');
   }

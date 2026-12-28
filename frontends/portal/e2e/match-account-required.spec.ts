@@ -74,11 +74,18 @@ test('a permanent community link resumes at the active match after guest login',
 
   await page.goto(path);
   const login=page.getByRole('dialog',{name:'Log in',exact:true});
-  await login.getByRole('button',{name:'Play as guest',exact:true}).click();
+  const guest=login.getByRole('button',{name:'Play as guest',exact:true});
+  await expect(guest).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('community-link-login.png')});
+  await guest.click();
   await login.getByRole('textbox').fill('Community guest');
+  const continueAsGuest=login.getByRole('button',{name:'Continue as guest',exact:true});
+  await expect(continueAsGuest).toBeEnabled();
+  await expect(continueAsGuest).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('community-link-guest-details.png')});
   const joined=page.waitForResponse(response=>response.request().method()==='POST'&&
     new URL(response.url()).pathname==='/matches'+path);
-  await login.getByRole('button',{name:'Continue as guest',exact:true}).click();
+  await continueAsGuest.click();
   const first=await (await joined).json();
   expect(first.target_player_count).toBe(2);
   expect(first.community_player_index).toEqual(expect.any(Number));
