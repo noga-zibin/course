@@ -169,6 +169,41 @@ test('the 10-second check follows the live cursor without replaying three matche
   }
 });
 
+test('match journal changes survive a failed totals request and totals recover on the next refresh',async()=>{
+  const playing=match('journal-match');
+  const finished={...playing,status:'over',turn_of_player_indices:null,move_count:1};
+  let phase:'initial'|'failure'|'recovery'='initial';
+  const cursors:number[]=[];
+  const f=fixture({matches:{alice:[]},respond:({url})=>{
+    if(url.pathname==='/storage/capabilities')return {pagination:true,messenger_delta:true,match_rows:true};
+    if(url.pathname==='/v2/match-rows'){
+      if(phase==='initial')return {'your-turn':{items:[summary(playing)],next_cursor:null,total:1,non_tournament_total:1}};
+      if(phase==='failure')return new Response(null,{status:503});
+      return {finished:{items:[summary(finished)],next_cursor:null,total:1,non_tournament_total:1}};
+    }
+    if(url.pathname==='/messenger/match-changes'){
+      const after=url.searchParams.get('after');
+      if(after===null)return {latest:10};
+      cursors.push(Number(after));
+      return {items:after==='10'?[summary(finished)]:[],cursor:11,removed:[],more:false};
+    }
+  }});
+  try{
+    await f.store.bootstrap(base);await downloaded(f.store);
+    assert.equal(f.store.getSnapshot().myMatches[0]?.status,'ongoing');
+    phase='failure';
+    await f.store.actions.refreshMatchList();await downloaded(f.store);
+    assert.equal(f.store.getSnapshot().myMatches[0]?.status,'over');
+    assert.equal(f.store.getSnapshot().matchRowCounts,undefined);
+    phase='recovery';
+    await f.store.actions.refreshMatchList();await downloaded(f.store);
+    assert.deepEqual(cursors,[10,11]);
+    assert.deepEqual(f.store.getSnapshot().matchRowCounts,{finished:{total:1,nonTournamentTotal:1}});
+  }finally{
+    f.restore();
+  }
+});
+
 test('all pages download in turn priority and a never-opened match restores and queues a move offline', async () => {
   const mine = match('mine'), other = match('other', 'ongoing', false), waiting = match('waiting', 'waiting_for_players'), finished = match('finished', 'over');
   const f = fixture({matches: {alice: [finished, other, waiting, mine]}, page: url => {

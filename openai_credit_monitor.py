@@ -169,16 +169,27 @@ class CreditMonitor:
             pending.replace(sent)
 
     def check(self, sender, recipient, now):
-        # Retry queued mail independently of the next costs lookup.
+        # Retry queued mail before fetching costs, and let a failed delivery
+        # leave other messages and the routing check eligible to proceed.
+        failed = {}
         for kind, subject in (("alert", ALERT_SUBJECT), ("report", REPORT_SUBJECT)):
             for pending in self.directory.glob(f"openai-credit-{kind}-*.pending"):
                 pending_key = pending.stem.removeprefix("openai-credit-")
-                self.send_once(sender, recipient, pending_key, subject, None)
+                try:
+                    self.send_once(sender, recipient, pending_key, subject, None)
+                except (OSError, SenderError) as error:
+                    failed[pending_key] = error
+        self._check_costs(sender, recipient, now, failed)
+        if failed:
+            raise next(iter(failed.values()))
+
+    def _check_costs(self, sender, recipient, now, failed):
         window = self.window(now)
         alert_key = f"alert-{window}"
         report_key = f"report-{self.report_at}"
-        check_alert = now > self.start and (not self.stop_file.exists() or not self.sent(alert_key))
-        report_due = now >= self.report_at and not self.sent(report_key)
+        check_alert = (alert_key not in failed and now > self.start
+                       and (not self.stop_file.exists() or not self.sent(alert_key)))
+        report_due = report_key not in failed and now >= self.report_at and not self.sent(report_key)
         if not check_alert and not report_due:
             return
         key = read_private_file(self.directory / "openai-credit-admin.key")

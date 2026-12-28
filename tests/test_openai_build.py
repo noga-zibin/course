@@ -216,6 +216,53 @@ def test_credit_report_retries_frozen_mail_when_costs_are_unavailable(tmp_path, 
     assert monitor.sent(key)
 
 
+def test_failed_credit_report_retry_does_not_block_threshold_alert(tmp_path, monkeypatch):
+    monitor = openai_credit_monitor.CreditMonitor(tmp_path, {
+        "balance_observed_at": "2026-12-20T00:00:00Z",
+        "available_grants": [{"expires_at": "2027-01-10T00:00:00Z", "available_usd": 500}],
+        "report_start": "2026-12-24T00:00:00Z",
+        "report_at": "2027-01-07T00:00:00Z",
+    })
+    sender = Mock()
+    report_failed = True
+
+    def send(recipient, subject, body, *, dedupe):
+        if report_failed and subject == openai_credit_monitor.REPORT_SUBJECT:
+            raise SenderError("Report delivery failed")
+
+    sender.send_message.side_effect = send
+    costs = Mock(return_value=(Decimal(25), Decimal(0)))
+    monkeypatch.setattr(openai_credit_monitor, "costs", costs)
+    monkeypatch.setattr(openai_credit_monitor, "read_private_file", lambda path: "fake")
+    recipient = "owner@example.test"
+    report_key = f"report-{monitor.report_at}"
+    alert_key = f"alert-{monitor.window(monitor.report_at)}"
+
+    with pytest.raises(SenderError, match="Report delivery failed"):
+        monitor.check(sender, recipient, monitor.report_at)
+    original = sender.send_message.call_args
+    assert original.kwargs["dedupe"] == f"openai-credit/{report_key}"
+    assert "$25.00" in original.args[2]
+
+    costs.return_value = (Decimal(400), Decimal(0))
+    with pytest.raises(SenderError, match="Report delivery failed"):
+        monitor.check(sender, recipient, monitor.report_at + 300)
+    first_report, retry_report, alert = sender.send_message.call_args_list
+    assert first_report == retry_report == original
+    assert alert.args[1] == openai_credit_monitor.ALERT_SUBJECT
+    assert alert.kwargs["dedupe"] == f"openai-credit/{alert_key}"
+    assert monitor.sent(alert_key)
+    assert not monitor.use_api()
+    assert not monitor.sent(report_key)
+
+    report_failed = False
+    costs.return_value = (Decimal(20), Decimal(0))
+    monitor.check(sender, recipient, monitor.report_at + 600)
+    assert sender.send_message.call_count == 4
+    assert sender.send_message.call_args == original
+    assert monitor.sent(report_key)
+
+
 def test_credit_monitor_accepts_the_default_email_sender(tmp_path):
     monitor = openai_credit_monitor.CreditMonitor(tmp_path, {
         "balance_observed_at": "2026-12-20T00:00:00Z",

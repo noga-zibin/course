@@ -759,8 +759,10 @@ export class PortalStore {
           cursor = page.cursor;
           if (!page.more) break;
         }
+        // If totals are unavailable, apply the journal and retry totals on the next sync.
         const counts=this.matchRows && (cursor!==saved.stamp || !this.state.matchRowCounts)
-          ? matchRowCounts(await this.request('GET','/v2/match-rows?limit=1')) : this.state.matchRowCounts;
+          ? await this.request('GET','/v2/match-rows?limit=1').then(matchRowCounts).catch(()=>undefined)
+          : this.state.matchRowCounts;
         guard();
         if (cursor===saved.stamp) {
           this.patch({matchRowCounts:counts,cursors:{...this.state.cursors,myMatches:saved.older??null}});
