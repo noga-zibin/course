@@ -3,7 +3,7 @@ import importlib.util
 import json
 from pathlib import Path
 import subprocess
-from typing import cast
+from typing import Any, cast
 from unittest.mock import Mock
 
 import pytest
@@ -23,7 +23,7 @@ def run(i, event="schedule", result: str | None = "failure", **extra):
                 status="completed" if result else "in_progress", display_title="trial") | extra
 
 
-def queue():
+def queue() -> dict[str, Any]:
     return {"seen": [], "open": [], "history": []}
 
 
