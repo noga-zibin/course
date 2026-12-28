@@ -74,7 +74,7 @@ type OptionGroup = {title:string; options:Labels};
 function PickerGroup({title,options,value,choose}:OptionGroup & {value:string;choose:(key:string)=>void}){
   const [expanded,setExpanded]=useState(()=>Object.hasOwn(options,value));
   return <View style={{gap:6}}>
-    <Button secondary expanded={expanded} onPress={()=>setExpanded(!expanded)}
+    <Button secondary label={title} expanded={expanded} onPress={()=>setExpanded(!expanded)}
       icon={<Copy muted>{expanded?'⌄':'›'}</Copy>}>{title}</Button>
     {expanded&&<View style={{gap:6,marginStart:12,paddingStart:10,borderStartWidth:1,borderColor:colors.border}}>
       {Object.entries(options).map(([key,name])=>
