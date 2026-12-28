@@ -33,7 +33,7 @@ async function fixture(payload='') {
     else if(/^\/users\/[^/]+$/.test(url.pathname))value={id:url.pathname.split('/').at(-1),token_balance:0};
     else if(url.pathname==='/matches')value=remote?[remote]:[];
     else if(url.pathname===`/matches/${id}`){if(remote)value=remote;else{status=404;value={detail:'match not found'};}}
-    else if(url.pathname==='/matches/single-player-sync'){if(syncResponse)return syncResponse(JSON.parse(String(init.body)));status=404;value={detail:'game version not found'};}
+    else if(url.pathname==='/matches/single-player-sync'){if(syncResponse)return syncResponse(JSON.parse(String(init.body)));status=422;value={detail:'save exceeds the storage limit'};}
     return new Response(JSON.stringify(value),{status});
   }) as typeof fetch;
   const repository=new AccountRepository(base),match=local();if(payload)match.logicState.payload=payload;
