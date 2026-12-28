@@ -321,7 +321,8 @@ def test_reviewed_advisory_cannot_certify_a_full_release(review, tmp_path, monke
     monkeypatch.setattr(review, "includes", lambda *args: True)
     q = pending(review)
     review.verify(q, review.GATE, [released], tmp_path, api)
-    assert q["last_check"]["result"] == "advisory"
+    last_check = cast(object, q.get("last_check"))
+    assert isinstance(last_check, dict) and last_check["result"] == "advisory"
     assert len(q["open"]) == 1 and not q["history"]
 
     q["check"] = pending(review)["check"]
