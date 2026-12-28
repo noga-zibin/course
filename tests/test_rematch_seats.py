@@ -91,6 +91,27 @@ def test_paid_rematch_rotates_independently_of_acceptance_order(api: Api):
     assert api.move(started["id"], as_user=bob, next_turn=None).status_code == 201
 
 
+def test_paid_rematch_keeps_the_rotated_seat_after_the_requester_merges(api: Api, paid_match):
+    match_id, alice, bob = paid_match
+    path = f"/matches/{match_id}/rematch"
+    waiting = api.ok("POST", path, as_user=bob)
+    assert waiting["status"] == "waiting_for_players"
+    survivor = api.new_user("survivor")
+    merged = api.ok("POST", f"/users/{bob}/merge", as_user=bob, json={
+        "into_user_id": survivor,
+        "into_password": api.passwords_by_user_id[survivor],
+    })
+    assert merged["id"] == survivor
+    lobby = api.ok("GET", f"/matches/{waiting['id']}", as_user=survivor)
+    assert [player["user_id"] for player in lobby["players"]] == [survivor]
+
+    started = api.ok("POST", path, as_user=alice)
+    assert started["id"] == waiting["id"]
+    assert started["status"] == "ongoing"
+    assert [player["user_id"] for player in started["players"]] == [survivor, alice]
+    assert api.move(started["id"], as_user=survivor, next_turn=None).status_code == 201
+
+
 def test_declining_refunds_the_requester_without_charging_the_opponent(api: Api, paid_match):
     match_id, alice, bob = paid_match
     alice_before, bob_before = balance(api, alice), balance(api, bob)

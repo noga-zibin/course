@@ -4436,13 +4436,24 @@ class GamePlatform:
             target_count = (len(match.reserved_for_user_ids)
                             if match.awaiting_rematch_confirmation else capacity)
             auto_start = len(match.seats) + 1 == target_count
-            human_user_ids = match.human_user_ids
+            human_user_ids = (*match.human_user_ids, caller_id)
             if auto_start and match.rematch_player_order:
-                human_user_ids = match.rematch_player_order
+                # Accounts can merge after accepting. Keep the rotation while
+                # seating only the accounts that are actually in the lobby.
+                accepted = set(human_user_ids)
+                order = []
+                for user_id in match.rematch_player_order:
+                    if user_id not in accepted:
+                        survivor = self._opponent_account(user_id)
+                        if survivor is None:
+                            raise ConflictError("the original players are no longer available for a rematch")
+                        user_id = survivor.id
+                    order.append(user_id)
+                if len(order) != len(accepted) or set(order) != accepted:
+                    raise ConflictError("the original players are no longer available for a rematch")
+                human_user_ids = tuple(order)
             elif auto_start and not (added_by_owner or random_opponent):
-                human_user_ids = (caller_id, *human_user_ids)
-            else:
-                human_user_ids = (*human_user_ids, caller_id)
+                human_user_ids = (caller_id, *match.human_user_ids)
             seats = _waiting_seats(
                 human_user_ids=human_user_ids,
                 num_computer_opponents=0,
