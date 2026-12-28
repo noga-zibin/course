@@ -2,12 +2,14 @@ import React from 'react';
 import {Text} from 'react-native';
 import {expect, jest, test} from '@jest/globals';
 import {act, cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react-native';
+import {ApiError} from '../../src/core/api';
 import type {InAppNotification} from '../../src/core/types';
 import {Button, Choices, Field} from '../../src/ui/components';
 import {useDialogCount} from '../../src/ui/bugModal';
 import {CosmeticName} from '../../src/ui/CosmeticName';
 import {LoadingSpinner} from '../../src/ui/LoadingSpinner';
 import {NotificationInbox} from '../../src/ui/Notifications';
+import {TournamentPage} from '../../src/ui/Tournament';
 import {Context, type AppContext} from '../../src/ui/context';
 import {GameDetail} from '../../src/ui/screens';
 
@@ -57,6 +59,54 @@ test('Choices exposes the current selection and reports the selected value', asy
   await fireEvent.press(screen.getByRole('button', {name: 'Sound: On', selected: false}));
   expect(choose).toHaveBeenCalledWith(1);
 });
+
+test.each(['retry a failed first page', 'browse without a current edition'] as const)(
+  'tournament history can %s', async scenario => {
+    const retry = scenario === 'retry a failed first page';
+    const code = 'tic-tac-toe';
+    const edition = 'a'.repeat(32);
+    const older = 'b'.repeat(32);
+    const target = {kind: 'tournament', id: code, tier: 'regular',
+      edition: retry ? undefined : edition} as const;
+    const openTournament = jest.fn();
+    let historyReads = 0;
+    const request = jest.fn(async (_method: string, path: string) => {
+      const url = new URL(path, 'https://portal.test');
+      if (url.pathname === `/tournaments/${code}/history`) {
+        historyReads++;
+        if (retry && historyReads === 1) throw new ApiError(503, 'Temporarily unavailable');
+        const previous = {id: older, status: 'awarded', start: '2026-12-23T17:00:00Z',
+          champion: 'Previous bracket winner'};
+        return {items: retry ? [previous] : [
+          {id: edition, status: 'awarded', start: '2026-12-25T17:00:00Z', champion: 'Viewed bracket winner'},
+          previous,
+        ], next_cursor: null};
+      }
+      if (url.pathname !== `/tournaments/${code}`) throw new Error('Unexpected request: ' + path);
+      if (!retry && !url.searchParams.has('edition')) throw new ApiError(404, 'No current tournament');
+      return {id: edition, name: 'Tic-tac-toe', tier: 'regular',
+        status: retry ? 'registration' : 'awarded', capacity: 64, minimum: 4, entry_tokens: 300};
+    });
+    const context = {openTournament,
+      p: {baseUrl: 'https://portal.test', locale: 'en', network: true, actions: {request}},
+    } as unknown as AppContext;
+    await render(<Context.Provider value={context}>
+      <TournamentPage target={target} watch={jest.fn()} onChange={jest.fn()}/>
+    </Context.Provider>);
+    if (retry) {
+      expect(await screen.findByText('Could not load previous tournaments.')).toBeVisible();
+      await fireEvent.press(screen.getByRole('button', {name: 'Try again'}));
+    }
+    await fireEvent.press(await screen.findByRole('button', {name: 'Show previous tournaments'}));
+    expect(screen.getByText('Winner: Previous bracket winner')).toBeVisible();
+    expect(screen.queryByText('Winner: Viewed bracket winner')).toBeNull();
+    expect(screen.queryByRole('button', {name: 'Current tournament'})).toBeNull();
+    expect(screen.queryByRole('button', {name: 'Try again'})).toBeNull();
+    await fireEvent.press(screen.getByRole('button', {name: 'View bracket'}));
+    expect(openTournament).toHaveBeenCalledWith(code, 'regular', older);
+    expect(historyReads).toBe(retry ? 2 : 1);
+  },
+);
 
 test('clearing notifications uses the existing native dialog and keeps the confirmed snapshot', async () => {
   const clearNotifications = jest.fn(async (_throughId: string) => {});

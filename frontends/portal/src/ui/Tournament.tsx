@@ -2,6 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {ScrollView, useWindowDimensions, View, type ViewStyle} from 'react-native';
 import {copyText} from '../platform/i18n';
 import {shareInvite} from '../platform/share';
+import {ApiError} from '../core/api';
 import {tournamentPath, type TournamentLink, type TournamentTier} from '../core/links';
 import {formatActivityTimestamp} from './activity-timestamp';
 import {Button, Card, colors, Copy, Dialog, Notice, Row, Title} from './components';
@@ -87,34 +88,39 @@ function TournamentHistory({code,tier,edition,viewedId}:{
   const [history,setHistory]=useState<HistoryPage|null>(null);
   const [expanded,setExpanded]=useState(false);
   const [loading,setLoading]=useState(false);
-  const [error,setError]=useState(false);
+  const [error,setError]=useState<'initial'|'more'>();
+  const [historyAttempt,retryHistory]=useState(0);
   useEffect(()=>{
     if(!canNavigate||!p.network)return;
     let active=true;
+    setError(undefined);
     const read=async()=>{
       const latest:Tournament|undefined=edition?
-        await request('GET',tournamentEndpoint(code,undefined,tier),undefined,'inline'):undefined;
+        await request('GET',tournamentEndpoint(code,undefined,tier),undefined,'inline').catch(reason=>{
+          if(!(reason instanceof ApiError&&reason.status===404))throw reason;
+          return undefined;
+        }):undefined;
       if(!active)return;
       setCurrent(latest);
       const page=await readHistoryPage(request,code,tier,viewedId,latest?.id);
       if(active)setHistory(page);
     };
-    void read().catch(()=>{});
+    void read().catch(()=>{if(active)setError('initial');});
     return ()=>{active=false;};
-  },[code,tier,edition,viewedId,request,canNavigate,p.network]);
+  },[code,tier,edition,viewedId,request,canNavigate,p.network,historyAttempt]);
   const load=async()=>{
     if(loading||!history?.next_cursor)return;
     setLoading(true);
-    setError(false);
+    setError(undefined);
     try{
       const page=await readHistoryPage(request,code,tier,viewedId,current?.id,history.next_cursor);
       setHistory({items:[...history.items,...page.items],next_cursor:page.next_cursor});
-    }catch{setError(true);}
+    }catch{setError('more');}
     finally{setLoading(false);}
   };
   const showCurrent=Boolean(edition&&current&&current.status!=='closed'&&current.id!==viewedId);
   const hasPrevious=Boolean(history?.items.length);
-  if(!openTournament||(!showCurrent&&!hasPrevious))return null;
+  if(!openTournament||(!showCurrent&&!hasPrevious&&error!=='initial'))return null;
   const open=(id?:string)=>openTournament(code,tier,id);
   return <Card testID="tournament-history" style={{gap:10}}>
     <Row>
@@ -133,9 +139,14 @@ function TournamentHistory({code,tier,edition,viewedId}:{
       <Button compact secondary onPress={()=>open(item.id)}>{copyText('View bracket')}</Button>
     </Row>)}
     {error&&<Notice error>{copyText('Could not load previous tournaments.')}</Notice>}
+    {error==='initial'&&<Row>
+      <Button compact secondary disabled={!p.network} onPress={()=>retryHistory(attempt=>attempt+1)}>
+        {copyText('Try again')}
+      </Button>
+    </Row>}
     {expanded&&history?.next_cursor&&<Row>
       <Button compact secondary disabled={loading||!p.network} onPress={()=>void load()}>
-        {loading?copyText('Loading…'):error?copyText('Try again'):copyText('Show older tournaments')}
+        {loading?copyText('Loading…'):error==='more'?copyText('Try again'):copyText('Show older tournaments')}
       </Button>
     </Row>}
   </Card>;
