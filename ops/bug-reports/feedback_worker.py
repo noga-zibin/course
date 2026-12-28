@@ -296,6 +296,8 @@ RELEASE_VERIFICATION_INSTRUCTIONS = (
     "satisfies the request. The worker will use a nonempty plan to schedule a separate "
     "verification review of the published release. In that review, use the existing live "
     "release and keep blocked checks pending with the next internal action. "
+    "When the trigger includes build_publication, verify the recorded game ID and version "
+    "before reporting live behavior. Keep the check pending if that release cannot be exercised. "
     "On a scheduled follow-up that stays pending with an empty commit, leave the reporter "
     "message empty when the update only records internal verification progress and the "
     "reporter has no action to take. "
@@ -811,6 +813,13 @@ def restricted_turn(state, config, job, row, api, policy, *, delegated=False, bu
         return platform_review(state, config, job, row, api, policy, reply["proposal"],
                                bool(delegated or reply.get("game_id") or reply.get("draft_name")), delegated=delegated)
     message = reply["message"]
+    published_version = reply.get("published_game_version") if reply.get("version") == row["updated_at"] else None
+    publication = None
+    if type(published_version) is int and published_version > 0 and reply.get("game_id"):
+        publication = {"game_id": reply["game_id"], "version": published_version}
+        if stage == "failed":
+            stage = "ready"
+            message = "Build saved the game update before its final reply was interrupted."
     if stage == "approval":
         if delegated:
             raise ReviewResultError("Delegated game unexpectedly requested approval")
@@ -834,18 +843,28 @@ def restricted_turn(state, config, job, row, api, policy, *, delegated=False, bu
         return disposition(message, state="pending_user", next_steps=message, links=reply.get("links", []))
     if stage not in ("answered", "ready"):
         raise ReviewResultError("Unexpected Build result")
+    if stage == "ready" and "published_game_version" in reply and publication is None:
+        next_steps = "Review why Build finished without publishing a change."
+        if build_verification:
+            next_steps += "\n\nAfter publication, carry out the verification plan:\n" + build_verification
+        return disposition("Build finished without publishing a game update.",
+                           state="pending" if delegated else "pending_user",
+                           next_steps=next_steps, links=reply.get("links", []))
     result = disposition(message, links=reply.get("links", []))
     if stage == "ready":
-        # The version-bound Build response supplies a publication signal, but no check results.
-        publication = "Build reported publication complete."
+        # Older Build results only report the stage.
+        published = "Build reported publication complete."
+        if publication:
+            published = f"Build published game {publication['game_id']} version {publication['version']}."
+            result["build_publication"] = publication
         verification = "This update has no results for the requested behavior or a live play check."
         suffix = f"\n\n{verification}"
         if len(message) + len(suffix) > FEEDBACK_MESSAGE_LIMIT:
             message = message[:FEEDBACK_MESSAGE_LIMIT - len(suffix) - 1].rstrip() + "…"
         result.update(message=message + suffix,
-                      changes_summary=publication,
-                      investigation=f"{publication} {verification}",
-                      rationale=f"{publication} {verification}")
+                      changes_summary=published,
+                      investigation=f"{published} {verification}",
+                      rationale=f"{published} {verification}")
         if build_verification:
             result.update(state="pending", score=None, next_steps=build_verification)
     return result
@@ -1049,6 +1068,11 @@ def process(state, config, job):
         delay = 600
         priority = 5
         delay_key = "verification_delay" if stage == "pending_verification" else "pending_delay"
+        publication = result.get("build_publication")
+        if not publication and not saved.get("delegated_by"):
+            publication = evidence.get("build_publication")
+        if publication:
+            followup["build_publication"] = publication
         with queue.database(state) as db:
             scheduled = None
             if stage == "pending_verification":

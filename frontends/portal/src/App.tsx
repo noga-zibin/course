@@ -8,7 +8,7 @@ import {PageLayout} from './ui/PageLayout';
 import {randomUUID} from 'expo-crypto';
 import {matchPlayerLabel} from './core/player-label';
 import {AccountScopeChangedError,visibleErrorMessage} from './core/account-scope';
-import {InviteAcceptConflict} from './core/api';
+import {InviteAcceptConflict,UnrecognizedInviteAcceptConflict} from './core/api';
 import {prepareAlertSounds,playAlertSound} from './platform/alert-sound';
 import {copyText} from './platform/i18n';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
@@ -206,7 +206,8 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
       if(error instanceof MatchNoLongerExistsError)return;
       const message=visibleErrorMessage(error);
       // A retry clears the Portal action error before attempting admission again.
-      if(error instanceof InviteAcceptConflict && portal.getSnapshot().error===message)return;
+      if((error instanceof InviteAcceptConflict||error instanceof UnrecognizedInviteAcceptConflict)
+        && portal.getSnapshot().error===message)return;
       if(message!==null)setNotice(message);
     }
   }, []);

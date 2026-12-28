@@ -54,7 +54,8 @@ async function fixture(signedIn=false,savedAccount=false){
   if(signedIn||savedAccount){values['game-platform.accounts.v1']=JSON.stringify([{id:'viewer',password:'synthetic-password',display_name:'Viewer'}]);values['game-platform.current-account.v1']=signedIn?'viewer':'visitor';}
   const original=globalThis.fetch,calls:{method:string;url:URL;headers:Record<string,string>;body:any}[]=[];
   let shareFailure=false;
-  let invitationConflict=false;
+  let invitationConflict:{code:string;detail:string}|null=null;
+  let matchUnavailable=false;
   let usable=false;
   let hold:(()=>Promise<void>)|null=null,holdMatch:(()=>Promise<void>)|null=null,holdProfiles:(()=>Promise<void>)|null=null,holdAcceptance:(()=>Promise<void>)|null=null;
   const match={id:'invite-match',game_id:'bundled-tictactoe',game_version:1,owner_user_id:'host',status:'waiting_for_players',private:true,invite_code:'abcd',players:[{id:'host',user_id:'host',player_index:0,kind:'human'},{id:'opponent',user_id:'opponent',player_index:1,kind:'human'}],turn_of_player_indices:null,move_count:0,created_at:'2026-01-01T00:00:00Z'};
@@ -67,10 +68,14 @@ async function fixture(signedIn=false,savedAccount=false){
     else if(url.pathname==='/invites/abcd'){if(hold&&!(init.headers as Record<string,string>)['X-User-Id'])await hold();response={match,usable,token:'abcd'};}
     else if(url.pathname==='/invites/abcd/accept'||url.pathname==='/matches/invite-match/invite-opponent'){
       await holdAcceptance?.();
-      if(invitationConflict)return Response.json({code:'match_full',detail:'the match is full'},{status:409});
+      if(invitationConflict)return Response.json(invitationConflict,{status:409});
       response=match;
     }
-    else if(url.pathname==='/matches/invite-match'){if(holdMatch&&!(init.headers as Record<string,string>)['X-User-Id'])await holdMatch();response=match;}
+    else if(url.pathname==='/matches/invite-match'){
+      if(matchUnavailable)return Response.json({detail:'Temporarily unavailable'},{status:503});
+      if(holdMatch&&!(init.headers as Record<string,string>)['X-User-Id'])await holdMatch();
+      response=match;
+    }
     else if(url.pathname==='/v2/matches/invite-match/history')response={items:[],initial_state:null,initial_turn_player_indices:null,total:0,next_start:null};
     else if(url.pathname==='/users'&&url.searchParams.has('ids'))await holdProfiles?.();
     else if(url.pathname==='/users/viewer')response={id:'viewer',display_name:'Viewer',token_balance:0};
@@ -78,7 +83,9 @@ async function fixture(signedIn=false,savedAccount=false){
     return new Response(JSON.stringify(response),{status:200});
   }) as typeof fetch;
   const store=new PortalStore();await store.bootstrap(base);
-  return {store,match,calls,failShare:()=>{shareFailure=true;},failInvitation:()=>{invitationConflict=true;},allowJoining:(fn?:()=>Promise<void>)=>{usable=true;holdAcceptance=fn??null;},holdMatch:(fn:()=>Promise<void>)=>{holdMatch=fn;},hold:(fn:()=>Promise<void>)=>{hold=fn;},holdProfiles:(fn:()=>Promise<void>)=>{holdProfiles=fn;},restore:()=>{globalThis.fetch=original;}};
+  return {store,match,calls,failShare:()=>{shareFailure=true;},failInvitation:(code='match_full',detail='the match is full')=>{invitationConflict={code,detail};},allowJoining:(fn?:()=>Promise<void>)=>{usable=true;holdAcceptance=fn??null;},holdMatch:(fn:()=>Promise<void>)=>{holdMatch=fn;},hold:(fn:()=>Promise<void>)=>{hold=fn;},holdProfiles:(fn:()=>Promise<void>)=>{holdProfiles=fn;},restore:()=>{globalThis.fetch=original;},
+    failMatch:()=>{matchUnavailable=true;},
+    restoreAdmission:()=>{invitationConflict=null;matchUnavailable=false;}};
 }
 
 test('opening a usable invitation while signed in loads only the accepted board', {timeout:3000}, async()=>{
@@ -168,6 +175,24 @@ test('known invitation conflicts refresh the selected match and show the server 
       assert.equal(f.store.getSnapshot().selectedMatch?.status,'ongoing');
       assert.equal(f.store.getSnapshot().error,'the match is full');
     }
+  } finally {f.restore();}
+});
+
+test('an unrecognized invite conflict keeps the preview available for retry',async()=>{
+  const f=await fixture(true);
+  f.allowJoining();
+  f.failInvitation('unknown','concurrent update; reload and retry');
+  f.failMatch();
+  try {
+    await assert.rejects(f.store.actions.openInvite('abcd',{joinSignedIn:true}),/Something went wrong/);
+    assert.equal(f.store.getSnapshot().selectedMatch?.id,f.match.id);
+    assert.equal(f.store.getSnapshot().error,'Something went wrong');
+    assert.equal(f.calls.some(call=>call.url.pathname==='/matches/invite-match'),false);
+
+    f.restoreAdmission();
+    f.match.status='ongoing';
+    assert.equal((await f.store.actions.acceptInvite('abcd'))?.status,'ongoing');
+    assert.equal(f.store.getSnapshot().error,null);
   } finally {f.restore();}
 });
 

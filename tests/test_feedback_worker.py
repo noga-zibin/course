@@ -1210,16 +1210,19 @@ def test_trusted_game_handoff_is_durable_and_platform_review_stays_bounded(worke
     assert "delegate_game" not in api.request.call_args.kwargs["body"] and len(repos) == 2
 
 
-@pytest.mark.parametrize(("build_stage", "next_step"), [
-    ("ready", "Open the live game and check that the help panel opens and closes."),
-    ("failed", "Review the Build blocker"),
+@pytest.mark.parametrize(("build_stage", "build_receipt", "next_step"), [
+    ("ready", {"game_id": "board", "published_game_version": 7}, "Open the live game"),
+    ("ready", {"game_id": "board", "published_game_version": None}, "Review why Build finished without publishing"),
+    ("failed", {"game_id": "board"}, "Review the Build blocker"),
 ])
 def test_delegated_build_schedules_trusted_followup_without_repolling(
-        worker, tmp_path, monkeypatch, build_stage, next_step):
+        worker, tmp_path, monkeypatch, build_stage, build_receipt, next_step):
     row = {"id": "b" * 32, "reporter_user_id": "trusted", "updated_at": "v1", "status": "open",
            "feedback_state": "investigating"}
     with worker.queue.database(tmp_path) as db:
-        worker.queue.enqueue(db, row["id"], "first", "reply", {"version": "v1"})
+        worker.queue.enqueue(db, row["id"], "first", "reply", {
+            "version": "v1", "build_publication": {"game_id": "board", "version": 6},
+        })
 
     def get_job():
         with worker.queue.database(tmp_path) as db:
@@ -1245,7 +1248,7 @@ def test_delegated_build_schedules_trusted_followup_without_repolling(
     pending = {**row, "updated_at": "v2", "status": "handling", "feedback_state": "pending",
                "feedback_run": poll["run"]}
     message = "Published." if build_stage == "ready" else "Validation stopped publication."
-    api.request.side_effect = [{"stage": build_stage, "version": "v1", "message": message}, pending]
+    api.request.side_effect = [{"stage": build_stage, "version": "v1", "message": message, **build_receipt}, pending]
     worker.process(tmp_path, {}, unsampled_poll)
 
     with worker.queue.database(tmp_path) as db:
@@ -1267,13 +1270,20 @@ def test_delegated_build_schedules_trusted_followup_without_repolling(
     followup = get_job()
     evidence = json.loads(followup["input"])
     assert followup["source"] == "followup"
-    assert evidence == {"version": "v2", "pending_delay": 600}
+    expected = {"version": "v2", "pending_delay": 600}
+    if build_receipt.get("published_game_version") == 7:
+        assert "Build published game board version 7." in status["resolution"]
+        expected["build_publication"] = {"game_id": "board", "version": 7}
+    else:
+        assert "publication complete" not in status["resolution"]
+    assert evidence == expected
     trusted.assert_called_once()
 
     api.request.reset_mock()
     trusted.return_value = worker.disposition("Reviewed the Build outcome.")
     worker.investigate(tmp_path, {}, followup, pending, evidence, api)
     assert trusted.call_count == 2
+    assert trusted.call_args.args[4] == expected
     api.request.assert_not_called()
 
 

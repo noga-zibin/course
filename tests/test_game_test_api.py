@@ -808,6 +808,75 @@ def test_requested_pointer_scenarios_gate_only_the_bound_deferred_edit(api, monk
             assert api.request("POST", publish, json=binding).status_code == 409
 
 
+@pytest.mark.parametrize("changed", [False, True])
+def test_deferred_build_records_a_game_version_only_when_it_publishes(api, monkeypatch, changed):
+    from game_platform import agent_import, ui_authoring
+    from game_platform.report_build import ReportBuild
+
+    monkeypatch.setattr(agent_import, "verify_submission", lambda body, **kw:
+                        agent_import.prepare(body, changed_fields=kw.get("changed_fields") or set()))
+    platform = api.client.app.state.platform
+    store = platform._store
+    original = agent_import.GameImport.model_validate(BODY)
+    game = platform.import_agent_game(
+        name=original.name, description=original.description, rules=original.game_rules(),
+        code=original.client_code, server_code=original.server_code, game_schemas=original.game_schemas(),
+        import_package=agent_import.prepare(original, changed_fields=set()),
+    )
+    reporter = api.new_user("Builder")
+    report = api.ok("POST", "/bug-reports", as_user=reporter, json={"text": "Update the game description."})
+    build_id = report["id"]
+    stored_report = store.get_bug_report(build_id)
+    assert stored_report is not None
+    version = stored_report["updated_at"]
+    jobs = ReportBuild(store)
+    assert jobs.poll(build_id, version)["stage"] == "running"
+    job = jobs.claim(build_id)
+    assert job is not None
+    jobs.update(job, stage="designing", game_id=game.id, title=game.name)
+
+    baseline, _ = agent_import.merge_update(game, agent_import.GameUpdate())
+    patch = agent_import.GameUpdate.model_validate({"description": game.description + " Play again."} if changed else {})
+    body, _ = agent_import.merge_update(game, patch, preserve_translations=True)
+    receipt = api.ok("POST", "/game-test/submissions", json={
+        "game_name": body.name, "body": body.model_dump(), "build_id": build_id, "defer_publication": True,
+    })
+    submission_id = receipt["submission_id"]
+    jobs.update(job, stage="play_tests", submission_id=submission_id, reviewed_hash=receipt["inputs_hash"],
+                original_hash=gt._submission_hash(baseline.model_dump(), deferred=True))
+    store.raw_put(ui_authoring.progress_ref(store, submission_id), {"complete": True})
+    gt.record_row(store, {"kind": "server_check", "submission_id": submission_id, "passed": True})
+    published = api.ok("POST", "/game-test/publish", json={
+        "submission_id": submission_id, "inputs_hash": receipt["inputs_hash"],
+    })
+    assert published["status"] == "published"
+    # Finalize after reclaiming the already-recorded publication, as on worker restart.
+    active = store.raw_get(jobs.ref(build_id))
+    assert active is not None
+    with monkeypatch.context() as clock:
+        clock.setattr("game_platform.report_build.time.time", lambda: active["lease_until"] + 1)
+        restarted = jobs.claim(build_id)
+    assert restarted is not None and restarted["stage"] == "ready"
+    jobs.update(restarted, stage="ready", message="Build finished.")
+    result = jobs.poll(build_id, version)
+    assert result["version"] == version
+    assert result["game_id"] == game.id
+    assert result["published_game_version"] == (published["version"] if changed else None)
+
+    api.ok("POST", f"/me/feedback/{build_id}/messages", as_user=reporter,
+           json={"id": "retry-build", "text": "Please try one more update."})
+    latest = store.get_bug_report(build_id)
+    assert latest is not None
+    next_version = latest["updated_at"]
+    assert next_version != version
+    assert jobs.poll(build_id, next_version)["stage"] == "running"
+    rerun = jobs.claim(build_id)
+    assert rerun is not None
+    jobs.update(rerun, stage="failed", message="Validation stopped publication.")
+    failed = jobs.poll(build_id, next_version)
+    assert failed["stage"] == "failed" and "published_game_version" not in failed
+
+
 def test_multiplayer_only_authoring_scenarios_accept_a_shared_opening_turn():
     from game_platform.agent_import import GameImport
     from game_platform.ui_authoring import Play, scenarios

@@ -27,6 +27,7 @@ export class GameplayBusyError extends ApiError {
 }
 export class InvitationStateConflict extends ApiError {}
 export class InviteAcceptConflict extends InvitationStateConflict {}
+export class UnrecognizedInviteAcceptConflict extends ApiError {}
 export class ApiTimeoutError extends Error { name='ApiTimeoutError'; }
 export class OfflineReadError extends TypeError {}
 export class InactiveSignInError extends Error { name='InactiveSignInError'; }
@@ -52,7 +53,7 @@ function invitationConflictError(action:string, value:unknown, requestId?:string
     responseClass='unrecognized';
   }
   reportInvitationConflict(action,requestId,action==='invite_accept'?responseClass??'incomplete':undefined);
-  const Conflict = action === 'invite_accept' ? InviteAcceptConflict : ApiError;
+  const Conflict = action === 'invite_accept' ? UnrecognizedInviteAcceptConflict : ApiError;
   return new Conflict(409,t('ui.error_page.title_error',{},'Something went wrong'));
 }
 

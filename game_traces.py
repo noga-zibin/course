@@ -1456,7 +1456,8 @@ def make_router(platform_dependency, require_local):
                 else:
                     game = GameOut.of(target)
                 if submission.get("build_id"):
-                    jobs.update(job, stage="ready", game_id=game.id, title=game.name, draft_name=None)
+                    jobs.update(job, stage="ready", game_id=game.id, title=game.name, draft_name=None,
+                                published_game_version=game.version if target is None or changed else None)
                 store.raw_put(ref, {**row, "game_id": game.id, "version": game.version})
             return {**response, "status": "published", "game_id": game.id, "version": game.version, "name": game.name}
         except ConflictError as exc:

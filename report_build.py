@@ -294,6 +294,8 @@ class ReportBuild:
                               "game_id": report.get("game_id"), "draft_name": report.get("draft_name")}
                     if active.get("delegated_by"):
                         result["delegated_by"] = active["delegated_by"]
+                    if "published_game_version" in active:
+                        result["published_game_version"] = active["published_game_version"]
                     self.store.raw_put(header.collection("body").document("build-result"), result)
                     self.store.raw_put(job, None)
                 return previous
