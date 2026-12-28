@@ -268,6 +268,8 @@ test('game details show a shared player count and align play actions',async({pag
   const multiplayer=page.getByRole('dialog',{name:'Multiplayer',exact:true});
   await expect(multiplayer.getByRole('button',{name:/^Players: /})).toHaveCount(0);
   await expect(multiplayer.getByRole('button',{name:/^Time per move: /})).toHaveCount(0);
+  await expect(multiplayer.getByRole('button',{name:'Create invite',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('shared-count-multiplayer-summary.png')});
   await multiplayer.getByRole('button',{name:'Match options',exact:true}).click();
   await expect(multiplayer.getByRole('button',{name:/^(?:Entry per player|Tokens per person): /}).first()).toBeVisible();
   await expect(multiplayer.getByRole('button',{name:/^Time per move: /}).first()).toBeVisible();
@@ -284,6 +286,8 @@ test('game details show a shared player count and align play actions',async({pag
   await expect(page.getByText('This game needs 2, 4 players.',{exact:true})).toBeVisible();
   await seats.scrollIntoViewIfNeeded();
   await expect(seats).toBeInViewport({ratio:1});
+  await expect(page.getByRole('button',{name:'Share link',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('shared-count-four-seat-lobby.png')});
 });
 
 test('phone game details keep the rules and all play modes reachable',async({page},info)=>{

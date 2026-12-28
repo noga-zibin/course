@@ -53,6 +53,13 @@ test('player screens hide game revisions while saved matches retain their exact 
     await expect(metadata.getByText('2 players',{exact:true})).toBeInViewport({ratio:1});
     expect(await page.locator('body').innerText()).not.toMatch(/\bv\s*1\b|\bversion\s*1\b/i);
     await page.screenshot({path:info.outputPath(`game-detail-metadata-${width}.png`)});
+    if(width===390){
+      const invite=page.getByTestId('play-online').getByRole('button',{name:'Invite your friends to play',exact:true});
+      await showFully(invite);
+      await expect(invite).toBeEnabled();
+      await page.screenshot({path:info.outputPath('game-detail-metadata-phone-actions.png')});
+      await showFully(title);
+    }
   }
   const leaderboard=page.getByTestId('game-leaderboard');
   await expect(leaderboard.getByText('No ranked players yet.',{exact:true})).toBeVisible();

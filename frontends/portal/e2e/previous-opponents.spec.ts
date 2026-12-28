@@ -21,9 +21,17 @@ test('the host can add a previous opponent and immediately play the first move',
   await page.screenshot({path:info.outputPath('previous-opponents-community-and-leaderboard.png')});
   await showFully(invite);
   await invite.click();
-  await page.getByRole('dialog', {name: 'Multiplayer', exact: true})
-    .getByRole('button', {name: 'Create invite', exact: true}).click()
+  const createInvite=page.getByRole('dialog', {name: 'Multiplayer', exact: true})
+    .getByRole('button', {name: 'Create invite', exact: true});
+  await expect(createInvite).toBeInViewport({ratio:1});
+  await expect(createInvite).toBeEnabled();
+  await page.screenshot({path:info.outputPath('previous-opponent-invite-setup.png')});
+  await createInvite.click()
     .then(()=>page.getByText('Friends', {exact: true}).waitFor());
+  const share=page.getByRole('button',{name:'Share link',exact:true});
+  await expect(page.getByText('Your lobby is ready',{exact:true})).toBeInViewport({ratio:1});
+  await expect(share).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('previous-opponent-lobby-ready.png')});
   await expect(page.getByText('Friends', {exact: true})).toBeVisible();
   await expect(page.getByTestId('game-stage')).toHaveCount(0);
   await expect(page.getByText('0 tokens in the pot')).toHaveCount(0);
