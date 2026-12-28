@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {enablePacing, pacedFetch} from '../src/core/request-pacing';
+import {enablePacing, pacedFetch, type RequestPriority} from '../src/core/request-pacing';
 
 test('sends first immediately, batches compatible reads, separates accounts and writes', async () => {
   const calls: {url: string; time: number}[] = [];
@@ -50,7 +50,7 @@ test('synchronous transport work does not shorten the next request interval', as
   await Promise.all([first, second]);
 });
 
-test('a board package gets the next paced send ahead of catalog reads', async t => {
+for (const promote of [false, true]) test(`a board package gets the next paced send ahead of catalog reads (promoted=${promote})`, async t => {
   t.mock.timers.enable({apis: ['Date', 'setTimeout']});
   t.mock.method(performance, 'now', () => Date.now());
   const base = 'https://board.test';
@@ -61,19 +61,21 @@ test('a board package gets the next paced send ahead of catalog reads', async t 
     return new Response(url.pathname === '/batch'
       ? '[{"status":200,"body":1},{"status":200,"body":2}]' : '3');
   };
-  const read = (path: string, priority = false) => pacedFetch(fetcher, base, path, {
+  const read = (path: string, priority: RequestPriority = false) => pacedFetch(fetcher, base, path, {
     method: 'GET', headers: {}, signal: new AbortController().signal,
   }, priority);
   enablePacing(fetcher, base);
+  const packagePriority = {foreground: false};
   const pending = Promise.all([
     read('/auth/config'),
     read('/v2/users/me/saved-games'),
     read('/v2/users/me/recent-games'),
-    read('/games/sample/versions/1', true),
+    read('/games/sample/versions/1', promote ? packagePriority : true),
   ]);
 
   t.mock.timers.tick(99);
   assert.deepEqual(calls, ['/auth/config']);
+  if (promote) packagePriority.foreground = true;
   t.mock.timers.tick(1);
   assert.deepEqual(calls, ['/auth/config', '/games/sample/versions/1']);
   t.mock.timers.tick(100);

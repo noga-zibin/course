@@ -1,6 +1,7 @@
 import {CLOCK,VERSION,RefreshCache,refreshable,updateClock} from './refresh-versions';
 import {clientPlatform} from '../platform/client-platform';
 import {admissionBusy,enablePacing,gameplayMatchId,pacedFetch,retryAfterMs} from './request-pacing';
+import type {RequestPriority} from './request-pacing';
 import {visitorId} from './visitor';
 import {rememberDiagnosticSecrets,startDiagnosticRequest} from './diagnostics';
 import type { Account } from './types';
@@ -61,7 +62,7 @@ export class PortalApi {
   clearRefreshCache() { this.cache = new RefreshCache(); }
   constructor(public baseUrl: string, private locale: () => string = () => 'en', public fetcher: typeof fetch = fetch,
     private watchGameplayRetry?: (matchId: string) => ((active: boolean) => void) | undefined) {}
-  async request<T = any>(method: string, path: string, body?: any, account?: Account | null, requestId?: string, linkOpen?:boolean, timeoutMs=20000, priority=false): Promise<T> {
+  async request<T = any>(method: string, path: string, body?: any, account?: Account | null, requestId?: string, linkOpen?:boolean, timeoutMs=20000, priority:RequestPriority=false): Promise<T> {
     if (!path.startsWith('/') || path.startsWith('//') || /[\r\n]/.test(path)) throw new Error('Invalid API path');
     if(account)rememberDiagnosticSecrets([account.password]);
     const gameplay = gameplayMatchId(method,path);

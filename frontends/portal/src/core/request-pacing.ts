@@ -2,8 +2,10 @@ import {CLOCK,VERSION} from './refresh-versions';
 // Share one clock across PortalApi instances for each server and transport.
 // Only combine adjacent reads with identical account and attribution headers.
 type Options = Omit<RequestInit, 'headers' | 'signal'> & {headers: Record<string, string>; signal: AbortSignal};
+export type RequestPriority = boolean | {foreground: boolean};
+const isForeground = (priority: RequestPriority) => typeof priority === 'boolean' ? priority : priority.foreground;
 type Pending = {
-  path: string; options: Options; single: boolean; priority: boolean;
+  path: string; options: Options; single: boolean; priority: RequestPriority;
   resolve: (response: Response) => void; reject: (error: unknown) => void;
 };
 const clocks = new WeakMap<typeof fetch, Map<string, RequestClock>>();
@@ -47,13 +49,13 @@ export function enablePacing(fetcher: typeof fetch, base: string) {
 }
 
 export async function pacedFetch(fetcher: typeof fetch, base: string, path: string, options: Options,
-    priority = false, gameplayRetry?: (active: boolean) => void) {
+    priority: RequestPriority = false, gameplayRetry?: (active: boolean) => void) {
   const clock = clocks.get(fetcher)?.get(base);
   const gameplay = Boolean(gameplayMatchId(options.method ?? 'GET', path));
-  const foreground = priority || (gameplay && (options.method === 'POST' || Boolean(gameplayRetry)));
+  const foreground = (gameplay && (options.method === 'POST' || Boolean(gameplayRetry))) || priority;
   const send = (single: boolean, retry?: string) => {
     const outgoing = retry ? {...options, headers: {...options.headers, [GAMEPLAY_RETRY_HEADER]: retry}} : options;
-    return clock ? clock.enqueue(path, outgoing, single || foreground, foreground) : fetcher(base + path, outgoing);
+    return clock ? clock.enqueue(path, outgoing, single, foreground) : fetcher(base + path, outgoing);
   };
   let response = await send(false);
   // Only retry a rejected admission (before the endpoint ran), never an
@@ -61,7 +63,7 @@ export async function pacedFetch(fetcher: typeof fetch, base: string, path: stri
   if (!admissionBusy(response) || (!gameplay && !(clock || options.method === 'GET'))) return response;
   if (!gameplay && response.status !== 429) return response;
   gameplayRetry?.(true);
-  const firstRefusal = gameplay && foreground ? response.headers.get('X-BuildPlay-Retry-Receipt') : null;
+  const firstRefusal = gameplay && isForeground(foreground) ? response.headers.get('X-BuildPlay-Retry-Receipt') : null;
   const receipt = firstRefusal && /^[a-f0-9]{16}$/.test(firstRefusal) ? firstRefusal : null;
   const started = performance.now();
   let attempts = 0, reported = false;
@@ -114,20 +116,15 @@ class RequestClock {
   private timer?: ReturnType<typeof setTimeout>;
   constructor(private fetcher: typeof fetch, private base: string) {}
 
-  enqueue(path: string, options: Options, single = false, priority = false): Promise<Response> {
+  enqueue(path: string, options: Options, single = false, priority: RequestPriority = false): Promise<Response> {
     return new Promise((resolve, reject) => {
-      const limit = QUEUE_LIMIT + (priority ? PRIORITY_QUEUE_RESERVE : 0);
+      const limit = QUEUE_LIMIT + (isForeground(priority) ? PRIORITY_QUEUE_RESERVE : 0);
       if (options.signal.aborted || this.pending.length >= limit) {
         if (!options.signal.aborted) this.overflow = true;
         reject(new TypeError('Request cancelled or queue full'));
         return;
       }
-      // A package needed by the visible board should get the next paced
-      // send and should not wait for unrelated reads in a batch to finish.
-      const nextBackground = priority ? this.pending.findIndex(item => !item.priority) : -1;
-      const item = {path, options, single, priority, resolve, reject};
-      if (nextBackground === -1) this.pending.push(item);
-      else this.pending.splice(nextBackground, 0, item);
+      this.pending.push({path, options, single, priority, resolve, reject});
       this.schedule();
     });
   }
@@ -144,10 +141,12 @@ class RequestClock {
       item.reject(new TypeError('Request cancelled'));
       return false;
     });
-    const first = this.pending.shift();
+    // An offline download can become necessary for a board while it is queued.
+    const foreground = this.pending.findIndex(item => isForeground(item.priority));
+    const [first] = this.pending.splice(foreground === -1 ? 0 : foreground, 1);
     if (!first) return;
     const group = [first];
-    if (eligible(first)) {
+    if (foreground === -1 && eligible(first)) {
       let length = first.path.length;
       const headers = groupHeaders(first);
       while (group.length < 10 && this.pending.length) {
@@ -202,7 +201,7 @@ class RequestClock {
       group.forEach((item, index) => {
         const row = rows[index];
         if (item.options.signal.aborted) item.reject(new TypeError('Request cancelled'));
-        else if (row.status === 413) this.enqueue(item.path, item.options, true).then(item.resolve, item.reject);
+        else if (row.status === 413) this.enqueue(item.path, item.options, true, item.priority).then(item.resolve, item.reject);
         else {
           const headers:Record<string,string> = {};
           if (row.status === 429) headers['X-BuildPlay-Busy'] = '1';

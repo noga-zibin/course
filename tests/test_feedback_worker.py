@@ -787,17 +787,31 @@ def test_automatic_proposal_keeps_published_fix_when_reviewer_requests_more_appr
     verify = Mock()
     monkeypatch.setattr(worker, "verify_publication", verify)
     row = {"id": "a" * 32, "status": "handling", "feedback_state": "pending_verification",
-           "commit": "f" * 40, "automatic": True, "reporter_user_id": "reporter", "trusted_reporter": True,
+           "commit": "f" * 40, "changes_summary": "Fixed the shared renderer.",
+           "updated_at": "v1", "automatic": True, "reporter_user_id": "reporter", "trusted_reporter": True,
            "user": {"id": "reporter", "is_guest": False},
            "platform_proposal": {"kind": "bug", "major": True, "summary": "Fix the shared renderer."}}
-    policy = dict.fromkeys(("authorization_declined", "authorization_pending", "explicitly_authorized"), False)
+    policy = dict.fromkeys(
+        ("authorization_declined", "authorization_pending", "explicitly_authorized", "preauthorized"), False,
+    )
+    monkeypatch.setattr(worker.review, "authorizations", Mock(return_value={}))
+    monkeypatch.setattr(worker.review, "with_review_policy", Mock(return_value={"_review_policy": policy}))
+    with worker.queue.database(tmp_path) as db:
+        worker.queue.enqueue(db, row["id"], "verify", "followup", {"version": row["updated_at"]})
+        job = db.execute("SELECT * FROM jobs").fetchone()
     api = Mock()
-    result = worker.restricted_turn(tmp_path, {}, {"source": "followup"}, row, api, policy)
+    api.get.return_value = row
+    api.request.return_value = {**row, "updated_at": "v2", "feedback_run": job["run"]}
+    monkeypatch.setattr(worker.review, "BugAPI", lambda *_: api)
 
-    assert result["state"] == "pending_verification"
-    assert result["commit"] == row["commit"]
-    assert "Verify the published fix" in result["next_steps"]
-    verify.assert_called_once_with(repo, result, api)
+    worker.process(tmp_path, {}, job)
+
+    change = api.request.call_args.kwargs["body"]
+    assert change["feedback"]["state"] == "pending_verification"
+    assert change["commit"] == row["commit"]
+    assert change["changes_summary"] == row["changes_summary"]
+    assert "Verify the published fix" in change["resolution"]
+    verify.assert_called_once_with(repo, outcome, api)
 
 
 @pytest.mark.parametrize(("reported_commit", "expected_state"), [

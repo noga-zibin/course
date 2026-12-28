@@ -711,6 +711,8 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
         if automatic_approval and result["state"] == "pending_owner":
             published = result["commit"] or (commit if row.get("feedback_state") == "pending_verification" else "")
             if published:
+                if published == commit and row.get("feedback_state") == "pending_verification":
+                    result["changes_summary"] = result["changes_summary"] or row.get("changes_summary") or ""
                 result.update(state="pending_verification", commit=published,
                               next_steps="Verify the published fix on the affected clients. "
                                          "Remaining work outside the approved proposal: " + result["next_steps"])

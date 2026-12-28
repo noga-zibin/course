@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {PortalStore} from '../src/core';
+import {PortalApi} from '../src/core/api';
 import {LiveChannel} from '../src/core/live';
 import {NotificationHistory} from '../src/core/notifications';
 import {VERSION} from '../src/core/refresh-versions';
@@ -297,6 +298,51 @@ test('switching accounts cancels a delayed background download before it can pub
     assert.ok(!f.requests.some(item => item.url.pathname === '/games/game-alice-delayed/versions/7'));
     assert.equal(f.store.getSnapshot().error, null);
   } finally {release(); await previous; await downloaded(f.store); f.restore();}
+});
+
+test('opening a match promotes its pending offline package without a second download', async t => {
+  const own = match('mine');
+  const packagePath = `/games/${own.game_id}/versions/${own.game_version}`;
+  let release!: () => void, began!: () => void, didSelect!: () => void;
+  const held = new Promise<void>(resolve => {release = resolve;});
+  const started = new Promise<void>(resolve => {began = resolve;});
+  const selected = new Promise<void>(resolve => {didSelect = resolve;});
+  const priorities: Parameters<PortalApi['request']>[7][] = [];
+  const request = PortalApi.prototype.request;
+  t.mock.method(PortalApi.prototype, 'request', function(this: PortalApi, ...args: Parameters<PortalApi['request']>) {
+    if (args[1] === packagePath) priorities.push(args[7]);
+    return request.apply(this, args);
+  });
+  const f = fixture({matches: {alice: [own]}, respond: async ({url}) => {
+    if (url.pathname === packagePath) {
+      began();
+      await held;
+      return game(own.game_id, own.game_version);
+    }
+  }});
+  const stop = f.store.subscribe(() => {
+    if (f.store.getSnapshot().selectedMatch?.id === own.id) didSelect();
+  });
+  let opening: Promise<unknown> | undefined;
+  try {
+    await f.store.bootstrap(base);
+    await started;
+    const [priority] = priorities;
+    assert.equal(typeof priority === 'object' ? priority.foreground : priority, false);
+    opening = f.store.actions.selectMatch(own.id, own);
+    const reachedBoard = await Promise.race([selected.then(() => true), opening.then(() => false)]);
+    assert.equal(reachedBoard, true);
+    assert.equal(typeof priority === 'object' ? priority.foreground : priority, true);
+    release();
+    await opening;
+    assert.equal(f.store.getSnapshot().game?.version, own.game_version);
+    assert.equal(priorities.length, 1);
+  } finally {
+    release();
+    stop();
+    await Promise.allSettled([opening, downloaded(f.store)]);
+    f.restore();
+  }
 });
 
 for (const complete of [true,false]) test(`server match cleanup requires every page (complete=${complete})`,async()=>{

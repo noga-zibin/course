@@ -18,6 +18,7 @@ import type {InviteShareChannel} from './invite-sharing';
 import {withoutPersonalReferral} from './account-data';
 import { useSyncExternalStore } from 'react';
 import { PortalApi, ApiError, ApiTimeoutError, GameplayBusyError, InactiveSignInError, InvitationStateConflict, OfflineReadError } from './api';
+import type {RequestPriority} from './request-pacing';
 import {REACTION_COOLDOWN_MS} from './reactions';
 import {diagnosticPath,recordDiagnosticEvent,setDiagnosticScope} from './diagnostics';
 import { AccountRepository, emptyAccountData, equal, requestId } from './repository';
@@ -179,7 +180,7 @@ export class PortalStore {
   private carouselRefresh = new Map<GameCarousel, {generation: number; after: number}>();
   private expandedCarouselGeneration: Partial<Record<GameCarousel, number>> = {};
   private refreshPromise: Promise<void> | null = null;
-  private pendingPackages = new Map<string,Promise<Game>>();
+  private pendingPackages = new Map<string,{promise:Promise<Game>; priority:{foreground:boolean}}>();
   private preparedPackage?: {generation:number; owner:string; game:Game; online:boolean};
   private offlineDownloadPromise: Promise<void> | null = null;
   private matchIndexSync: Promise<void> | null = null;
@@ -423,7 +424,7 @@ export class PortalStore {
     const game=data.responses[`/games/${id}/versions/${version}`]||data.responses[`/games/${encodeURIComponent(id)}/versions/${version}`]||bundledPackage(id,version);
     return game?.id===id&&game.version===version?game:undefined;
   }
-  async request(method: string, path: string, body?: any,linkOpen?:boolean,timeoutMs?:number,priority=false): Promise<any> { if (this.localOnly) throw new Error('This test launch runs entirely on this device.'); const guard = this.capture(); try { const result = await this.api.request(method, path, body, this.state.account,undefined,linkOpen,timeoutMs,priority); guard(); return result; } catch (error) { guard(); throw error; } }
+  async request(method: string, path: string, body?: any,linkOpen?:boolean,timeoutMs?:number,priority:RequestPriority=false): Promise<any> { if (this.localOnly) throw new Error('This test launch runs entirely on this device.'); const guard = this.capture(); try { const result = await this.api.request(method, path, body, this.state.account,undefined,linkOpen,timeoutMs,priority); guard(); return result; } catch (error) { guard(); throw error; } }
   private preserveOwnDeletion(path: string, value: any, revision: number) {
     if (revision === this.profileRevision || !path.startsWith('/users') || !this.state.account) return value;
     const own = this.state.profile, ids = new Set([this.state.account.id, this.state.account.canonical_user_id, own?.id].filter(Boolean));
@@ -1486,13 +1487,17 @@ export class PortalStore {
       return Promise.resolve(localizeGame(prepared.game));
     const key=JSON.stringify([generation,this.state.baseUrl,owner,id,version,matchId]);
     const current=this.pendingPackages.get(key);
-    if(current)return current;
-    const pending=this.loadPinnedGame(id,version,matchId,prefetched,openingBoard).then(game=>{
+    if(current){
+      if(openingBoard)current.priority.foreground=true;
+      return current.promise;
+    }
+    const priority={foreground:openingBoard};
+    const promise=this.loadPinnedGame(id,version,matchId,prefetched,priority).then(game=>{
       if(this.generation===generation&&this.identity()===owner)this.preparedPackage={generation,owner,game,online};
       return game;
     }).finally(()=>this.pendingPackages.delete(key));
-    this.pendingPackages.set(key,pending);
-    return pending;
+    this.pendingPackages.set(key,{promise,priority});
+    return promise;
   }
   private async loadSelectedGame(token: number, id: string, version?: number, matchId?: string, prefetched?: Promise<Game|undefined>, openingBoard=false, fromLink=false): Promise<Game|undefined> {
     const guard = this.capture();
@@ -1518,7 +1523,7 @@ export class PortalStore {
       return undefined;
     }
   }
-  private async loadPinnedGame(id: string, version?: number, matchId?: string, prefetched?:Promise<Game|undefined>, openingBoard=false, byCode=false): Promise<Game> {
+  private async loadPinnedGame(id: string, version?: number, matchId?: string, prefetched?:Promise<Game|undefined>, priority:RequestPriority=false, byCode=false): Promise<Game> {
     if (id === bundled.id) return localizeGame(bundled as Game);
     const guard = this.capture();
     const path = byCode ? `/games/by-code/${encodeURIComponent(id)}`
@@ -1533,7 +1538,7 @@ export class PortalStore {
       if (!this.localOnly && isOnline() && Date.now() >= this.retryAfter) {
         const displayPath = `/games/${encodeURIComponent(id)}/match-display`;
         const display = await this.api.request('GET',displayPath,undefined,this.state.account,
-          undefined,false,1000,openingBoard).catch(() => undefined);
+          undefined,false,1000,priority).catch(() => undefined);
         guard();
         if (display?.game_id === id && Object.hasOwn(display, 'match_display') &&
             !equal(game.match_display, display.match_display)) {
@@ -1549,13 +1554,13 @@ export class PortalStore {
         const candidate=prefetched ? await prefetched : undefined;
         guard();
         if (candidate && version!==undefined && isValidDownloadedGame(candidate,id,version)) game=candidate;
-        else try { game = await this.request('GET',path,undefined,undefined,undefined,openingBoard); }
+        else try { game = await this.request('GET',path,undefined,undefined,undefined,priority); }
         catch (error) {
           guard();
           // A catalog withdrawal does not hide the package needed to watch an
           // existing public match. This route returns only that pinned version.
           if (!(error instanceof ApiError) || error.status !== 404 || !matchId || version === undefined) throw error;
-          game = await this.request('GET',`/matches/${encodeURIComponent(matchId)}/game`,undefined,undefined,undefined,openingBoard);
+          game = await this.request('GET',`/matches/${encodeURIComponent(matchId)}/game`,undefined,undefined,undefined,priority);
         }
         guard();this.retryAfter = 0;this.patch({network:isOnline()});
       } catch (error) {
