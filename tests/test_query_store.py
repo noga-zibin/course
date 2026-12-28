@@ -2343,8 +2343,19 @@ def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch, mo
     platform.run_due_jobs()
     assert not store.raw_get(ref)["rounds"]
 
+    now = row["start"] - dt.timedelta(seconds=1)
+    platform.run_due_jobs()
+    assert not any(getattr(record, "_event", None) == "tournament_needs_attention"
+                   for record in caplog.records)
+
     now = row["start"]
     platform.run_due_jobs()
+    start_alerts = [record for record in caplog.records
+                    if getattr(record, "_event", None) == "tournament_needs_attention"]
+    assert [record.getMessage() for record in start_alerts] == ([
+        f"Tournament started without a prize: Upload a ${denomination} gift card "
+        f"for {row['name']} before prize settlement."
+    ] if pending_prize else [])
     pair = store.raw_get(ref)["rounds"][0]["pairs"][0]
     match = store.get_match(pair["matches"][0]["id"])
     assert match

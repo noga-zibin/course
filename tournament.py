@@ -606,6 +606,16 @@ def advance(platform, tournament_id):
             round_reminders(platform, row, ref, days[0], now)
             return
         row["status"] = "playing"
+        if row.get("tier", "gift_card") == "gift_card" and not row.get("card"):
+            usd = row.get("gift_card_usd", 20)
+            pool_ref = inventory_ref(store, usd)
+            available = (store.raw_get(pool_ref) or {}).get("available", [])
+            if available:
+                row["card"] = available[0]
+                store.raw_put(pool_ref, {"available": available[1:]})
+            else:
+                alert(platform, row, "Tournament started without a prize",
+                      f"Upload a ${usd} gift card for {row['name']} before prize settlement.")
     day = days[-1]
     if now < day["start"]:
         if "tier" in row and len(days) > 1:
