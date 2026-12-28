@@ -1,5 +1,5 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
-import {confirmPassAndPlay,showFully,selectDrawerItem,createGame,createUser,loginAs,uniqueName} from './helpers';
+import {capturePassAndPlaySetup,confirmPassAndPlay,showFully,selectDrawerItem,createGame,createUser,loginAs,uniqueName} from './helpers';
 import {test,expect} from '@playwright/test';
 
 test('destination navigation resets scrolling after a long saved-game list without a footer',async({page,request,baseURL},info)=>{
@@ -13,6 +13,9 @@ test('destination navigation resets scrolling after a long saved-game list witho
     await page.goto('/portal#local').then(()=>expect(pass).toBeEnabled()).then(()=>expect(saves).toHaveCount(i));
     const board=page.getByTestId('game-stage').locator('svg').first();
     await pass.click();
+    if(i===0){
+      await capturePassAndPlaySetup(page,info.outputPath('saved-list-first-setup.png'));
+    }
     await confirmPassAndPlay(page).then(()=>board.waitFor());
     await expect(board).toBeInViewport({ratio:1});
     await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
@@ -55,6 +58,7 @@ test('destination navigation resets scrolling after a long saved-game list witho
   await showFully(recent.getByRole('link',{name:/^Play /}));
   await expect(recent.getByRole('button',{name:'Play',exact:true})).toBeInViewport({ratio:1});
   await expect(page.getByRole('heading',{name:'Preferences',exact:true})).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('games-scroll-reset-recently-played.png')});
 });
 
 test('game details keep all play options reachable at tablet widths',async({page,request,baseURL},info)=>{

@@ -297,6 +297,13 @@ test('empty fitted board space does not scroll or pan and retains real piece tap
   await start.scrollIntoViewIfNeeded();
   await expect(start).toBeInViewport({ratio:1});
   await start.click();
+  const setup=page.getByRole('dialog',{name:'Pass and play',exact:true});
+  for(const player of ['Player 1','Player 2']){
+    const name=setup.getByRole('textbox',{name:player,exact:true});
+    await showFully(name);
+    await expect(name).toBeEditable();
+    await page.screenshot({path:info.outputPath(`short-landscape-${player.toLowerCase().replace(' ','-')}.png`)});
+  }
   await capturePassAndPlaySetup(page,info.outputPath('short-landscape-start-action.png'));
   await confirmPassAndPlay(page);
   const board=page.getByLabel('Game board. Use pieces and highlighted destinations.');
