@@ -663,10 +663,11 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
     commit = row.get("commit") or ""
     if not re.fullmatch("[0-9a-f]{40}", commit):
         commit = ""
-    verifying_approved_proposal = bool(
-        policy["explicitly_authorized"] and commit and row.get("feedback_state") == "pending_verification"
-        and row.get("platform_proposal") == proposal
+    tracking_verification = bool(commit and row.get("feedback_state") == "pending_verification")
+    verifying_approved_proposal = (
+        tracking_verification and policy["explicitly_authorized"] and row.get("platform_proposal") == proposal
     )
+    verifying_with_standing_approval = tracking_verification and automatic_approval
     with agent.checkout(config, state) as repo:
         path = repo.parent / "proposal.txt"
         path.write_bytes(data)
@@ -676,7 +677,7 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
                    "platform work. The worker handles any applicable return to isolated Build.")
         if delegated:
             prompt += agent.agent_text("feedback/delegated")
-        if verifying_approved_proposal:
+        if verifying_approved_proposal or verifying_with_standing_approval:
             prompt += (" Approval covers this proposal. Check whether the saved revision shipped a change "
                        "to the reported behavior before carrying it forward. If a behavior fix shipped in Git, "
                        "use pending_verification with that fix revision and an internal next check while live "
@@ -694,12 +695,8 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
                                   "authorization_pending": policy["authorization_pending"] and not automatic_approval})
         if delegated and result["state"] == "pending_owner":
             raise ReviewResultError("Delegated platform review requested an owner decision")
-        if (verifying_approved_proposal and result["state"] == "pending_owner"
-                and result["commit"] in ("", commit)):
-            if result["commit"]:
-                result.update(state="pending_verification", scope="substantial", message="",
-                              changes_summary=result["changes_summary"] or row.get("changes_summary") or "")
-            else:
+        if result["state"] == "pending_owner":
+            if (verifying_approved_proposal or verifying_with_standing_approval) and not result["commit"]:
                 # Keep the inherited revision available for investigation without treating it as the fix.
                 result.update(
                     state="pending", scope="no_change",
@@ -708,8 +705,11 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
                                 "reported behavior before restoring release tracking. "
                                 + result["next_steps"]),
                 )
+            elif verifying_approved_proposal and result["commit"] == commit:
+                result.update(state="pending_verification", scope="substantial", message="",
+                              changes_summary=result["changes_summary"] or row.get("changes_summary") or "")
         if automatic_approval and result["state"] == "pending_owner":
-            published = result["commit"] or (commit if row.get("feedback_state") == "pending_verification" else "")
+            published = result["commit"]
             if published:
                 if published == commit and row.get("feedback_state") == "pending_verification":
                     result["changes_summary"] = result["changes_summary"] or row.get("changes_summary") or ""

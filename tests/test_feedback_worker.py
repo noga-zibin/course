@@ -773,9 +773,12 @@ def test_automatic_platform_approval_uses_current_trust(worker, tmp_path, monkey
         review.assert_not_called()
 
 
-@pytest.mark.parametrize("reported_commit", ["", "f" * 40])
-def test_automatic_proposal_keeps_published_fix_when_reviewer_requests_more_approval(
-    worker, tmp_path, monkeypatch, reported_commit,
+@pytest.mark.parametrize(("reported_commit", "expected_state"), [
+    ("", "pending"),
+    ("f" * 40, "pending_verification"),
+])
+def test_automatic_proposal_tracks_only_confirmed_fix_when_reviewer_requests_more_approval(
+    worker, tmp_path, monkeypatch, reported_commit, expected_state,
 ):
     repo = tmp_path / "course"
     repo.mkdir()
@@ -807,10 +810,14 @@ def test_automatic_proposal_keeps_published_fix_when_reviewer_requests_more_appr
     worker.process(tmp_path, {}, job)
 
     change = api.request.call_args.kwargs["body"]
-    assert change["feedback"]["state"] == "pending_verification"
-    assert change["commit"] == row["commit"]
-    assert change["changes_summary"] == row["changes_summary"]
-    assert "Verify the published fix" in change["resolution"]
+    assert change["feedback"]["state"] == expected_state
+    assert change["commit"] == (reported_commit or None)
+    assert change["resolution"].endswith("Approve a separate renderer change.")
+    if reported_commit:
+        assert change["changes_summary"] == row["changes_summary"]
+        assert "Verify the published fix" in change["resolution"]
+    else:
+        assert row["commit"] in change["resolution"]
     verify.assert_called_once_with(repo, outcome, api)
 
 
