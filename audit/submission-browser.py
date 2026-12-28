@@ -271,6 +271,8 @@ def drain_queue(shard, shards, *, pointer_only=False):
             stage = "fetch candidate"
             try:
                 candidate = read_audit(path)
+                if candidate is None:
+                    raise IncompleteBrowserRun("the audit candidate was empty")
                 if pointer_only and not candidate.get("pointer_scenarios"):
                     continue
                 stage = "run browser checks"
