@@ -44,6 +44,8 @@ test('the phone tournament reminder confirms check-in before the list refreshes'
     const reminder=page.getByTestId('tournament-reminder');
     const checkIn=reminder.getByRole('button',{name:'Check in',exact:true});
     await expect(checkIn).toBeInViewport({ratio:1});
+    const deadline=reminder.getByText(/^Check in by /);
+    await expect(deadline).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath('tournament-reminder-check-in.png')});
     const [response]=await Promise.all([
       page.waitForResponse(response=>new URL(response.url()).pathname===path),
@@ -51,7 +53,9 @@ test('the phone tournament reminder confirms check-in before the list refreshes'
     ]);
     expect(response.request().method()).toBe('POST');
     expect(response.request().postDataJSON()).toEqual({tournament_id:tournament.id,match_code:match.code});
+    await expect(page.getByRole('status').filter({hasText:'Ready to play'})).toBeVisible();
     await expect(reminder.getByText('Waiting for your opponent',{exact:true})).toBeVisible();
+    await expect(deadline).toHaveCount(0);
     const openMatch=reminder.getByRole('button',{name:'Open match',exact:true});
     await expect(openMatch).toBeEnabled();
     await expect(openMatch).toBeInViewport({ratio:1});

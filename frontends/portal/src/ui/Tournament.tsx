@@ -366,6 +366,7 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
       setRow({...view,cover_url:row.cover_url});
       setError('');
       onChange();
+      notifyStatus(copyText('Ready to play'));
       watch(game.code);
     }catch(reason){
       setError(reason instanceof Error?reason.message:String(reason));
@@ -393,13 +394,13 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
         return <View key={game.code} style={{gap:4}}>
           {canCheckIn&&<Copy muted small>{copyText('Checking in opens the match. Play starts when both players are ready.')}</Copy>}
           <Row>
-            {game.ready_by?<Copy muted small>{copyText('Check in by {v0}',{v0:startTime(game.ready_by)})}</Copy>:
+            {game.ready_by?<Copy muted small>{copyText('Check in by {v0}',{v0:startTime(game.ready_by,p.locale)})}</Copy>:
               <Copy muted small>{game.winner?copyText('Winner: {v0}',{v0:game.winner}):
                 copyText(game.result?(finished[game.result]??game.result):'In progress')}</Copy>}
             {game.winner&&game.result&&game.result!=='win'&&finished[game.result]&&
               <Copy muted small>{copyText(finished[game.result])}</Copy>}
             {canCheckIn&&
-              <Button compact disabled={checkingIn||!p.network} onPress={()=>void ready(game)}>{copyText('I’m ready')}</Button>}
+              <Button compact disabled={checkingIn||!p.network} onPress={()=>void ready(game)}>{copyText('Check in')}</Button>}
             {(!game.ready_by||game.checked_in)&&game.result!=='missing'&&game.result!=='no_show'&&
               <Button compact secondary onPress={()=>watch(game.code)}>
                 {copyText(!game.result&&pair.yours?'Open match':replay?'Watch replay':'Watch match')}</Button>}

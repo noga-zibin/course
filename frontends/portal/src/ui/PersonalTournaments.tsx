@@ -83,6 +83,7 @@ export function usePersonalTournaments(p:Portal, history:boolean, localOnly:bool
     try{
       await checkInTournamentMatch(p.actions.request,row.code,row.id,match.code);
       if(checkInRequest.current===request){
+        p.actions.notifyStatus(copyText('Ready to play'));
         setSnapshot(current=>current?.scope===scope?{
           ...current,page:{...current.page,active:current.page.active.map(tournament=>
             tournament.current_match?.id===match.id?{
@@ -176,6 +177,8 @@ export function TournamentReminder({data,matchId,tournamentId,openTournament,ope
       <View style={{flex:1,minWidth:160}}>
         <Copy accessibilityLiveRegion="polite" style={{fontWeight:'800'}}>{copyText(label)}</Copy>
         <Copy small>{row.name} · {tierName(row.tier,row.tier_name)}</Copy>
+        {canCheckIn&&match.ready_by&&
+          <Copy small>{copyText('Check in by {v0}',{v0:startTime(match.ready_by,p.locale)})}</Copy>}
         {!match&&(row.next_match?<TournamentMatchStart match={row.next_match} locale={p.locale} small/>:
           row.next_start&&<TournamentStart startsAt={row.next_start} locale={p.locale} small/>)}
       </View>
