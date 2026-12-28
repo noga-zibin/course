@@ -23,6 +23,34 @@ LOCALES = ("ar", "de", "es", "fr", "hi", "pt", "zh")
 PLACEHOLDER = re.compile(r"\{(\w+)\}")
 SNAPSHOT_LIMIT = 1_000_000
 STORAGE_CHECK = "scripts/check-device-storage.py"
+PORTAL_TESTS = Path(PORTAL) / "tests"
+CHECK_PORTAL_TEST_BINDINGS = """
+const { readFileSync } = require('node:fs');
+const { stripTypeScriptTypes } = require('node:module');
+const { SourceTextModule } = require('node:vm');
+
+for (const [path, source] of JSON.parse(readFileSync(0, 'utf8'))) {
+    let javascript;
+    try {
+        javascript = stripTypeScriptTypes(source);
+    } catch (error) {
+        // Node's type stripper supports only a subset of TypeScript syntax.
+        if (['ERR_INVALID_TYPESCRIPT_SYNTAX', 'ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX'].includes(error.code)) {
+            continue;
+        }
+        throw error;
+    }
+    try {
+        new SourceTextModule(javascript);
+    } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+        if (/^Identifier '.+' has already been declared$/.test(error.message)) {
+            console.error(`${path}: ${error.message}`);
+            process.exitCode = 1;
+        }
+    }
+}
+"""
 
 
 def git(*args):
@@ -122,25 +150,39 @@ def check_revision(revision, remote_revision):
     if not paths:
         return
     storage = runpy.run_path(str(Path(__file__).with_name("check-device-storage.py")))
+    portal_tests = {
+        path for path in paths
+        if Path(path).parent == PORTAL_TESTS and path.endswith(".test.ts")
+    }
     candidates = [
         path for path in sorted(paths)
         if Path(path).suffix in storage["SOURCE"]
         and not {"tests", "e2e", "androidTest"}.intersection(Path(path).parts)
         and path != STORAGE_CHECK
     ]
-    if candidates:
+    if candidates or portal_tests:
         # List the surviving blobs in one call. Deletions and submodules are not source files.
         files = git("ls-tree", "-rz", "--format=%(objectmode) %(path)", revision, "--",
-                    *(f":(literal){path}" for path in candidates))
+                    *(f":(literal){path}" for path in sorted(set(candidates) | portal_tests)))
         failures = 0
+        test_sources = []
         for entry in files.split(b"\0"):
             mode, _, filename = entry.partition(b" ")
             if mode in (b"100644", b"100755"):
                 path = os.fsdecode(filename)
                 source = blob(revision, path).decode("utf-8")
-                failures += not storage["check"](Path(path), source)
+                if path in portal_tests:
+                    test_sources.append((path, source))
+                else:
+                    failures += not storage["check"](Path(path), source)
         if failures:
             raise ValueError("Device storage access check failed")
+        if test_sources and subprocess.run(
+            ["env", "-u", "NODE_OPTIONS", "node", "--disable-warning=ExperimentalWarning",
+             "--experimental-vm-modules", "-e", CHECK_PORTAL_TEST_BINDINGS],
+            input=json.dumps(test_sources).encode(),
+        ).returncode:
+            raise ValueError("Portal test binding check failed")
 
 
 def main():
