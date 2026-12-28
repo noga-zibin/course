@@ -814,10 +814,13 @@ def restricted_turn(state, config, job, row, api, policy, *, delegated=False, bu
         # Persisted Build outcomes carry the report version. Access and
         # authority failures returned directly by the route do not.
         if stage == "failed" and reply.get("version") == row["updated_at"]:
+            next_steps = ("Review the Build blocker and determine the internal repair "
+                          "needed before trying publication and the requested checks again.")
+            if build_verification:
+                next_steps += "\n\nAfter publication, carry out the verification plan:\n" + build_verification
             return disposition(
                 message, state="pending", links=reply.get("links", []),
-                next_steps="Review the Build blocker and determine the internal repair "
-                "needed before trying publication and the requested checks again.",
+                next_steps=next_steps,
             )
         if stage == "failed" or not contains_question(message):
             return disposition(message, links=reply.get("links", []))

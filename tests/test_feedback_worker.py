@@ -1248,6 +1248,8 @@ def test_delegated_build_schedules_trusted_followup_without_repolling(
     status = api.request.call_args.kwargs["body"]
     assert status["status"] == "handling" and status["feedback"]["state"] == "pending"
     assert next_step in status["resolution"]
+    assert status["resolution"].endswith(plan)
+    assert plan not in status["feedback"]["message"]
     followup = get_job()
     evidence = json.loads(followup["input"])
     assert followup["source"] == "followup"
