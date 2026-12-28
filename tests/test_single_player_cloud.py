@@ -280,18 +280,23 @@ def test_bundled_game_save_uses_trusted_retained_package(api: Api):
 
 @pytest.mark.parametrize("storage", ["memory", "firestore"])
 @pytest.mark.parametrize("deleted", [False, True])
-def test_retired_bundled_starter_syncs_and_credits_a_finish_without_republishing(storage, deleted):
+def test_retired_bundled_starter_syncs_and_credits_a_finish_without_republishing(storage, deleted, request):
     if storage == "firestore":
+        from typing import cast
+
+        from fastapi import FastAPI
         from game_platform.scaling_service import ScalablePlatform
+        from game_platform.store import Store
         from game_platform.tests.fake_firestore import query_store
         from game_platform.tests.helpers import FakeClock
 
         store = query_store("retired_bundled_starter")
-        api = Api(store=store)
+        api = Api(store=cast(Store, store))
         api.platform = ScalablePlatform(store=store, clock=FakeClock(), computer_move_delay_seconds=0)
-        api.client.app.state.platform = api.platform
+        cast(FastAPI, api.client.app).state.platform = api.platform
     else:
         api = Api()
+    request.addfinalizer(api.platform.close_workers)
     owner = api.new_user("Owner")
     game_id = "bundled-tictactoe"
     assert sync(api, owner, snapshot(owner, game_id)).status_code == 200

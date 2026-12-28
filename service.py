@@ -4108,11 +4108,11 @@ class GamePlatform:
             self._require_user(caller_id)
             game_id = snapshot.get("game_id")
             version = snapshot.get("game_version")
-            bundled = game_id == "bundled-tictactoe" and type(version) is int and version in (1, 2, 3, 4)
-            if bundled:
-                self._ensure_bundled_game(version)
             if not isinstance(game_id, str) or type(version) is not int:
                 raise InvalidRequestError("game_id and game_version are required")
+            bundled = game_id == "bundled-tictactoe" and version in (1, 2, 3, 4)
+            if bundled:
+                self._ensure_bundled_game(version)
             game = self._store.get_game_version(game_id, version)
             if game is None or not game.is_declarative:
                 raise NotFoundError("game version not found")
