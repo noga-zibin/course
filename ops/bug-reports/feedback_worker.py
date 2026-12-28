@@ -677,8 +677,11 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
         if delegated:
             prompt += agent.agent_text("feedback/delegated")
         if verifying_approved_proposal:
-            prompt += (" This proposal was approved and shipped. Keep missing prerequisites for its live "
-                       "checks in pending_verification with an internal next step.")
+            prompt += (" Approval covers this proposal. Check whether the saved revision shipped a change "
+                       "to the reported behavior before carrying it forward. If a behavior fix shipped in Git, "
+                       "use pending_verification with that fix revision and an internal next check while live "
+                       "checks remain blocked. If the proposal only enabled verification and there is no "
+                       "Git-backed behavior fix, use pending with an empty commit and an internal next check.")
         if automatic_approval:
             prompt += (" Standing approval covers this exact validated proposal. If more work is needed outside"
                        " this scope, explain the remaining work without requesting approval. Keep any published"
