@@ -160,10 +160,10 @@ def test_restricted_same_device_transport_deadline(monkeypatch, extended, expect
 
     monkeypatch.setattr(session, "run_turn", run_turn)
     tools = [{"name": name} for name in ("observe", "tap", "drag", "scroll", "key")]
-    options = {"long_same_device_review": True} if extended else {"timeout_seconds": 900}
     assert session.run("Rubric", '{"mode":"pass_and_play","players":4}',
-                       tools=tools, security_review=True, **options) == "done"
+                       tools=tools, security_review=True, timeout_seconds=None if extended else 900,
+                       long_same_device_review=extended) == "done"
     if extended:
         with pytest.raises(ValueError, match="restricted same-device"):
             session.run("Rubric", '{"mode":"multiplayer","players":4}',
-                        tools=tools, security_review=True, **options)
+                        tools=tools, security_review=True, long_same_device_review=True)

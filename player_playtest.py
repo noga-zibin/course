@@ -229,12 +229,12 @@ def review_lane(codex_user, browser, *, mode, players, instructions, allow_seat_
                               wait_for_turn=wait_for_turn, long_same_device=long_same_device)
     schema = long_same_device_report() if long_same_device else REPORT
     validator = Draft202012Validator(schema) if long_same_device else REPORT_VALIDATOR
-    limits = {"long_same_device_review": True} if long_same_device else {"timeout_seconds": 900}
     try:
         text = run_codex(
             codex_user, instructions, json.dumps({"mode": mode, "players": players}),
             schema=schema, tools=controls.tools(), call_tool=controls.call,
-            web_search=False, security_review=True, **limits,
+            web_search=False, security_review=True, timeout_seconds=None if long_same_device else 900,
+            long_same_device_review=long_same_device,
         )
     finally:
         if record_action_usage is not None:
