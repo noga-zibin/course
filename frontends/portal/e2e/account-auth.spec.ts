@@ -165,6 +165,9 @@ test('choosing a login method on a phone brings its fields and actions into view
         await expect(login.getByRole('textbox',{name:'Phone number'})).toBeVisible();
         const country=login.getByRole('button',{name:'Choose phone country or region'});
         await expect(country).toHaveCount(0);
+        await expect(login.getByRole('textbox',{name:'Phone number'})).toBeInViewport({ratio:1});
+        await expect(login.getByRole('button',{name:'Send code',exact:true})).toBeInViewport({ratio:1});
+        await page.screenshot({path:info.outputPath('phone-login-before-country-picker.png')});
         releaseSite();
         await expect(country).toBeVisible();
         await expect(country).toBeInViewport({ratio:1});
@@ -183,9 +186,8 @@ test('a wrong code shows the correction beside the phone-sized login form',async
   await verifiedSignInFixtures(page,[]);
   await page.route('**/auth/email/start',route=>route.fulfill({json:{verification_id:'fixture-code'}}));
   await page.route('**/auth/email/verify',route=>route.fulfill({status:400,json:{code:'wrong_code',detail:'wrong code'}}));
-  await page.goto('/');
   const emailOption=page.getByRole('button',{name:'Continue with: Email',exact:true});
-  await expect(emailOption).toBeInViewport({ratio:1});
+  await page.goto('/').then(()=>expect(emailOption).toBeInViewport({ratio:1}));
   await expect(page.getByRole('button',{name:'Test Google sign-in',exact:true})).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('wrong-code-login-options.png')});
   await emailOption.click();

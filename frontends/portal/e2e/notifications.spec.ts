@@ -442,7 +442,13 @@ test('a free rematch starts with both players and the opponent can open it from 
   expect(next.status).toBe('ongoing');
   expect(next.players.map((player:any)=>player.user_id)).toEqual([bob.id,alice.id]);
   await expect(requester).toHaveURL(new RegExp(`/match/${next.invite_code}$`));
-  await expect(requester.getByTestId('history-status')).toHaveText(`Waiting for ${bob.display_name}`);
+  const hostStatus=requester.getByTestId('history-status');
+  await expect(hostStatus).toHaveText(`Waiting for ${bob.display_name}`);
+  await expect(hostStatus).toBeInViewport({ratio:1});
+  const hostBoard=requester.getByTestId('game-stage');
+  await expectPaintedMarks(requester,0,hostBoard);
+  await expect(hostBoard.locator('svg').first()).toBeInViewport({ratio:1});
+  await requester.screenshot({path:info.outputPath('rematch-host-waiting.png')});
   await requester.close();
   const entry=(await inbox(request,bob)).items.find((item:any)=>item.event==='rematch_started');expect(entry).toBeTruthy();
   await loginAs(page,bob);await openWithRecentGame(page);await selectDrawerItem(page,'notifications');

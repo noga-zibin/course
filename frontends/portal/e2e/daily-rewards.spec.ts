@@ -57,14 +57,16 @@ test('a retained guest session receives no daily reward or daily claim requests'
   expect(await profile(request,user)).toMatchObject({token_balance:0,free_tokens_granted:0,is_verified:false});
 });
 
-test('My record only fetches account data when signed in', async ({page, request}) => {
+test('My record only fetches account data when signed in', async ({page, request}, info) => {
   const recordRequests: string[] = [];
   page.on('request', pending => {
     if (new URL(pending.url()).pathname === '/me/record') recordRequests.push(pending.method());
   });
 
-  await page.goto('/portal#record');
-  await expect(page.getByRole('dialog',{name:'Log in',exact:true})).toBeVisible();
+  const login=page.getByRole('dialog',{name:'Log in',exact:true});
+  await page.goto('/portal#record').then(()=>expect(login).toBeVisible());
+  await expect(login.getByRole('button',{name:'Play as guest',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('achievements-requires-sign-in.png')});
   await expect(page.getByText('Win rate', {exact: true})).toHaveCount(0);
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   expect(recordRequests).toEqual([]);
@@ -85,7 +87,8 @@ test('My record only fetches account data when signed in', async ({page, request
   await expect(firstTier).toBeInViewport({ratio:1});
   await expect(firstTier.getByText('0/1',{exact:true})).toBeInViewport({ratio:1});
   await firstTier.click();
-  await expect(page.getByRole('dialog').getByText('0/1 · Locked',{exact:true})).toBeVisible();
+  await expect(page.getByRole('dialog').getByText('0/1 · Locked',{exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('first-achievement-locked.png')});
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(page.getByTestId('pass-tier-three-day-streak')).toHaveCount(0);
   const tiers=page.getByTestId(/^pass-tier-/);
@@ -98,6 +101,8 @@ test('My record only fetches account data when signed in', async ({page, request
   const empty=page.getByText('No games played yet.',{exact:true});
   await showFully(empty);
   await expect(empty).toBeInViewport({ratio:1});
+  await expect(page.getByText('Win rate',{exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('achievements-empty-record.png')});
 });
 
 test('the streak Play shortcut starts a real match and the next move counts', async ({page, request}) => {
