@@ -285,6 +285,27 @@ test('blocked saves use the retained board for review and opening', async () => 
   } finally {f.restore();}
 });
 
+test('export uses the blocked device branch and leaves it unchanged', async () => {
+  const f = fixture({matches: {alice: []}});
+  f.network.onLine = false;
+  const local: LocalMatch = {...match('mine'), localMode: 'pass', logicState: {turn: 1}, practiceSeed: 1,
+    moves: [{move_number: 1, player_index: 0, new_state: {turn: 1}, next_turn_player_indices: [1]}],
+    initialState: {}, initialTurn: [0], game_version: 5, local_revision: 2};
+  try {
+    await f.repo.mutate('alice', data => {
+      data.local[local.id] = local;
+      data.conflicts[local.id] = {code: 'game_version_not_found', message: 'Unavailable'};
+    });
+    await f.store.bootstrap(base, true);
+    const before = await f.repo.read('alice');
+    const exported = await f.store.actions.exportBlockedSave(local.id);
+    assert.equal(exported?.game_version, 5);
+    assert.deepEqual(exported?.moves, local.moves);
+    assert.equal(exported?.local_revision, undefined);
+    assert.deepEqual(await f.repo.read('alice'), before);
+  } finally {f.restore();}
+});
+
 test('a downloaded latest game detail can still open after going offline', async () => {
   const savedGame = game('downloaded-detail');
   const f = fixture({matches:{alice:[]},respond:({url})=>url.pathname==='/games/downloaded-detail'?savedGame:undefined});

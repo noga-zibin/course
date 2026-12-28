@@ -20,7 +20,7 @@ export interface Match { timing?: MatchTiming; ready_by?: string; ready_player_i
 export interface LocalMatch extends Match { localMode: 'pass' | 'computer'; logicState: any; practiceSeed: number; moves: any[]; initialState: any; initialTurn: number[] | null; awaitingHandoff?: boolean; local_revision?: number; synced_local_revision?: number; cloud_inflight?: {snapshot: LocalMatch; local_revision: number; expected_revision: number}; dailySeed?: {date: string; ranked: boolean} }
 export interface PracticeOptions { computerDifficulty?: ComputerDifficulty; humans?: number; computers?: number; names?: string[]; humanSeat?: number; presentOpening?: boolean; matchId?: string; practiceSeed?: number; dailySeed?: {date: string; ranked: boolean} }
 export interface QueueEntry { requestId: string; body: { move: any; expected_move_count: number }; baseState: any; baseTurn: number[] | null; savedAt?: string }
-export interface Conflict { message: string; remote?: Match | null }
+export interface Conflict { message: string; remote?: Match | null; code?: 'game_version_not_found' }
 export interface ChatDraft { id:string; room:string; stamp:number; text:string; attachment?:string; error?:string }
 export interface AccountData { chatDrafts?:ChatDraft[]; version: 1; responses: Record<string, any>; responseRecency?: Record<string, number>; cacheClock?: number; queues: Record<string, QueueEntry[]>; creations?: Record<string,{requestId: string; body: any; compatibility_retried?: boolean}>; conflicts: Record<string, Conflict>; local: Record<string, LocalMatch>; archives: any[]; archivedMatches: any[]; selectedId: string | null; imported?: boolean; visitor_claimed_by?: string }
 export interface InAppNotification {
@@ -56,6 +56,7 @@ export interface BlockedMatchSave {
   reason: string;
   hasConflictWithServer: boolean;
   canOpen: boolean;
+  unavailableGameVersion?: boolean;
   game?: Pick<Match, 'game_id'> & {game_version?: number; game_name?: string};
 }
 export interface PortalState {

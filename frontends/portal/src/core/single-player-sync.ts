@@ -1,9 +1,7 @@
 import {ApiError, type PortalApi} from './api';
-import {recordDiagnosticEvent} from './diagnostics';
-import {retireSavedMatch} from './match-cache';
 import {type AccountRepository, equal} from './repository';
 import {localRevision, needsCloudSave, singlePlayerKind, singlePlayerSnapshot} from './single-player';
-import type {Account, Match} from './types';
+import type {Account, Conflict, Match} from './types';
 import {isMissingSaveRoute, missingRouteReason, RetryableSyncCompatibilityError} from './sync-compatibility';
 import bundled from './bundled-tictactoe.json';
 import bundledUpdate from './bundled-tictactoe-outcome.json';
@@ -11,7 +9,12 @@ import bundledPublic from './bundled-tictactoe-public.json';
 import bundledDifficulty from './bundled-tictactoe-difficulty.json';
 
 const missingVersionReason = 'game version not found';
+const missingVersionMessage = `Cloud saving needs attention: ${missingVersionReason}. Your saved turns are preserved.`;
 const bundledVersions = new Set([bundled.version, bundledUpdate.version, bundledPublic.version, bundledDifficulty.version]);
+
+export function isUnavailableGameVersionSave(conflict: Conflict | undefined): boolean {
+  return !!conflict && !conflict.remote && (conflict.code === 'game_version_not_found' || conflict.message === missingVersionMessage);
+}
 
 function isTransferredAncestor(remote:Match, snapshot:Match):boolean {
   const saved=remote.single_player_state;
@@ -53,9 +56,8 @@ async function uploadSnapshots(api: PortalApi, repository: AccountRepository, ac
       const local = data.local[id];
       const conflict=data.conflicts[id],legacyReason=conflict?.message.match(/^Cloud saving needs attention: (.+)\. Your saved turns are preserved\.$/)?.[1];
       if (local && needsCloudSave(local) && !conflict?.remote && legacyReason
-          && (legacyReason === missingVersionReason || !local.cloud_revision && missingRouteReason(legacyReason))) {
-        // A version reported missing by a previous release may now be available.
-        // Recheck through the original, revision-checked upload before retiring it.
+          && !conflict?.code && (isUnavailableGameVersionSave(conflict) || !local.cloud_revision && missingRouteReason(legacyReason))) {
+        // Recheck legacy blocks once through the original, revision-checked upload.
         await repository.mutate(account.id, current => {
           options.guard();
           if (current.local[id] && equal(current.conflicts[id], conflict)) delete current.conflicts[id];
@@ -102,19 +104,16 @@ async function uploadSnapshots(api: PortalApi, repository: AccountRepository, ac
           && snapshot.game_id===bundled.id && bundledVersions.has(snapshot.game_version);
         if(isMissingSaveRoute(error)||bundledVersionUnavailable)throw new RetryableSyncCompatibilityError(error);
         if (error.status === 404 && (error.code === 'game_version_not_found' || error.message === missingVersionReason)) {
-          const retired = await repository.mutate(account.id, current => {
+          const recorded = await repository.mutate(account.id, current => {
             options.guard();
             const latest = current.local[id];
             if (!latest || latest.game_id !== snapshot.game_id || latest.game_version !== snapshot.game_version
                 || !equal(latest.cloud_inflight, inflight) || current.conflicts[id]) return false;
-            retireSavedMatch(current, id);
+            current.conflicts[id] = {code: 'game_version_not_found', message: missingVersionMessage};
             return true;
           });
           options.guard();
-          if (retired) {
-            recordDiagnosticEvent('unavailable_match_save_removed');
-            break;
-          }
+          if (recorded) break;
           continue;
         }
         let server: Match | undefined;
