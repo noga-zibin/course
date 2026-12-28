@@ -24,6 +24,11 @@ class ViewCondition(DisplayOptions):
     test: Literal["truthy", "present"]
 
 
+class PendingTurnLabel(DisplayOptions):
+    game_version: int = Field(ge=1, le=9007199254740991)
+    label_id: Annotated[str, StringConstraints(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_.:-]+$")]
+
+
 class GridMoveIdentity(DisplayOptions):
     board: Key
     id_prefix: Key
@@ -133,6 +138,7 @@ class MatchDisplay(DisplayOptions):
     hidden_boards: Keys = Field(default_factory=list)
     hide_labels: bool = False
     hidden_labels: Keys = Field(default_factory=list)
+    pending_turn_label: PendingTurnLabel | None = None
     hidden_pieces: Keys = Field(default_factory=list)
     hidden_control_strings: Keys = Field(default_factory=list)
     conditional_labels: dict[Key, Annotated[list[ViewCondition], Field(max_length=10)]] = Field(

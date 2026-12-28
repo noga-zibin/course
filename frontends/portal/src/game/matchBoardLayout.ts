@@ -30,6 +30,7 @@ export type MatchDisplay = {
   hidden_boards?: string[];
   hide_labels?: boolean;
   hidden_labels?: string[];
+  pending_turn_label?: {game_version:number;label_id:string} | null;
   hidden_pieces?: string[];
   hidden_control_strings?: string[];
   conditional_labels?: Record<string, {path: Path; test: 'truthy' | 'present'}[]>;
@@ -45,6 +46,20 @@ export type MatchDisplay = {
   local_projection_feedback?: LocalProjectionFeedbackConfig | null;
   feedback_strings?: Record<string, Record<string, string>>;
 };
+
+export function pendingTurnLabel(
+    game: {id:string;version:number;match_display?:MatchDisplay|null} | null | undefined,
+    match: {game_id:string;game_version:number}): string | undefined {
+  const selector=game?.match_display?.pending_turn_label;
+  if(!selector||typeof selector!=='object'||Object.getPrototypeOf(selector)!==Object.prototype||
+      Reflect.ownKeys(selector).length!==2||!Object.hasOwn(selector,'game_version')||
+      !Object.hasOwn(selector,'label_id'))return;
+  if(!game||game.id!==match.game_id||game.version!==match.game_version||
+      !Number.isSafeInteger(selector.game_version)||selector.game_version<1||
+      selector.game_version!==match.game_version||
+      typeof selector.label_id!=='string'||!/^[A-Za-z0-9_.:-]{1,80}$/.test(selector.label_id))return;
+  return selector.label_id;
+}
 
 export function fillsMatchLandscape(display: MatchDisplay | null | undefined, width: number, height: number) {
   return Boolean(display?.compact_landscape && width > height && height < 600);

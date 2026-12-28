@@ -19,7 +19,7 @@ import {GameRenderer,type MatchMenuAction} from '../game/GameRenderer';
 import {GAME_SOUND_PREFERENCE_KEY,unlockGameSounds} from '../game/gameSound';
 import * as storage from '../platform/storage';
 import {preparePresentationRuntime} from '../game/preparePresentationResponse';
-import {fillsMatchLandscape,matchBoardFrame,matchBoardPresentation} from '../game/matchBoardLayout';
+import {fillsMatchLandscape,matchBoardFrame,matchBoardPresentation,pendingTurnLabel} from '../game/matchBoardLayout';
 import {Button,Card,Copy,Dialog,Empty,Notice,Row,Title,colors} from './components';
 import {text,useApp} from './context';
 import {reportGameFailure} from '../core/reporting';
@@ -37,7 +37,7 @@ import {GameVoteCard} from './GameVote';
 import {MatchCode} from './MatchCode';
 import {foreground} from './useLiveUpdates';
 
-export function MatchStage({focused=false,openChat,chat,chatFullscreen=false,closeChat,invitePrompt=false,menuOpen=false,onCloseMenu,detailsOpen=false,onCloseDetails,menuHeader,menuExtras,menuFooter,history,onMenuDismissed}:{focused?:boolean;openChat:()=>void;chat?:(actions:ReactNode,compact:boolean)=>ReactNode;chatFullscreen?:boolean;closeChat:()=>void;invitePrompt?:boolean;menuOpen?:boolean;onCloseMenu:()=>void;detailsOpen?:boolean;onCloseDetails:()=>void;menuHeader?:ReactNode;menuExtras?:ReactNode;menuFooter?:ReactNode;history:MatchHistoryController;onMenuDismissed?:()=>void}) {
+export function MatchStage({boardPendingCueVisible=false,focused=false,openChat,chat,chatFullscreen=false,closeChat,invitePrompt=false,menuOpen=false,onCloseMenu,detailsOpen=false,onCloseDetails,menuHeader,menuExtras,menuFooter,history,onMenuDismissed}:{boardPendingCueVisible?:boolean;focused?:boolean;openChat:()=>void;chat?:(actions:ReactNode,compact:boolean)=>ReactNode;chatFullscreen?:boolean;closeChat:()=>void;invitePrompt?:boolean;menuOpen?:boolean;onCloseMenu:()=>void;detailsOpen?:boolean;onCloseDetails:()=>void;menuHeader?:ReactNode;menuExtras?:ReactNode;menuFooter?:ReactNode;history:MatchHistoryController;onMenuDismissed?:()=>void}) {
   const {p,run,navigate,notifyStatus,openAccount,openMatch,showSelectedMatch,openPlayerUrl}=useApp(),t=(key:string,fallback:string)=>text(p,key,fallback);
   const match=p.selectedMatch!, game=p.game;
   const gameTitle=game?.name||matchGameName(match,p,copyText('Tic-tac-toe'))||copyText('Match');
@@ -99,6 +99,8 @@ export function MatchStage({focused=false,openChat,chat,chatFullscreen=false,clo
   const {state:hint,cancel,proceed}=history.hint;
   const preview=hint?.suggestion;
   const locked=sendingMove||!!hint;
+  const pendingTurnLabelId=boardPendingCueVisible&&!locked&&!rendererError&&!menuOpen&&!detailsOpen
+    ?pendingTurnLabel(game,match):undefined;
   const boardInput=useCallback((view:React.ComponentRef<typeof View>|null)=>{
     if(Platform.OS==='web'&&view) (view as unknown as HTMLElement).inert=locked;
   },[locked]);
@@ -392,7 +394,7 @@ export function MatchStage({focused=false,openChat,chat,chatFullscreen=false,clo
       :(game?.declarative_ui&&message||sendingMove)?<View testID={game?.declarative_ui&&message?'game-stage':undefined} {...(Platform.OS==='web'&&paintedCount!==null&&!preview&&p.replayIndex===null?{dataSet:{paintedMoveCount:String(paintedCount)}}:{})} style={[{backgroundColor:colors.surface,width:'100%',minWidth:0},fittedBoard&&{flex:1,minHeight:0}]} onLayout={event=>{if(fittedBoard){const {width,height}=event.nativeEvent.layout;if(width>0&&height>0)setFrame({width,height});}}}>
         <View ref={boardInput} pointerEvents={locked?'none':'auto'} accessibilityElementsHidden={locked}
           importantForAccessibility={locked?'no-hide-descendants':'auto'} style={!game?.declarative_ui||!message?undefined:boardFrame?{...boardFrame,alignSelf:'center',marginVertical:'auto'}:fittedBoard?{flex:1,minHeight:0}:undefined}>
-          {game?.declarative_ui&&message?<GameRenderer movePreview={!!preview} suppressAutoAdvance={!!hint} identity={game} spec={game.declarative_ui} movePulse={game.match_display?.move_pulse} message={message} showToolbar={false} menuActionId={menuActionId} onMenuActionChange={menuActionId?setMenuAction:undefined} showDestinationsAfterSelection={showDestinations} publicView={game.all_state_public===true} omitPieceId={hasInstructions?display?.instructions_piece:undefined} boardPresentation={boardPresentation} frameHeight={fittedBoard?(boardFrame?.height??frame?.height):undefined} fillFrame={Boolean(boardFrame)} fullscreen={focused} soundEnabled={Platform.OS==='web'&&soundEnabled} presentationHistory={p.actions.presentationHistory()} contextKey={`${p.account?.id||'visitor'}:${match.id}:${game.version}`} onMove={submit} onAnimationStateChange={history.onAnimationStateChange} onInputPendingChange={history.onInputPendingChange} onScene={onBoardScene} onError={(error,stage)=>{if(hint)cancel();history.stopPlayback();setRendererError(error.message);reportGameFailure(error,stage);}}/>
+          {game?.declarative_ui&&message?<GameRenderer pendingTurnLabelId={pendingTurnLabelId} movePreview={!!preview} suppressAutoAdvance={!!hint} identity={game} spec={game.declarative_ui} movePulse={game.match_display?.move_pulse} message={message} showToolbar={false} menuActionId={menuActionId} onMenuActionChange={menuActionId?setMenuAction:undefined} showDestinationsAfterSelection={showDestinations} publicView={game.all_state_public===true} omitPieceId={hasInstructions?display?.instructions_piece:undefined} boardPresentation={boardPresentation} frameHeight={fittedBoard?(boardFrame?.height??frame?.height):undefined} fillFrame={Boolean(boardFrame)} fullscreen={focused} soundEnabled={Platform.OS==='web'&&soundEnabled} presentationHistory={p.actions.presentationHistory()} contextKey={`${p.account?.id||'visitor'}:${match.id}:${game.version}`} onMove={submit} onAnimationStateChange={history.onAnimationStateChange} onInputPendingChange={history.onInputPendingChange} onScene={onBoardScene} onError={(error,stage)=>{if(hint)cancel();history.stopPlayback();setRendererError(error.message);reportGameFailure(error,stage);}}/>
             :<Empty>{copyText("Loading the match’s saved game version…")}</Empty>}
         </View>
         {sendingMove&&<View testID="sending-move" style={[styles.moveOverlay,Boolean(game?.declarative_ui&&message)&&StyleSheet.absoluteFill]} accessible accessibilityRole="progressbar"

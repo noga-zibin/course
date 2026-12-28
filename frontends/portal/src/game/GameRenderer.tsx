@@ -48,6 +48,7 @@ export type GameRendererProps = {
   showDestinationsAfterSelection?: boolean;
   publicView?: boolean;
   omitPieceId?: string;
+  pendingTurnLabelId?: string;
   boardPresentation?: {
     visibleBoard?: (board: Board) => boolean;
     presentScene: (scene: Scene, message: StateMessage, previousScene?: Scene, previousMessage?: StateMessage | null) => Scene;
@@ -118,7 +119,7 @@ type Gesture = {
 };
 type Display = {scene: Scene; previous: Scene; animate: boolean; feedback?:boolean; serial: number; replay:boolean;ghosts:Piece[];inferGroups?:boolean;moves?:Map<string,MoveTrack>;tracks?:Map<string,SceneTrack>;started?:number};
 
-function Renderer({spec, identity, message, presentationHistory, onMove, onError, deliveryKey,onAnimationStateChange,onInputPendingChange,onScene,movePreview=false,showToolbar=true,menuActionId,onMenuActionChange,showDestinationsAfterSelection=false,publicView=false,omitPieceId,boardPresentation,movePulse,frameHeight,fillFrame=false,fullscreen=false,soundEnabled=false,suppressAutoAdvance=false}: GameRendererProps & {spec: GameSpec}) {
+function Renderer({spec, identity, message, presentationHistory, onMove, onError, deliveryKey,onAnimationStateChange,onInputPendingChange,onScene,movePreview=false,showToolbar=true,menuActionId,onMenuActionChange,showDestinationsAfterSelection=false,publicView=false,omitPieceId,pendingTurnLabelId,boardPresentation,movePulse,frameHeight,fillFrame=false,fullscreen=false,soundEnabled=false,suppressAutoAdvance=false}: GameRendererProps & {spec: GameSpec}) {
   const [display, setDisplay] = useState<Display>({scene: {}, previous: {}, animate: false, serial: 0,replay:false,ghosts:[]});
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
@@ -965,9 +966,12 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
     ...visibleTargets.map(target=><TargetGraphic key={`target:${target.id}`} target={target} spec={spec}
       enabled={active&&(!targetSource?.move_targets?.length||targetSource.move_targets.includes(target.id))}
       selected={preview===target.id||drag?.target===target.id} onPress={pressTarget}/>),
-    ...(display.scene.labels||[]).map(label=>!display.replay&&label.clock_deadline_ms!=null
-      ? <CountdownLabel key={`label:${label.id}`} label={label} deadline={label.clock_deadline_ms} fontFamily={fontOf(spec)}/>
-      : sceneLabel(label,playerText(label.text),fontOf(spec))),
+    ...(display.scene.labels||[]).map(label=>{
+      if(!display.replay&&label.clock_deadline_ms!=null)
+        return <CountdownLabel key={`label:${label.id}`} label={label} deadline={label.clock_deadline_ms} fontFamily={fontOf(spec)}/>;
+      if(inputPending&&!display.replay&&!movePreview&&label.id===pendingTurnLabelId)return null;
+      return sceneLabel(label,playerText(label.text),fontOf(spec));
+    }),
     ...pieceLayers.upper,
     ...(drag?display.scene.pieces?.filter(piece=>!piece.hidden && (piece.parent??piece.id)===drag.id)||[]:[]).map(piece=><PieceGraphic key={`drag:${piece.id}`} piece={{...piece,hand:undefined,position:draggedPosition(piece)}} spec={spec} animate={false} serial={display.serial} enabled={false} selected={outlineHeldPiece} dragged/>),
   ];

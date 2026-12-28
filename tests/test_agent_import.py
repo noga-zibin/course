@@ -160,7 +160,13 @@ def test_match_display_can_be_changed_on_a_pinned_package(api):
     assert rejected.status_code == 422
     rejected = api.local.patch(path, json={'match_display': {'menu_action': True}})
     assert rejected.status_code == 422
-    changed_display = {'controls_below_board': True, 'menu_action': 'advance'}
+    for selector in ({'game_version': True, 'label_id': 'heading'},
+                     {'game_version': 2, 'label_id': 'invalid ID'},
+                     {'game_version': 0, 'label_id': 'heading'}):
+        rejected = api.local.patch(path, json={'match_display': {'pending_turn_label': selector}})
+        assert rejected.status_code == 422
+    changed_display = {'controls_below_board': True, 'menu_action': 'advance',
+                       'pending_turn_label': {'game_version': game['version'] + 1, 'label_id': 'heading'}}
     updated = api.ok('PATCH', path, json={'match_display': changed_display})
     assert updated['version'] == game['version'] + 1
     loaded = api.ok('GET', pinned)
@@ -170,6 +176,9 @@ def test_match_display_can_be_changed_on_a_pinned_package(api):
     }
     assert loaded['declarative_ui'] == game['declarative_ui']
     assert loaded['server_code'] == game['server_code']
+    restored = api.ok('PATCH', path, json={'match_display': display})
+    assert restored['match_display'] == display
+    assert api.ok('GET', pinned)['match_display'] == display
 
 
 def test_loopback_import_publishes_an_ownerless_game(api):

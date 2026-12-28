@@ -1,10 +1,27 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import type {Piece,StateMessage} from '../src/game/types';
-import {fillsMatchLandscape,matchBoardFrame,matchBoardPresentation,readTurnFeedback,turnFeedbackText} from '../src/game/matchBoardLayout';
+import {fillsMatchLandscape,matchBoardFrame,matchBoardPresentation,pendingTurnLabel,readTurnFeedback,turnFeedbackText} from '../src/game/matchBoardLayout';
 
 const frame = (fields: Partial<StateMessage> = {}): StateMessage =>
   ({type:'state_changed', status:'ongoing', ...fields});
+
+test('pending turn label selects only the exact match package version',()=>{
+  const versionTwo={id:'game',version:2,match_display:{pending_turn_label:{game_version:3,label_id:'turn'}}};
+  const versionThree={...versionTwo,version:3};
+  const match={game_id:'game',game_version:3};
+  assert.equal(pendingTurnLabel(versionThree,match),'turn');
+  assert.equal(pendingTurnLabel(versionTwo,{...match,game_version:2}),undefined);
+  assert.equal(pendingTurnLabel(versionTwo,match),undefined);
+  assert.equal(pendingTurnLabel({...versionThree,version:4},{...match,game_version:4}),undefined);
+  assert.equal(pendingTurnLabel({...versionThree,id:'other'},match),undefined);
+  assert.equal(pendingTurnLabel({...versionThree,match_display:{}},match),undefined);
+  assert.equal(pendingTurnLabel({...versionThree,match_display:{
+    pending_turn_label:{game_version:3,label_id:'invalid ID'},
+  }},match),undefined);
+  const extraField={game_version:3,label_id:'turn',extra:true};
+  assert.equal(pendingTurnLabel({...versionThree,match_display:{pending_turn_label:extraField}},match),undefined);
+});
 
 test('games opt independently into frame sizing, control placement and own paths',()=>{
   const display={compact_landscape:true,landscape_max_aspect:3,controls_below_board:true,animate_own_paths:true};
