@@ -402,9 +402,12 @@ def pairs_for_round(row):
 
 
 def game_for_new_match(store, game_id):
-    game = store.get_game(game_id)
-    if (game is None or game.deleted or not game.published or not game.is_declarative
-            or not game.server_code or not game.rules.supports_match_kind("multiplayer")
+    current = store.get_game_without_code(game_id)
+    if current is None or current.deleted or not current.published:
+        return None
+    game = store.get_game_version(game_id, current.version)
+    if (game is None or not game.is_declarative or not game.server_code
+            or not game.rules.supports_match_kind("multiplayer")
             or 2 not in game.rules.allowed_player_counts):
         return None
     return game
