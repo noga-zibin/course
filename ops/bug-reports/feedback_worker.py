@@ -357,7 +357,10 @@ AUDIT_EVIDENCE_INSTRUCTIONS = (
     "worker progress and does not establish that an agent launched. A worker attempt started "
     "event records entry into processing, including retries and build polls. Use a later "
     "attempt event on the same run as evidence that processing resumed, when present. "
-    "For repeated attempt starts without a visible retry or poll event, report the "
+    "An attempt with scheduled_by=build_running was scheduled by an earlier running Build "
+    "response, even if its poll event is outside the packet or was not sampled. The field "
+    "does not establish what the current attempt did or returned. "
+    "For repeated attempt starts without a visible scheduling reason, report the "
     "observed interval and snapshot retry count. Leave the reason for re-entry unconfirmed. "
     "Neither the spacing of the starts nor the snapshot due identifies a build poll. "
     "A review completed event after a recorded failure establishes eventual recovery. "
@@ -385,8 +388,8 @@ AUDIT_EVIDENCE_INSTRUCTIONS = (
     "to the first visible later attempt. "
     "The running response schedules the next check after ten seconds. Compare the observed "
     "interval with that schedule without using the snapshot due to calculate dispatch delay. "
-    "If further attempts are visible, report their spacing and leave their cause and any "
-    "additional Build responses unconfirmed unless other events identify them. A review "
+    "If further attempts are visible, report their spacing and use their own scheduling "
+    "evidence or other events to distinguish a scheduled poll from other processing. A review "
     "completed event establishes worker completion. Confirm the Build outcome or saved "
     "report disposition only when separate evidence establishes it. "
     "A saved Build readiness reply is evidence of reported publication. Check separately "
@@ -768,7 +771,7 @@ def restricted_turn(state, config, job, row, api, policy, *, delegated=False, bu
         with queue.database(state) as db:
             eligible_at = time.time() + 30
             changed = db.execute(
-                """UPDATE jobs SET due=?,attempts=attempts+1,error=?
+                """UPDATE jobs SET due=?,build_poll_due=NULL,attempts=attempts+1,error=?
                    WHERE seq=? AND finished IS NULL""",
                 (eligible_at, "Build poll: HTTP 404", job["seq"]),
             )
@@ -780,8 +783,8 @@ def restricted_turn(state, config, job, row, api, policy, *, delegated=False, bu
         # Release the dispatch slot while the existing builder handles its lease.
         with queue.database(state) as db:
             eligible_at = time.time() + 10
-            changed = db.execute("UPDATE jobs SET due=? WHERE seq=? AND finished IS NULL",
-                                 (eligible_at, job["seq"]))
+            changed = db.execute("""UPDATE jobs SET due=?,build_poll_due=?
+                WHERE seq=? AND finished IS NULL""", (eligible_at, eligible_at, job["seq"]))
             if changed.rowcount:
                 # Keep prolonged polling visible across batches without logging every response.
                 last_poll = db.execute("""SELECT eligible_at, created FROM activity WHERE job=?
@@ -945,7 +948,10 @@ def trusted_turn(state, config, job, row, evidence, api, policy):
 def process(state, config, job):
     with queue.database(state) as db:
         # Time each worker attempt, including failures before review preparation.
-        queue.log_event(db, job["seq"], "worker attempt started", eligible_at=job["due"])
+        # Match the saved poll schedule to the due used at dispatch.
+        scheduled_by = "build_running" if job["build_poll_due"] == job["due"] else None
+        queue.log_event(db, job["seq"], "worker attempt started", eligible_at=job["due"],
+                        scheduled_by=scheduled_by)
     api = review.BugAPI(config)
     row = api.get(job["report"], include_deleted=True)
     if row.get("status") == "deleted":
@@ -1091,8 +1097,8 @@ def failed(state, job, phase, exc):
     delay = min(1800, 15 * 2 ** min(job["attempts"], 7))
     with queue.database(state) as db:
         eligible_at = time.time() + delay
-        changed = db.execute("UPDATE jobs SET attempts=attempts+1,error=?,due=? WHERE seq=? AND finished IS NULL",
-                             (error, eligible_at, job["seq"]))
+        changed = db.execute("""UPDATE jobs SET attempts=attempts+1,error=?,due=?,build_poll_due=NULL
+            WHERE seq=? AND finished IS NULL""", (error, eligible_at, job["seq"]))
         if not changed.rowcount:
             return
         queue.log_event(db, job["seq"], error, eligible_at=eligible_at)
@@ -1160,7 +1166,8 @@ def evaluate(state, config):
     while after < end:
         with queue.database(state) as db:
             snapshot_at = time.time()
-            packet = [dict(r) for r in db.execute("""SELECT a.id AS event_id,a.kind,a.created,a.eligible_at,j.run,j.report,
+            packet = [dict(r) for r in db.execute("""SELECT a.id AS event_id,a.kind,a.created,a.eligible_at,
+                a.scheduled_by,j.run,j.report,
                 j.source,j.attempts,j.finished,j.delivered,j.due,j.priority,? AS snapshot_at
                 FROM activity a JOIN jobs j ON j.seq=a.job WHERE a.id>? AND a.id<=? ORDER BY a.id LIMIT ?""",
                 (snapshot_at, after, end, batch_size))]

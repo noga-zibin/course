@@ -51,8 +51,8 @@ def test_activity_schema_upgrade_preserves_existing_events(worker, tmp_path):
     worker.queue.initialize(legacy_state)
 
     with worker.queue.database(legacy_state) as db:
-        old = db.execute("SELECT kind, created, eligible_at FROM activity").fetchone()
-    assert tuple(old) == ("queued", 100, None)
+        old = db.execute("SELECT kind, created, eligible_at, scheduled_by FROM activity").fetchone()
+    assert tuple(old) == ("queued", 100, None, None)
 
 
 def test_audit_can_revisit_a_review_that_finishes_after_packet_snapshot(
@@ -1239,11 +1239,24 @@ def test_delegated_build_schedules_trusted_followup_without_repolling(
     worker.process(tmp_path, {}, get_job())
     poll = get_job()
     assert json.loads(poll["input"])["build_verification"] == plan
+    worker.process(tmp_path, {}, poll)
+    unsampled_poll = get_job()
     pending = {**row, "updated_at": "v2", "status": "handling", "feedback_state": "pending",
                "feedback_run": poll["run"]}
     message = "Published." if build_stage == "ready" else "Validation stopped publication."
     api.request.side_effect = [{"stage": build_stage, "version": "v1", "message": message}, pending]
-    worker.process(tmp_path, {}, poll)
+    worker.process(tmp_path, {}, unsampled_poll)
+
+    with worker.queue.database(tmp_path) as db:
+        attempts = db.execute("""SELECT eligible_at, scheduled_by FROM activity
+            WHERE kind='worker attempt started' ORDER BY id""").fetchall()
+        running = db.execute("""SELECT kind FROM activity
+            WHERE kind LIKE 'Build poll:%running' ORDER BY id""").fetchall()
+    assert [(event["eligible_at"], event["scheduled_by"]) for event in attempts[1:]] == [
+        (poll["due"], "build_running"), (unsampled_poll["due"], "build_running"),
+    ]
+    assert attempts[0]["scheduled_by"] is None
+    assert [event["kind"] for event in running] == ["Build poll: running"]
 
     status = api.request.call_args.kwargs["body"]
     assert status["status"] == "handling" and status["feedback"]["state"] == "pending"

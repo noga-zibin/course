@@ -26,13 +26,18 @@ def initialize(state):
             seq INTEGER PRIMARY KEY, event TEXT UNIQUE NOT NULL, run TEXT UNIQUE NOT NULL,
             report TEXT NOT NULL, source TEXT NOT NULL, input TEXT NOT NULL, priority INTEGER NOT NULL,
             due REAL NOT NULL, attempts INTEGER DEFAULT 0, error TEXT, prepared TEXT,
-            finished REAL, delivery TEXT, delivered REAL, evaluated REAL)""")
+            finished REAL, delivery TEXT, delivered REAL, evaluated REAL, build_poll_due REAL)""")
+        if not any(row["name"] == "build_poll_due" for row in db.execute("PRAGMA table_info(jobs)")):
+            db.execute("ALTER TABLE jobs ADD COLUMN build_poll_due REAL")
         db.execute("CREATE INDEX IF NOT EXISTS jobs_ready ON jobs(finished, due, priority)")
         db.execute("CREATE TABLE IF NOT EXISTS cursors (name TEXT PRIMARY KEY, value TEXT NOT NULL)")
         db.execute("""CREATE TABLE IF NOT EXISTS activity (id INTEGER PRIMARY KEY, job INTEGER NOT NULL,
-                      kind TEXT NOT NULL, created REAL NOT NULL, eligible_at REAL)""")
-        if not any(row["name"] == "eligible_at" for row in db.execute("PRAGMA table_info(activity)")):
+                      kind TEXT NOT NULL, created REAL NOT NULL, eligible_at REAL, scheduled_by TEXT)""")
+        activity_columns = {row["name"] for row in db.execute("PRAGMA table_info(activity)")}
+        if "eligible_at" not in activity_columns:
             db.execute("ALTER TABLE activity ADD COLUMN eligible_at REAL")
+        if "scheduled_by" not in activity_columns:
+            db.execute("ALTER TABLE activity ADD COLUMN scheduled_by TEXT")
         db.execute("CREATE TABLE IF NOT EXISTS audits (created REAL, result TEXT)")
 
 
@@ -45,10 +50,10 @@ def enqueue(db, identifier, event, source, data=None, *, priority=0, delay=0):
         log_event(db, inserted.lastrowid, "queued", eligible_at=eligible_at)
 
 
-def log_event(db, seq, kind, *, eligible_at=None):
-    """Record when this attempt was due or when this event scheduled the next one."""
-    db.execute("INSERT INTO activity(job,kind,created,eligible_at) VALUES(?,?,?,?)",
-               (seq, kind, time.time(), eligible_at))
+def log_event(db, seq, kind, *, eligible_at=None, scheduled_by=None):
+    """Record event-time eligibility and the source of an attempt's schedule when known."""
+    db.execute("INSERT INTO activity(job,kind,created,eligible_at,scheduled_by) VALUES(?,?,?,?,?)",
+               (seq, kind, time.time(), eligible_at, scheduled_by))
 
 
 def cursor(db, name):
