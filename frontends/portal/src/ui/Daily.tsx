@@ -12,6 +12,7 @@ import {useApp} from './context';
 function useAnswer<T>(path: string | null, refreshInForeground = false, pendingFinishes = 0) {
   const {p} = useApp();
   const [answer, setAnswer] = useState<{scope: string; value: T} | null>(null);
+  const [failure, setFailure] = useState<{scope: string; message: string} | null>(null);
   const scope = JSON.stringify([p.baseUrl, p.account?.id, path]);
   const requestNumber = useRef(0);
   const [version, setVersion] = useState(0);
@@ -21,8 +22,17 @@ function useAnswer<T>(path: string | null, refreshInForeground = false, pendingF
     const read = () => {
       const number = ++requestNumber.current;
       p.actions.request('GET', path)
-        .then((value: T) => { if (current && number === requestNumber.current) setAnswer({scope, value}); })
-        .catch(() => {});
+        .then((value: T) => {
+          if (current && number === requestNumber.current) {
+            setAnswer({scope, value});
+            setFailure(null);
+          }
+        })
+        .catch(error => {
+          if (current && number === requestNumber.current) {
+            setFailure({scope, message: error instanceof Error ? error.message : String(error)});
+          }
+        });
     };
     read();
     if (!refreshInForeground) return () => { current = false; };
@@ -30,7 +40,8 @@ function useAnswer<T>(path: string | null, refreshInForeground = false, pendingF
     const subscription = AppState.addEventListener('change', state => { if (state === 'active') read(); });
     return () => { current = false; clearInterval(timer); subscription.remove(); };
   }, [scope, p.network, version, refreshInForeground, pendingFinishes]);
-  return {value: answer?.scope === scope ? answer.value : null, set: (value: T) => {
+  return {value: answer?.scope === scope ? answer.value : null,
+    error: failure?.scope === scope ? failure.message : '', set: (value: T) => {
     requestNumber.current++;
     setAnswer({scope, value});
   }, reload: () => setVersion(count => count + 1)};
@@ -42,7 +53,7 @@ export function DailyBadge({onBalanceChanged}: {onBalanceChanged: (balance: numb
   const pendingFinishes = p.localMatches?.filter(match =>
     match.match_kind === 'computer' && match.status === 'over' && match.cloud_pending).length ?? 0;
   // A read started before the final upload completes can still show the progress from before the match.
-  const {value: daily, set, reload} = useAnswer<DailyStatus>(p.account ? '/users/me/daily' : null, true, pendingFinishes);
+  const {value: daily, error, set, reload} = useAnswer<DailyStatus>(p.account ? '/users/me/daily' : null, true, pendingFinishes);
   const [open, setOpen] = useState(false);
   const {pending, perform} = usePendingAction();
   const [welcomeOpen, setWelcomeOpen] = useState(false);
@@ -61,7 +72,11 @@ export function DailyBadge({onBalanceChanged}: {onBalanceChanged: (balance: numb
       }
     });
   }, [daily]);
-  if (!daily) return null;
+  if (!daily) {
+    if (!p.network) return <Copy muted>{copyText('Offline')}</Copy>;
+    if (error) return <Copy style={{color: colors.error}}>{error}</Copy>;
+    return <Copy muted>{copyText('Loading…')}</Copy>;
+  }
   const social = daily.weekly_social;
   const finished = daily.missions.filter(mission => mission.done).length;
   const unfinished = daily.missions.filter(mission => !mission.done);

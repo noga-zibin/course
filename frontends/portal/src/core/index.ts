@@ -3308,7 +3308,6 @@ export class PortalStore {
       ++this.addressBookRevision;
       this.patch({savedAddressBook: {found: [], unmatched: []}});
     },
-    dailyPanel:()=>this.read('/me/daily-panel'),
     queueChat:(room:string,id:string,text:string,file?:Blob)=>this.queueChat(room,id,text,file),
     removeChatDraft:(id:string)=>this.removeChatDraft(id),
     analyticsRequest: (method: 'GET'|'POST', path:string) => this.request(method,'/users/me/analytics'+path),

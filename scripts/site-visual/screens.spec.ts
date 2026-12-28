@@ -308,10 +308,6 @@ test('returning player checks progress, revives a streak, buys a freeze and chec
   // Two missed days break the seven-day run. Today's missions start a new one.
   let status={...daily,streak:1,lost_streak:7,counted_today:true,
     activity:[10,11,12,13,14,15,18].map(day=>'2026-12-'+day)};
-  await page.route('**/me/daily-panel',async route=>{
-    const response=await route.fetch();
-    await route.fulfill({response,json:{...await response.json(),day:status.day,token_balance:status.token_balance}});
-  });
   await page.route('**/me/record',async route=>{
     const response=await route.fetch(),record=await response.json();
     const tiers=record.pass.tiers.map((tier:any)=>tier.id.includes('streak')&&tier.target<=status.best_streak
@@ -335,7 +331,6 @@ test('returning player checks progress, revives a streak, buys a freeze and chec
   await page.goto('/portal#streak').then(()=>page.getByTestId('welcome-back-revive').waitFor());
   await expect(page.getByTestId('welcome-back-revive')).toBeVisible();
   await page.getByTestId('welcome-back-dismiss').click();
-  await expect(page.getByText('50 tokens',{exact:true})).toBeInViewport({ratio:1});
   await page.getByTestId('daily-badge').click();
   await expect(page.getByTestId('mission-moves')).toBeInViewport();
   await expect(page.getByTestId('mission-games')).toContainText('Play 2 different games');
@@ -358,7 +353,6 @@ test('returning player checks progress, revives a streak, buys a freeze and chec
   await expect(freeze).toBeDisabled();
   await expect(freeze).toBeInViewport({ratio:1});
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
-  await expect(page.getByText('10 tokens',{exact:true})).toBeInViewport({ratio:1});
   await page.getByTestId('weekly-badge').click();
   await expect(page.getByText('Your points this week: 7')).toBeVisible();
   await page.getByRole('button',{name:'Show: Friends',exact:true}).click();

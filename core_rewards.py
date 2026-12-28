@@ -44,13 +44,6 @@ def lifetime_free_tokens_issued(user: User) -> int:
     return 1000 if user.verified_login_bonus_granted else 0
 
 
-def daily_login_grant_amount(user: User) -> int:
-    """The amount available on an eligible day, before checking the last claim."""
-    if not user.linked_accounts or any(link.kind == "review" for link in user.linked_accounts):
-        return 0
-    return max(0, min(DAILY_GRANT_TOKENS, DAILY_GRANT_LIFETIME_CAP - lifetime_free_tokens_issued(user)))
-
-
 def day_ny(moment: dt.datetime) -> str:
     """The America/New_York calendar day containing [moment], as ISO text."""
     if moment.tzinfo is None:

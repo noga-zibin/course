@@ -2,6 +2,7 @@
 
 import datetime as dt
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 import json
@@ -300,6 +301,10 @@ def test_retired_bundled_starter_syncs_and_credits_a_finish_without_republishing
         api = Api()
     owner = api.new_user("Owner")
     game_id = "bundled-tictactoe"
+    shipped = Path(__file__).resolve().parents[1] / "frontends/portal/src/core"
+    versions = sorted(json.loads(path.read_text())["version"] for path in shipped.glob(f"{game_id}*.json"))
+    assert versions and versions[0] == 1
+    latest = versions[-1]
     assert sync(api, owner, snapshot(owner, game_id)).status_code == 200
     if deleted:
         api.ok("DELETE", f"/admin/games/{game_id}")
@@ -309,12 +314,12 @@ def test_retired_bundled_starter_syncs_and_credits_a_finish_without_republishing
     store = api.platform._store
     retired = store.get_game(game_id)
     assert retired is not None and (retired.deleted or not retired.published)
-    assert store.get_game_version(game_id, 4) is None
+    assert store.get_game_version(game_id, latest) is None
 
-    # The app shipped version 4 before it was stored on the server. Its retry
+    # A client ships its latest version before it has been stored on the server. Its retry
     # uploads a whole finished game and must credit the mission exactly once.
     finished = snapshot(owner, game_id, kind="computer", identity="pending-finish", turns=4)
-    finished.update(game_version=4, status="over", turn_of_player_indices=None,
+    finished.update(game_version=latest, status="over", turn_of_player_indices=None,
                     outcome={"kind": "draw"}, computer_difficulty="easy")
     finished["moves"][-1]["next_turn_player_indices"] = None
     response = sync(api, owner, finished)
@@ -325,14 +330,16 @@ def test_retired_bundled_starter_syncs_and_credits_a_finish_without_republishing
     assert sync(api, owner, finished).json()["cloud_revision"] == response.json()["cloud_revision"]
     assert api.ok("GET", "/users/me/daily", as_user=owner) == day
     retained = api.ok("GET", f"/matches/{finished['id']}/game", as_user=owner)
-    assert retained["id"] == game_id and retained["version"] == 4 and retained["server_code"]
+    assert retained["id"] == game_id and retained["version"] == latest and retained["server_code"]
     current = store.get_game(game_id)
     assert current is not None and (current.deleted, current.published) == (retired.deleted, retired.published)
     assert all(game.id != game_id for game in store.list_games())
 
     # Older offline clients still run the version they have bundled.
-    older = snapshot(owner, game_id, identity="older-offline-save")
-    assert sync(api, owner, older).status_code == 200
+    for version in versions[:-1]:
+        older = snapshot(owner, game_id, identity=f"older-offline-save-{version}")
+        older["game_version"] = version
+        assert sync(api, owner, older).status_code == 200
 
 
 @pytest.mark.parametrize("finished", [False, True])

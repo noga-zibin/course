@@ -244,7 +244,7 @@ test('compatibility recovery preserves genuine validation and previously synced 
 });
 
 for (const format of ['new rejection', 'legacy conflict', 'structured conflict'] as const) {
-  test(`an unavailable game version retires only that saved match (${format})`, async () => {
+  test(`an unavailable game version preserves the device save and the rest of the queue (${format})`, async () => {
     const {repository} = await fixture();
     const missing = local(), available = {...local(), id: 'still-available'};
     await repository.mutate('alice', data => {
@@ -268,13 +268,25 @@ for (const format of ['new rejection', 'legacy conflict', 'structured conflict']
       return cloud(body.match, 1);
     }), repository, account, {guard() {}});
     const saved = await repository.read('alice');
-    assert.deepEqual(attempts, [missing.id, available.id]);
-    assert.equal(saved.local[missing.id], undefined);
-    assert.equal(saved.conflicts[missing.id], undefined);
-    assert.equal(saved.responses[`/matches/${missing.id}`], undefined);
-    assert.equal(saved.selectedId, null);
-    assert.equal(removedSavedMatch(saved, missing.id), true);
+    assert.deepEqual(attempts, format === 'structured conflict' ? [available.id] : [missing.id, available.id]);
+    assert.deepEqual(saved.local[missing.id].moves, missing.moves);
+    assert.equal(saved.conflicts[missing.id]?.code, 'game_version_not_found');
+    assert.deepEqual(saved.responses[`/matches/${missing.id}`], missing);
+    assert.equal(saved.selectedId, missing.id);
+    assert.equal(removedSavedMatch(saved, missing.id), false);
+    assert.equal(needsCloudSave(saved.local[missing.id]), true);
     assert.equal(needsCloudSave(saved.local[available.id]), false);
+    await syncSinglePlayerMatches(mockApi(() => assert.fail('A blocked save waits for explicit retry')),
+      repository, account, {guard() {}});
+    await repository.mutate('alice', data => { delete data.conflicts[missing.id]; });
+    await syncSinglePlayerMatches(mockApi(body => {
+      assert.deepEqual(body.match.moves.map((move: {new_state: unknown}) => move.new_state),
+        missing.moves.map(move => move.new_state));
+      return cloud(body.match, 1);
+    }), repository, account, {guard() {}});
+    const recovered = await repository.read('alice');
+    assert.equal(recovered.conflicts[missing.id], undefined);
+    assert.equal(needsCloudSave(recovered.local[missing.id]), false);
   });
 }
 

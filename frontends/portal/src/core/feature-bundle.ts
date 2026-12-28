@@ -1,5 +1,5 @@
 import type {PublicAppearance} from './types';
-// Client contract for the feature bundle: leaderboard, daily panel, avatar
+// Client contract for the feature bundle: leaderboard, avatar
 // picker, store v1 catalog and the expanded login surface. The
 // shapes mirror the backend responses exactly. This module is pure data and
 // helpers, so tests can pin the contract without rendering any UI.
@@ -20,25 +20,6 @@ export interface LeaderboardEntry extends PublicAppearance {
 export interface LeaderboardData {
   scope: string;
   entries: LeaderboardEntry[];
-}
-
-export interface DailyChallenge {
-  id: string;
-  name: string;
-  target: number;
-  reward: number;
-  progress: number;
-  completed: boolean;
-  rewarded: boolean;
-}
-
-export interface DailyPanelData {
-  day: string;
-  token_balance: number;
-  unminted_reward_tokens: number;
-  streak: {count: number; best: number; last_play_day: string | null};
-  daily_grant: {amount: number; can_claim: boolean; can_earn_full_grant: boolean; lifetime_issued: number; lifetime_cap: number};
-  challenges: DailyChallenge[];
 }
 
 export interface AvatarCatalogEntry {

@@ -43,17 +43,10 @@ const context={
           {user_id:'peer',display_name:'Ada',rank:2,kind:'win',moves:7,margin:1,is_friend:true},
         ]};
       },
-      async dailyPanel(){
-        if(state==='loading')return new Promise(()=>{});
-        if(state==='offline'||state==='error')throw Error('Daily progress unavailable');
-        return {token_balance:42,daily_grant:{can_claim:state==='ready',can_earn_full_grant:state==='ready',amount:10},
-          challenges:[{id:'one',name:'Make a move',progress:1,target:1,completed:true},
-            {id:'two',name:'Finish two games',progress:1,target:2,reward:3}]};
-      },
       async request(_,path){
         if(path==='/users/me/daily'||path==='/me/record'){
           if(state==='loading')return new Promise(()=>{});
-          if(state==='error')throw Error('Streak milestones unavailable');
+          if(state==='error')throw Error(path==='/users/me/daily'?'Daily progress unavailable':'Streak milestones unavailable');
           const daily={day:'2026-12-19',streak:0,lost_streak:0,best_streak:3,rewards_eligible:true,
             counted_today:false,activity:['2026-12-13','2026-12-14','2026-12-15'],
             freezes:0,max_freezes:3,freeze_price:5,token_balance:42,
