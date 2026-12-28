@@ -101,6 +101,8 @@ test('five entrants play a three-day Tic-tac-toe tournament and receive prizes',
       await tournamentButton.click();
       await page.setViewportSize(viewport);
       await expect(entry).toBeVisible();
+      await expect(page.getByTestId('page-title')).toHaveText('Tic-tac-toe');
+      await expect(card.getByText('Tic-tac-toe',{exact:true})).toHaveCount(0);
     }else await showBracket(name);
     await entry.click();
     await card.getByRole('button',{name:'Confirm entry',exact:true}).click();

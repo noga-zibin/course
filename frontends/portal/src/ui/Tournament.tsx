@@ -1,11 +1,12 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {ScrollView, View, type ViewStyle} from 'react-native';
+import {ScrollView, useWindowDimensions, View, type ViewStyle} from 'react-native';
 import {copyText} from '../platform/i18n';
 import {shareInvite} from '../platform/share';
 import {tournamentPath, type TournamentLink, type TournamentTier} from '../core/links';
 import {formatActivityTimestamp} from './activity-timestamp';
 import {Button, Card, colors, Copy, Dialog, Notice, Row, Title} from './components';
 import {useApp} from './context';
+import {GameDetailCover} from './GameCover';
 import {startTime,TournamentMatchStart,TournamentStart} from './TournamentStart';
 
 type BracketGame = {code:string; result:string|null; winner?:string|null; ready_by?:string; checked_in?:boolean};
@@ -20,6 +21,7 @@ type HistoryEntry = {id:string;start:string|null;status:'awarded'|'cancelled';ch
 type HistoryPage = {items:HistoryEntry[];next_cursor:string|null};
 type Tournament = {
   id?:string; name:string; status:string; capacity:number; minimum:number; entry_tokens:number;
+  cover_url?:string;
   tier?:TournamentTier; tier_name?:string|null; can_enter?:boolean; gift_card_usd?:number|null;
   winner_tokens?:number|null; runner_up_tokens?:number|null; runner_up?:string|null;
   entrant_count?:number; rules?:string; registered_account?:boolean; entered?:boolean; withdrawal_entry_id?:string|null;
@@ -240,6 +242,7 @@ export function FirstRoundNotice({finalized,bye,scheduled}:{
 
 export function TournamentPage({target,watch,onChange}:{target:TournamentLink;watch:(code:string)=>void;onChange:()=>void}) {
   const {p,openAccount,run,notifyStatus}=useApp();
+  const {width}=useWindowDimensions();
   const [row,setRow]=useState<Tournament>();
   const [error,setError]=useState('');
   const [confirm,setConfirm]=useState(false);
@@ -303,7 +306,7 @@ export function TournamentPage({target,watch,onChange}:{target:TournamentLink;wa
       const updated:Tournament=await p.actions.request('POST',tournamentEndpoint(target.id)+'/leave',{
         tournament_id:row.id,entry_id:row.withdrawal_entry_id,
       },'inline');
-      setRow(updated);
+      setRow({...updated,cover_url:row.cover_url});
       setError('');
       setConfirm(false);
       onChange();
@@ -321,7 +324,7 @@ export function TournamentPage({target,watch,onChange}:{target:TournamentLink;wa
     setCheckingIn(true);
     try{
       const view=await checkInTournamentMatch(p.actions.request,target.id,row.id,game.code);
-      setRow(view);
+      setRow({...view,cover_url:row.cover_url});
       setError('');
       onChange();
       watch(game.code);
@@ -359,11 +362,14 @@ export function TournamentPage({target,watch,onChange}:{target:TournamentLink;wa
       </View>;
     })}
   </>;
-  return <View testID="tournament-page" style={{gap:12}}>
+  return <>
+    {row&&<View testID="page-title"><Title>{row.name}</Title></View>}
+    <View testID="tournament-page" style={{gap:12}}>
     <Card testID="tournament-summary" style={{gap:8}}>
-      <Title>{tierName(tier,row?.tier_name)}</Title>
+      {row?.cover_url&&<GameDetailCover uri={new URL(row.cover_url,p.baseUrl).href}
+        label={row.name} height={width<600?144:200}/>}
+      <Title small>{tierName(tier,row?.tier_name)}</Title>
       {row&&<>
-        <Copy>{row.name}</Copy>
         <Copy>{copyText('{v0} minimum players · {v1} tokens to enter',{v0:row.minimum??64,v1:row.entry_tokens})}</Copy>
         <Copy>{prizeSummary(row)}</Copy>
         {row.tier==='regular'&&Boolean(row.entrant_count)&&
@@ -434,5 +440,6 @@ export function TournamentPage({target,watch,onChange}:{target:TournamentLink;wa
     </Card>
     {row&&<TournamentHistory key={`${tier}:${row.id??''}`} code={target.id} tier={tier}
       edition={target.edition} viewedId={row.id}/>}
-  </View>;
+    </View>
+  </>;
 }

@@ -1000,7 +1000,7 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
   </>;
   return <Context.Provider value={{...context,callGame}}>
     <PlayerInteractions key={JSON.stringify([p.baseUrl,p.account?.id])}>
-    <PageLayout toolbar={loginRequired?null:toolbar(pageNavigation)} page={page} scrollRef={content} catalog={catalogViewport} overlays={overlays}
+    <PageLayout toolbar={loginRequired?null:toolbar(pageNavigation)} page={page} hidePageTitle={Boolean(tournament)} scrollRef={content} catalog={catalogViewport} overlays={overlays}
       headerHeight={loginRequired||matchFocused||matchChatFullscreen||threadHeader?0:headerHeight}
       topBanner={!loginRequired&&<TournamentReminder data={personalTournaments}
         selected={p.selectedMatch} onHeight={setTournamentBannerHeight} openTournament={(code,tier,id)=>context.openTournament?.(code,tier,id)}

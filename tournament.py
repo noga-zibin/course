@@ -46,6 +46,7 @@ class PairUnavailable(Exception):
 class OpenTournament(BaseModel):
     rules: str = Field(min_length=20, max_length=8000)
     timing: MatchTiming | None = None
+    allow_pending_prize: StrictBool = False
 
 
 class EntryRequest(BaseModel):
@@ -168,12 +169,14 @@ def open_tournament(platform, game, code, body):
         usd = settings.gift_card_usd
         pool_ref = inventory_ref(store, usd)
         pool = store.raw_get(pool_ref) or {"available": []}
-        if not pool["available"]:
+        if not pool["available"] and not body.allow_pending_prize:
             raise HTTPException(409, "Upload a gift card of the configured amount before opening registration")
         timing = body.timing or MatchTiming.model_validate(old.get("timing", settings.timing))
         row = new_edition(game, code, "gift_card", settings, timing)
-        row.update(rules=body.rules, card=pool["available"][0], gift_card_usd=usd)
-        store.raw_put(pool_ref, {"available": pool["available"][1:]})
+        row.update(rules=body.rules, gift_card_usd=usd)
+        if pool["available"]:
+            row["card"] = pool["available"][0]
+            store.raw_put(pool_ref, {"available": pool["available"][1:]})
         store.raw_put(store.ref("tournaments", row["id"]), row)
         # The override belongs to the game and applies to both tiers.
         store.raw_put(pointer, {"id": row["id"], **(
@@ -1161,9 +1164,21 @@ def award(platform, row):
         row.setdefault("review_findings", []).append("Winner's account is unavailable.")
         alert(platform, row, "Tournament prize held", "The winner's account is unavailable.")
         return
-    card = store.raw_get(store.ref("tournament_gift_cards", row["card"]))
+    usd = row.get("gift_card_usd", 20)
+    card_id = row.get("card")
+    pool_ref = inventory_ref(store, usd)
+    available = [] if card_id else (store.raw_get(pool_ref) or {}).get("available", [])
+    if not card_id and not available:
+        row["status"] = "held"
+        message = "Upload a gift card of the configured amount to release the prize."
+        if message not in row.setdefault("review_findings", []):
+            row["review_findings"].append(message)
+            alert(platform, row, "Tournament prize held", message)
+        return
+    card_id = card_id or available[0]
+    card = store.raw_get(store.ref("tournament_gift_cards", card_id))
     try:
-        if card.get("amount_usd", 20) != row.get("gift_card_usd", 20):
+        if card.get("amount_usd", 20) != usd:
             raise ValueError("Reserved gift card denomination differs")
         prize_cipher().decrypt(card["encrypted"].encode())
     except (HTTPException, InvalidToken, TypeError, KeyError, AttributeError, ValueError):
@@ -1171,6 +1186,9 @@ def award(platform, row):
         row.setdefault("review_findings", []).append("Reserved gift card is unavailable.")
         alert(platform, row, "Tournament prize held", "Check access to the reserved gift card.")
         return
+    if available:
+        row["card"] = card_id
+        store.raw_put(pool_ref, {"available": available[1:]})
     room_id = prize_room_id(row["id"])
     room = {"id": room_id, "title": "BuildPlay Tournament", "prize": row["id"],
             "members": {winner.id: winner.display_name, PRIZE_SENDER: "BuildPlay Tournament"}}

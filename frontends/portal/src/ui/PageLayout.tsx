@@ -16,6 +16,7 @@ type Props = {
   toolbar: ReactNode;
   headerHeight: number;
   page: Page | null;
+  hidePageTitle?: boolean;
   children: ReactNode;
   overlays: ReactNode;
   topBanner?: ReactNode;
@@ -29,7 +30,7 @@ type Props = {
 // The toolbar positions itself in window coordinates, outside the safe area.
 // Detail views keep their own controls. Chats and Calls scroll their lists
 // independently of a conversation or call details beside them.
-export function PageLayout({toolbar,headerHeight,page,children,overlays,topBanner,callHeight,matchBoard,matchChat,scrollRef,catalog}: Props) {
+export function PageLayout({toolbar,headerHeight,page,hidePageTitle,children,overlays,topBanner,callHeight,matchBoard,matchChat,scrollRef,catalog}: Props) {
   const games = page === 'games';
   const clearance = headerHeight > 0 && <View style={{height:headerHeight}}/>;
   return <>
@@ -49,7 +50,7 @@ export function PageLayout({toolbar,headerHeight,page,children,overlays,topBanne
           keyboardShouldPersistTaps="handled" scrollEventThrottle={32}
           onLayout={games ? event=>catalog.resize(event.nativeEvent.layout.height) : undefined}
           onScroll={games ? ({nativeEvent})=>catalog.update(nativeEvent.contentOffset.y,nativeEvent.layoutMeasurement.height) : undefined}>
-          <PageContent page={page}>{children}</PageContent>
+          <PageContent page={page} hideTitle={hidePageTitle}>{children}</PageContent>
         </PagedScrollView> : children}
       </View>
       {overlays}
@@ -60,10 +61,10 @@ export function PageLayout({toolbar,headerHeight,page,children,overlays,topBanne
 
 // Keep the title in the same scroll surface as its content, including in
 // the left column of a split chat. No per-screen title or margin overrides.
-export function PageContent({page,children}: {page: Page; children: ReactNode}) {
+export function PageContent({page,hideTitle,children}: {page: Page; hideTitle?: boolean; children: ReactNode}) {
   const padding = pagePadding(useWindowDimensions().width);
   return <View testID="page-content" style={[styles.column,{padding,paddingTop:padding+pageGap,gap:pageGap}]}>
-    <View testID="page-title"><Title>{page==='record'?copyText('My Achievements'):pageLabels[page]()}</Title></View>
+    {!hideTitle&&<View testID="page-title"><Title>{page==='record'?copyText('My Achievements'):pageLabels[page]()}</Title></View>}
     {children}
   </View>;
 }

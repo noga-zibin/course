@@ -2430,14 +2430,23 @@ def tournament_status(
     store = _tournament_store(platform)
     row = tournament.find(store, game_code, edition, tier)
     if row:
-        return tournament.view(store, row, caller_id, platform.now())
+        result = tournament.view(store, row, caller_id, platform.now())
+        try:
+            game = platform.get_game(row["game_id"], include_code=False)
+        except NotFoundError:
+            return result
+        if not game.deleted:
+            result["cover_url"] = GameSummaryOut.of(game, include_schemas=False).cover_url
+        return result
     if edition:
         raise HTTPException(404, "Tournament not found")
     game, _ = _community_game(platform, game_code, 2)
     game = platform.get_game(game.id)
     if not tournament.eligible(game):
         raise HTTPException(404, "Tournament not available for this game")
-    return tournament.preview(store, game, game_code, tier, caller_id)
+    result = tournament.preview(store, game, game_code, tier, caller_id)
+    result["cover_url"] = GameSummaryOut.of(game, include_schemas=False).cover_url
+    return result
 
 
 @router.get("/tournaments/{game_code}/history")

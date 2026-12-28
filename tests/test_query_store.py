@@ -2286,7 +2286,9 @@ def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch, mo
     fee = 350 if mode == "default" else tournament.ENTRY
     monkeypatch.setattr(app_content, "tournaments",
                         app_content.TournamentSettings(gift_card_usd=denomination, entry_tokens=fee))
-    assert tournament.load_cards(store, [gift, gift], denomination) == {"added": 1, "available": 1}
+    pending_prize = mode == "default"
+    if not pending_prize:
+        assert tournament.load_cards(store, [gift, gift], denomination) == {"added": 1, "available": 1}
     timing = None
     if mode == "increment":
         timing = MatchTiming(bank_seconds=9, increment_seconds=10)
@@ -2296,6 +2298,7 @@ def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch, mo
         timing = MatchTiming(bank_seconds=None)
     opened = tournament.open_tournament(platform, game, code, tournament.OpenTournament(
         rules="Players agree to compete fairly and play each turn.", timing=timing,
+        allow_pending_prize=pending_prize,
     ))
     assert opened
     edition = opened["id"]
@@ -2465,6 +2468,12 @@ def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch, mo
     assert tournament.match_winner(timed_out) == winner.id
     platform.run_due_jobs()
     platform.run_due_jobs()
+    if pending_prize:
+        assert store.raw_get(ref)["status"] == "held"
+        assert tournament.approve(platform, edition) == {"awarded": False}
+        assert tournament.load_cards(store, [gift, gift], denomination) == {"added": 1, "available": 1}
+        assert tournament.approve(platform, edition) == {"awarded": True}
+        assert store.raw_get(tournament.inventory_ref(store, denomination))["available"] == []
     assert store.raw_get(ref)["status"] == "awarded"
 
     room = tournament.prize_room_id(edition)
