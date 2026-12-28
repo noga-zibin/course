@@ -210,7 +210,7 @@ function ChallengePrep({today, close, start}: {today: DailySeedToday; close: () 
     // Normal computer setup generates a fresh seed and a separate match ID.
     void run(async () => {
       const match = await p.actions.startPractice(game.id, {
-        gameVersion: today.game_version, humans: 1, computerDifficulty,
+        humans: 1, computerDifficulty,
         computers: Math.min(...game.allowed_player_counts.filter(n => n >= 2))-1,
         dailySeed: {date: today.date, ranked: false},
       });

@@ -401,10 +401,19 @@ def pairs_for_round(row):
     return [pairing(a, b) for a, b in zip(winners[::2], winners[1::2])]
 
 
+def game_for_new_match(store, game_id):
+    game = store.get_game(game_id)
+    if (game is None or game.deleted or not game.published or not game.is_declarative
+            or not game.server_code or not game.rules.supports_match_kind("multiplayer")
+            or 2 not in game.rules.allowed_player_counts):
+        return None
+    return game
+
+
 def start_match(platform, row, pair, index):
     store = platform._store
-    game = store.get_game_version(row["game_id"], row["game_version"])
-    if game is None or not game.server_code:
+    game = game_for_new_match(store, row["game_id"])
+    if game is None:
         raise PairUnavailable("Tournament game version unavailable")
     attempt = len(pair["matches"])
     match_id = uuid.uuid5(uuid.UUID(row["id"]), f"{len(row['rounds'])}/{index}/{attempt}").hex
@@ -631,8 +640,8 @@ def advance(platform, tournament_id):
         no_show = False
         if match.status == "waiting_for_players" and checking_in:
             if len(record["ready"]) == 2:
-                game = store.get_game_version(match.game_id, match.game_version)
-                if game is None or not game.server_code:
+                game = game_for_new_match(store, match.game_id)
+                if game is None:
                     record["result"] = "missing"
                     row["status"] = "paused"
                     alert(platform, row, "Tournament paused", "The tournament game version is unavailable.")
@@ -1056,8 +1065,7 @@ def finish_review(platform, tournament_id, token, job_ref):
     if not row or row["status"] != "review":
         return
     entries = {entry["id"]: i + 1 for i, entry in enumerate(row["entrants"])}
-    game = store.get_game_version(row["game_id"], row["game_version"])
-    public_actions = bool(game and game.public_rules_state)
+    public_versions = {}
     evidence, flags = [], []
     for day_index, day in enumerate(row["rounds"], 1):
         for pair in day["pairs"]:
@@ -1066,6 +1074,9 @@ def finish_review(platform, tournament_id, token, job_ref):
                 if not match:
                     flags.append(f"Missing match {record['code']}.")
                     continue
+                if match.game_version not in public_versions:
+                    game = store.get_game_version(match.game_id, match.game_version)
+                    public_versions[match.game_version] = bool(game and game.public_rules_state)
                 times = [[], []]
                 previous = match.created_at
                 for move in match.moves:
@@ -1081,7 +1092,7 @@ def finish_review(platform, tournament_id, token, job_ref):
                                  "winner": entries.get(record.get("winner")),
                                  "result": record["result"], "moves": len(match.moves), "seconds": times,
                                  **({"actions": [[move.player_index, numeric_action(move.move)]
-                                                 for move in match.moves[:60]]} if public_actions else {})})
+                                                 for move in match.moves[:60]]} if public_versions[match.game_version] else {})})
     key = getattr(platform, "_tournament_review_key", None)
     findings = []
     try:

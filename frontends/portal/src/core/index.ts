@@ -1543,7 +1543,7 @@ export class PortalStore {
       return undefined;
     }
   }
-  private async loadPinnedGame(id: string, version?: number, matchId?: string, prefetched?:Promise<Game|undefined>, priority:RequestPriority=false, byCode=false): Promise<Game> {
+  private async loadPinnedGame(id: string, version?: number, matchId?: string, prefetched?:Promise<Game|undefined>, priority:RequestPriority=false, byCode=false, requireOnline=false): Promise<Game> {
     if (id === bundled.id) return localizeGame(bundled as Game);
     const guard = this.capture();
     const path = byCode ? `/games/by-code/${encodeURIComponent(id)}`
@@ -1570,7 +1570,10 @@ export class PortalStore {
       // Verify identity and completeness before saving: a partial response or a
       // different version must never become an immutable offline package.
       try {
-        if (this.localOnly || !isOnline() || Date.now() < this.retryAfter) throw new TypeError('Offline');
+        if (requireOnline && (this.localOnly || !isOnline())) {
+          throw new Error(copyText('Connect to the internet to start a new match.'));
+        }
+        if (this.localOnly || !isOnline() || (!requireOnline && Date.now() < this.retryAfter)) throw new TypeError('Offline');
         const candidate=prefetched ? await prefetched : undefined;
         guard();
         if (candidate && version!==undefined && isValidDownloadedGame(candidate,id,version)) game=candidate;
@@ -1584,7 +1587,7 @@ export class PortalStore {
         }
         guard();this.retryAfter = 0;this.patch({network:isOnline()});
       } catch (error) {
-        guard();if (error instanceof ApiError && error.status < 500) throw error;
+        guard();if (requireOnline || (error instanceof ApiError && error.status < 500)) throw error;
         // A server error opening a catalog entry can be specific to that
         // game. Keep Back to games and other downloads available immediately.
         // Transport failures and pinned match downloads retain their backoff.
@@ -2697,16 +2700,16 @@ export class PortalStore {
       }
     }
   }
-  async startPractice(gameId: string, options: PracticeOptions = {}) {
+  private latestPracticeGame(gameId: string) {
+    return this.loadPinnedGame(gameId, undefined, undefined, undefined, true, false, true);
+  }
+
+  async startPractice(gameId: string, options: PracticeOptions = {}, preparedGame?: Game) {
     if (!this.state.account && !this.localOnly) throw new Error(copyText('Log in to save your matches in the cloud.'));
     const guard = this.capture();
-    const viewed = !this.state.selectedMatch && this.state.selectedGameId === gameId ? this.state.game : null;
-    // Game details already loaded and validated this exact version. Use it
-    // when starting there instead of downloading the latest package twice.
-    const game = options.gameVersion !== undefined
-      ? await this.pinnedGame(gameId,options.gameVersion,options.sourceMatchId)
-      : viewed?.id === gameId && isValidDownloadedGame(this.exactPackage(gameId, viewed.version), gameId, viewed.version)
-        ? viewed : await this.pinnedGame(gameId);
+    // Starting a catalog match requires a fresh response. Exact packages
+    // cached on the device still serve matches that have already started.
+    const game = preparedGame ?? await this.latestPracticeGame(gameId);
     guard();
     const humans = options.humans ?? 1, computers = options.computers ?? 1, humanSeat = options.humanSeat ?? 0, total = humans + computers;
     if (!Number.isInteger(humans) || humans < 1 || !Number.isInteger(computers) || computers < 0 || !Number.isInteger(humanSeat) || humanSeat < 0 || humanSeat + humans > total) throw new Error(copyText('Choose valid local player counts and a human seat.'));
@@ -2767,16 +2770,18 @@ export class PortalStore {
         return this.state.selectedMatch?.id === start.match_id ? this.state.selectedMatch : null;
       }
     }
-    const game = await this.loadPinnedGame(start.game_id, start.game_version);
+    const game = start.ranked
+      ? await this.pinnedGame(start.game_id, start.game_version)
+      : await this.latestPracticeGame(start.game_id);
     guard();
     const counts = game.allowed_player_counts.filter(count => count >= 2);
     if (!counts.length) throw new Error(copyText('This game cannot be played against the computer.'));
     return this.startPractice(game.id, {
-      gameVersion: start.game_version, humans: 1, computers: Math.min(...counts) - 1,
+      humans: 1, computers: Math.min(...counts) - 1,
       ...(start.ranked ? {matchId: start.match_id} : {}),
       practiceSeed: start.seed, computerDifficulty,
       dailySeed: {date: start.date, ranked: start.ranked},
-    });
+    }, game);
   }
   private matchesLocalTurnFeedback(receipt: LocalTurnFeedbackReceipt, local: LocalMatch | undefined): local is LocalMatch {
     if (!local || local.id !== receipt.matchId || local.game_id !== receipt.gameId || local.game_version !== receipt.gameVersion ||

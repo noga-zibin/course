@@ -534,6 +534,8 @@ class Game:
     creator_user_id: str | None = None
     # Current game-wide visibility, applied to every version read from the store.
     published: bool = True
+    # Immutable first publication time of this playable version.
+    version_published_at: dt.datetime | None = None
 
     @property
     def public_rules_state(self) -> bool:

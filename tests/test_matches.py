@@ -97,7 +97,7 @@ def test_elo_uses_outcome_before_payout_and_tracks_each_game(api: Api) -> None:
     assert [p["rating"] for p in api.ok("GET", path)["players"]] == [1515, 1485]
 
 
-def test_free_rematch_starts_with_original_roster_and_pinned_game_version(
+def test_free_rematch_starts_with_original_roster_and_latest_game_version(
     api: Api,
 ) -> None:
     alice, bob, carol, dave = (
@@ -110,18 +110,17 @@ def test_free_rematch_starts_with_original_roster_and_pinned_game_version(
     match_id = api.new_match(
         owner=alice, game_id=game_id, joiners=[bob, carol], start=True
     )
-    api.ok(
-        "PATCH",
-        f"/games/{game_id}",
-        as_user=alice,
-        json={"description": "Published version 2"},
-    )
+    store = api.platform._store
+    game = store.get_game(game_id)
+    assert game is not None
+    store.add_game_version(replace(game, version=2))
+    assert api.ok("GET", f"/matches/{match_id}")["game_version"] == 1
     api.move(match_id, as_user=alice, next_turn=None, state={"winner": 0})
 
     rematch = api.ok("POST", f"/matches/{match_id}/rematch", as_user=alice)
     rematch_id = rematch["id"]
     assert rematch["game_id"] == game_id
-    assert rematch["game_version"] == 1
+    assert rematch["game_version"] == 2
     assert rematch["status"] == "ongoing"
     assert [player["user_id"] for player in rematch["players"]] == [bob, carol, alice]
     assert api.ok("GET", f"/matches/{match_id}")["rematch_match_id"] == rematch_id
@@ -145,6 +144,27 @@ def test_free_rematch_starts_with_original_roster_and_pinned_game_version(
     assert api.move(next_round["id"], as_user=carol, next_turn=None).status_code == 201
     final_round = api.ok("POST", f"/matches/{next_round['id']}/rematch", as_user=bob)
     assert [player["user_id"] for player in final_round["players"]] == [alice, bob, carol]
+
+
+@pytest.mark.parametrize("auto_start", [False, True])
+def test_waiting_lobby_uses_latest_game_when_started(api: Api, auto_start: bool) -> None:
+    alice, bob = api.new_user("alice"), api.new_user("bob")
+    game_id = api.new_game(owner=alice, allowed_player_counts=(2, 3))
+    if auto_start:
+        lobby = api.ok("POST", "/matches", as_user=alice,
+                       json={"game_id": game_id, "target_player_count": 2})
+        match_id = lobby["id"]
+    else:
+        match_id = api.new_match(owner=alice, game_id=game_id, joiners=[bob])
+    store = api.platform._store
+    game = store.get_game(game_id)
+    assert game is not None
+    store.add_game_version(replace(game, version=2))
+
+    path = f"/matches/{match_id}"
+    started = (api.ok("POST", f"{path}/join", as_user=bob)
+               if auto_start else api.ok("POST", f"{path}/start", as_user=alice))
+    assert (started["status"], started["game_version"]) == ("ongoing", 2)
 
 
 def test_rematch_requires_a_finished_match_and_an_original_player(api: Api) -> None:

@@ -135,7 +135,7 @@ export function MatchStage({boardPendingCueVisible=false,focused=false,openChat,
   const practiceWhileWaiting=(computerDifficulty:ComputerDifficulty)=>run(async()=>{
     if(!computerPractice||!targetPlayers||targetPlayers<2||!game?.server_code)return;
     const practice=await p.actions.startPractice(match.game_id,{humans:1,computers:targetPlayers-1,
-      gameVersion:match.game_version,sourceMatchId:match.id,computerDifficulty,humanSeat:Math.floor(Math.random()*targetPlayers)});
+      computerDifficulty,humanSeat:Math.floor(Math.random()*targetPlayers)});
     onCloseMenu();
     showSelectedMatch(practice.id,practice.invite_code);
   });
@@ -217,7 +217,7 @@ export function MatchStage({boardPendingCueVisible=false,focused=false,openChat,
       const humanSeat = dailySeed ? (previousHuman?.player_index ?? 0)
         : computers ? Math.floor(Math.random() * (computers + 1)) : 0;
       const next=await p.actions.startPractice(match.game_id,{humans:match.players.length-computers,computers,humanSeat,
-        gameVersion:match.game_version,computerDifficulty,sourceMatchId:local?undefined:match.id,presentOpening:true,
+        computerDifficulty,presentOpening:true,
         ...(dailySeed ? {practiceSeed, dailySeed: {date: dailySeed.date, ranked: false}} : {}),
         ...(computers?{}:{names:match.players.map(player=>player.name||copyText('Player'))})});
       onCloseDetails();

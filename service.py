@@ -3155,7 +3155,7 @@ class GamePlatform:
             )
             updated = replace(updated, updated_at=self._clock())
             if playable_package_changed:
-                updated = replace(updated, version=game.version + 1)
+                updated = replace(updated, version=game.version + 1, version_published_at=updated.updated_at)
                 updated = self._store.add_game_version(updated, assign_code=not game.is_declarative)
             else:
                 self._store.put_game_version(updated)
@@ -3762,6 +3762,11 @@ class GamePlatform:
                 caller_id, day
             )
             if attempt is None:
+                reader = getattr(self._store, "get_game_without_code", self._store.get_game)
+                current = reader(record.game_id)
+                if (current is None or current.deleted or not current.published
+                        or current.version != record.game_version):
+                    raise ConflictError("The game changed during today's Daily Challenge. Start a practice match to play the latest version.")
                 attempt = DailySeedAttempt(
                     match_id=self._new_id(),
                     user_id=caller_id,
@@ -4154,6 +4159,8 @@ class GamePlatform:
                 raise NotFoundError("game version not found")
             created = (previous.created_at if previous is not None else
                        dt.datetime.fromisoformat(snapshot["created_at"].replace("Z", "+00:00")))
+            if previous is None or previous.status == "waiting_for_players":
+                self._check_single_player_start_version(game, caller_id, snapshot["id"], created)
             match = Match(
                 id=snapshot["id"], game_id=game.id, game_version=game.version,
                 owner_user_id=caller_id, match_kind=snapshot["match_kind"],
@@ -4182,6 +4189,28 @@ class GamePlatform:
             self._record_single_player_missions(previous, snapshot, caller_id)
             self._record_daily_seed_result(match)
             return match
+
+    def _check_single_player_start_version(
+        self, game: Game, owner_id: str, match_id: str, created: dt.datetime,
+    ) -> None:
+        # A device can sync a match for the first time after it has been played offline.
+        reader = getattr(self._store, "get_game_without_code", self._store.get_game)
+        current = reader(game.id)
+        if current is None or current.deleted or not current.published:
+            raise NotFoundError("game version not found")
+        if game.version == current.version:
+            return
+        version_reader = getattr(self._store, "get_game_version_without_code", self._store.get_game_version)
+        successor = version_reader(game.id, game.version + 1) or current
+        superseded_at = successor.version_published_at or successor.updated_at
+        if created < superseded_at:
+            return
+        attempt = self._store.get_daily_seed_attempt(match_id)
+        if (attempt is not None and attempt.user_id == owner_id
+                and attempt.game_id == game.id and attempt.game_version == game.version
+                and attempt.created_at < superseded_at):
+            return
+        raise ConflictError("This game version has been replaced. Start a new match with the latest version.")
 
     def _ensure_bundled_game(self, version: int) -> None:
         """Retain the exact trusted rules shipped in every app, once per store."""
@@ -4375,8 +4404,17 @@ class GamePlatform:
             raise ConflictError("the match is over")
         if match.num_computer_opponents:
             raise ConflictError("this legacy computer match cannot accept human opponents")
-        game = self._store.get_game_version(match.game_id, match.game_version)
-        assert game is not None
+        if match.status == "waiting_for_players":
+            game = self._game_for_match_start(match.game_id, match.effective_match_kind)
+            target = match.target_player_count
+            if match.awaiting_rematch_confirmation:
+                target = len(match.reserved_for_user_ids)
+            if target is not None and target not in game.rules.allowed_player_counts:
+                raise ConflictError("the latest game version does not support the lobby's player count")
+            match = replace(match, game_version=game.version)
+        else:
+            game = self._store.get_game_version(match.game_id, match.game_version)
+            assert game is not None
         auto_start = False
         clock_restart = None
         opening_seat = match.random_join_seat if random_opponent else None
@@ -4632,17 +4670,13 @@ class GamePlatform:
                     return self._join(existing, caller_id=caller_id,
                                       random_opponent=match.matchmaking_elo_floor is not None)
 
-            game = self._get_game(match.game_id)
-            game_version = self._store.get_game_version(
-                match.game_id, match.game_version
-            )
-            if (game.deleted or not game.published or game_version is None
-                    or not game_version.is_declarative or not game_version.server_code):
-                raise ConflictError("this game is no longer available for rematches")
-
+            game = self._game_for_match_start(match.game_id, "multiplayer")
             players = [uid for uid in match.human_user_ids if self._store.get_user(uid) is not None]
-            if len(players) not in game_version.rules.allowed_player_counts or len(players) < 2:
-                raise ConflictError("the original players are no longer available for a rematch")
+            if len(players) not in game.rules.allowed_player_counts or len(players) < 2:
+                raise ConflictError("the latest game version does not support the original player count")
+            target = match.target_player_count
+            if target is not None and target not in game.rules.allowed_player_counts:
+                target = len(players)
             players = players[1:] + players[:1]
             if stake:
                 self._check_can_stake(caller_id, stake)
@@ -4651,7 +4685,7 @@ class GamePlatform:
                 num_computer_opponents=0,
             )
             if existing is not None:
-                rematch = replace(existing, seats=seats)
+                rematch = replace(existing, seats=seats, game_version=game.version, target_player_count=target)
             else:
                 now = self._clock()
                 rematch = Match(
@@ -4659,7 +4693,7 @@ class GamePlatform:
                     game_id=match.game_id,
                     owner_user_id=caller_id,
                     match_kind="multiplayer",
-                    game_version=match.game_version,
+                    game_version=game.version,
                     status="waiting_for_players",
                     seats=seats,
                     state=None,
@@ -4675,7 +4709,7 @@ class GamePlatform:
                     token_pot=stake,
                     reserved_for_user_ids=frozenset(players) if stake else frozenset(),
                     rematch_player_order=tuple(players) if stake else (),
-                    target_player_count=match.target_player_count,
+                    target_player_count=target,
                     matchmaking_elo_floor=match.matchmaking_elo_floor,
                 )
             if stake:
@@ -4685,7 +4719,7 @@ class GamePlatform:
             elif rematch.timing and rematch.timing.ready_seconds:
                 rematch = self._open_match_check_in(rematch)
             else:
-                rematch = self._begin_match(rematch, game_version)
+                rematch = self._begin_match(rematch, game)
                 assert rematch is not None
                 rematch = self._ensure_match_invite(rematch)
                 from game_platform.messenger import record_roster_match
@@ -5368,6 +5402,13 @@ class GamePlatform:
         matches take each human's stake as they join (see [_new_match]
         and [_join]) — except matches created before that, which are
         funded here, all at once."""
+        if len(match.seats) not in game.rules.allowed_player_counts:
+            counts = list(game.rules.allowed_player_counts)
+            raise ConflictError(f"the match has {len(match.seats)} players but the game allows {counts}")
+        target = match.target_player_count
+        if target is not None and target not in game.rules.allowed_player_counts:
+            target = len(match.seats)
+        match = replace(match, game_version=game.version, target_player_count=target)
         if match.timing is not None:
             timing = match.timing
             bank = timing.bank_seconds
@@ -5722,9 +5763,7 @@ class GamePlatform:
             match = replace(match, ready_player_indices=ready)
             if len(ready) < len(match.seats):
                 return self._save(match)
-            game = self._store.get_game_version(match.game_id, match.game_version)
-            if game is None or not game.server_code:
-                raise ConflictError("the match's game has no server code")
+            game = self._game_for_match_start(match.game_id, match.effective_match_kind)
             started = self._begin_match(match, game)
             assert started is not None
             self.record_match_start(user_id=caller_id, match_id=started.id, occurred_at=started.updated_at)
@@ -5751,17 +5790,15 @@ class GamePlatform:
             num_players = len(match.seats)
             if match.effective_match_kind == "multiplayer" and num_players < 2:
                 raise ConflictError("multiplayer matches need at least two human players")
-            allowed_player_counts = self._rules_of(match).allowed_player_counts
+            game = self._game_for_match_start(match.game_id, match.effective_match_kind)
+            allowed_player_counts = game.rules.allowed_player_counts
             if num_players not in allowed_player_counts:
                 raise ConflictError(
                     f"the match has {num_players} players but the game allows "
                     f"{list(allowed_player_counts)}"
                 )
-            game = self._store.get_game_version(match.game_id, match.game_version)
-            if game is None or not game.server_code:
-                raise ConflictError("the match's game has no server code")
             if match.timing and match.timing.ready_seconds:
-                return self._open_match_check_in(match)
+                return self._open_match_check_in(replace(match, game_version=game.version))
             # The match starts itself: the game's newMatch decides the
             # state and the first turn.
             started = self._begin_match(match, game)
@@ -7912,6 +7949,14 @@ class GamePlatform:
             raise ConflictError("the game has been deleted")
         if not game.is_declarative:
             raise NotFoundError("game not found")
+        return game
+
+    def _game_for_match_start(self, game_id: str, kind: MatchKind) -> Game:
+        game = self._get_live_game(game_id)
+        if not game.published or not game.server_code:
+            raise ConflictError("this game is no longer available for new matches")
+        if not game.rules.supports_match_kind(kind):
+            raise ConflictError("the latest game version does not support this match kind")
         return game
 
     def _get_writable_game(self, game_id: str) -> Game:

@@ -1,5 +1,6 @@
 """Private offline saves converge without exposing or overwriting another branch."""
 
+import datetime as dt
 from dataclasses import replace
 
 import pytest
@@ -30,6 +31,35 @@ def snapshot(owner, game, *, kind="pass_and_play", identity="local-cloud-save", 
 def sync(api, owner, value, revision=0):
     return api.request("POST", "/matches/single-player-sync", as_user=owner,
                        json={"match": value, "expected_revision": revision})
+
+def test_superseded_version_accepts_existing_saves_but_rejects_new_starts(api: Api):
+    owner = api.new_user("Owner")
+    game_id = api.new_game(owner=owner)
+    store = api.platform._store
+    game = store.get_game(game_id)
+    assert game is not None
+    published_at = dt.datetime(2026, 11, 21, tzinfo=dt.timezone.utc)
+    stored = snapshot(owner, game_id, identity="stored")
+    reply = sync(api, owner, stored)
+    assert reply.status_code == 200, reply.text
+    store.add_game_version(replace(game, version=2, updated_at=published_at,
+                                   version_published_at=published_at))
+
+    original = snapshot(owner, game_id, identity="started-offline", turns=2)
+    assert sync(api, owner, original).status_code == 200
+    assert sync(api, owner, snapshot(owner, game_id, identity="stored", turns=1),
+                reply.json()["cloud_revision"]).status_code == 200
+
+    fresh = snapshot(owner, game_id, identity="stale-start")
+    fresh["created_at"] = published_at.isoformat()
+    rejected = sync(api, owner, fresh)
+    assert rejected.status_code == 409, rejected.text
+    assert store.get_match(fresh["id"]) is None
+    fresh["game_version"] = 2
+    current = sync(api, owner, fresh)
+    assert current.status_code == 200, current.text
+    assert current.json()["game_version"] == 2
+
 
 def test_finished_offline_save_syncs_a_computer_winner(api: Api):
     owner = api.new_user("Owner")
