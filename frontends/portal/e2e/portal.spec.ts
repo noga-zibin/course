@@ -1204,8 +1204,9 @@ test('a full legacy browser cache is evicted while saved games can still be play
   await capturePassAndPlaySetup(page,info.outputPath('legacy-quota-pass-setup.png'));
   await confirmPassAndPlay(page);
   const setup=page.getByRole('dialog',{name:'Pass and play',exact:true});
-  await expect(setup.getByText('Connect to the internet to start a new match.',{exact:true})).toBeVisible();
+  await expect(setup.getByText('Connect to the internet to start a new match.',{exact:true})).toBeInViewport({ratio:1});
   await expect(page.getByTestId('game-stage')).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('legacy-quota-start-requires-connection.png')});
   await context.setOffline(false);
   await expect.poll(()=>page.evaluate(()=>navigator.onLine)).toBe(true);
   await confirmPassAndPlay(page).then(()=>expect(first).toBeEnabled());

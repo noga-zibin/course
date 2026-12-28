@@ -1,5 +1,5 @@
 import {test,expect,type Page} from '@playwright/test';
-import {confirmPassAndPlay,createGame,createUser,loginAs,uniqueName} from './helpers';
+import {confirmPassAndPlay,createGame,createUser,loginAs,showFully,uniqueName} from './helpers';
 
 test.use({serviceWorkers:'allow'});
 
@@ -191,4 +191,7 @@ for(const fault of ['quota','cleanup-denied'] as const)test(`${fault}: cache fai
     return saved.ok() ? (await saved.json()).single_player_state?.move_count : null;
   },{timeout:35000}).toBe(1);
   await expect(page.getByText(/pending saves: 1\./)).toHaveCount(0);
+  const play=page.getByTestId('play-online').getByRole('button',{name:'Invite your friends to play',exact:true});
+  await showFully(play);
+  await expect(play).toBeEnabled();
 });
