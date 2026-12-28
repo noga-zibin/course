@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+from copy import deepcopy
 from dataclasses import dataclass
 import json
 import os
@@ -20,6 +21,7 @@ MAX_REPLY_BYTES = 2_000_000
 MAX_IMAGE_BYTES = 1_200_000
 MAX_VISIBLE_TEXT = 12_000
 MAX_ACTIONS = 800
+LONG_SAME_DEVICE_ACTIONS = 4500
 
 
 class PlaytestError(RuntimeError):
@@ -73,6 +75,16 @@ REPORT = record(
     incomplete_reason=string(600),
 )
 REPORT_VALIDATOR = Draft202012Validator(REPORT)
+
+
+def long_same_device_report():
+    schema = deepcopy(REPORT)
+    entries = [*schema["properties"]["grades"]["properties"].values(),
+               schema["properties"]["findings"]["items"]]
+    for entry in entries:
+        observations = entry["properties"]["observations"]
+        observations["items"] = integer(1, LONG_SAME_DEVICE_ACTIONS)
+    return schema
 
 
 class BrowserPipe:
@@ -150,12 +162,16 @@ class BrowserObservation:
 
 
 class PlayerControls:
-    def __init__(self, browser, mode, *, allow_seat_switch=False, wait_for_turn=False):
+    def __init__(self, browser, mode, *, allow_seat_switch=False, wait_for_turn=False, long_same_device=False):
+        if long_same_device and (mode != "pass_and_play" or allow_seat_switch or wait_for_turn):
+            raise ValueError("The extended budget requires ordinary same-device play.")
         if wait_for_turn and (mode != "multiplayer" or allow_seat_switch):
             raise ValueError("Wait for turn requires a fixed online seat.")
         self.browser = browser
         self.mode = mode
         self.actions = self.observations = 0
+        self.action_limit = LONG_SAME_DEVICE_ACTIONS if long_same_device else MAX_ACTIONS
+        self.action_limit_reached = False
         self.view = None
         self.names = tuple(name for name in ACTION_SCHEMAS
                            if (name != "switch_seat" or (mode == "multiplayer" and allow_seat_switch))
@@ -168,7 +184,8 @@ class PlayerControls:
     def call(self, name, args):
         if name not in self.names or not ACTION_VALIDATORS[name].is_valid(args):
             return {"error": "Choose one of the listed Portal actions and its supported arguments."}
-        if self.actions >= MAX_ACTIONS:
+        if self.actions >= self.action_limit:
+            self.action_limit_reached = True
             return {"error": "The action limit was reached. Record any gaps in the review."}
         if name != "observe" and self.view is None:
             return {"error": "Observe the current Portal view before interacting."}
@@ -200,23 +217,37 @@ class PlayerReview:
 
 
 def review_lane(codex_user, browser, *, mode, players, instructions, allow_seat_switch=False,
-                wait_for_turn=False):
+                wait_for_turn=False, long_same_device=False, record_action_usage=None):
     """Assess one lane. The host independently verifies completed real play."""
     if mode not in MODES or type(players) is not int or not 1 <= players <= 10:
         raise ValueError("Choose a supported playtest mode and roster.")
     if not isinstance(instructions, str) or not instructions.strip():
         raise ValueError("The operator must configure the blind player instructions.")
-    controls = PlayerControls(browser, mode, allow_seat_switch=allow_seat_switch, wait_for_turn=wait_for_turn)
-    text = run_codex(
-        codex_user, instructions, json.dumps({"mode": mode, "players": players}),
-        schema=REPORT, tools=controls.tools(), call_tool=controls.call,
-        web_search=False, security_review=True, timeout_seconds=900,
-    )
+    if long_same_device and players < 2:
+        raise ValueError("The extended budget requires at least two same-device players.")
+    controls = PlayerControls(browser, mode, allow_seat_switch=allow_seat_switch,
+                              wait_for_turn=wait_for_turn, long_same_device=long_same_device)
+    schema = long_same_device_report() if long_same_device else REPORT
+    validator = Draft202012Validator(schema) if long_same_device else REPORT_VALIDATOR
+    limits = {"long_same_device_review": True} if long_same_device else {"timeout_seconds": 900}
+    try:
+        text = run_codex(
+            codex_user, instructions, json.dumps({"mode": mode, "players": players}),
+            schema=schema, tools=controls.tools(), call_tool=controls.call,
+            web_search=False, security_review=True, **limits,
+        )
+    finally:
+        if record_action_usage is not None:
+            record_action_usage({
+                "review_action_limit": controls.action_limit,
+                "actions_dispatched": controls.actions,
+                "action_limit_reached": controls.action_limit_reached,
+            })
     try:
         assessment = json.loads(text)
     except (TypeError, ValueError) as exc:
         raise PlaytestError("Reviewer did not return a structured assessment.") from exc
-    if not REPORT_VALIDATOR.is_valid(assessment):
+    if not validator.is_valid(assessment):
         raise PlaytestError("Reviewer did not return a structured assessment.")
     grades = list(assessment["grades"].values())
     citations = grades + assessment["findings"]

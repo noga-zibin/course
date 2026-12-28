@@ -20,6 +20,7 @@ else:  # Standalone feedback service, outside the web package.
 MODEL = "gpt-6.2-sol"
 IDLE_SECONDS = 240
 CATALOG_SECONDS = 900
+LONG_SAME_DEVICE_REVIEW_SECONDS = 2400
 EDIT_SECONDS = 1800
 CREATION_SECONDS = 2 * 60 * 60
 REVIEW_SECONDS = 180
@@ -181,10 +182,20 @@ class Session:
 
     def run(self, instructions, prompt, *, tools=(), call_tool=None, schema=None,
             web_search=False, effort="medium", advance=None, inputs=(), login=None, timeout_seconds=None,
-            security_review=False, creation_deadline=None, renew_creation=None, initial_effort=None):
+            security_review=False, creation_deadline=None, renew_creation=None, initial_effort=None,
+            long_same_device_review=False):
         self.security_review = security_review
         tools = list(tools)
         self.allowed_tools = {tool["name"] for tool in tools}
+        if long_same_device_review:
+            setup = json.loads(prompt)
+            if (not isinstance(setup, dict) or set(setup) != {"mode", "players"}
+                    or setup["mode"] != "pass_and_play"
+                    or type(setup["players"]) is not int or not 2 <= setup["players"] <= 10
+                    or self.allowed_tools != {"observe", "tap", "drag", "scroll", "key"} or len(tools) != 5
+                    or not security_review or web_search or advance is not None or inputs
+                    or timeout_seconds is not None or creation_deadline is not None or renew_creation is not None):
+                raise ValueError("The extended budget requires one restricted same-device player review.")
         self.initialize()
         if login:
             self.request(0, "account/login/start", {"type": "chatgptAuthTokens", **login})
@@ -201,6 +212,8 @@ class Session:
         thread_id = thread["thread"]["id"]
         author = "test_game_draft" in self.allowed_tools
         seconds = EDIT_SECONDS if author else CATALOG_SECONDS
+        if long_same_device_review:
+            seconds = LONG_SAME_DEVICE_REVIEW_SECONDS
         self.renew_creation = None
         if author and creation_deadline is not None:
             seconds = CREATION_SECONDS
