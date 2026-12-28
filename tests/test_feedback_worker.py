@@ -1175,7 +1175,7 @@ def test_trusted_game_handoff_is_durable_and_platform_review_stays_bounded(worke
         job = get_job()
         return worker.investigate(tmp_path, {}, job, row, json.loads(job["input"]), api)
     original_due = get_job()["due"]
-    clock = Mock(time=Mock(return_value=original_due))
+    clock = Mock(time=Mock(return_value=original_due), monotonic=worker.time.monotonic)
     monkeypatch.setattr(worker, "time", clock)
     assert attempt() is None
     clock.time.return_value += 10
