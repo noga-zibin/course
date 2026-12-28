@@ -5,7 +5,8 @@ tmp="$RUNNER_TEMP/chat"
 mkdir -p "$tmp"
 # Use the same synthetic inputs across runner updates. See media/generate.sh.
 cp scripts/chat-visual/media/{pattern.png,clip.mp4,android.mp4,tone.wav} "$tmp/"
-git show df0eea39676a51127702ed711e67b5314cdb3a06:static/avatars/shop/ant.png > "$tmp/ant.png"
+# Preserve the exact avatar from df0eea396:static/avatars/shop/ant.png.
+cp scripts/chat-visual/media/ant.png "$tmp/"
 python3 - "$tmp" <<'PY'
 from pathlib import Path
 import sys,base64,json,mimetypes
