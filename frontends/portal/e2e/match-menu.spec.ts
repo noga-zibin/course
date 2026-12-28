@@ -388,11 +388,15 @@ test('floating history remote hides unavailable actions, seeks frames and return
   await hint.click();
   await expect(page.getByText('See what the computer would play?')).toBeVisible();
   await expectPaintedMarks(page,0);
+  await expect(proceed).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('history-hint-prompt.png')});
   // Capture the suggested move after the preview pulse, before Cancel restores the board.
   await proceed.click()
     .then(()=>expect(page.getByText('Play this move?')).toBeVisible())
     .then(()=>expectPaintedMarks(page,1));
   await expect(proceed).toHaveAccessibleName('Play');
+  await expect(proceed).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('history-hint-preview.png')});
   await page.getByRole('button',{name:'Cancel',exact:true}).click();
   await expectPaintedMarks(page,0);
   await expect(page.getByTestId('history-previous')).toHaveCount(0);
@@ -410,6 +414,8 @@ test('floating history remote hides unavailable actions, seeks frames and return
   await expect(page.getByText('Move 0 of 3',{exact:true})).toBeVisible();
   await expect(page.getByTestId('history-start')).toHaveCount(0);await expect(page.getByTestId('history-previous')).toHaveCount(0);
   await expect(page.getByTestId('game-stage').getByRole('img',{name:'X',exact:true})).toHaveCount(0);
+  await expect(page.getByTestId('history-next')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('history-replay-before-first-move.png')});
   await page.getByTestId('history-next').click().then(()=>expectPaintedMarks(page,1));
   await expect(page.getByText('Move 1 of 3',{exact:true})).toBeVisible();
   await expect(page.getByTestId('game-stage').getByRole('img',{name:'X',exact:true})).toHaveCount(1);

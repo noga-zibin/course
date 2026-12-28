@@ -66,7 +66,7 @@ test('the phone tournament reminder confirms check-in before the list refreshes'
   }
 });
 
-test('the tournament countdown hides on its bracket and returns when the player leaves',async({page,request})=>{
+test('the tournament countdown hides on its bracket and returns when the player leaves',async({page,request},info)=>{
   await stubAccountCatalog(page.context());
   await loginAs(page,await createUser(request,uniqueName('Tournament player')));
   const game=await createGame(request,uniqueName('Tournament fixture'));
@@ -87,18 +87,34 @@ test('the tournament countdown hides on its bracket and returns when the player 
   await page.goto('/portal');
   const reminder=page.getByTestId('tournament-reminder');
   const countdown=reminder.getByTestId('tournament-countdown');
-  await expect(countdown).toBeVisible();
-  await reminder.getByRole('button',{name:'Go to tournament'}).click();
+  const goToTournament=reminder.getByRole('button',{name:'Go to tournament'});
+  async function captureReminder(checkpoint:string){
+    await expect(page.getByTestId('daily-seed-play')).toBeVisible();
+    await page.getByTestId('daily-seed-card').locator('img').first()
+      .evaluate((image:HTMLImageElement)=>image.decode());
+    await expect(countdown).toBeInViewport({ratio:1});
+    await expect(goToTournament).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath(`tournament-countdown-${checkpoint}.png`)});
+  }
+  await captureReminder('before-bracket');
+  await goToTournament.click();
   const summary=page.getByTestId('tournament-summary');
-  await expect(summary.getByTestId('tournament-countdown')).toBeVisible();
+  const summaryCountdown=summary.getByTestId('tournament-countdown');
+  await expect(summaryCountdown).toBeInViewport({ratio:1});
   await expect(reminder).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('tournament-countdown-in-bracket.png')});
+  const pairing=page.getByText('Player vs. Opponent · Your pairing',{exact:true});
+  await showFully(pairing);
+  await expect(page.getByText('Final',{exact:true})).toBeInViewport({ratio:1});
+  await expect(page.getByText('Scheduled',{exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('tournament-countdown-pairing.png')});
   await page.goBack();
-  await expect(countdown).toBeVisible();
+  await captureReminder('after-bracket');
 
   // The current-bracket link only learns its edition from the server.
   const bracket=await page.goto(`/tournament/${code}?tier=regular`);
   expect(bracket?.ok()).toBeTruthy();
-  await expect(summary.getByTestId('tournament-countdown')).toBeVisible();
+  await expect(summaryCountdown).toBeVisible();
   await expect(reminder).toHaveCount(0);
 });
 
