@@ -2405,10 +2405,12 @@ def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch, mo
         resolved = store.raw_get(ref)
         assert resolved["rounds"][0]["pairs"][0]["winner"] == winner.id
         return
+    expected_version = match.game_version
     if mode == "default":
         previous = store.get_game(match.game_id)
         assert previous is not None
         updated = store.add_game_version(replace(previous, version=previous.version + 1))
+        expected_version = updated.version
         begin_match = tournament.begin_match
         attempts = []
 
@@ -2435,8 +2437,7 @@ def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch, mo
         platform.run_due_jobs()
     match = store.get_match(match.id)
     assert match is not None and match.status == "ongoing"
-    if mode == "default":
-        assert match.game_version == updated.version
+    assert match.game_version == expected_version
     if mode == "resign":
         path = f"/matches/{match.id}"
         api.ok("POST", path + "/maybeLeave", as_user=other.id)
