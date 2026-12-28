@@ -618,9 +618,9 @@ final class ChatTests: XCTestCase {
     }
 
     private func showVideoControls() {
-        if standalone || profile == "ipad" {
+        if standalone || profile == "ipad" || profile == "iphone" {
             // Brief taps left AVKit's controls hidden after playback ended
-            // on iPad (51475136510, 52063871638) and iPhone (51492758007).
+            // on iPad (51475136510, 52063871638) and iPhone (52315646364).
             // Press once relative to the live video frame, away from Play
             // and the seek bar.
             let frame = require(element("chat-video-ended")).frame
