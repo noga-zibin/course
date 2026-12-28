@@ -1273,7 +1273,10 @@ test('guest identity survives reload, shared navigation stays responsive, and bu
   const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
   await stubAccountCatalog(page.context());
   await page.goto('/portal');
-  await page.getByRole('button',{name:'Play as guest',exact:true}).click();
+  const guest=page.getByRole('button',{name:'Play as guest',exact:true});
+  await expect(guest).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('guest-shared-login-ready.png')});
+  await guest.click();
   await page.getByRole('textbox',{name:/Your name|Display name/}).fill('Shared guest');
   await page.getByRole('button',{name:/Continue as guest/}).click().then(()=>waitForAccountCatalog(page));
   await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu'})).toHaveAccessibleDescription('Shared guest'));
@@ -1294,7 +1297,12 @@ test('guest identity survives reload, shared navigation stays responsive, and bu
   await request.fill('The shared portal feedback acceptance check.');
   await expect(send).toBeEnabled();
   await send.click();
-  await page.getByRole('button',{name:'Allow and send',exact:true}).click();await expect(page.getByText('Thanks! Your report was sent.')).toBeVisible();
+  const allow=page.getByRole('button',{name:'Allow and send',exact:true});
+  await expect(allow).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('guest-report-consent.png')});
+  await allow.click();
+  await expect(page.getByText('Thanks! Your report was sent.')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('guest-report-sent.png')});
   await page.getByRole('button',{name:'Close',exact:true}).click();
   await selectDrawerItem(page,'matches');
   await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();

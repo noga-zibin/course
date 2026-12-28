@@ -53,7 +53,12 @@ for(const kind of ['match','invite'] as const)test(`anonymous ${kind} link survi
   const submit=page.getByRole('button',{name:'Continue as guest',exact:true});
   const cancel=page.getByTestId('confirm-guest-login').getByRole('button',{name:'Cancel',exact:true});
   const displayName=page.getByRole('textbox',{name:/Your name|Display name/});
-  await page.getByRole('button',{name:'Play as guest',exact:true}).click().then(()=>showFully(cancel));
+  const guest=page.getByRole('button',{name:'Play as guest',exact:true});
+  if(kind==='invite'){
+    await expect(guest).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('guest-invite-login-ready.png')});
+  }
+  await guest.click().then(()=>showFully(cancel));
   await expect(displayName).toBeInViewport({ratio:1});
   await expect(submit).toBeInViewport({ratio:1});
   await displayName.fill(name);
@@ -62,7 +67,7 @@ for(const kind of ['match','invite'] as const)test(`anonymous ${kind} link survi
   await cancel.scrollIntoViewIfNeeded();
   await expect(cancel).toBeInViewport({ratio:1});
   await expect(submit).toBeInViewport({ratio:1});
-  if(kind==='match')await page.screenshot({path:info.outputPath('guest-match-signup-ready.png')});
+  await page.screenshot({path:info.outputPath(`guest-${kind}-signup-ready.png`)});
   // The saved-account cases below hold the loading screens open. Here the
   // response may finish between frames, so capture the actual destination.
   await submit.click().then(()=>kind==='invite'
@@ -72,6 +77,7 @@ for(const kind of ['match','invite'] as const)test(`anonymous ${kind} link survi
   if(kind==='invite'){
     await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeInViewport({ratio:1});
     await expectTurnName(page,name);
+    await page.screenshot({path:info.outputPath('guest-invite-opening-board.png')});
   }else{
     await expect(page.getByRole('heading',{name:gameName,exact:true})).toBeInViewport();
     await checkUnjoinedLobby(page,match.invite_code,info.outputPath('guest-match-join.png'),info.outputPath('guest-match-share.png'));

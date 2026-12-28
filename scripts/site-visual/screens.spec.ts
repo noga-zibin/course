@@ -301,7 +301,7 @@ const daily={
   })),weekly_social:{target:3,progress:2,reward:5,paid:false},token_balance:50,rewards_eligible:true,bonus:{reward:2,done:false,paid:false},
 };
 
-test('returning player checks progress, revives a streak, buys a freeze and checks weekly standings',async({page,request})=>{
+test('returning player checks progress, revives a streak, buys a freeze and checks weekly standings',async({page,request},info)=>{
   await loginAs(page,await createUser(request,uniqueName('Returning visitor')));
   await page.clock.setFixedTime(new Date(daily.day+'T12:00:00Z'));
   await stubDailyChallenge(page,'not_played');
@@ -330,20 +330,26 @@ test('returning player checks progress, revives a streak, buys a freeze and chec
     friends:[],you:{rank:2,points:7},
   }}));
   await page.goto('/portal#streak').then(()=>page.getByTestId('welcome-back-revive').waitFor());
-  await expect(page.getByTestId('welcome-back-revive')).toBeVisible();
+  await expect(page.getByTestId('welcome-back-revive')).toBeInViewport({ratio:1});
+  await expect(page.getByTestId('welcome-back-dismiss')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('returning-player-welcome-back.png')});
   await page.getByTestId('welcome-back-dismiss').click();
   await page.getByTestId('daily-badge').click();
-  await expect(page.getByTestId('mission-moves')).toBeInViewport();
+  await expect(page.getByTestId('mission-moves')).toBeInViewport({ratio:1});
   await expect(page.getByTestId('mission-games')).toContainText('Play 2 different games');
   await expect(page.getByTestId('mission-people_finish')).toContainText('Finish a multiplayer match');
+  await page.screenshot({path:info.outputPath('returning-player-mission-progress.png')});
   await expect(page.getByTestId('weekly-social')).toContainText('2/3');
   const revive=page.getByTestId('daily-revive');
   await showFully(revive);
   await expect(revive).toContainText('reach 8 days');
   await expect(revive.getByRole('button')).toHaveText('Revive it · 30 tokens');
+  await expect(revive.getByRole('button')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('returning-player-revive-offer.png')});
   await revive.getByRole('button').click();
   await expect(page.getByTestId('daily-streak')).toContainText('8-day streak');
   await showFully(page.getByTestId('daily-streak'));
+  await page.screenshot({path:info.outputPath('returning-player-revived-streak.png')});
   const freeze=page.getByTestId('daily-buy-freeze');
   await showFully(freeze);
   await expect(freeze).toHaveText('Buy a freeze · 10 tokens');
@@ -353,11 +359,15 @@ test('returning player checks progress, revives a streak, buys a freeze and chec
   await showFully(page.getByText(/Streak freezes: 2 of 2.*10/));
   await expect(freeze).toBeDisabled();
   await expect(freeze).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('returning-player-freeze-limit.png')});
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await page.getByTestId('weekly-badge').click();
-  await expect(page.getByText('Your points this week: 7')).toBeVisible();
+  await expect(page.getByText('Your points this week: 7')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('returning-player-weekly-everyone.png')});
   await page.getByRole('button',{name:'Show: Friends',exact:true}).click();
-  await expect(page.getByText('No points yet this week.')).toBeVisible();
+  await expect(page.getByText('No points yet this week.')).toBeInViewport({ratio:1});
+  await expect(page.getByText('Your points this week: 7')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('returning-player-weekly-friends.png')});
 });
 
 test('My record recovers from a failed read, shows past games and claims an earned pass tier',async({page,request},info)=>{
