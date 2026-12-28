@@ -24,7 +24,7 @@ export function recordGameNames(sources: MatchGameSources): Map<string, string> 
 }
 
 /** A match's downloaded package is independent of catalog search and pages. */
-export function matchGameName(match: Pick<Match, 'game_id' | 'game_version'> & {game_name?:string}, sources: MatchGameSources, bundledName = 'Tic-tac-toe'): string | undefined {
+export function matchGameName(match: Pick<Match, 'game_id'> & {game_version?: number; game_name?: string}, sources: MatchGameSources, bundledName = 'Tic-tac-toe'): string | undefined {
   const candidates = [sources.matchGames?.[`${match.game_id}@${match.game_version}`], sources.selectedGame,
     ...sources.games, ...sources.savedGames, ...sources.recentGames, ...sources.popularGames, ...Object.values(sources.categoryGames ?? {}).flat()];
   const named = (game: Game | null | undefined): game is Game => game?.id === match.game_id && typeof game.name === 'string' && !!game.name.trim();

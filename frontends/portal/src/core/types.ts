@@ -49,7 +49,17 @@ export interface SavedAddressBook {
 }
 export type AttentionCounts = {matches: number; feedback: number; approvals?: number; chats?: number; calls?: number; streak?: number};
 export interface LinkDecision {merge_ticket: string; display_name: string; token_balance: number}
+export interface BlockedMatchSave {
+  id: string;
+  count: number;
+  kind: 'single_player' | 'move' | 'lobby';
+  reason: string;
+  hasConflictWithServer: boolean;
+  canOpen: boolean;
+  game?: Pick<Match, 'game_id'> & {game_version?: number; game_name?: string};
+}
 export interface PortalState {
+  blockedMatchSaves: BlockedMatchSave[];
   blockedSaves: number;
   syncingSaves: boolean;
   saveSyncIssue: 'retry' | 'storage' | null;

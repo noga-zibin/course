@@ -21,6 +21,7 @@ import type {IncomingShare} from './platform/chat-share-types';
 import {nativeLaunch} from './nativeLaunch';
 import {Button, Card, Copy, Dialog, Notice, Row, Title, applyTheme, colors, pagePadding} from './ui/components';
 import {Context, type AppContext, Screen, text} from './ui/context';
+import {BlockedSavesDialog} from './ui/BlockedSavesDialog';
 import {CHAT_BAR_HEIGHT,CHAT_DAY_HEIGHT,CHAT_SPLIT_WIDTH} from './ui/ChatViewport';
 import {changeChatDraft} from './ui/chat-drafts';
 import {PresenceProvider} from './ui/Presence';
@@ -165,6 +166,8 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
   },[p.ready,p.baseUrl]);
   const [publicPage,setPublicPage]=useState<PublicPage|null>(null);
   const [account, setAccount] = useState<boolean|null>(null);
+  const [saveReviewScope,setSaveReviewScope]=useState<string|null>(null);
+  const saveReviewAccount=JSON.stringify([chatScope,p.accountGeneration]);
   const [menuDestination,setMenuDestination]=useState<'account'|'inbox'|'report'|null>(null);
   const content = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const revealSharedDraft=useCallback(()=>content.current?.scrollToEnd({animated:false}),[]);
@@ -869,7 +872,7 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
     </View>;
   const canRetrySaves = p.network && !!p.account && hasRetryableSaves;
   const saveStatus = p.localMatches.some(match => match.saving_on_device) ? copyText('Saving on this device…') :
-    p.pending > 0 && p.pending === p.blockedSaves ? copyText('Saved on this device. Open the affected matches to review sync issues.') :
+    p.pending > 0 && p.pending === p.blockedSaves ? copyText('Saved on this device. Review the saves that could not sync.') :
     p.syncingSaves && canRetrySaves ? copyText('Syncing saved items…') :
     p.saveSyncIssue === 'storage' ? copyText('Device storage is blocking sync. Your saved items are still on this device.') :
     p.saveSyncIssue === 'retry' ? copyText('Saved on this device. BuildPlay will retry syncing automatically.') :
@@ -880,11 +883,14 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
     <AccountDeletionBanner/>
     {(!p.network || p.pending > 0) && <>
       <Notice role="status">{p.network ? t('ui.offline.online','Online') : t('ui.offline.offline','Offline')} · {copyText('pending saves')}: {p.pending}. {saveStatus}
-        {p.blockedSaves > 0 && p.blockedSaves < p.pending && (' ' + copyText('Some saves need review in Matches.'))}
+        {p.blockedSaves > 0 && p.blockedSaves < p.pending && (' ' + copyText('Some saves need review.'))}
       </Notice>
       {(p.blockedSaves > 0 || canRetrySaves) && <Row>
         {canRetrySaves && <Button secondary compact busy={p.syncingSaves} onPress={() => p.actions.syncPendingSaves(true)}>{copyText('Retry sync')}</Button>}
-        {p.blockedSaves > 0 && screen !== 'matches' && <Button secondary compact onPress={() => navigate('matches')}>{copyText('Go to Matches')}</Button>}
+        {p.blockedSaves > 0 && <Button secondary compact onPress={() => {
+          onCloseMatchMenu();
+          setSaveReviewScope(saveReviewAccount);
+        }}>{copyText('Review saves')}</Button>}
       </Row>}
     </>}
   </>;
@@ -1004,6 +1010,8 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
           {threadHeader&&<Button secondary onPress={()=>openHeaderDialog('report')}>{copyText('Report a bug')}</Button>}
         </Dialog>}
         {banner}
+        {p.account && saveReviewScope === saveReviewAccount &&
+          <BlockedSavesDialog onClose={() => setSaveReviewScope(null)}/>}
         {incomingCall?.owner===chatScope&&!call&&<Dialog instant visible title={copyText(incomingCall.video?'Incoming video call':'Incoming audio call')} onClose={()=>void respondToCall(false)}>
           <Title>{incomingCall.caller}</Title>
           <Row><Button onPress={()=>respondToCall(true)}>{copyText('Accept call')}</Button>

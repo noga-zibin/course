@@ -153,7 +153,12 @@ export function BugReporter({p,screen,onFeedback}: {p:PortalState;screen:string;
         user:context.p.account?{id:context.p.account.id,displayName:context.p.account.display_name}:null,locale:context.p.locale,screen:context.screen,reportSource:source,
         gameId:context.p.game?.id||context.p.selectedGameId,gameVersion:context.p.game?.version,matchId:context.p.selectedMatch?.id,matchStatus:context.p.selectedMatch?.status,moveCount:context.p.selectedMatch?.move_count,
         network:context.p.network,pending:context.p.pending,blockedSaves:context.p.blockedSaves,
-        syncingSaves:context.p.syncingSaves,saveSyncIssue:context.p.saveSyncIssue,viewport:dimensions,screenshotError:failure||undefined,
+        syncingSaves:context.p.syncingSaves,saveSyncIssue:context.p.saveSyncIssue,
+        blockedSaveReasons: context.p.blockedMatchSaves.slice(0, 12).map(save => ({
+          kind: save.kind, count: save.count, hasConflictWithServer: save.hasConflictWithServer,
+          reason: save.reason.slice(0, 240),
+        })),
+        viewport:dimensions,screenshotError:failure||undefined,
         ...(Platform.OS==='web'?{userAgent:navigator.userAgent,timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone,online:navigator.onLine,
           webAssets:Array.from(document.scripts).filter(script=>script.src&&new URL(script.src).origin===location.origin).map(script=>diagnosticPath(script.src)).slice(0,20)}:{}),
       };

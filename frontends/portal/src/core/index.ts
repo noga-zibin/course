@@ -46,7 +46,7 @@ import { browserLogin } from '../platform/browser-login';
 import { rememberUrlAttribution, newAccountAttribution, appLoginAttribution, forgetMatchAttribution, purgePersonalAttribution,type MatchAttribution } from './attribution';
 import {recordWebsiteVisit, websiteSource} from './web-acquisition';
 import type {PhoneContact} from '../platform/contact-book';
-import type { Account, AccountData, CategoryCarousel, Game, GameCarousel, GameCategory, Match, LocalMatch, MatchRow, MatchCursors, MatchRowCounts, ListKind, PortalState, PracticeOptions } from './types';
+import type { Account, AccountData, BlockedMatchSave, CategoryCarousel, Game, GameCarousel, GameCategory, Match, LocalMatch, MatchRow, MatchCursors, MatchRowCounts, ListKind, PortalState, PracticeOptions } from './types';
 export * from './types';
 
 type MatchRowPage = {items:Match[];next_cursor:string|null;total?:number;non_tournament_total?:number};
@@ -60,7 +60,7 @@ export { t } from '../platform/i18n';
 
 const queuedMoveMessage = 'Action saved on this device. It will sync after reconnecting.';
 const queuedBusyMoveMessage = 'The server is busy. Your move is saved and will retry automatically.';
-const initial = (): PortalState => ({ pendingLink: null, attentionCounts: null, chatDrafts:[], savedAddressBook: undefined, sendingMoveIds: [], retryingMatchIds: [], blockedReactionMatchIds: [], creatingMatchIds: [], deletingMatchIds: [], matchDeletion: null, ready: false, baseUrl: '', account: null, accounts: [], profile: null, deletionUpdating: false, profiles: {}, authConfig: {}, games: [], popularGames: [], recentGames: [], gameCategories: [], categoryGames: {}, myMatches: [], matchGames: {}, savedGames: [], savedGamesReady: false, recentGamesReady: false, catalogRowsReady: false, matchIndexReady: false, matchCursors:undefined, notificationsReady: false, notifications: [], notificationCursor: null, unreadNotifications: 0, notificationPrompt: false, creationReminder: false, notificationPromptReady: false, localMatches: [], selectedMatch: null, matchLinkLoading: false, selected: null, selectedGame: null, game: null, selectedGameId: null, selectedGameLoading: false, history: null, replayIndex: null, pending: 0, blockedSaves: 0, syncingSaves: false, saveSyncIssue: null, conflicts: {}, network: isOnline(), loading: false, statusMessage: '', error: null, storageError: null, locale: 'en', query: '', cursors: {} });
+const initial = (): PortalState => ({ pendingLink: null, attentionCounts: null, chatDrafts:[], savedAddressBook: undefined, sendingMoveIds: [], retryingMatchIds: [], blockedReactionMatchIds: [], creatingMatchIds: [], deletingMatchIds: [], matchDeletion: null, ready: false, baseUrl: '', account: null, accounts: [], profile: null, deletionUpdating: false, profiles: {}, authConfig: {}, games: [], popularGames: [], recentGames: [], gameCategories: [], categoryGames: {}, myMatches: [], matchGames: {}, savedGames: [], savedGamesReady: false, recentGamesReady: false, catalogRowsReady: false, matchIndexReady: false, matchCursors:undefined, notificationsReady: false, notifications: [], notificationCursor: null, unreadNotifications: 0, notificationPrompt: false, creationReminder: false, notificationPromptReady: false, localMatches: [], selectedMatch: null, matchLinkLoading: false, selected: null, selectedGame: null, game: null, selectedGameId: null, selectedGameLoading: false, history: null, replayIndex: null, pending: 0, blockedSaves: 0, blockedMatchSaves: [], syncingSaves: false, saveSyncIssue: null, conflicts: {}, network: isOnline(), loading: false, statusMessage: '', error: null, storageError: null, locale: 'en', query: '', cursors: {} });
 const listPaths: Record<ListKind, string> = { games: '/games', myMatches: '/matches', savedGames: '/users/me/saved-games' };
 type ListFormat = 'paged' | 'array';
 function sameTurn(previous: Match | null, current: Match | null | undefined) {
@@ -358,16 +358,32 @@ export class PortalStore {
     }
     let pending = (data.chatDrafts ?? []).filter(row => !row.error).length;
     let blockedSaves = 0;
+    const blockedByMatch = new Map<string, number>();
     const countMatchSaves = (id: string, count: number) => {
       pending += count;
-      if (data.conflicts[id]) blockedSaves += count;
+      if (count && data.conflicts[id]) {
+        blockedSaves += count;
+        blockedByMatch.set(id, (blockedByMatch.get(id) ?? 0) + count);
+      }
     };
     for (const [id, queue] of Object.entries(data.queues)) countMatchSaves(id, queue.length);
     for (const match of Object.values(data.local)) if (needsCloudSave(match)) countMatchSaves(match.id, 1);
     for (const id of Object.keys(data.creations || {})) countMatchSaves(id, 1);
+    const blockedMatchSaves: BlockedMatchSave[] = Array.from(blockedByMatch, ([id, count]) => {
+      const conflict = data.conflicts[id], creation = data.creations?.[id], local = data.local[id];
+      const cached = data.responses[`/matches/${encodeURIComponent(id)}`];
+      const board = local ?? cached ?? conflict.remote;
+      const gameId = board?.game_id ?? creation?.body?.game_id;
+      const gameVersion = board?.game_version ?? creation?.body?.game_version;
+      const game = typeof gameId === 'string' && gameId
+        ? {game_id: gameId, game_version: gameVersion, game_name: board?.game_name}
+        : undefined;
+      return {id, count, kind: local ? 'single_player' : creation ? 'lobby' : 'move', game,
+        reason: conflict.message, hasConflictWithServer: !!conflict.remote, canOpen: !!board};
+    });
     this.patch({chatDrafts:data.chatDrafts??[],matchGames:this.downloadedGameNames(),profiles:{...profiles,...this.state.profiles},
       ...(this.state.storageError===this.turnSaveError&&!this.repository.deviceTurns(this.identity())?.hasPending?{storageError:null}:{}),
-      ...(ownProfile && !this.state.profile && !this.state.deletionUpdating ? {profile: ownProfile, account: {...this.state.account!, canonical_user_id: ownProfile.id}} : {}), ...(retired ? {history:null,replayIndex:null} : {}), localMatches: Object.values(data.local).map(match => this.decorate(match) as LocalMatch), conflicts: {...Object.fromEntries(this.unknownOnlineMoves),...data.conflicts}, pending, blockedSaves, ...(!pending ? {saveSyncIssue: null} : {}), selectedMatch: this.decorate(next), myMatches: equal(myMatches,this.state.myMatches) ? this.state.myMatches : myMatches });
+      ...(ownProfile && !this.state.profile && !this.state.deletionUpdating ? {profile: ownProfile, account: {...this.state.account!, canonical_user_id: ownProfile.id}} : {}), ...(retired ? {history:null,replayIndex:null} : {}), localMatches: Object.values(data.local).map(match => this.decorate(match) as LocalMatch), conflicts: {...Object.fromEntries(this.unknownOnlineMoves),...data.conflicts}, pending, blockedSaves, blockedMatchSaves, ...(!pending ? {saveSyncIssue: null} : {}), selectedMatch: this.decorate(next), myMatches: equal(myMatches,this.state.myMatches) ? this.state.myMatches : myMatches });
   }
   private mergeVolatile(data: AccountData) {
     const pending=this.volatileResponses.get(this.identity());if(!pending)return;
@@ -2405,6 +2421,32 @@ export class PortalStore {
     guard();this.publishData(data);
     if(isOnline())void this.flushChat().catch(()=>{});
   }
+  private async blockedSaveBoard(id: string): Promise<Match | undefined> {
+    const account = this.state.account, guard = this.capture();
+    if (!account) return;
+    const data = await this.repository.read(account.id);
+    guard();
+    if (!data.conflicts[id]) return;
+    // Open the retained board first. A missing cloud match must not cause
+    // navigation to retire its pending device actions before review.
+    return data.local[id] ?? data.responses[`/matches/${encodeURIComponent(id)}`] ?? data.conflicts[id].remote ?? undefined;
+  }
+  private async retryBlockedSave(id: string, reviewedReason: string) {
+    const account = this.state.account, guard = this.capture();
+    if (!account || this.localOnly || !isOnline()) throw new Error(copyText('Connect to the internet to retry this save.'));
+    await this.repository.mutate(account.id, data => {
+      guard();
+      const conflict = data.conflicts[id];
+      if (!conflict || conflict.message !== reviewedReason || conflict.remote) return;
+      // Reopen the queue without changing its snapshot, revision, or request
+      // ID. The normal sync path checks the server before accepting the save.
+      delete data.conflicts[id];
+    });
+    guard();
+    await this.reloadData();
+    guard();
+    await this.syncPendingSaves(true);
+  }
   private async syncPendingSaves(manual = false) {
     const {account, baseUrl} = this.state;
     if (!this.state.pending || this.localOnly || !account || !isOnline()) return;
@@ -3226,7 +3268,10 @@ export class PortalStore {
       this.perform(() => this.readNotification(id), false, errorDisplay),
     snoozeNotificationReminder: () => this.snoozeNotificationReminder(), claimNotificationPrompt: (subscribed = false) => this.claimNotificationPrompt(subscribed), dismissNotificationPrompt: () => this.patch({notificationPrompt: false, notificationTurnUnchanged:undefined, notificationPromptReady: false, creationReminder: false}),
     refreshMatchList: () => this.refreshMatchList(),
-    bootstrap: (baseUrl?: string, localOnly = false,initialUrl?:string) => this.bootstrap(baseUrl, localOnly,initialUrl), refresh: () => this.refresh(), syncPendingSaves: (manual = false) => this.syncPendingSaves(manual), refreshProfile: () => this.refreshProfile(), refreshMatch: () => this.refreshMatch(),
+    bootstrap: (baseUrl?: string, localOnly = false,initialUrl?:string) => this.bootstrap(baseUrl, localOnly,initialUrl), refresh: () => this.refresh(), syncPendingSaves: (manual = false) => this.syncPendingSaves(manual),
+    blockedSaveBoard: (id: string) => this.blockedSaveBoard(id),
+    retryBlockedSave: (id: string, reason: string) => this.retryBlockedSave(id, reason),
+    refreshProfile: () => this.refreshProfile(), refreshMatch: () => this.refreshMatch(),
     refreshLocalMatchFromStorage: (key?:string|null) => this.refreshLocalMatchFromStorage(key),
     rememberAttribution:(url:string)=>this.rememberAttribution(url),
     acceptChatInvite:(code:string)=>this.acceptChatInvite(code),
