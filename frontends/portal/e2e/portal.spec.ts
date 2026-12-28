@@ -315,16 +315,22 @@ test('empty fitted board space does not scroll or pan and retains real piece tap
   await page.screenshot({path:info.outputPath('fitted-after-tap.png')});
 });
 
-test('the computer card explains the mark assignment before starting Tic-Tac-Toe',async({page,request})=>{
+test('the computer card explains the mark assignment before starting Tic-Tac-Toe',async({page,request},info)=>{
   const hint='You are randomly assigned X or O. X goes first.';
-  const id=await createGame(request,uniqueName('Tic-Tac-Toe'),{matchDisplay:{computer_setup_hint:{en:hint}}});
+  const name=uniqueName('Tic-Tac-Toe');
+  const id=await createGame(request,name,{matchDisplay:{computer_setup_hint:{en:hint}}});
   await loginAs(page,await account(request,'Computer player'));
   await page.setViewportSize({width:390,height:844});
-  await page.goto(`/portal#game=${id}`);
+  const cover=page.getByRole('img',{name,exact:true});
+  await page.goto(`/portal#game=${id}`).then(()=>
+    cover.locator('xpath=self::img | .//img').first().evaluate((image:HTMLImageElement)=>image.decode()));
   const card=page.getByTestId('play-computer');
-  await expect(card.getByText(hint,{exact:true})).toBeVisible();
+  await expect(card.getByText(hint,{exact:true})).toBeInViewport({ratio:1});
   await expect(card.getByText(/seat is chosen randomly/)).toHaveCount(0);
-  await expect(card.getByRole('button',{name:'Play against the computer',exact:true})).toBeEnabled();
+  const play=card.getByRole('button',{name:'Play against the computer',exact:true});
+  await expect(play).toBeEnabled();
+  await expect(play).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('computer-game-mark-assignment.png')});
 });
 
 test('the address bar shares a multiplayer lobby and keeps the same link after play starts',async({page,request,browser,baseURL},info)=>{

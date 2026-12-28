@@ -99,7 +99,9 @@ for(const member of [false,true]){
       await stubMemberCatalog(page);
     }
     for(const screen of ['games','matches','local','chats','calls','store','daily-seed','streak','leaderboard','record','build','feedback','approvals']){
+      const login=page.getByRole('dialog',{name:'Log in',exact:true});
       await page.goto('/portal#'+screen).then(async()=>{
+        if(!member)await login.getByRole('button',{name:'Play as guest',exact:true}).waitFor();
         if(member&&(screen==='games'||screen==='daily-seed')){
           await expectDailyChallengeCover(page);
           await waitForMemberCatalog(page);
@@ -119,7 +121,6 @@ for(const member of [false,true]){
       await expect(page.locator('body')).toBeVisible();
       if(!member){
         // Signed-out deep links must stop at login, including the rankings route.
-        const login=page.getByRole('dialog',{name:'Log in',exact:true});
         await expect(login).toBeVisible();
         await expect(login.getByRole('button',{name:'Play as guest',exact:true})).toBeInViewport({ratio:1});
         await expect(page.getByTestId('leaderboard-entry-rank-1')).toHaveCount(0);

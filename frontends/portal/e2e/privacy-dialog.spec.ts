@@ -108,10 +108,12 @@ test('players can read Privacy offline from the translated account dialog',async
   await expect(page.getByRole('button',{name:copy.Privacy.fr,exact:true})).toHaveCount(0);
 });
 
-test('privacy and help are available before sign-in',async({page})=>{
-  await page.goto('/portal');
-  await expect(page.getByRole('button',{name:'Support',exact:true})).toBeVisible();
-  await expect(page.getByRole('button',{name:'Community rules',exact:true})).toBeVisible();
+test('privacy and help are available before sign-in',async({page},info)=>{
+  const support=page.getByRole('button',{name:'Support',exact:true});
+  await page.goto('/portal').then(()=>expect(support).toBeInViewport({ratio:1}));
+  await expect(page.getByRole('button',{name:'Community rules',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('signed-out-help-actions.png')});
   await page.getByRole('button',{name:'Privacy',exact:true}).click();
   await expect(page.getByTestId('privacy-policy-content')).toBeVisible();
+  await page.screenshot({path:info.outputPath('signed-out-privacy-policy.png')});
 });
