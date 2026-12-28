@@ -53,6 +53,10 @@ class CodexError(Exception):
     pass
 
 
+class CodexFrameError(ValueError):
+    """The decoded transport frame was not a JSON-RPC object."""
+
+
 class CodexInterrupted(CodexError):
     """The runner can start a fresh session for the same request."""
 
@@ -140,7 +144,10 @@ class Session:
             if end != -1:
                 line = self.buffer[:end]
                 del self.buffer[:end + 1]
-                return json.loads(line)
+                event = json.loads(line)
+                if not isinstance(event, dict):
+                    raise CodexFrameError("Expected a JSON-RPC object.")
+                return event
             if len(self.buffer) > 4_000_000:
                 raise CodexError("The game builder received an oversized response.")
             if not self.selector.select(remaining):

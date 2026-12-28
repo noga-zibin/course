@@ -1,9 +1,13 @@
 import React from 'react';
+import {Text} from 'react-native';
 import {expect, jest, test} from '@jest/globals';
 import {act, cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react-native';
+import type {InAppNotification} from '../../src/core/types';
 import {Button, Choices, Field} from '../../src/ui/components';
+import {useDialogCount} from '../../src/ui/bugModal';
 import {CosmeticName} from '../../src/ui/CosmeticName';
 import {LoadingSpinner} from '../../src/ui/LoadingSpinner';
+import {NotificationInbox} from '../../src/ui/Notifications';
 import {Context, type AppContext} from '../../src/ui/context';
 import {GameDetail} from '../../src/ui/screens';
 
@@ -52,6 +56,48 @@ test('Choices exposes the current selection and reports the selected value', asy
   expect(screen.getByRole('button', {name: 'Sound: Off', selected: true})).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', {name: 'Sound: On', selected: false}));
   expect(choose).toHaveBeenCalledWith(1);
+});
+
+test('clearing notifications uses the existing native dialog and keeps the confirmed snapshot', async () => {
+  const clearNotifications = jest.fn(async (_throughId: string) => {});
+  const onClose = jest.fn();
+  const onDismiss = jest.fn();
+  const newest: InAppNotification = {
+    id: 'original', event: 'feedback', title: 'Original update', body: 'A reply arrived',
+    url: '/portal', created_at: '2026-12-26T12:00:00Z', read_at: null,
+  };
+  function DialogCount() {
+    return <Text testID="dialog-count">{useDialogCount()}</Text>;
+  }
+  const inbox = (notifications: InAppNotification[]) => {
+    const context = {
+      p: {baseUrl: 'https://portal.test', account: {id: 'guest'}, network: true, locale: 'en',
+        notifications, actions: {clearNotifications}},
+    } as unknown as AppContext;
+    return <Context.Provider value={context}>
+      <DialogCount/>
+      <NotificationInbox visible onClose={onClose} onDismiss={onDismiss} onOpen={async () => {}} tournaments={[]}/>
+    </Context.Provider>;
+  };
+  const clear = () => screen.getByRole('button', {name: 'Clear all notifications'});
+  await render(inbox([newest]));
+  const count = () => screen.getByTestId('dialog-count', {includeHiddenElements: true});
+  expect(count()).toHaveTextContent('1');
+  await fireEvent.press(clear());
+  expect(count()).toHaveTextContent('1');
+  await fireEvent.press(screen.getByRole('button', {name: 'Cancel'}));
+  expect(screen.getByTestId('notification-original')).toBeVisible();
+  expect(clearNotifications).not.toHaveBeenCalled();
+
+  await fireEvent.press(clear());
+  const arrival = {...newest, id: 'new', title: 'New update', created_at: '2026-12-26T12:01:00Z'};
+  await screen.rerender(inbox([arrival, newest]));
+  await fireEvent.press(clear());
+  await waitFor(() => expect(screen.getByTestId('notification-new')).toBeVisible());
+  expect(clearNotifications).toHaveBeenCalledTimes(1);
+  expect(clearNotifications).toHaveBeenCalledWith(newest.id);
+  expect(onClose).not.toHaveBeenCalled();
+  expect(onDismiss).not.toHaveBeenCalled();
 });
 
 test.each(['game', 'account'] as const)('computer setup closes when the selected %s changes', async changed => {

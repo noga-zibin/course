@@ -723,8 +723,13 @@ def anonymize_entries(row, account_ids):
         for entry in row.get("entrants", ())
         if entry["id"] in account_ids
     }
+    recipient = row.get("prize_recipient")
+    if recipient in account_ids and recipient not in aliases:
+        # Awards resolve the winning entry to its current account, which may
+        # never have appeared in the bracket under that account ID.
+        row = {**row, "prize_recipient": aliases.get(row.get("winner")) or "deleted-" + uuid.uuid4().hex}
     if not aliases:
-        return None
+        return row if recipient in account_ids else None
     entries = [
         {"id": entry["id"], "name": "Player"} if entry["id"] in aliases else entry
         for entry in row["entrants"]

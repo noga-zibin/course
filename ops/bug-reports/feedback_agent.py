@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT.parents[1]))
 from agent_content import prompt as agent_text, require_reference
 from build_policy import CompactedReview, is_compaction
-from game_builder_codex import CodexTimeout, Session
+from game_builder_codex import CodexFrameError, CodexTimeout, Session
 
 MODEL = "gpt-6.2-sol"
 POLICY = "ops/bug-reports/report-instructions.md"
@@ -65,7 +65,7 @@ class ReviewResultTooLarge(ValueError):
 
 
 class ReviewTransportJSONError(ValueError):
-    """A Codex session message could not be decoded as JSON."""
+    """A Codex session message was not a valid JSON-RPC frame."""
 
 
 class ReviewResultJSONError(ValueError):
@@ -201,8 +201,8 @@ def invoke(repo, prompt, contract, *, thread_file=None, run=None, images=(), sec
                     if not isinstance(result, dict) or set(result) != set(contract["required"]):
                         raise ValueError("Incomplete agent result")
                     return result
-        except (json.JSONDecodeError, UnicodeDecodeError):
-            raise ReviewTransportJSONError("Invalid JSON in the Codex transport") from None
+        except (CodexFrameError, json.JSONDecodeError, UnicodeDecodeError):
+            raise ReviewTransportJSONError("Invalid JSON-RPC frame in the Codex transport") from None
         except CodexTimeout as exc:
             raise ReviewCodexTimeout(stage) from exc
         finally:

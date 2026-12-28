@@ -935,6 +935,7 @@ def test_compaction_events_do_not_interrupt_direct_reviews(worker, tmp_path, mon
     ("read", "CodexTimeout (turn processing)"),
     ("transport_json", "ReviewTransportJSONError"),
     ("transport_encoding", "ReviewTransportJSONError"),
+    ("transport_non_object", "ReviewTransportJSONError"),
     ("result_json", "ReviewResultJSONError"),
     ("failed", "ReviewTurnIncomplete (turn failed)"),
     ("interrupted", "ReviewTurnIncomplete (turn interrupted)"),
@@ -953,9 +954,13 @@ def test_retry_activity_identifies_codex_failure_stage(worker, tmp_path, monkeyp
     read_frame = agent.Session.read
     monkeypatch.setattr(agent, "Session", Mock(return_value=session))
     session.request.return_value = {"thread": {"id": "session"}}
-    if operation in {"transport_json", "transport_encoding"}:
-        frame = b"private diagnostic\n" if operation == "transport_json" else b'"private diagnostic\xff"\n'
-        session.buffer = bytearray(frame)
+    transport_frames = {
+        "transport_json": b"private diagnostic\n",
+        "transport_encoding": b'"private diagnostic\xff"\n',
+        "transport_non_object": b'["private diagnostic"]\n',
+    }
+    if operation in transport_frames:
+        session.buffer = bytearray(transport_frames[operation])
         session.read.side_effect = lambda deadline: read_frame(session, deadline)
     elif operation in {"result_json", "oversized"}:
         session.read.side_effect = [

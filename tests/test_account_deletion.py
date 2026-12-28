@@ -5,7 +5,9 @@ from unittest.mock import patch
 
 import pytest
 
+from game_platform import app_content, tournament
 from game_platform.account_deletion import _claim, run_due_account_deletions
+from game_platform.match_timing import MatchTiming
 from game_platform.models import Feedback, LinkedAccount, Move, TokenMovement, UserNotification, WebPushSubscription
 from game_platform.query_store import QueryStore
 from game_platform.service import ConflictError, GamePlatform
@@ -74,6 +76,37 @@ def test_cancelled_request_cannot_be_claimed_from_a_stale_due_snapshot():
     assert store.get_user(user).deletion_scheduled_at is None
     drain(api.platform, due)
     assert store.get_user(user) is not None
+
+
+def test_deletion_erases_tournament_prize_recipient_outside_the_bracket():
+    api, store, _ = setup()
+    target, alias, other = [api.new_user(name) for name in ("Erase", "Erase alias", "Keep")]
+    target_user, alias_user = store.get_user(target), store.get_user(alias)
+    assert target_user is not None and alias_user is not None
+    store.put_user(replace(target_user, replaced_user_ids=(alias,)))
+    store.put_user(replace(alias_user, replaced_by_user_id=target))
+    recipient = api.platform._opponent_account(alias)
+    assert recipient is not None and recipient.id == target
+
+    game = store.get_game(api.new_game(owner=other))
+    assert game is not None
+    row = tournament.new_edition(game, "tic-tac-toe", "gift_card", app_content.tournaments, MatchTiming())
+    row.update(status="awarded", start=NOW, winner=alias, prize_recipient=recipient.id, entrants=[
+        {"id": alias, "name": "Erase alias", "entry_id": "private-entry"},
+        {"id": other, "name": "Keep", "entry_id": "keep-entry"},
+    ])
+    ref = store.ref("tournaments", row["id"])
+    store.raw_put(ref, row)
+
+    drain(api.platform, schedule(api, target))
+
+    saved = store.raw_get(ref)
+    assert saved is not None
+    assert saved["prize_recipient"] == saved["winner"] == saved["entrants"][0]["id"]
+    assert saved["entrants"][0]["name"] == "Player"
+    assert saved["entrants"][1] == row["entrants"][1]
+    assert target not in repr(saved)
+    assert alias not in repr(saved)
 
 
 def test_claim_is_irreversible_and_fresh_writes_reject_cached_users_and_matches():

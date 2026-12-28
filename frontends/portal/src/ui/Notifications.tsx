@@ -65,16 +65,7 @@ export function NotificationInbox({visible, onClose, onDismiss, onOpen, tourname
   useEffect(closeConfirmation,[visible,p.account?.id,p.baseUrl]);
   const newest=p.notifications[0];
   const clearLabel=copyText('Clear all notifications');
-  return <>
-    <Dialog visible={visible} title={pageLabels.notifications()} onClose={onClose} onDismiss={onDismiss}>
-      <Copy small muted>{copyText('Your messages, calls, match updates and feedback replies appear here.')}</Copy>
-      {newest && <Button secondary disabled={!p.network||clearing}
-        onPress={()=>setClearThrough(newest.id)}>{clearLabel}</Button>}
-      {!newest && <Empty>{copyText('No notifications yet.')}</Empty>}
-      <Progressive items={p.notifications} size={8} render={item => <NotificationItem key={item.id} item={item} onOpen={onOpen} tournaments={tournaments}/>}/>
-      {visible && p.notificationCursor && <PageBoundary key={p.notificationCursor} load={()=>run(()=>p.actions.refreshNotifications(true))}><Button secondary onPress={() => run(() => p.actions.refreshNotifications(true))}>{copyText('Load more notifications')}</Button></PageBoundary>}
-    </Dialog>
-    {visible && clearThrough && <Dialog visible title={clearLabel} onClose={clearing?undefined:closeConfirmation}>
+  const confirmation=clearThrough&&<>
       <Copy>{copyText('This removes entries from your notification inbox. You can still open your conversations and matches.')}</Copy>
       {clearError&&<Notice error>{clearError}</Notice>}
       <Row>
@@ -89,8 +80,25 @@ export function NotificationInbox({visible, onClose, onDismiss, onOpen, tourname
           }
         })}>{clearLabel}</Button>
       </Row>
-    </Dialog>}
   </>;
+  const inbox=<>
+      <Copy small muted>{copyText('Your messages, calls, match updates and feedback replies appear here.')}</Copy>
+      {newest && <Button secondary disabled={!p.network||clearing}
+        onPress={()=>setClearThrough(newest.id)}>{clearLabel}</Button>}
+      {!newest && <Empty>{copyText('No notifications yet.')}</Empty>}
+      <Progressive items={p.notifications} size={8} render={item => <NotificationItem key={item.id} item={item} onOpen={onOpen} tournaments={tournaments}/>}/>
+      {visible && p.notificationCursor && <PageBoundary key={p.notificationCursor} load={()=>run(()=>p.actions.refreshNotifications(true))}><Button secondary onPress={() => run(() => p.actions.refreshNotifications(true))}>{copyText('Load more notifications')}</Button></PageBoundary>}
+  </>;
+  const closeClear=clearing?undefined:closeConfirmation;
+  if(Platform.OS==='web')return <>
+    <Dialog visible={visible} title={pageLabels.notifications()} onClose={onClose} onDismiss={onDismiss}>{inbox}</Dialog>
+    {visible&&confirmation&&<Dialog visible title={clearLabel} onClose={closeClear}>{confirmation}</Dialog>}
+  </>;
+  // A sibling modal cannot present over the visible inbox on iOS.
+  return <Dialog visible={visible} title={confirmation?clearLabel:pageLabels.notifications()}
+    onClose={confirmation?closeClear:onClose} onDismiss={onDismiss}>
+    {confirmation||inbox}
+  </Dialog>;
 }
 
 export function NotificationItem({item,onOpen,tournaments}: {
