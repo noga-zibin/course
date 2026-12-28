@@ -248,5 +248,7 @@ test('Google sign-in shows immediate feedback and ignores duplicate provider cal
   }finally{posts.release();}
   await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveAccessibleDescription(account.display_name));
   await waitForAccountCatalog(page);
+  await expect(page.getByRole('heading',{name:'Games',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('google-sign-in-returned-games.png')});
   expect(posts.count()).toBe(1);
 });

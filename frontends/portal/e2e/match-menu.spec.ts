@@ -482,6 +482,10 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
   await expect(page.getByTestId('match-menu-button')).toHaveAccessibleName('Menu');
   await expect(share).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('match-menu-host-waiting.png')});
+  const leaveLobby=page.getByRole('button',{name:'Leave match',exact:true});
+  await showFully(leaveLobby);
+  await expect(leaveLobby).toBeEnabled();
+  await page.screenshot({path:info.outputPath('match-menu-host-leave.png')});
   const guestContext=await browser.newContext({baseURL,viewport:page.viewportSize()});
   try{
     const guestPage=await guestContext.newPage();await loginAs(guestPage,guest);await guestPage.goto(`/portal#match=${match.id}`);
@@ -654,7 +658,9 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
     const guestName=details.getByText(guest.display_name,{exact:true});
     await showFully(hostName);
     await showFully(guestName);
+    await expect(hostName).toBeInViewport({ratio:1});
     await expect(details.getByText('1500 Elo',{exact:true})).toHaveCount(2);
+    await page.screenshot({path:info.outputPath('match-menu-player-names.png')});
     await expect(details.getByRole('button',{name:'Delete',exact:true})).toHaveCount(0);
     const leave=matchDetails(page).getByRole('button',{name:'Resign',exact:true});
     await leave.scrollIntoViewIfNeeded();
@@ -669,9 +675,10 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
     await expect(matchDetails(page)).toHaveCount(0);
     await page.getByTestId('match-menu-button').click();await matchMenu(page).getByTestId('header-matches').click();
     await expect(page).toHaveURL(/#matches$/);
-    const open=page.getByTestId(`match-card-${match.id}`).getByRole('button',{name:'Open match',exact:true});
-    await open.scrollIntoViewIfNeeded();
-    await expect(open).toBeInViewport({ratio:1});
+    const matchCard=page.getByTestId(`match-card-${match.id}`);
+    await showFully(matchCard.getByRole('button',{name:'Open match',exact:true}));
+    await expect(matchCard.getByRole('button',{name:'Leave',exact:true})).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('match-menu-multiplayer-match-card.png')});
     await page.goto('/portal#local');await page.getByRole('button',{name:'Pass and play',exact:true}).click();
     await capturePassAndPlaySetup(page,info.outputPath('match-menu-local-setup.png'));
     await confirmPassAndPlay(page);
