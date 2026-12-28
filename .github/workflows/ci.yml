@@ -25,8 +25,6 @@ jobs:
           cache: npm
           cache-dependency-path: frontends/portal/package-lock.json
       - run: npm --prefix frontends/portal ci
-      - run: npm run typecheck:portal
-      - run: npm run test:portal
       - name: Build Portal and verify source-map isolation
         run: |
           set -euo pipefail
@@ -39,6 +37,20 @@ jobs:
         with:
           name: BuildPlay-web
           path: portal-web.tar.gz
+
+  portal-checks:
+    name: Portal type checking and unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontends/portal/package-lock.json
+      - run: npm --prefix frontends/portal ci
+      - run: npm run typecheck:portal
+      - run: npm run test:portal
 
   python-types:
     name: Python type checking
@@ -160,22 +172,23 @@ jobs:
       - run: python -m pytest game_platform/tests -m 'not game_specific' --ci-shard ${{ matrix.shard }}/4 --durations=15
 
   unit-tests:
-    needs: backend-shards
+    needs: [backend-shards, portal-checks]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
-      - run: test "${BACKEND_RESULT}" = success
+      - run: test "$BACKEND_RESULT/$PORTAL_RESULT" = success/success
         env:
           BACKEND_RESULT: ${{ needs.backend-shards.result }}
+          PORTAL_RESULT: ${{ needs.portal-checks.result }}
 
   browser-shards:
-    name: Browser tests (${{ matrix.shard }}/4)
+    name: ${{ matrix.shard == 'checks' && 'Browser regression and performance checks' || format('Browser tests ({0}/6)', matrix.shard) }}
     needs: portal-web
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, checks]
     defaults:
       run:
         working-directory: game_platform
@@ -202,36 +215,39 @@ jobs:
       - run: tar -xzf portal-web.tar.gz -C static
       - run: python3 tools/restore-copy.py
       - run: node --test tests/web/*.test.cjs
-        if: matrix.shard == 1
+        if: matrix.shard == 'checks'
       - run: bash scripts/prepare-browser-apt.sh
       - run: npx playwright install --with-deps chromium
+        if: matrix.shard != 'checks'
+      - run: npx playwright install --with-deps chromium webkit
+        if: matrix.shard == 'checks'
       - name: Check the builder's isolated renderer with the web bundle
-        if: matrix.shard == 1
+        if: matrix.shard == 'checks'
         run: PYTHONPATH=.. python tests/web/check_builder_preview.py
       - name: Check the submission browser audit on performance candidates
-        if: matrix.shard == 1 && startsWith(github.ref, 'refs/heads/codex/performance-check/')
+        if: matrix.shard == 'checks' && startsWith(github.ref, 'refs/heads/codex/performance-check/')
         run: PYTHONPATH=.. python audit/submission-browser.py smoke
       - name: Check exact pointer scenarios with and without decorative occlusion
-        if: matrix.shard == 1
+        if: matrix.shard == 'checks'
         run: PYTHONPATH=.. python tests/web/check_pointer_scenarios.py
       - name: Check web cold time to first draw
-        if: matrix.shard == 1
+        if: matrix.shard == 'checks'
         env:
           BUILDPLAY_PERF_PLATFORM: web
           BUILDPLAY_PERF_INPUT: ${{ runner.temp }}/web-first-draw.json
         run: |
           node tests/performance/measure-web-first-draw.mjs "$BUILDPLAY_PERF_INPUT"
           node --test tests/performance/cold-startup.test.mjs
-      - run: npx playwright test -c frontends/portal/playwright.config.ts --shard ${{ matrix.shard }}/4
+      - run: npx playwright test -c frontends/portal/playwright.config.ts --shard ${{ matrix.shard }}/6
+        if: matrix.shard != 'checks'
         env:
           PORTAL_PLATFORM_CI: '1'
       - name: Check fitted match board gestures in WebKit
-        if: matrix.shard == 1
+        if: matrix.shard == 'checks'
         env:
+          PORTAL_PLATFORM_CI: '1'
           PORTAL_WEBKIT_BOARD_CI: '1'
-        run: |
-          npx playwright install --with-deps webkit
-          npx playwright test -c frontends/portal/playwright.config.ts --project=webkit
+        run: npx playwright test -c frontends/portal/playwright.config.ts --project=webkit
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
