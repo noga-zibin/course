@@ -806,7 +806,7 @@ def restricted_turn(state, config, job, row, api, policy, *, delegated=False, bu
 
 def investigate(state, config, job, row, evidence, api):
     policy = review.with_review_policy(config, row, review.authorizations(state, config))["_review_policy"]
-    if row.get("approval_requested_at") and not has_decision(row):
+    if row["status"] == "escalated" and row.get("approval_requested_at") and not has_decision(row):
         policy["explicitly_authorized"] = False
     manual = bool(policy["preauthorized"] and row.get("reporter_user_id") and not row.get("automatic"))
     eligible = manual and not policy.get("authorization_pending") and not policy.get("authorization_declined")

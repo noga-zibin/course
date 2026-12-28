@@ -813,13 +813,20 @@ def test_approved_platform_verification_keeps_runner_prerequisite_pending(
     monkeypatch.setattr(worker, "conversation_turn", Mock(return_value=result))
     verify = Mock()
     monkeypatch.setattr(worker, "verify_publication", verify)
-    row = {"commit": "a" * 40, "feedback_state": "pending_verification",
+    row = {"id": "a" * 32, "status": "handling", "updated_at": "2026-12-27T21:00:00Z",
+           "authorization": {"decided_at": "2026-12-27T18:00:00Z"},
+           "approval_requested_at": "2026-12-27T19:00:00Z",
+           "commit": "a" * 40, "feedback_state": "pending_verification",
            "changes_summary": "Added browser tests for exact points.",
            "platform_proposal": {"kind": "feature", "major": True, "summary": "Add exact-point checks."}}
-    policy = {"explicitly_authorized": True, "authorization_declined": False, "authorization_pending": False}
+    policy = {"explicitly_authorized": True, "authorization_declined": False, "authorization_pending": False,
+              "preauthorized": False}
+    monkeypatch.setattr(worker.review, "authorizations", Mock(return_value={}))
+    monkeypatch.setattr(worker.review, "with_review_policy", Mock(return_value={"_review_policy": policy}))
     api = Mock()
 
-    outcome = worker.restricted_turn(tmp_path, {}, {"source": "followup"}, row, api, policy)
+    saved = worker.investigate(tmp_path, {}, {"source": "followup"}, row, {}, api)
+    outcome = saved["result"]
 
     assert outcome["state"] == "pending_verification"
     assert outcome["commit"] == row["commit"]
