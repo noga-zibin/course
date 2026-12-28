@@ -703,11 +703,17 @@ class ScalablePlatform(GamePlatform):
                         self._store.raw_put(doc.reference, None)
                         if current.get("kind") in ("tournament", "tournament_review"):
                             tournament_id = current["tournament_id"]
-                            row = store.raw_get(store.ref("tournaments", tournament_id))
-                            tournament.alert(
-                                self, row or {"id": tournament_id}, "Tournament job failed",
-                                "The tournament worker exhausted its retries. Check the failed job.",
-                            )
+                            tournament_ref = store.ref("tournaments", tournament_id)
+                            row = store.raw_get(tournament_ref)
+                            if row and row.get("tier") == "regular":
+                                if row["status"] in ("scheduled", "playing", "review"):
+                                    tournament.start_refunds(self, row)
+                                    store.raw_put(tournament_ref, row)
+                            else:
+                                tournament.alert(
+                                    self, row or {"id": tournament_id}, "Tournament job failed",
+                                    "The tournament worker exhausted its retries. Check the failed job.",
+                                )
 
     def _note_signup(self, user_id: str) -> None:
         note_signup = super()._note_signup

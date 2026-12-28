@@ -2236,7 +2236,7 @@ def test_private_media_survives_migration_and_new_worker(store, tmp_path):
 
 @pytest.mark.parametrize("mode", [
     "default", "increment", "delay", "simultaneous", "one-no-show", "both-no-show",
-    "resign", "missing-game",
+    "resign", "missing-game", "zero-move",
 ])
 def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch, mode, caplog):
     """Use a two-place edition to exercise the entire paid flow in one round."""
@@ -2390,16 +2390,16 @@ def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch, mo
             assert finished["winner"] == winner.id
             assert tournament.match_winner(store.get_match(match.id)) == winner.id
             platform.run_due_jobs()
-            assert store.raw_get(ref)["status"] == "held"
-            expected_alert = "Tournament prize held"
+            assert store.raw_get(ref)["status"] == "awarded"
         else:
-            assert not finished["winner"]
-            assert store.raw_get(ref)["status"] == "paused"
-            expected_alert = "Tournament pairing needs review"
-        alerts = [record for record in caplog.records
-                  if getattr(record, "_event", None) == "tournament_needs_attention"]
-        assert len(alerts) == 1 and alerts[0].getMessage().startswith(expected_alert)
-        assert getattr(alerts[0], "_fields")["tournament_id"] == edition
+            assert finished["done"] and not finished["winner"]
+            for _ in range(3):
+                platform.run_due_jobs()
+            assert store.raw_get(ref)["status"] == "cancelled"
+            assert all(store.get_user(uid).token_balance == 400 for uid in (a.id, b.id))
+            assert len(store.raw_get(tournament.inventory_ref(store, denomination))["available"]) == 1
+        assert not any(getattr(record, "_event", None) == "tournament_needs_attention"
+                       for record in caplog.records)
         return
 
     api.ok("POST", path, as_user=other.id, json=ready)
@@ -2460,26 +2460,33 @@ def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch, mo
                      if notice["event"] == "match_over" and notice.get("match_id") == match.id)
         assert finished["url"].endswith(f"/match/{match.invite_code}")
         return
-    turn_limit = {"increment": 9, "delay": 19}.get(mode, 60)
-    assert match.turn_deadline == now + dt.timedelta(seconds=turn_limit)
-    now += dt.timedelta(seconds=4)
-    next_turn = [0, 1] if mode == "simultaneous" else [1]
-    moved = platform.make_move(
-        caller_id=winner.id, match_id=match.id,
-        move={"turn_indices": next_turn}, expected_move_count=0,
-    )
-    assert moved is not None
-    deadline = now + dt.timedelta(seconds=turn_limit)
-    if mode == "simultaneous":
+    if mode == "zero-move":
+        assert match.turn_deadline is not None
+        now = match.turn_deadline
+        winner, other = other, winner
+        monkeypatch.setattr(game_builder_responses, "run_responses",
+                            lambda *a, **kw: pytest.fail("A forfeit should settle without integrity review"))
+    else:
+        turn_limit = {"increment": 9, "delay": 19}.get(mode, 60)
+        assert match.turn_deadline == now + dt.timedelta(seconds=turn_limit)
         now += dt.timedelta(seconds=4)
+        next_turn = [0, 1] if mode == "simultaneous" else [1]
         moved = platform.make_move(
-            caller_id=winner.id, match_id=match.id, move={"turn_indices": [0, 1]}, expected_move_count=1,
+            caller_id=winner.id, match_id=match.id,
+            move={"turn_indices": next_turn}, expected_move_count=0,
         )
         assert moved is not None
-        assert moved.turn_deadline == deadline
-    else:
-        assert moved.time_banks_ms[0] == {"default": 596000, "increment": 15000, "delay": 9000}[mode]
-    now = deadline
+        deadline = now + dt.timedelta(seconds=turn_limit)
+        if mode == "simultaneous":
+            now += dt.timedelta(seconds=4)
+            moved = platform.make_move(
+                caller_id=winner.id, match_id=match.id, move={"turn_indices": [0, 1]}, expected_move_count=1,
+            )
+            assert moved is not None
+            assert moved.turn_deadline == deadline
+        else:
+            assert moved.time_banks_ms[0] == {"default": 596000, "increment": 15000, "delay": 9000}[mode]
+        now = deadline
     # Read-time enforcement must agree with the durable timeout worker.
     timed_out = platform.get_match(match.id)
     assert timed_out is not None
@@ -2696,7 +2703,8 @@ def test_regular_tournament_notice_late_entry_and_token_payout(store, monkeypatc
     monkeypatch.setattr(platform, "_clock", lambda: now)
     monkeypatch.setattr(platform, "_wake_after", lambda _: None)
     monkeypatch.setattr(platform, "_tournament_review_key", "test", raising=False)
-    monkeypatch.setattr(game_builder_responses, "run_responses", lambda *a, **kw: '{"findings":[]}')
+    monkeypatch.setattr(game_builder_responses, "run_responses",
+                        lambda *a, **kw: pytest.fail("Regular tournaments should settle without integrity review"))
     monkeypatch.setattr(app_content, "tournaments",
                         app_content.TournamentSettings(entry_tokens=250, timing=MatchTiming(ready_seconds=90)))
     monkeypatch.delenv("BUILDPLAY_TOURNAMENT_PRIZE_KEY", raising=False)
@@ -2903,6 +2911,7 @@ def test_regular_tournament_notice_late_entry_and_token_payout(store, monkeypatc
     platform.run_due_jobs()
     awarded = store.raw_get(ref)
     assert awarded["status"] == "awarded"
+    assert not awarded.get("review_findings")
     history = api.ok("GET", personal_path + "?history=true", as_user=first)
     assert history["active"] == []
     archived, = history["items"]

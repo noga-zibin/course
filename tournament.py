@@ -398,7 +398,15 @@ def pairs_for_round(row):
         playing = entrants[bye_count:]
         return byes + [pairing(a, b) for a, b in zip(playing[::2], playing[1::2])]
     winners = [pair["winner"] for pair in rounds[-1]["pairs"]]
-    return [pairing(a, b) for a, b in zip(winners[::2], winners[1::2])]
+    pairs = []
+    for a, b in zip(winners[::2], winners[1::2]):
+        if a and b:
+            pairs.append(pairing(a, b))
+        else:
+            winner = a or b
+            pairs.append({"players": [winner] if winner else [], "matches": [],
+                          "winner": winner, "done": True})
+    return pairs
 
 
 def game_for_new_match(store, game_id):
@@ -516,6 +524,8 @@ def close_check_in(platform, match, record):
 
 
 def alert(platform, row, title, body):
+    if row.get("tier") == "regular":
+        return
     tournament_id, game_code = row["id"], row.get("code")
 
     def send():
@@ -526,6 +536,13 @@ def alert(platform, row, title, body):
         )
 
     platform._store._local.uow["after"].append(send)
+
+
+def start_refunds(platform, row):
+    row["status"] = "cancelling"
+    row.pop("winner", None)
+    row.pop("runner_up", None)
+    queue(platform, row["id"], platform.now())
 
 
 def round_reminders(platform, row, ref, day, now):
@@ -580,6 +597,7 @@ def advance(platform, tournament_id):
         return
     if not row or row["status"] not in ("scheduled", "playing"):
         return
+    regular = row.get("tier") == "regular"
     now = platform.now()
     if row["status"] == "scheduled" and (pending := row.get("confirmation_pending")):
         if now < row["start"]:
@@ -629,8 +647,11 @@ def advance(platform, tournament_id):
         try:
             start_match(platform, row, pair, day["pairs"].index(pair))
         except PairUnavailable:
-            row["status"] = "paused"
-            alert(platform, row, "Tournament paused", "A tournament match could not start. Check the bracket.")
+            if regular:
+                start_refunds(platform, row)
+            else:
+                row["status"] = "paused"
+                alert(platform, row, "Tournament paused", "A tournament match could not start. Check the bracket.")
         else:
             queue(platform, tournament_id, now)
         store.raw_put(ref, row)
@@ -649,6 +670,10 @@ def advance(platform, tournament_id):
         match = store.get_match(record["id"])
         if match is None:
             record["result"] = "missing"
+            if regular:
+                start_refunds(platform, row)
+                store.raw_put(ref, row)
+                return
             continue
         no_show = False
         if match.status == "waiting_for_players" and checking_in:
@@ -656,8 +681,11 @@ def advance(platform, tournament_id):
                 game = game_for_new_match(store, match.game_id)
                 if game is None:
                     record["result"] = "missing"
-                    row["status"] = "paused"
-                    alert(platform, row, "Tournament paused", "The tournament game version is unavailable.")
+                    if regular:
+                        start_refunds(platform, row)
+                    else:
+                        row["status"] = "paused"
+                        alert(platform, row, "Tournament paused", "The tournament game version is unavailable.")
                 else:
                     begin_match(platform, match, game)
                     record["started"] = True
@@ -680,8 +708,13 @@ def advance(platform, tournament_id):
         record["winner"] = pair["winner"]
         if winner:
             pair["done"] = True
-        elif record["result"] != "no_show" and len(pair["matches"]) < 3 and now < next_start(day["start"]):
+        elif record["result"] in ("no_show", "timed_out") or not match.moves:
+            pair["done"] = True
+        elif len(pair["matches"]) < 3 and now < next_start(day["start"]):
             retry_pair = retry_pair or pair
+        elif regular:
+            # A played tie after the replay limit advances the higher bracket seed.
+            pair.update(winner=pair["players"][0], done=True)
         if no_show:
             queue(platform, tournament_id, now)
             store.raw_put(ref, row)
@@ -691,8 +724,11 @@ def advance(platform, tournament_id):
         try:
             start_match(platform, row, retry_pair, day["pairs"].index(retry_pair))
         except PairUnavailable:
-            row["status"] = "paused"
-            alert(platform, row, "Tournament paused", "A tournament replay could not start. Check the bracket.")
+            if regular:
+                start_refunds(platform, row)
+            else:
+                row["status"] = "paused"
+                alert(platform, row, "Tournament paused", "A tournament replay could not start. Check the bracket.")
         else:
             queue(platform, tournament_id, now)
     elif next_check is not None:
@@ -701,11 +737,17 @@ def advance(platform, tournament_id):
         row["status"] = "paused"
         alert(platform, row, "Tournament pairing needs review",
               "A bracket pairing has no winner. Check the results before advancing it.")
+    elif not any(pair["winner"] for pair in day["pairs"]):
+        start_refunds(platform, row)
     elif len(day["pairs"]) == 1:
         final = day["pairs"][0]
-        row.update(status="review", winner=final["winner"],
-                   runner_up=next(uid for uid in final["players"] if uid != final["winner"]))
-        queue(platform, tournament_id, now, review=True)
+        row.update(winner=final["winner"],
+                   runner_up=next((uid for uid in final["players"] if uid != final["winner"]), None))
+        if regular:
+            award_tokens(platform, row)
+        else:
+            row["status"] = "review"
+            queue(platform, tournament_id, now, review=True)
     else:
         start = next_start(day["start"])
         earliest_start = now + (NOTICE if "tier" in row else dt.timedelta(microseconds=1))
@@ -1051,7 +1093,7 @@ def view(store, row, caller, now=None):
                                     "checked_in": bool(known_ids.intersection(m["ready"]))}
                                    if "ready_by" in m and not m.get("started") and not m["result"] else {})}
                                for m in p["matches"]]}
-                       for p in day["pairs"]]}
+                       for p in day["pairs"] if p["players"]]}
             for day in row["rounds"]
         ],
     }
@@ -1080,15 +1122,39 @@ def finish_review(platform, tournament_id, token, job_ref):
     row = retry_transaction(store, lambda: store.raw_get(ref))
     if not row or row["status"] != "review":
         return
+
+    def save(flags):
+        job = store.raw_get(job_ref)
+        current = store.raw_get(ref)
+        if not job or job.get("lease") != token or not current or current["status"] != "review":
+            return
+        current["review_findings"] = flags
+        if flags:
+            current["status"] = "held"
+            alert(platform, current, "Tournament prize held",
+                  f"Review {len(flags)} findings for {current['name']} before releasing the prize.")
+        else:
+            award(platform, current)
+        store.raw_put(ref, current)
+        store.raw_put(job_ref, None)
+
+    if row.get("tier") == "regular":
+        retry_transaction(store, lambda: save([]))
+        return
+
     entries = {entry["id"]: i + 1 for i, entry in enumerate(row["entrants"])}
     public_versions = {}
     evidence, flags = [], []
     for day_index, day in enumerate(row["rounds"], 1):
         for pair in day["pairs"]:
+            if pair.get("adjudication"):
+                flags.append(f"Check the manual pairing decision on day {day_index}.")
             for record in pair["matches"]:
                 match = store.get_match(record["id"])
                 if not match:
                     flags.append(f"Missing match {record['code']}.")
+                    continue
+                if record["result"] == "no_show" or match.end_reason == "timed_out" or not match.moves:
                     continue
                 if match.game_version not in public_versions:
                     game = store.get_game_version(match.game_id, match.game_version)
@@ -1099,16 +1165,16 @@ def finish_review(platform, tournament_id, token, job_ref):
                     if len(times[move.player_index]) < 60:
                         times[move.player_index].append(round((move.created_at - previous).total_seconds(), 2))
                     previous = move.created_at
-                if pair.get("adjudication") or not match.moves or (
-                    match.end_reason == "player_left" and len(match.moves) < 2
-                ):
-                    flags.append(f"Check {record['code']} (day {day_index}, {record['result']}).")
                 evidence.append({"day": day_index, "code": record["code"],
                                  "players": [entries[uid] for uid in record["players"]],
                                  "winner": entries.get(record.get("winner")),
                                  "result": record["result"], "moves": len(match.moves), "seconds": times,
                                  **({"actions": [[move.player_index, numeric_action(move.move)]
                                                  for move in match.moves[:60]]} if public_versions[match.game_version] else {})})
+    if not evidence:
+        retry_transaction(store, lambda: save(flags))
+        return
+
     key = getattr(platform, "_tournament_review_key", None)
     findings = []
     try:
@@ -1136,22 +1202,7 @@ def finish_review(platform, tournament_id, token, job_ref):
         flags.append("Automated integrity review unavailable.")
     flags.extend(finding[:600] for finding in findings[:25])
 
-    def save():
-        job = store.raw_get(job_ref)
-        current = store.raw_get(ref)
-        if not job or job.get("lease") != token or not current or current["status"] != "review":
-            return
-        current["review_findings"] = flags
-        if flags:
-            current["status"] = "held"
-            alert(platform, current, "Tournament prize held",
-                  f"Review {len(flags)} findings for {current['name']} before releasing the prize.")
-        else:
-            award(platform, current)
-        store.raw_put(ref, current)
-        store.raw_put(job_ref, None)
-
-    retry_transaction(store, save)
+    retry_transaction(store, lambda: save(flags))
 
 
 def prize_room_id(tournament_id: str) -> str:
@@ -1160,16 +1211,16 @@ def prize_room_id(tournament_id: str) -> str:
 
 def award_tokens(platform, row):
     store = platform._store
-    recipients = [platform._opponent_account(row[place]) for place in ("winner", "runner_up")]
-    if (any(not user or user.deletion_requested_at is not None or not signed_in(user, "regular") for user in recipients)
-            or recipients[0].id == recipients[1].id):
-        row["status"] = "held"
-        message = "The tournament needs two distinct, available accounts for token awards."
-        row.setdefault("review_findings", []).append(message)
-        alert(platform, row, "Tournament prize held", message)
+    places = {place: platform._opponent_account(row[place])
+              for place in ("winner", "runner_up") if row.get(place)}
+    recipients = [user for user in places.values()
+                  if user and user.deletion_requested_at is None and signed_in(user, "regular")]
+    if "winner" not in places or len({user.id for user in recipients}) != len(places):
+        start_refunds(platform, row)
         return
     pot = row["entry_tokens"] * len(row["entrants"])
-    for user, place, amount in zip(recipients, ("winner", "runner_up"), (pot, pot // 10)):
+    for place, user in zip(places, recipients):
+        amount = pot if place == "winner" else pot // 10
         if platform._award_tokens(user, amount, reason="tournament_prize", source=row["id"] + "/" + place):
             user = replace(user, token_balance=user.token_balance + amount)
         key = "notify.tournament_winner_tokens" if place == "winner" else "notify.tournament_runner_tokens"
@@ -1293,9 +1344,8 @@ def cancel(platform, tournament_id):
         if row["status"] not in ("cancelling", "cancelled") and row.get("start") is not None:
             raise HTTPException(409, "A scheduled tournament cannot be cancelled")
         if row["status"] != "cancelled":
-            row["status"] = "cancelling"
+            start_refunds(platform, row)
             store.raw_put(ref, row)
-            queue(platform, tournament_id, platform.now())
 
     retry_transaction(store, begin)
     return {"cancelling": True}
