@@ -507,6 +507,7 @@ test('computer batch playback keeps the full host queue outside the twelve-entry
   await expect(advance).toBeDisabled();
   const fullscreenButtons=await fullscreen.boundingBox();
   const fullscreenAction=await advance.boundingBox();
+  await page.screenshot({path:info.outputPath('batch-fullscreen-board-pending.png')});
   await page.clock.resume();
   // Every accepted frame includes the package's settle/turn pause, so the
   // complete ordered batch can outlast the usual five-second UI assertion.
@@ -515,6 +516,8 @@ test('computer batch playback keeps the full host queue outside the twelve-entry
   await expect(turnPrompt).toBeVisible();
   expect(await fullscreen.boundingBox()).toEqual(fullscreenButtons);
   expect(await advance.boundingBox()).toEqual(fullscreenAction);
+  await expect(finalBoard).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('batch-fullscreen-queue-complete.png')});
   await focus.click();
   await expect(page.getByTestId('history-status')).toHaveText(/Current turn ·/);
   await expect(page.getByText('Reducer history 12',{exact:true})).toBeInViewport({ratio:1});
@@ -536,6 +539,7 @@ test('computer batch playback keeps the full host queue outside the twelve-entry
   await showFully(resign);
   const confirm=page.getByRole('dialog',{name:'Resign this match?'}).getByRole('button',{name:'Resign',exact:true});
   await resign.click().then(()=>expect(confirm).toBeInViewport({ratio:1}));
+  await page.screenshot({path:info.outputPath('batch-resign-confirmation.png')});
   await confirm.click();
   await expect.poll(()=>savedMatch(page,id)).toMatchObject({status:'over',outcome:{kind:'loss'},turn_of_player_indices:null,move_count:13});
   const outcome=page.getByTestId('match-outcome');
@@ -642,8 +646,10 @@ test('pass-and-play replay keeps each private hand attributed to its frame viewe
   await showFully(again);
   await again.click().then(()=>expect(ready).toBeVisible());
   await expect(page).not.toHaveURL(new RegExp(`#match=${id}$`));
-  await expect(ready).toBeVisible();
+  await expect(openingPlayer).toBeVisible();
+  await expect(ready).toBeInViewport({ratio:1});
   await expect(page.getByTestId('game-stage')).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('private-replay-rematch-handoff.png')});
   await ready.click();
   await expect(page.getByRole('button',{name:'Advance',exact:true})).toBeInViewport({ratio:1});
   await expect(page.getByText('Hand belongs to local-player-0',{exact:true})).toBeInViewport({ratio:1});

@@ -752,11 +752,12 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
   await expect(next).toBeEnabled();
   expect((await openingStatus.jsonValue()).text).toMatch(/\S/);
   await expect(page.getByTestId('walkthrough-loading')).toHaveCount(0);
-  await expect(next).toBeInViewport();
+  await expect(next).toBeInViewport({ratio:1});
   await expect(body).toBeVisible();
   const bodyBounds=await body.boundingBox(),footerBounds=await footer.boundingBox();
   expect(bodyBounds!.y+bodyBounds!.height).toBeLessThanOrEqual(footerBounds!.y);
   expect(footerBounds!.y+footerBounds!.height).toBeGreaterThan(627);
+  await page.screenshot({path:info.outputPath('walkthrough-opening-goal.png')});
 
   const remotePlay=page.getByTestId('history-play');
   const progress=page.getByTestId('walkthrough-move-progress');
@@ -843,6 +844,8 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
   await expect(body).toBeVisible();
   await expect(caption).toBeInViewport({ratio:1});
   await expect(next).toBeInViewport({ratio:1});
+  await painted(6);
+  await page.screenshot({path:info.outputPath('walkthrough-resized-winning-caption.png')});
   await next.click().then(()=>painted(7));
   await expect(caption).toHaveText('Match finished');
   await expect(caption).toBeInViewport({ratio:1});
@@ -910,19 +913,26 @@ async function expectClearCaption(caption:Locator,screenshot:string){
 test('full localized instructions remain available between public turns, at game end and read-only replay',async({page,request},info)=>{
   const created=await game(request,uniqueName('Instruction game'));
   const detailRules=page.getByTestId('game-detail-rules');
+  const detailInstructions=page.getByTestId('game-instructions');
   await page.goto(`/portal#game=${created.id}`).then(()=>detailRules.waitFor());
   await expect(detailRules).toHaveAttribute('aria-expanded','false');
   await expect(page.getByTestId('game-instructions')).toHaveCount(0);
   await detailRules.click();
   await expect(detailRules).toHaveAttribute('aria-expanded','true');
   await detailRules.click();
-  await expect(page.getByTestId('game-instructions')).toHaveCount(0);
+  await expect(detailInstructions).toHaveCount(0);
   await detailRules.click();
+  await expect(detailInstructions).toContainText(created.game_logic_rules);
+  await expect(detailInstructions).toContainText(created.game_ui_rules);
+  await showFully(detailInstructions);
+  await page.screenshot({path:info.outputPath('instructions-detail-english.png')});
   await selectDrawerItem(page,'account');
   await page.getByRole('dialog').getByRole('button',{name:/Arabic · العربية$/}).click();
   await expect(page.locator('html')).toHaveAttribute('lang','ar');await page.getByRole('button',{name:sharedCopy['Close dialog'].ar,exact:true}).click();
-  await expect(page.getByTestId('game-instructions')).toContainText(created.translations.ar.game_logic_rules);
-  await expect(page.getByTestId('game-instructions')).toContainText(created.translations.ar.game_ui_rules);
+  await expect(detailInstructions).toContainText(created.translations.ar.game_logic_rules);
+  await expect(detailInstructions).toContainText(created.translations.ar.game_ui_rules);
+  await showFully(detailInstructions);
+  await page.screenshot({path:info.outputPath('instructions-detail-arabic.png')});
   const caption=page.getByTestId('walkthrough-text');
   const steps=created.walkthrough.steps;
   const walkthrough=page.getByTestId('walkthrough-stage');

@@ -599,6 +599,9 @@ test('game details and browsing share the left drawer without a full-screen butt
     const title=page.getByTestId('game-detail-scroll').getByRole('heading',{name,exact:true});
     await page.setViewportSize({width,height:844});await page.goto(`/portal#game=${id}`)
       .then(()=>expect(title).toBeVisible());
+    const cover=page.getByRole('img',{name,exact:true});
+    await cover.locator('xpath=self::img | .//img').first().evaluate((image:HTMLImageElement)=>image.decode());
+    await page.screenshot({path:info.outputPath(`drawer-game-details-${width}.png`)});
     const menu=page.getByTestId('match-menu-button'),focus=page.getByTestId('match-focus-button');
     await expect(page.getByTestId('header-games')).toHaveCount(0);
     await expect(focus).toHaveCount(0);
@@ -632,6 +635,7 @@ test('game details and browsing share the left drawer without a full-screen butt
       const headingBox=(await heading.boundingBox())!;
       expect(headingBox.width).toBeGreaterThan(profileBox.width/2);
       await expect(signOut).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath('drawer-account-profile-320.png')});
     }
     if(width<1440){
       await showFully(page.getByRole('dialog').getByRole('button',{name:'Request account deletion',exact:true}));
