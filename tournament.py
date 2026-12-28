@@ -1018,12 +1018,17 @@ def view(store, row, caller, now=None):
     user = store.get_user(caller) if caller else None
     known_ids = {user.id, *user.replaced_user_ids} if user else set()
     entries = [entry for entry in row["entrants"] if entry["id"] in known_ids]
+    tier = row.get("tier", "gift_card")
+    can_enter = now is not None and registration_open(row, now)
+    if can_enter and tier == "regular":
+        current = store.raw_get(pointer_ref(store, row["code"], tier)) or {}
+        can_enter = current.get("id") == row["id"]
     return {
         "id": row["id"], "name": row["name"], "status": row["status"], **terms(row),
         "rules": row.get("rules"), "entered": bool(entries),
         "withdrawal_entry_id": withdrawal_entry_id(row, now, entries),
-        "can_enter": now is not None and registration_open(row, now),
-        "entrant_count": len(names), "registered_account": bool(user and signed_in(user, row.get("tier", "gift_card"))),
+        "can_enter": can_enter,
+        "entrant_count": len(names), "registered_account": bool(user and signed_in(user, tier)),
         "start": row.get("start"), "champion": names.get(row.get("winner")),
         "runner_up": names.get(row.get("runner_up")),
         "timing": row.get("timing"),

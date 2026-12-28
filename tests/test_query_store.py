@@ -2583,7 +2583,10 @@ def test_tournament_history_includes_an_edition_cancelled_before_scheduling(stor
     }
 
 
-def test_review_accounts_can_enter_the_regular_bracket_and_legacy_entries_are_preserved(store, monkeypatch):
+@pytest.mark.parametrize("keep_current", [False, True], ids=["adopt-legacy", "keep-current"])
+def test_review_accounts_can_enter_the_regular_bracket_and_legacy_entries_are_preserved(
+    store, monkeypatch, keep_current,
+):
     import datetime as dt
     from typing import cast
 
@@ -2633,20 +2636,37 @@ def test_review_accounts_can_enter_the_regular_bracket_and_legacy_entries_are_pr
         store.raw_put(ref, {**row, "minimum": 10, "rules": LEGACY_RULES,
                             "live_review_ids": [entry["id"] for entry in row["entrants"]]})
         store.raw_put(pointer, None)
+    current_edition = edition
+    if keep_current:
+        api.ok("POST", path + "/enter", as_user=newcomer.id, json=body)
+        current_edition = api.ok("GET", path, params=params)["id"]
+        assert current_edition != edition
     normalize_review_editions(store)
     normalize_review_editions(store)
     converted = store.raw_get(ref)
     assert converted == row
-    assert (store.raw_get(pointer) or {})["id"] == edition
+    assert (store.raw_get(pointer) or {})["id"] == current_edition
     assert store.get_user(participant.id).token_balance == 700
-    assert api.ok("GET", path, params=params) == original
+    personal = api.ok("GET", "/v2/users/me/tournaments", as_user=reviewers[0].id)
+    assert [item["id"] for item in personal["active"]] == [edition]
 
+    if keep_current:
+        current = api.ok("GET", path, params=params)
+        assert current["id"] == current_edition and current["can_enter"]
+        legacy_params = {**params, "edition": edition}
+        legacy = api.ok("GET", path, params=legacy_params, as_user=newcomer.id)
+        assert not legacy["entered"] and not legacy["can_enter"]
+        assert api.ok("GET", path, params=legacy_params, as_user=participant.id)["entered"]
+        denied = api.request("POST", path + "/enter", as_user=newcomer.id,
+                             json={**body, "tournament_id": edition})
+        assert denied.status_code == 409
+        return
+
+    assert api.ok("GET", path, params=params) == original
     api.ok("POST", path + "/enter", as_user=newcomer.id, json={**body, "tournament_id": edition})
     updated = api.ok("GET", path, params=params)
     assert updated["entrant_count"] == 5 and updated["start"] == original["start"]
     assert updated["capacity"] == tournament.MAX_ENTRANTS
-    personal = api.ok("GET", "/v2/users/me/tournaments", as_user=reviewers[0].id)
-    assert [item["id"] for item in personal["active"]] == [edition]
 
 
 def test_regular_tournament_notice_late_entry_and_token_payout(store, monkeypatch):
