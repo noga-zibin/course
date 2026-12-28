@@ -218,7 +218,11 @@ test('host controls and the offline starter game retain all eight languages with
 test('short screens refit the complete board after rotation and resizing without page scrolling',async({page,request},info)=>{
   await loginAs(page,await createUserWithFixedAvatar(request,'Player 1'));
   await page.setViewportSize({width:390,height:844});
-  await startBundledPassAndPlay(page);
+  const start=page.getByRole('button',{name:'Pass and play',exact:true});
+  await page.goto('/portal#local').then(()=>expect(start).toBeInViewport({ratio:1}));
+  await start.click();
+  await capturePassAndPlaySetup(page,info.outputPath('fitted-match-setup.png'));
+  await confirmPassAndPlay(page);
   const board=page.getByLabel('Game board. Use pieces and highlighted destinations.');
   const canvas=board.locator('svg').first();await expect(page.getByRole('button',{name:'Cell 9',exact:true})).toBeAttached();
   await expect(page).toHaveURL(/\/match\/[a-z]+$/);
@@ -280,6 +284,9 @@ test('short screens refit the complete board after rotation and resizing without
   await expect.poll(async()=>{const box=(await board.boundingBox())!;return box.y>=-1&&box.y+box.height<=481;}).toBe(true);
   await page.getByRole('button',{name:'Cell 2',exact:true}).click().then(()=>expectPaintedMarks(page,7));
   await expect.poll(savedMoves).toBe(7);expect(page.url()).toBe(route);
+  await expect(pending).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Cell 3',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('fitted-board-after-details.png')});
 });
 
 test('empty fitted board space does not scroll or pan and retains real piece taps',async({page,isMobile},info)=>{
@@ -581,12 +588,15 @@ test('the first play-mode tap works while an uncached game is downloading',async
   try {
     const play=page.getByRole('link',{name:'Play '+card.name,exact:true}).first();
     await page.goto('/portal').then(()=>showFully(play));
+    await page.screenshot({path:info.outputPath('first-download-catalog-card.png')});
     await play.click();
     const pass=page.getByRole('button',{name:'Pass and play',exact:true});
     await showFully(page.getByTestId('game-leaderboard'));
     await page.screenshot({path:info.outputPath('first-download-game-leaderboard.png')});
     // Keep the first tap in the same position regardless of browser auto-scroll.
     await showFully(pass);
+    await expect(pass).toBeEnabled();
+    await page.screenshot({path:info.outputPath('first-download-play-actions.png')});
     await pass.click();
     await capturePassAndPlaySetup(page,info.outputPath('first-download-pass-setup.png'));
     const confirm=page.getByRole('dialog',{name:'Pass and play',exact:true}).getByRole('button',{name:'Start match',exact:true});
@@ -665,17 +675,20 @@ test('browser Back from a local match restores its game detail screen and play c
   await expect(cover).toBeInViewport({ratio:1});
   await cover.locator('xpath=self::img | .//img').first().evaluate((image:HTMLImageElement)=>image.decode());
   await start.click();
+  await capturePassAndPlaySetup(page,info.outputPath('history-pass-and-play-setup.png'));
   await confirmPassAndPlay(page).then(()=>expect(first).toBeInViewport({ratio:1}));
   await expect(page).toHaveURL(/\/match\/[a-z]+$/);const matchUrl=page.url();
   await page.screenshot({path:info.outputPath('opening-history-board.png')});
   await page.goBack().then(()=>page.getByRole('heading',{name:created.name,exact:true}).waitFor());
   await expect(page).toHaveURL(new RegExp(`/game/${created.game_code}$`));await expect(page.getByRole('heading',{name:created.name,exact:true})).toBeVisible();
   await expect(page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true})).toBeVisible();
-  const pass=page.getByTestId('play-pass').getByRole('button');
-  await pass.scrollIntoViewIfNeeded();
-  await expect(pass).toBeInViewport({ratio:1});
-  await expect(pass).toBeEnabled();
+  await showFully(start);
+  await expect(start).toBeEnabled();
   await page.screenshot({path:info.outputPath('history-restored-pass-and-play.png')});
+  const invite=page.getByRole('button',{name:'Invite your friends to play',exact:true});
+  await showFully(invite);
+  await expect(invite).toBeEnabled();
+  await page.screenshot({path:info.outputPath('history-restored-multiplayer.png')});
   await showFully(page.getByTestId('game-leaderboard'));
   await page.screenshot({path:info.outputPath('history-restored-game-leaderboard.png')});
   await page.goto('/portal').then(showRecent);
@@ -686,6 +699,7 @@ test('browser Back from a local match restores its game detail screen and play c
   await page.goBack().then(showRecent);
   await expect(page).toHaveURL(/\/portal$/);
   await expect(page.getByTestId('game-stage')).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('history-restored-recently-played.png')});
 });
 
 test('walkthrough remote autoplays silent moves and waits before the winning move',async({page,request},info)=>{
@@ -1033,6 +1047,7 @@ test('a delayed browser Back response cannot replace newer Matches navigation',a
   await page.screenshot({path:info.outputPath('delayed-back-game-leaderboard.png')});
   await showFully(pass);
   await pass.click();
+  await capturePassAndPlaySetup(page,info.outputPath('delayed-back-pass-and-play-setup.png'));
   await confirmPassAndPlay(page);
   const stage=page.getByTestId('game-stage');
   await expect(stage.getByRole('button',{name:'Cell 1',exact:true})).toBeEnabled();

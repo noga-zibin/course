@@ -106,6 +106,7 @@ test('an authored live match action fits in the menu without resizing the board'
   const start=page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true});
   await showFully(start);
   await start.click();
+  await capturePassAndPlaySetup(page,info.outputPath('live-match-action-setup.png'));
   await confirmPassAndPlay(page);
   const ready=page.getByRole('button',{name:'I’m ready',exact:true});
   const action=page.getByTestId('match-game-action');
@@ -114,6 +115,7 @@ test('an authored live match action fits in the menu without resizing the board'
   await expect(ready).toBeVisible();
   await ensureMatchMenuOpen(page);
   await expect(action).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('handoff-match-menu.png')});
   await ensureMatchMenuClosed(page);
   await ready.click();
   await expect(stage.getByText('Painted move 0',{exact:true})).toBeVisible();
@@ -136,7 +138,9 @@ test('an authored live match action fits in the menu without resizing the board'
   await expect(boardAction).toHaveCount(0);
   await ensureMatchMenuOpen(page);
   await action.click();
-  await expect(ready).toBeVisible();
+  await expect(ready).toBeInViewport({ratio:1});
+  await expect(page.getByText('Player 2 should hold the device',{exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('live-match-action-handoff.png')});
   await ensureMatchMenuOpen(page);
   await expect(action).toHaveCount(0);
   await ensureMatchMenuClosed(page);
@@ -163,10 +167,7 @@ test('a fixed focus board keeps its exact fit when a match menu action becomes a
   const start=page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true});
   await showFully(start);
   await start.click();
-  const setup=page.getByRole('dialog',{name:'Pass and play',exact:true});
-  const startMatch=setup.getByRole('button',{name:'Start match',exact:true});
-  await showFully(startMatch);
-  await page.screenshot({path:info.outputPath('landscape-pass-and-play-setup.png')});
+  await capturePassAndPlaySetup(page,info.outputPath('landscape-pass-and-play-setup.png'));
   await confirmPassAndPlay(page);
   const stage=page.getByTestId('game-stage');
   const token=stage.getByRole('button',{name:'Opening token: Select',exact:true});
@@ -195,6 +196,10 @@ test('a fixed focus board keeps its exact fit when a match menu action becomes a
   await page.screenshot({path:info.outputPath('fixed-board-menu-action.png')});
   await action.click();
   await expect(page.getByTestId('finished-match')).toBeVisible();
+  await expect(stage.getByText('Painted move 2',{exact:true})).toBeInViewport({ratio:1});
+  await expect(page.getByTestId('finished-board-outcome')).toHaveText('Winner: Player 2');
+  await expect(page.getByRole('button',{name:'Play again',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('fixed-board-menu-action-finish.png')});
 });
 
 test('a rejected local move shows feedback without filing a game report',async({page},info)=>{

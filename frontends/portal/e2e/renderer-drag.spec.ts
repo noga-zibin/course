@@ -128,6 +128,9 @@ test('a physical touch on passive stack artwork picks up and moves its single ac
   await expect.poll(()=>page.evaluate(()=>(window as any).__moves)).toEqual([
     {type:'drop',id:'top',piece_id:'top',target_id:'destination'},
   ]);
+  await expect(page.getByTestId('dragged-piece')).toHaveCount(0);
+  await expect(page.getByText('Sending move…',{exact:true})).toBeVisible();
+  await page.screenshot({path:info.outputPath('passive-stack-drop-submitted.png')});
 });
 
 test('real touch releases on a legal grid cell submit the same drop as taps',async({page,request,browserName},info)=>{
@@ -168,10 +171,15 @@ test('real touch releases on a legal grid cell submit the same drop as taps',asy
     await touchEnd();
     await expect(page.getByTestId('dragged-piece')).toHaveCount(0);
   };
-  await drag(wrong);
-  await drag(end);
   const drop={type:'drop',id:'token',piece_id:'token',target_id:'destination'};
   const moves=()=>page.evaluate(()=>(window as any).__moves);
+  await drag(wrong);
+  expect(await moves()).toEqual([]);
+  await expect(source).toBeEnabled();
+  await expect(page.getByText('Revision 0',{exact:true})).toBeVisible();
+  await page.screenshot({path:info.outputPath('grid-touch-drop-rejected.png')});
+
+  await drag(end);
   await expect.poll(moves).toEqual([drop]);
   await page.screenshot({path:info.outputPath('grid-touch-drop-submitted.png')});
 
