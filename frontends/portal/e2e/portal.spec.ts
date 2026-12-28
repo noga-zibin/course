@@ -691,7 +691,9 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
     .then(()=>expect(stage.locator('svg').first()).toBeVisible());
   const next=page.getByTestId('walkthrough-next'),caption=page.getByTestId('walkthrough-text');
   const body=page.getByTestId('walkthrough-body-scroll'),footer=page.getByTestId('walkthrough-navigation');
+  const openingHint=page.getByText('This is a demonstration. Select Next to follow the first move.',{exact:true});
   await expect(caption).toHaveText('Make a line of three.');
+  await expect(openingHint).toBeInViewport({ratio:1});
   await expect(page.getByTestId('walkthrough-position')).toHaveText('Step 1 of 12');
   await expect(next).toBeEnabled();
   expect((await openingStatus.jsonValue()).text).toMatch(/\S/);
@@ -709,6 +711,7 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
   const speeds=[2,0.5,1];
   await expect(caption).toHaveText('Make a line of three.');
   await next.click().then(()=>painted(0));
+  await expect(openingHint).toHaveCount(0);
   for(const [index,text] of captions.slice(0,3).entries()){
     // Caption first, on the pre-move position; Next plays its move.
     await expect(caption).toHaveText(text!);
