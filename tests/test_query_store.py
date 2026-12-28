@@ -2522,8 +2522,10 @@ def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch, mo
 
 def test_four_player_tournament_advances_table_winners_and_awards_the_final(store, monkeypatch):
     import datetime as dt
+    from typing import cast
 
     from cryptography.fernet import Fernet
+    from fastapi import FastAPI
     from pydantic import SecretStr
 
     from game_platform import app_content, game_builder_responses, tournament
@@ -2531,8 +2533,8 @@ def test_four_player_tournament_advances_table_winners_and_awards_the_final(stor
     from game_platform.tests.helpers import ECHO_SERVER_CODE, TEST_DECLARATIVE_UI, TEST_GAME_SCHEMAS
 
     api = api_for(store)
-    app = api.client.app
-    platform = app.state.platform
+    app = cast(FastAPI, api.client.app)
+    platform: ScalablePlatform = app.state.platform
     now = dt.datetime(2026, 12, 25, 15, tzinfo=dt.UTC)
     monkeypatch.setattr(platform, "_clock", lambda: now)
     monkeypatch.setattr(platform, "_wake_after", lambda _: None)
