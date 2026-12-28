@@ -21,7 +21,7 @@ for(const source of ['list','board'])test(`an old unsynced copy can be removed f
       state:view,logicState:state,initialState:view,initialTurn:[0],practiceSeed:3,turn_of_player_indices:[0],status:'ongoing',move_count:0,moves:[],
       created_at:'2026-11-19T00:00:00Z',local_revision:1,cloud_pending:true});
     const data={version:1,responses:{'/games/tictactoe/versions/1':{...game,id:'tictactoe',version:1}},queues:{},conflicts:{
-      [target]:{message:'Cloud saving needs attention: game version not found. Your saved turns are preserved.'},
+      [target]:{message:'Cloud saving needs attention: save exceeds the storage limit. Your saved turns are preserved.'},
       [keep]:{message:'A different pending save is preserved.'}},local:{[target]:match(target),[keep]:match(keep)},archives:[],archivedMatches:[],selectedId:null};
     const key=`buildplay.shared.v1.${encodeURIComponent(baseURL!)}.${owner.id}`;
     localStorage.setItem(key,JSON.stringify(data));localStorage.setItem(`${key}.${other}`,JSON.stringify({private:'another account record'}));

@@ -40,7 +40,7 @@ async function fixture(payload='') {
   const queue={requestId:'original-retry-key',body:{move:{cell:3},expected_move_count:8},baseState:{n:8},baseTurn:[0]};
   await repository.mutate('alice',data=>{
     data.local[id]=match;data.local['keep-me']=local('keep-me');data.queues[id]=[queue];
-    data.conflicts[id]={message:'Cloud saving needs attention: game version not found. Your saved turns are preserved.'};
+    data.conflicts[id]={message:'Cloud saving needs attention: save exceeds the storage limit. Your saved turns are preserved.'};
     data.conflicts['keep-me']={message:'Another pending match must stay unchanged'};
   });
   await repository.mutate('bob',data=>{data.local[id]={...local(),owner_user_id:'bob'};});

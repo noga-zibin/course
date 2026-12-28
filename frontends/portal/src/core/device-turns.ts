@@ -1,5 +1,5 @@
 import type {AccountData, LocalMatch} from './types';
-import {localRevision} from './single-player';
+import {localRevision, removedSavedMatch} from './single-player';
 import {equal} from './account-data';
 
 export interface TurnStorage {
@@ -35,6 +35,7 @@ function applyTurns(data:AccountData,turns:DeviceTurn[]):boolean {
   let changed=false;
   for(const turn of turns){
     const match=data.local[turn.matchId];
+    if (!match && removedSavedMatch(data, turn.matchId)) continue;
     // A kill between replacing the account and trimming the journal replays
     // this record. Compare only its frames, even for a long match.
     if(containsTurn(match,turn))continue;

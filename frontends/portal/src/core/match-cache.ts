@@ -55,6 +55,15 @@ export function removeCachedMatches(data: AccountData, ids: Set<string>) {
   }
 }
 
+/** Keep only the hide marker so a late response cannot restore a retired copy. */
+export function retireSavedMatch(data: AccountData, id: string) {
+  data.archives.push({kind:REMOVED_SAVED_MATCH,id});
+  delete data.queues[id];
+  delete data.conflicts[id];
+  if(data.creations)delete data.creations[id];
+  removeCachedMatches(data,new Set([id]));
+}
+
 export function reconcileMatchCache(data: AccountData, candidates: Set<string>, server: Set<string>) {
   const removed = new Set<string>();
   for (const id of candidates) {

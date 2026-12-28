@@ -30,9 +30,9 @@ import {reportCacheFailure} from '../platform/cache-diagnostics';
 import {deliverChatDrafts,forgetChatFile,saveChatFile} from './chat-outbox';
 import { syncAccount } from './sync';
 import {RetryableSyncCompatibilityError} from './sync-compatibility';
-import {DELETED_MATCH, deletedMatch, hiddenMatchIds, hydrateSinglePlayer, localRevision, needsCloudSave, REMOVED_SAVED_MATCH, removedSavedMatch, savedMatchBranch, singlePlayerKind} from './single-player';
+import {DELETED_MATCH, deletedMatch, hiddenMatchIds, hydrateSinglePlayer, localRevision, needsCloudSave, removedSavedMatch, savedMatchBranch, singlePlayerKind} from './single-player';
 import {chatReceipt,handsTurnToOpponent, pendingNotifications} from './notifications';
-import {cachedMatchIds, cachedMatchId, newerMatch, reconcileMatchCache, removeCachedMatches} from './match-cache';
+import {cachedMatchIds, cachedMatchId, newerMatch, reconcileMatchCache, removeCachedMatches, retireSavedMatch} from './match-cache';
 import * as storage from '../platform/storage';
 import { backUpLogin, forgetLogin } from '../platform/browser-session';
 import { loadAccounts, saveAccounts, loadSavedLogin, saveCurrentAccount } from '../platform/credentials';
@@ -3129,10 +3129,7 @@ export class PortalStore {
       const current={...match,pending:data.queues[id]?.length || 0,conflict:data.conflicts[id] || null};
       if (expected.id !== id || !equal(savedMatchBranch(current),savedMatchBranch(expected)))
         throw new Error(copyText('This saved copy changed. Review it again before removing it.'));
-      data.archives.push({kind:REMOVED_SAVED_MATCH,id});
-      delete data.queues[id];delete data.conflicts[id];
-      if(data.creations)delete data.creations[id];
-      removeCachedMatches(data,new Set([id]));
+      retireSavedMatch(data,id);
     });
     guard();
     const removedSelected=token===this.selection && this.state.selectedMatch?.id===id;

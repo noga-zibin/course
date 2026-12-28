@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {ApiError, PortalApi} from '../src/core/api';
 import {AccountRepository, emptyAccountData, equal, type StorageAdapter} from '../src/core/repository';
 import {syncSinglePlayerMatches} from '../src/core/single-player-sync';
-import {hydrateSinglePlayer, needsCloudSave, singlePlayerSnapshot} from '../src/core/single-player';
+import {hydrateSinglePlayer, needsCloudSave, removedSavedMatch, singlePlayerSnapshot} from '../src/core/single-player';
 import type {Account, LocalMatch, Match} from '../src/core/types';
 import {RetryableSyncCompatibilityError} from '../src/core/sync-compatibility';
 
@@ -233,7 +233,7 @@ for(const reason of ['Not Found','Method Not Allowed','לא נמצא','Não enco
 });
 
 test('compatibility recovery preserves genuine validation and previously synced missing-match conflicts',async()=>{
-  for(const scenario of [{revision:0,message:'Cloud saving needs attention: game version not found. Your saved turns are preserved.'},
+  for(const scenario of [{revision:0,message:'Cloud saving needs attention: save exceeds the storage limit. Your saved turns are preserved.'},
     {revision:1,message:'Cloud saving needs attention: Not Found. Your saved turns are preserved.'},
     {revision:0,message:'This match changed on another device. Your saved turns are preserved; review them before using the cloud version.'}]) {
     const snapshot=local();snapshot.cloud_revision=scenario.revision;const {repository}=await fixture(snapshot);
@@ -241,4 +241,52 @@ test('compatibility recovery preserves genuine validation and previously synced 
     await syncSinglePlayerMatches(mockApi(body=>{posts++;return cloud(body.match,2);}),repository,account,{guard(){}});
     assert.equal(posts,0);assert.equal((await repository.read('alice')).conflicts['local-offline'].message,scenario.message);
   }
+});
+
+for (const legacy of [false, true]) {
+  test(`an unavailable game version retires only that saved match (${legacy ? 'previously blocked' : 'new rejection'})`, async () => {
+    const {repository} = await fixture();
+    const missing = local(), available = {...local(), id: 'still-available'};
+    await repository.mutate('alice', data => {
+      data.local[available.id] = available;
+      data.selectedId = missing.id;
+      data.responses[`/matches/${missing.id}`] = missing;
+      if (legacy) data.conflicts[missing.id] = {
+        message: 'Cloud saving needs attention: game version not found. Your saved turns are preserved.',
+      };
+    });
+    const attempts: string[] = [];
+    await syncSinglePlayerMatches(mockApi(body => {
+      attempts.push(body.match.id);
+      if (body.match.id === missing.id) throw new ApiError(404, legacy ? 'game version not found' : 'Version indisponible',
+        undefined, legacy ? undefined : 'game_version_not_found');
+      return cloud(body.match, 1);
+    }), repository, account, {guard() {}});
+    const saved = await repository.read('alice');
+    assert.deepEqual(attempts, [missing.id, available.id]);
+    assert.equal(saved.local[missing.id], undefined);
+    assert.equal(saved.conflicts[missing.id], undefined);
+    assert.equal(saved.responses[`/matches/${missing.id}`], undefined);
+    assert.equal(saved.selectedId, null);
+    assert.equal(removedSavedMatch(saved, missing.id), true);
+    assert.equal(needsCloudSave(saved.local[available.id]), false);
+  });
+}
+
+test('a game version restored since a previous rejection saves the original turns', async () => {
+  const {repository} = await fixture();
+  const match = local();
+  await repository.mutate('alice', data => {
+    data.conflicts[match.id] = {
+      message: 'Cloud saving needs attention: game version not found. Your saved turns are preserved.',
+    };
+  });
+  await syncSinglePlayerMatches(mockApi(body => {
+    assert.deepEqual(body.match.moves, match.moves);
+    return cloud(body.match, 1);
+  }), repository, account, {guard() {}});
+  const saved = await repository.read('alice');
+  assert.equal(removedSavedMatch(saved, match.id), false);
+  assert.equal(saved.conflicts[match.id], undefined);
+  assert.equal(needsCloudSave(saved.local[match.id]), false);
 });
