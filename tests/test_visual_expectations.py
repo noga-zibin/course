@@ -615,6 +615,7 @@ def test_ios_header_alone_cannot_confirm_loaded_cards(key):
 @pytest.mark.parametrize("size", screens.LAYOUTS)
 def test_ios_ranked_result_rejects_stale_daily_challenge_actions(size):
     module = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
+    assert module is not None and module.loader is not None
     notice = module_from_spec(module)
     module.loader.exec_module(notice)
     _, _, width, height, scale, _ = screens.LAYOUTS[size]
