@@ -4670,7 +4670,10 @@ class GamePlatform:
                     return self._join(existing, caller_id=caller_id,
                                       random_opponent=match.matchmaking_elo_floor is not None)
 
-            game = self._game_for_match_start(match.game_id, "multiplayer")
+            try:
+                game = self._game_for_match_start(match.game_id, "multiplayer")
+            except (NotFoundError, ConflictError):
+                raise ConflictError("this game is no longer available for rematches") from None
             players = [uid for uid in match.human_user_ids if self._store.get_user(uid) is not None]
             if len(players) not in game.rules.allowed_player_counts or len(players) < 2:
                 raise ConflictError("the latest game version does not support the original player count")
