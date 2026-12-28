@@ -18,7 +18,7 @@ type TournamentMatch = {
 type PersonalTournament = {
   id:string; code:string; name:string; status:string; tier:TournamentTier; tier_name?:string;
   entrant_count:number; minimum:number; entry_tokens:number; winner_tokens?:number;
-  runner_up_tokens?:number; gift_card_usd?:number; start:string|null; next_start:string|null;
+  runner_up_tokens?:number|null; table_size?:number; gift_card_usd?:number; start:string|null; next_start:string|null;
   champion?:string; runner_up?:string; withdrawal_entry_id?:string|null;
   first_round_bye?:boolean; first_round_finalized?:boolean; current_match:TournamentMatch|null; matches:TournamentMatch[];
   next_match?:UpcomingTournamentMatch|null; eliminated_round?:number|null;
@@ -233,13 +233,14 @@ function TournamentCard({row,past,onOpenMatch,onLeave,leaving,data}:{row:Persona
       :start?<TournamentStart startsAt={start} locale={p.locale} counting={row.status==='scheduled'||row.status==='playing'} label={roundStart?(current?.status==='ongoing'?'Round started {v0}':'Round starts {v0}'):'First matches: {v0}'}/>
       :row.status==='registration'&&<Copy>{copyText('Starts after at least {v0} players enter',{v0:row.minimum})}</Copy>}
     {row.tier==='regular'
-      ?<Copy small muted>{copyText('First place: {v0} tokens · Second place: {v1} tokens',
+      ?<Copy small muted>{row.table_size===4?copyText('First place: {v0} tokens',{v0:row.winner_tokens??0}):
+        copyText('First place: {v0} tokens · Second place: {v1} tokens',
           {v0:row.winner_tokens??0,v1:row.runner_up_tokens??0})}</Copy>
       :<Copy small muted>{copyText('The winner gets a ${v0} Amazon gift card.',{v0:row.gift_card_usd??20})}</Copy>}
     {row.champion&&<Copy>{copyText('Winner: {v0}',{v0:row.champion})}</Copy>}
     {row.runner_up&&<Copy>{copyText('Second place: {v0}',{v0:row.runner_up})}</Copy>}
     {current&&<Copy>{current.players.join(' vs. ')} · {current.status==='ongoing'?copyText('In progress'):current.checked_in?
-      copyText('Waiting for your opponent'):
+      (row.table_size===4?copyText('Waiting for the other players'):copyText('Waiting for your opponent')):
       current.ready_by?copyText('Check in by {v0}',{v0:startTime(current.ready_by)}):copyText('Waiting for players')}</Copy>}
     {canCheckIn&&checkIn?.error&&<Notice error>{checkIn.error}</Notice>}
     <Row>

@@ -2520,6 +2520,136 @@ def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch, mo
     assert len(api.client.get(chat, headers=headers).json()["items"]) == 1
 
 
+def test_four_player_tournament_advances_table_winners_and_awards_the_final(store, monkeypatch):
+    import datetime as dt
+
+    from cryptography.fernet import Fernet
+    from pydantic import SecretStr
+
+    from game_platform import app_content, game_builder_responses, tournament
+    from game_platform.models import GameRules, LinkedAccount
+    from game_platform.tests.helpers import ECHO_SERVER_CODE, TEST_DECLARATIVE_UI, TEST_GAME_SCHEMAS
+
+    api = api_for(store)
+    app = api.client.app
+    platform = app.state.platform
+    now = dt.datetime(2026, 12, 25, 15, tzinfo=dt.UTC)
+    monkeypatch.setattr(platform, "_clock", lambda: now)
+    monkeypatch.setattr(platform, "_wake_after", lambda _: None)
+    monkeypatch.setattr(platform, "_tournament_review_key", "test")
+    monkeypatch.setenv("BUILDPLAY_TOURNAMENT_PRIZE_KEY", Fernet.generate_key().decode())
+    monkeypatch.setattr(game_builder_responses, "run_responses", lambda *args, **kwargs: '{"findings":[]}')
+    game = platform.create_game(
+        name="Four-seat tournament fixture", description="",
+        rules=GameRules(allowed_player_counts=(4,), allows_join_mid_match=False, allows_leave_mid_match=False),
+        code="<div></div>", game_schemas=TEST_GAME_SCHEMAS,
+        import_package={"declarative_ui": TEST_DECLARATIVE_UI},
+        server_code=ECHO_SERVER_CODE.replace(
+            "if (m.payouts) result.payouts = m.payouts;",
+            """if (m.win) result.outcome = {kind: "win", winner_ids: [playerId]};
+    if (m.payouts) result.payouts = m.payouts;""",
+        ),
+    )
+    assert game.game_code
+    path = f"/tournaments/{game.game_code}"
+    standard = api.ok("GET", path)
+    assert (standard["table_size"], standard["minimum"], standard["capacity"]) == (4, 64, 64)
+    assert api.ok("GET", path, params={"tier": "regular"})["capacity"] == 16
+    assert api.client.get(f"/tournament/{game.game_code}").status_code == 200
+    monkeypatch.setattr(tournament, "CAPACITY", 16)
+    with local_client(app) as admin:
+        opened = admin.post(f"/admin/tournaments/games/{game.game_code}", json={
+            "rules": "Play fairly. One player advances from each table.",
+            "allow_pending_prize": True,
+        })
+    assert opened.status_code == 201, opened.text
+    edition = opened.json()["id"]
+    ref = store.ref("tournaments", edition)
+    job_ref = store.ref("jobs", f"tournament:{edition}")
+
+    for index in range(17):
+        user = platform.create_user(display_name=f"Player {index}", linked_accounts=(
+            LinkedAccount(kind="email", identifier=f"table-player-{index}@example.test", linked_at=now),
+        ))
+        store.put_user(replace(user, token_balance=1000))
+        api.passwords_by_user_id[user.id] = user.password
+        response = api.request("POST", path + "/enter", as_user=user.id, json={
+            "tournament_id": edition, "accept_rules": True, "entry_tokens": tournament.ENTRY,
+        })
+        assert response.status_code == (409 if index == 16 else 200), response.text
+        if index == 16:
+            assert store.get_user(user.id).token_balance == 1000
+    assert api.ok("GET", path)["can_enter"] is False
+
+    def drain_jobs():
+        for _ in range(24):
+            job = store.raw_get(job_ref)
+            if not job or job["due_at"] > now:
+                return
+            platform.run_due_jobs()
+        pytest.fail("Four-player tournament jobs did not settle")
+
+    def check_in(record, players):
+        for uid in players:
+            api.ok("POST", path + "/ready", as_user=uid, json={
+                "tournament_id": edition, "match_code": record["code"],
+            })
+
+    def finish_match(record):
+        match = store.get_match(record["id"])
+        assert match.status == "ongoing" and match.target_player_count == 4
+        first = record["players"][0]
+        winner = record["players"][3]
+        platform.make_move(caller_id=first, match_id=match.id, expected_move_count=0, move={"turn_indices": [3]})
+        platform.make_move(caller_id=winner, match_id=match.id, expected_move_count=1, move={"win": True})
+        return winner
+
+    now = store.raw_get(ref)["start"]
+    drain_jobs()
+    opening = store.raw_get(ref)["rounds"][0]["pairs"]
+    assert len(opening) == 4 and all(len(table["players"]) == 4 for table in opening)
+    for table in opening:
+        record = table["matches"][0]
+        check_in(record, record["players"][1:])
+    drain_jobs()
+    assert all(store.get_match(table["matches"][0]["id"]).status == "waiting_for_players" for table in opening)
+    for table in opening[:3]:
+        record = table["matches"][0]
+        check_in(record, record["players"][:1])
+    drain_jobs()
+    winners = [finish_match(table["matches"][0]) for table in opening[:3]]
+    last = opening[-1]["matches"][0]
+    now = last["ready_by"]
+    drain_jobs()
+    assert store.raw_get(ref)["status"] == "paused"
+    with local_client(app) as admin:
+        resolve = f"/admin/tournaments/{edition}/resolve"
+        assert admin.post(resolve, json={
+            "pair": 3, "winner_index": 0, "reason": "Missed check-in",
+        }).status_code == 422
+        assert admin.post(resolve, json={
+            "pair": 3, "winner_index": 3, "reason": "Adjudicated among checked-in players",
+        }).status_code == 200
+    winners.append(last["players"][3])
+    drain_jobs()
+    final = store.raw_get(ref)["rounds"][-1]
+    assert len(final["pairs"]) == 1 and final["pairs"][0]["players"] == winners
+    now = final["start"]
+    drain_jobs()
+    match = store.raw_get(ref)["rounds"][-1]["pairs"][0]["matches"][0]
+    check_in(match, match["players"])
+    drain_jobs()
+    champion = finish_match(match)
+    now += dt.timedelta(seconds=11)
+    drain_jobs()
+    assert store.raw_get(ref)["status"] == "held"
+    prize = SecretStr("TEST-FOUR-PLAYER-PRIZE")
+    tournament.load_cards(store, [prize], app_content.tournaments.gift_card_usd)
+    assert tournament.approve(platform, edition) == {"awarded": True}
+    assert tournament.reveal(platform, edition, champion)[0] == prize.get_secret_value()
+    assert api.ok("GET", path)["runner_up"] is None
+
+
 def test_tournament_history_pages_by_start_and_keeps_prize_details_private(store):
     import datetime as dt
 

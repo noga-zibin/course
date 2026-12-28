@@ -15,7 +15,7 @@ type Timing = {
   ready_seconds:number; turn_seconds:number|null; bank_seconds:number|null;
   increment_seconds:number; delay_seconds:number;
 };
-type Pair = {players:string[]; winner:string|null; yours:boolean; bye?:boolean; games:BracketGame[]};
+type Pair = {players:string[]; winner:string|null; yours:boolean; bye?:boolean; table_number?:number; games:BracketGame[]};
 type Day = {start:string; pairs:Pair[]};
 const roundFinished=(day:Day)=>day.pairs.length>0&&day.pairs.every(pair=>pair.bye||pair.winner);
 const finishedEdition=(status:string)=>status==='awarded'||status==='cancelled';
@@ -24,6 +24,7 @@ type HistoryPage = {items:HistoryEntry[];next_cursor:string|null};
 type Tournament = {
   id?:string; name:string; status:string; capacity:number; minimum:number; entry_tokens:number;
   cover_url?:string;
+  table_size?:number;
   tier?:TournamentTier; tier_name?:string|null; can_enter?:boolean; gift_card_usd?:number|null;
   winner_tokens?:number|null; runner_up_tokens?:number|null; runner_up?:string|null;
   entrant_count?:number; rules?:string; registered_account?:boolean; entered?:boolean; withdrawal_entry_id?:string|null;
@@ -46,6 +47,7 @@ export function tierName(tier?:TournamentTier, name?:string|null) {
 }
 
 function prizeSummary(row:Tournament) {
+  if(row.tier==='regular'&&row.table_size===4)return copyText('The winner gets the entry pool.');
   if(row.tier==='regular')return copyText('The winner gets the entry pool. Second place gets an extra 10%.', {},
     'First place wins the full entry pool. Second place gets a separate prize equal to 10% of the pool, rounded down.');
   return copyText('The winner gets a ${v0} Amazon gift card.',{v0:row.gift_card_usd??20});
@@ -377,6 +379,7 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
   const showOwnBracket=ownBracket??Boolean(row?.entered);
   const timing=row?.timing;
   const turnSeconds=timing?timing.turn_seconds:60;
+  const fourPlayer=row?.table_size===4;
   const canEnter=row&&(row.can_enter??row.status==='registration')&&!row.entered;
   const finished:Record<string,string>={win:'Finished',draw:'Draw',timed_out:'Time expired',
     player_left:'Resigned',missing:'Match unavailable',no_show:'Missed check-in'};
@@ -387,12 +390,14 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
       : pair.games;
     return <>
       <Copy>{pair.players.join(' vs. ')}{pair.yours?' · '+copyText('Your pairing'):''}</Copy>
-      {!pair.games.length&&<Copy muted>{pair.bye?copyText(start&&Date.parse(start)<=Date.now()?'Advanced with a bye':'Advances with a bye'):copyText('Scheduled')}</Copy>}
+      {!pair.games.length&&<Copy muted>{pair.bye?copyText(start&&Date.parse(start)<=Date.now()?'Advanced with a bye':'Advances with a bye'):
+        fourPlayer&&pair.players.length<4?copyText('Table awaiting review'):copyText('Scheduled')}</Copy>}
       {games.map(game=>{
         const canCheckIn=game.ready_by&&pair.yours&&!game.checked_in&&row?.status==='playing';
         const replay=game.result&&(game.result==='draw'||game!==pair.games[0]);
         return <View key={game.code} style={{gap:4}}>
-          {canCheckIn&&<Copy muted small>{copyText('Checking in opens the match. Play starts when both players are ready.')}</Copy>}
+          {canCheckIn&&<Copy muted small>{fourPlayer?copyText('Play starts after all four players check in.'):
+            copyText('Checking in opens the match. Play starts when both players are ready.')}</Copy>}
           <Row>
             {game.ready_by?<Copy muted small>{copyText('Check in by {v0}',{v0:startTime(game.ready_by,p.locale)})}</Copy>:
               <Copy muted small>{game.winner?copyText('Winner: {v0}',{v0:game.winner}):
@@ -419,8 +424,9 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
       {row&&<>
         <Copy>{copyText('{v0} minimum players · {v1} tokens to enter',{v0:row.minimum??64,v1:row.entry_tokens})}</Copy>
         <Copy>{prizeSummary(row)}</Copy>
-        {row.tier==='regular'&&Boolean(row.entrant_count)&&
-          <Copy>{copyText('First place: {v0} tokens · Second place: {v1} tokens',{
+        {row.tier==='regular'&&Boolean(row.entrant_count)&&<Copy>{fourPlayer
+          ? copyText('First place: {v0} tokens',{v0:row.winner_tokens??0})
+          : copyText('First place: {v0} tokens · Second place: {v1} tokens',{
             v0:row.winner_tokens??0,v1:row.runner_up_tokens??0,
           })}</Copy>}
       </>}
@@ -455,30 +461,36 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
     {!!row?.rounds?.length&&<Row><Title small>{copyText('Bracket')}</Title>
       {row.entered&&<Button compact secondary onPress={()=>setOwnBracket(!showOwnBracket)}>
         {copyText(showOwnBracket?'Show full bracket':'Show my pairings')}</Button>}</Row>}
-    {row?.rounds?.length?showOwnBracket?[...row.rounds].reverse().map((day,position)=>{
+    {row?.rounds?.length?showOwnBracket||fourPlayer?[...row.rounds].reverse().map((day,position)=>{
       const index=row.rounds!.length-1-position;
-      const pairs=day.pairs.filter(pair=>pair.yours);
+      const pairs=day.pairs.map((pair,table)=>({pair,table})).filter(({pair})=>!showOwnBracket||pair.yours);
       if(!pairs.length)return null;
       return <Card key={index} style={{gap:10}}>
         <Title small>{day.pairs.length===1?copyText('Final'):copyText('Round {v0}',{v0:index+1})}</Title>
-        {pairs.some(pair=>!pair.bye)&&<TournamentStart startsAt={day.start} locale={p.locale}
+        {pairs.some(({pair})=>!pair.bye)&&<TournamentStart startsAt={day.start} locale={p.locale}
           historical={archived||roundFinished(day)}
           counting={nextMatch?.round!==index+1&&(row.status==='scheduled'||row.status==='playing')} muted/>}
-        {pairs.map((pair,position)=><View key={position} style={{gap:4}}>{showPair(pair,day.start)}</View>)}
+        {pairs.map(({pair,table})=><View key={table} style={{gap:4}}>
+          {fourPlayer&&day.pairs.length>1&&<Copy muted small>{copyText('Table {v0}',{v0:pair.table_number??table+1})}</Copy>}
+          {showPair(pair,day.start)}
+        </View>)}
       </Card>;
     }):<BracketTree rounds={row.rounds} archived={archived} counting={row.status==='scheduled'||row.status==='playing'}>{showPair}</BracketTree>:null}
     <Card style={{gap:8}}>
       <Title small>{copyText('Rules')}</Title>
       <Copy>{copyText('Sign in with a linked account to enter. Once the minimum is reached, the tournament is scheduled for the next noon EST at least one hour away. Entries stay open until one hour before the tournament starts, while places remain.')}</Copy>
       <Copy>{copyText('You can withdraw for a refund until the tournament reaches its minimum. Once it is scheduled, your entry is locked.')}</Copy>
-      <Copy>{copyText('One knockout round per day at noon EST (17:00 UTC). The number of rounds depends on the final field. Some players may advance with a first-round bye.')}</Copy>
-      {timing?.ready_seconds? <Copy>{copyText('Check in within {v0}. The match starts when both players are ready.',{v0:duration(timing.ready_seconds)})}</Copy>:null}
+      <Copy>{fourPlayer?copyText('One elimination round per day at noon EST (17:00 UTC). One player advances from each four-player table.'):
+        copyText('One knockout round per day at noon EST (17:00 UTC). The number of rounds depends on the final field. Some players may advance with a first-round bye.')}</Copy>
+      {timing?.ready_seconds? <Copy>{fourPlayer?copyText('All four players must check in within {v0}.',{v0:duration(timing.ready_seconds)}):
+        copyText('Check in within {v0}. The match starts when both players are ready.',{v0:duration(timing.ready_seconds)})}</Copy>:null}
       {turnSeconds!==null&&<Copy>{copyText('{v0} per turn',{v0:duration(turnSeconds)})}</Copy>}
       {timing?.bank_seconds!=null&&<Copy>{copyText('{v0} in the time bank per player',{v0:duration(timing.bank_seconds)})}</Copy>}
       {timing&&timing.increment_seconds>0&&<Copy>{copyText('{v0} seconds added to your bank after each turn.',{v0:timing.increment_seconds})}</Copy>}
       {timing&&timing.delay_seconds>0&&<Copy>{copyText('Your time bank starts counting down {v0} seconds into each turn.',{v0:timing.delay_seconds})}</Copy>}
-      <Copy>{copyText('The first-round bracket is drawn when registration closes. A draw is replayed with swapped seats up to twice. Unresolved pairings pause for review. Running out of time or resigning forfeits the match when the other player can advance.')}</Copy>
-      {timing?.ready_seconds? <Copy>{copyText('If one player misses check-in, the other advances. If both miss it, the pairing goes to review.')}</Copy>:null}
+      <Copy>{fourPlayer?copyText('Tables are drawn when registration closes. A draw can be replayed twice with rotated seats. A sole remaining player advances after a forfeit or missed check-in. Tables with several remaining players and no winner go to review.'):
+        copyText('The first-round bracket is drawn when registration closes. A draw is replayed with swapped seats up to twice. Unresolved pairings pause for review. Running out of time or resigning forfeits the match when the other player can advance.')}</Copy>
+      {!!timing?.ready_seconds&&!fourPlayer&&<Copy>{copyText('If one player misses check-in, the other advances. If both miss it, the pairing goes to review.')}</Copy>}
       <Copy>{copyText('One entry per person. Play every match to win. Bots, personal agents, outside coaching, alternate accounts, collusion and intentional losses are prohibited.')}</Copy>
       <Copy>{copyText('Anyone can watch. Signed-in spectators can message players subject to their chat settings. Keep messages free of coaching and harassment.')}</Copy>
       <Copy>{tier==='regular'

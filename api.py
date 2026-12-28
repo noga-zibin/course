@@ -2447,9 +2447,8 @@ def tournament_status(
         return result
     if edition:
         raise HTTPException(404, "Tournament not found")
-    game, _ = _community_game(platform, game_code, 2)
-    game = platform.get_game(game.id)
-    if not tournament.eligible(game):
+    game = platform.get_game_by_code(game_code, backfill=True)
+    if tournament.table_size(game) is None:
         raise HTTPException(404, "Tournament not available for this game")
     result = tournament.preview(store, game, game_code, tier, caller_id)
     result["cover_url"] = GameSummaryOut.of(game, include_schemas=False).cover_url
@@ -2471,8 +2470,8 @@ def tournament_history(game_code: str, platform: Platform, response: Response,
 @router.post("/tournaments/{game_code}/enter")
 def tournament_enter(game_code: str, body: tournament.EntryRequest, platform: Platform, caller_id: CallerId):
     _tournament_store(platform)
-    game, _ = _community_game(platform, game_code, 2)
-    return tournament.registration(platform, game_code, caller_id, body, platform.get_game(game.id))
+    game = platform.get_game_by_code(game_code, backfill=True)
+    return tournament.registration(platform, game_code, caller_id, body, game)
 
 
 @router.post("/tournaments/{game_code}/leave")
@@ -2503,8 +2502,8 @@ def tournament_upload_cards(body: tournament.GiftCards, platform: Platform, requ
 @router.post("/admin/tournaments/games/{game_code}", status_code=201, include_in_schema=False)
 def tournament_open(game_code: str, body: tournament.OpenTournament, platform: Platform, admin: AdminAutomation):
     _tournament_store(platform)
-    game, _ = _community_game(platform, game_code, 2)
-    return tournament.open_tournament(platform, platform.get_game(game.id), game_code, body)
+    game = platform.get_game_by_code(game_code, backfill=True)
+    return tournament.open_tournament(platform, game, game_code, body)
 
 
 @router.get("/admin/tournaments/{tournament_id}", include_in_schema=False)
@@ -3334,7 +3333,9 @@ def tournament_page(game_code: str, request: Request, platform: Platform) -> HTM
     if row:
         name = row["name"]
     else:
-        game, _ = _community_game(platform, game_code, 2)
+        game = platform.get_game_by_code(game_code, backfill=True)
+        if tournament.table_size(game) is None:
+            raise HTTPException(404, "Tournament not available for this game")
         name = game.name
     return _portal_link_page(request, f"{name} Tournament on BuildPlay",
                              "See the tournament rules, schedule and bracket.")

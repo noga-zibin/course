@@ -5991,10 +5991,12 @@ class GamePlatform:
         if preview.get("move_count", len(match.moves)) != len(match.moves):
             raise ConflictError("the match changed since this leave was previewed")
         if match.tournament_id:
+            remaining = [player.player_index for player in match.seats
+                         if player.active and player.player_index != seat.player_index]
             saved = self._save(replace(
                 match, status="over", end_reason="player_left",
                 turn_of_player_indices=None, pending_leave=None,
-                outcome={"kind": "win", "winner_indices": [1 - seat.player_index]},
+                outcome={"kind": "win", "winner_indices": remaining} if remaining else {"kind": "draw"},
             ))
             self._notify_leave(saved, caller_id=caller_id)
             return saved
@@ -6180,7 +6182,7 @@ class GamePlatform:
                 if not row or row["status"] not in ("playing", "paused"):
                     raise ForbiddenError("this match is view only")
                 opponents = [self._opponent_account(seat.user_id or "") for seat in match.seats]
-                if len({user.id for user in opponents if user is not None}) != 2:
+                if len({user.id for user in opponents if user is not None}) != len(match.seats):
                     raise ForbiddenError("this match is view only")
             if match.single_player_state is not None:
                 raise ConflictError("save single-player turns with /matches/single-player-sync")
