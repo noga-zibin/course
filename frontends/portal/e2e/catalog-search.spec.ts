@@ -29,6 +29,16 @@ async function captureCommunityAndLeaderboard(page:Page,info:TestInfo){
   await page.screenshot({path:info.outputPath('search-result-community-and-leaderboard.png')});
 }
 
+async function captureSearchResult(page:Page,info:TestInfo,name:string){
+  await expect(page.getByRole('heading',{name,exact:true})).toBeInViewport({ratio:1});
+  for(const mode of ['computer','online']){
+    const action=page.getByTestId('play-'+mode).getByRole('button');
+    await expect(action).toBeInViewport({ratio:1});
+    await expect(action).toBeEnabled();
+  }
+  await page.screenshot({path:info.outputPath('search-result-detail.png')});
+}
+
 async function checkPlayChoices(page:Page,info:TestInfo){
   for(const mode of ['computer','online','pass','random']){
     const card=page.getByTestId('play-'+mode);
@@ -128,8 +138,12 @@ test('catalog keeps recent/popular discovery and offers bounded name suggestions
   const alternate=page.getByRole('option',{name:'Cobalt Foxtrot (Arctic Fox)',exact:true});
   await search.fill('arctic f').then(()=>expect(alternate).toBeVisible());
   await expect(alternate).toHaveText('Cobalt Foxtrot (Arctic Fox)');
-  await expect(page.getByRole('option')).toHaveCount(1);await search.press('ArrowDown');await search.press('Enter');
-  await expect(page.getByRole('heading',{name:'Cobalt Foxtrot',exact:true})).toBeVisible();
+  await expect(page.getByRole('option')).toHaveCount(1);
+  await expect(loading).toHaveCount(0);
+  await expect(alternate).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('search-matching-alias.png')});
+  await search.press('ArrowDown');await search.press('Enter');
+  await captureSearchResult(page,info,'Cobalt Foxtrot');
   await checkPlayChoices(page,info);
   expect(observed.opens).toEqual(['search-fixture-5']);
   expect(observed.invalid).toEqual([]);expect(observed.libraryWrites).toEqual([]);
@@ -158,6 +172,7 @@ test('submitting before remote suggestions arrive opens the result once',async({
     });
   }finally{release();}
   expect(observed.opens).toEqual([games[5].id]);
+  await captureSearchResult(page,info,'Cobalt Foxtrot');
   await captureCommunityAndLeaderboard(page,info);
 });
 
@@ -186,7 +201,7 @@ test('a server rerank preserves the keyboard-highlighted game',async({page,reque
     await expect(alpha).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath('search-highlight-after-rerank.png')});
     await search.press('Enter');
-    await expect(page.getByRole('heading',{name:'Cobalt Alpha',exact:true})).toBeVisible();
+    await captureSearchResult(page,info,'Cobalt Alpha');
     expect(observed.opens).toEqual([games[0].id]);
   }finally{release();}
 });
@@ -219,7 +234,7 @@ test('late suggestions cannot replace newer typing and a real suggestion tap ope
     await page.screenshot({path:info.outputPath('search-latest-query-wins.png')});
     if(info.project.name==='mobile')await quartz.tap();
     else await quartz.click();
-    await expect(page.getByRole('heading',{name:'Quartz',exact:true})).toBeVisible();
+    await captureSearchResult(page,info,'Quartz');
     await checkPlayChoices(page,info);
     expect(observed.invalid).toEqual([]);
   }finally{release();}
@@ -583,6 +598,8 @@ test('catalog shows categories before personal rows and reserves carousel height
     await expect(page.getByTestId('daily-seed-play')).toBeVisible();
     await lowerHeading.scrollIntoViewIfNeeded();
     await expect(lowerHeading).toBeInViewport({ratio:1});
+    await expect(page.getByTestId('category-board').getByRole('link',{name:'Play Cobalt Alpha',exact:true})).toHaveCount(0);
+    await page.screenshot({path:info.outputPath('public-catalog-with-reserved-category-space.png')});
     const top=await lowerHeading.evaluate(offset);
     showCards();
     await boardHeading.scrollIntoViewIfNeeded();
