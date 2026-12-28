@@ -141,7 +141,7 @@ test('ten signed-in players complete a four-day tournament',async({browser,baseU
         if(day===0){
           const player=opening.find(pair=>pair.bye)!.players[0];
           const card=await open(player);
-          await expect(card.getByText('Advances with a bye',{exact:true}).first()).toBeVisible();
+          await expect(card.getByText('Advanced with a bye',{exact:true}).first()).toBeVisible();
           await expect(card.getByRole('button',{name:'I’m ready',exact:true})).toHaveCount(0);
           await capture(pageFor(player),'first-round-bye');
         }

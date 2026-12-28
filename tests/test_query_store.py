@@ -2905,6 +2905,8 @@ def test_regular_tournament_notice_late_entry_and_token_payout(store, monkeypatc
                 for eliminated in set(pair["players"]) - {pair["winner"]}:
                     shortcut, = personal(eliminated)
                     assert shortcut["id"] == edition
+                    assert shortcut["eliminated_round"] == round_index + 1
+                    assert status(eliminated)["eliminated_round"] == round_index + 1
                     assert shortcut["current_match"] is shortcut["next_match"] is shortcut["next_start"] is None
             now = row["rounds"][-1]["start"]
 

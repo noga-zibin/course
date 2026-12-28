@@ -329,10 +329,10 @@ test('five entrants play a three-day Tic-tac-toe tournament and receive prizes',
       const name=bye.players[0];
       const card=await showBracket(name);
       const summary=card.getByTestId('tournament-summary');
-      await expect(summary.getByText('You skip the first round and play your first match in Round 2.')).toBeVisible();
+      await expect(summary.getByText('You skipped Round 1 with a bye.')).toBeVisible();
       await expect(summary.getByText(/^First matches:/)).toHaveCount(0);
       await expect(summary.getByTestId('tournament-countdown')).toHaveCount(0);
-      await expect(card.getByText('Advances with a bye').first()).toBeVisible();
+      await expect(card.getByText('Advanced with a bye').first()).toBeVisible();
       await expect(card.getByRole('button',{name:'I’m ready',exact:true})).toHaveCount(0);
     }
     await spectator.clock.setFixedTime(new Date(now));
@@ -410,6 +410,18 @@ test('five entrants play a three-day Tic-tac-toe tournament and receive prizes',
     const finalists=[];
     for(const match of semifinalMatches)finalists.push((await play(match)).winner);
     await advance('2026-12-16T17:00:10Z');
+
+    const eliminatedBye=byes.map(pair=>pair.players[0]).find(name=>!finalists.includes(name))!;
+    const eliminatedPage=pageFor(eliminatedBye);
+    await selectDrawerItem(eliminatedPage,'matches');
+    const eliminatedCard=eliminatedPage.getByTestId('active-tournaments').getByTestId(`my-tournament-${edition}`);
+    await expect(eliminatedCard.getByText('You skipped Round 1 with a bye.')).toBeVisible();
+    await expect(eliminatedCard.getByText('You were eliminated in Round 2.')).toBeVisible();
+    await expect(eliminatedCard.getByTestId('tournament-countdown')).toHaveCount(0);
+    await eliminatedCard.getByRole('button',{name:'View bracket',exact:true}).click();
+    const eliminatedSummary=eliminatedPage.getByTestId('tournament-summary');
+    await expect(eliminatedSummary.getByText('You were eliminated in Round 2.')).toBeVisible();
+    await expect(eliminatedSummary.getByText('You’re entered.')).toHaveCount(0);
 
     await atEleven(17,finalists,'-reminder-3',/Round 3: You play/);
     await advance('2026-12-17T17:00:00Z');

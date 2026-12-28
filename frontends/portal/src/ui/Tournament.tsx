@@ -27,7 +27,7 @@ type Tournament = {
   tier?:TournamentTier; tier_name?:string|null; can_enter?:boolean; gift_card_usd?:number|null;
   winner_tokens?:number|null; runner_up_tokens?:number|null; runner_up?:string|null;
   entrant_count?:number; rules?:string; registered_account?:boolean; entered?:boolean; withdrawal_entry_id?:string|null;
-  start?:string; champion?:string|null; rounds?:Day[]; timing?:Timing|null;
+  start?:string; eliminated_round?:number|null; champion?:string|null; rounds?:Day[]; timing?:Timing|null;
 };
 
 export function tournamentEndpoint(code:string, edition?:string, tier?:TournamentTier) {
@@ -189,7 +189,7 @@ function bracketOrder(days:Day[]) {
 }
 
 function BracketTree({rounds,counting,archived,children}:{
-  rounds:Day[];counting:boolean;archived:boolean;children:(pair:Pair)=>React.ReactNode;
+  rounds:Day[];counting:boolean;archived:boolean;children:(pair:Pair,start:string)=>React.ReactNode;
 }) {
   const {p}=useApp();
   const days=fullBracket(rounds);
@@ -215,7 +215,7 @@ function BracketTree({rounds,counting,archived,children}:{
           </View>}
           <Card style={{gap:6,minHeight:100,padding:12,justifyContent:'center'}}>
             <Copy small muted>{copyText('Pairing {v0}',{v0:pairIndex+1})}</Copy>
-            {children(day.pairs[pairIndex])}
+            {children(day.pairs[pairIndex],day.start)}
           </Card>
         </View>)}
       </View>;
@@ -263,13 +263,18 @@ export function TournamentWithdrawalDialog({tournament,online,onStay,onLeave}:{
   </Dialog>;
 }
 
-export function FirstRoundNotice({finalized,bye,scheduled}:{
-  finalized?:boolean;bye?:boolean;scheduled:boolean;
+export function FirstRoundNotice({finalized,bye,scheduled,start}:{
+  finalized?:boolean;bye?:boolean;scheduled:boolean;start?:string|null;
 }) {
-  if(bye)return <Copy>{copyText('You skip the first round and play your first match in Round 2.')}</Copy>;
+  if(bye&&start&&Date.parse(start)<=Date.now())return <Copy>{copyText('You skipped Round 1 with a bye.')}</Copy>;
+  if(bye&&scheduled)return <Copy>{copyText('You skip the first round and play your first match in Round 2.')}</Copy>;
   if(!scheduled)return null;
   return <Copy>{copyText(finalized?'You’re playing in Round 1.':
     'If more players join, it could change whether you play in Round 1. You’ll know for sure when the bracket is finalized one hour before the tournament starts.')}</Copy>;
+}
+
+export function TournamentElimination({round}:{round:number}) {
+  return <Copy>{copyText('You were eliminated in Round {v0}.',{v0:round})}</Copy>;
 }
 
 export function TournamentPage({target,watch,onChange,onEdition}:{target:TournamentLink;watch:(code:string)=>void;
@@ -374,14 +379,14 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
   const canEnter=row&&(row.can_enter??row.status==='registration')&&!row.entered;
   const finished:Record<string,string>={win:'Finished',draw:'Draw',timed_out:'Time expired',
     player_left:'Resigned',missing:'Match unavailable',no_show:'Missed check-in'};
-  const showPair=(pair:Pair)=>{
+  const showPair=(pair:Pair,start:string)=>{
     const liveGame=pair.yours&&row?.status==='playing'&&pair.games.find(game=>!game.result);
     const games=liveGame&&liveGame!==pair.games[0]
       ? [liveGame,...pair.games.filter(game=>game!==liveGame)]
       : pair.games;
     return <>
       <Copy>{pair.players.join(' vs. ')}{pair.yours?' · '+copyText('Your pairing'):''}</Copy>
-      {!pair.games.length&&<Copy muted>{pair.bye?copyText('Advances with a bye'):copyText('Scheduled')}</Copy>}
+      {!pair.games.length&&<Copy muted>{pair.bye?copyText(start&&Date.parse(start)<=Date.now()?'Advanced with a bye':'Advances with a bye'):copyText('Scheduled')}</Copy>}
       {games.map(game=>{
         const canCheckIn=game.ready_by&&pair.yours&&!game.checked_in&&row?.status==='playing';
         const replay=game.result&&(game.result==='draw'||game!==pair.games[0]);
@@ -421,13 +426,14 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
       {row&&<Copy accessibilityLiveRegion="polite">{tournamentStatus(row.status)}
         {row.entrant_count!=null?' · '+copyText('{v0} entered',{v0:row.entrant_count}):''}</Copy>}
       {row?.entered&&<FirstRoundNotice finalized={Boolean(row.rounds?.length)} bye={firstRoundBye}
-        scheduled={row.status==='scheduled'}/>}
+        scheduled={row.status==='scheduled'} start={row.start}/>}
+      {row?.eliminated_round&&<TournamentElimination round={row.eliminated_round}/>}
       {nextMatch?<TournamentMatchStart match={nextMatch} locale={p.locale}/>:summaryStart&&<TournamentStart startsAt={summaryStart} locale={p.locale}
         historical={historicalSummary}
         counting={row?.status==='scheduled'||row?.status==='playing'} label={upcomingRound?'Round starts {v0}':'First matches: {v0}'}/>}
       {row?.champion&&<Copy>{copyText('Winner: {v0}',{v0:row.champion})}</Copy>}
       {row?.runner_up&&<Copy>{copyText('Second place: {v0}',{v0:row.runner_up})}</Copy>}
-      {row?.entered&&<Copy>{copyText('You’re entered.')}</Copy>}
+      {row?.entered&&!row.eliminated_round&&<Copy>{copyText(archived?'You entered.':'You’re entered.')}</Copy>}
       {row&&<Row>{row.withdrawal_entry_id&&<Button compact secondary disabled={leaving||!p.network}
         onPress={()=>setWithdrawalEntry(row.withdrawal_entry_id??undefined)}>{copyText('Leave tournament')}</Button>}
       <Button compact secondary onPress={()=>void run(async()=>{
@@ -457,7 +463,7 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
         {pairs.some(pair=>!pair.bye)&&<TournamentStart startsAt={day.start} locale={p.locale}
           historical={archived||roundFinished(day)}
           counting={nextMatch?.round!==index+1&&(row.status==='scheduled'||row.status==='playing')} muted/>}
-        {pairs.map((pair,position)=><View key={position} style={{gap:4}}>{showPair(pair)}</View>)}
+        {pairs.map((pair,position)=><View key={position} style={{gap:4}}>{showPair(pair,day.start)}</View>)}
       </Card>;
     }):<BracketTree rounds={row.rounds} archived={archived} counting={row.status==='scheduled'||row.status==='playing'}>{showPair}</BracketTree>:null}
     <Card style={{gap:8}}>

@@ -6,7 +6,7 @@ import {copyText} from '../platform/i18n';
 import {formatActivityTimestamp} from './activity-timestamp';
 import {Button, Card, colors, Copy, Notice, Row, Title} from './components';
 import {useApp, type Portal} from './context';
-import {checkInTournamentMatch, FirstRoundNotice, tierName, tournamentEndpoint, tournamentStatus, TournamentWithdrawalDialog} from './Tournament';
+import {checkInTournamentMatch, FirstRoundNotice, tierName, tournamentEndpoint, tournamentStatus, TournamentElimination, TournamentWithdrawalDialog} from './Tournament';
 import {startTime,TournamentMatchStart,TournamentStart,type UpcomingTournamentMatch} from './TournamentStart';
 import {foreground} from './useLiveUpdates';
 
@@ -21,7 +21,7 @@ type PersonalTournament = {
   runner_up_tokens?:number; gift_card_usd?:number; start:string|null; next_start:string|null;
   champion?:string; runner_up?:string; withdrawal_entry_id?:string|null;
   first_round_bye?:boolean; first_round_finalized?:boolean; current_match:TournamentMatch|null; matches:TournamentMatch[];
-  next_match?:UpcomingTournamentMatch|null;
+  next_match?:UpcomingTournamentMatch|null; eliminated_round?:number|null;
 };
 type TournamentPage = {active:PersonalTournament[]; items:PersonalTournament[]; next_cursor:string|null};
 const endpoint='/v2/users/me/tournaments';
@@ -222,11 +222,12 @@ function TournamentCard({row,past,onOpenMatch,onLeave,leaving,data}:{row:Persona
   return <Card testID={`my-tournament-${row.id}`} style={{gap:8}}>
     <Title small>{row.name} · {tierName(row.tier,row.tier_name)}</Title>
     <Copy>{tournamentStatus(row.status)} · {copyText('{v0} entered',{v0:row.entrant_count})}</Copy>
-    {!past&&<FirstRoundNotice finalized={row.first_round_finalized} bye={row.first_round_bye}
-      scheduled={row.status==='scheduled'}/>}
+    <FirstRoundNotice finalized={row.first_round_finalized} bye={row.first_round_bye}
+      scheduled={row.status==='scheduled'} start={row.start}/>
+    {row.eliminated_round&&<TournamentElimination round={row.eliminated_round}/>}
     {past&&row.start?<Copy>{copyText('First matches: {v0}',{v0:formatActivityTimestamp(row.start,p.locale)})}</Copy>
       :row.next_match?<TournamentMatchStart match={row.next_match} locale={p.locale}/>
-      :start?<TournamentStart startsAt={start} locale={p.locale} counting={row.status==='scheduled'||row.status==='playing'} label={roundStart?'Round starts {v0}':'First matches: {v0}'}/>
+      :start?<TournamentStart startsAt={start} locale={p.locale} counting={row.status==='scheduled'||row.status==='playing'} label={roundStart?(current?.status==='ongoing'?'Round started {v0}':'Round starts {v0}'):'First matches: {v0}'}/>
       :row.status==='registration'&&<Copy>{copyText('Starts after at least {v0} players enter',{v0:row.minimum})}</Copy>}
     {row.tier==='regular'
       ?<Copy small muted>{copyText('First place: {v0} tokens · Second place: {v1} tokens',
@@ -244,7 +245,7 @@ function TournamentCard({row,past,onOpenMatch,onLeave,leaving,data}:{row:Persona
         busy={Boolean(canCheckIn&&checkIn&&!checkIn.error)}
         onPress={()=>canCheckIn?data?.checkInMatch(row):onOpenMatch(current.code)}>
         {copyText(canCheckIn?'Check in':'Open match')}</Button>}
-      <Button compact secondary={!!current||past} onPress={open}>{copyText('Tournament details')}</Button>
+      <Button compact secondary={!!current||past} onPress={open}>{copyText(row.eliminated_round?'View bracket':'Tournament details')}</Button>
       {onLeave&&<Button compact secondary disabled={!p.network||leaving} onPress={onLeave}>
         {copyText('Leave tournament and refund {v0} tokens',{v0:row.entry_tokens})}
       </Button>}

@@ -961,6 +961,16 @@ def user_editions(store, known_ids):
             yield row
 
 
+def eliminated_round(rounds, known_ids):
+    if known_ids:
+        for number, day in enumerate(rounds, 1):
+            for pair in day["pairs"]:
+                if (pair.get("done") and pair["winner"] not in known_ids
+                        and known_ids.intersection(pair["players"])):
+                    return number
+    return None
+
+
 def personal_view(store, row, known_ids, now):
     names = {e["id"]: public_name(e["name"]) for e in row["entrants"]}
     entries = [entry for entry in row["entrants"] if entry["id"] in known_ids]
@@ -1006,6 +1016,7 @@ def personal_view(store, row, known_ids, now):
         "champion": names.get(row.get("winner")), "runner_up": names.get(row.get("runner_up")),
         "withdrawal_entry_id": withdrawal_entry_id(row, now, entries),
         "past": status in PAST_STATUSES, "current_match": current,
+        "eliminated_round": eliminated_round(row["rounds"], known_ids),
         "next_match": next_match, "matches": matches,
     }
 
@@ -1076,6 +1087,7 @@ def view(store, row, caller, now=None):
     return {
         "id": row["id"], "name": row["name"], "status": row["status"], **terms(row),
         "rules": row.get("rules"), "entered": bool(entries),
+        "eliminated_round": eliminated_round(row["rounds"], known_ids),
         "withdrawal_entry_id": withdrawal_entry_id(row, now, entries),
         "can_enter": can_enter,
         "entrant_count": len(names), "registered_account": bool(user and signed_in(user, tier)),
