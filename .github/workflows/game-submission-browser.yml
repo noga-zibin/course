@@ -23,11 +23,11 @@ jobs:
         with:
           persist-credentials: false
       - id: queue
-        run: python3 audit/submission-browser.py queue
+        run: python3 audit/submission-browser.py queue --pointer-only
 
   audit:
     needs: queue
-    if: needs.queue.outputs.pending == 'true'
+    if: needs.queue.outputs.pending == 'true' || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -57,8 +57,14 @@ jobs:
           npm ci
           npm --prefix frontends/portal ci
           npm run build:portal
+          python tools/restore-copy.py
+          bash scripts/prepare-browser-apt.sh
           npx playwright install --with-deps chromium
-      - env:
+      - name: Verify the pointer runner with disposable browser fixtures
+        if: github.event_name == 'workflow_dispatch' && matrix.shard == 0
+        run: PYTHONPATH=.. python tests/web/check_pointer_scenarios.py
+      - if: needs.queue.outputs.pending == 'true'
+        env:
           AUDIT_SHARD: ${{ matrix.shard }}
           AUDIT_SHARDS: ${{ needs.queue.outputs.shards == '[0]' && '1' || '4' }}
-        run: python audit/submission-browser.py run --shard "$AUDIT_SHARD" --shards "$AUDIT_SHARDS"
+        run: python audit/submission-browser.py run --pointer-only --shard "$AUDIT_SHARD" --shards "$AUDIT_SHARDS"

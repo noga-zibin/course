@@ -276,11 +276,11 @@ def make_router(platform_dependency, require_local):
         return evidence(store, row, game_id=job["game_id"])
 
     @router.get("/queue")
-    def queue(request: Request, limit: int = Query(default=4, ge=1, le=48),
+    def queue(request: Request, limit: int = Query(default=4, ge=1, le=48), pointer_only: bool = False,
               platform=Depends(platform_dependency), run_id=Depends(worker_identity)):
         store = store_of(request, platform)
         kinds = ([POINTER_PENDING] if request.app.state.pointer_audit_enabled else []) + (
-            [PENDING] if request.app.state.browser_audit_enabled else [])
+            [PENDING] if request.app.state.browser_audit_enabled and not pointer_only else [])
         now = time.time()
         jobs = [job["submission_id"] for kind in kinds
                 for doc in store._query(game_traces.TRACE_KIND, (("kind", "==", kind),), limit=limit)

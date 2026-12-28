@@ -663,6 +663,10 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
     commit = row.get("commit") or ""
     if not re.fullmatch("[0-9a-f]{40}", commit):
         commit = ""
+    verifying_approved_proposal = bool(
+        policy["explicitly_authorized"] and commit and row.get("feedback_state") == "pending_verification"
+        and row.get("platform_proposal") == proposal
+    )
     with agent.checkout(config, state) as repo:
         path = repo.parent / "proposal.txt"
         path.write_bytes(data)
@@ -672,6 +676,9 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
                    "platform work. The worker handles any applicable return to isolated Build.")
         if delegated:
             prompt += agent.agent_text("feedback/delegated")
+        if verifying_approved_proposal:
+            prompt += (" This proposal was approved and shipped. Keep missing prerequisites for its live "
+                       "checks in pending_verification with an internal next step.")
         if automatic_approval:
             prompt += (" Standing approval covers this exact validated proposal. If more work is needed outside"
                        " this scope, explain the remaining work without requesting approval. Keep any published"
@@ -684,6 +691,10 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
                                   "authorization_pending": policy["authorization_pending"] and not automatic_approval})
         if delegated and result["state"] == "pending_owner":
             raise ReviewResultError("Delegated platform review requested an owner decision")
+        if (verifying_approved_proposal and result["state"] == "pending_owner"
+                and result["commit"] in ("", commit)):
+            result.update(state="pending_verification", scope="substantial", commit=commit,
+                          message="", changes_summary=result["changes_summary"] or row.get("changes_summary") or "")
         if automatic_approval and result["state"] == "pending_owner":
             published = result["commit"] or (commit if row.get("feedback_state") == "pending_verification" else "")
             if published:

@@ -800,6 +800,36 @@ def test_automatic_proposal_keeps_published_fix_when_reviewer_requests_more_appr
     verify.assert_called_once_with(repo, result, api)
 
 
+@pytest.mark.parametrize("reported_commit", ["", "a" * 40])
+def test_approved_platform_verification_keeps_runner_prerequisite_pending(
+    worker, tmp_path, monkeypatch, reported_commit,
+):
+    repo = tmp_path / "course"
+    repo.mkdir()
+    monkeypatch.setattr(worker.agent, "checkout", lambda *_: nullcontext(repo))
+    result = worker.disposition("The test runner is unavailable.", state="pending_owner",
+                                next_steps="Provision a disposable browser test runner.")
+    result.update(commit=reported_commit, scope="substantial", reproduced=True)
+    monkeypatch.setattr(worker, "conversation_turn", Mock(return_value=result))
+    verify = Mock()
+    monkeypatch.setattr(worker, "verify_publication", verify)
+    row = {"commit": "a" * 40, "feedback_state": "pending_verification",
+           "changes_summary": "Added browser tests for exact points.",
+           "platform_proposal": {"kind": "feature", "major": True, "summary": "Add exact-point checks."}}
+    policy = {"explicitly_authorized": True, "authorization_declined": False, "authorization_pending": False}
+    api = Mock()
+
+    outcome = worker.restricted_turn(tmp_path, {}, {"source": "followup"}, row, api, policy)
+
+    assert outcome["state"] == "pending_verification"
+    assert outcome["commit"] == row["commit"]
+    assert outcome["changes_summary"] == row["changes_summary"]
+    assert outcome["message"] == ""
+    assert outcome["reproduced"] is True
+    assert outcome["next_steps"] == "Provision a disposable browser test runner."
+    verify.assert_called_once_with(repo, outcome, api)
+
+
 @pytest.mark.parametrize(("stage", "message", "expected"), [
     ("failed", "Build validation found a settlement issue.", "closed"),
     ("failed", "Could you retry the build?", "closed"),

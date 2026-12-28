@@ -771,6 +771,9 @@ def test_requested_pointer_scenarios_gate_only_the_bound_deferred_edit(api, monk
     assert api.client.get(base + "/queue").status_code == 401
     app.dependency_overrides[browser.worker_identity] = lambda: "42"
     assert api.client.get(base + "/jobs/" + legacy["id"]).status_code == 404
+    app.state.browser_audit_enabled = True
+    assert api.client.get(base + "/queue").json() == {"submissions": [legacy["id"]]}
+    assert api.client.get(base + "/queue", params={"pointer_only": True}).json() == {"submissions": []}
 
     for passes in (False, True):
         receipt = api.ok("POST", "/game-test/submissions", json=payload)
@@ -778,7 +781,7 @@ def test_requested_pointer_scenarios_gate_only_the_bound_deferred_edit(api, monk
         binding = {"submission_id": identifier, "inputs_hash": receipt["inputs_hash"]}
         store.raw_put(ui_authoring.progress_ref(store, identifier), {"complete": True})
         gt.record_row(store, {"kind": "server_check", "submission_id": identifier, "passed": True})
-        assert api.client.get(base + "/queue").json() == {"submissions": [identifier]}
+        assert api.client.get(base + "/queue", params={"pointer_only": True}).json() == {"submissions": [identifier]}
         job_path = base + "/jobs/" + identifier
         job = api.client.get(job_path).json()
         assert job["game"]["version"] == game.version + 1

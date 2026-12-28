@@ -187,6 +187,7 @@ def main():
     parser.add_argument("--output", type=Path, default=Path('test-results/development-chaos.json'))
     parser.add_argument("--shards", type=int, choices=(1, 4), default=1)
     parser.add_argument("--shard", type=int, choices=range(4), default=0)
+    parser.add_argument("--pointer-only", action="store_true")
     args = parser.parse_args()
     if args.shard >= args.shards:
         parser.error("shard index must be less than the shard count")
@@ -215,12 +216,13 @@ def main():
         return
     if args.mode == "queue":
         try:
-            queued = read_audit(QUEUE_PAGE)["submissions"]
+            queued = read_audit(queue_page(args.pointer_only))["submissions"]
         except HTTPError as error:
-            if error.code != 404:
+            if args.pointer_only or error.code != 404:
                 raise
             print("Browser audit endpoint is not deployed yet")
             queued = []
+        print(f"Found {len(queued)} queued browser audits", flush=True)
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             output.write(f"pending={'true' if queued else 'false'}\n")
             shards = 4 if len(queued) >= 4 else 1
@@ -233,10 +235,14 @@ def main():
             raise SystemExit("The checked-in browser audit smoke candidate failed")
         print(f'Processed {len(report["runs"])} smoke browser runs')
         return
-    drain_queue(args.shard, args.shards)
+    drain_queue(args.shard, args.shards, pointer_only=args.pointer_only)
 
 
-def drain_queue(shard, shards):
+def queue_page(pointer_only):
+    return QUEUE_PAGE + "&pointer_only=true" if pointer_only else QUEUE_PAGE
+
+
+def drain_queue(shard, shards, *, pointer_only=False):
     failures = 0
     attempted = set()
     # Reuse the installed browser across several pages. Leave time for a
@@ -244,7 +250,7 @@ def drain_queue(shard, shards):
     deadline = time.monotonic() + 18 * 60
     idle_deadline = None
     while time.monotonic() < deadline:
-        pending = read_audit(QUEUE_PAGE)["submissions"]
+        pending = read_audit(queue_page(pointer_only))["submissions"]
         if not pending:
             break
         queued = [job for job in pending if job not in attempted and int(job, 16) % shards == shard]
@@ -265,6 +271,8 @@ def drain_queue(shard, shards):
             stage = "fetch candidate"
             try:
                 candidate = read_audit(path)
+                if pointer_only and not candidate.get("pointer_scenarios"):
+                    continue
                 stage = "run browser checks"
                 report = browser_report(candidate)
                 stage = "record result"
