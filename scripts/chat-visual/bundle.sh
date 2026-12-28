@@ -46,6 +46,21 @@ grep -q 'player.addListener("playToEnd"' src/ui/ChatVideoDialog.native.tsx
 grep -q chat-video-ended src/ui/ChatVideoDialog.native.tsx
 sed -i 's/expanded={animalsOpen}/testID={animalsOpen?"chat-emoji-open":"chat-emoji-closed"} expanded={animalsOpen}/' src/ui/Chats.tsx
 grep -q chat-emoji-closed src/ui/Chats.tsx
+# Keep the Android fixture's open marker tied to the button's release event.
+# The tray can already be visible while the button still paints pressed.
+sed -i '
+  /export function Button(/,/^}$/ {
+    /const pending = busy || working;/a\
+  const [emojiPressed,setEmojiPressed]=useState(false);\
+  const watchEmojiRelease=Platform.OS==="android" && (testID==="chat-emoji-open" || testID==="chat-emoji-closed");
+    s/testID={testID}$/testID={watchEmojiRelease \&\& emojiPressed \&\& testID==="chat-emoji-open" ? undefined : testID}/
+    /disabled={disabled || pending} onPress/i\
+    onPressIn={watchEmojiRelease ? () => setEmojiPressed(true) : undefined}\
+    onPressOut={watchEmojiRelease ? () => setEmojiPressed(false) : undefined}
+  }
+' src/ui/components.tsx
+grep -q 'testID={watchEmojiRelease && emojiPressed' src/ui/components.tsx
+grep -q 'onPressOut={watchEmojiRelease' src/ui/components.tsx
 # iOS exposes the keyboard return key as another button called Send.
 sed -i "s/<Button compact label={copyText('Send')}/<Button compact testID='chat-composer-send' label={copyText('Send')}/" src/ui/Chats.tsx
 grep -q chat-composer-send src/ui/Chats.tsx
