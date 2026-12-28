@@ -292,11 +292,12 @@ def test_retired_bundled_starter_syncs_and_credits_a_finish_without_republishing
 
         store = query_store("retired_bundled_starter")
         api = Api(store=cast(Store, store))
-        api.platform = ScalablePlatform(store=store, clock=FakeClock(), computer_move_delay_seconds=0)
-        cast(FastAPI, api.client.app).state.platform = api.platform
+        platform = ScalablePlatform(store=store, clock=FakeClock(), computer_move_delay_seconds=0)
+        api.platform = platform
+        cast(FastAPI, api.client.app).state.platform = platform
+        request.addfinalizer(platform.close_workers)
     else:
         api = Api()
-    request.addfinalizer(api.platform.close_workers)
     owner = api.new_user("Owner")
     game_id = "bundled-tictactoe"
     assert sync(api, owner, snapshot(owner, game_id)).status_code == 200
