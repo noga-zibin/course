@@ -11,14 +11,16 @@ async function lobby(request:APIRequestContext,scenario:string){
   const host=await createUser(request,uniqueName('Invite host')),gameId=await createGame(request,name);
   const response=await request.post('/matches',{headers:{'X-User-Id':host.id,'X-User-Password':host.password},data:{game_id:gameId}});expect(response.ok(),await response.text()).toBeTruthy();return {host,name,match:await response.json()};
 }
-async function checkUnjoinedLobby(page:Page,code:string){
+async function checkUnjoinedLobby(page:Page,code:string,joinPath:string,sharePath:string){
   await expect(page.getByRole('button',{name:'Back to matches',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Leave match',exact:true})).toHaveCount(0);
   const join=page.getByRole('button',{name:'Join match',exact:true});
   const share=page.getByRole('button',{name:'Share link',exact:true});
   await expect(join).toBeInViewport({ratio:1});
+  await expect(join).toBeEnabled();
   await expect(page.getByText('Waiting for the host',{exact:true})).toHaveCount(0);
   expect((await join.boundingBox())!.y).toBeLessThan((await share.boundingBox())!.y);
+  await page.screenshot({path:joinPath});
   await showFully(share);
   const matchCode=page.getByTestId('match-code');
   await expect(matchCode).toHaveText(code);
@@ -34,6 +36,7 @@ async function checkUnjoinedLobby(page:Page,code:string){
   expect(narrowCode).toBe(wideCode);
   await expect(page.getByRole('button',{name:'Copy code',exact:true})).toBeInViewport({ratio:1});
   await expect(page.getByText('Friends who open this link join an available seat or watch the match.',{exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:sharePath});
 }
 
 async function attribution(request:APIRequestContext,id:string){
@@ -42,7 +45,7 @@ async function attribution(request:APIRequestContext,id:string){
   return (await response.json()).node;
 }
 
-for(const kind of ['match','invite'] as const)test(`anonymous ${kind} link survives guest signup and credits the match host`,async({page,request})=>{
+for(const kind of ['match','invite'] as const)test(`anonymous ${kind} link survives guest signup and credits the match host`,async({page,request},info)=>{
   const {host,match,name:gameName}=await lobby(request,'guest '+kind),name=uniqueName('Recruited guest'),calls:{path:string;visitor:string|undefined}[]=[];
   await verifiedSignInFixtures(page,[]);
   page.on('request',request=>{const path=new URL(request.url()).pathname;if(path===`/matches/${match.id}`||path.startsWith('/invites/')||path==='/users')calls.push({path,visitor:request.headers()['x-visitor-id']});});
@@ -59,6 +62,7 @@ for(const kind of ['match','invite'] as const)test(`anonymous ${kind} link survi
   await cancel.scrollIntoViewIfNeeded();
   await expect(cancel).toBeInViewport({ratio:1});
   await expect(submit).toBeInViewport({ratio:1});
+  if(kind==='match')await page.screenshot({path:info.outputPath('guest-match-signup-ready.png')});
   // The saved-account cases below hold the loading screens open. Here the
   // response may finish between frames, so capture the actual destination.
   await submit.click().then(()=>kind==='invite'
@@ -70,7 +74,7 @@ for(const kind of ['match','invite'] as const)test(`anonymous ${kind} link survi
     await expectTurnName(page,name);
   }else{
     await expect(page.getByRole('heading',{name:gameName,exact:true})).toBeInViewport();
-    await checkUnjoinedLobby(page,match.invite_code);
+    await checkUnjoinedLobby(page,match.invite_code,info.outputPath('guest-match-join.png'),info.outputPath('guest-match-share.png'));
   }
   await checkDrawer(page,()=>expect(page.getByTestId('header-account')).toHaveAccessibleDescription(name));
   await expect.poll(()=>attribution(request,user.id)).toMatchObject({inviter_user_id:host.id,invite_source:1,via_match_id:match.id});
@@ -81,7 +85,7 @@ for(const kind of ['match','invite'] as const)test(`anonymous ${kind} link survi
   expect((await page.evaluate(()=>JSON.parse(localStorage.getItem('game-platform.accounts.v1')!)))[0]).not.toHaveProperty('referral_code');
 });
 
-for(const kind of ['match','invite'] as const)test(`a saved existing account receives attribution after opening an anonymous ${kind} link`,async({page,request})=>{
+for(const kind of ['match','invite'] as const)test(`a saved existing account receives attribution after opening an anonymous ${kind} link`,async({page,request},info)=>{
   const {host,name,match}=await lobby(request,'saved '+kind),existing=await createUser(request,uniqueName('Existing recruit'));
   let release!:()=>void,started!:()=>void;const gate=new Promise<void>(resolve=>{release=resolve;}),anonymousStarted=new Promise<void>(resolve=>{started=resolve;});
   let releaseSignedIn!:()=>void;
@@ -106,16 +110,22 @@ for(const kind of ['match','invite'] as const)test(`a saved existing account rec
     await page.goto(kind==='invite'?`/match/${match.invite_code}`:`/portal#match=${match.id}`);await anonymousStarted;
     // The source detail has not returned, so rendered selectedMatch cannot be
     // the account handoff's only source of match/invitation context.
-    await page.getByRole('button',{name:`Sign in as ${existing.display_name}`,exact:true}).click();
+    const signIn=page.getByRole('button',{name:`Sign in as ${existing.display_name}`,exact:true});
+    if(kind==='match'){
+      await expect(signIn).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath('saved-account-match-sign-in.png')});
+    }
+    await signIn.click();
     if(kind==='invite'){
       await expect(page.getByText('Loading match invitation…',{exact:true})).toBeInViewport();
       releaseSignedIn();
     }else{
       await expect(page.getByText('Loading BuildPlay…',{exact:true})).toBeInViewport();
       await expect(page.getByRole('heading',{name:'Matches',exact:true})).toHaveCount(0);
+      await page.screenshot({path:info.outputPath('saved-account-match-held-loading.png')});
       releaseSignedIn();
       await expect(page.getByRole('heading',{name,exact:true})).toBeInViewport();
-      await checkUnjoinedLobby(page,match.invite_code);
+      await checkUnjoinedLobby(page,match.invite_code,info.outputPath('saved-account-match-join.png'),info.outputPath('saved-account-match-share.png'));
     }
     await checkDrawer(page,()=>expect(page.getByTestId('header-account')).toHaveAccessibleDescription(existing.display_name));
     await expect.poll(()=>attribution(request,existing.id)).toMatchObject({inviter_user_id:host.id,invite_source:1,via_match_id:match.id});

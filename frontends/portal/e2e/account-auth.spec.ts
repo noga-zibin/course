@@ -427,8 +427,10 @@ for(const method of ['email','phone'] as const)test(`linking ${method} confirms 
     await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveAccessibleDescription(user.display_name));
     expect(authCalls.filter(call=>call.path.endsWith('/verify')).at(-1)?.caller).toBe(user.id);
     await selectDrawerItem(page,'account');
-    await expect(page.getByRole('dialog').getByText(/ · 10 tokens$/)).toBeVisible();
-    await expect(page.getByRole('dialog').getByText(/ · 10 tokens$/)).toBeInViewport({ratio:1});
+    const verifiedBalance=page.getByRole('dialog').getByText(/ · 10 tokens$/);
+    await expect(verifiedBalance).toBeInViewport({ratio:1});
+    await expect(page.getByRole('heading',{name:user.display_name,exact:true})).toBeInViewport({ratio:1});
+    if(attempt===1)await page.screenshot({path:info.outputPath(`linked-${method}-verified-balance.png`)});
     const linkedIdentity=page.getByText(identifier,{exact:true});
     await linkedIdentity.scrollIntoViewIfNeeded();
     await expect(linkedIdentity).toBeVisible();
@@ -444,8 +446,9 @@ test('phone login uses the selected country without looking up the network count
   const regionRequests:string[]=[];
   page.on('request',request=>{if(new URL(request.url()).pathname==='/auth/phone/region')regionRequests.push(request.url());});
   await page.route('**/auth/phone/start',route=>route.fulfill({json:{verification_id:'fixture-verification'}}));
-  await page.goto('/portal');
-  await page.getByRole('button',{name:'More options',exact:true}).click();
+  const more=page.getByRole('button',{name:'More options',exact:true});
+  await page.goto('/portal').then(()=>expect(more).toBeInViewport({ratio:1}));
+  await more.click();
   await page.getByRole('button',{name:'Continue with: Phone number',exact:true}).click();
   await expect(page.getByText('Choose a country or enter + and the country code.')).toBeVisible();
   await expect(page.getByRole('link',{name:/IP Geolocation/})).toHaveCount(0);
@@ -673,9 +676,8 @@ test('app login confirms the selected account and leaves a direct return link', 
 
   const login = new URL(loginUrl);
   login.hash += '&invite=app-login-match-invite';
-  await page.goto(login.pathname + login.hash);
   const google = page.getByRole('button', {name: 'Test Google sign-in', exact: true});
-  await expect(google).toBeInViewport({ratio:1});
+  await page.goto(login.pathname + login.hash).then(() => expect(google).toBeInViewport({ratio:1}));
   await page.screenshot({path:info.outputPath('app-login-options.png')});
   await page.evaluate(id => { (window as any).__testGoogle.token = id; }, user.id);
   const signup = page.waitForRequest(req => req.method()==='POST' && new URL(req.url()).pathname==='/auth/google');
@@ -734,7 +736,7 @@ test('app login keeps the selected account available after a failed return link'
   await page.screenshot({path:info.outputPath('app-return-link-restored.png')});
 });
 
-test('linking Google survives reload when translation downloads fill browser storage',async({page,request})=>{
+test('linking Google survives reload when translation downloads fill browser storage',async({page,request},info)=>{
   const guest=await createUser(request,'Browser quota guest');
   await seedAccounts(page,[guest]);
   await verifiedSignInFixtures(page,[guest]);
@@ -764,6 +766,7 @@ test('linking Google survives reload when translation downloads fill browser sto
   await selectDrawerItem(page,'account');
   await expect(page.getByText(/Verified account ·/)).toBeVisible();
   await showFully(page.getByText('player@google.example',{exact:true}));
+  await page.screenshot({path:info.outputPath('google-link-restored-after-quota-recovery.png')});
 });
 
 test('GitHub linking completes in a fresh tab with the original account',async({page,request,baseURL})=>{
@@ -959,9 +962,10 @@ test('a dedicated review address signs in directly without a code or personal li
   await page.route('**/auth/email/start',route=>route.fulfill({json:{
     ...user,user_id:user.id,linked_accounts:user.linked,is_verified:true,free_tokens_granted:1000,
   }}));
-  await page.goto('/');
   const login=page.getByRole('dialog',{name:'Log in',exact:true});
-  await login.getByRole('button',{name:'Continue with: Email',exact:true}).click();
+  const email=login.getByRole('button',{name:'Continue with: Email',exact:true});
+  await page.goto('/').then(()=>expect(email).toBeInViewport({ratio:1}));
+  await email.click();
   await login.getByRole('textbox',{name:'Email',exact:true}).fill('fixture@review.buildplay.fun');
   const direct=login.getByRole('button',{name:'Log in',exact:true});
   await expect(direct).toBeInViewport({ratio:1});
@@ -969,9 +973,13 @@ test('a dedicated review address signs in directly without a code or personal li
   await direct.click().then(()=>waitForAccountCatalog(page));
   await expect(login).toHaveCount(0);
   await selectDrawerItem(page,'account');
-  await expect(page.getByText('Shared review account. Use test data only.')).toBeVisible();
+  const profile=page.getByTestId('account-profile-card');
+  await showFully(profile);
+  await expect(profile.getByText('Shared review account. Use test data only.',{exact:true})).toBeInViewport({ratio:1});
+  await expect(profile.getByRole('button',{name:'Log out',exact:true})).toBeInViewport({ratio:1});
   await expect(page.getByRole('button',{name:'Link a verified login',exact:true})).toHaveCount(0);
   expect(codeRequests).toBe(0);
+  await page.screenshot({path:info.outputPath('direct-review-account.png')});
 });
 
 test('a Muse link selects its tester with another account already signed in', async ({page, request}, info) => {

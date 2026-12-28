@@ -367,7 +367,7 @@ test('shop backgrounds preview safely and saved looks survive reload before expl
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
 });
 
-test('shop cosmetic pass groups wins first and orders targets within each group',async({page,request})=>{
+test('shop cosmetic pass groups wins first and orders targets within each group',async({page,request},info)=>{
   const user=await createUser(request,'Pass ordering');await loginAs(page,user);
   const make=(id:string,name:string,target:number,reward_item_id:string,reward_name:string)=>({id,name,target,progress:0,done:false,claimed:false,reward_tokens:0,reward_item_id,reward_name});
   const tiers=[make('fifty-wins','Win 50 games',50,'frame-platinum','Platinum frame'),make('seven-day-streak','Reach a 7-day streak',7,'frame-silver','Silver frame'),make('ten-games','Play 10 different games',10,'avatar-animal-capybara','Capybara'),make('twenty-five-wins','Win 25 games',25,'frame-gold','Gold frame'),make('ten-wins','Win 10 games',10,'frame-bronze','Bronze frame')];
@@ -383,6 +383,7 @@ test('shop cosmetic pass groups wins first and orders targets within each group'
     const card=page.getByTestId(id!);
     await showFully(card);
     await expect(card.getByRole('button',{name:'Keep playing',exact:true})).toBeDisabled();
+    await page.screenshot({path:info.outputPath(`${id}.png`)});
   }
 });
 
