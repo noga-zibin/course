@@ -882,8 +882,8 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
       <Notice role="status">{p.network ? t('ui.offline.online','Online') : t('ui.offline.offline','Offline')} · {copyText('pending saves')}: {p.pending}. {saveStatus}
         {p.blockedSaves > 0 && p.blockedSaves < p.pending && (' ' + copyText('Some saves need review in Matches.'))}
       </Notice>
-      {(p.blockedSaves > 0 || canRetrySaves && !p.syncingSaves) && <Row>
-        {canRetrySaves && !p.syncingSaves && <Button secondary compact onPress={() => p.actions.syncPendingSaves(true)}>{copyText('Retry sync')}</Button>}
+      {(p.blockedSaves > 0 || canRetrySaves) && <Row>
+        {canRetrySaves && <Button secondary compact busy={p.syncingSaves} onPress={() => p.actions.syncPendingSaves(true)}>{copyText('Retry sync')}</Button>}
         {p.blockedSaves > 0 && screen !== 'matches' && <Button secondary compact onPress={() => navigate('matches')}>{copyText('Go to Matches')}</Button>}
       </Row>}
     </>}

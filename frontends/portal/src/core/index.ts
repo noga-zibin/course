@@ -186,7 +186,7 @@ export class PortalStore {
   private offlineDownloadScope = '';
   private offlineDownloadAfter = 0;
   private syncPromise: Promise<void> | null = null;
-  private pendingSaveAttempt?: {generation: number; promise: Promise<void>; retryAfter: number};
+  private pendingSaveAttempt?: {current: () => boolean; promise: Promise<void>; retryAfter: number};
   private attentionRequest = 0;
   private notificationPromise: Promise<void> | null = null;
   private deliveredChatNotifications=new Set<string>();
@@ -2401,26 +2401,29 @@ export class PortalStore {
     if(isOnline())void this.flushChat().catch(()=>{});
   }
   private async syncPendingSaves(manual = false) {
-    if (!this.state.pending || this.localOnly || !this.state.account || !isOnline()) return;
+    const {account, baseUrl} = this.state;
+    if (!this.state.pending || this.localOnly || !account || !isOnline()) return;
     const generation = this.generation;
     const previous = this.pendingSaveAttempt;
-    if (previous?.generation === generation) {
+    if (previous?.current()) {
       if (this.state.syncingSaves) return previous.promise;
       if (!manual && Date.now() < previous.retryAfter) return;
     }
-    const attempt = {generation, promise: Promise.resolve(), retryAfter: 0};
+    const current = () => generation === this.generation && account.id === this.state.account?.id
+      && baseUrl === this.state.baseUrl;
+    const attempt = {current, promise: Promise.resolve(), retryAfter: 0};
     this.pendingSaveAttempt = attempt;
     this.patch({syncingSaves: true});
     attempt.promise = (async () => {
       await this.flushDeviceTurns();
-      if (generation !== this.generation) return;
+      if (!current()) return;
       const count = this.state.pending;
       const results = await Promise.allSettled([this.sync(), this.flushChat()]);
-      if (generation !== this.generation) return;
+      if (!current()) return;
       const failures = results.flatMap((result, index) =>
         result.status === 'rejected' ? [{queue: index === 0 ? 'matches' : 'chat', error: result.reason}] : []);
       if (failures.length) await this.reloadData();
-      if (generation !== this.generation) return;
+      if (!current()) return;
       const storageFailed = failures.some(({error}) => isQuotaError(error) || error?.name === 'SecurityError');
       for (const {queue, error} of failures) {
         recordDiagnosticEvent('pending_save_sync_failed', {
@@ -2440,12 +2443,12 @@ export class PortalStore {
         this.patch({saveSyncIssue: null});
       }
     })().catch(() => {
-      if (generation === this.generation) {
+      if (current()) {
         attempt.retryAfter = Date.now() + 10_000;
         this.patch({saveSyncIssue: 'retry'});
       }
     }).finally(() => {
-      if (generation === this.generation) this.patch({syncingSaves: false});
+      if (current()) this.patch({syncingSaves: false});
     });
     return attempt.promise;
   }
