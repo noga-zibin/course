@@ -309,6 +309,27 @@ def test_release_warning_uses_deployed_commit_even_if_main_advanced(review, tmp_
     assert review.gate_result(api, runs[0]) == "failure"
 
 
+def test_reviewed_advisory_cannot_certify_a_full_release(review, tmp_path, monkeypatch):
+    released = run(1, "workflow_dispatch", "success", post_release=True)
+    clean = run(2, "workflow_dispatch", "success", post_release=True)
+    jobs = [{"name": "Visual expectations", "conclusion": "success"}]
+    api = Mock(side_effect=[{"jobs": jobs + [
+        {"name": "compare / compare (phone)", "conclusion": "success", "steps": [
+            {"name": "Report-only screenshot differences", "conclusion": "success"},
+        ]},
+    ]}, {"jobs": jobs}])
+    monkeypatch.setattr(review, "includes", lambda *args: True)
+    q = pending(review)
+    review.verify(q, review.GATE, [released], tmp_path, api)
+    assert q["last_check"]["result"] == "advisory"
+    assert len(q["open"]) == 1 and not q["history"]
+
+    q["check"] = pending(review)["check"]
+    review.verify(q, review.GATE, [clean, released], tmp_path, api)
+    assert q["history"][0]["check"]["run"]["id"] == 2
+    assert not q["open"]
+
+
 @pytest.mark.parametrize("descendant,started,expected", [
     (True, False, [3]), (False, False, [1, 3]), (True, True, [1, 3]),
 ])

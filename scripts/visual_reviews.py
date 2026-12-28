@@ -215,7 +215,7 @@ def verify(queue, workflow, runs, workspace, api):
     check["run"] = record(run)
     if run["status"] != "completed":
         return
-    result = gate_result(api, run) if workflow == GATE else run["conclusion"]
+    result = gate_result(api, run, include_advisories=True) if workflow == GATE else run["conclusion"]
     if result == "success" and not includes(workspace, target, run["head_sha"]):
         # A concurrent push can become visible before the VM fetches it.
         fetch_objects(workspace)
@@ -224,7 +224,7 @@ def verify(queue, workflow, runs, workspace, api):
     queue["last_check"] = queue.pop("check")
     check["result"] = result
     if result != "success":
-        if workflow != GATE or result in ("failure", "timed_out"):
+        if workflow != GATE or result in ("failure", "timed_out", "advisory"):
             enqueue(queue, run)
         queue["notice"] = f"Verification {url(check['run'])} returned {result}. Investigate it."
         return

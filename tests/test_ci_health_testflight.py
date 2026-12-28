@@ -162,6 +162,35 @@ def test_failed_play_rerun_keeps_the_previous_publication(monitor, monkeypatch):
     assert log.call_args.args[-1].endswith("/100/logs")
 
 
+def test_play_negative_evidence_is_reused_only_for_recent_completed_snapshots(
+        monitor, monkeypatch, tmp_path):
+    cache = tmp_path / "play.json"
+    run = {"id": 42, "head_sha": "a" * 40, "run_attempt": 1, "status": "completed",
+           "updated_at": "2026-12-24T11:16:00Z"}
+    running = {**run, "id": 43, "status": "in_progress"}
+    clock = Mock(return_value=1000)
+    jobs = Mock(return_value=[])
+    monkeypatch.setattr(monitor.time, "time", clock)
+    monkeypatch.setattr(monitor, "play_upload_jobs", jobs)
+
+    assert monitor.play_upload_evidence([running, run], cache) is None
+    assert monitor.play_upload_evidence([running, run], cache) is None
+    assert [call.args[0]["id"] for call in jobs.call_args_list] == [43, 42, 43]
+
+    rerun = {**run, "run_attempt": 2}
+    jobs.side_effect = subprocess.CalledProcessError(1, ["gh"])
+    with pytest.raises(subprocess.CalledProcessError):
+        monitor.play_upload_evidence([rerun], cache)
+    assert list(json.loads(cache.read_text())) == [monitor.play_run_snapshot(run)]
+
+    jobs.side_effect = None
+    assert monitor.play_upload_evidence([rerun], cache) is None
+    assert list(json.loads(cache.read_text())) == [monitor.play_run_snapshot(rerun)]
+    clock.return_value += 3600
+    assert monitor.play_upload_evidence([rerun], cache) is None
+    assert jobs.call_count == 6
+
+
 @pytest.mark.parametrize("publish_conclusion", ["failure", "success"])
 def test_play_verifies_recorded_version_despite_failure_after_publication(
     monitor, monkeypatch, tmp_path, publish_conclusion,

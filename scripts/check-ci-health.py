@@ -11,6 +11,7 @@ import re
 import signal
 import subprocess
 import tempfile
+import time
 from zoneinfo import ZoneInfo
 
 import jwt
@@ -153,8 +154,16 @@ def play_upload_jobs(run):
     yield from sorted(uploads, key=lambda item: item["run_attempt"], reverse=True)
 
 
-def latest_play_upload(runs):
+def play_run_snapshot(run):
+    return f"{run['id']}-{run['run_attempt']}-{run.get('updated_at')}"
+
+
+def latest_play_upload(runs, *, no_upload=None):
     for run in runs:
+        snapshot = play_run_snapshot(run)
+        completed = run.get("status") == "completed"
+        if completed and no_upload is not None and snapshot in no_upload:
+            continue
         for upload in play_upload_jobs(run):
             published_at = upload.get("completed_at")
             if not published_at:
@@ -189,7 +198,33 @@ def latest_play_upload(runs):
                 if step["conclusion"] != "success":
                     continue
                 raise RuntimeError(f"Play publication result missing from job {upload['id']}")
+        if completed and no_upload is not None:
+            no_upload[snapshot] = time.time()
     return None
+
+
+def play_upload_evidence(runs, cache):
+    # Each polling mode has its own file under its existing cron lock.
+    # Recheck negatives periodically in case jobs or logs arrived late.
+    now = time.time()
+    try:
+        saved = json.loads(cache.read_text())
+        no_upload = {key: checked for key, checked in saved.items()
+                     if isinstance(checked, (int, float)) and now - 3600 < checked <= now}
+    except (OSError, ValueError, AttributeError):
+        saved, no_upload = {}, {}
+    delivery = latest_play_upload(runs, no_upload=no_upload)
+    snapshots = {play_run_snapshot(run) for run in runs}
+    no_upload = {key: checked for key, checked in no_upload.items() if key in snapshots}
+    if no_upload != saved:
+        try:
+            temp = cache.with_suffix(".tmp")
+            temp.write_text(json.dumps(no_upload))
+            temp.replace(cache)
+        except OSError:
+            # Cache availability cannot affect delivery or repair decisions.
+            pass
+    return delivery
 
 
 def delivery_job(run, name):
@@ -450,7 +485,8 @@ def main():
         if workflow == "play-aab.yml" and (not current or current["status"] == "completed"):
             # Artifact-only runs provide native CI coverage but do not replace the internal release.
             try:
-                delivery = latest_play_upload(runs)
+                mode = "repair" if args.repair else "verify"
+                delivery = play_upload_evidence(runs, args.state / f"play-no-upload-{mode}.json")
             except (OSError, subprocess.SubprocessError, ValueError, RuntimeError) as error:
                 print(f"{destination}: upload evidence unavailable ({type(error).__name__}).", flush=True)
                 continue
