@@ -1175,7 +1175,10 @@ def test_trusted_game_handoff_is_durable_and_platform_review_stays_bounded(worke
         job = get_job()
         return worker.investigate(tmp_path, {}, job, row, json.loads(job["input"]), api)
     original_due = get_job()["due"]
+    clock = Mock(time=Mock(return_value=original_due))
+    monkeypatch.setattr(worker, "time", clock)
     assert attempt() is None
+    clock.time.return_value += 10
     assert attempt() is None
     polling = get_job()
     assert json.loads(polling["input"])["delegated_by"] == "trusted"
@@ -1184,6 +1187,17 @@ def test_trusted_game_handoff_is_durable_and_platform_review_stays_bounded(worke
     with worker.queue.database(tmp_path) as db:
         assert [r[0] for r in db.execute("SELECT kind FROM activity ORDER BY id")] == [
             "queued", "game delegated", "Build poll: running"]
+    clock.time.return_value = original_due + 60
+    assert attempt() is None
+    clock.time.return_value += 10
+    assert attempt() is None
+    with worker.queue.database(tmp_path) as db:
+        assert [tuple(r) for r in db.execute("""SELECT kind, eligible_at FROM activity
+            WHERE kind LIKE 'Build poll:%' ORDER BY id""")] == [
+                ("Build poll: running", original_due + 10),
+                ("Build poll: still running", original_due + 70),
+            ]
+    assert get_job()["attempts"] == 0
     endpoint.done = True
     saved = attempt()
     assert saved["result"]["resume_game"] and saved["result"]["state"] == "pending"

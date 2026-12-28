@@ -28,6 +28,7 @@ from game_builder_codex import CodexSessionLost
 
 NEW_YORK = ZoneInfo("America/New_York")
 FEEDBACK_MESSAGE_LIMIT = 4000
+BUILD_POLL_ACTIVITY_INTERVAL = 60
 
 
 def approval_requested_at(row):
@@ -379,7 +380,9 @@ AUDIT_EVIDENCE_INSTRUCTIONS = (
     "a parent-child link between runs. Compare due with snapshot_at before judging an "
     "unfinished job late. The worker can advance due when polling a running build without "
     "incrementing attempts. A Build poll: running event records the first running response "
-    "for that job. Report the interval from that poll to the first visible later attempt. "
+    "for that job. A Build poll: still running event records a later running response, "
+    "sampled at most once a minute. Report the interval from each visible running poll "
+    "to the first visible later attempt. "
     "The running response schedules the next check after ten seconds. Compare the observed "
     "interval with that schedule without using the snapshot due to calculate dispatch delay. "
     "If further attempts are visible, report their spacing and leave their cause and any "
@@ -779,10 +782,19 @@ def restricted_turn(state, config, job, row, api, policy, *, delegated=False, bu
             eligible_at = time.time() + 10
             changed = db.execute("UPDATE jobs SET due=? WHERE seq=? AND finished IS NULL",
                                  (eligible_at, job["seq"]))
-            if changed.rowcount and not db.execute(
-                    "SELECT 1 FROM activity WHERE job=? AND kind='Build poll: running'", (job["seq"],)
-            ).fetchone():
-                queue.log_event(db, job["seq"], "Build poll: running", eligible_at=eligible_at)
+            if changed.rowcount:
+                # Keep prolonged polling visible across batches without logging every response.
+                last_poll = db.execute("""SELECT eligible_at, created FROM activity WHERE job=?
+                    AND kind IN ('Build poll: running', 'Build poll: still running')
+                    ORDER BY id DESC LIMIT 1""", (job["seq"],)).fetchone()
+                if last_poll is None:
+                    queue.log_event(db, job["seq"], "Build poll: running", eligible_at=eligible_at)
+                else:
+                    last_due = last_poll["eligible_at"]
+                    if last_due is None:
+                        last_due = last_poll["created"] + 10
+                    if eligible_at - last_due >= BUILD_POLL_ACTIVITY_INTERVAL:
+                        queue.log_event(db, job["seq"], "Build poll: still running", eligible_at=eligible_at)
         return None
     if stage == "superseded":
         finish(state, job, event="review superseded")
