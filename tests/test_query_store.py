@@ -2526,7 +2526,7 @@ def test_four_player_tournament_advances_table_winners_and_awards_the_final(stor
 
     from cryptography.fernet import Fernet
     from fastapi import FastAPI
-    from pydantic import SecretStr
+    from pydantic import JsonValue, SecretStr
 
     from game_platform import app_content, game_builder_responses, tournament
     from game_platform.models import GameRules, LinkedAccount
@@ -2544,7 +2544,7 @@ def test_four_player_tournament_advances_table_winners_and_awards_the_final(stor
     game = platform.create_game(
         name="Four-seat tournament fixture", description="",
         rules=GameRules(allowed_player_counts=(4,), allows_join_mid_match=False, allows_leave_mid_match=False),
-        code="<div></div>", game_schemas=TEST_GAME_SCHEMAS,
+        code="<div></div>", game_schemas=dict[str, JsonValue](TEST_GAME_SCHEMAS),
         import_package={"declarative_ui": TEST_DECLARATIVE_UI},
         server_code=ECHO_SERVER_CODE.replace(
             "if (m.payouts) result.payouts = m.payouts;",
