@@ -295,8 +295,8 @@ for(const status of ['ranked','started','not_played','rejected']){
 const daily={
   day:'2026-12-18',streak:0,best_streak:11,counted_today:false,freezes:1,max_freezes:2,
   freeze_price:10,lost_streak:8,revive_until:'2026-12-19',revive_price:30,
-  missions:['moves','games','computer_win','people_finish','people_win'].map((id,i)=>({
-    id,target:[5,2,1,1,1][i],reward:i>=3?1:0,done:i<2,progress:i===0?5:i===1?2:0,
+  missions:['moves','games','computer_finish','people_finish','challenge_finish'].map((id,i)=>({
+    id,target:[5,2,1,1,1][i],reward:i===3?1:0,done:i<2,progress:i===0?5:i===1?2:0,
   })),weekly_social:{target:3,progress:2,reward:5,paid:false},token_balance:50,rewards_eligible:true,bonus:{reward:2,done:false,paid:false},
 };
 

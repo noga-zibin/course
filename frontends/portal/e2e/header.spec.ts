@@ -309,7 +309,7 @@ test('the drawer shows account attention counts and hides cleared badges',async(
   await expect(chats).toHaveAccessibleDescription('3 unread messages, 2 · Missed');
   await expect(calls).toHaveCount(0);
   await expect(streak.getByText('1',{exact:true})).toBeVisible();
-  await expect(streak).toHaveAccessibleDescription('Finish one mission today to keep your streak.');
+  await expect(streak).toHaveAccessibleDescription('Complete any one mission to keep your streak.');
   await expect(page.getByTestId('header-notifications').getByText('5',{exact:true})).toBeVisible();
   await page.screenshot({path:info.outputPath('drawer-attention.png')});
   await closeTopDialog(page);

@@ -379,6 +379,12 @@ def test_verified_results_rank_streak_and_board():
     start_and_play(platform, game, draw, human_adds=[1, 1, 1, 1, 1])
     start_and_play(platform, game, weak, human_adds=[0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 
+    for player in (strong, draw, weak):
+        daily = store.get_user(player.id).daily
+        assert daily["last_day"] == "2026-06-15"
+        assert "challenge_finish" in daily["done"]
+        assert "computer_finish" not in daily["done"]
+
     board = platform.daily_seed_leaderboard(caller_id=strong.id, day="today")
     assert [(e["display_name"], e["kind"], e["rank"]) for e in board["entries"]] == [
         ("strong", "win", 1),
@@ -417,6 +423,35 @@ def test_tester_daily_challenge_result_is_private_and_does_not_take_a_prize():
     assert result is not None and result.prize_tokens == 0
 
 
+@pytest.mark.parametrize(("mode", "expected"), [
+    ("computer", "computer_finish"),
+    ("practice", "challenge_finish"),
+    ("expired", None),
+    ("resigned", None),
+])
+def test_daily_missions_credit_finished_solo_play_once(mode, expected):
+    platform, store, _clock = make_platform()
+    game = add_game(store, "race")
+    user = platform.create_user(display_name="alice")
+    day = platform.daily_seed_today(caller_id=user.id)["date"]
+    snapshot = play_challenge(game, match_id="practice", user_id=user.id, user_name="alice",
+                              seed=7, human_adds=[1, 1, 1, 1, 1])
+    if mode in ("practice", "expired", "resigned"):
+        snapshot["dailySeed"] = {"date": day if mode != "expired" else "2026-06-14", "ranked": False}
+    if mode == "resigned":
+        snapshot.update(end_reason="player_left", outcome={"kind": "loss"})
+    platform.sync_single_player(caller_id=user.id, snapshot=snapshot)
+    saved = store.get_user(user.id)
+    assert ({"computer_finish", "challenge_finish"} & set(saved.daily["done"])) == (
+        {expected} if expected else set()
+    )
+    assert store.get_daily_seed_attempt_by_user_day(user.id, day) is None
+    assert store.get_daily_seed_result(day, user.id) is None
+    assert saved.token_balance == user.token_balance
+    platform.sync_single_player(caller_id=user.id, snapshot=snapshot)
+    assert store.get_user(user.id).daily == saved.daily
+
+
 def test_tampered_save_syncs_but_is_rejected():
     platform, store, _clock = make_platform()
     game = add_game(store, "race")
@@ -433,6 +468,7 @@ def test_tampered_save_syncs_but_is_rejected():
     assert store.get_daily_seed_attempt(start["match_id"]).status == "rejected"
     view = platform.daily_seed_today(caller_id=user.id)
     assert view["status"] == "rejected"
+    assert "challenge_finish" not in store.get_user(user.id).daily["done"]
     assert view["streak"] == {"current": 0, "best": 0}
     assert platform.daily_seed_start(caller_id=user.id)["ranked"] is False
 

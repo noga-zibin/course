@@ -30,7 +30,8 @@ PAGES = frozenset(("games", "game", "matches", "match", "chats", "calls", "store
                    "daily-seed", "streak", "leaderboard", "record", "build", "feedback",
                    "approvals", "analytics", "account", "notifications"))
 CHALLENGES = {"challenge_start", "challenge_finish", "challenge_return", "challenge_replay"}
-METRICS = {*CHALLENGES, "live", "unique", "actions", "pages", "web_funnel", *ACTIONS, *("page/" + page for page in PAGES)}
+ENGAGEMENT = CHALLENGES | {"streak_saved", "challenge_mission_finish"}
+METRICS = {*ENGAGEMENT, "live", "unique", "actions", "pages", "web_funnel", *ACTIONS, *("page/" + page for page in PAGES)}
 logger = logging.getLogger(__name__)
 
 # FastAPI runs authentication and service operations in separate worker contexts.
@@ -260,7 +261,7 @@ class Analytics:
         with self.lock:
             self._advance(self.clock())
             increment(self.counts, metric, dimensions)
-            if metric in CHALLENGES:
+            if metric in ENGAGEMENT:
                 return  # Parallel funnel metrics must not inflate the total action count.
             if metric.startswith("page/"):
                 increment(self.counts, "pages", dimensions, ("page", metric[5:]))

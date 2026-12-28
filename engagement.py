@@ -17,9 +17,9 @@ DAILY_GAME_TARGET = 2
 MISSIONS = (
     ("moves", 5, 0),
     ("games", DAILY_GAME_TARGET, 0),
-    ("computer_win", 1, 0),
+    ("computer_finish", 1, 0),
     ("people_finish", 1, 1),
-    ("people_win", 1, 1),
+    ("challenge_finish", 1, 0),
 )
 # Extra for finishing every mission in a day, to accounts whose games against
 # people were paid.
@@ -31,8 +31,7 @@ REVIVE_PRICE = 30          # three days' worth
 MAX_FREEZES = 2
 FREEZE_EVERY_DAYS = 7      # a free freeze for each week of streak
 REVIVE_WINDOW_DAYS = 3     # after the first missed day
-# A finished match shorter than this counts for nothing, so an instant resignation
-# cannot be traded between accounts.
+# A short multiplayer finish cannot be traded for rewards between accounts.
 MIN_MOVES_FOR_WIN = 4
 
 # Leaderboards: a player appears once their placement matches are done.
@@ -70,6 +69,18 @@ def roll(state: dict | None, today: dt.date) -> dict:
         state.update(week=monday, points=0, seconds=0, weekly_friends=[], social_paid=False)
     if state.get("day") != today.isoformat():
         state.update(day=today.isoformat(), progress={}, eligible_progress={}, done=[], paid=[], bonus=False, played=[])
+    elif "computer_win" in state["progress"] or "people_win" in state["progress"]:
+        # A recorded computer win also completed the match. A multiplayer win
+        # earned its historical weekly point and tokens, but is no longer a mission.
+        progress = dict(state["progress"])
+        if progress.pop("computer_win", 0):
+            progress["computer_finish"] = 1
+        progress.pop("people_win", None)
+        state["progress"] = progress
+        state["done"] = [name for name, target, _ in MISSIONS if progress.get(name, 0) >= target]
+        state["eligible_progress"] = {name: amount for name, amount in state.get("eligible_progress", {}).items()
+                                      if name != "people_win"}
+        state["paid"] = [mission for mission in state.get("paid", []) if mission != "people_win"]
     # A second lapse can occur while the first one is still revivable.
     losses = dict(state.get("other_losses", {}))
     if state["lost"] and state["lost_day"]:

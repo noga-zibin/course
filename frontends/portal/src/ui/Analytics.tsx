@@ -395,6 +395,7 @@ export function Analytics(){
     video:copyText('Video calls started'),audio:copyText('Audio calls started')};
   const metrics:Labels={live:copyText('Live users'),unique:copyText('Unique users'),actions:copyText('Actions'),
     pages:copyText('Page views'),...actions,
+    streak_saved:copyText('Streak days earned'),challenge_mission_finish:copyText('Daily Challenge missions completed'),
     challenge_start:copyText('Ranked challenge starts'),challenge_finish:copyText('Verified challenge finishes'),
     challenge_return:copyText('Consecutive daily finishes'),challenge_replay:copyText('Featured games played again')};
   for(const [id,name] of Object.entries(pages))metrics['page/'+id]=metrics.pages+' · '+name;
@@ -404,6 +405,8 @@ export function Analytics(){
     {title:metrics.actions,options:{actions:copyText('Total'),...actions}},
     {title:metrics.pages,options:{pages:copyText('Total'),...Object.fromEntries(
       Object.entries(pages).map(([id,name])=>['page/'+id,name]))}},
+    {title:copyText('Daily missions'),options:{streak_saved:metrics.streak_saved,
+      challenge_mission_finish:metrics.challenge_mission_finish}},
     {title:copyText('Daily Challenge'),options:{challenge_start:metrics.challenge_start,
       challenge_finish:metrics.challenge_finish,challenge_return:metrics.challenge_return,
       challenge_replay:metrics.challenge_replay}},

@@ -33,15 +33,25 @@ type Format = (source: string, params?: Record<string, any>) => string;
 export function missionLabel(mission: Pick<Mission, 'id' | 'target'>, format: Format): string {
   if (mission.id === 'moves') return format('Make {count} moves', {count: mission.target});
   if (mission.id === 'games') return format('Play {count} different games', {count: mission.target});
+  if (mission.id === 'computer_finish') return format('Finish a match against the computer');
+  if (mission.id === 'challenge_finish') return format('Finish today’s Daily Challenge');
   if (mission.id === 'computer_win') return format('Beat the computer');
   if (mission.id === 'people_finish') return format('Finish a multiplayer match');
   if (mission.id === 'people_win') return format('Win a multiplayer match');
   return mission.id;
 }
 
+export function streakStatusLabel(daily: DailyStatus, format: Format): string {
+  if (daily.counted_today) return format('Streak saved for today.');
+  if (daily.missions.some(mission => mission.done)) return format('Make a move today to keep your streak.');
+  return format('Complete any one mission to keep your streak.');
+}
+
 /** The line for the extra reward for finishing every mission. */
 export function bonusLabel(daily: Pick<DailyStatus, 'bonus' | 'rewards_eligible'>, format: Format): string {
-  if (daily.bonus.paid) return format('All missions done! Bonus +{count} earned.', {count: daily.bonus.reward});
+  if (daily.bonus.paid) return daily.bonus.done
+    ? format('All missions done! Bonus +{count} earned.', {count: daily.bonus.reward})
+    : format('Claimed');
   if (daily.bonus.done) return format('All missions done!');
   return daily.rewards_eligible ? format('Finish every mission for a +{count} token bonus.', {count: daily.bonus.reward})
     : format('Finish every mission to complete the day.');

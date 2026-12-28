@@ -112,7 +112,7 @@ function DrawerItem({kind,open,selected,count=0,missed=0,disabled=false}:{
   const hint=count<=0?undefined:
     kind==='chats'?[count>missed?unreadMessageLabel(count-missed):'',missed?missed+' · '+copyText('Missed'):''].filter(Boolean).join(', '):
     kind==='calls'?count+' · '+copyText('Missed'):
-    kind==='streak'?copyText('Finish one mission today to keep your streak.'):
+    kind==='streak'?copyText('Complete any one mission to keep your streak.'):
     count+' · '+copyText(kind==='matches'?'Your turn':kind==='approvals'?'Awaiting approval':'Waiting for your reply');
   const color=selected?colors.accent:colors.text;
   return <Pressable testID={`header-${kind}`} accessibilityRole="button" accessibilityLabel={label}

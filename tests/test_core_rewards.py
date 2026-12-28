@@ -394,7 +394,7 @@ def test_my_record_includes_daily_and_pass():
     assert record["daily"]["freeze_price"] == 10
     assert record["daily"]["revive_price"] == 30
     assert {mission["id"] for mission in record["daily"]["missions"]} == {
-        "moves", "games", "computer_win", "people_finish", "people_win"}
+        "moves", "games", "computer_finish", "people_finish", "challenge_finish"}
     assert record["pass"]["total"] == 11
     assert record["pass"]["claimed"] == 0
     first = record["pass"]["tiers"][0]

@@ -1,5 +1,5 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
-import {createUser,loginAs,selectDrawerItem,showFully} from './helpers';
+import {createUser,loginAs,selectDrawerItem,showFully,uniqueName} from './helpers';
 import {test,expect,type Page,type APIRequestContext} from '@playwright/test';
 
 const headers=(user:any)=>({'X-User-Id':user.id,'X-User-Password':user.password});
@@ -98,4 +98,22 @@ test('My record only fetches account data when signed in', async ({page, request
   const empty=page.getByText('No games played yet.',{exact:true});
   await showFully(empty);
   await expect(empty).toBeInViewport({ratio:1});
+});
+
+test('the streak Play shortcut starts a real match and the next move counts', async ({page, request}) => {
+  const user = await createUser(request, uniqueName('Streak mission player'));
+  await loginAs(page, user);
+  await page.goto('/portal#streak');
+  await page.getByTestId('daily-badge').click();
+  await expect(page.getByTestId('daily-streak-status')).toHaveText('Complete any one mission to keep your streak.');
+  await expect(page.getByTestId('daily-bonus')).toContainText('0/5');
+  await expect(page.getByTestId('mission-challenge_finish')).toContainText('Finish today’s Daily Challenge');
+  await page.getByTestId('mission-moves').getByRole('button', {name: 'Play', exact: true}).click();
+  await page.getByTestId('game-stage').getByRole('button', {name: 'Cell 1', exact: true}).click();
+  await expect.poll(async () => {
+    const response = await request.get('/users/me/daily', {headers: headers(user)});
+    if (!response.ok()) return -1;
+    const daily = await response.json();
+    return daily.missions.find((mission: {id: string}) => mission.id === 'moves')?.progress;
+  }).toBe(1);
 });

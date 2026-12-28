@@ -127,8 +127,8 @@ def test_shared_contract_rejects_missing_turn_and_overspending(function):
             GameLogic._validate_result(function, result, ctx)
 
 
-@pytest.mark.parametrize("moves,win_progress", [(0, 0), (3, 0), (4, 1)])
-def test_leaving_is_neither_a_mission_move_nor_the_fourth_move_for_a_win(api, moves, win_progress):
+@pytest.mark.parametrize("moves,finish_progress", [(0, 0), (3, 0), (4, 1)])
+def test_leaving_is_neither_a_mission_move_nor_the_fourth_move_for_a_finish(api, moves, finish_progress):
     alice, bob = [api.new_user(name, tokens=10) for name in ("alice", "bob")]
     game = _create_game(api, alice, END_GAME)
     match = _paid_match(api, alice, game, bob)
@@ -139,4 +139,4 @@ def test_leaving_is_neither_a_mission_move_nor_the_fourth_move_for_a_win(api, mo
     assert result["move_count"] == moves + 1
     assert api.ok("GET", "/users/me/daily", as_user=bob)["missions"] == before
     winner = api.ok("GET", "/users/me/daily", as_user=alice)
-    assert next(m["progress"] for m in winner["missions"] if m["id"] == "people_win") == win_progress
+    assert next(m["progress"] for m in winner["missions"] if m["id"] == "people_finish") == finish_progress

@@ -3928,6 +3928,9 @@ class GamePlatform:
         player = self._store.get_user(attempt.user_id)
         if player:
             self._store.put_user(replace(player, last_challenge=(day.game_id, day.seed, result.recorded_at)))
+        if match.end_reason == "finished":
+            self._record_daily(attempt.user_id, {"challenge_finish": 1}, match_id=match.id,
+                               pays=False, game_id=match.game_id)
         portal_analytics.after_commit(self._store, "challenge_finish")
         if streak.last_day == yesterday:
             portal_analytics.after_commit(self._store, "challenge_return")
@@ -4186,7 +4189,7 @@ class GamePlatform:
                                               start=match if first_save else None)
             if first_save:
                 portal_analytics.after_commit(self._store, match.effective_match_kind)
-            self._record_single_player_missions(previous, snapshot, caller_id)
+            self._record_single_player_missions(previous, match, snapshot, caller_id)
             self._record_daily_seed_result(match)
             return match
 
@@ -8183,13 +8186,16 @@ class GamePlatform:
             state["played"] = [*state.get("played", []), game_id][-200:]
         if state == user.daily and not earned:
             return
+        if not user.is_tester:
+            if state["last_day"] != before["last_day"]:
+                portal_analytics.after_commit(self._store, "streak_saved")
+            if "challenge_finish" in state["done"] and "challenge_finish" not in before["done"]:
+                portal_analytics.after_commit(self._store, "challenge_mission_finish")
         self._record_token_movement(user, earned, reason="mission_reward", match_id=match_id)
         self._store.put_user(replace(user, daily=state, token_balance=user.token_balance + earned))
 
-    def _record_match_missions(
-        self, previous: Match, match: Match, payout_order: dict[int, int | Fraction] | None,
-    ) -> None:
-        """Credit moves and, on completion, the remaining players and winners."""
+    def _record_match_missions(self, previous: Match, match: Match) -> None:
+        """Credit moves and multiplayer finishes for the remaining players."""
         people = match.effective_match_kind == "multiplayer" and not match.vacant_random_seats
         humans = [s.user_id for s in match.seats if s.kind == "human" and s.user_id]
         made: dict[str, int] = {}
@@ -8198,30 +8204,29 @@ class GamePlatform:
                 continue
             if move.made_by_user_id is not None and move.made_by_user_id in humans:
                 made[move.made_by_user_id] = made.get(move.made_by_user_id, 0) + 1
-        winners: set[str] = set()
         finishers = ()
-        if previous.status != "over" and match.status == "over" and self._enough_mission_moves(match):
-            if people:
+        finish_mission = None
+        if previous.status != "over" and match.status == "over":
+            if people and self._enough_mission_moves(match):
                 finishers = match.active_human_user_ids
-            order = ratings.result_order(match, payout_order) or {}
-            best = max(order.values(), default=0)
-            places = {index for index, place in order.items() if best and place == best}
-            # Everyone sharing first place in a match nobody else is in is not a win.
-            if len(places) < len(match.seats):
-                winners = {s.user_id for s in match.seats if s.player_index in places and s.user_id}
-        for user_id in dict.fromkeys([*made, *finishers, *winners]):
+                finish_mission = "people_finish"
+            elif match.effective_match_kind == "computer" and match.end_reason == "finished":
+                finishers = match.active_human_user_ids
+                finish_mission = "computer_finish"
+        for user_id in dict.fromkeys([*made, *finishers]):
             events: dict[str, int] = {}
             count = made.get(user_id, 0)
             others = [other for other in humans if other != user_id]
             if count:
                 events["moves"] = count
-            if people and others:
-                if user_id in finishers:
+            if user_id in finishers:
+                if finish_mission == "people_finish" and others:
                     events["people_finish"] = 1
-                if user_id in winners:
-                    events["people_win"] = 1
-            elif user_id in winners and any(s.kind == "computer" for s in match.seats):
-                events["computer_win"] = 1
+                elif finish_mission == "computer_finish" and (count or any(
+                        move.made_by_user_id == user_id and move.move != {"type": "player_left"}
+                        for move in previous.moves
+                )):
+                    events["computer_finish"] = 1
             # Tokens need every opponent to be a verified account too.
             verified = bool(others) and all(
                 (other_user := self._store.get_user(other)) is not None and other_user.linked_accounts
@@ -8242,22 +8247,30 @@ class GamePlatform:
             return True
         return sum(move.move != {"type": "player_left"} for move in match.moves) >= minimum
 
-    def _record_single_player_missions(self, previous: Match | None, snapshot: dict, caller_id: str) -> None:
-        """Progress from a synced device match. It never pays tokens: the rules ran
-        on the player's device."""
+    def _record_single_player_missions(
+        self, previous: Match | None, match: Match, snapshot: dict, caller_id: str,
+    ) -> None:
+        """Credit synced play without issuing a direct reward for a local result."""
         mine = {p["player_index"] for p in snapshot["players"] if p["kind"] == "human"}
         seen = len(previous.moves) if previous is not None else 0
-        count = sum(1 for move in snapshot["moves"][seen:] if move["player_index"] in mine)
+        count = sum(1 for move in match.moves[seen:] if move.player_index in mine)
         events = {"moves": count} if count else {}
-        outcome = snapshot.get("outcome") or {}
-        if (snapshot["match_kind"] == "computer" and snapshot["status"] == "over"
+        if (match.match_kind == "computer" and match.end_reason == "finished"
                 and (previous is None or previous.status != "over")
-                and len(snapshot["moves"]) >= engagement.MIN_MOVES_FOR_WIN
-                and outcome.get("kind") == "win" and mine.intersection(outcome["winner_indices"])):
-            events["computer_win"] = 1
+                and (count or any(move.player_index in mine for move in match.moves[:seen]))):
+            challenge = snapshot.get("dailySeed")
+            # Ranked attempts, including saves from older clients, must pass replay.
+            if self._store.get_daily_seed_attempt(match.id) is None:
+                if isinstance(challenge, dict) and challenge.get("ranked") is False:
+                    day, _ = self._daily_seed_today()
+                    if challenge.get("date") == day:
+                        record = self._store.get_daily_seed_day(day)
+                        if record is not None and not record.finalized and record.game_id == match.game_id:
+                            events["challenge_finish"] = 1
+                elif not (isinstance(challenge, dict) and challenge.get("ranked") is True):
+                    events["computer_finish"] = 1
         if events:
-            self._record_daily(caller_id, events, match_id=snapshot["id"], pays=False,
-                               game_id=snapshot["game_id"])
+            self._record_daily(caller_id, events, match_id=match.id, pays=False, game_id=match.game_id)
 
     # ---- Weekly mission points ----
 
@@ -8436,7 +8449,7 @@ class GamePlatform:
         self._store.put_match(match)
         if before is not None and match.end_reason != "rematch_declined" and (
                 len(match.moves) > len(before.moves) or before.status != match.status):
-            self._record_match_missions(before, match, payout_order)
+            self._record_match_missions(before, match)
         if match.status == "over" and (finish_previous is None or finish_previous.status != "over"):
             self._record_match_finish(match)
         return match

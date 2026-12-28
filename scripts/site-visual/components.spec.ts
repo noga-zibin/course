@@ -276,7 +276,7 @@ for(const [mode,text] of Object.entries({
   switch:'If you switch, you may lose access',unlink:'Linked logins',edit:'Edit profile',
   unavailable:'Shop temporarily unavailable.',
   visitor:'Log in to see your achievements.',records:'Loading…',seed:'Loading today’s challenge…',
-  counted:'Today counts toward your streak',streak:'Finish one mission today',
+  counted:'Streak saved for today.',streak:'Complete any one mission',
   roster:'Remove',invites:'Invited',entry:'Match code or link',rating:'Did you enjoy Tic-tac-toe?',permissions:'notifications are blocked',
   inbox:'Load more notifications',sharing:'You allowed BuildPlay','sharing-error':'Could not access AI preferences',
   'undo-offline':'Connect to the internet to update account deletion.',

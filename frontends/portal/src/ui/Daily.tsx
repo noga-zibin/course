@@ -5,7 +5,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {AppState, Pressable, StyleSheet, View} from 'react-native';
 import {copyText, playerText} from '../platform/i18n';
 import {getItem, setItem} from '../platform/storage';
-import {type DailyStatus, type Leaderboard, type WeeklyBoard, WELCOME_BACK_SHOWN_KEY, bonusLabel, canBuyFreeze, canRevive, missionLabel, reviveLabel, shouldShowWelcomeBack, standing} from '../core/daily';
+import {type DailyStatus, type Leaderboard, type WeeklyBoard, WELCOME_BACK_SHOWN_KEY, bonusLabel, canBuyFreeze, canRevive, missionLabel, reviveLabel, shouldShowWelcomeBack, standing, streakStatusLabel} from '../core/daily';
 import {Button, Card, Choices, Copy, Dialog, Row, Title, colors, usePendingAction} from './components';
 import {useApp} from './context';
 
@@ -38,7 +38,7 @@ function useAnswer<T>(path: string | null, refreshInForeground = false) {
 
 /** Shows mission progress and opens the daily streak controls. */
 export function DailyBadge({onBalanceChanged}: {onBalanceChanged: (balance: number) => void}) {
-  const {p, run} = useApp();
+  const {p, run, navigate, showSelectedMatch} = useApp();
   const {value: daily, set, reload} = useAnswer<DailyStatus>(p.account ? '/users/me/daily' : null, true);
   const [open, setOpen] = useState(false);
   const {pending, perform} = usePendingAction();
@@ -61,6 +61,21 @@ export function DailyBadge({onBalanceChanged}: {onBalanceChanged: (balance: numb
   if (!daily) return null;
   const social = daily.weekly_social;
   const finished = daily.missions.filter(mission => mission.done).length;
+  const unfinished = daily.missions.filter(mission => !mission.done);
+  const quickMission = unfinished.find(mission => mission.id !== 'people_finish') ?? unfinished[0];
+  const playMission = () => {
+    if (quickMission?.id === 'moves' || quickMission?.id === 'computer_finish') {
+      return perform(() => run(async () => {
+        const match = await p.actions.startBundledPractice({humans: 1, computers: 1, computerDifficulty: 'easy'});
+        if (match) {
+          setOpen(false);
+          showSelectedMatch(match.id, match.invite_code);
+        }
+      }));
+    }
+    setOpen(false);
+    navigate(quickMission?.id === 'challenge_finish' ? 'daily-seed' : 'games');
+  };
   const buy = (what: 'freeze' | 'revive') => perform(() => run(async () => {
     const updated: DailyStatus = await p.actions.request('POST', `/users/me/daily/${what}`, {});
     set(updated);
@@ -75,25 +90,27 @@ export function DailyBadge({onBalanceChanged}: {onBalanceChanged: (balance: numb
       onPress={() => { reload(); setOpen(true); }}
       style={({pressed}) => [styles.flame, daily.counted_today && styles.flameLit, pressed && {opacity: 0.7}]}>
       <Copy style={{fontWeight: '800', color: daily.counted_today ? colors.ink : colors.text}}>
-        {copyText('Daily missions')} · {`${daily.streak === 0 && daily.lost_streak > 0 ? '💔' : '🔥'} ${daily.streak}  ·  ${finished}/${daily.missions.length}`}
+        {copyText('Daily missions')} · {`${daily.streak === 0 && daily.lost_streak > 0 ? '💔' : '🔥'} ${daily.streak}`}
       </Copy>
     </Pressable>
     <Dialog visible={open} title={copyText('Daily missions')} onClose={() => setOpen(false)}>
       <Copy testID="daily-streak" style={{fontWeight: '800', fontSize: 22}}>{`🔥 ${copyText('{count}-day streak', {count: daily.streak})}`}</Copy>
-      <Copy muted small>{daily.counted_today ? copyText('Today counts toward your streak.')
-        : finished > 0 ? copyText('Make a move today to keep your streak.')
-        : copyText('Finish one mission today to keep your streak.')}</Copy>
+      <Copy testID="daily-streak-status" style={{fontWeight: '700'}}>{streakStatusLabel(daily, copyText)}</Copy>
       {daily.missions.map(mission => <View key={mission.id} testID={`mission-${mission.id}`} style={{gap: 4}}>
         <Row style={{justifyContent: 'space-between', flexWrap: 'nowrap'}}>
           <Copy style={{flexShrink: 1}}>{`${mission.done ? '✅ ' : ''}${missionLabel(mission, copyText)}`}</Copy>
-          <Copy small muted>{`${mission.progress}/${mission.target}${mission.reward && daily.rewards_eligible ? `  ·  +${mission.reward} ✦` : ''}`}</Copy>
+          <Row style={{flexShrink: 0}}>
+            <Copy small muted>{`${mission.progress}/${mission.target}${mission.reward && daily.rewards_eligible ? `  ·  +${mission.reward} ✦` : ''}`}</Copy>
+            {mission === quickMission && <Button compact secondary testID="daily-mission-play" disabled={pending}
+              onPress={playMission}>{copyText('Play')}</Button>}
+          </Row>
         </Row>
         <View style={styles.track}><View style={[styles.fill, {width: `${Math.round(100 * mission.progress / mission.target)}%`}]}/></View>
       </View>)}
       <View testID="daily-bonus" style={[styles.bonus, daily.bonus.done && styles.bonusDone]}>
-        <Copy style={{fontWeight: '700'}}>{`🎁 ${bonusLabel(daily, copyText)}`}</Copy>
+        <Copy style={{fontWeight: '700'}}>{`🎁 ${finished}/${daily.missions.length} · ${bonusLabel(daily, copyText)}`}</Copy>
       </View>
-      <Copy small muted>{copyText('Wins and finishes count after 4 total moves. Stay until the end to earn credit.')}</Copy>
+      <Copy small muted>{copyText('Multiplayer finishes count after 4 total moves. Stay until the end to earn credit.')}</Copy>
       {social && <View testID="weekly-social" style={[styles.bonus, {gap: 6}, social.paid && styles.bonusDone]}>
         <Copy style={{fontWeight: '700'}}>{`🤝 ${copyText('Weekly social challenge')}`}</Copy>
         <Row style={{justifyContent: 'space-between', flexWrap: 'nowrap'}}>
@@ -124,8 +141,7 @@ export function DailyBadge({onBalanceChanged}: {onBalanceChanged: (balance: numb
     <Dialog visible={welcomeOpen} title={copyText('Welcome back!')} onClose={dismissWelcome}>
       {daily.streak > 0 && <>
         <Copy testID="welcome-back-streak" style={{fontWeight: '800', fontSize: 22}}>{`🔥 ${copyText('{count}-day streak', {count: daily.streak})}`}</Copy>
-        <Copy muted small>{daily.counted_today ? copyText('Today counts toward your streak. Nice — you showed up.')
-          : copyText('Finish one mission today to keep your streak.')}</Copy>
+        <Copy muted small>{streakStatusLabel(daily, copyText)}</Copy>
       </>}
       {daily.lost_streak > 0 && <Copy testID="welcome-back-revive" style={{fontWeight: '700'}}>
         {`${reviveLabel(daily, copyText)} ${copyText('Revive it for {price} tokens in My Streak.', {price: daily.revive_price})}`}</Copy>}

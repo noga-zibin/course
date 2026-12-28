@@ -1,7 +1,7 @@
 import {reward} from './achievementLabels';
 import React, {useEffect, useState} from 'react';
 import {View} from 'react-native';
-import type {DailyStatus} from '../core/daily';
+import {streakStatusLabel, type DailyStatus} from '../core/daily';
 import type {RecordData} from '../core/feature-bundle';
 import {copyText} from '../platform/i18n';
 import {Button, Card, Copy, Row, Title, colors} from './components';
@@ -31,8 +31,7 @@ export function ActivityWeek({daily}:{daily:DailyStatus}) {
         </View>;
       })}
     </Row>
-    <Copy small muted>{copyText('Best streak: {best}',{best:daily.best_streak})} · {daily.counted_today
-      ?copyText('Today counts toward your streak.'):copyText('Finish one mission today to keep your streak.')}</Copy>
+    <Copy small muted>{copyText('Best streak: {best}',{best:daily.best_streak})} · {streakStatusLabel(daily, copyText)}</Copy>
   </View>;
 }
 

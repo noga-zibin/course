@@ -795,7 +795,7 @@ export function LocalMatches() {
   useEffect(()=>setPassSetup(false),[p.baseUrl,p.account?.id]);
   const start=async(computers:number,computerDifficulty?:ComputerDifficulty,names?:string[])=>{
     if(!p.account&&!localOnly){openAccount();return;}
-    const match=await p.actions.startPractice('bundled-tictactoe',{humans:2-computers,computers,computerDifficulty,names,
+    const match=await p.actions.startBundledPractice({humans:2-computers,computers,computerDifficulty,names,
       humanSeat:computers?Math.floor(Math.random()*2):0});
     setPassSetup(false);
     showSelectedMatch(match.id,match.invite_code);
