@@ -310,6 +310,11 @@ test('phone game details keep the rules and all play modes reachable',async({pag
   expect(onlineBounds!.y).toBeGreaterThanOrEqual(computerBounds!.y+computerBounds!.height);
   await page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true}).scrollIntoViewIfNeeded();
   await expect(page.getByTestId('play-pass')).toBeInViewport();
+  const computerAction=computer.getByRole('button');
+  const inviteAction=multiplayer.getByRole('button');
+  await showFully(inviteAction);
+  await expect(computerAction).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('phone-game-computer-and-multiplayer.png')});
   for(const mode of ['computer','online','pass','random','community']){
     const action=page.getByTestId('play-'+mode).getByRole('button');
     await action.scrollIntoViewIfNeeded();
