@@ -21,11 +21,13 @@ export function presentationSource(code: string, message: unknown, localState: J
 // A separate one-shot call with selected outgoing-player view fields only.
 export function localFeedbackSource(code: string, input: LocalFeedbackInput): string {
   if (code.length > 200_000) throw new Error('Presentation source exceeds its size limit');
+  // Parse JSON inside the VM so selected field names keep their JSON semantics.
+  const encodedInput = json(json(input));
   return `Math.random=()=>{throw new Error('Presentation cannot use randomness')};Date=undefined;
 ${code}
 ;(()=>{
   if (typeof gameUI.localTurnFeedback !== 'function') return 'null';
-  const result = gameUI.localTurnFeedback(${json(input)});
+  const result = gameUI.localTurnFeedback(JSON.parse(${encodedInput}));
   if (!result || typeof result !== 'object' || Array.isArray(result)) return 'null';
   const entries = Object.entries(result);
   if (entries.length > 8) return 'null';

@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { PortalStore } from '../src/core';
 import { localFeedbackSource, presentationSource, rulesSource } from '../src/game/runtimeSource';
+import { localFeedbackInput } from '../src/game/localProjectionFeedback';
 import { AccountRepository } from '../src/core/repository';
 import { redactedArchive } from '../src/core/redaction';
 import { setLocale, localizeGame, gameTexts, getDirection, t } from '../src/platform/i18n';
@@ -1509,6 +1510,20 @@ test('local branch feedback runs once per eligible accepted human turn and keeps
     assert.equal(store.actions.localTurnFeedback(),null);
     assert.equal(calls.length,2);
   } finally { restore(); }
+});
+
+test('projection feedback preserves selected field names in the presentation runtime', () => {
+  const input = localFeedbackInput({
+    when_move:{cell:0}, after:{['__proto__']:['item']},
+  }, {cell:0}, 0, 1, {}, {item:'outgoing'});
+  assert.ok(input);
+  const ui = `const gameUI = {
+    localTurnFeedback({after}) {
+      return Object.hasOwn(after, '__proto__') ? {item:after['__proto__']} : null;
+    }
+  };`;
+  const result = vm.runInNewContext(localFeedbackSource(ui, input), {}, {timeout:100});
+  assert.deepEqual(JSON.parse(result), {item:'outgoing'});
 });
 
 test('projection feedback uses a bounded scalar result and never runs in ordinary presentation', () => {
