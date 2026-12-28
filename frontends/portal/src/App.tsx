@@ -106,6 +106,8 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
   const fittedBoard=boardVisible&&!p.selectedMatch?.awaitingHandoff;
   const [feedbackId,setFeedbackId]=useState('');
   const [tournament,setTournament]=useState<TournamentLink|null>(null);
+  const [loadedTournament,setLoadedTournament]=useState<{target:TournamentLink;id?:string}>();
+  const tournamentId=tournament?.edition??(loadedTournament?.target===tournament?loadedTournament?.id:undefined);
   const loginRequired=sessionRequired&&!tournament&&!p.selectedMatch?.tournament_id;
   // A board link can briefly render the cached Matches list during loading.
   // Only a visit to the list itself should acknowledge those turn labels.
@@ -513,29 +515,37 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
       guard();
     }
   };
-  const notificationDelivery = useNotificationDelivery(p, async raw=>{
+  const notificationDelivery = useNotificationDelivery(p, async (raw,id)=>{
+    const scope=notificationScope.current;
     await openNotificationUrl(raw);
-    if(notificationTarget(raw,p.baseUrl)?.kind==='chat')setInbox(false);
+    if(scope!==notificationScope.current)return;
+    setInbox(false);
+    setNotificationBanner(current=>id&&current?.id===id?null:current);
   }, setNotice, localOnly);
   const destinationVisible=!publicPage&&!account&&!inbox&&!matchMenuOpen&&!call&&!incomingCall&&!p.notificationPromptReady;
   const visibleMatch=p.selectedMatch;
   const matchDestinationId=destinationVisible&&!matchChatFullscreen&&p.replayIndex===null&&visibleMatch&&
-    !visibleMatch.localMode&&(visibleMatch.status==='waiting_for_players'||p.game?.id===visibleMatch.game_id&&p.game.version===visibleMatch.game_version)
+    !visibleMatch.localMode&&(visibleMatch.tournament_id||visibleMatch.status==='waiting_for_players'||p.game?.id===visibleMatch.game_id&&p.game.version===visibleMatch.game_version)
     ?visibleMatch.id:null;
   const matchInviteCode=visibleMatch?.invite_code;
   const visitedMatchNotification=useCallback((item:InAppNotification)=>
     Boolean(matchDestinationId&&notificationIsForMatch(item,matchDestinationId,matchInviteCode,p.baseUrl)),
   [matchDestinationId,matchInviteCode,p.baseUrl]);
+  const bracketDestinationId=destinationVisible&&!visibleMatch?tournamentId:undefined;
+  const notificationAtDestination=useCallback((item:InAppNotification)=>{
+    if(visitedMatchNotification(item))return true;
+    if(!bracketDestinationId||!(item.tournament_starts_at||item.match_id)||item.event==='announcement')return false;
+    const target=notificationTarget(item.url,p.baseUrl);
+    return target?.kind==='tournament'&&target.edition===bracketDestinationId;
+  },[visitedMatchNotification,bracketDestinationId,p.baseUrl]);
   useReadNotifications(p,matchDestinationId?visitedMatchNotification:null);
   const openNotification = async (item: InAppNotification) => {
     const scope=notificationScope.current;
     await openNotificationUrl(item.url);
     if(scope!==notificationScope.current)return;
-    // The inbox card displays the retry message. A second banner behind
-    // the modal would remain visible after dismissing it.
+    setNotificationBanner(current=>current?.id===item.id?null:current);
     await p.actions.readNotification(item.id,inbox?'inline':'global');
-    if(scope!==notificationScope.current)return;
-    setInbox(false); setNotificationBanner(current=>current?.id===item.id?null:current);
+    if(scope===notificationScope.current)setInbox(false);
   };
   useEffect(() => {
     setInbox(false); setNotificationBanner(null);setCallInvite(null);
@@ -568,10 +578,10 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
     const isCall=(item:InAppNotification)=>item.event==='audio'||item.event==='video';
     const ringing=fresh.find(item=>isCall(item)&&Date.now()-Date.parse(item.created_at)<180_000);
     if(ringing&&!call&&!incomingCall)setCallInvite({url:ringing.url,scope:chatScope,notificationId:ringing.id});
-    const update=fresh.find(item=>!isCall(item) && item.event !== 'feedback' && !visitedMatchNotification(item));
+    const update=fresh.find(item=>!isCall(item) && item.event !== 'feedback' && !notificationAtDestination(item));
     if (!initial && update) setNotificationBanner(update);
-    else setNotificationBanner(current=>current&&!visitedMatchNotification(current)&&p.notifications.some(item=>item.id===current.id)?current:null);
-  }, [p.notifications,p.notificationsReady,visitedMatchNotification]);
+    else setNotificationBanner(current=>current&&!notificationAtDestination(current)&&p.notifications.some(item=>item.id===current.id)?current:null);
+  }, [p.notifications,p.notificationsReady,notificationAtDestination]);
   useEffect(() => {
     if (p.selectedMatch || publicPage || matchMenuOpen || account || inbox || !p.notificationPrompt || p.notificationPromptReady || !notificationDelivery.status) return;
     let active = true;
@@ -859,7 +869,7 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
   // Keep the dismissible in-app alert alongside the red unread-count icon.
   // Do not remove this alert without explicit approval from Yoav Zibin, including in response to pending bug reports.
   const bannerBelowBoard=boardVisible&&!!notificationBanner;
-  const banner=notificationBanner&&!inbox&&!account&&!matchMenuOpen&&!incomingCall&&!call&&
+  const banner=notificationBanner&&!notificationAtDestination(notificationBanner)&&!inbox&&!account&&!matchMenuOpen&&!incomingCall&&!call&&
     <View pointerEvents="box-none" style={bannerBelowBoard
       ? {marginHorizontal:12,marginVertical:4,alignItems:'center'}
       : {position:'absolute',top:headerHeight+insets.top+tournamentBannerHeight+8,left:12,right:12,zIndex:10,alignItems:'flex-end'}}>
@@ -980,7 +990,7 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
     {!destinations || !p.ready || loadingInvite || loadingMatchLink ? <View style={s.loading}><ActivityIndicator size="large" color={colors.accent}/><Copy muted>{loadingInvite?copyText('Loading match invitation…'):copyText("Loading BuildPlay…")}</Copy></View>
       : MatchStage ? <MatchStage boardPendingCueVisible={boardPendingCueVisible&&!loginRequired} focused={Platform.OS==='web'&&matchFocused} openChat={openMatchChat} chat={matchChat} chatFullscreen={Boolean(matchChat)&&matchChatFullscreen} closeChat={closeMatchChat} invitePrompt={Boolean(pendingInvite&&invitePreview?.usable)} menuOpen={boardVisible&&matchMenuOpen} onCloseMenu={onCloseMatchMenu} detailsOpen={matchDetailsOpen} onCloseDetails={onCloseMatchDetails} menuHeader={drawerItems} menuExtras={extras} menuFooter={trustedItems} history={history} onMenuDismissed={menuDismissed}/>
       : tournament ? <TournamentPage key={tournamentPath(tournament.id,tournament.edition,tournament.tier)} target={tournament}
-          watch={code=>void run(()=>openInvite(code))} onChange={personalTournaments.refresh}/>
+          watch={code=>void run(()=>openInvite(code))} onChange={personalTournaments.refresh} onEdition={setLoadedTournament}/>
       : screen==='games' ? p.selectedGameId ? <destinations.GameDetail viewportHeight={Math.max(0,detailViewportHeight-2*detailPadding)} /> : <destinations.Catalog viewport={catalogViewport} onAgent={p.personalAgent&&p.account?()=>setAgent({scope:chatScope,discovery:true}):undefined} />
       : Calls ? <Calls key={chatScope} readable={destinationVisible} onCall={enterCall} onMessage={openConversation}/>
       : Store ? <Store key={chatScope}/>
@@ -1035,7 +1045,8 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
     <PageLayout toolbar={loginRequired?null:toolbar(pageNavigation)} page={page} hidePageTitle={Boolean(tournament)} scrollRef={content} catalog={catalogViewport} overlays={overlays}
       headerHeight={loginRequired||matchFocused||matchChatFullscreen||threadHeader?0:headerHeight}
       topBanner={!loginRequired&&<TournamentReminder data={personalTournaments}
-        selected={p.selectedMatch} onHeight={setTournamentBannerHeight} openTournament={(code,tier,id)=>context.openTournament?.(code,tier,id)}
+        matchId={p.selectedMatch?.id} tournamentId={p.selectedMatch?undefined:tournamentId}
+        onHeight={setTournamentBannerHeight} openTournament={(code,tier,id)=>context.openTournament?.(code,tier,id)}
         openMatch={code=>void run(()=>openInvite(code))} openMatches={()=>navigate('matches')}/>}
       matchBoard={boardVisible} matchChat={Boolean(matchChat)}
       callHeight={call?.owner===chatScope?callControlsHeight:0}>

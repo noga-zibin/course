@@ -283,10 +283,9 @@ test('five entrants play a three-day Tic-tac-toe tournament and receive prizes',
     await goToTournament.click();
     const tournamentPage=starterPage.getByTestId('tournament-page');
     await expect(tournamentPage).toBeVisible();
-    await expect(reminder).toBeVisible();
+    await expect(reminder).toHaveCount(0);
     const countdown=tournamentPage.getByTestId('tournament-summary').getByTestId('tournament-countdown');
     await expect(countdown).toHaveText('Starts in 00:02:00');
-    await expect(reminder.getByTestId('tournament-countdown')).toHaveText('Starts in 00:02:00');
     await starterPage.clock.setFixedTime(new Date('2026-12-15T16:59:50Z'));
     await expect(countdown).toHaveText('Starts in 00:00:10');
     await starterPage.clock.setFixedTime(new Date('2026-12-15T16:59:51Z'));
@@ -361,6 +360,7 @@ test('five entrants play a three-day Tic-tac-toe tournament and receive prizes',
     await spectator.reload();
     await tree.getByRole('button',{name:'Watch match',exact:true}).click();
     await expect(spectator.getByTestId('game-stage')).toBeVisible();
+    await expect(openingPlayer.getByTestId('tournament-reminder')).toHaveCount(0);
     const first=await play(openingMatch);
     await advance('2026-12-15T17:00:10Z');
 

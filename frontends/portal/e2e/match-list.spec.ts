@@ -62,6 +62,36 @@ test('the phone tournament reminder confirms check-in before the list refreshes'
   }
 });
 
+test('the tournament countdown hides on its bracket and returns when the player leaves',async({page,request})=>{
+  await stubAccountCatalog(page.context());
+  await loginAs(page,await createUser(request,uniqueName('Tournament player')));
+  const start=new Date(Date.now()+110_000).toISOString();
+  const pair={players:['Player','Opponent'],winner:null,yours:true,games:[]};
+  const tournament={id:'a'.repeat(32),code:'test-game',name:'Test tournament',tier:'regular',status:'playing',
+    entrant_count:10,minimum:10,entry_tokens:0,start,entered:true,rounds:[{start,pairs:[pair]}]};
+  await page.route('**/storage/capabilities',route=>route.fulfill({json:{personal_tournaments:true}}));
+  await page.route(url=>url.pathname==='/v2/users/me/tournaments',route=>route.fulfill({json:{
+    active:[{...tournament,next_start:start,next_match:{round:1,start,players:pair.players},current_match:null,matches:[]}],
+    items:[],next_cursor:null,
+  }}));
+  await page.route(url=>url.pathname==='/tournaments/test-game',route=>route.fulfill({json:tournament}));
+  await page.goto('/portal');
+  const reminder=page.getByTestId('tournament-reminder');
+  const countdown=reminder.getByTestId('tournament-countdown');
+  await expect(countdown).toBeVisible();
+  await reminder.getByRole('button',{name:'Go to tournament'}).click();
+  const summary=page.getByTestId('tournament-summary');
+  await expect(summary.getByTestId('tournament-countdown')).toBeVisible();
+  await expect(reminder).toHaveCount(0);
+  await page.goBack();
+  await expect(countdown).toBeVisible();
+
+  // The current-bracket link only learns its edition from the server.
+  await page.goto('/tournament/test-game?tier=regular');
+  await expect(summary.getByTestId('tournament-countdown')).toBeVisible();
+  await expect(reminder).toHaveCount(0);
+});
+
 test('list Leave previews settlement before confirmation and finished Delete preserves the opponent match',async({page,request,browser,baseURL},info)=>{
   test.setTimeout(60000);
   const host={id:`paid-${info.project.name}-${info.retry}-alice`,password:'paid-match-test-wallet'},guest={id:`paid-${info.project.name}-${info.retry}-bob`,password:'paid-match-test-wallet'};

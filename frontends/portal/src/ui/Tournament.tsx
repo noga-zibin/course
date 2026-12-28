@@ -253,10 +253,12 @@ export function FirstRoundNotice({finalized,bye,scheduled}:{
     'If more players join, it could change whether you play in Round 1. You’ll know for sure when the bracket is finalized one hour before the tournament starts.')}</Copy>;
 }
 
-export function TournamentPage({target,watch,onChange}:{target:TournamentLink;watch:(code:string)=>void;onChange:()=>void}) {
+export function TournamentPage({target,watch,onChange,onEdition}:{target:TournamentLink;watch:(code:string)=>void;
+  onChange:()=>void;onEdition?:(edition:{target:TournamentLink;id?:string})=>void}) {
   const {p,openAccount,run,notifyStatus}=useApp();
   const {width}=useWindowDimensions();
   const [row,setRow]=useState<Tournament>();
+  useEffect(()=>{onEdition?.({target,id:row?.id});},[target,row?.id,onEdition]);
   const [error,setError]=useState('');
   const [confirm,setConfirm]=useState(false);
   const [joining,setJoining]=useState(false);

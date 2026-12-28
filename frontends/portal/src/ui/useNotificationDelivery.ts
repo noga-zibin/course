@@ -17,7 +17,7 @@ export interface NotificationDelivery {
 }
 
 /** Each registration owns the credentials and API origin it was created with. */
-export function useNotificationDelivery(p: Portal, onOpen: (url: string) => Promise<void>, onError: (message: string) => void, disabled = false): NotificationDelivery {
+export function useNotificationDelivery(p: Portal, onOpen: (url: string, id?: string) => Promise<void>, onError: (message: string) => void, disabled = false): NotificationDelivery {
   const [status, setStatus] = useState<DeliveryStatus | null>(null), [busy, setBusy] = useState(false);
   const current = useRef<Manager | null>(null), latest = useRef(p), open = useRef(onOpen), error = useRef(onError), permission = useRef(status);
   useEffect(() => {permission.current = status;}, [status]);
@@ -35,7 +35,7 @@ export function useNotificationDelivery(p: Portal, onOpen: (url: string) => Prom
       request: (method, path, body) => api.request(method, path, body, account),
       onForeground: () => {if (stillCurrent()) void latest.current.actions.refreshNotifications().catch(() => {});},
       onOpen: payload => {if (stillCurrent() && payload.url) void (async () => {
-        await open.current(payload.url!);
+        await open.current(payload.url!,payload.notification_id);
         if (!stillCurrent()) return;
         if (payload.notification_id) await latest.current.actions.readNotification(payload.notification_id);
         if (stillCurrent()) await latest.current.actions.refreshNotifications();

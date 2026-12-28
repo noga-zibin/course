@@ -2882,6 +2882,11 @@ def test_regular_tournament_notice_late_entry_and_token_payout(store, monkeypatc
         platform.run_due_jobs()
         row = store.raw_get(ref)
         if round_index < 2:
+            for pair in row["rounds"][round_index]["pairs"]:
+                for eliminated in set(pair["players"]) - {pair["winner"]}:
+                    shortcut, = personal(eliminated)
+                    assert shortcut["id"] == edition
+                    assert shortcut["current_match"] is shortcut["next_match"] is shortcut["next_start"] is None
             now = row["rounds"][-1]["start"]
 
     platform.run_due_jobs()

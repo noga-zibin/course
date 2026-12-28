@@ -131,8 +131,8 @@ const matchResults:Record<string,string>={
 };
 
 function timestamp(iso?:string|null) {return iso?Date.parse(iso):Infinity;}
-export function TournamentReminder({data,selected,openTournament,openMatch,openMatches,onHeight}:{
-  data:PersonalTournaments; selected?:{id:string;status:string}|null;
+export function TournamentReminder({data,matchId,tournamentId,openTournament,openMatch,openMatches,onHeight}:{
+  data:PersonalTournaments; matchId?:string; tournamentId?:string;
   openTournament:(code:string,tier:TournamentTier,id:string)=>void;
   openMatch:(code:string)=>void; openMatches:()=>void; onHeight:(height:number)=>void;
 }) {
@@ -148,7 +148,11 @@ export function TournamentReminder({data,selected,openTournament,openMatch,openM
   },[needsClock]);
   const reminders=rows.filter(row=>{
     const match=row.current_match;
-    if(match&&selected?.id===match.id&&selected.status==='over')return false;
+    if(match&&match.id===matchId)return false;
+    // Check-in and countdowns are already on the bracket. A checked-in or
+    // live match still has its own destination.
+    const opensMatch=match?.status==='ongoing'||match?.checked_in;
+    if(row.id===tournamentId&&!opensMatch)return false;
     if(match?.status==='ongoing')return true;
     if(match)return now<timestamp(match.ready_by);
     return timestamp(row.next_start)-now<=startsSoonMs;
