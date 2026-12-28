@@ -80,6 +80,10 @@ for(const fault of ['quota','cleanup-denied'] as const)test(`${fault}: cache fai
     const shared=Object.fromEntries(Object.keys(localStorage).filter(key=>key.startsWith('buildplay.shared.v1.')).map(key=>[key,localStorage.getItem(key)]));
     const credentials=Object.fromEntries(Object.keys(localStorage).filter(key=>/^game-platform\.(?:accounts|current-account)\./.test(key)).map(key=>[key,localStorage.getItem(key)]));
     const write=Storage.prototype.setItem,remove=Storage.prototype.removeItem;
+    (window as any).__restoreAccountStorage=()=>{
+      Storage.prototype.setItem=write;
+      Storage.prototype.removeItem=remove;
+    };
     (window as any).__quotaDeniedWrites=0;
     (window as any).__permissionDeniedWrites=0;
     (window as any).__deniedCacheRemovals=0;
@@ -171,6 +175,20 @@ for(const fault of ['quota','cleanup-denied'] as const)test(`${fault}: cache fai
     expect(await page.evaluate(()=>localStorage.getItem('game-platform.i18n-bundle.v1:quota-cleanup'))).toBe(JSON.stringify({recoverable:'old translation download'}));
   }
   expect(await sharedSaves(page)).toEqual(original.shared);expect(await credentialSaves(page)).toEqual(original.credentials);
-  await expect(page.getByText('Online · pending saves: 1. Saved locally · waiting to sync',{exact:true})).toBeInViewport({ratio:1});
+  const blocked=page.getByText('Online · pending saves: 1. Device storage is blocking sync. Your saved items are still on this device.',{exact:true});
+  await expect(blocked).toBeInViewport({ratio:1,timeout:30000});
   await page.screenshot({path:info.outputPath(`${fault}-game-detail-with-full-storage.png`),fullPage:true});
+
+  // Restore the ability to write the durable upload snapshot. The queued
+  // local turn must reach the server without a reload or another game move.
+  await page.evaluate(()=>(window as any).__restoreAccountStorage());
+  const localId=Object.values(original.shared).flatMap(value=>Object.values(JSON.parse(value!).local))
+    .find((saved:any)=>saved.move_count===1 && saved.cloud_pending) as {id:string};
+  await expect.poll(async()=>{
+    const saved=await request.get(`/matches/${localId.id}`,{
+      headers:{'X-User-Id':user.id,'X-User-Password':user.password},
+    });
+    return saved.ok() ? (await saved.json()).single_player_state?.move_count : null;
+  },{timeout:35000}).toBe(1);
+  await expect(page.getByText(/pending saves: 1\./)).toHaveCount(0);
 });

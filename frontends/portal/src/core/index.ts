@@ -59,7 +59,7 @@ export { t } from '../platform/i18n';
 
 const queuedMoveMessage = 'Action saved on this device. It will sync after reconnecting.';
 const queuedBusyMoveMessage = 'The server is busy. Your move is saved and will retry automatically.';
-const initial = (): PortalState => ({ pendingLink: null, attentionCounts: null, chatDrafts:[], savedAddressBook: undefined, sendingMoveIds: [], retryingMatchIds: [], blockedReactionMatchIds: [], creatingMatchIds: [], deletingMatchIds: [], matchDeletion: null, ready: false, baseUrl: '', account: null, accounts: [], profile: null, deletionUpdating: false, profiles: {}, authConfig: {}, games: [], popularGames: [], recentGames: [], gameCategories: [], categoryGames: {}, myMatches: [], matchGames: {}, savedGames: [], savedGamesReady: false, recentGamesReady: false, catalogRowsReady: false, matchIndexReady: false, matchCursors:undefined, notificationsReady: false, notifications: [], notificationCursor: null, unreadNotifications: 0, notificationPrompt: false, creationReminder: false, notificationPromptReady: false, localMatches: [], selectedMatch: null, matchLinkLoading: false, selected: null, selectedGame: null, game: null, selectedGameId: null, selectedGameLoading: false, history: null, replayIndex: null, pending: 0, conflicts: {}, network: isOnline(), loading: false, statusMessage: '', error: null, storageError: null, locale: 'en', query: '', cursors: {} });
+const initial = (): PortalState => ({ pendingLink: null, attentionCounts: null, chatDrafts:[], savedAddressBook: undefined, sendingMoveIds: [], retryingMatchIds: [], blockedReactionMatchIds: [], creatingMatchIds: [], deletingMatchIds: [], matchDeletion: null, ready: false, baseUrl: '', account: null, accounts: [], profile: null, deletionUpdating: false, profiles: {}, authConfig: {}, games: [], popularGames: [], recentGames: [], gameCategories: [], categoryGames: {}, myMatches: [], matchGames: {}, savedGames: [], savedGamesReady: false, recentGamesReady: false, catalogRowsReady: false, matchIndexReady: false, matchCursors:undefined, notificationsReady: false, notifications: [], notificationCursor: null, unreadNotifications: 0, notificationPrompt: false, creationReminder: false, notificationPromptReady: false, localMatches: [], selectedMatch: null, matchLinkLoading: false, selected: null, selectedGame: null, game: null, selectedGameId: null, selectedGameLoading: false, history: null, replayIndex: null, pending: 0, blockedSaves: 0, syncingSaves: false, saveSyncIssue: null, conflicts: {}, network: isOnline(), loading: false, statusMessage: '', error: null, storageError: null, locale: 'en', query: '', cursors: {} });
 const listPaths: Record<ListKind, string> = { games: '/games', myMatches: '/matches', savedGames: '/users/me/saved-games' };
 type ListFormat = 'paged' | 'array';
 function sameTurn(previous: Match | null, current: Match | null | undefined) {
@@ -186,6 +186,7 @@ export class PortalStore {
   private offlineDownloadScope = '';
   private offlineDownloadAfter = 0;
   private syncPromise: Promise<void> | null = null;
+  private pendingSaveAttempt?: {generation: number; promise: Promise<void>; retryAfter: number};
   private attentionRequest = 0;
   private notificationPromise: Promise<void> | null = null;
   private deliveredChatNotifications=new Set<string>();
@@ -354,9 +355,18 @@ export class PortalStore {
       if (/^\/users\/[^/?]+$/.test(path) && value?.id) profiles[value.id] = value;
       else if (path.startsWith('/users?ids=') && Array.isArray(value)) for (const profile of value) if (profile?.id) profiles[profile.id] = profile;
     }
+    let pending = (data.chatDrafts ?? []).filter(row => !row.error).length;
+    let blockedSaves = 0;
+    const countMatchSaves = (id: string, count: number) => {
+      pending += count;
+      if (data.conflicts[id]) blockedSaves += count;
+    };
+    for (const [id, queue] of Object.entries(data.queues)) countMatchSaves(id, queue.length);
+    for (const match of Object.values(data.local)) if (needsCloudSave(match)) countMatchSaves(match.id, 1);
+    for (const id of Object.keys(data.creations || {})) countMatchSaves(id, 1);
     this.patch({chatDrafts:data.chatDrafts??[],matchGames:this.downloadedGameNames(),profiles:{...profiles,...this.state.profiles},
       ...(this.state.storageError===this.turnSaveError&&!this.repository.deviceTurns(this.identity())?.hasPending?{storageError:null}:{}),
-      ...(ownProfile && !this.state.profile && !this.state.deletionUpdating ? {profile: ownProfile, account: {...this.state.account!, canonical_user_id: ownProfile.id}} : {}), ...(retired ? {history:null,replayIndex:null} : {}), localMatches: Object.values(data.local).map(match => this.decorate(match) as LocalMatch), conflicts: {...Object.fromEntries(this.unknownOnlineMoves),...data.conflicts}, pending: (data.chatDrafts??[]).filter(row=>!row.error).length + Object.values(data.queues).reduce((n, q) => n + q.length, 0) + Object.values(data.local).filter(needsCloudSave).length + Object.keys(data.creations || {}).length, selectedMatch: this.decorate(next), myMatches: equal(myMatches,this.state.myMatches) ? this.state.myMatches : myMatches });
+      ...(ownProfile && !this.state.profile && !this.state.deletionUpdating ? {profile: ownProfile, account: {...this.state.account!, canonical_user_id: ownProfile.id}} : {}), ...(retired ? {history:null,replayIndex:null} : {}), localMatches: Object.values(data.local).map(match => this.decorate(match) as LocalMatch), conflicts: {...Object.fromEntries(this.unknownOnlineMoves),...data.conflicts}, pending, blockedSaves, ...(!pending ? {saveSyncIssue: null} : {}), selectedMatch: this.decorate(next), myMatches: equal(myMatches,this.state.myMatches) ? this.state.myMatches : myMatches });
   }
   private mergeVolatile(data: AccountData) {
     const pending=this.volatileResponses.get(this.identity());if(!pending)return;
@@ -1063,10 +1073,8 @@ export class PortalStore {
           if(reconnected){
             if (this.state.account) this.backUpCurrentLogin(this.state.account);
             this.retryAfter=0;
-            // refresh() joins an existing refresh, which may already have
-            // checked the outbox before this message was queued. Delivery
-            // locks the account and rereads its drafts before sending.
-            if(this.refreshPromise)void this.flushChat().catch(()=>{});
+            // A joined refresh may have already passed its outbox check.
+            if(this.refreshPromise)void this.syncPendingSaves();
             const capabilities=receivedCapabilities?undefined:refreshCapabilities().catch(()=>{});
             void this.refresh(capabilities).catch(()=>{});
           }
@@ -1102,13 +1110,10 @@ export class PortalStore {
         await (visitorAuth??this.fetchAuth().catch(()=>{}));
         return;
       }
-      const syncAccountWork = () => this.state.account && isOnline()
-        ? Promise.all([this.sync(), this.flushChat()].map(job => job.catch(() => {})))
-        : undefined;
       // With no pending work or open board, discover the catalog before
       // re-reading the account snapshot and downloading match history.
       const catalogFirst = startup && !this.state.selectedMatch && this.state.pending === 0;
-      if (!catalogFirst) await syncAccountWork();
+      if (!catalogFirst) await this.syncPendingSaves();
       guard();
       const updateAuth=()=>visitorAuth??this.fetchAuth();
       if (this.state.selectedMatch) {
@@ -1156,7 +1161,7 @@ export class PortalStore {
         this.patch({error: null});
       }
       if (catalogFirst) {
-        await syncAccountWork(); guard();
+        await this.syncPendingSaves(); guard();
         await this.startOfflineDownloads();
       }
       await Promise.all([auxiliary, matchIndex]); guard();
@@ -2395,11 +2400,60 @@ export class PortalStore {
     guard();this.publishData(data);
     if(isOnline())void this.flushChat().catch(()=>{});
   }
+  private async syncPendingSaves(manual = false) {
+    if (!this.state.pending || this.localOnly || !this.state.account || !isOnline()) return;
+    const generation = this.generation;
+    const previous = this.pendingSaveAttempt;
+    if (previous?.generation === generation) {
+      if (this.state.syncingSaves) return previous.promise;
+      if (!manual && Date.now() < previous.retryAfter) return;
+    }
+    const attempt = {generation, promise: Promise.resolve(), retryAfter: 0};
+    this.pendingSaveAttempt = attempt;
+    this.patch({syncingSaves: true});
+    attempt.promise = (async () => {
+      await this.flushDeviceTurns();
+      if (generation !== this.generation) return;
+      const count = this.state.pending;
+      const results = await Promise.allSettled([this.sync(), this.flushChat()]);
+      if (generation !== this.generation) return;
+      const failures = results.flatMap((result, index) =>
+        result.status === 'rejected' ? [{queue: index === 0 ? 'matches' : 'chat', error: result.reason}] : []);
+      if (failures.length) await this.reloadData();
+      if (generation !== this.generation) return;
+      const storageFailed = failures.some(({error}) => isQuotaError(error) || error?.name === 'SecurityError');
+      for (const {queue, error} of failures) {
+        recordDiagnosticEvent('pending_save_sync_failed', {
+          queue, pending: this.state.pending, blocked: this.state.blockedSaves,
+          reason: isQuotaError(error) ? 'quota' : error?.name === 'SecurityError' ? 'storage_permission'
+            : error instanceof ApiError ? 'api' : error instanceof RetryableSyncCompatibilityError ? 'compatibility' : 'other',
+          status: error instanceof ApiError ? error.status : undefined,
+        });
+      }
+      // An attempted pass can also make no progress during server backoff.
+      // Throttle automatic retries without discarding the previous failure.
+      const madeProgress = this.state.pending < count;
+      if (!madeProgress || failures.length) attempt.retryAfter = Date.now() + 10_000;
+      if (this.state.pending > this.state.blockedSaves && failures.length) {
+        this.patch({saveSyncIssue: storageFailed ? 'storage' : 'retry'});
+      } else if (madeProgress || this.state.pending === this.state.blockedSaves) {
+        this.patch({saveSyncIssue: null});
+      }
+    })().catch(() => {
+      if (generation === this.generation) {
+        attempt.retryAfter = Date.now() + 10_000;
+        this.patch({saveSyncIssue: 'retry'});
+      }
+    }).finally(() => {
+      if (generation === this.generation) this.patch({syncingSaves: false});
+    });
+    return attempt.promise;
+  }
   private async flushChat(){
     const account=this.state.account,guard=this.capture();
     if(!account||!this.data.chatDrafts?.some(row=>!row.error)||!isOnline())return;
-    await deliverChatDrafts(this.api,this.repository,account,guard);
-    guard();await this.reloadData();
+    try { await deliverChatDrafts(this.api,this.repository,account,guard); }
+    finally { guard(); await this.reloadData(); }
   }
   private async removeChatDraft(id:string){
     const account=this.state.account,guard=this.capture();
@@ -3164,7 +3218,7 @@ export class PortalStore {
       this.perform(() => this.readNotification(id), false, errorDisplay),
     snoozeNotificationReminder: () => this.snoozeNotificationReminder(), claimNotificationPrompt: (subscribed = false) => this.claimNotificationPrompt(subscribed), dismissNotificationPrompt: () => this.patch({notificationPrompt: false, notificationTurnUnchanged:undefined, notificationPromptReady: false, creationReminder: false}),
     refreshMatchList: () => this.refreshMatchList(),
-    bootstrap: (baseUrl?: string, localOnly = false,initialUrl?:string) => this.bootstrap(baseUrl, localOnly,initialUrl), refresh: () => this.refresh(), refreshProfile: () => this.refreshProfile(), refreshMatch: () => this.refreshMatch(),
+    bootstrap: (baseUrl?: string, localOnly = false,initialUrl?:string) => this.bootstrap(baseUrl, localOnly,initialUrl), refresh: () => this.refresh(), syncPendingSaves: (manual = false) => this.syncPendingSaves(manual), refreshProfile: () => this.refreshProfile(), refreshMatch: () => this.refreshMatch(),
     refreshLocalMatchFromStorage: (key?:string|null) => this.refreshLocalMatchFromStorage(key),
     rememberAttribution:(url:string)=>this.rememberAttribution(url),
     acceptChatInvite:(code:string)=>this.acceptChatInvite(code),

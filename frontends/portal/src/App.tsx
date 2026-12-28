@@ -704,6 +704,16 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
       else await p.actions.refresh();
     }, interval, match?.localMode ? interval : 1000);
   },[p.ready,p.selectedMatch?.id,p.selectedMatch?.status,p.selectedMatch?.localMode,p.account?.id,p.accountGeneration,p.actions]);
+  const hasRetryableSaves = p.pending > p.blockedSaves;
+  useEffect(() => {
+    if (!p.ready || localOnly || !p.account || !hasRetryableSaves) return;
+    // Board and live-update polling can refresh remote data without ever
+    // touching the outbox. Keep retrying while the app is in the foreground.
+    const timer = setInterval(() => {
+      if (foreground()) void p.actions.syncPendingSaves();
+    }, 10_000);
+    return () => clearInterval(timer);
+  }, [p.ready, localOnly, p.account?.id, p.accountGeneration, hasRetryableSaves, p.actions]);
   const restorePage=(path:string)=>void run(()=>receiveLink(path,false,'restore'));
   const goBack=()=>pageHistory.step(-1,restorePage);
   const goForward=pageHistory.canGoForward?()=>pageHistory.step(1,restorePage):undefined;
@@ -857,12 +867,26 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
         <NotificationItem item={notificationBanner} onOpen={openNotification} tournaments={personalTournaments.active}/>
       </View>
     </View>;
+  const canRetrySaves = p.network && !!p.account && hasRetryableSaves;
+  const saveStatus = p.localMatches.some(match => match.saving_on_device) ? copyText('Saving on this device…') :
+    p.pending > 0 && p.pending === p.blockedSaves ? copyText('Saved on this device. Open the affected matches to review sync issues.') :
+    p.syncingSaves && canRetrySaves ? copyText('Syncing saved items…') :
+    p.saveSyncIssue === 'storage' ? copyText('Device storage is blocking sync. Your saved items are still on this device.') :
+    p.saveSyncIssue === 'retry' ? copyText('Saved on this device. BuildPlay will retry syncing automatically.') :
+    p.network ? copyText('Saved locally · waiting to sync') :
+    p.pending ? copyText('Your progress is saved locally and will sync to the cloud when connected.') :
+    copyText('Downloaded single-player games keep working offline; progress syncs when you reconnect.');
   const extras=<>
     <AccountDeletionBanner/>
-    {(!p.network || p.pending>0) && <Notice>{p.network ? t('ui.offline.online','Online') : t('ui.offline.offline','Offline')} · {copyText('pending saves')}: {p.pending}. {p.localMatches.some(match=>match.saving_on_device)?copyText('Saving on this device…'):
-        p.network ? copyText('Saved locally · waiting to sync') :
-        p.pending ? copyText('Your progress is saved locally and will sync to the cloud when connected.') :
-        copyText('Downloaded single-player games keep working offline; progress syncs when you reconnect.')}</Notice>}
+    {(!p.network || p.pending > 0) && <>
+      <Notice role="status">{p.network ? t('ui.offline.online','Online') : t('ui.offline.offline','Offline')} · {copyText('pending saves')}: {p.pending}. {saveStatus}
+        {p.blockedSaves > 0 && p.blockedSaves < p.pending && (' ' + copyText('Some saves need review in Matches.'))}
+      </Notice>
+      {(p.blockedSaves > 0 || canRetrySaves && !p.syncingSaves) && <Row>
+        {canRetrySaves && !p.syncingSaves && <Button secondary compact onPress={() => p.actions.syncPendingSaves(true)}>{copyText('Retry sync')}</Button>}
+        {p.blockedSaves > 0 && screen !== 'matches' && <Button secondary compact onPress={() => navigate('matches')}>{copyText('Go to Matches')}</Button>}
+      </Row>}
+    </>}
   </>;
   const Chats=(matchChatOpen||screen==='chats')?destinations?.Chats:null;
   const enterCall=(next:Call)=>{

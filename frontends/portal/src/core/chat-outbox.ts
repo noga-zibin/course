@@ -38,7 +38,7 @@ export async function deliverChatDrafts(api:PortalApi,repository:AccountReposito
       let failure:string|undefined;
       try{await deliver(api,account,item);}
       catch(error){
-        if(!(error instanceof ApiError)||[408,409,425,429].includes(error.status)||error.status>=500)break;
+        if(!(error instanceof ApiError)||[408,409,425,429].includes(error.status)||error.status>=500)throw error;
         failure=error.message;
       }
       guard();

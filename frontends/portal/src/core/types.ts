@@ -50,6 +50,9 @@ export interface SavedAddressBook {
 export type AttentionCounts = {matches: number; feedback: number; approvals?: number; chats?: number; calls?: number; streak?: number};
 export interface LinkDecision {merge_ticket: string; display_name: string; token_balance: number}
 export interface PortalState {
+  blockedSaves: number;
+  syncingSaves: boolean;
+  saveSyncIssue: 'retry' | 'storage' | null;
   matchRowCounts?: MatchRowCounts;
   browserRecoveryFailed?: boolean;
   missingMatchWarning?: {id: string; message: string};
