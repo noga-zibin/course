@@ -39,8 +39,8 @@ function useAnswer<T>(path: string | null, refreshInForeground = false, pendingF
 /** Shows mission progress and opens the daily streak controls. */
 export function DailyBadge({onBalanceChanged}: {onBalanceChanged: (balance: number) => void}) {
   const {p, run, navigate, showSelectedMatch} = useApp();
-  const pendingFinishes = p.localMatches.filter(match =>
-    match.match_kind === 'computer' && match.status === 'over' && match.cloud_pending).length;
+  const pendingFinishes = p.localMatches?.filter(match =>
+    match.match_kind === 'computer' && match.status === 'over' && match.cloud_pending).length ?? 0;
   // A read started before the final upload completes can still show the progress from before the match.
   const {value: daily, set, reload} = useAnswer<DailyStatus>(p.account ? '/users/me/daily' : null, true, pendingFinishes);
   const [open, setOpen] = useState(false);
