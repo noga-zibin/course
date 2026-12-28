@@ -1018,7 +1018,8 @@ test('a delayed browser Back response cannot replace newer Matches navigation',a
   const savedId=await currentMatchId(page);
   let release!:()=>void,started!:()=>void;
   const held=new Promise<void>(resolve=>{release=resolve;}),requested=new Promise<void>(resolve=>{started=resolve;});
-  await page.context().route(`**/games/${created.id}`,async route=>{started();await held;await route.continue();});
+  const gameRequest=`/games/by-code/${created.game_code}`;
+  await page.context().route(`**${gameRequest}`,async route=>{started();await held;await route.continue();});
   // Back can display the cached game summary or its loading label. Wait
   // for that destination while the response is still held.
   await page.goBack().then(async()=>{
@@ -1026,7 +1027,7 @@ test('a delayed browser Back response cannot replace newer Matches navigation',a
     await expect(page.getByTestId('game-detail-rules').or(page.getByText('Loading game…',{exact:true}))).toBeVisible();
   });
   await selectDrawerItem(page,'matches');await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
-  const response=page.waitForResponse(response=>new URL(response.url()).pathname===`/games/${created.id}`);
+  const response=page.waitForResponse(response=>new URL(response.url()).pathname===gameRequest);
   release();await (await response).finished();
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   await expect(page).toHaveURL(/#matches$/);await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
