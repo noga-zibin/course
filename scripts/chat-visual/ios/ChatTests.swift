@@ -43,19 +43,35 @@ final class ChatTests: XCTestCase {
         if state != .runningForeground { app.activate() }
         let keyboard = app.keyboards.firstMatch
         require(keyboard)
-        for (label, original) in [("Ready window in seconds", "300"), ("Time bank per player in seconds", "600")] {
+        // The inventory ends with Time bank focused and its caret at the end.
+        // Edit that field before switching focus within the same open dialog.
+        let clocks = [
+            (label: "Time bank per player in seconds", original: "600", stage: "bank"),
+            (label: "Ready window in seconds", original: "300", stage: "ready"),
+        ]
+        for (index, clock) in clocks.enumerated() {
+            let (label, original, stage) = clock
             let field = require(app.textFields[label].firstMatch)
             XCTAssertEqual(field.value as? String, original)
             XCTAssertTrue(field.isHittable, "Clock field is covered or outside the dialog viewport")
-            // Place the cursor at the end of the short number without changing it.
-            field.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
-            tap(keyboard.keys["1"])
+            if index > 0 {
+                // Switch fields with a touch past the end of the short number.
+                field.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+            }
+            let digit = require(keyboard.keys["1"].firstMatch)
+            XCTAssertTrue(digit.isHittable, "Numeric keyboard key is covered or offscreen")
+            digit.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             let edited = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", original + "1"),
                                                    object: field)
-            XCTAssertEqual(XCTWaiter.wait(for: [edited], timeout: 5), .completed, "Clock value did not change")
+            if XCTWaiter.wait(for: [edited], timeout: 5) != .completed {
+                saveInviteCapture(stage + "-edit-failure")
+                let actual = field.value as? String ?? "unavailable"
+                XCTFail("\(label) should contain \(original)1 after tapping 1, got \(actual)")
+                return
+            }
             XCTAssertTrue(keyboard.exists, "Software keyboard closed while editing")
         }
-        XCTAssertEqual(app.textFields["Ready window in seconds"].firstMatch.value as? String, "3001")
+        XCTAssertEqual(app.textFields["Time bank per player in seconds"].firstMatch.value as? String, "6001")
         let create = require(app.buttons["Create invite"].firstMatch)
         XCTAssertLessThanOrEqual(create.frame.maxY, keyboard.frame.minY, "Create invite overlaps the keyboard")
         saveInviteCapture("edited")

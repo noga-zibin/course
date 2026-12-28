@@ -72,7 +72,10 @@ import sys
 proofs, diagnostics = map(Path, sys.argv[1:3])
 tests = json.loads((proofs/'manifest.json').read_text())
 expected = {'invite-keyboard-edited', 'invite-keyboard-submit'}
-diagnostic_stages = expected | {'invite-keyboard-submit-failure'}
+diagnostic_stages = expected | {
+    'invite-keyboard-bank-edit-failure', 'invite-keyboard-ready-edit-failure',
+    'invite-keyboard-submit-failure',
+}
 saved = set()
 for test in tests:
     for item in test['attachments']:
