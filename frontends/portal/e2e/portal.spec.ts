@@ -616,10 +616,12 @@ test('Read rules opens from a catalog summary while the game package is download
     const play=page.getByRole('link',{name:'Play '+card.name,exact:true}).first();
     await page.goto('/portal').then(()=>showFully(play));
     await play.click();
-    const detailRules=page.getByRole('button',{name:'Read rules',exact:true});
+    const detailRules=page.getByTestId('game-detail-rules');
     await expect(page.getByTestId('game-detail-walkthrough')).toHaveAccessibleName('Start tutorial');
+    await expect(detailRules).toHaveAccessibleName('Read rules');
     await expect(detailRules).toHaveAttribute('aria-expanded','false');
     await detailRules.click();
+    await expect(detailRules).toHaveAccessibleName('Hide rules');
     await expect(detailRules).toHaveAttribute('aria-expanded','true');
     await expect(page.getByText('Loading…',{exact:true})).toBeVisible();
     await expect(page.getByText('Loading…',{exact:true})).toBeInViewport({ratio:1});
@@ -629,6 +631,10 @@ test('Read rules opens from a catalog summary while the game package is download
     await expect(page.getByTestId('game-instructions')).toBeInViewport({ratio:1});
     await expect(detailRules).toHaveAttribute('aria-expanded','true');
     await page.screenshot({path:info.outputPath('how-to-play-loaded.png')});
+    await detailRules.click();
+    await expect(detailRules).toHaveAccessibleName('Read rules');
+    await expect(detailRules).toHaveAttribute('aria-expanded','false');
+    await expect(page.getByTestId('game-instructions')).toBeHidden();
   } finally {release();}
 });
 
