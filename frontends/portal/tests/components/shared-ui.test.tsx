@@ -14,7 +14,7 @@ import {GameDetail} from '../../src/ui/screens';
 jest.mock('../../../../static/shared/bug-report-outbox.js', () => ({
   createOutbox: () => ({decision: async () => null}),
 }));
-jest.mock('../../src/ui/activity-timestamp', () => ({}));
+jest.mock('../../src/ui/activity-timestamp', () => ({formatActivityTimestamp: () => '12:00 PM'}));
 jest.mock('../../src/ui/NativeGestureRoot', () => ({NativeGestureRoot: require('react').Fragment}));
 jest.mock('../../src/platform/storage', () => ({}));
 jest.mock('react-native-safe-area-context', () => ({

@@ -80,6 +80,7 @@ def test_cancelled_request_cannot_be_claimed_from_a_stale_due_snapshot():
 
 def test_deletion_erases_tournament_prize_recipient_outside_the_bracket():
     api, store, _ = setup()
+    assert isinstance(store, QueryStore)
     target, alias, other = [api.new_user(name) for name in ("Erase", "Erase alias", "Keep")]
     target_user, alias_user = store.get_user(target), store.get_user(alias)
     assert target_user is not None and alias_user is not None
