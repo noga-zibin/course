@@ -186,10 +186,11 @@ def test_a_deleted_game_is_unlisted_but_kept(api: Api) -> None:
     assert error(new_match) == (409, "the game has been deleted")
 
 
-def test_matches_follow_the_game_version_they_were_created_with(api: Api) -> None:
+def test_only_started_matches_keep_the_earlier_game_version(api: Api) -> None:
     alice, bob = api.new_user("alice"), api.new_user("bob")
     game_id = api.new_game(owner=alice, allowed_player_counts=[2, 3])
-    old_match_id = api.new_match(owner=alice, game_id=game_id, joiners=[bob])
+    started_id = api.new_match(owner=alice, game_id=game_id, joiners=[bob], start=True)
+    waiting_id = api.new_match(owner=alice, game_id=game_id, joiners=[bob])
     original = api.platform._store.get_game(game_id)
     api.platform.import_agent_game(
          existing_game_id=game_id, name=original.name,
@@ -205,11 +206,13 @@ def test_matches_follow_the_game_version_they_were_created_with(api: Api) -> Non
         response = api.request("POST", f"/matches/{match_id}/start", as_user=alice)
         return game_version, response.status_code
 
-    # Two players is only allowed by version 1.
-    assert {"old": start(old_match_id), "new": start(new_match_id)} == {
-        "old": (1, 200),
-        "new": (2, 409),
-    }
+    # Two players is only allowed by version 1. The started match can
+    # continue while both waiting rooms must obey the current player count.
+    assert start(waiting_id) == (1, 409)
+    assert start(new_match_id) == (2, 409)
+    moved = api.move(started_id, as_user=alice, next_turn=None)
+    assert moved.status_code == 201
+    assert moved.json()["game_version"] == 1
 
 
 def test_matches_keep_working_after_their_game_is_deleted(api: Api) -> None:

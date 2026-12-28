@@ -3766,7 +3766,7 @@ class GamePlatform:
                 current = reader(record.game_id)
                 if (current is None or current.deleted or not current.published
                         or current.version != record.game_version):
-                    raise ConflictError("The game changed during today's Daily Challenge. Start a practice match to play the latest version.")
+                    raise ConflictError("no game is eligible for today's Daily Seed")
                 attempt = DailySeedAttempt(
                     match_id=self._new_id(),
                     user_id=caller_id,
@@ -4210,7 +4210,7 @@ class GamePlatform:
                 and attempt.game_id == game.id and attempt.game_version == game.version
                 and attempt.created_at < superseded_at):
             return
-        raise ConflictError("This game version has been replaced. Start a new match with the latest version.")
+        raise ConflictError("start a new single-player match to play again")
 
     def _ensure_bundled_game(self, version: int) -> None:
         """Retain the exact trusted rules shipped in every app, once per store."""
@@ -4410,7 +4410,7 @@ class GamePlatform:
             if match.awaiting_rematch_confirmation:
                 target = len(match.reserved_for_user_ids)
             if target is not None and target not in game.rules.allowed_player_counts:
-                raise ConflictError("the latest game version does not support the lobby's player count")
+                raise ConflictError("the target player count must be supported by the game")
             match = replace(match, game_version=game.version)
         else:
             game = self._store.get_game_version(match.game_id, match.game_version)
@@ -4676,7 +4676,8 @@ class GamePlatform:
                 raise ConflictError("this game is no longer available for rematches") from None
             players = [uid for uid in match.human_user_ids if self._store.get_user(uid) is not None]
             if len(players) not in game.rules.allowed_player_counts or len(players) < 2:
-                raise ConflictError("the latest game version does not support the original player count")
+                counts = list(game.rules.allowed_player_counts)
+                raise ConflictError(f"the match has {len(players)} players but the game allows {counts}")
             target = match.target_player_count
             if target is not None and target not in game.rules.allowed_player_counts:
                 target = len(players)
@@ -7956,10 +7957,14 @@ class GamePlatform:
 
     def _game_for_match_start(self, game_id: str, kind: MatchKind) -> Game:
         game = self._get_live_game(game_id)
-        if not game.published or not game.server_code:
-            raise ConflictError("this game is no longer available for new matches")
+        if not game.published:
+            raise ConflictError("this game is no longer published")
+        if not game.server_code:
+            raise ConflictError("the match's game has no server code")
         if not game.rules.supports_match_kind(kind):
-            raise ConflictError("the latest game version does not support this match kind")
+            if kind == "multiplayer":
+                raise ConflictError("this game version does not support multiplayer")
+            raise ConflictError("start a new single-player match to play again")
         return game
 
     def _get_writable_game(self, game_id: str) -> Game:
