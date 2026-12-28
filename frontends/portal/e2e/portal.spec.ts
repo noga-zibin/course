@@ -370,8 +370,13 @@ test('the address bar shares a multiplayer lobby and keeps the same link after p
   const threeMinutes=setup.getByRole('button',{name:'Time per move: 3 min',exact:true});
   await threeMinutes.click();
   await expect(threeMinutes).toHaveAttribute('aria-pressed','true');
+  await expect(threeMinutes).toBeInViewport({ratio:1});
   await expect(createInvite).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('shared-lobby-timed-options.png')});
+  const timeBank=setup.getByRole('textbox',{name:'Time bank per player in seconds',exact:true});
+  await showFully(timeBank);
+  await expect(createInvite).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('shared-lobby-time-bank.png')});
   await setup.getByRole('button',{name:'Time per move: No clock',exact:true}).click();
   await options.click();
   const share=page.getByRole('button',{name:'Share link',exact:true});
