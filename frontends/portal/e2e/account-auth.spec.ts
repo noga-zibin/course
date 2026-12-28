@@ -252,8 +252,9 @@ test('the homepage requires login, orders providers first and confirms guest sig
   await page.route('**/auth/config',route=>route.fulfill({
     json:{google_client_id:'fixture-google-client',oauth_providers:['discord','github'],email_login_enabled:true,phone_login_enabled:true},
   }));
-  await page.goto('/');
   const login=page.getByRole('dialog');
+  const google=login.getByRole('button',{name:'Test Google sign-in',exact:true});
+  await page.goto('/').then(()=>expect(google).toBeInViewport({ratio:1}));
   await expect(login).toBeVisible();
   await expect(login.getByRole('button',{name:'Continue with: Email',exact:true})).toBeInViewport({ratio:1});
   if(info.project.name!=='mobile')await expect(login.getByRole('button',{name:'Community rules',exact:true})).toBeInViewport({ratio:1});
@@ -262,10 +263,10 @@ test('the homepage requires login, orders providers first and confirms guest sig
   await expect(login.getByRole('button',{name:'Close dialog',exact:true})).toHaveCount(0);
   await expect(page.getByTestId('match-menu-button')).toHaveCount(0);
   await expect(page.getByRole('combobox',{name:'Search games',exact:true})).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('homepage-login-ready.png')});
   await page.keyboard.press('Escape');
   await page.mouse.click(1,1);
   await expect(login).toBeVisible();
-  const google=login.getByRole('button',{name:'Test Google sign-in',exact:true});
   await expect(google).toHaveAttribute('data-locale','en');
   await login.getByTestId('login-language').click();
   const hindi=login.getByRole('button',{name:/Language: Hindi · /});

@@ -305,15 +305,18 @@ test('local carousels are newest first, show opponent labels and disappear indep
   for(const id of [newComputer,oldComputer]){await card(page,id).getByRole('button',{name:'Delete',exact:true}).click();await expect(page.getByText('This deletes your match from your account and this device.',{exact:true})).toBeVisible();await page.getByRole('button',{name:'Delete',exact:true}).last().click();await expect(card(page,id)).toHaveCount(0);}
   await expect(computers).toHaveCount(0);await expect(passes).toBeVisible();
   await frameCard(card(page,newPass));
+  await page.screenshot({path:info.outputPath('local-carousels-pass-and-play-remains.png')});
   await card(page,newPass).getByRole('button',{name:'Delete',exact:true}).click();await page.getByRole('button',{name:'Delete',exact:true}).last().click();await expect(card(page,newPass)).toHaveCount(0);await expect(card(page,oldPass)).toBeVisible();
   // Keep the single card distinct from a row with a partially visible neighbor.
   await frameCard(card(page,oldPass));
   await expect(card(page,oldPass).getByRole('button',{name:'Delete',exact:true})).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('last-pass-and-play.png')});
   await card(page,oldPass).getByRole('button',{name:'Delete',exact:true}).click();await page.getByRole('button',{name:'Delete',exact:true}).last().click();await expect(passes).toHaveCount(0);
-  await page.reload().then(()=>expect(page.getByText('Choose a game to start your first match, or enter an invite code above.',{exact:true})).toBeInViewport());
-  await expect(page.getByText('Choose a game to start your first match, or enter an invite code above.',{exact:true})).toBeInViewport();
+  const empty=page.getByText('Choose a game to start your first match, or enter an invite code above.',{exact:true});
+  await page.reload().then(()=>expect(empty).toBeInViewport({ratio:1}));
   await expect(page.getByTestId('computer-local-matches')).toHaveCount(0);await expect(page.getByTestId('pass-local-matches')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Games',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('local-carousels-empty-after-reload.png')});
 });
 
 test('every multiplayer category scrolls horizontally and keeps its match state when reopened',async({page,request,isMobile},info)=>{
@@ -378,7 +381,13 @@ test('every multiplayer category scrolls horizontally and keeps its match state 
     if(group.status==='waiting_for_players'){
       await showFully(page.getByRole('button',{name:'Add to match',exact:true}));
       await expect(page.getByText(opponent.display_name,{exact:true})).toBeInViewport({ratio:1});
+    }else{
+      const stage=page.getByTestId('game-stage');
+      await expect(stage.getByLabel('Game board. Use pieces and highlighted destinations.')).toBeInViewport({ratio:1});
+      await expectPaintedMarks(page,group.id==='your-turn'?1:0);
+      if(group.status==='over')await expect(page.getByTestId('finished-board-outcome')).toBeInViewport({ratio:1});
     }
+    await page.screenshot({path:info.outputPath(`multiplayer-${group.id}-opened.png`)});
     await ensureMatchMenuOpen(page);
     await expect(page.getByTestId('header-matches')).toBeInViewport({ratio:1});
     await selectDrawerItem(page,'matches');await expect(carousel).toBeVisible();
