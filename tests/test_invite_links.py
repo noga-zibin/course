@@ -37,6 +37,10 @@ def test_community_link_uses_game_code_and_keeps_the_player_count(api: Api):
     assert "shared 2-player game" in response.text
     assert api.client.head(path + "/3").status_code == 200
     assert api.client.get(path + "/4").status_code == 404
+    game_path = "/game/community-example"
+    assert api.client.get(game_path).status_code == 200
+    assert api.ok("GET", "/games/by-code/community-example")["id"] == game
+    assert f'href="https://buildplay.fun{game_path}"' in api.client.get("/game-index").text
     assert api.platform._store.list_all_matches() == []
 
     join = "/matches/community/community-example"
@@ -49,6 +53,8 @@ def test_community_link_uses_game_code_and_keeps_the_player_count(api: Api):
 
     api.platform.update_game(game_id=game, name="Renamed Community Game")
     assert api.ok("GET", f"/games/{game}")["game_code"] == "community-example"
+    assert api.ok("GET", "/games/by-code/community-example")["name"] == "Renamed Community Game"
+    assert api.client.get("/games/by-code/renamed-community-game").status_code == 404
     assert api.client.get("/community/renamed-community-game").status_code == 404
     assert api.ok("POST", join, as_user=owner)["id"] == duo["id"]
     assert duo["community_player_index"] == duo["turn_of_player_indices"][0]

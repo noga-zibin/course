@@ -78,7 +78,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 rules=GameRules(allowed_player_counts=(2,), allows_leave_mid_match=False,
                                 allows_join_mid_match=False),
                 created_at=now, updated_at=now,
-            ))
+            ), requested_game_code=f"directory-example-{index:02}")
     store.close()
     if catalog_path := os.environ.get("E2E_GAME_CATALOG"):
         import json

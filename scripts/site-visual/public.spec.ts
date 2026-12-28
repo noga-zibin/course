@@ -10,7 +10,7 @@ for(const route of ['/','/support','/terms','/child-safety','/game-index','/priv
       const links=page.locator('article h2 a');
       await expect(links).toHaveCount(72);
       expect(await links.evaluateAll(nodes=>nodes.map(node=>node.getAttribute('href')))).toEqual(
-        Array.from({length:72},(_,i)=>'https://buildplay.fun/game/directory-'+String(i).padStart(2,'0')));
+        Array.from({length:72},(_,i)=>'https://buildplay.fun/game/directory-example-'+String(i).padStart(2,'0')));
       expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     }else if(route==='/'){
       await page.goto(route).then(()=>expect(page.getByRole('button',{name:'Play as guest',exact:true})).toBeInViewport({ratio:1}));
