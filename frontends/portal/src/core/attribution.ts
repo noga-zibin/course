@@ -39,15 +39,19 @@ export async function rememberUrlAttribution(raw:string,base:string,accounts:rea
     const next=query.get('next'),nextUrl=next?trustedPlayerUrl(next,base):null;
     if(nextUrl)target=playerLink(nextUrl.href,base);
   }
+  const campaignToSave=validCampaign(campaign)&&!knownCredential(campaign,accounts)?campaign:null;
+  const targetToSave=target&&(target.kind==='invite'||target.kind==='match'||target.kind==='user')
+    &&validIdentifier(target.id)&&!knownCredential(target.id,accounts)?target:null;
+  // Native account writes share this lock. Plain links have nothing to record.
+  if(!campaignToSave&&!targetToSave)return;
   const remember=async()=>{
-    const previousCampaign=await storage.getItem(CAMPAIGN_KEY);
-    if(!validCampaign(previousCampaign)&&validCampaign(campaign)&&!knownCredential(campaign,accounts))await storage.setItem(CAMPAIGN_KEY,campaign);
+    if(campaignToSave&&!validCampaign(await storage.getItem(CAMPAIGN_KEY)))await storage.setItem(CAMPAIGN_KEY,campaignToSave);
     // Match links and invite codes identify one latest target, independent of
     // campaign attribution, and survive navigation until authentication.
-    if(target&&(target.kind==='invite'||target.kind==='match'||target.kind==='user')&&validIdentifier(target.id)&&!knownCredential(target.id,accounts)){
-      const key=target.kind==='invite'?INVITE_KEY:target.kind==='match'?MATCH_KEY:CHAT_KEY;
+    if(targetToSave){
+      const key=targetToSave.kind==='invite'?INVITE_KEY:targetToSave.kind==='match'?MATCH_KEY:CHAT_KEY;
       for(const other of [INVITE_KEY,MATCH_KEY,CHAT_KEY])if(other!==key)await storage.removeItem(other);
-      await storage.setItem(key,target.id);
+      await storage.setItem(key,targetToSave.id);
     }
   };
   try {if(storage.exclusive)await storage.exclusive('url-attribution',remember);else await remember();}catch{/* Denied storage must not prevent login or opening a match. */}

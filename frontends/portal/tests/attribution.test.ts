@@ -29,6 +29,22 @@ test('retired personal referrals are ignored and old attribution is purged',asyn
   await rememberUrlAttribution(`${base}/portal?ref=12345#ref=another-user`,base,[],store);
   assert.equal(store.values.has('game-platform.invited-by.v1'),false);assert.deepEqual(await newAccountAttribution([],store),{});
 });
+test('plain native screen links clean up legacy attribution without taking the account storage lock',async()=>{
+  const store=memory();
+  const legacyKey='game-platform.invited-by.v1';
+  store.values.set(legacyKey,'alice');
+  store.values.set(CAMPAIGN_KEY,'class-a');
+  store.values.set(MATCH_KEY,'shared-match');
+  const reads:string[]=[],locks:string[]=[];
+  await rememberUrlAttribution('buildplay://portal#local',base,[],{
+    ...store,
+    async getItem(key){reads.push(key);return store.getItem(key);},
+    async exclusive(name,run){locks.push(name);return run();},
+  });
+  assert.deepEqual(locks,[]);
+  assert.deepEqual(reads,[]);
+  assert.deepEqual(store.values,new Map([[CAMPAIGN_KEY,'class-a'],[MATCH_KEY,'shared-match']]));
+});
 test('known credentials are never remembered or sent as attribution',async()=>{
   const store=memory(),accounts=[{id:'alice',display_name:'Alice',password:'known-password'}];
   await rememberUrlAttribution(`${base}/portal?campaign=known-password#invite=known-password`,base,accounts,store);assert.equal(store.values.size,0);
