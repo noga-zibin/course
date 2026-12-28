@@ -523,11 +523,15 @@ def verify_authority(result, policy):
         raise ReviewResultError("Implementation requires a trusted approver decision")
 
 
+def finish_job(db, seq, delivery=None, *, event="review completed"):
+    db.execute("UPDATE jobs SET finished=?, error=NULL, delivery=?, delivered=? WHERE seq=?",
+               (time.time(), json.dumps(delivery) if delivery else None, None if delivery else time.time(), seq))
+    queue.log_event(db, seq, event)
+
+
 def finish(state, job, delivery=None, *, event="review completed"):
     with queue.database(state) as db:
-        db.execute("UPDATE jobs SET finished=?, error=NULL, delivery=?, delivered=? WHERE seq=?",
-                   (time.time(), json.dumps(delivery) if delivery else None, None if delivery else time.time(), job["seq"]))
-        queue.log_event(db, job["seq"], event)
+        finish_job(db, job["seq"], delivery, event=event)
 
 
 def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, images=(), security_review=False,
@@ -1018,6 +1022,7 @@ def process(state, config, job):
         priority = 5
         delay_key = "verification_delay" if stage == "pending_verification" else "pending_delay"
         with queue.database(state) as db:
+            scheduled = None
             if stage == "pending_verification":
                 followup["verification_commit"] = result["commit"]
             if (job["source"] == "followup" and delay_key in evidence
@@ -1029,7 +1034,7 @@ def process(state, config, job):
                 # An audit changes the version even when it only repairs the handoff.
                 # Carry over the live schedule for the same phase and fix.
                 delay_path = "$." + delay_key
-                scheduled = db.execute("""SELECT due, priority,
+                scheduled = db.execute("""SELECT seq, due, priority, prepared,
                         json_extract(input, ?) AS followup_delay FROM jobs
                     WHERE report=? AND source='followup'
                         AND finished IS NULL
@@ -1045,6 +1050,10 @@ def process(state, config, job):
                     priority = scheduled["priority"]
             queue.enqueue(db, row["id"], "follow:" + job["run"], "followup", followup,
                           delay=delay, priority=priority)
+            if scheduled and not scheduled["prepared"] and saved["expected"] != followup["version"]:
+                # The replacement owns this schedule. Retire the stale predecessor
+                # in the same transaction so it never needs a dispatch slot.
+                finish_job(db, scheduled["seq"], event="review superseded")
     finish(state, job)
 
 

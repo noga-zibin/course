@@ -472,11 +472,16 @@ def test_audit_preserves_verification_backoff_for_the_same_fix(
     api.request.assert_not_called()
     with worker.queue.database(tmp_path) as db:
         replacement = db.execute("SELECT * FROM jobs WHERE event=?", ("follow:" + job["run"],)).fetchone()
+        predecessor = db.execute("SELECT seq, finished FROM jobs WHERE event='scheduled'").fetchone()
+        predecessor_events = [row["kind"] for row in db.execute(
+            "SELECT kind FROM activity WHERE job=? ORDER BY id", (predecessor["seq"],))]
     assert json.loads(replacement["input"]) == {
         "version": "new", "verification_commit": commit, "verification_delay": 38400 if keep_schedule else 600,
     }
     assert replacement["due"] == (37000 if keep_schedule else 1600)
     assert replacement["priority"] == (10 if keep_schedule else 5)
+    assert predecessor["finished"] == (1000 if keep_schedule else None)
+    assert predecessor_events == (["queued", "review superseded"] if keep_schedule else ["queued"])
 
 
 @pytest.mark.parametrize(("scheduled_version", "finished", "expected_delay", "expected_due", "expected_priority"), [
