@@ -13,7 +13,9 @@ export function visibleTurnReady(player) {
     return rect.width > 0 && rect.height > 0 && rect.right > 0 && rect.bottom > 0
       && rect.left < innerWidth && rect.top < innerHeight;
   }
-  if (visible(document.querySelector('[role="dialog"][aria-modal="true"]'))) return false;
+  // Portal modals can block input while fading in, before React Native Web
+  // assigns the active dialog role.
+  if (Array.from(document.querySelectorAll('[aria-modal="true"]')).some(visible)) return false;
   if (visible(document.querySelector('[data-testid="finished-board-actions"]'))) return true;
   const stage = document.querySelector('[data-testid="game-stage"]');
   const status = document.querySelector('[data-testid="history-status"]');

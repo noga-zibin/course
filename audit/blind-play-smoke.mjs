@@ -192,6 +192,20 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, waitFo
         }
         assert(firstSeat, 'The visible readiness probe did not identify the active seat');
         await observe(); // observe() verifies that probes did not switch the selected viewport.
+        stage = 'check readiness while the Portal notifications dialog blocks the active board';
+        assert.equal(await switchTo(firstSeat), true);
+        await tap(await waitControl(/^Notifications$/));
+        const closeDialog = await waitControl(/^Close dialog$/);
+        assert.deepEqual(await act({action:'probe_waiting_seat', seat:firstSeat}), {ok: true, ready: false});
+        await tap(closeDialog);
+        let ready = false;
+        for (let attempt = 0; !ready && attempt < 20; attempt++) {
+          const result = await act({action:'probe_waiting_seat', seat:firstSeat});
+          assert.equal(result.ok, true);
+          ready = result.ready;
+          if (!ready) await delay(250);
+        }
+        assert(ready, 'Closing the Portal notifications dialog did not restore readiness');
       }
     } else {
       const label = mode === 'computer' ? /^Play against the computer$/ : /^Pass and play$/;

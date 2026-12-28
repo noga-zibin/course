@@ -7,12 +7,16 @@ async function turnProbe(ariaLabel) {
   const box = {left: 0, top: 0, right: 100, bottom: 20, width: 100, height: 20};
   const visible = {checkVisibility: () => true, getBoundingClientRect: () => box};
   const children = {};
+  let modals = [];
   const nodes = {
     '[data-testid="game-stage"]': {...visible, querySelector: selector => children[selector] ?? null},
     '[data-testid="history-status"]': {...visible, getAttribute: () => ariaLabel, textContent: 'Player 2'},
   };
   const check = runInNewContext(`(${visibleTurnReady})`, {
-    document: {querySelector: selector => nodes[selector] ?? null},
+    document: {
+      querySelector: selector => nodes[selector] ?? modals.find(modal => modal.matches(selector)) ?? null,
+      querySelectorAll: selector => modals.filter(modal => modal.matches(selector)),
+    },
     innerWidth: 390, innerHeight: 844,
   });
   return {
@@ -20,8 +24,12 @@ async function turnProbe(ariaLabel) {
     setSending(active) {
       children['[data-testid="sending-move"]'] = active ? visible : null;
     },
-    setDialog(active) {
-      nodes['[role="dialog"][aria-modal="true"]'] = active ? visible : null;
+    setDialog(open, active = open) {
+      modals = open ? [{
+        ...visible,
+        matches: selector => selector === '[aria-modal="true"]' ||
+          (active && selector === '[role="dialog"][aria-modal="true"]'),
+      }] : [];
     },
     setFinished() {
       nodes['[data-testid="finished-board-actions"]'] = visible;
@@ -53,6 +61,15 @@ test('an online board and its result remain unavailable while a Portal dialog bl
   assert.equal(check('Player 1'), false);
   setDialog(false);
   assert.equal(check('Player 1'), true);
+});
+
+test('a visible Portal modal blocks turns before its opening animation assigns the dialog role', async () => {
+  const {check, setDialog} = await turnProbe('Current turn · Player 2');
+  assert.equal(check('Player 2'), true);
+  setDialog(true, false);
+  assert.equal(check('Player 2'), false);
+  setDialog(false);
+  assert.equal(check('Player 2'), true);
 });
 
 test('the smoke reviewer accepts a recapture only when the skipped frame was archived without delivery', async () => {
