@@ -391,18 +391,26 @@ class RequestLimits:
         take = self.buckets.take
 
         def charge(cost):
+            # Bursts can borrow the available CPU headroom. Fall back to the
+            # baseline budgets when CPU stalls or event-loop lag are detected.
+            pressured = self.monitor is not None and self.monitor.background_cpu_pressure()
             if asset:
+                network_rate = (80, 160) if pressured else (120, 240)
+                global_rate = (400, 600) if pressured else (600, 900)
                 network_key = ("assets", host)
-                if not take(network_key, 80, 160, cost, report, reserve=ASSET_NETWORK_RESERVE if cover else 0):
+                if not take(network_key, *network_rate, cost, report, reserve=ASSET_NETWORK_RESERVE if cover else 0):
                     return False
-                if take("assets", 400, 600, cost, report, reserve=ASSET_GLOBAL_RESERVE if cover else 0):
+                if take("assets", *global_rate, cost, report, reserve=ASSET_GLOBAL_RESERVE if cover else 0):
                     return True
                 self.buckets.refund(network_key, cost)
                 return False
-            return (take(owner, 30, 100, cost, report, reserve=0 if gameplay else 10)
+            owner_rate = (30, 100) if pressured else (90, 400)
+            guest_network_rate = (70, 160) if pressured else (180, 600)
+            guest_global_rate = (200, 400) if pressured else (400, 1000)
+            return (take(owner, *owner_rate, cost, report, reserve=0 if gameplay else 10)
                     and (linked or (
-                        take(("guest", host), 70, 160, cost, report, reserve=0 if gameplay else 16)
-                        and take("guests", 200, 400, cost, report, reserve=0 if gameplay else 40))))
+                        take(("guest", host), *guest_network_rate, cost, report, reserve=0 if gameplay else 16)
+                        and take("guests", *guest_global_rate, cost, report, reserve=0 if gameplay else 40))))
 
         if not charge(1):
             return await reject(429, "Request limit reached")

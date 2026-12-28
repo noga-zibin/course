@@ -49,6 +49,7 @@ def test_priority_timeout_and_cancellation(monkeypatch):
 
 
 def test_public_limits_and_batch_cost(monkeypatch):
+    monkeypatch.setattr(Monitor, "background_cpu_pressure", lambda self: True)
     monkeypatch.setattr(limits.Buckets, "clock", staticmethod(lambda: 0.))
     # Exercise validation and token charges even if the runner stalls after
     # admission. The separate timeout test covers expiration of queued work.
@@ -70,19 +71,21 @@ def test_signup_has_separate_budget():
         assert client.get("/storage/capabilities").status_code == 200
 
 
-def test_visitor_bursts_still_share_a_network_cap(monkeypatch):
+@pytest.mark.parametrize(("pressured", "visitor_budget", "shared_remaining"), [(False, 390, 194), (True, 90, 54)])
+def test_visitor_bursts_still_share_a_network_cap(monkeypatch, pressured, visitor_budget, shared_remaining):
+    monkeypatch.setattr(Monitor, "background_cpu_pressure", lambda self: pressured)
     monkeypatch.setattr(limits.Buckets, "clock", staticmethod(lambda: 0.))
     # An oversized envelope consumes admission budget without dispatching any work.
     with TestClient(create_app(resource_limits=True)) as client:
         def send(visitor):
             return client.post("/matches", headers={"X-Visitor-Id": visitor, "Content-Length": "3000000"}).status_code
-        assert all(send("a") == 413 for _ in range(90))
+        assert all(send("a") == 413 for _ in range(visitor_budget))
         assert send("a") == 429
-        assert all(send("b") == 413 for _ in range(54))
+        assert all(send("b") == 413 for _ in range(shared_remaining))
         assert send("c") == 429
 
 
-@pytest.mark.parametrize(("networks", "capacity", "reserve"), [(1, 160, 40), (5, 600, 150)])
+@pytest.mark.parametrize(("networks", "capacity", "reserve"), [(1, 240, 40), (5, 900, 150)])
 def test_cover_bursts_leave_room_for_static_files(monkeypatch, networks: int, capacity: int, reserve: int):
     monkeypatch.setattr(limits.Buckets, "clock", staticmethod(lambda: 0.))
     middleware = limits.RequestLimits(Response(), trusted=lambda request: False)
@@ -192,7 +195,7 @@ def test_verified_gameplay_retains_tokens_during_background_burst(monkeypatch):
     headers = {"X-User-Id": "account", "X-User-Password": "fixture"}
     client = TestClient(app)
     assert client.get("/admission-test", headers=headers).status_code == 200
-    for _ in range(90):
+    for _ in range(390):
         assert client.get("/admission-test", headers=headers).status_code == 200
     assert client.get("/admission-test", headers=headers).status_code == 429
     for _ in range(10):
