@@ -9,7 +9,7 @@ import {type DailyStatus, type Leaderboard, type WeeklyBoard, WELCOME_BACK_SHOWN
 import {Button, Card, Choices, Copy, Dialog, Row, Title, colors, usePendingAction} from './components';
 import {useApp} from './context';
 
-function useAnswer<T>(path: string | null, refreshInForeground = false) {
+function useAnswer<T>(path: string | null, refreshInForeground = false, pendingFinishes = 0) {
   const {p} = useApp();
   const [answer, setAnswer] = useState<{scope: string; value: T} | null>(null);
   const scope = JSON.stringify([p.baseUrl, p.account?.id, path]);
@@ -29,7 +29,7 @@ function useAnswer<T>(path: string | null, refreshInForeground = false) {
     const timer = setInterval(() => { if (AppState.currentState === 'active') read(); }, 60000);
     const subscription = AppState.addEventListener('change', state => { if (state === 'active') read(); });
     return () => { current = false; clearInterval(timer); subscription.remove(); };
-  }, [scope, p.network, version, refreshInForeground]);
+  }, [scope, p.network, version, refreshInForeground, pendingFinishes]);
   return {value: answer?.scope === scope ? answer.value : null, set: (value: T) => {
     requestNumber.current++;
     setAnswer({scope, value});
@@ -39,7 +39,10 @@ function useAnswer<T>(path: string | null, refreshInForeground = false) {
 /** Shows mission progress and opens the daily streak controls. */
 export function DailyBadge({onBalanceChanged}: {onBalanceChanged: (balance: number) => void}) {
   const {p, run, navigate, showSelectedMatch} = useApp();
-  const {value: daily, set, reload} = useAnswer<DailyStatus>(p.account ? '/users/me/daily' : null, true);
+  const pendingFinishes = p.localMatches.filter(match =>
+    match.match_kind === 'computer' && match.status === 'over' && match.cloud_pending).length;
+  // A read started before the final upload completes can still show the progress from before the match.
+  const {value: daily, set, reload} = useAnswer<DailyStatus>(p.account ? '/users/me/daily' : null, true, pendingFinishes);
   const [open, setOpen] = useState(false);
   const {pending, perform} = usePendingAction();
   const [welcomeOpen, setWelcomeOpen] = useState(false);

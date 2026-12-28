@@ -4108,7 +4108,8 @@ class GamePlatform:
             self._require_user(caller_id)
             game_id = snapshot.get("game_id")
             version = snapshot.get("game_version")
-            if game_id == "bundled-tictactoe" and type(version) is int and version in (1, 2, 3, 4):
+            bundled = game_id == "bundled-tictactoe" and type(version) is int and version in (1, 2, 3, 4)
+            if bundled:
                 self._ensure_bundled_game(version)
             if not isinstance(game_id, str) or type(version) is not int:
                 raise InvalidRequestError("game_id and game_version are required")
@@ -4156,13 +4157,13 @@ class GamePlatform:
                         raise ConflictError("a saved match's roster and recorded history cannot be replaced")
             elif expected_revision != 0:
                 raise ConflictError("single-player cloud save no longer exists")
-            elif game.deleted or not game.published:
-                # Only previously saved matches can carry a retired game
-                # version. An uploaded snapshot is not proof of prior access.
+            elif not bundled and (game.deleted or not game.published):
+                # An uploaded snapshot alone does not prove access to a
+                # retired game. Bundled versions ship with the Portal itself.
                 raise NotFoundError("game version not found")
             created = (previous.created_at if previous is not None else
                        dt.datetime.fromisoformat(snapshot["created_at"].replace("Z", "+00:00")))
-            if previous is None or previous.status == "waiting_for_players":
+            if not bundled and (previous is None or previous.status == "waiting_for_players"):
                 self._check_single_player_start_version(game, caller_id, snapshot["id"], created)
             match = Match(
                 id=snapshot["id"], game_id=game.id, game_version=game.version,
@@ -4221,10 +4222,9 @@ class GamePlatform:
         if self._store.get_game_version(game_id, version) is not None:
             return
         current = self._store.get_game(game_id)
-        # Adding a version also replaces the catalog entry and its visibility flags.
-        if current is not None and (current.deleted or not current.published):
+        if current is not None and version <= current.version:
             return
-        if version > 1:
+        if version > (current.version if current else 0) + 1:
             self._ensure_bundled_game(version - 1)
         from pathlib import Path
         source = Path(__file__).parent / "frontends/portal/src/core"
@@ -4251,9 +4251,12 @@ class GamePlatform:
             all_state_public=True, rules=GameRules(
                 allowed_player_counts=tuple(package["allowed_player_counts"]),
                 allows_leave_mid_match=False, allows_join_mid_match=False),
-            created_at=now, updated_at=now,
+            created_at=current.created_at if current else now, updated_at=now,
+            # Keeping bundled rules for portable matches must preserve catalog visibility.
+            published=current.published if current else True,
+            deleted=current.deleted if current else False,
         )
-        self._store.add_game_version(game, assign_code=True)
+        self._store.add_game_version(game, assign_code=current is None)
 
     def single_player_snapshot(self, match: Match) -> dict | None:
         """An owner can continue a retained legacy practice in the local runner.
