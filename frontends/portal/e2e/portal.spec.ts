@@ -1140,7 +1140,7 @@ for(const savedLayout of ['hamburger','left'])test(`navigation stays directly ac
   }
 });
 
-test('a full legacy browser cache is evicted automatically while durable saves and new offline play survive',async({page,request,context},info)=>{
+test('a full legacy browser cache is evicted while saved games can still be played offline',async({page,request,context},info)=>{
   const created=await game(request,uniqueName('Quota recovery game'));
   await page.addInitScript(()=>{
     const write=Storage.prototype.setItem;
@@ -1202,7 +1202,12 @@ test('a full legacy browser cache is evicted automatically while durable saves a
   const mark=page.getByTestId('game-stage').getByRole('img',{name:'X',exact:true});
   await pass.click();
   await capturePassAndPlaySetup(page,info.outputPath('legacy-quota-pass-setup.png'));
+  await confirmPassAndPlay(page);
+  await expect(page.getByText('Connect to the internet to start a new match.',{exact:true})).toBeVisible();
+  await expect(page.getByTestId('game-stage')).toHaveCount(0);
+  await context.setOffline(false);
   await confirmPassAndPlay(page).then(()=>expect(first).toBeEnabled());
+  await context.setOffline(true);
   await expect(first).toBeInViewport({ratio:1});
   await first.click().then(()=>expectPaintedMarks(page,1));
   await expect(first).toHaveCount(0);

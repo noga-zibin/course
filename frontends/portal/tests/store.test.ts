@@ -2341,7 +2341,7 @@ test('starting practice refreshes an open game page and keeps an earlier match p
   } finally {restore();}
 });
 
-test('choosing pass and play while the details download creates just one match',async()=>{
+test('choosing pass and play while the details download creates one match from the shared download',async()=>{
   browserStorage(true);
   const fixture={...JSON.parse(readFileSync(new URL('../src/core/bundled-tictactoe.json',import.meta.url),'utf8')),id:'still-downloading',version:7};
   let release!:(game:typeof fixture)=>void,requested!:()=>void,downloads=0;
@@ -2358,7 +2358,7 @@ test('choosing pass and play while the details download creates just one match',
     const starting=store.actions.startPractice(fixture.id,{humans:2,computers:0});
     release(fixture);
     const [,match]=await Promise.all([details,starting]);
-    assert.equal(downloads,2);
+    assert.equal(downloads,1);
     assert.equal(match.game_version,fixture.version);
     assert.deepEqual(store.getSnapshot().localMatches.filter(saved=>saved.game_id===fixture.id).map(saved=>saved.id),[match.id]);
   } finally {release(fixture);restore();}

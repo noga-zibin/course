@@ -186,7 +186,7 @@ export class PortalStore {
   private carouselRefresh = new Map<GameCarousel, {generation: number; after: number}>();
   private expandedCarouselGeneration: Partial<Record<GameCarousel, number>> = {};
   private refreshPromise: Promise<void> | null = null;
-  private pendingPackages = new Map<string,{promise:Promise<Game>; priority:{foreground:boolean}}>();
+  private pendingPackages = new Map<string,{promise:Promise<Game>; priority:{foreground:boolean}; freshness:{confirmed:boolean}}>();
   private preparedPackage?: {generation:number; owner:string; game:Game; online:boolean};
   private offlineDownloadPromise: Promise<void> | null = null;
   private matchIndexSync: Promise<void> | null = null;
@@ -1496,9 +1496,12 @@ export class PortalStore {
     await this.recoverPresentation(match, selected).catch(() => {});
     if (match.status !== selected.status || match.token_pot !== selected.token_pot || !equal(match.token_payouts, selected.token_payouts)) await this.refreshProfile().catch(() => {});
   }
-  private pinnedGame(id: string, version?: number, matchId?: string, prefetched?:Promise<Game|undefined>, openingBoard=false): Promise<Game> {
+  private pinnedGame(id: string, version?: number, matchId?: string, prefetched?:Promise<Game|undefined>, openingBoard=false, requireOnline=false): Promise<Game> {
     const generation=this.generation,owner=this.identity(),prepared=this.preparedPackage;
     const online=!this.localOnly&&isOnline();
+    if (requireOnline && id!==bundled.id && !online) {
+      return Promise.reject(new Error(copyText('Connect to the internet to start a new match.')));
+    }
     // Reuse artwork on polls. A package prepared offline gets another
     // chance to pick up current display settings when the device reconnects.
     if(version!==undefined&&prepared?.generation===generation&&prepared.owner===owner&&
@@ -1509,14 +1512,19 @@ export class PortalStore {
     const current=this.pendingPackages.get(key);
     if(current){
       if(openingBoard)current.priority.foreground=true;
-      return current.promise;
+      if (!requireOnline || id===bundled.id) return current.promise;
+      // A details request may fall back to its cache. Share its download
+      // only if the server confirmed the package.
+      return current.promise.then(game => current.freshness.confirmed ? game
+        : this.pinnedGame(id, version, matchId, prefetched, openingBoard, true));
     }
     const priority={foreground:openingBoard};
-    const promise=this.loadPinnedGame(id,version,matchId,prefetched,priority).then(game=>{
+    const freshness={confirmed:false};
+    const promise=this.loadPinnedGame(id,version,matchId,prefetched,priority,false,requireOnline,freshness).then(game=>{
       if(this.generation===generation&&this.identity()===owner)this.preparedPackage={generation,owner,game,online};
       return game;
     }).finally(()=>this.pendingPackages.delete(key));
-    this.pendingPackages.set(key,{promise,priority});
+    this.pendingPackages.set(key,{promise,priority,freshness});
     return promise;
   }
   private async loadSelectedGame(token: number, id: string, version?: number, matchId?: string, prefetched?: Promise<Game|undefined>, openingBoard=false, fromLink=false): Promise<Game|undefined> {
@@ -1543,7 +1551,7 @@ export class PortalStore {
       return undefined;
     }
   }
-  private async loadPinnedGame(id: string, version?: number, matchId?: string, prefetched?:Promise<Game|undefined>, priority:RequestPriority=false, byCode=false, requireOnline=false): Promise<Game> {
+  private async loadPinnedGame(id: string, version?: number, matchId?: string, prefetched?:Promise<Game|undefined>, priority:RequestPriority=false, byCode=false, requireOnline=false, freshness?:{confirmed:boolean}): Promise<Game> {
     if (id === bundled.id) return localizeGame(bundled as Game);
     const guard = this.capture();
     const path = byCode ? `/games/by-code/${encodeURIComponent(id)}`
@@ -1570,9 +1578,6 @@ export class PortalStore {
       // Verify identity and completeness before saving: a partial response or a
       // different version must never become an immutable offline package.
       try {
-        if (requireOnline && (this.localOnly || !isOnline())) {
-          throw new Error(copyText('Connect to the internet to start a new match.'));
-        }
         if (this.localOnly || !isOnline() || (!requireOnline && Date.now() < this.retryAfter)) throw new TypeError('Offline');
         const candidate=prefetched ? await prefetched : undefined;
         guard();
@@ -1585,7 +1590,9 @@ export class PortalStore {
           if (!(error instanceof ApiError) || error.status !== 404 || !matchId || version === undefined) throw error;
           game = await this.request('GET',`/matches/${encodeURIComponent(matchId)}/game`,undefined,undefined,undefined,priority);
         }
-        guard();this.retryAfter = 0;this.patch({network:isOnline()});
+        guard();
+        if (freshness) freshness.confirmed = true;
+        this.retryAfter = 0;this.patch({network:isOnline()});
       } catch (error) {
         guard();if (requireOnline || (error instanceof ApiError && error.status < 500)) throw error;
         // A server error opening a catalog entry can be specific to that
@@ -2701,7 +2708,7 @@ export class PortalStore {
     }
   }
   private latestPracticeGame(gameId: string) {
-    return this.loadPinnedGame(gameId, undefined, undefined, undefined, true, false, true);
+    return this.pinnedGame(gameId, undefined, undefined, undefined, true, true);
   }
 
   async startPractice(gameId: string, options: PracticeOptions = {}, preparedGame?: Game) {
