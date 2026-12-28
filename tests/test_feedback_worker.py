@@ -324,13 +324,14 @@ def test_retry_activity_distinguishes_wrapped_timeouts(worker, tmp_path, monkeyp
             scheduled_due.append(job["due"])
 
     with worker.queue.database(tmp_path) as db:
-        events = [tuple(row) for row in db.execute("SELECT kind, eligible_at FROM activity ORDER BY id")]
+        events = [tuple(row) for row in db.execute(
+            "SELECT kind, eligible_at, scheduled_by FROM activity ORDER BY id")]
     assert events == [
-        ("queued", initial_due),
-        ("worker attempt started", initial_due),
-        ("review: URLError (timeout)", scheduled_due[0]),
-        ("worker attempt started", scheduled_due[0]),
-        ("review: URLError", scheduled_due[1]),
+        ("queued", initial_due, None),
+        ("worker attempt started", initial_due, None),
+        ("review: URLError (timeout)", scheduled_due[0], None),
+        ("worker attempt started", scheduled_due[0], "retry"),
+        ("review: URLError", scheduled_due[1], None),
     ]
     assert job["attempts"] == 2
     assert "private error detail" not in capsys.readouterr().out

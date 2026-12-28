@@ -360,6 +360,9 @@ AUDIT_EVIDENCE_INSTRUCTIONS = (
     "An attempt with scheduled_by=build_running was scheduled by an earlier running Build "
     "response, even if its poll event is outside the packet or was not sampled. The field "
     "does not establish what the current attempt did or returned. "
+    "An attempt with scheduled_by=retry was scheduled after a worker failure. If the "
+    "failure event is absent, leave its time, cause and the time from failure to eligibility "
+    "unconfirmed. Do not count each tagged start as a separate failure. "
     "For repeated attempt starts without a visible scheduling reason, report the "
     "observed interval and snapshot retry count. Leave the reason for re-entry unconfirmed. "
     "Neither the spacing of the starts nor the snapshot due identifies a build poll. "
@@ -771,9 +774,9 @@ def restricted_turn(state, config, job, row, api, policy, *, delegated=False, bu
         with queue.database(state) as db:
             eligible_at = time.time() + 30
             changed = db.execute(
-                """UPDATE jobs SET due=?,build_poll_due=NULL,attempts=attempts+1,error=?
+                """UPDATE jobs SET due=?,retry_due=?,build_poll_due=NULL,attempts=attempts+1,error=?
                    WHERE seq=? AND finished IS NULL""",
-                (eligible_at, "Build poll: HTTP 404", job["seq"]),
+                (eligible_at, eligible_at, "Build poll: HTTP 404", job["seq"]),
             )
             if changed.rowcount and job["error"] != "Build poll: HTTP 404":
                 queue.log_event(db, job["seq"], "Build poll: HTTP 404, retry in 30s", eligible_at=eligible_at)
@@ -783,7 +786,7 @@ def restricted_turn(state, config, job, row, api, policy, *, delegated=False, bu
         # Release the dispatch slot while the existing builder handles its lease.
         with queue.database(state) as db:
             eligible_at = time.time() + 10
-            changed = db.execute("""UPDATE jobs SET due=?,build_poll_due=?
+            changed = db.execute("""UPDATE jobs SET due=?,build_poll_due=?,retry_due=NULL
                 WHERE seq=? AND finished IS NULL""", (eligible_at, eligible_at, job["seq"]))
             if changed.rowcount:
                 # Keep prolonged polling visible across batches without logging every response.
@@ -948,8 +951,12 @@ def trusted_turn(state, config, job, row, evidence, api, policy):
 def process(state, config, job):
     with queue.database(state) as db:
         # Time each worker attempt, including failures before review preparation.
-        # Match the saved poll schedule to the due used at dispatch.
-        scheduled_by = "build_running" if job["build_poll_due"] == job["due"] else None
+        # A schedule marker only applies to the due used at dispatch.
+        scheduled_by = None
+        if job["build_poll_due"] == job["due"]:
+            scheduled_by = "build_running"
+        elif job["retry_due"] == job["due"]:
+            scheduled_by = "retry"
         queue.log_event(db, job["seq"], "worker attempt started", eligible_at=job["due"],
                         scheduled_by=scheduled_by)
     api = review.BugAPI(config)
@@ -1097,8 +1104,8 @@ def failed(state, job, phase, exc):
     delay = min(1800, 15 * 2 ** min(job["attempts"], 7))
     with queue.database(state) as db:
         eligible_at = time.time() + delay
-        changed = db.execute("""UPDATE jobs SET attempts=attempts+1,error=?,due=?,build_poll_due=NULL
-            WHERE seq=? AND finished IS NULL""", (error, eligible_at, job["seq"]))
+        changed = db.execute("""UPDATE jobs SET attempts=attempts+1,error=?,due=?,retry_due=?,build_poll_due=NULL
+            WHERE seq=? AND finished IS NULL""", (error, eligible_at, eligible_at, job["seq"]))
         if not changed.rowcount:
             return
         queue.log_event(db, job["seq"], error, eligible_at=eligible_at)

@@ -26,9 +26,13 @@ def initialize(state):
             seq INTEGER PRIMARY KEY, event TEXT UNIQUE NOT NULL, run TEXT UNIQUE NOT NULL,
             report TEXT NOT NULL, source TEXT NOT NULL, input TEXT NOT NULL, priority INTEGER NOT NULL,
             due REAL NOT NULL, attempts INTEGER DEFAULT 0, error TEXT, prepared TEXT,
-            finished REAL, delivery TEXT, delivered REAL, evaluated REAL, build_poll_due REAL)""")
-        if not any(row["name"] == "build_poll_due" for row in db.execute("PRAGMA table_info(jobs)")):
+            finished REAL, delivery TEXT, delivered REAL, evaluated REAL,
+            build_poll_due REAL, retry_due REAL)""")
+        job_columns = {row["name"] for row in db.execute("PRAGMA table_info(jobs)")}
+        if "build_poll_due" not in job_columns:
             db.execute("ALTER TABLE jobs ADD COLUMN build_poll_due REAL")
+        if "retry_due" not in job_columns:
+            db.execute("ALTER TABLE jobs ADD COLUMN retry_due REAL")
         db.execute("CREATE INDEX IF NOT EXISTS jobs_ready ON jobs(finished, due, priority)")
         db.execute("CREATE TABLE IF NOT EXISTS cursors (name TEXT PRIMARY KEY, value TEXT NOT NULL)")
         db.execute("""CREATE TABLE IF NOT EXISTS activity (id INTEGER PRIMARY KEY, job INTEGER NOT NULL,
