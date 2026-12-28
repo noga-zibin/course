@@ -15,6 +15,7 @@ import sys
 import uuid
 import threading
 import time
+from typing import Any
 import urllib.error
 import urllib.parse
 
@@ -850,7 +851,7 @@ def restricted_turn(state, config, job, row, api, policy, *, delegated=False, bu
         return disposition("Build finished without publishing a game update.",
                            state="pending" if delegated else "pending_user",
                            next_steps=next_steps, links=reply.get("links", []))
-    result = disposition(message, links=reply.get("links", []))
+    result: dict[str, Any] = disposition(message, links=reply.get("links", []))
     if stage == "ready":
         # Older Build results only report the stage.
         published = "Build reported publication complete."

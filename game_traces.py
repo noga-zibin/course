@@ -1389,6 +1389,7 @@ def make_router(platform_dependency, require_local):
             if publishing:
                 if target_revision != submission["target_revision"]:
                     raise ConflictError("The game changed after submission; submit the new candidate")
+                progress = {}
                 response = {}
             else:
                 progress, response = ui_authoring.play(
