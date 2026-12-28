@@ -93,6 +93,12 @@ const carouselPath = (kind: GameCarousel) => isCategory(kind)
   : legacyCarouselPaths[kind];
 const unique = <T extends { id?: string; token?: string }>(values: T[]): T[] => [...new Map(values.map(v => [v.id || v.token, v])).values()];
 const savedList = <T>(value: unknown): T[] => Array.isArray(value) ? value : [];
+function retainedBlockedSaveBoard(data: AccountData, id: string): Match | undefined {
+  const conflict = data.conflicts[id];
+  if (!conflict) return;
+  // Prefer the board with the player's pending work over the server copy.
+  return data.local[id] ?? data.responses[`/matches/${encodeURIComponent(id)}`] ?? conflict.remote ?? undefined;
+}
 const savedGameSummary = (game: Game): Game => localizeGame({
   id: game.id, version: game.version, name: game.name, description: game.description,
   allowed_player_counts: game.allowed_player_counts ?? [], alternative_names: game.alternative_names ?? [],
@@ -357,12 +363,10 @@ export class PortalStore {
       else if (path.startsWith('/users?ids=') && Array.isArray(value)) for (const profile of value) if (profile?.id) profiles[profile.id] = profile;
     }
     let pending = (data.chatDrafts ?? []).filter(row => !row.error).length;
-    let blockedSaves = 0;
     const blockedByMatch = new Map<string, number>();
     const countMatchSaves = (id: string, count: number) => {
       pending += count;
       if (count && data.conflicts[id]) {
-        blockedSaves += count;
         blockedByMatch.set(id, (blockedByMatch.get(id) ?? 0) + count);
       }
     };
@@ -371,8 +375,7 @@ export class PortalStore {
     for (const id of Object.keys(data.creations || {})) countMatchSaves(id, 1);
     const blockedMatchSaves: BlockedMatchSave[] = Array.from(blockedByMatch, ([id, count]) => {
       const conflict = data.conflicts[id], creation = data.creations?.[id], local = data.local[id];
-      const cached = data.responses[`/matches/${encodeURIComponent(id)}`];
-      const board = local ?? cached ?? conflict.remote;
+      const board = retainedBlockedSaveBoard(data, id);
       const gameId = board?.game_id ?? creation?.body?.game_id;
       const gameVersion = board?.game_version ?? creation?.body?.game_version;
       const game = typeof gameId === 'string' && gameId
@@ -381,6 +384,7 @@ export class PortalStore {
       return {id, count, kind: local ? 'single_player' : creation ? 'lobby' : 'move', game,
         reason: conflict.message, hasConflictWithServer: !!conflict.remote, canOpen: !!board};
     });
+    const blockedSaves = blockedMatchSaves.reduce((total, save) => total + save.count, 0);
     this.patch({chatDrafts:data.chatDrafts??[],matchGames:this.downloadedGameNames(),profiles:{...profiles,...this.state.profiles},
       ...(this.state.storageError===this.turnSaveError&&!this.repository.deviceTurns(this.identity())?.hasPending?{storageError:null}:{}),
       ...(ownProfile && !this.state.profile && !this.state.deletionUpdating ? {profile: ownProfile, account: {...this.state.account!, canonical_user_id: ownProfile.id}} : {}), ...(retired ? {history:null,replayIndex:null} : {}), localMatches: Object.values(data.local).map(match => this.decorate(match) as LocalMatch), conflicts: {...Object.fromEntries(this.unknownOnlineMoves),...data.conflicts}, pending, blockedSaves, blockedMatchSaves, ...(!pending ? {saveSyncIssue: null} : {}), selectedMatch: this.decorate(next), myMatches: equal(myMatches,this.state.myMatches) ? this.state.myMatches : myMatches });
@@ -2426,10 +2430,9 @@ export class PortalStore {
     if (!account) return;
     const data = await this.repository.read(account.id);
     guard();
-    if (!data.conflicts[id]) return;
     // Open the retained board first. A missing cloud match must not cause
     // navigation to retire its pending device actions before review.
-    return data.local[id] ?? data.responses[`/matches/${encodeURIComponent(id)}`] ?? data.conflicts[id].remote ?? undefined;
+    return retainedBlockedSaveBoard(data, id);
   }
   private async retryBlockedSave(id: string, reviewedReason: string) {
     const account = this.state.account, guard = this.capture();

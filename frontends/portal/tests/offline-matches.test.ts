@@ -6,7 +6,7 @@ import {LiveChannel} from '../src/core/live';
 import {NotificationHistory} from '../src/core/notifications';
 import {VERSION} from '../src/core/refresh-versions';
 import {AccountRepository} from '../src/core/repository';
-import type {Account, Game, Match} from '../src/core/types';
+import type {Account, Game, LocalMatch, Match} from '../src/core/types';
 import {matchGameName} from '../src/ui/match-game';
 import {setLocale} from '../src/platform/i18n';
 
@@ -213,6 +213,41 @@ test('all pages download in turn priority and a never-opened match restores and 
     assert.deepEqual(queued.queues.mine[0].baseState, mine.state);
     assert.deepEqual(queued.responses['/games/sample-board/versions/7'], game('sample-board'));
   } finally {await downloaded(f.store); f.restore();}
+});
+
+test('blocked saves use the retained board for review and opening', async () => {
+  const f = fixture({matches: {alice: []}});
+  f.network.onLine = false;
+  const local: LocalMatch = {...match('mine'), localMode: 'pass', logicState: {}, practiceSeed: 1,
+    moves: [], initialState: {}, initialTurn: [0], game_version: 5};
+  const cached = match('cached');
+  const remote = {...match('remote'), game_version: 8};
+  const queuedMove = {requestId: 'first', body: {move: {cell: 2}, expected_move_count: 0},
+    baseState: cached.state, baseTurn: [0]};
+  try {
+    await f.repo.mutate('alice', data => {
+      data.local[local.id] = local;
+      data.responses['/matches/mine'] = match(local.id);
+      data.responses['/matches/cached'] = cached;
+      data.queues[cached.id] = [queuedMove, {...queuedMove, requestId: 'second'}];
+      data.queues[remote.id] = [{...queuedMove, requestId: 'third'}];
+      data.conflicts[local.id] = {message: 'Review local board', remote: {...remote, id: local.id}};
+      data.conflicts[cached.id] = {message: 'Review queued moves', remote: {...remote, id: cached.id}};
+      data.conflicts[remote.id] = {message: 'Review server board', remote};
+    });
+    await f.store.bootstrap(base, true);
+    const {blockedMatchSaves, blockedSaves} = f.store.getSnapshot();
+    assert.equal(blockedSaves, 4);
+    for (const [board, count] of [[local, 1], [cached, 2], [remote, 1]] as const) {
+      const save = blockedMatchSaves.find(row => row.id === board.id);
+      assert.equal(save?.count, count);
+      assert.equal(save?.canOpen, true);
+      assert.equal(save?.game?.game_version, board.game_version);
+      assert.deepEqual(await f.store.actions.blockedSaveBoard(board.id), board);
+    }
+    await f.repo.mutate('alice', data => {delete data.conflicts[local.id];});
+    assert.equal(await f.store.actions.blockedSaveBoard(local.id), undefined);
+  } finally {f.restore();}
 });
 
 test('a downloaded latest game detail can still open after going offline', async () => {
