@@ -2760,6 +2760,20 @@ def test_facebook_promotion_waives_only_one_entry_and_reports_the_first_group(st
         "registrations": 1, "free_entries": 1,
     }]
 
+    visitor = platform.create_user(display_name="Visitor", linked_accounts=(
+        LinkedAccount(kind="email", identifier="visitor@example.test", linked_at=now),
+    ))
+    api.passwords_by_user_id[visitor.id] = visitor.password
+    api.ok("POST", first + "/facebook-visit", as_user=visitor.id, json=groups)
+    assert api.ok("GET", first, as_user=visitor.id)["facebook_waiver_available"]
+    with local_client(app) as admin:
+        assert admin.post(f"/admin/tournaments/{promoted['id']}/cancel").status_code == 200
+    platform.run_due_jobs()
+    closed = api.ok("GET", first, as_user=visitor.id)
+    assert closed["status"] == "cancelled" and not closed["can_enter"]
+    assert not closed["facebook_waiver_available"] and not closed["facebook_waiver_used"]
+    assert closed["entry_tokens"] == closed["standard_entry_tokens"] == 300
+
 
 def test_tournament_history_pages_by_start_and_keeps_prize_details_private(store):
     import datetime as dt

@@ -61,10 +61,14 @@ test('Choices exposes the current selection and reports the selected value', asy
   expect(choose).toHaveBeenCalledWith(1);
 });
 
-test.each(['details', 'matches'] as const)('leaving a free tournament from %s never promises a refund', async surface => {
+test.each([
+  {surface:'details', refund:0}, {surface:'matches', refund:0},
+  {surface:'details', refund:400}, {surface:'matches', refund:400},
+])('withdrawing a free entry from $surface quotes $refund tokens including merged entries', async ({surface, refund}) => {
   const code = 'tic-tac-toe';
   const row = {id: 'a'.repeat(32), code, name: 'Tic-tac-toe', tier: 'gift_card', status: 'registration',
-    minimum: 64, capacity: 64, entrant_count: 1, entered: true, entry_tokens: 0, standard_entry_tokens: 400,
+    minimum: 64, capacity: 64, entrant_count: refund ? 2 : 1, entered: true, entry_tokens: 0, standard_entry_tokens: 400,
+    withdrawal_tokens: refund,
     facebook_waiver_used: true, withdrawal_entry_id: 'b'.repeat(32), matches: []};
   const request = jest.fn(async (method: string, _path: string, _body: unknown, _mode: string) => method === 'GET' ? row :
     {...row, entered: false, withdrawal_entry_id: null, entry_tokens: 400});
@@ -78,11 +82,14 @@ test.each(['details', 'matches'] as const)('leaving a free tournament from %s ne
       : <ActiveTournaments data={data} onOpenMatch={jest.fn()}/>}
   </Context.Provider>);
   const leave = {name: 'Leave tournament'};
-  await fireEvent.press(await screen.findByRole('button', leave));
+  const action = surface === 'matches' && refund ? {name:'Leave tournament and refund 400 tokens'} : leave;
+  await fireEvent.press(await screen.findByRole('button', action));
   expect(screen.getByText('Leave this tournament?')).toBeVisible();
-  expect(screen.queryByText(/will refund|refund 0 tokens/i)).toBeNull();
+  if (refund) expect(screen.getByText('Leaving Tic-tac-toe will refund 400 tokens.')).toBeVisible();
+  else expect(screen.queryByText(/will refund|refund 0 tokens/i)).toBeNull();
   await fireEvent.press(screen.getAllByRole('button', leave).at(-1)!);
-  await waitFor(() => expect(notifyStatus).toHaveBeenCalledWith('You left the tournament.'));
+  await waitFor(() => expect(notifyStatus).toHaveBeenCalledWith(refund
+    ? 'You left the tournament. Your entry fee was refunded.' : 'You left the tournament.'));
   expect(request).toHaveBeenCalledWith('POST', '/tournaments/tic-tac-toe/leave',
     {tournament_id: row.id, entry_id: row.withdrawal_entry_id}, 'inline');
 });

@@ -21,7 +21,10 @@ def _api_for(store, previous=None):
     return api
 
 
-def test_query_merge_preserves_the_used_tournament_waiver_and_first_group(monkeypatch):
+@pytest.mark.parametrize("paid_entry", [False, True])
+def test_query_merge_preserves_the_used_tournament_waiver_and_first_group(monkeypatch, paid_entry):
+    from dataclasses import replace
+
     from cryptography.fernet import Fernet
 
     from game_platform import app_content, tournament, tournament_campaign
@@ -46,11 +49,16 @@ def test_query_merge_preserves_the_used_tournament_waiver_and_first_group(monkey
         ))
         path = f"/tournaments/{game.game_code}"
 
-        def visit(group):
+        def visit(group, *, enter_first=False):
             user = platform.create_user(display_name=group, linked_accounts=(
                 LinkedAccount(kind="email", identifier=group + "@example.test", linked_at=platform.now()),
             ))
             api.passwords_by_user_id[user.id] = user.password
+            if enter_first:
+                store.put_user(replace(user, token_balance=300))
+                api.ok("POST", path + "/enter", as_user=user.id, json={
+                    "tournament_id": edition, "entry_tokens": 300, "accept_rules": True,
+                })
             api.ok("POST", path + "/facebook-visit", as_user=user.id, json={"facebook_group": group})
             return user
 
@@ -58,14 +66,22 @@ def test_query_merge_preserves_the_used_tournament_waiver_and_first_group(monkey
         api.ok("POST", path + "/enter", as_user=source.id, json={
             "tournament_id": edition, "entry_tokens": 0, "accept_rules": True,
         })
-        target = visit("Later")
+        target = visit("Later", enter_first=paid_entry)
         merged = platform.merge_users(caller_id=source.id, from_user_id=source.id,
                                       into_user_id=target.id, into_password=target.password)
         assert merged.id == target.id
         entered = api.ok("GET", path, as_user=target.id)
+        refund = 300 if paid_entry else 0
+        assert entered["entry_tokens"] == 0 and entered["withdrawal_tokens"] == refund
+        row = tournament.find(store, game.game_code, edition)
+        assert row is not None
+        personal = tournament.personal_view(store, row, {merged.id, *merged.replaced_user_ids}, platform.now())
+        assert personal["withdrawal_tokens"] == refund
+        before = platform.get_user(target.id).token_balance
         left = api.ok("POST", path + "/leave", as_user=target.id, json={
             "tournament_id": edition, "entry_id": entered["withdrawal_entry_id"],
         })
+        assert platform.get_user(target.id).token_balance == before + refund
         assert left["facebook_waiver_used"] and not left["facebook_waiver_available"]
         assert left["entry_tokens"] == 300
         cold = QueryStore(store.client, namespace=store.namespace)
@@ -74,6 +90,63 @@ def test_query_merge_preserves_the_used_tournament_waiver_and_first_group(monkey
         assert tournament_campaign.report(cold, edition)["groups"] == [{
             "facebook_group": "First", "verified_accounts": 1, "registrations": 1, "free_entries": 1,
         }]
+    finally:
+        platform.close_workers()
+        api.client.close()
+
+
+def test_cancelled_bracket_closes_failed_replay_and_keeps_other_table_result(monkeypatch):
+    from game_platform import app_content, tournament
+    from game_platform.match_timing import MatchTiming
+    from game_platform.models import LinkedAccount
+    from game_platform.service import PlatformError
+
+    store = query_store()
+    api = _api_for(store)
+    platform = api.platform
+    assert isinstance(platform, ScalablePlatform)
+    try:
+        monkeypatch.setattr(platform, "_wake_after", lambda _: None)
+        monkeypatch.setattr(app_content, "tournaments", app_content.TournamentSettings(
+            entry_tokens=0, timing=MatchTiming(ready_seconds=0),
+        ))
+        game = platform.get_game(api.new_game(owner=api.new_user("Host"), allowed_player_counts=(2,)))
+        assert game.game_code
+        request = tournament.EntryRequest(tier="regular", entry_tokens=0, accept_rules=True)
+        for index in range(4):
+            user = platform.create_user(display_name=f"Player {index}", linked_accounts=(
+                LinkedAccount(kind="email", identifier=f"player{index}@example.test", linked_at=platform.now()),
+            ))
+            tournament.registration(platform, game.game_code, user.id, request, game)
+        row = tournament.find(store, game.game_code, tier="regular")
+        assert row and row["status"] == "scheduled"
+        start = row["start"]
+        monkeypatch.setattr(platform, "_clock", lambda: start)
+        # Drain the pending confirmations and start one table per transaction.
+        for _ in range(3):
+            platform.run_due_jobs()
+        playing = tournament.find(store, game.game_code, row["id"])
+        assert playing and playing["status"] == "playing"
+        first, second = playing["rounds"][0]["pairs"]
+        for pair in (first, second):
+            record, = pair["matches"]
+            finished = platform.make_move(caller_id=record["players"][0], match_id=record["id"],
+                                          expected_move_count=0, move={})
+            assert finished is not None and finished.status == "over"
+        platform.run_due_jobs()  # The first draw needs a replay.
+
+        def fail_start(*args, **kwargs):
+            raise PlatformError("Failed to initialize replay")
+
+        monkeypatch.setattr(platform, "_begin_match", fail_start)
+        platform.run_due_jobs()
+        for _ in range(5):  # Refund four entrants and finalize cancellation.
+            platform.run_due_jobs()
+        bracket = api.ok("GET", f"/tournaments/{game.game_code}", params={"edition": row["id"]})
+        assert bracket["status"] == "cancelled"
+        first, second = bracket["rounds"][0]["pairs"]
+        assert [game["result"] for game in first["games"]] == ["draw", "missing"]
+        assert [game["result"] for game in second["games"]] == ["draw"]
     finally:
         platform.close_workers()
         api.client.close()

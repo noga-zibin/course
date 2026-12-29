@@ -28,7 +28,7 @@ type Tournament = {
   table_size?:number; medium_bots?:boolean; champion_is_computer?:boolean; runner_up_is_computer?:boolean;
   tier?:TournamentTier; tier_name?:string|null; can_enter?:boolean; gift_card_usd?:number|null;
   winner_tokens?:number|null; runner_up_tokens?:number|null; runner_up?:string|null;
-  entrant_count?:number; rules?:string; registered_account?:boolean; entered?:boolean; withdrawal_entry_id?:string|null;
+  entrant_count?:number; rules?:string; registered_account?:boolean; entered?:boolean; withdrawal_entry_id?:string|null; withdrawal_tokens?:number;
   start?:string; eliminated_round?:number|null; champion?:string|null; rounds?:Day[]; timing?:Timing|null;
 };
 
@@ -272,12 +272,19 @@ export function TournamentMode({code,tier,style}:{code:string;tier:TournamentTie
   </Card>;
 }
 
+type Withdrawal = {name:string;entry_tokens:number;withdrawal_tokens?:number};
+
+export function withdrawalAmount(row:Withdrawal) {
+  return row.withdrawal_tokens??row.entry_tokens;
+}
+
 export function TournamentWithdrawalDialog({tournament,online,onStay,onLeave}:{
-  tournament?:{name:string;entry_tokens:number};online:boolean;onStay:()=>void;onLeave:()=>void;
+  tournament?:Withdrawal;online:boolean;onStay:()=>void;onLeave:()=>void;
 }) {
+  const refund=tournament?withdrawalAmount(tournament):0;
   return <Dialog compact visible={!!tournament} title={copyText('Leave this tournament?')} onClose={onStay}>
     {tournament&&<>
-      {tournament.entry_tokens>0&&<Copy>{copyText('Leaving {v0} will refund {v1} tokens.',{v0:tournament.name,v1:tournament.entry_tokens})}</Copy>}
+      {refund>0&&<Copy>{copyText('Leaving {v0} will refund {v1} tokens.',{v0:tournament.name,v1:refund})}</Copy>}
       <Row>
         <Button secondary onPress={onStay}>{copyText('Stay in tournament')}</Button>
         <Button danger disabled={!online} onPress={onLeave}>{copyText('Leave tournament')}</Button>
@@ -397,7 +404,7 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
       setConfirm(false);
       onChange();
       void p.actions.refreshProfile().catch(()=>{});
-      notifyStatus(withdrawalMessage(row.entry_tokens));
+      notifyStatus(withdrawalMessage(withdrawalAmount(row)));
     }catch(reason){
       setError(reason instanceof Error?reason.message:String(reason));
     }finally{

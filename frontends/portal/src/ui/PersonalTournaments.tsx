@@ -6,7 +6,7 @@ import {copyText} from '../platform/i18n';
 import {formatActivityTimestamp} from './activity-timestamp';
 import {Button, Card, colors, Copy, Notice, Row, Title} from './components';
 import {useApp, type Portal} from './context';
-import {checkInTournamentMatch, FirstRoundNotice, tierName, tournamentEndpoint, tournamentStatus, TournamentElimination, TournamentWithdrawalDialog, withdrawalMessage} from './Tournament';
+import {checkInTournamentMatch, FirstRoundNotice, tierName, tournamentEndpoint, tournamentStatus, TournamentElimination, TournamentWithdrawalDialog, withdrawalAmount, withdrawalMessage} from './Tournament';
 import {startTime,TournamentMatchStart,TournamentStart,type UpcomingTournamentMatch} from './TournamentStart';
 import {foreground} from './useLiveUpdates';
 
@@ -19,7 +19,7 @@ type PersonalTournament = {
   id:string; code:string; name:string; status:string; tier:TournamentTier; tier_name?:string;
   entrant_count:number; minimum:number; entry_tokens:number; winner_tokens?:number;
   runner_up_tokens?:number|null; table_size?:number; gift_card_usd?:number; start:string|null; next_start:string|null;
-  champion?:string; runner_up?:string; medium_bots?:boolean; champion_is_computer?:boolean; runner_up_is_computer?:boolean; withdrawal_entry_id?:string|null;
+  champion?:string; runner_up?:string; medium_bots?:boolean; champion_is_computer?:boolean; runner_up_is_computer?:boolean; withdrawal_entry_id?:string|null; withdrawal_tokens?:number;
   first_round_bye?:boolean; first_round_finalized?:boolean; current_match:TournamentMatch|null; matches:TournamentMatch[];
   next_match?:UpcomingTournamentMatch|null; eliminated_round?:number|null;
 };
@@ -217,6 +217,7 @@ function TournamentCard({row,past,onOpenMatch,onLeave,leaving,data}:{row:Persona
   const {p,openTournament}=useApp();
   const open=()=>openTournament?.(row.code,row.tier,row.id);
   const current=row.current_match;
+  const refund=withdrawalAmount(row);
   const canCheckIn=current?.status==='waiting_for_players'&&!current.checked_in;
   const checkIn=data?.checkIn?.matchId===current?.id?data?.checkIn:undefined;
   const matches=past?row.matches:[];
@@ -254,7 +255,7 @@ function TournamentCard({row,past,onOpenMatch,onLeave,leaving,data}:{row:Persona
         {copyText(canCheckIn?'I’m ready':'Open match')}</Button>}
       <Button compact secondary={!!current||past} onPress={open}>{copyText(row.eliminated_round?'View bracket':'Tournament details')}</Button>
       {onLeave&&<Button compact secondary disabled={!p.network||leaving} onPress={onLeave}>
-        {row.entry_tokens>0?copyText('Leave tournament and refund {v0} tokens',{v0:row.entry_tokens}):copyText('Leave tournament')}
+        {refund>0?copyText('Leave tournament and refund {v0} tokens',{v0:refund}):copyText('Leave tournament')}
       </Button>}
     </Row>
     {[...matches].reverse().map(match=><TournamentMatchRow key={match.id} match={match} onOpen={onOpenMatch}/>)}
@@ -283,7 +284,7 @@ export function ActiveTournaments({data,onOpenMatch}:{data:PersonalTournaments;o
         tournament_id:row.id,entry_id:row.withdrawal_entry_id,
       },'inline');
       setLeft({id:row.id,entry:row.withdrawal_entry_id});
-      notifyStatus(withdrawalMessage(row.entry_tokens));
+      notifyStatus(withdrawalMessage(withdrawalAmount(row)));
       void p.actions.refreshProfile().catch(()=>{});
     }catch(reason){
       setError(reason instanceof Error?reason.message:String(reason));

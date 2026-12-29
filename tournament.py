@@ -339,6 +339,15 @@ def withdrawal_entry_id(row, now, entries):
     return None
 
 
+def withdrawal_terms(row, now, entries):
+    entry_id = withdrawal_entry_id(row, now, entries)
+    if not entry_id:
+        return {"withdrawal_entry_id": None}
+    # A merged account withdraws all its entries, including any paid before a waiver.
+    return {"withdrawal_entry_id": entry_id,
+            "withdrawal_tokens": sum(entry_fee(row, entry) for entry in entries)}
+
+
 def leave(platform, code, caller, body):
     store = platform._store
 
@@ -909,19 +918,23 @@ def start_checked_in_match(platform, match, record):
     begin_match(platform, replace(match, seats=seats, owner_user_id=owner_id), game)
 
 
-def resolve_bot_table(pair, record, match, places, attempt_limit):
-    """Record placements and play off any place the game didn't report."""
+def record_bot_result(record, match):
     roster = [uid if seat.kind == "human" and seat.active else None
               for seat, uid in zip(match.seats, record["slots"])]
-    advancing = pair.setdefault("advancing", [])
-    needed = places - len(advancing)
-    outcome = match.outcome or {}
-    winners = outcome.get("winner_indices") or []
-    ranked = outcome.get("ranked_indices") or []
+    winners = (match.outcome or {}).get("winner_indices") or []
     winner = winners[0] if len(winners) == 1 else None
     record.update(result="win" if winner is not None else "draw",
                   winner=roster[winner] if winner is not None else None,
                   computer_won=winner is not None and roster[winner] is None)
+    return roster, winner
+
+
+def resolve_bot_table(pair, record, match, places, attempt_limit):
+    """Record placements and play off any place the game didn't report."""
+    roster, winner = record_bot_result(record, match)
+    advancing = pair.setdefault("advancing", [])
+    needed = places - len(advancing)
+    ranked = (match.outcome or {}).get("ranked_indices") or []
     humans = sum(uid is not None for uid in roster)
     if humans == 0:
         selected = [None] * needed
@@ -1307,7 +1320,7 @@ def personal_view(store, row, known_ids, now):
         "entrant_count": len(names), "start": row.get("start"), "next_start": upcoming,
         "first_round_bye": first_round_bye, "first_round_finalized": bool(row["rounds"]),
         "champion": names.get(row.get("winner")), "runner_up": names.get(row.get("runner_up")),
-        "withdrawal_entry_id": withdrawal_entry_id(row, now, entries),
+        **withdrawal_terms(row, now, entries),
         "past": status in PAST_STATUSES, "current_match": current,
         "eliminated_round": eliminated_round(row["rounds"], known_ids),
         "next_match": next_match, "matches": matches,
@@ -1385,13 +1398,13 @@ def view(store, row, caller, now=None):
     entries = [entry for entry in row["entrants"] if entry["id"] in known_ids]
     tier = row.get("tier", "gift_card")
     published_terms = terms(row)
-    offer = (not entries and bool(user and signed_in(user, tier)) and
-             published_terms["entry_tokens"] > 0 and tournament_campaign.free_entry(user, row))
-    fee = entry_fee(row, entries[0]) if entries else (0 if offer else published_terms["entry_tokens"])
     can_enter = now is not None and registration_open(row, now)
     if can_enter and tier == "regular":
         current = store.raw_get(pointer_ref(store, row["code"], tier)) or {}
         can_enter = current.get("id") == row["id"]
+    offer = (can_enter and not entries and bool(user and signed_in(user, tier)) and
+             published_terms["entry_tokens"] > 0 and tournament_campaign.free_entry(user, row))
+    fee = entry_fee(row, entries[0]) if entries else (0 if offer else published_terms["entry_tokens"])
     return {
         "id": row["id"], "name": row["name"], "status": row["status"], **published_terms,
         "entry_tokens": fee,
@@ -1401,7 +1414,7 @@ def view(store, row, caller, now=None):
         "standard_entry_tokens": published_terms["entry_tokens"],
         "rules": row.get("rules"), "entered": bool(entries),
         "eliminated_round": eliminated_round(row["rounds"], known_ids),
-        "withdrawal_entry_id": withdrawal_entry_id(row, now, entries),
+        **withdrawal_terms(row, now, entries),
         "can_enter": can_enter,
         "entrant_count": len(names), "registered_account": bool(user and signed_in(user, tier)),
         "start": row.get("start"), "champion": names.get(row.get("winner")),
@@ -1706,8 +1719,18 @@ def refund_next(platform, ref, row):
             if pair.get("done") or not pair["matches"]:
                 continue
             record = pair["matches"][-1]
+            if record["result"]:
+                continue
             match = store.get_match(record["id"])
-            if match is not None and match.status != "over":
+            # Another table can trigger cancellation before this result is collected.
+            if match is None:
+                record["result"] = "missing"
+            elif match.status == "over":
+                if match.end_reason == "finished":
+                    record_bot_result(record, match)
+                else:
+                    record["result"] = match.end_reason or "tournament_cancelled"
+            else:
                 platform._save(replace(match, status="over", end_reason="tournament_cancelled",
                                        turn_of_player_indices=None, pending_leave=None))
                 record["result"] = "tournament_cancelled"
