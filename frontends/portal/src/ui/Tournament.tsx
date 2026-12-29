@@ -531,7 +531,7 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
         :fourPlayer?copyText('Tables are drawn when registration closes. A draw can be replayed twice with rotated seats. A sole remaining player advances after a forfeit or missed check-in. Tables with several remaining players and no winner go to review.'):
         copyText('The first-round bracket is drawn when registration closes. A draw is replayed with swapped seats up to twice. Unresolved pairings pause for review. Running out of time or resigning forfeits the match when the other player can advance.')}</Copy>
       {!!timing?.ready_seconds&&!mediumBots&&!fourPlayer&&<Copy>{copyText('If one player misses check-in, the other advances. If both miss it, the pairing goes to review.')}</Copy>}
-      {mediumBots&&<Copy>{copyText('One round per day at noon EST (17:00 UTC). If a round cannot finish by the next scheduled start, BuildPlay cancels the event and refunds entry fees.')}</Copy>}
+      {mediumBots&&<Copy>{copyText('Check the bracket for your round start times. If a round cannot finish by the next scheduled start, BuildPlay cancels the event and refunds entry fees.')}</Copy>}
       <Copy>{copyText('One entry per person. Play every match to win. Bots, personal agents, outside coaching, alternate accounts, collusion and intentional losses are prohibited.')}</Copy>
       <Copy>{copyText('Anyone can watch. Signed-in spectators can message players subject to their chat settings. Keep messages free of coaching and harassment.')}</Copy>
       <Copy>{mediumBots?(tier==='regular'?copyText('BuildPlay automatically credits token prizes.'):

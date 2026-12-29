@@ -1169,22 +1169,24 @@ class GameLogic:
             kind = outcome.get("kind") if isinstance(outcome, dict) else None
             if "turn" not in result or result["turn"] is not None:
                 raise GameLogicError(f"game.{function} can report an outcome only when the match ends")
-            keys = outcome.keys() - {"ranked_ids"} if isinstance(outcome, dict) else set()
-            winners = outcome.get("winner_ids") if isinstance(outcome, dict) else None
             if kind == "win":
-                valid = (keys == {"kind", "winner_ids"} and isinstance(winners, list)
+                winners = outcome.get("winner_ids")
+                valid = (outcome.keys() == {"kind", "winner_ids"} and isinstance(winners, list)
                          and bool(winners) and all(isinstance(pid, str) and pid in player_ids for pid in winners)
                          and len(set(winners)) == len(winners))
             else:
-                valid = kind in ("draw", "loss", "finished") and keys == {"kind"}
-            if valid and "ranked_ids" in outcome:
-                ranked = outcome["ranked_ids"]
-                valid = (isinstance(ranked, list) and bool(ranked)
-                         and all(isinstance(pid, str) and pid in player_ids for pid in ranked)
-                         and len(ranked) == len(set(ranked)) == len(player_ids)
-                         and (not isinstance(winners, list) or set(ranked[:len(winners)]) == set(winners)))
+                valid = kind in ("draw", "loss", "finished") and outcome.keys() == {"kind"}
             if not valid:
                 raise GameLogicError(f"game.{function} returned an invalid outcome")
+        if "ranked_ids" in result:
+            ranked = result["ranked_ids"]
+            outcome = result.get("outcome")
+            winners = outcome.get("winner_ids", []) if isinstance(outcome, dict) else []
+            if not (outcome is not None and isinstance(ranked, list) and ranked
+                    and all(isinstance(pid, str) and pid in player_ids for pid in ranked)
+                    and len(ranked) == len(set(ranked)) == len(player_ids)
+                    and set(ranked[:len(winners)]) == set(winners)):
+                raise GameLogicError(f"game.{function} returned an invalid finish order")
         payouts = result.get("payouts")
         if (function in ("newMatch", "applyMove", "playerJoined", "playerLeft") and result.get("turn") is None
                 and pot and payouts is None):

@@ -5364,10 +5364,12 @@ class GamePlatform:
         if outcome is None:
             return None
         resolved: dict[str, JsonValue] = {"kind": outcome["kind"]}
-        for source, target in (("winner_ids", "winner_indices"), ("ranked_ids", "ranked_indices")):
-            if source in outcome:
-                resolved[target] = [match.seat_of_player_id(player_id).player_index
-                                    for player_id in outcome[source]]
+        if outcome["kind"] == "win":
+            resolved["winner_indices"] = [match.seat_of_player_id(player_id).player_index
+                                          for player_id in outcome["winner_ids"]]
+        if match.tournament_bots and "ranked_ids" in result:
+            resolved["ranked_indices"] = [match.seat_of_player_id(player_id).player_index
+                                          for player_id in result["ranked_ids"]]
         return resolved
 
     def _pay_logic_result(

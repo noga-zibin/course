@@ -3224,7 +3224,8 @@ def test_tournament_bots_keep_the_server_authoritative(store, monkeypatch, size)
         "if (m.payouts) result.payouts = m.payouts;",
         """if (turn === null) {
           const ranked = [playerId, ...ctx.players.map(p => p.id).filter(id => id !== playerId)];
-          result.outcome = {kind: 'win', winner_ids: [playerId], ranked_ids: ranked};
+          result.outcome = {kind: 'win', winner_ids: [playerId]};
+          result.ranked_ids = ranked;
         }
         if (m.payouts) result.payouts = m.payouts;""",
     ).replace(
@@ -3279,4 +3280,6 @@ def test_tournament_bots_keep_the_server_authoritative(store, monkeypatch, size)
     assert match and match.status == "over"
     assert tournament.resolve_bot_table(pair, record, match, 1 if size == 2 else 2, False)
     assert pair["advancing"] == entrants[:1]
+    if size == 2:
+        assert match.outcome["ranked_indices"] == [0, 1]
     assert record["no_shows"] == entrants[-1:]
