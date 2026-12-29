@@ -2680,13 +2680,18 @@ def test_tournament_history_pages_by_start_and_keeps_prize_details_private(store
             ref = store.ref("tournaments", identity)
             begun = start + dt.timedelta(days=index // 2)
             expected.append((begun, ref.id, identity))
+            awarded = index >= 12
             store.raw_put(ref, {
-                "id": identity, "code": code, "tier": "regular", "status": "awarded",
-                "start": begun, "winner": "winner-id",
-                "entrants": [{"id": "winner-id", "name": "Winner"}], "card": "private-prize",
+                "id": identity, "code": code, "tier": "regular", "status": "awarded" if awarded else "cancelled",
+                "start": begun, "entrants": [{"id": "winner-id", "name": "Winner"}],
+                **({"winner": "winner-id", "card": "private-prize"} if awarded else {}),
             })
         store.raw_put(store.ref("tournaments", "current"), {
             "code": code, "tier": "regular", "status": "playing", "start": start + dt.timedelta(days=10),
+        })
+        other_tier = "00000000000000000000000000000013"
+        store.raw_put(store.ref("tournaments", other_tier), {
+            "id": other_tier, "code": code, "tier": "gift_card", "status": "cancelled",
         })
         for index in range(20, 31):
             identity = f"{index:032x}"
@@ -2709,6 +2714,25 @@ def test_tournament_history_pages_by_start_and_keeps_prize_details_private(store
         {"id": cancellations[-1], "start": None, "status": "cancelled", "champion": None},
     ]
     assert oldest["next_cursor"] is None
+
+
+def test_tournament_history_has_no_next_page_after_a_full_page_of_dated_cancellations(store):
+    import datetime as dt
+
+    api = api_for(store)
+    code = "dated-tournament-cancellations"
+    start = dt.datetime(2026, 12, 25, 17, tzinfo=dt.UTC)
+    editions = [f"{index:032x}" for index in range(12)]
+    with store.atomic():
+        for index, edition in enumerate(editions):
+            store.raw_put(store.ref("tournaments", edition), {
+                "id": edition, "code": code, "tier": "regular", "status": "cancelled",
+                "start": start + dt.timedelta(days=index),
+            })
+
+    page = api.ok("GET", f"/tournaments/{code}/history", params={"tier": "regular"})
+    assert [item["id"] for item in page["items"]] == editions[::-1]
+    assert page["next_cursor"] is None
 
 
 def test_tournament_history_includes_an_edition_cancelled_before_scheduling(store, monkeypatch):

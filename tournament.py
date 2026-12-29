@@ -904,18 +904,26 @@ def history(store, code, tier: Tier, cursor):
         # Ordering by start omits editions cancelled before a start was assigned.
         # List those after the dated editions, in stable document order.
         remaining = page_size - len(documents)
-        query = base.where(filter=FieldFilter("status", "==", "cancelled")).order_by("__name__")
-        if doc_id:
-            query = query.start_after({"__name__": collection.document(doc_id)})
-        with store._time_firestore():
-            cancelled = list(query.select(fields).limit(remaining + 1).stream())
-        for snapshot in cancelled[:remaining]:
-            row = snapshot.to_dict()
-            if row.get("start") is None:
+        query = (base.where(filter=FieldFilter("status", "==", "cancelled"))
+                 .order_by("__name__").select(fields).limit(page_size + 1))
+        last_included = doc_id
+        while True:
+            page = query.start_after({"__name__": collection.document(doc_id)}) if doc_id else query
+            with store._time_firestore():
+                cancelled = list(page.stream())
+            for snapshot in cancelled:
+                row = snapshot.to_dict()
+                if row.get("start") is not None or row.get("tier", "gift_card") != tier:
+                    continue
+                if remaining == 0:
+                    next_cursor = encode_cursor(scope, "|" + last_included)
+                    break
                 documents.append(row)
-        if len(cancelled) > remaining:
-            last_id = cancelled[remaining - 1].id if remaining else doc_id
-            next_cursor = encode_cursor(scope, "|" + last_id)
+                remaining -= 1
+                last_included = snapshot.id
+            if next_cursor is not None or len(cancelled) < page_size + 1:
+                break
+            doc_id = cancelled[-1].id
     items = []
     for row in documents:
         if row.get("tier", "gift_card") != tier:
