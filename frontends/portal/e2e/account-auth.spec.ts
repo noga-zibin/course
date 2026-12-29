@@ -973,13 +973,100 @@ for (const manual of [true,false]) test(`iOS webview with Safari identification 
   await expect(retry).toHaveCount(0);
 });
 
+const promotionPath = '/tournament/tic-tac-toe?utm_source=facebook&utm_medium=social&utm_campaign=tournament_promotion&facebook_group=Board+Games';
+
+test('iOS webview shows promoted login on a narrow screen through storage quota and matched 204s', async ({page,request},info) => {
+  const shell = await request.get('/portal');
+  await page.route(url => url.pathname === '/tournament/tic-tac-toe',route => route.fulfill({response:shell}));
+  await page.setViewportSize({width:320,height:480});
+  await verifiedSignInFixtures(page, []);
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator,'userAgent',{value:'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Version/18.1 Mobile/15E148 Safari/604.1'});
+    const set=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(key,value){
+      if(this===localStorage && key.startsWith('buildplay.shared.v1.')){
+        (window as any).quotaHit=true;
+        throw new DOMException('Storage quota exceeded','QuotaExceededError');
+      }
+      set.call(this,key,value);
+    };
+  });
+  const version='c'.repeat(32);
+  let matched=0;
+  await page.route('**/auth/config',route=>{
+    const headers={'X-BuildPlay-Version':version};
+    if(route.request().headers()['x-buildplay-version']===version){
+      matched++;
+      return route.fulfill({status:204,headers});
+    }
+    return route.fulfill({headers,json:{google_client_id:'fixture',email_login_enabled:true,oauth_providers:['apple','github']}});
+  });
+  const check=page.waitForRequest(req=>new URL(req.url()).pathname==='/portal-entry.json');
+  await page.goto(promotionPath);
+  const received=await check;
+  expect(new URL(received.url()).search).toMatch(/^\?loginBuild=[a-f0-9]{32}$/);
+  expect(received.headers().referer).toBeUndefined();
+  expect(received.headers().cookie).toBeUndefined();
+  const login=page.getByTestId('web-login-page');
+  const actions=login.getByTestId('login-actions');
+  const google=actions.getByRole('button',{name:'Test Google sign-in'});
+  const email=actions.getByRole('button',{name:'Continue with: Email'});
+  await expect(login.getByRole('heading',{name:'Log in'})).toBeInViewport({ratio:1});
+  await expect(login.getByTestId('bug-report-button')).toBeInViewport({ratio:1});
+  await expect(google).toBeInViewport({ratio:1});
+  await expect(email).toBeInViewport({ratio:1});
+  await expect(actions.getByRole('button',{name:'Continue with Apple'})).toBeInViewport({ratio:1});
+  await expect(page.getByTestId('portal-dialog-scroll')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Play as guest'})).toHaveCount(0);
+  await expect.poll(()=>page.evaluate(()=>Boolean((window as any).quotaHit))).toBe(true);
+  await expect.poll(()=>matched,{timeout:18000}).toBeGreaterThan(0);
+  await expect(google).toBeInViewport({ratio:1});
+  await expect(login.getByRole('link',{name:/Google|Safari/})).toHaveCount(0);
+  await info.attach('Narrow promotion login',{body:await page.screenshot(),contentType:'image/png'});
+  await email.click();
+  await expect(page.getByRole('textbox',{name:'Email',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Try a different login method'}).click();
+  await expect(google).toBeInViewport({ratio:1});
+});
+
+test('iOS webview promoted login always has a recovery action with unavailable methods',async ({page,request},info)=>{
+  const shell=await request.get('/portal');
+  await page.route(url=>url.pathname==='/tournament/tic-tac-toe',route=>route.fulfill({response:shell}));
+  await page.setViewportSize({width:320,height:480});
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator,'userAgent',{value:'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Version/18.1 Mobile/15E148 Safari/604.1'});
+  });
+  let state:'empty'|'disabled'|'blocked'='empty';
+  await page.route('**/auth/config',route=>state==='empty'?route.fulfill({status:204}):route.fulfill({json:state==='disabled'
+    ?{google_client_id:'',email_login_enabled:false,oauth_providers:[]}
+    :{google_client_id:'fixture',email_login_enabled:true}}));
+  await page.route('https://accounts.google.com/gsi/client**',route=>route.abort());
+  await page.goto(promotionPath+'#signin=google');
+  const actions=page.getByTestId('login-actions');
+  const retry=actions.getByRole('button',{name:'Retry',exact:true});
+  await expect(retry).toBeInViewport({ratio:1});
+  await info.attach('Promoted login retry',{body:await page.screenshot(),contentType:'image/png'});
+  state='disabled';
+  const disabled=page.waitForResponse(res=>new URL(res.url()).pathname==='/auth/config' && res.status()===200);
+  await retry.click();
+  await disabled;
+  await expect(retry).toBeEnabled();
+  state='blocked';
+  await retry.click();
+  await expect(actions.getByText('Could not load Google sign-in. Check your connection.')).toBeInViewport({ratio:1});
+  await expect(retry).toBeInViewport({ratio:1});
+  await expect(actions.getByRole('button',{name:'Continue with: Email'})).toBeInViewport({ratio:1});
+  await expect(actions.getByRole('link',{name:/Google|Safari/})).toHaveCount(0);
+  await info.attach('Promoted login blocked script',{body:await page.screenshot(),contentType:'image/png'});
+});
+
 for (const promoted of [false, true]) test('iOS webview tournament login hands off to one Google control on the same bracket'
   + (promoted ? ' with a Facebook promotion' : ''), async ({page,request,baseURL},info) => {
   const user = promoted ? await createUser(request, 'Promotion fixture') : null;
   await verifiedSignInFixtures(page, user ? [user] : []);
   await page.setViewportSize({width:390,height:700});
   const path = promoted
-    ? '/tournament/tic-tac-toe?utm_source=facebook&utm_medium=social&utm_campaign=tournament_promotion&facebook_group=Board+Games'
+    ? promotionPath
     : '/tournament/tic-tac-toe?tier=regular';
   const edition = 'a'.repeat(32);
   const shell = await request.get('/portal');

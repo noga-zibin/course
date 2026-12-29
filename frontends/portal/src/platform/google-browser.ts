@@ -5,7 +5,7 @@ import {playerLink, tournamentPath} from '../core/links';
 export const tournamentHandoff = typeof location !== 'undefined'
   && location.pathname.startsWith('/tournament/') && location.hash === '#signin=google';
 
-// Opt-in check for a support link. Compare the executing document's entry
+// Compare the executing support or tournament login document’s entry
 // with the uncached release manifest. Send only the public asset hash.
 export async function checkLoginBuild() {
   const script = document.querySelector<HTMLScriptElement>('script[data-portal-entry][src]');

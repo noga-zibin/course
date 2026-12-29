@@ -145,11 +145,17 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
   const openResource=(url:string)=>act(()=>Platform.OS!=='web'&&openPlayerUrl?openPlayerUrl(url):Linking.openURL(url));
   const [buildCheck,setBuildCheck]=useState<Awaited<ReturnType<typeof checkLoginBuild>>>();
   useEffect(()=>{
-    if(Platform.OS!=='web'||!visible||!signingIn||new URLSearchParams(location.search).get('checkBuild')!=='1')return;
+    if(Platform.OS!=='web'||!visible||!signingIn)return;
+    const requested = new URLSearchParams(location.search).get('checkBuild')==='1';
+    // Promoted visits open the required login directly, bypassing the
+    // support link. Check the public asset there too, without credentials.
+    if(!requested && !(verifiedOnly && !p.account))return;
     let active=true;
-    void checkLoginBuild().then(result=>{if(active)setBuildCheck(result);}).catch(()=>{});
+    void checkLoginBuild().then(result=>{
+      if(active)setBuildCheck(requested || result?.current===false ? result : undefined);
+    }).catch(()=>{});
     return ()=>{active=false;};
-  },[visible,signingIn]);
+  },[visible,signingIn,verifiedOnly,p.account?.id]);
   const googleClientId=p.authConfig?.google_client_id;
   const awaitingConfig=visible&&signingIn&&!p.authConfigReady&&!validAuthConfig(p.authConfig);
   const [slowConfig,setSlowConfig]=useState(false);
@@ -362,10 +368,13 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
   // panel even if the provider request or scrollable body never loads.
   const safariUrl = Platform.OS === 'web' && visible && !p.account && !enteringLogin && isIOSBrowser()
     ? browserDestination(window.location.href, window.location.origin) : null;
+  const loginPage = Platform.OS==='web' && visible && required && !p.account && !enteringLogin
+    && (verifiedOnly || isIOSBrowser());
   const missingConfig = (p.authConfigReady || slowConfig) && !validAuthConfig(p.authConfig);
   const canHandoff = safariUrl && !tournamentHandoff && embeddedIOSBrowser(navigator.userAgent,
     (navigator as Navigator & {standalone?: boolean}).standalone === true);
-  const recovery = !p.account && !enteringLogin && missingConfig && !canHandoff && <>
+  const noVerifiedMethod = loginPage && verifiedOnly && p.authConfigReady && validAuthConfig(p.authConfig) && !hasVerifiedLogin;
+  const recovery = !p.account && !enteringLogin && (noVerifiedMethod || (missingConfig && !canHandoff)) && <>
     <Copy muted>{copyText('Verified login methods are unavailable right now.')}</Copy>
     <Button secondary onPress={p.actions.retryLoginMethods}>{copyText('Retry')}</Button>
   </>;
@@ -387,11 +396,34 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
       return p.actions.google(token,Boolean(p.account),guard);
     },googleSuccess)}
   /> : null;
+  const loginMethods = <>
+      {!enteringLogin && (googleClientId || required) && <View style={providerGroup}>
+        {!safariUrl && !loginPage && googleButton}
+        {required&&<>
+          {providerButtons.filter((_,i)=>loginProviders[i].name==='apple')}
+          <Row style={{alignItems:'stretch'}}>
+            {p.authConfig?.email_login_enabled&&<View style={{flex:1}}>
+              <Button label={t('ui.auth.login_method','Continue with')+': '+t('ui.auth.email','Email')}
+                onPress={()=>chooseMethod('email')}>{t('ui.auth.email','Email')}</Button>
+            </View>}
+            {!verifiedOnly&&<View style={{flex:1}}><Button onPress={()=>chooseMethod('guest')}>{copyText('Play as guest')}</Button></View>}
+          </Row>
+          {(secondaryMethods.length>0||loginProviders.some(provider=>provider.name!=='apple'))&&
+            <Button compact secondary icon={<NavigationGlyph kind={more?'chevronUp':'chevronDown'} size={16}/>} expanded={more} label={copyText('More options')} onPress={()=>setMore(!more)}>{copyText('More options')}</Button>}
+          {more&&providerButtons.filter((_,i)=>loginProviders[i].name!=='apple')}
+        </>}
+      </View>}
+      {!enteringLogin&&(!required?methods.length>0:more&&secondaryMethods.length>0)&&<Choices label={t('ui.auth.login_method','Continue with')} value={selected??''}
+          options={required?secondaryMethods:methods} onChange={chooseMethod}/>}
+  </>;
+  const topAction = googleButton || recovery || (awaitingConfig && <LoadingSpinner color={colors.accent}/>);
   // Keep the same native modal open when logout switches it to required login.
   return <Dialog key={Platform.OS==='web'&&required?'required-login':'account'} visible={visible} instant={required} onShow={()=>setShown(true)} scrollRef={loginScroll}
-    beforeBody={safariUrl && (googleButton || recovery || awaitingConfig) && <View style={[providerGroup,{minHeight:44,flexShrink:0}]}>
-      {googleButton || recovery || <LoadingSpinner color={colors.accent}/>}
-    </View>}
+    webPage={loginPage}
+    beforeBody={loginPage ? <div data-testid="login-actions" style={{width:'100%',maxWidth:400,margin:'0 auto',display:'grid',gap:10,gridTemplateColumns:'minmax(0,1fr)'}}>
+      {topAction}
+      {loginMethods}
+    </div> : safariUrl && topAction && <View style={[providerGroup,{minHeight:44,flexShrink:0}]}>{topAction}</View>}
     headerAction={required&&<Pressable accessibilityRole="button" accessibilityLabel={bugButtonLabel()}
       testID="bug-report-button" onPress={openBugReport}
       style={({pressed,focused}:any)=>({width:44,height:44,alignItems:'center',justifyContent:'center',borderRadius:8,
@@ -399,7 +431,7 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
     title={pageLabels.account(!!p.account)} onClose={required?undefined:close}>
     {buildCheck&&<Copy small muted testID="login-build">{'BuildPlay · '+buildCheck.hash+(buildCheck.current?' ✓':' ↻')}</Copy>}
     {(error||loginError)&&<Notice error>{error||loginError}</Notice>}
-    {!safariUrl && recovery}
+    {!loginPage && !safariUrl && recovery}
     {verifiedOnly&&<Copy>{copyText('Sign in to see if you qualify for a free tournament entry under the one-time Facebook promotion.')}</Copy>}
     {!enteringLogin&&required&&<Row><Button secondary compact testID="login-language" label={languageLabel+': '+currentLanguage}
       icon={<NavigationGlyph kind={languagesOpen?'chevronUp':'chevronDown'} size={16}/>} expanded={languagesOpen} onPress={()=>setLanguagesOpen(!languagesOpen)}>{languageLabel} · {currentLanguage}</Button></Row>}
@@ -485,7 +517,7 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
       {!hasVerifiedLogin&&<Copy muted>{copyText('Verified login methods are unavailable right now.')}</Copy>}
     </>}
     {!enteringLogin&&!required&&(!p.account||!linked.length)&&<Copy small muted testID="verified-login-bonus">{bonusMessage}</Copy>}
-    {allowed&&<Animated.View style={{gap:18,opacity:loginOpacity}} onLayout={event=>{
+    {allowed&&(!loginPage||savedAccounts)&&<Animated.View style={{gap:18,opacity:loginOpacity}} onLayout={event=>{
       // Reveal the newly opened form once. Don't move it again as the player types.
       if(!required||!selected||revealMethod.current!==selected)return;
       // The deferred country picker changes the height of the phone form on web.
@@ -500,24 +532,7 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
       });
     }}>
       {!enteringLogin&&savedAccounts}
-      {!enteringLogin && (googleClientId || required) && <View style={providerGroup}>
-        {!safariUrl && googleButton}
-        {required&&<>
-          {providerButtons.filter((_,i)=>loginProviders[i].name==='apple')}
-          <Row style={{alignItems:'stretch'}}>
-            {p.authConfig?.email_login_enabled&&<View style={{flex:1}}>
-              <Button label={t('ui.auth.login_method','Continue with')+': '+t('ui.auth.email','Email')}
-                onPress={()=>chooseMethod('email')}>{t('ui.auth.email','Email')}</Button>
-            </View>}
-            {!verifiedOnly&&<View style={{flex:1}}><Button onPress={()=>chooseMethod('guest')}>{copyText('Play as guest')}</Button></View>}
-          </Row>
-          {(secondaryMethods.length>0||loginProviders.some(provider=>provider.name!=='apple'))&&
-            <Button compact secondary icon={<NavigationGlyph kind={more?'chevronUp':'chevronDown'} size={16}/>} expanded={more} label={copyText('More options')} onPress={()=>setMore(!more)}>{copyText('More options')}</Button>}
-          {more&&providerButtons.filter((_,i)=>loginProviders[i].name!=='apple')}
-        </>}
-      </View>}
-      {!enteringLogin&&(!required?methods.length>0:more&&secondaryMethods.length>0)&&<Choices label={t('ui.auth.login_method','Continue with')} value={selected??''}
-          options={required?secondaryMethods:methods} onChange={chooseMethod}/>}
+      {!loginPage && loginMethods}
       {selected==='guest'&&(required?<Card testID="confirm-guest-login">
         <Copy small muted>{copyText('Guests get no free tokens and may lose access if they switch devices.')}</Copy>
         {guestForm}
