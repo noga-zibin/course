@@ -918,7 +918,7 @@ test('iOS webview with Safari identification keeps the Google control exclusive 
   await expect(page.getByRole('button',{name:'Copy link'})).toHaveCount(0);
 });
 
-test('iOS webview with no login config can still continue and recovers on a healthy refresh', async ({page,baseURL},info) => {
+test('iOS webview keeps one handoff while other login methods recover on refresh', async ({page,baseURL},info) => {
   await verifiedSignInFixtures(page, []);
   await page.setViewportSize({width:375, height:580});
   await page.addInitScript(() => {
@@ -934,8 +934,9 @@ test('iOS webview with no login config can still continue and recovers on a heal
   await expect(page.getByRole('button',{name:'Copy link'})).toHaveCount(0);
   await info.attach('No login config', {body:await page.screenshot(),contentType:'image/png'});
   recovered = true;
-  await expect(page.getByRole('button',{name:'Test Google sign-in'})).toBeVisible({timeout:12000});
-  await expect(google).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Continue with: Email'})).toBeVisible({timeout:12000});
+  await expect(google).toBeInViewport({ratio:1});
+  await expect(page.getByRole('button',{name:'Test Google sign-in'})).toHaveCount(0);
   await info.attach('Recovered login', {body:await page.screenshot(),contentType:'image/png'});
 });
 
@@ -952,7 +953,7 @@ test('an empty provider response allows an explicit retry without reloading the 
   await expect(retry).toHaveCount(0);
 });
 
-test('iOS webview with Safari identification retries missing login options in place', async ({page},info) => {
+for (const manual of [true,false]) test(`iOS webview with Safari identification recovers in place on ${manual?'retry':'background refresh'}`, async ({page},info) => {
   await verifiedSignInFixtures(page, []);
   await page.setViewportSize({width:375,height:550});
   await page.addInitScript(() => {
@@ -967,8 +968,8 @@ test('iOS webview with Safari identification retries missing login options in pl
   await expect(page.getByTestId('portal-dialog-scroll').getByRole('button',{name:'Retry'})).toHaveCount(0);
   await info.attach('Missing methods retry', {body:await page.screenshot(),contentType:'image/png'});
   recovered = true;
-  await retry.click();
-  await expect(page.getByRole('button',{name:'Test Google sign-in'})).toBeVisible();
+  if (manual) await retry.click();
+  await expect(page.getByRole('button',{name:'Test Google sign-in'})).toBeVisible({timeout:12000});
   await expect(retry).toHaveCount(0);
 });
 
