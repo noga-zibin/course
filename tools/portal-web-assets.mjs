@@ -43,12 +43,29 @@ ${httpReporting.classifyHttpFailure}
 ${httpReporting.invitationConflictAction}
 const VERSIONED_PATHS=new Set(VERSIONED_ASSETS.map(value=>value.split('?')[0]));
 const SHELL='/static/app/index.html', COVER_CACHE='buildplay-public-covers-v1', COVER_LIMIT=32;
-const SHELL_MAX_AGE=7*24*60*60*1000;
+const HOME_NETWORK_TIMEOUT_MS=1500;
 self.addEventListener('install',event=>event.waitUntil((async()=>{const cache=await caches.open(CACHE);await cache.addAll([...ASSETS,...VERSIONED_ASSETS]);await self.skipWaiting();})()));
 self.addEventListener('activate',event=>event.waitUntil((async()=>{for(const key of await caches.keys())if((key.startsWith('buildplay-shared-')||key.startsWith('playroom-portal-shell-'))&&key!==CACHE)await caches.delete(key);await self.clients.claim();})()));
 
 function readShell(){
   return caches.open(CACHE).then(cache=>cache.match(SHELL)).catch(()=>undefined);
+}
+
+async function readHomePage(request){
+  const saved=await readShell();
+  if(!saved)return fetch(request,{cache:'no-cache'});
+  // The installed shell is for offline and slow connections. An online launch
+  // should pick up the current release even while the old worker controls it.
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),HOME_NETWORK_TIMEOUT_MS);
+  try{
+    const reply=await fetch(request,{cache:'no-cache',signal:controller.signal});
+    return reply.ok?reply:saved;
+  }catch{
+    return saved;
+  }finally{
+    clearTimeout(timeout);
+  }
 }
 
 function freshPublicCover(response){
@@ -97,16 +114,7 @@ self.addEventListener('fetch',event=>{
   const page=navigation&&(['/','/portal','/static/portal.html','/static/welcome.html','/static/app/','/static/app/index.html'].includes(url.pathname)||new RegExp('^/(?:match/[a-z]+|user/[a-z]{4,}|game/[A-Za-z0-9_-]{1,128})/?$').test(url.pathname));
   if(page&&request.method==='GET'){
     const home=!url.search&&(url.pathname==='/'||url.pathname==='/portal');
-    const network=()=>fetch(request,{cache:'no-cache'}).catch(()=>readShell());
-    // A startup retry must go to the network. Also prefer a fresh document
-    // once the installed shell could reference assets outside server retention.
-    const reload=request.cache==='reload'||request.cache==='no-cache';
-    event.respondWith(home&&!reload?readShell().then(saved=>{
-      if(!saved)return network();
-      const date=Date.parse(saved.headers.get('Date'));
-      if(Number.isFinite(date)&&Date.now()-date<SHELL_MAX_AGE)return saved;
-      return fetch(request,{cache:'no-cache'}).then(reply=>reply.ok?reply:saved).catch(()=>saved);
-    }):network());
+    event.respondWith(home?readHomePage(request):fetch(request,{cache:'no-cache'}).catch(()=>readShell()));
     return;
   }
 

@@ -164,7 +164,7 @@ test.describe('Installed Portal recovery', () => {
     await expect(page.getByTestId('daily-seed-play')).toBeVisible();
   });
 
-  test('a missing cached entry reloads the live page once and keeps the route and saved login', async ({page, request, context}, info) => {
+  test('an online launch bypasses a stale installed page and keeps the route and saved login', async ({page, request, context}, info) => {
     const user = await createUser(request, 'Installed player');
     await page.goto('/portal?install').then(() => page.getByRole('dialog', {name: 'Log in', exact: true}).waitFor());
     await page.screenshot({path: info.outputPath('installed-login.png')});
@@ -186,29 +186,21 @@ test.describe('Installed Portal recovery', () => {
         headers: {'Content-Type': 'text/html', Date: new Date().toUTCString()},
       }));
     }, stale);
-    let navigations = 0;
+    const requestedPaths: string[] = [];
     page.on('request', request => {
-      if (request.isNavigationRequest() && new URL(request.url()).pathname === '/portal') navigations++;
+      requestedPaths.push(new URL(request.url()).pathname);
     });
-    // Playwright routing disables Chromium's cache. Installing catalog routes
-    // before this navigation sends the worker down its network reload path,
-    // bypassing the stale shell entirely. Starting routing while the missing
-    // script is in flight can also abort it. Keep recovery free of interception.
-    const [missing, manifest, shell] = await Promise.all([
-      page.waitForResponse(response => new URL(response.url()).pathname === stale),
-      page.waitForResponse(response => new URL(response.url()).pathname === '/portal-entry.json'),
-      page.goto('/portal#browse', {waitUntil: 'commit'}),
-    ]);
+    // Exercise a normal navigation with the installed worker in control.
+    const shell = await page.goto('/portal#browse', {waitUntil: 'commit'});
     expect(shell?.fromServiceWorker()).toBe(true);
-    expect(missing.status()).toBe(404);
-    expect(manifest.ok()).toBe(true);
     await stubAccountCatalog(context);
     await waitForAccountCatalog(page);
     await expect(page.locator('#root > *').first()).toBeVisible();
     await expect(page).toHaveURL(/\/portal#browse$/);
     await page.screenshot({path: info.outputPath('installed-recovered-catalog.png')});
     await checkDrawer(page, () => expect(page.getByRole('button', {name: 'Account menu', exact: true})).toHaveAccessibleDescription(user.display_name));
-    expect(navigations).toBe(2);
+    expect(requestedPaths.filter(path => path === '/portal')).toHaveLength(1);
+    expect(requestedPaths).not.toContain(stale);
     await selectDrawerItem(page, 'account');
     await expectRestoredProfile(page, user.display_name, /^Guest account ·/);
     await page.screenshot({path: info.outputPath('installed-restored-profile.png')});

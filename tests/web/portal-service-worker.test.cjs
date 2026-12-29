@@ -43,7 +43,7 @@ test('offline reporter assets match exact versions while admin documents and API
   const versionedAssets=['/static/shared/device-storage.js?v=1','/static/shared/bug-report-outbox.js?v=14','/static/site-bug-report.js?v=26','/static/site-bug-report.css?v=26','/static/app/site-bug-capture.js?v=2'];
   const cache={async addAll(urls){for(const url of urls){precache.push(url);saved.set(url,{body:`cached:${url}`,headers:new Headers()});}},async match(key){return saved.get(key);}};
   vm.runInNewContext(renderPortalServiceWorker({cache:'buildplay-shared-fixture',assets,versionedAssets}),{
-    URL,location:{origin:'https://buildplay.test'},caches:{async open(){return cache;}},
+    URL,AbortController,setTimeout,clearTimeout,location:{origin:'https://buildplay.test'},caches:{async open(){return cache;}},
     fetch:async()=>{throw new Error('offline');},
     self:{addEventListener(name,listener){listeners[name]=listener;},async skipWaiting(){},clients:{}},
   });
@@ -70,7 +70,7 @@ test('offline reporter assets match exact versions while admin documents and API
   assert.equal(await request('https://other.test/static/site-bug-report.js?v=26'),null);
 });
 
-test('return visits use the installed shell and reuse only fresh public cover responses',async()=>{
+test('online launches load the current page and keep the installed shell for offline use',async()=>{
   const {renderPortalServiceWorker}=await import('../../tools/portal-web-assets.mjs');
   const origin='https://buildplay.test',listeners={},covers=new Map(),network=[];
   const installedAt=Date.UTC(2026,0,1);
@@ -82,13 +82,14 @@ test('return visits use the installed shell and reuse only fresh public cover re
     async put(request,response){covers.set(request.url,response);},
   };
   vm.runInNewContext(renderPortalServiceWorker({cache:'shell',assets:[],versionedAssets:[]}),{
-    URL,Date:{now:()=>now,parse:Date.parse},location:{origin},
+    URL,AbortController,setTimeout:callback=>setTimeout(callback,5),clearTimeout,
+    Date:{now:()=>now,parse:Date.parse},location:{origin},
     caches:{async open(name){
       if(name==='buildplay-public-covers-v1')return coverCache;
       assert.equal(name,'shell');
       return {async match(key){if(shellAvailable&&key==='/static/app/index.html')return new Response('installed page',{headers:{Date:new Date(installedAt).toUTCString()}});}};
     }},
-    fetch:async request=>{network.push(new URL(request.url).pathname);return networkReply();},
+    fetch:async (request,options)=>{network.push(new URL(request.url).pathname);return networkReply(options);},
     self:{addEventListener(name,listener){listeners[name]=listener;},clients:{}},
   });
   async function dispatch(path,mode='cors',cache='default'){
@@ -102,18 +103,17 @@ test('return visits use the installed shell and reuse only fresh public cover re
     await Promise.all(background);
     return result&&result.clone().text();
   }
-  assert.equal(await dispatch('/','navigate'),'installed page');
-  assert.equal(await dispatch('/portal','navigate'),'installed page');
-  assert.deepEqual(network,[]);
+  assert.equal(await dispatch('/','navigate'),'network page');
+  assert.equal(await dispatch('/portal','navigate'),'network page');
+  assert.deepEqual(network,['/','/portal']);
   assert.equal(await dispatch('/portal','navigate','reload'),'network page');
   assert.equal(await dispatch('/','navigate','no-cache'),'network page');
   networkReply=()=>{throw new Error('offline');};
   assert.equal(await dispatch('/portal','navigate','reload'),'installed page');
-  networkReply=()=>new Response('network page');
-  now=installedAt+7*86400000-1;
+  networkReply=({signal})=>new Promise((_,reject)=>{
+    signal.addEventListener('abort',()=>reject(signal.reason),{once:true});
+  });
   assert.equal(await dispatch('/portal','navigate'),'installed page');
-  now++;
-  assert.equal(await dispatch('/portal','navigate'),'network page');
   networkReply=()=>new Response('unavailable',{status:503});
   assert.equal(await dispatch('/','navigate'),'installed page');
   networkReply=()=>{throw new Error('offline');};
