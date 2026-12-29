@@ -109,6 +109,36 @@ async function expectFullyVisible(locator){
             const latest=key.startsWith('group')?'Who wants to play?':'Good morning';
             await expectFullyVisible(page.getByTestId('chat-transcript').getByText(latest,{exact:true}));
           }
+          if(['thread+Ada','group+Weekend players','group+Weekend players+Group name=Team'].includes(key)){
+            const group=key.startsWith('group+');
+            const dialog=page.getByRole('dialog',{name:group?'Weekend players':'Ada',exact:true});
+            const participants=dialog.getByTestId('chat-participant');
+            await expect(participants).toHaveCount(group?3:2);
+            if(group){
+              const field=dialog.getByRole('textbox',{name:'Group name',exact:true});
+              const save=dialog.getByRole('button',{name:'Save group name',exact:true});
+              const edited=key.endsWith('+Group name=Team');
+              await expect(field).toHaveValue(edited?'Team':'Weekend players');
+              await expectFullyVisible(field);
+              if(edited)await expect(save).toBeEnabled();
+              else await expect(save).toBeDisabled();
+              await expect(save).toBeInViewport({ratio:1});
+            }
+            for(const player of (group?['Ada','Bea']:['Ada'])){
+              const row=participants.filter({hasText:player});
+              for(const name of ['Report abuse','Block']){
+                const action=row.getByRole('button',{name,exact:true});
+                await expect(action).toBeEnabled();
+                await expectFullyVisible(action);
+              }
+            }
+          }
+          if(key==='group+Weekend players+Play'){
+            await expectFullyVisible(page.getByRole('textbox',{name:'Find a game',exact:true}));
+            for(const name of ['Done','Tic-tac-toe']){
+              await expectFullyVisible(page.getByRole('button',{name,exact:true}));
+            }
+          }
           if(key==='platform-chat-games'){
             await page.getByText('Game suggestions unavailable',{exact:true}).waitFor({state:'visible'});
           }

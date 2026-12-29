@@ -549,6 +549,23 @@ export default function Paired(){
           if(command==='Profile'&&state==='calls-answered'){
             await waitForLayout(()=>stackedAvatars.has(72),'equipped caller in profile');
           }
+          if((state==='thread'&&command==='Ada')||(state==='group'&&command==='Weekend players')){
+            await waitForLayout(()=>buttonReady('Close dialog')&&buttonReady('Play')&&buttonReady('Mute chat')&&
+              buttonReady('Report abuse')&&buttonReady('Block')&&
+              (state==='thread'?!registered('Group name'):
+                registered('Group name','Weekend players')&&buttonReady('Save group name',true)),
+              'conversation options and participant actions');
+            await waitForDialogs();
+          }
+          if(state==='group'&&command==='Group name=Team'){
+            await waitForLayout(()=>registered('Group name','Team')&&buttonReady('Save group name'),
+              'edited group name and enabled Save');
+          }
+          if(state==='group'&&command==='Play'){
+            // The transcript stays visible while the debounced suggestions load.
+            await waitForLayout(()=>!registered('Close dialog')&&registered('Find a game','')&&
+              buttonReady('Done')&&buttonReady('Tic-tac-toe'),'populated group game picker');
+          }
           if(command==='New chat'){
             await waitForLayout(()=>registered('Inbox')&&registered('Delete imported contacts')&&
               !registered('New chat')&&!registered('Open conversation'),'unselected recipient picker');
