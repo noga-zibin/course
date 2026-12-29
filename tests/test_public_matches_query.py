@@ -181,6 +181,8 @@ def test_computer_qualifier_leaves_a_full_playoff_for_the_second_place(monkeypat
         assert game.game_code
         row = tournament.new_edition(game, game.game_code, "regular", app_content.tournaments,
                                      MatchTiming(ready_seconds=0))
+        # Only editions saved before single-winner brackets have a second qualifying place.
+        row.pop("single_winner")
         pair = tournament.pairing(*players)
         row.update(status="playing", entrants=[{"id": uid, "name": uid} for uid in players],
                    rounds=[{"start": platform.now(), "pairs": [pair]}])
