@@ -69,6 +69,7 @@ async function declineDiagnostics(page:Page,consent:Awaited<ReturnType<typeof ma
   const saved=page.waitForResponse(r=>r.request().method()==='PATCH'&&new URL(r.url()).pathname==='/me/consents');
   await decline.click().then(async()=>{
     expect((await saved).ok()).toBeTruthy();
+    await dialog.waitFor({state:'hidden'});
     await afterSave?.();
   });
   await expect(dialog).toBeHidden();

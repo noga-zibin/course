@@ -868,8 +868,8 @@ test('an emailed account link returns to the requesting player',async({page,requ
 
 async function expectGoogleHandoff(page:Page) {
   const link=page.getByRole('link',{name:'Continue with Google',exact:true});
-  await expect(link).toBeInViewport({ratio:1});
   await link.locator('img').first().evaluate((icon:HTMLImageElement)=>icon.decode());
+  await expect(link).toBeInViewport({ratio:1});
 }
 
 for (const clipboardAllowed of [true, false]) {
