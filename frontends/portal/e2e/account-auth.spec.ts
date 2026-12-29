@@ -6,6 +6,8 @@ import {expectRestoredProfile,seedAccounts,verifiedSignInFixtures} from './auth-
 
 test.use({locale:'en-US'});
 
+const googleButtonFont = 'https://fonts.gstatic.com/s/googlesans/**';
+
 test.beforeEach(async({baseURL,context})=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Authentication acceptance uses only a disposable loopback server.');
   await stubAccountCatalog(context);
@@ -956,6 +958,7 @@ for (const [host,agent] of [
     await page.addInitScript(ua=>Object.defineProperty(navigator,'userAgent',{value:ua}),agent);
     let downloads=0;
     await page.route('https://accounts.google.com/gsi/client**',route=>{downloads++;return route.abort();});
+    await page.route(googleButtonFont,route=>{downloads++;return route.abort();});
     await page.route('**/auth/config',route=>route.fulfill({json:{google_client_id:'fixture',email_login_enabled:true,
       phone_login_enabled:true,oauth_providers:['apple','github']}}));
     await page.goto('/portal');
@@ -1194,6 +1197,13 @@ test('iOS webview Safari starts Google before the login bundle and uses one down
   await page.route('**/auth/config',route=>route.fulfill({json:{google_client_id:'fixture'}}));
   let release!:()=>void, downloads=0;
   const paused=new Promise<void>(resolve=>{release=resolve;});
+  let releaseFont!:()=>void, fontDownloads=0;
+  const fontPaused=new Promise<void>(resolve=>{releaseFont=resolve;});
+  await page.route(googleButtonFont,async route=>{
+    fontDownloads++;
+    await fontPaused;
+    await route.abort();
+  });
   const entry=/\/static\/app\/_expo\/static\/js\/web\/index-[a-f0-9]+\.js$/;
   await page.route(entry,async route=>{await paused;await route.continue();});
   await page.route('https://accounts.google.com/gsi/client**',route=>{
@@ -1208,14 +1218,18 @@ test('iOS webview Safari starts Google before the login bundle and uses one down
       }}}};
     `});
   });
+  const button=page.getByRole('button',{name:'Test Google sign-in',exact:true});
   try{
     await page.goto('/portal',{waitUntil:'commit'});
     await page.waitForFunction(()=>performance.getEntriesByName('fixture-google-loaded').length===1,undefined,{timeout:5000});
+    await expect.poll(()=>fontDownloads).toBe(1);
     expect(await page.getByRole('dialog').count()).toBe(0);
-  }finally{release();}
-  const button=page.getByRole('button',{name:'Test Google sign-in',exact:true});
-  await expect(button).toBeInViewport({ratio:1});
-  await button.click({trial:true});
+    release();
+    // The hosted control must be usable even while its optional font stalls.
+    await expect(button).toBeInViewport({ratio:1});
+    await button.click({trial:true});
+  }finally{release();releaseFont();}
+  expect(fontDownloads).toBe(1);
   expect(downloads).toBe(1);
   const timing=await page.evaluate(()=>({
     loaded:performance.getEntriesByName('fixture-google-loaded')[0].startTime,

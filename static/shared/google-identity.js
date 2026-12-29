@@ -18,9 +18,22 @@
         || (ios && /AppleWebKit\//.test(userAgent) && !/Safari\/|CriOS\/|FxiOS\/|EdgiOS\/|OPiOS\//.test(userAgent));
     }
 
+    // Google replaces its inline button with a hosted frame. Use the frame's
+    // exact 500-weight face so the label keeps its width across the swap.
+    let buttonFontStarted = false;
+    async function preloadButtonFont() {
+      if (buttonFontStarted || !root.FontFace || !document.fonts) return;
+      buttonFontStarted = true;
+      const url = 'https://fonts.gstatic.com/s/googlesans/v62/4UaRrENHsxJlGDuGo1OIlJfC6l_24rlCK1Yo_Iq2vgCI.woff2';
+      const face = new FontFace('Google Sans', 'url(' + url + ')', {weight: '500'});
+      // Register only after loading so a slow or blocked font never hides text.
+      document.fonts.add(await face.load());
+    }
+
     let loading, early;
     function download(feature, language) {
       if (root.google?.accounts?.[feature]) return Promise.resolve();
+      if (feature === 'id') void preloadButtonFont().catch(() => {});
       return loading ??= new Promise((resolve, reject) => {
         const script = document.createElement('script');
         const url = new URL('https://accounts.google.com/gsi/client');
