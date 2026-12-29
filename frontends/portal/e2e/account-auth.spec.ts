@@ -974,8 +974,12 @@ test('iOS webview tournament login hands off to one Google control on the same b
   await expect(handoff).toBeInViewport({ratio:1});
   await expect(google).toHaveCount(0);
   await info.attach('Tournament browser handoff', {body:await page.screenshot(), contentType:'image/png'});
-  // The HTTP loopback link stands in for Safari opening the HTTPS destination.
-  await handoff.click();
+  // Simulate a fresh Safari document. Following a fragment on loopback
+  // would keep the original webview alive instead of starting a browser.
+  const destination = await handoff.getAttribute('href');
+  expect(destination).toBe(new URL(path+'#signin=google',baseURL).href);
+  await page.goto('about:blank');
+  await page.goto(destination!);
   await expect(google).toBeInViewport({ratio:1});
   await expect(page).toHaveURL(new URL(path,baseURL).href);
   await expect(handoff).toHaveCount(0);
