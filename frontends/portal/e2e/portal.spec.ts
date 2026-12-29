@@ -772,6 +772,8 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
   const openingHint=page.getByText('This is a demonstration. Select Next to follow the first move.',{exact:true});
   await expect(caption).toHaveText('Make a line of three.');
   await expect(openingHint).toBeInViewport({ratio:1});
+  const hintBounds=await openingHint.boundingBox(),stageBounds=await stage.boundingBox();
+  expect(hintBounds!.y+hintBounds!.height).toBeLessThanOrEqual(stageBounds!.y);
   await expect(page.getByTestId('walkthrough-position')).toHaveText('Step 1 of 12');
   await expect(next).toBeEnabled();
   expect((await openingStatus.jsonValue()).text).toMatch(/\S/);

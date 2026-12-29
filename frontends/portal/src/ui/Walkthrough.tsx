@@ -131,14 +131,10 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
   const starting = !error && (!current || (current.isFirst && !positionReady));
   const caption = starting
     ? <Copy muted accessibilityLiveRegion="polite" testID="walkthrough-loading">{t('ui.state.loading', 'Loading…')}</Copy>
-    : !range && current && positionReady && <>
-        <Copy accessibilityLiveRegion="polite" testID="walkthrough-text">
-          {finished ? t('ui.match.finished', 'Match finished') : current.text}
-        </Copy>
-        {current.isFirst && !current.isLast && <Copy muted accessibilityLiveRegion="polite" style={{marginTop: 4}}>
-          {copyText('This is a demonstration. Select Next to follow the first move.')}
-        </Copy>}
-      </>;
+    : !range && current && positionReady && <Copy accessibilityLiveRegion="polite" testID="walkthrough-text">
+        {finished ? t('ui.match.finished', 'Match finished') : current.text}
+      </Copy>;
+  const showOpeningHint = positionReady && current?.isFirst && !current.isLast && !range;
   const navigationControls = range && current
     ? <WalkthroughRemote key={range.start} {...range} index={current.index}
         moveCount={current.moveCount} totalMoves={current.totalMoves}
@@ -181,6 +177,9 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
       <Button compact secondary testID="walkthrough-exit" onPress={onExit}>{t('ui.walkthrough.exit', 'Exit walkthrough')}</Button>
     </Row>
     {error ? <Notice error>{error}</Notice> : null}
+    {showOpeningHint && <Copy accessibilityLiveRegion="polite">
+      {copyText('This is a demonstration. Select Next to follow the first move.')}
+    </Copy>}
     {dockNavigation
       ? <ScrollView testID="walkthrough-body-scroll" nestedScrollEnabled
           onLayout={event => setBodyHeight(Math.floor(event.nativeEvent.layout.height))}
