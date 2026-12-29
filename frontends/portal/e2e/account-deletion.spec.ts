@@ -21,6 +21,8 @@ async function centerPanel(panel:Locator){
 async function showAccountAction(dialog:Locator,name:string,action:Locator){
   await action.waitFor();
   await dialog.getByTestId('account-profile-card').evaluate(card=>card.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
+  // The offline notice can extend the panel just past the bottom of the dialog.
+  await action.evaluate(panel=>panel.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'}));
   await expect(dialog.getByRole('heading',{name,exact:true})).toBeInViewport({ratio:1});
   await expect(action).toBeInViewport({ratio:1});
 }
