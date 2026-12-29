@@ -70,8 +70,8 @@ async function expectFullyVisible(locator){
           await reader.close();
           continue;
         }
+        const errorsBefore=errors.length;
         const result=await page.evaluate(i=>globalThis.pairedShow(i),index);
-        console.log(index,key,result.failure||'OK');
         if(result.key!==key||result.failure)errors.push(result);
         try{
           if(key==='ready'||key==='claimed'){
@@ -131,6 +131,19 @@ async function expectFullyVisible(locator){
             await expect(caption).toHaveText(/\S/);
             await expectFullyVisible(caption);
           }
+          if(key==='login'||key==='platform-edge-edit'){
+            const language=page.getByTestId('login-language');
+            await expect(language).toHaveAttribute('aria-expanded','false');
+            await expectFullyVisible(language);
+            const action=page.getByRole('button',{name:key==='login'?'Play as guest':'Link a verified login',exact:true});
+            await expect(action).toBeEnabled();
+            await expectFullyVisible(action);
+          }
+          if(key==='login'){
+            const methods=page.getByTestId('login-method-panel');
+            await expect(methods.getByTestId('loading-spinner')).toHaveCount(0);
+            await expect(methods.getByRole('button')).toHaveCount(1);
+          }
           if(key==='platform-edge-edit'){
             // WebKit can finish laying out the account panel before the
             // modal transfers focus. Observe both focus and its visible ring.
@@ -188,6 +201,8 @@ async function expectFullyVisible(locator){
           report(error.message);
         }
         await page.screenshot({animations:'disabled',caret:'hide',path:'shots/'+String(index).padStart(3,'0')+'.png',timeout:9000});
+        // A successful pairedShow can still fail a browser assertion or asset request.
+        console.log(index,key,errors.length===errorsBefore?'OK':result.failure||'FAILED');
       }
       fs.writeFileSync('shots/errors.json',JSON.stringify(errors));
       if(errors.length)process.exitCode=1;
