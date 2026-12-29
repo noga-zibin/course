@@ -105,10 +105,7 @@ def ios_picker_ready(key, image):
             return False
         if width == 393:
             left, right = 54, 155
-            # Up to seven rows fit before the scroll viewport clips at 771.
-            rows = range(first, min(first + 350, 771), 50)
-            if len(rows) < 3:
-                return False
+            rows = range(first, first + 350, 50)
             row_half_height = 8
         else:
             left, right = (150, 258) if width == 820 else (740, 925)

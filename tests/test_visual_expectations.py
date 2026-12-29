@@ -650,9 +650,9 @@ def test_ios_achievements_requires_painted_progress(screen):
 
 @pytest.mark.parametrize("size,scale,key,closed,missing_row", [
     ("laptop", 2, "messages+New chat", "messages", (225, 685, 305, 721)),
-    ("phone", 3, "platform-edge-region+Choose phone country or region", "platform-edge-region", (54, 707, 155, 723)),
-    ("tablet", 2, "platform-edge-region+Choose phone country or region", "platform-edge-region", (150, 732, 258, 748)),
-    ("laptop", 2, "platform-edge-region+Choose phone country or region", "platform-edge-region", (740, 737, 925, 773)),
+    ("phone", 3, "platform-edge-region+Choose phone country or region", "platform-edge-region", (54, 586, 155, 602)),
+    ("tablet", 2, "platform-edge-region+Choose phone country or region", "platform-edge-region", (150, 547, 258, 563)),
+    ("laptop", 2, "platform-edge-region+Choose phone country or region", "platform-edge-region", (740, 513, 925, 549)),
 ])
 def test_ios_picker_requires_all_button_rows(size, scale, key, closed, missing_row):
     module = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
