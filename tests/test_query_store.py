@@ -3259,6 +3259,8 @@ def test_tournament_bots_keep_the_server_authoritative(store, monkeypatch, size,
     now = record["ready_by"]
     with store.atomic():
         tournament.start_checked_in_match(platform, store.get_match(record["id"]), record)
+        row.update(status="playing", entrants=[{"id": uid, "name": uid} for uid in entrants])
+        store.raw_put(store.ref("tournaments", row["id"]), row)
     match = store.get_match(record["id"])
     assert match and match.effective_match_kind == "multiplayer"
     assert match.active_human_user_ids == tuple(record["ready"])

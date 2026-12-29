@@ -6195,8 +6195,9 @@ class GamePlatform:
                 row = store.raw_get(store.ref("tournaments", match.tournament_id))
                 if not row or row["status"] not in ("playing", "paused"):
                     raise ForbiddenError("this match is view only")
-                opponents = [self._opponent_account(seat.user_id or "") for seat in match.seats]
-                if len({user.id for user in opponents if user is not None}) != len(match.seats):
+                humans = [seat for seat in match.seats if seat.kind == "human"]
+                opponents = [self._opponent_account(seat.user_id or "") for seat in humans]
+                if len({user.id for user in opponents if user is not None}) != len(humans):
                     raise ForbiddenError("this match is view only")
             if match.single_player_state is not None:
                 raise ConflictError("save single-player turns with /matches/single-player-sync")
