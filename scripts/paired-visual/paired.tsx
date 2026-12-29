@@ -261,6 +261,10 @@ export default function Paired(){
           await activate('Email');
           await waitForLayout(()=>registered('Email',''),'email login form');
         }
+        if(state==='platform-edge-region'){
+          await activate('Phone number');
+          await waitForLayout(()=>buttonReady('Choose phone country or region'),'phone login form');
+        }
         if(state==='guest')await waitForLayout(()=>registered('Log in'),'guest daily panel');
         if(key==='trusted'&&Platform.OS==='ios'){
           await waitForLayout(()=>drawerRows.has('approvals')&&drawerRows.has('analytics'),
