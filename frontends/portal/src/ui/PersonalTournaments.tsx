@@ -6,7 +6,7 @@ import {copyText} from '../platform/i18n';
 import {formatActivityTimestamp} from './activity-timestamp';
 import {Button, Card, colors, Copy, Notice, Row, Title} from './components';
 import {useApp, type Portal} from './context';
-import {checkInTournamentMatch, FirstRoundNotice, tierName, tournamentEndpoint, tournamentStatus, TournamentElimination, TournamentWithdrawalDialog, withdrawalAmount, withdrawalMessage} from './Tournament';
+import {checkInTournamentMatch, FirstRoundNotice, tierName, tournamentEndpoint, tournamentStatus, TournamentResult, TournamentWithdrawalDialog, withdrawalAmount, withdrawalMessage, type PersonalTournamentResult} from './Tournament';
 import {startTime,TournamentMatchStart,TournamentStart,type UpcomingTournamentMatch} from './TournamentStart';
 import {foreground} from './useLiveUpdates';
 
@@ -15,13 +15,13 @@ type TournamentMatch = {
   status:'waiting_for_players'|'ongoing'|'over'|'unavailable';
   result:string|null; winner?:string|null; ready_by?:string|null; checked_in?:boolean;
 };
-type PersonalTournament = {
-  id:string; code:string; name:string; status:string; tier:TournamentTier; tier_name?:string;
+type PersonalTournament = PersonalTournamentResult & {
+  id:string; code:string; status:string; tier:TournamentTier; tier_name?:string;
   entrant_count:number; minimum:number; entry_tokens:number; winner_tokens?:number;
   runner_up_tokens?:number|null; table_size?:number; gift_card_usd?:number; start:string|null; next_start:string|null;
   champion?:string; runner_up?:string; medium_bots?:boolean; champion_is_computer?:boolean; runner_up_is_computer?:boolean; withdrawal_entry_id?:string|null; withdrawal_tokens?:number;
   first_round_bye?:boolean; first_round_finalized?:boolean; current_match:TournamentMatch|null; matches:TournamentMatch[];
-  next_match?:UpcomingTournamentMatch|null; eliminated_round?:number|null;
+  next_match?:UpcomingTournamentMatch|null;
 };
 type TournamentPage = {active:PersonalTournament[]; items:PersonalTournament[]; next_cursor:string|null};
 const endpoint='/v2/users/me/tournaments';
@@ -228,7 +228,7 @@ function TournamentCard({row,past,onOpenMatch,onLeave,leaving,data}:{row:Persona
     <Copy>{tournamentStatus(row.status)} · {copyText('{v0} entered',{v0:row.entrant_count})}</Copy>
     <FirstRoundNotice finalized={row.first_round_finalized} bye={row.first_round_bye} mediumBots={row.medium_bots}
       scheduled={row.status==='scheduled'} start={row.start}/>
-    {row.eliminated_round&&<TournamentElimination round={row.eliminated_round}/>}
+    <TournamentResult row={row}/>
     {past&&row.start?<Copy>{copyText('First matches: {v0}',{v0:formatActivityTimestamp(row.start,p.locale)})}</Copy>
       :row.next_match?<TournamentMatchStart match={row.next_match} locale={p.locale}/>
       :start?<TournamentStart startsAt={start} locale={p.locale} counting={row.status==='scheduled'||row.status==='playing'} label={roundStart?(current?.status==='ongoing'?'Round started {v0}':'Round starts {v0}'):'First matches: {v0}'}/>

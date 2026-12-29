@@ -465,6 +465,18 @@ test('five entrants play a three-day Tic-tac-toe tournament and receive prizes',
     const standings=await showBracket(winner);
     await expect(standings.getByText(/Tournament complete/)).toBeVisible();
 
+    const runnerUpStandings=await showBracket(loser);
+    const runnerUpSummary=runnerUpStandings.getByTestId('tournament-summary');
+    const runnerUpResult='You placed second in the Tic-tac-toe tournament and received 150 tokens.';
+    await expect(runnerUpSummary.getByText(runnerUpResult,{exact:true})).toBeVisible();
+    await expect(runnerUpSummary.getByText(/^You were eliminated/)).toHaveCount(0);
+    await expect(standings.getByText(runnerUpResult,{exact:true})).toHaveCount(0);
+    const runnerUpPage=pageFor(loser);
+    await selectDrawerItem(runnerUpPage,'matches');
+    const runnerUpCard=runnerUpPage.getByTestId('past-tournaments').getByTestId(`my-tournament-${edition}`);
+    await expect(runnerUpCard.getByText(runnerUpResult,{exact:true})).toBeVisible();
+    await expect(runnerUpCard.getByText(/^You were eliminated/)).toHaveCount(0);
+
     await spectator.clock.setFixedTime(new Date(now));
     await selectDrawerItem(pageFor(winner),'matches');
     const past=pageFor(winner).getByTestId('past-tournaments');

@@ -1303,6 +1303,15 @@ def eliminated_round(rounds, known_ids):
     return None
 
 
+def personal_result(row, known_ids, runner_up_tokens):
+    return {
+        "eliminated_round": eliminated_round(row["rounds"], known_ids),
+        "personal_runner_up_tokens": (
+            runner_up_tokens if row["status"] == "awarded" and row.get("runner_up") in known_ids else None
+        ),
+    }
+
+
 def personal_view(store, row, known_ids, now):
     names = {e["id"]: public_name(e["name"]) for e in row["entrants"]}
     entries = [entry for entry in row["entrants"] if entry["id"] in known_ids]
@@ -1357,7 +1366,7 @@ def personal_view(store, row, known_ids, now):
         "champion": names.get(row.get("winner")), "runner_up": names.get(row.get("runner_up")),
         **withdrawal_terms(row, now, entries),
         "past": status in PAST_STATUSES, "current_match": current,
-        "eliminated_round": eliminated_round(row["rounds"], known_ids),
+        **personal_result(row, known_ids, published_terms["runner_up_tokens"]),
         "next_match": next_match, "matches": matches,
     }
 
@@ -1449,7 +1458,7 @@ def view(store, row, caller, now=None):
             visit.waiver_used_at for visit in user.tournament_campaign_visits.values())),
         "standard_entry_tokens": published_terms["entry_tokens"],
         "rules": row.get("rules"), "entered": bool(entries),
-        "eliminated_round": eliminated_round(row["rounds"], known_ids),
+        **personal_result(row, known_ids, published_terms["runner_up_tokens"]),
         **withdrawal_terms(row, now, entries),
         "can_enter": can_enter,
         "entrant_count": len(names), "registered_account": bool(user and signed_in(user, tier)),

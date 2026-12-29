@@ -1,6 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {ScrollView, useWindowDimensions, View, type ViewStyle} from 'react-native';
-import {copyText} from '../platform/i18n';
+import {copyText, t} from '../platform/i18n';
 import {shareInvite} from '../platform/share';
 import {ApiError} from '../core/api';
 import {tournamentPath, type TournamentLink, type TournamentTier} from '../core/links';
@@ -21,15 +21,18 @@ const roundFinished=(day:Day)=>day.pairs.length>0&&day.pairs.every(pair=>pair.do
 const finishedEdition=(status:string)=>status==='awarded'||status==='cancelled';
 type HistoryEntry = {id:string;start:string|null;status:'awarded'|'cancelled';champion:string|null; champion_is_computer?:boolean};
 type HistoryPage = {items:HistoryEntry[];next_cursor:string|null};
-type Tournament = {
-  id?:string; name:string; status:string; capacity:number; minimum:number; entry_tokens:number;
+export type PersonalTournamentResult = {
+  name:string; eliminated_round?:number|null; personal_runner_up_tokens?:number|null;
+};
+type Tournament = PersonalTournamentResult & {
+  id?:string; status:string; capacity:number; minimum:number; entry_tokens:number;
   cover_url?:string;
   standard_entry_tokens?:number; facebook_waiver_available?:boolean; facebook_waiver_used?:boolean;
   table_size?:number; medium_bots?:boolean; single_winner?:boolean; champion_is_computer?:boolean; runner_up_is_computer?:boolean;
   tier?:TournamentTier; tier_name?:string|null; can_enter?:boolean; gift_card_usd?:number|null;
   winner_tokens?:number|null; runner_up_tokens?:number|null; runner_up?:string|null;
   entrant_count?:number; rules?:string; registered_account?:boolean; entered?:boolean; withdrawal_entry_id?:string|null; withdrawal_tokens?:number;
-  start?:string; eliminated_round?:number|null; champion?:string|null; rounds?:Day[]; timing?:Timing|null;
+  start?:string; champion?:string|null; rounds?:Day[]; timing?:Timing|null;
 };
 
 export function tournamentEndpoint(code:string, edition?:string, tier?:TournamentTier) {
@@ -307,7 +310,12 @@ export function FirstRoundNotice({finalized,bye,scheduled,start,mediumBots}:{
     'If more players join, it could change whether you play in Round 1. You’ll know for sure when the bracket is finalized one hour before the tournament starts.')}</Copy>;
 }
 
-export function TournamentElimination({round}:{round:number}) {
+export function TournamentResult({row}:{row:PersonalTournamentResult}) {
+  if(row.personal_runner_up_tokens!=null)return <Copy>{t('notify.tournament_runner_tokens',
+    {game:row.name,amount:row.personal_runner_up_tokens},
+    'You placed second in the {game} tournament and received {amount} tokens.')}</Copy>;
+  const round=row.eliminated_round;
+  if(!round)return null;
   return <Copy>{copyText('You were eliminated in Round {v0}.',{v0:round})}</Copy>;
 }
 
@@ -498,7 +506,7 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
         {row.entrant_count!=null?' · '+copyText('{v0} entered',{v0:row.entrant_count}):''}</Copy>}
       {row?.entered&&<FirstRoundNotice finalized={Boolean(row.rounds?.length)} bye={firstRoundBye} mediumBots={mediumBots}
         scheduled={row.status==='scheduled'} start={row.start}/>}
-      {row?.eliminated_round&&<TournamentElimination round={row.eliminated_round}/>}
+      {row&&<TournamentResult row={row}/>}
       {nextMatch?<TournamentMatchStart match={nextMatch} locale={p.locale}/>:summaryStart&&<TournamentStart startsAt={summaryStart} locale={p.locale}
         historical={historicalSummary}
         counting={row?.status==='scheduled'||row?.status==='playing'} label={upcomingRound?'Round starts {v0}':'First matches: {v0}'}/>}
@@ -507,7 +515,8 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
       {row?.runner_up_is_computer&&tier==='regular'&&<Copy>{copyText('Second prize was unawarded.')}</Copy>}
       {row?.champion&&<Copy>{copyText('Winner: {v0}',{v0:row.champion})}</Copy>}
       {row?.runner_up&&<Copy>{copyText('Second place: {v0}',{v0:row.runner_up})}</Copy>}
-      {row?.entered&&!row.eliminated_round&&<Copy>{copyText(archived?'You entered.':'You’re entered.')}</Copy>}
+      {row?.entered&&!row.eliminated_round&&row.personal_runner_up_tokens==null&&
+        <Copy>{copyText(archived?'You entered.':'You’re entered.')}</Copy>}
       {row&&<Row>{row.withdrawal_entry_id&&<Button compact secondary disabled={leaving||!p.network}
         onPress={()=>setWithdrawalEntry(row.withdrawal_entry_id??undefined)}>{copyText('Leave tournament')}</Button>}
       <Button compact secondary onPress={()=>void run(async()=>{
