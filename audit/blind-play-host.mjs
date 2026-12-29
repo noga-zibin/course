@@ -35,6 +35,35 @@ let starting = 'trusted setup';
 class UnsupportedSetup extends Error {}
 class DisposableStartupError extends Error {}
 
+async function limitPlaywrightDispatchers(choice, setupPath, evidence) {
+  if (choice === undefined || choice === false) return;
+  if (choice !== true) throw new UnsupportedSetup('limit_playwright_dispatchers must be a boolean.');
+
+  const cgroup = await readFile('/proc/self/cgroup', 'utf8').catch(() => '');
+  const stockScope = /^0::\/buildplay\.slice\/buildplay-audits\.slice\/buildplay-blind-play-[a-f0-9]{24}\.service$/;
+  if (!stockScope.test(cgroup.trim()) || path.resolve(root) !== '/run/blind/repo' ||
+      setupPath !== '/run/blind/input/setup.json' || evidence !== '/run/blind/output/receipt') {
+    throw new UnsupportedSetup('Bounded browser memory is available only through the isolated VM blind-review launcher.');
+  }
+
+  try {
+    const packagePath = require.resolve('playwright/package.json');
+    const playwright = createRequire(packagePath);
+    const bundle = playwright.resolve('playwright-core/lib/coreBundle');
+    if (packagePath !== '/run/blind/node/playwright/package.json' ||
+        bundle !== '/run/blind/node/playwright-core/lib/coreBundle.js' ||
+        playwright(packagePath).version !== '1.64.1' || playwright('playwright-core/package.json').version !== '1.64.1' ||
+        digest(await readFile(bundle)) !== '829521b67ed7be90c7d6d6098ff39f2241562d47e4ad7ccab13710924a56001d') {
+      throw new Error('Unverified Playwright audit dependency');
+    }
+    // Use the exact bundle measured in the hosted pair. The override is
+    // process-local and applies to every dispatcher bucket in this host.
+    playwright(bundle).server.setMaxDispatchersForTest(256);
+  } catch {
+    throw new UnsupportedSetup('Bounded browser memory requires the verified Playwright 1.64.1 bundle in the VM audit depot.');
+  }
+}
+
 function setupOf(settings, game) {
   const {mode, players, width = 390, height = 844, mobile = true} = settings;
   const allowed = settings.allowed_seats ?? [1];
@@ -479,6 +508,9 @@ async function main() {
   const setupPath = path.resolve(process.argv[2]);
   const evidence = path.resolve(process.argv[3]);
   const settings = JSON.parse(await readFile(setupPath, 'utf8'));
+  // The operator archives this trusted setup with the review evidence.
+  // An explicit true records the choice before the host starts.
+  await limitPlaywrightDispatchers(settings.limit_playwright_dispatchers, setupPath, evidence);
   const input = await readFile(path.resolve(path.dirname(setupPath), settings.catalog));
   if (input.length > 2_000_000) fail();
   const catalog = JSON.parse(input);
