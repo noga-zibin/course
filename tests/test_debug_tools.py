@@ -200,6 +200,7 @@ def test_debug_endpoints_are_not_in_the_api_schema(api: Api) -> None:
         "/store/purchase",
         "/tournaments/{game_code}",
         "/tournaments/{game_code}/enter",
+        "/tournaments/{game_code}/facebook-visit",
         "/tournaments/{game_code}/history",
         "/tournaments/{game_code}/leave",
         "/tournaments/{game_code}/ready",
