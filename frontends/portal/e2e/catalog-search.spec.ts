@@ -96,7 +96,10 @@ async function catalog(page:Page,searchReply?:(query:string)=>Promise<void>){
 test('catalog keeps recent/popular discovery and offers bounded name suggestions without library or refresh controls',async({page,request},info)=>{
   await page.setViewportSize({width:info.project.name==='mobile'?390:1440,height:844});
   const user=await createUser(request,uniqueName('Catalog player'));await loginAs(page,user);
-  const observed=await catalog(page);await page.goto('/portal#games').then(()=>waitForCatalogPreview(page));
+  let releaseFirst!:()=>void;
+  const firstReply=new Promise<void>(resolve=>{releaseFirst=resolve;});
+  const observed=await catalog(page,async query=>{if(query==='c')await firstReply;});
+  await page.goto('/portal#games').then(()=>waitForCatalogPreview(page));
   const search=page.getByRole('combobox',{name:'Search games',exact:true});await expect(search).toBeVisible();
   await expect(page.getByRole('heading',{name:'Recently played',exact:true})).toBeVisible();
   await expect(page.getByRole('heading',{name:'POPULAR GAMES',exact:true})).toBeVisible();
@@ -104,12 +107,16 @@ test('catalog keeps recent/popular discovery and offers bounded name suggestions
   await expect(page.getByRole('heading',{name:'All games',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:/^(?:Save|Unsave) /})).toHaveCount(0);
   const loading=page.getByTestId('game-search').getByText(/^Loading games/);
-  await search.fill('c').then(async()=>{
+  // Hold the first reply so the local options and the complete list are
+  // separate checkpoints even when the loopback response is immediate.
+  try{
+    await search.fill('c').then(()=>expect.poll(()=>observed.queries).toEqual(['c']));
     await expect(page.getByRole('option',{name:'Cobalt Alpha',exact:true})).toBeVisible();
-    await expect.poll(()=>observed.queries).toEqual(['c']);
-    await expect(page.getByRole('option')).toHaveCount(6);
-    await expect(loading).toHaveCount(0);
-  });
+    await expect(loading).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('single-letter-local-suggestions.png')});
+  }finally{releaseFirst();}
+  await expect(page.getByRole('option')).toHaveCount(6);
+  await expect(loading).toHaveCount(0);
   await expect(page.getByRole('option').last()).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('single-letter-search-results.png')});
   await search.fill('?!');await expect(page.getByRole('listbox')).toHaveCount(0);expect(observed.queries).toEqual(['c']);
