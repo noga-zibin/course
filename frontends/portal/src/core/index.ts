@@ -1,3 +1,4 @@
+import {validAuthConfig} from './feature-bundle';
 import {COMPUTER_MOVE_BUDGET_MS, type ComputerDifficulty} from './computer-difficulty';
 import {presentation} from './presentation';
 import {readTurnFeedback, turnFeedbackText, type TurnFeedback} from '../game/matchBoardLayout';
@@ -964,9 +965,12 @@ export class PortalStore {
     try {
       const prefetched=await early;
       guard();
-      const authConfig=prefetched??await this.read('/auth/config');
-      guard();this.patch({authConfig,authConfigReady:true});
-      if(prefetched)void this.cache('/auth/config',prefetched).catch(()=>{});
+      const fromStartup = validAuthConfig(prefetched);
+      const authConfig = fromStartup ? prefetched : await this.read('/auth/config');
+      guard();
+      // Older installs may already have cached an empty response.
+      this.patch(validAuthConfig(authConfig) ? {authConfig, authConfigReady:true} : {authConfigReady:true});
+      if(fromStartup)void this.cache('/auth/config',authConfig).catch(()=>{});
     } catch(error) {
       guard();this.patch({authConfigReady:true});throw error;
     }
@@ -1015,7 +1019,7 @@ export class PortalStore {
       const snapshot = this.data, hidden = hiddenMatchIds(snapshot);
       const carousels = cachedCarousels(snapshot.responses, !!account);
       this.categoryCarousels = carousels.gameCategories.length > 0;
-      this.patch({ games: savedList(snapshot.responses['/games']), myMatches: savedList<Match>(snapshot.responses['/matches']).filter(match=>!hidden.has(match.id)), savedGames: savedList(snapshot.responses[listPaths.savedGames]), authConfig:snapshot.responses['/auth/config']||{}, ...carousels });
+      this.patch({ games: savedList(snapshot.responses['/games']), myMatches: savedList<Match>(snapshot.responses['/matches']).filter(match=>!hidden.has(match.id)), savedGames: savedList(snapshot.responses[listPaths.savedGames]), authConfig:validAuthConfig(snapshot.responses['/auth/config']) ? snapshot.responses['/auth/config'] : {}, ...carousels });
       // Auth can use the restored visitor cache immediately, even while a
       // launch link, locale or cached capabilities are still being restored.
       const visitorAuth=(nativeLaunch||webStartup)&&!account&&!localOnly ? this.fetchAuth(earlyAuth).catch(()=>{}) : undefined;
@@ -3371,6 +3375,7 @@ export class PortalStore {
     readNotification: (id: string, errorDisplay: 'global' | 'inline' = 'global') =>
       this.perform(() => this.readNotification(id), false, errorDisplay),
     snoozeNotificationReminder: () => this.snoozeNotificationReminder(), claimNotificationPrompt: (subscribed = false) => this.claimNotificationPrompt(subscribed), dismissNotificationPrompt: () => this.patch({notificationPrompt: false, notificationTurnUnchanged:undefined, notificationPromptReady: false, creationReminder: false}),
+    retryLoginMethods: () => this.fetchAuth().catch(() => {}),
     refreshMatchList: () => this.refreshMatchList(),
     bootstrap: (baseUrl?: string, localOnly = false,initialUrl?:string) => this.bootstrap(baseUrl, localOnly,initialUrl), refresh: () => this.refresh(), syncPendingSaves: (manual = false) => this.syncPendingSaves(manual),
     blockedSaveBoard: (id: string) => this.blockedSaveBoard(id),

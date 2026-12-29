@@ -23,6 +23,8 @@ import {THEME_OPTIONS} from './theme';
 import Svg,{Path} from 'react-native-svg';
 import {text,useApp} from './context';
 import GoogleLogin from './GoogleLogin';
+import SafariLogin from './SafariLogin';
+import {browserDestination, embeddedIOSBrowser, isIOSBrowser} from '../platform/google-browser';
 import {NotificationPreferences} from './Notifications';
 import {PrivacyDialog} from './PrivacyDialog';
 import {getLocales} from '../platform/i18n';
@@ -30,7 +32,7 @@ import {accountDeletion} from '../core/account-deletion';
 import {AccountDeletionStatus} from './AccountDeletion';
 import {InactiveSignInError} from '../core/api';
 import {AvatarPicker} from './AvatarPicker';
-import {configuredOAuthProviders, oauthStartUrl, OAUTH_PROVIDER_LABELS} from '../core/feature-bundle';
+import {validAuthConfig, configuredOAuthProviders, oauthStartUrl, OAUTH_PROVIDER_LABELS} from '../core/feature-bundle';
 import type {CountryCode} from '../core/phone-login';
 
 const languageNamesInLatinScript: Record<string, string> = {zh: 'Chinese', hi: 'Hindi', ar: 'Arabic'};
@@ -343,14 +345,25 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
   const providerLabels:Record<string,string>={
     google:'Google',email:t('ui.auth.email','Email'),phone:t('ui.auth.phone','Phone number'),...OAUTH_PROVIDER_LABELS,
   };
+  // The host can look exactly like Safari. Keep a way out of the login
+  // panel even if the provider request or scrollable body never loads.
+  const safariUrl = Platform.OS === 'web' && visible && !p.account && !enteringLogin && isIOSBrowser()
+    ? browserDestination(window.location.href, window.location.origin) : null;
+  const embedded = !!safariUrl && embeddedIOSBrowser(navigator.userAgent,
+    (navigator as Navigator & {standalone?: boolean}).standalone === true);
   // Keep the same native modal open when logout switches it to required login.
   return <Dialog key={Platform.OS==='web'&&required?'required-login':'account'} visible={visible} instant={required} onShow={()=>setShown(true)} scrollRef={loginScroll}
+    footer={safariUrl && <SafariLogin key={safariUrl} url={safariUrl} embedded={embedded}/>}
     headerAction={required&&<Pressable accessibilityRole="button" accessibilityLabel={bugButtonLabel()}
       testID="bug-report-button" onPress={openBugReport}
       style={({pressed,focused}:any)=>({width:44,height:44,alignItems:'center',justifyContent:'center',borderRadius:8,
         outlineStyle:'solid',outlineWidth:0,backgroundColor:pressed?'#465572':focused?'#ffffff1a':'transparent'})}><BugGlyph/></Pressable>}
     title={pageLabels.account(!!p.account)} onClose={required?undefined:close}>
     {(error||loginError)&&<Notice error>{error||loginError}</Notice>}
+    {!p.account && !enteringLogin && p.authConfigReady && !validAuthConfig(p.authConfig) && <>
+      <Copy muted>{copyText('Verified login methods are unavailable right now.')}</Copy>
+      <Button secondary onPress={p.actions.retryLoginMethods}>{copyText('Retry')}</Button>
+    </>}
     {verifiedOnly&&<Copy>{copyText('Sign in to see if you qualify for a free tournament entry under the one-time Facebook promotion.')}</Copy>}
     {!enteringLogin&&required&&<Row><Button secondary compact testID="login-language" label={languageLabel+': '+currentLanguage}
       icon={<NavigationGlyph kind={languagesOpen?'chevronUp':'chevronDown'} size={16}/>} expanded={languagesOpen} onPress={()=>setLanguagesOpen(!languagesOpen)}>{languageLabel} · {currentLanguage}</Button></Row>}
@@ -453,10 +466,9 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
       {!enteringLogin&&savedAccounts}
       {!enteringLogin && (googleClientId || required) && <View style={providerGroup}>
         {/* Remount when the method changes so an earlier Google prompt cannot finish the old attempt. */}
-        {googleClientId&&<GoogleLogin
+        {googleClientId&&!embedded&&<GoogleLogin
           key={`${epoch}:${selected??''}`}
           clientId={googleClientId}
-          showBrowserHelp={more}
           locale={p.locale}
           redirectOrigins={p.authConfig?.google_redirect_origins}
           accountId={p.account?.id}

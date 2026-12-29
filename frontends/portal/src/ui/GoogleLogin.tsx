@@ -5,7 +5,6 @@ export type GoogleLoginProps = {
   clientId: string;
   locale: string;
   redirectOrigins?: readonly string[];
-  showBrowserHelp?: boolean;
   accountId?: string | null;
   onToken: (token: string) => Promise<unknown>;
   onBrowserLogin: () => Promise<unknown>;

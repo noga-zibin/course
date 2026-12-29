@@ -1,55 +1,11 @@
 import {copyText} from '../platform/i18n';
 import React, {useEffect, useRef, useState} from 'react';
-import {Button, Copy, LoadingSpinner, Notice, colors, usePendingAction} from './components';
+import {Button, LoadingSpinner, Notice, colors, usePendingAction} from './components';
 import type {GoogleLoginProps} from './GoogleLogin';
 import {loadGoogleIdentity} from '../platform/google-identity';
-import {browserDestination, embeddedIOSBrowser, isIOSBrowser, safariHref} from '../platform/google-browser';
 import {googleRedirectUri, prepareGoogleRedirect} from '../platform/google-redirect';
 
-function SafariLogin({url}: {url: string}) {
-  const [copy, setCopy] = useState<'ready' | 'copied' | 'manual'>('ready');
-  const copyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopy('copied');
-    } catch {
-      setCopy('manual');
-    }
-  };
-  // A host may silently block the Safari launch. Keep copying available
-  // from the start, even when the host never reports the failure.
-  return <div style={{display:'flex', flexDirection:'column', gap:8}}>
-    <Copy>{copyText('To sign in with Google, open this page in Safari and continue there.')}</Copy>
-    <a href={safariHref(url)} rel="noreferrer"
-      style={{display:'flex', alignItems:'center', justifyContent:'center', minHeight:44, borderRadius:8,
-        backgroundColor:colors.accent, color:colors.ink, fontSize:14, fontWeight:700, textDecoration:'none'}}>
-      {copyText('Open in Safari')}
-    </a>
-    <Button secondary compact onPress={copyLink}>{copyText('Copy link')}</Button>
-    <Copy muted small accessibilityLiveRegion="polite">{copy === 'manual'
-      ? copyText('Touch and hold the link below to copy it, then paste it into Safari.')
-      : copy === 'copied' ? copyText('Link copied. Paste it into Safari.')
-      : copyText('If Safari doesn’t open, copy the link and paste it into Safari.')}</Copy>
-    {copy === 'manual' && <input readOnly dir="ltr" aria-label={copyText('Page link')} value={url}
-      onFocus={event => event.currentTarget.select()} style={{minWidth:0, fontSize:16, padding:10, userSelect:'text'}}/>}
-  </div>;
-}
-
-export default function GoogleLogin(props: GoogleLoginProps) {
-  // Linking an existing account must stay in the browser that owns it.
-  const destination = !props.accountId && isIOSBrowser()
-    ? browserDestination(window.location.href, window.location.origin) : null;
-  if (destination && embeddedIOSBrowser(navigator.userAgent, (navigator as Navigator & {standalone?: boolean}).standalone === true)) {
-    return <SafariLogin key={destination} url={destination}/>;
-  }
-  // Safari-like in-app browsers can be indistinguishable from Safari.
-  return <>
-    <GoogleIdentityButton {...props}/>
-    {destination && props.showBrowserHelp && <SafariLogin key={destination} url={destination}/>}
-  </>;
-}
-
-function GoogleIdentityButton({clientId, locale, onToken, redirectOrigins, accountId = null}: GoogleLoginProps) {
+export default function GoogleLogin({clientId, locale, onToken, redirectOrigins, accountId = null}: GoogleLoginProps) {
   const holder = useRef<HTMLDivElement>(null);
   const callback = useRef(onToken);
   callback.current = onToken;

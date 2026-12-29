@@ -896,7 +896,7 @@ test('iOS webview offers Safari and manual copying when external navigation is b
   await expect(page.getByRole('textbox', {name:'Page link'})).toHaveValue(safe);
 });
 
-test('iOS webview with Safari identification can still reach browser help under More options', async ({page}) => {
+test('iOS webview with Safari identification has a separate exit alongside ordinary Google login', async ({page}) => {
   await verifiedSignInFixtures(page, []);
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'userAgent', {value: 'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1'});
@@ -905,10 +905,35 @@ test('iOS webview with Safari identification can still reach browser help under 
   const open = page.getByRole('link', {name:'Open in Safari'});
   const google = page.getByRole('button', {name:'Test Google sign-in'});
   await expect(google).toBeVisible();
-  await expect(open).toHaveCount(0);
-  await page.getByRole('button', {name:'More options'}).click();
-  await expect(open).toBeVisible();
-  await expect(google).toBeVisible();
+  await expect(open).toBeInViewport({ratio:1});
+  await expect(page.getByRole('button', {name:'Copy link'})).toBeInViewport({ratio:1});
+  await expect(page.getByTestId('portal-dialog-scroll').getByRole('link', {name:'Open in Safari'})).toHaveCount(0);
+});
+
+test('iOS webview with no login config keeps the Safari exit and recovers on retry', async ({page,baseURL},info) => {
+  await verifiedSignInFixtures(page, []);
+  await page.setViewportSize({width:375, height:580});
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', {value:'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1'});
+  });
+  let recovered = false;
+  await page.route('**/auth/config', route => recovered ? route.fallback() : route.fulfill({status:204}));
+  await page.goto('/portal?next=https://example.com#games');
+  const open = page.getByRole('link', {name:'Open in Safari'});
+  const copy = page.getByRole('button', {name:'Copy link'});
+  const retry = page.getByRole('button', {name:'Retry',exact:true});
+  await expect(retry).toBeInViewport({ratio:1});
+  await expect(open).toBeInViewport({ratio:1});
+  await expect(open).toHaveAttribute('href',new URL('/portal#games',baseURL).href);
+  await expect(copy).toBeInViewport({ratio:1});
+  await expect(page.getByRole('button',{name:'More options'})).toHaveCount(0);
+  await info.attach('No login config', {body:await page.screenshot(),contentType:'image/png'});
+  recovered = true;
+  await retry.click();
+  await expect(page.getByRole('button',{name:'Test Google sign-in'})).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  await expect(open).toBeInViewport({ratio:1});
+  await info.attach('Recovered login', {body:await page.screenshot(),contentType:'image/png'});
 });
 
 test('iPhone Google sign-in returns to the same Portal URL and exchanges the tab proof', async ({page, request, baseURL}) => {

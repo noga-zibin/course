@@ -233,6 +233,45 @@ test('a not-yet-deployed save route backs off without parking the save or markin
   } finally {restore();}
 });
 
+test('login refresh keeps verified methods across empty responses, reload and unchanged versions', async () => {
+  browserStorage();
+  const config = {google_client_id:'fixture', email_login_enabled:true};
+  const version = 'a'.repeat(32);
+  let reply = () => Response.json(config, {headers:{'X-BuildPlay-Version':version}});
+  let requestedVersion: string | null = null;
+  const restore = mockedFetch((url, init) => {
+    if (url.pathname === '/auth/config') {
+      requestedVersion = new Headers(init.headers).get('X-BuildPlay-Version');
+      return reply();
+    }
+  });
+  try {
+    const base = 'https://local.test';
+    const store = new PortalStore(testRuntime());
+    await store.bootstrap(base);
+    assert.deepEqual(store.getSnapshot().authConfig, config);
+    for (const bad of [
+      () => new Response(null, {status:204, headers:{'X-BuildPlay-Version':version}}),
+      () => new Response(null, {status:204}),
+      () => new Response(''),
+      () => Response.json({}, {headers:{'X-BuildPlay-Version':'b'.repeat(32)}}),
+      () => Response.json({google_client_id:42}),
+    ]) {
+      reply = bad;
+      await store.actions.refresh();
+      assert.equal(requestedVersion, version);
+      assert.deepEqual(store.getSnapshot().authConfig, config);
+    }
+    const reopened = new PortalStore(testRuntime());
+    await reopened.bootstrap(base);
+    assert.deepEqual(reopened.getSnapshot().authConfig, config);
+    reply = () => Response.json({email_login_enabled:false, google_client_id:'', oauth_providers:[]});
+    await reopened.actions.refresh();
+    assert.equal(reopened.getSnapshot().authConfig.email_login_enabled, false);
+    assert.equal(reopened.getSnapshot().authConfig.google_client_id, '');
+  } finally { restore(); }
+});
+
 test('public gateway timeouts leave independent catalog reads available', async () => {
   browserStorage();
   let authAttempts = 0;

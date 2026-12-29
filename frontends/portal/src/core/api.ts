@@ -1,3 +1,4 @@
+import {validAuthConfig} from './feature-bundle';
 import {CLOCK,VERSION,RefreshCache,refreshable,updateClock} from './refresh-versions';
 import {clientPlatform} from '../platform/client-platform';
 import {admissionBusy,enablePacing,gameplayMatchId,pacedFetch,retryAfterMs} from './request-pacing';
@@ -127,6 +128,11 @@ export class PortalApi {
       const unchanged = response.status === 204 && saved && version === saved.version;
       try {
         value = unchanged ? JSON.parse(saved.text) : text ? JSON.parse(text) : null;
+        // A version-matched 204 reuses saved JSON. Reject other empty
+        // successes before either the version cache or device storage sees them.
+        if (response.ok && path === '/auth/config' && !validAuthConfig(value)) {
+          throw new Error('Invalid login configuration');
+        }
         if (unchanged) {
           const clock = response.headers.get(CLOCK);
           if (clock) updateClock(path,value,clock);

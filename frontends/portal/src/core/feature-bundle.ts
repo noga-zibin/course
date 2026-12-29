@@ -118,6 +118,20 @@ export interface AuthConfigData {
   oauth_providers?: string[];
 }
 
+// A server may explicitly disable every method. An empty or malformed
+// response, however, should never replace the last usable provider list.
+export function validAuthConfig(value: unknown): value is AuthConfigData {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const config = value as AuthConfigData;
+  const flags = [config.email_login_enabled, config.phone_login_enabled, config.phone_call_enabled];
+  const lists = [config.oauth_providers, config.google_redirect_origins];
+  return (config.google_client_id === undefined || typeof config.google_client_id === 'string')
+    && flags.every(flag => flag === undefined || typeof flag === 'boolean')
+    && lists.every(list => list === undefined || (Array.isArray(list) && list.every(item => typeof item === 'string')))
+    && (config.email_login_enabled !== undefined || config.phone_login_enabled !== undefined
+      || config.google_client_id !== undefined || config.oauth_providers !== undefined);
+}
+
 // Registry order from the backend oauth_providers module: the order providers
 // are listed by GET /auth/config and shown in the portal.
 export const OAUTH_PROVIDER_ORDER = [
