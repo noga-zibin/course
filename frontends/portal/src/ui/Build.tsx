@@ -16,7 +16,7 @@ import {gamePath} from '../core/links';
 import type {InAppNotification} from '../core/types';
 import {copyText} from '../platform/i18n';
 import {Button,Card,Copy,Dialog,Field,Notice,Row,Title,colors} from './components';
-import {useApp} from './context';
+import {text,useApp} from './context';
 import {useReadNotifications} from './useReadNotifications';
 import {formatActivityTimestamp} from './activity-timestamp';
 
@@ -260,7 +260,7 @@ function RequesterDetails({user}:{user:Requester}){
   const extraEmail=user.email&&!user.logins.some(login=>login.emails?.includes(user.email));
   return <View style={{gap:4}}>
     <Copy selectable style={{fontWeight:'700'}}>{user.display_name}</Copy>
-    <Copy small muted>{user.logins.length?copyText('Verified logins'):copyText('Guest')}</Copy>
+    <Copy small muted>{user.logins.length?copyText('Verified logins'):text(p,'ui.auth.guest','Guest')}</Copy>
     {user.logins.map((login,index)=>{
       const values=[login.display_name,login.username||login.login].filter(Boolean);
       return <View key={index} style={{gap:2}}>
