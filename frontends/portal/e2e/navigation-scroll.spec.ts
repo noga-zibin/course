@@ -33,9 +33,13 @@ test('destination navigation resets scrolling after a long saved-game list witho
   await expect(page.getByRole('heading',{name:'Single-player matches',exact:true})).not.toBeInViewport();
   await page.screenshot({path:info.outputPath('scrolled-local-matches-short-viewport.png')});
   await selectDrawerItem(page,'matches');
-  await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeInViewport({ratio:1});
-  await expect(saves).toHaveCount(3);
-  await expect(page.getByText('Loading…',{exact:true})).toHaveCount(0);
+  // Check the reset immediately, but take the first gallery sample only
+  // after the cloud index has stopped shifting the saved-game row.
+  const matches=page.getByRole('heading',{name:'Matches',exact:true});
+  await expect(matches).toBeInViewport({ratio:1})
+    .then(()=>expect(saves).toHaveCount(3))
+    .then(()=>expect(page.getByText('Loading…',{exact:true})).toHaveCount(0));
+  await expect(matches).toBeInViewport({ratio:1});
   await expect(page.getByRole('textbox',{name:'Match code or link',exact:true})).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('matches-scroll-reset-short-viewport.png')});
   await page.setViewportSize(viewport);
