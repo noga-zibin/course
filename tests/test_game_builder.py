@@ -13,6 +13,7 @@ import pytest
 import quickjs
 from PIL import Image
 from fastapi.testclient import TestClient
+from google.api_core.exceptions import Aborted
 
 from game_platform.api import create_app
 from game_platform.game_artifacts import validate_artifact
@@ -27,7 +28,7 @@ from game_platform.game_logic import GameLogic, InvalidMoveError
 from game_platform.game_ui_actions import exercise_opening_bid, scene_event
 from game_platform.game_walkthrough import replay_walkthrough
 from game_platform.scaling_service import ScalablePlatform
-from game_platform.tests.fake_firestore import query_store
+from game_platform.tests.fake_firestore import Transaction, query_store
 
 COVER_SVG = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9">'
              '<circle cx="8" cy="4.5" r="2"/></svg>')
@@ -300,6 +301,32 @@ def queued_build():
     jobs = ReportBuild(store)
     version = queue(jobs, identifier)
     return platform, jobs, identifier, version
+
+
+def test_catalog_lease_refresh_retries_a_firestore_abort(monkeypatch):
+    platform, jobs, identifier, version = queued_build()
+    row = jobs.claim(identifier)
+    job_path = jobs.ref(identifier).path
+    original_commit = Transaction._commit
+    attempts = 0
+
+    def commit(transaction):
+        nonlocal attempts
+        if (transaction._staged.get(job_path) or {}).get("stage") == "checking_catalog":
+            attempts += 1
+            if attempts == 2:
+                raise Aborted("test contention during catalog lease refresh")
+        original_commit(transaction)
+
+    def review(history, games, refresh, current_id):
+        refresh()
+        return {"name": "", "outcome": "answered", "message": "Catalog reply", "matches": []}
+
+    monkeypatch.setattr(Transaction, "_commit", commit)
+    run_turn(SimpleNamespace(review=review), platform, jobs, row)
+
+    assert attempts == 3
+    assert jobs.poll(identifier, version)["stage"] == "answered"
 
 
 @pytest.mark.parametrize(("review_outcome", "author_outcome", "expected"), [

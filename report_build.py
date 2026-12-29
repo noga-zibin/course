@@ -11,6 +11,7 @@ from google.cloud.firestore_v1.base_query import FieldFilter
 
 from game_platform import agent_attachments as media
 from game_platform.game_builder_catalog import normalized
+from game_platform.query_store import retry_transaction
 
 
 LEASE_SECONDS = 480
@@ -247,7 +248,8 @@ class ReportBuild:
     def update(self, row, *, stage, message=None, links=None, **changes):
         job = self.ref(row["id"])
         header = self.store.ref("bug_reports", row["id"])
-        with self.store.atomic():
+
+        def update_owned_job():
             active = self.store.raw_get(job)
             if not active or active.get("lease") != row["lease"]:
                 raise BuildDeleted()
@@ -300,4 +302,8 @@ class ReportBuild:
                     self.store.raw_put(job, None)
                 return previous
             self.store.raw_put(job, None)
-        raise BuildDeleted()
+
+        previous = retry_transaction(self.store, update_owned_job)
+        if previous is None:
+            raise BuildDeleted()
+        return previous

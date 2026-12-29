@@ -53,7 +53,7 @@ from game_platform.match_display import MatchDisplay
 from game_platform.observability import log_event
 from game_platform.pointer_scenarios import PointerScenario
 from game_platform.report_build import BuildDeleted, ReportBuild
-from game_platform.service import InvalidRequestError
+from game_platform.service import ConflictError, InvalidRequestError
 from game_platform.ui_authoring import MAX_PLAY_EVENTS
 
 logger = logging.getLogger(__name__)
@@ -2333,10 +2333,17 @@ def email_build_alert(sender, build_id, stage, reason):
 
 def run_turn(agent, platform, store, row, *, usage=None):
     started = time.monotonic()
+    phase = "load_conversation"
     trace_build(row, "started", stage=row["stage"])
 
-    def stage(name, **changes):
-        previous = store.update(row, stage=name, **changes)
+    def stage(name, *, refresh_lease=False, **changes):
+        try:
+            previous = store.update(row, stage=name, **changes)
+        except ConflictError as exc:
+            trace_build(row, "stage_conflict", level=logging.WARNING, stage=name,
+                        operation="lease_refresh" if refresh_lease else "stage_update",
+                        cause_type=type(exc.__cause__).__name__)
+            raise
         if previous != name:
             trace_build(row, "stage", stage=name)
 
@@ -2355,7 +2362,7 @@ def run_turn(agent, platform, store, row, *, usage=None):
         messages = store.messages(row)
         if isinstance(agent, BuildAgent):
             agent = copy(agent)
-            agent.renew_lease = lambda: stage(store.stage(row))
+            agent.renew_lease = lambda: stage(store.stage(row), refresh_lease=True)
         if usage is not None and (context := store.usage_context(row, usage)) is not None:
             if not isinstance(agent, BuildAgent):
                 agent = copy(agent)
@@ -2371,11 +2378,16 @@ def run_turn(agent, platform, store, row, *, usage=None):
                     published(existing.id, existing.name)
                     stage("ready", message="Your game is ready. Keep chatting here to revise it.")
                     return
+        phase = "enter_catalog"
         stage("checking_catalog")
+        phase = "load_catalog"
         games = platform._store.builder_games()
         delegated = bool(row.get("delegated_by"))
-        review = agent.review(conversation(messages), games, lambda: stage("checking_catalog"), row["game_id"],
+        phase = "review_catalog"
+        review = agent.review(conversation(messages), games, lambda: stage("checking_catalog", refresh_lease=True),
+                              row["game_id"],
                               **({"delegated": True} if delegated else {}))
+        phase = "apply_catalog_decision"
         related = list(dict.fromkeys(key for key in review["matches"] if key in games))[:5]
         outcome = review["outcome"]
         if outcome == "approval" and delegated:
@@ -2419,7 +2431,9 @@ def run_turn(agent, platform, store, row, *, usage=None):
               draft_name=None if target else title)
         if usage is not None and agent.usage_context is not None:
             agent.usage_context = replace(agent.usage_context, activity="game authoring")
+        phase = "author"
         reply = agent.author(row, messages, platform, stage, published, catalog_review=catalog_review)
+        phase = "save_author_result"
         if store.stage(row) == "ready":
             stage_name = "ready"
         elif reply["outcome"] == "clarification":
@@ -2442,7 +2456,8 @@ def run_turn(agent, platform, store, row, *, usage=None):
         failed(str(exc))
     except Exception as exc:
         # Exception payloads can contain candidate content or credentials.
-        logger.warning("Game builder failed (%s)", type(exc).__name__)
+        trace_build(row, "unexpected_error", level=logging.WARNING, phase=phase, error_type=type(exc).__name__,
+                    cause_type=type(exc.__cause__).__name__)
         failed("The build was interrupted before publication." if row.get("delegated_by")
                else "The build was interrupted. Ask the builder to continue.")
     finally:
