@@ -314,15 +314,23 @@ def reviewer(folder, queue, workflow, workspace):
     output = folder / "result.json"
     output.unlink(missing_ok=True)
     require_reference()
+    current = queue["open"][0]
+    evidence = current.get("benchmark", current)
     prompt = agent_text("ops/review",
                  repo=REPO,
                  workflow=workflow,
-                 runs=chr(10).join((url(r) + ' ' + r['sha'] for r in queue['open'])),
+                 runs=url(evidence) + " " + evidence["sha"],
                  guide=GUIDES[workflow],
                  report=json.dumps(queue.get('report')),
                  notice=queue.get('notice', ''),
                  last_check=json.dumps(queue.get('last_check')),
                  journal=folder / 'progress.md')
+    if "benchmark" in current:
+        prompt += (
+            f"\nThe current run is a diagnostic benchmark for blocked CI run {current['id']} "
+            f"attempt {current['attempt']}. Check the revision in the benchmark title. "
+            "It supplies screenshots only and cannot verify deployment."
+        )
     baseline = queue["history"][-1]["check"]["run"] if queue["history"] else None
     prompt += (
         "\nReview only the single current run listed above. Compare its captures with "
@@ -386,6 +394,8 @@ def summary(root, queues):
             status = "Verifying" if q.get("check") else "Reviewing" if q.get("working") else "Pending"
             lines.append(f"{status} · latest screenshot review")
             lines.append(url(q["open"][0]))
+            if "benchmark" in q["open"][0]:
+                lines.append("Diagnostic screenshots " + url(q["open"][0]["benchmark"]))
             if q.get("notice"):
                 lines.append(q["notice"])
             check = q.get("check") or q.get("last_check")
@@ -444,6 +454,35 @@ def release_runs(runs):
             yield dict(run, head_sha=match[1], post_release=True)
 
 
+def discover_benchmark(queue, candidates, audits):
+    # A failed WebKit gate cannot produce post-release peers. Only attach
+    # diagnostic evidence to a reviewed push waiting for more screenshots.
+    check = queue.get("check")
+    if not check or check["ready"] or check.get("run") or not queue["open"]:
+        return
+    blocked = queue["open"][0]
+    latest = next((r for r in candidates if r["event"] == "push"
+                   and r["status"] == "completed" and r["conclusion"] != "cancelled"), None)
+    if (not latest or latest["conclusion"] not in ("failure", "timed_out")
+            or run_order(record(latest)) != run_order(blocked) or latest["head_sha"] != blocked["sha"]):
+        return
+    # The dispatch ref can have advanced. Match the requested checkout in
+    # the title, never the workflow's head_sha. Keep the CI watermark intact.
+    title = "Screenshot benchmark " + blocked["sha"]
+    previous = blocked.get("benchmark", blocked)
+    for run in audits:
+        if (run["event"] != "workflow_dispatch" or run["display_title"] != title
+                or run["id"] <= previous["id"] or run["run_attempt"] != 1
+                or run["status"] != "completed" or run["conclusion"] == "cancelled"):
+            continue
+        benchmark = record(dict(run, head_sha=blocked["sha"]))
+        queue["open"][0] = dict(blocked, benchmark=benchmark)
+        queue["last_check"] = queue.pop("check")
+        queue["last_check"]["result"] = "matching diagnostic screenshots available for review"
+        queue["due"] = 0
+        return
+
+
 def tick(workspace, state, api, *, poll_only=False):
     root = state / "reviews"
     queues, ready = {}, []
@@ -459,8 +498,10 @@ def tick(workspace, state, api, *, poll_only=False):
             interrupted(folder, q, "interrupted")
         try:
             runs = recent(api, workflow, 1)
+            audits = []
             if workflow == GATE:
-                deployments = list(release_runs(recent(api, RELEASE, 1)))
+                audits = recent(api, RELEASE, 1)
+                deployments = list(release_runs(audits))
                 candidates = sorted(runs + deployments, key=lambda run: run["id"], reverse=True)
                 runs = deployments
             else:
@@ -473,6 +514,8 @@ def tick(workspace, state, api, *, poll_only=False):
             verify(q, workflow, runs, workspace, api)
             if verifying and not q.get("check"):
                 discover(q, workflow, runs, api)
+            if workflow == GATE:
+                discover_benchmark(q, candidates, audits)
             q.pop("error", None)
             if q["open"] and not q.get("check") and q.get("due", 0) <= time.time():
                 ready.append(workflow)

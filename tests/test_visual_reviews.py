@@ -174,6 +174,72 @@ def test_recheck_investigates_new_attempt_even_when_workflow_green(review, tmp_p
     assert not q["history"]
 
 
+@pytest.mark.parametrize("result", ["success", "failure"])
+def test_blocked_recheck_uses_matching_benchmark_only_as_evidence(review, tmp_path, monkeypatch, result):
+    monkeypatch.setattr(review, "fetch_objects", Mock())
+    monkeypatch.setattr(review, "includes", lambda *args: True)
+    monkeypatch.setattr(review.time, "time", lambda: 60)
+    folder = tmp_path / "reviews/ci"
+    folder.mkdir(parents=True)
+    blocked = run(1, "push")
+    q = pending(review, ready=False)
+    review.save(folder, q)
+    title = "Screenshot benchmark " + blocked["head_sha"]
+    # A newer workflow ref can capture an older checkout specified in the title.
+    benchmark = run(5, "workflow_dispatch", result, display_title=title, head_sha="b"*40)
+    audits = [benchmark, dict(benchmark, id=4)]
+    runs = {review.GATE: [blocked], review.RELEASE: audits}
+
+    def api(path, **kwargs):
+        return {"workflow_runs": runs.get(path.split("/")[2], [])}
+
+    def poll():
+        review.tick(tmp_path, tmp_path, api, poll_only=True)
+        return json.loads((folder / "queue.json").read_text())
+
+    q = poll()
+    assert "check" not in q and not q["history"] and q["due"] == 0
+    assert q["latest_review"] == review.record(blocked)
+    evidence = review.record(dict(benchmark, head_sha=blocked["head_sha"]))
+    assert q["open"] == [dict(review.record(blocked), benchmark=evidence)]
+    assert review.url(evidence) in (folder.parent / "summary.md").read_text()
+    assert not list(review.release_runs(audits))
+
+    # Neither the same diagnostic nor an older one should reopen a recheck.
+    q["check"] = pending(review, ready=False)["check"]
+    review.save(folder, q)
+    assert poll()["check"] == q["check"]
+    # A deployment must still reach verification even with a lower run ID.
+    deployment = run(3, "workflow_dispatch", "success", post_release=True)
+    jobs = Mock(return_value={"jobs": [{"name": "Visual expectations", "conclusion": "success"}]})
+    review.verify(q, review.GATE, [deployment], tmp_path, jobs)
+    assert q["last_check"]["run"] == review.record(deployment)
+    assert q["last_check"]["result"] == "success"
+    assert q["open"] and not q["history"]
+
+
+def test_benchmark_cannot_supersede_verification_or_a_newer_push(review):
+    blocked = run(1, "push")
+    benchmark = run(2, "workflow_dispatch", "success",
+                    display_title="Screenshot benchmark " + blocked["head_sha"])
+    q = pending(review)
+    review.discover_benchmark(q, [blocked], [benchmark])
+    assert q["check"]["ready"]
+    q["check"]["ready"] = False
+    review.discover_benchmark(q, [run(3, "push", "success"), blocked], [benchmark])
+    review.discover_benchmark(q, [blocked], [
+        dict(benchmark, display_title="Screenshot benchmark " + "b"*40),
+        dict(benchmark, status="in_progress", conclusion=None),
+        dict(benchmark, conclusion="cancelled"),
+        dict(benchmark, run_attempt=2),
+        dict(benchmark, event="push"),
+    ])
+    assert "check" in q and q["open"] == [review.record(blocked)]
+    q["check"]["run"] = review.record(run(4, "workflow_dispatch", None))
+    review.discover_benchmark(q, [blocked], [benchmark])
+    assert q["check"]["run"]["id"] == 4
+
+
 def test_queued_rerun_leaves_latest_finished_deployment_in_place(review):
     q = queue()
     first = run(7, "workflow_dispatch", post_release=True)
