@@ -203,6 +203,23 @@ async function expectFullyVisible(locator){
             await expect(page.getByRole('button',{name:'Link a verified login',exact:true})).toHaveCount(0);
             await expect(page.getByTestId('avatar-picker')).toHaveCount(0);
           }
+          if(key==='platform-edge-switch'||key==='platform-edge-switch+Sign out and switch accounts'){
+            const dialog=page.getByRole('dialog',{name:'Merge these accounts?',exact:true});
+            for(const name of ['Sam','Morgan']){
+              await expectFullyVisible(dialog.getByRole('heading',{name,exact:true}));
+            }
+            await expectFullyVisible(dialog.getByText('25 tokens',{exact:true}));
+            await expectFullyVisible(dialog.getByText(/This cannot be undone/));
+            await expectFullyVisible(dialog.getByText(/If you switch, you may lose access/));
+            const error=dialog.getByText('Could not switch accounts.',{exact:true});
+            if(key==='platform-edge-switch')await expect(error).toHaveCount(0);
+            else await expectFullyVisible(error);
+            for(const name of ['Merge accounts permanently','Stay on current account','Sign out and switch accounts']){
+              const button=dialog.getByRole('button',{name,exact:true});
+              await expect(button).toBeEnabled();
+              await expectFullyVisible(button);
+            }
+          }
           if(key.startsWith('platform-edge-unlink+')){
             const dialog=page.getByRole('dialog',{name:'Unlink this login?',exact:true});
             await expectFullyVisible(dialog.getByRole('heading',{name:'Email · sam@example.test',exact:true}));

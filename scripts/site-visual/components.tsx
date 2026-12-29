@@ -517,7 +517,10 @@ function EdgeState({mode,p,match}){
     matchmakingBracket:async()=>({lower:1200,upper:1500}),
     createMatch:async()=>{throw Error('Not enough tokens to create a match.')},
 
-    resolveLink:async()=>{throw Error('Could not switch accounts.')},
+    resolveLink:async action=>{
+      if(action!=='switch')throw Error('Unexpected account decision');
+      throw Error('Could not switch accounts.');
+    },
     unlinkLogin:async()=>{throw Error('Could not unlink this login.')},
     updateProfile:async()=>{throw Error('Could not update this profile.')},
 

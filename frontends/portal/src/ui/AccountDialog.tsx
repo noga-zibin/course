@@ -331,12 +331,14 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
   };
   if(p.account&&p.pendingLink){
     const other=p.pendingLink;
+    // Leave room for a failed switch without pushing the retry below the other choices.
+    const compact=width<600;
     const choose=(action:'keep'|'switch'|'merge')=>decide(async()=>{
       await p.actions.resolveLink(action);
       onClose();
     });
-    return <Dialog key="account" visible={visible} title={copyText('Merge these accounts?')} onClose={deciding?undefined:()=>void choose('keep')}>
-      <Card>
+    return <Dialog key="account" visible={visible} compact={compact} title={copyText('Merge these accounts?')} onClose={deciding?undefined:()=>void choose('keep')}>
+      <Card style={compact?{padding:14,gap:8}:undefined}>
         <Copy muted small>{copyText('Current account')}</Copy>
         <Title small>{p.account.display_name}</Title>
         <Copy muted small>{copyText('Verified login')}</Copy>

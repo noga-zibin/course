@@ -297,6 +297,12 @@ export default function Paired(){
           await activate('Email');
           await waitForLayout(()=>registered('Email',''),'email login form');
         }
+        const accountChoicesReady=()=>buttonReady('Merge accounts permanently')&&
+          buttonReady('Stay on current account')&&buttonReady('Sign out and switch accounts');
+        if(state==='platform-edge-switch'){
+          await waitForDialogs();
+          await waitForLayout(accountChoicesReady,'merge, stay and switch actions');
+        }
         const unlinkEmail='Unlink Email · sam@example.test';
         if(state==='platform-edge-unlink'){
           await waitForLayout(()=>buttonReady('account-logins-toggle')&&!registered(unlinkEmail)&&
@@ -467,6 +473,10 @@ export default function Paired(){
           else if(selectRecipient)await activate('recipient-bea');
           else if(state==='platform-edge-unlink'&&command==='Unlink *')await activate(unlinkEmail);
           else await activate(state==='signin'&&command==='Guest'?'Play as guest':command);
+          if(command==='Sign out and switch accounts'){
+            await waitForLayout(()=>globalThis.reviewNotice==='Could not switch accounts.'&&accountChoicesReady(),
+              'account switch error and enabled choices');
+          }
           if(state==='platform-edge-edit'&&(command==='Edit profile'||command==='Display name=Samantha')){
             const draft=command==='Edit profile'?'Sam':'Samantha';
             await waitForLayout(()=>registered('Display name',draft)&&buttonReady('Save'),
