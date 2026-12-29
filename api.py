@@ -365,6 +365,8 @@ _BATCH_FORWARDED_HEADERS: Final = (
     "x-campaign-code",
     "x-visitor-id",
     "x-link-open",
+    "x-portal-platform",
+    "user-agent",
     "accept-language",
 )
 _BATCH_JSON_BODY: Final = TypeAdapter(JsonValue)
@@ -785,11 +787,12 @@ def attention_counts(platform: Platform, caller: Annotated[User, Depends(_get_au
 
 @router.get("/users/me/notifications")
 def list_notifications(
-    platform: Platform, caller: Annotated[User, Depends(_get_authenticated_user)],
+    request: Request, platform: Platform, caller: Annotated[User, Depends(_get_authenticated_user)],
     limit: Annotated[int, Field(ge=1, le=100)] = 20,
     cursor: Annotated[str | None, Field(max_length=200)] = None,
 ) -> NotificationsOut:
-    page = platform.list_notifications(caller=caller, limit=limit, cursor=cursor)
+    page = platform.list_notifications(caller=caller, limit=limit, cursor=cursor,
+                                       native=portal_analytics.native_client(request))
     return NotificationsOut(
         items=[UserNotificationOut.of(item) for item in page["items"]],
         next_cursor=page["next_cursor"], unread_count=page["unread_count"],
@@ -2416,13 +2419,14 @@ def _tournament_store(platform: GamePlatform) -> QueryStore:
 
 
 @router.get("/v2/users/me/tournaments")
-def my_tournaments(platform: Platform, caller_id: CallerId, response: Response,
+def my_tournaments(platform: Platform, caller_id: CallerId, request: Request, response: Response,
                    history: bool = False, cursor: str | None = None):
     response.headers["Cache-Control"] = "private, no-store"
     store = _tournament_store(platform)
     try:
         return tournament.personal_tournaments(
-            store, platform._require_user(caller_id), platform.now(), history, cursor
+            store, platform._require_user(caller_id), platform.now(), history, cursor,
+            regular_only=portal_analytics.native_client(request),
         )
     except ValueError as error:
         raise HTTPException(400, "Invalid personal tournament cursor") from error
@@ -2430,13 +2434,16 @@ def my_tournaments(platform: Platform, caller_id: CallerId, response: Response,
 
 @router.get("/tournaments/{game_code}")
 def tournament_status(
-    game_code: str, platform: Platform, caller_id: OptionalCallerId, response: Response,
+    request: Request, game_code: str, platform: Platform, caller_id: OptionalCallerId, response: Response,
     edition: Annotated[str | None, Query(pattern=r"^[a-f0-9]{32}$")] = None,
     tier: tournament.Tier = "gift_card",
 ):
     response.headers["Cache-Control"] = "private, no-store"
     store = _tournament_store(platform)
     row = tournament.find(store, game_code, edition, tier)
+    if (portal_analytics.native_client(request)
+            and (row.get("tier", "gift_card") if row else tier) != "regular"):
+        raise HTTPException(404, "Tournament not found")
     if row:
         result = tournament.view(store, row, caller_id, platform.now())
         try:
@@ -2455,10 +2462,11 @@ def tournament_status(
 
 
 @router.get("/tournaments/{game_code}/history")
-def tournament_history(game_code: str, platform: Platform, response: Response,
+def tournament_history(game_code: str, platform: Platform, request: Request, response: Response,
                        tier: tournament.Tier = "gift_card", cursor: str | None = None):
-    if not is_valid_game_code(game_code):
+    if not is_valid_game_code(game_code) or (tier == "gift_card" and portal_analytics.native_client(request)):
         raise HTTPException(404, "Tournament not found")
+    response.headers["Vary"] = "X-Portal-Platform, User-Agent"
     response.headers["Cache-Control"] = "public, max-age=30"
     try:
         return tournament.history(_tournament_store(platform), game_code, tier, cursor)
@@ -2518,6 +2526,20 @@ def tournament_open(game_code: str, body: tournament.OpenTournament, platform: P
     _tournament_store(platform)
     game = platform.get_game_by_code(game_code, backfill=True)
     return tournament.open_tournament(platform, game, game_code, body)
+
+
+@router.post("/admin/tournaments/{tournament_id}/complimentary-entry", include_in_schema=False)
+def tournament_complimentary_entry(
+    tournament_id: Annotated[str, PathParam(pattern=r"^[a-f0-9]{32}$")],
+    body: tournament.ComplimentaryEntry, platform: Platform, admin: AdminAutomation,
+):
+    store = _tournament_store(platform)
+    row = store.raw_get(store.ref("tournaments", tournament_id))
+    if not row or row.get("tier", "gift_card") != "gift_card":
+        raise HTTPException(404, "Tournament not found")
+    game = platform.get_game_by_code(row["code"], backfill=True)
+    entry = tournament.EntryRequest(tournament_id=tournament_id, entry_tokens=0, accept_rules=body.accept_rules)
+    return tournament.registration(platform, row["code"], body.user_id, entry, game, complimentary=True)
 
 
 @router.get("/admin/tournaments/{tournament_id}", include_in_schema=False)

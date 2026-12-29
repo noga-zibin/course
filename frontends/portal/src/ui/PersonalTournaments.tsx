@@ -1,5 +1,6 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {AppState, Platform, View} from 'react-native';
+import {Progressive} from './PagedScrollView';
 import {live} from '../core/live';
 import type {TournamentTier} from '../core/links';
 import {copyText} from '../platform/i18n';
@@ -301,11 +302,11 @@ export function ActiveTournaments({data,onOpenMatch}:{data:PersonalTournaments;o
   return <View testID="active-tournaments" style={{gap:12}}>
     {!!rows.length&&<Title small>{copyText('Your tournaments')}</Title>}
     {(error||data.error)&&<Notice error>{error||data.error}</Notice>}
-    {rows.map(row=>{
+    <Progressive items={rows} render={row=>{
       const entry=row.withdrawal_entry_id;
       return <TournamentCard key={row.id} row={row} data={data} onOpenMatch={onOpenMatch}
         leaving={leaving!==null} onLeave={entry?()=>setWithdrawal({id:row.id,entry}):undefined}/>;
-    })}
+    }}/>
     <TournamentWithdrawalDialog tournament={confirmed} online={p.network} onStay={()=>setWithdrawal(undefined)}
       onLeave={()=>{setWithdrawal(undefined);if(confirmed)void leave(confirmed);}}/>
   </View>;

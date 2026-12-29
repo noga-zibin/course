@@ -58,6 +58,16 @@ def project_games(games, catalog):
     }
 
 
+def tournament_links(game):
+    code = game.game_code
+    if not code:
+        return {}
+    result = {"game_code": code}
+    if game.rules.supports_match_kind("multiplayer") and any(n >= 2 for n in game.rules.allowed_player_counts):
+        result["tournament_url"] = f"https://buildplay.fun/tournament/{code}"
+    return result
+
+
 def _game_file(game, file, locale):
     package = game.import_package
     if file == "move.json":
@@ -74,7 +84,7 @@ def _game_file(game, file, locale):
     image = (package.get("images") or [{}])[0]
     if file == "game.json":
         return {
-            "name": game.name, "aliases": public_game_aliases(game), "description": public_game_text(game, game.description),
+            **tournament_links(game), "name": game.name, "aliases": public_game_aliases(game), "description": public_game_text(game, game.description),
             "category": game.category or "miscellaneous", "popularity_score": game.popularity_score,
             "allowed_player_counts": game.rules.allowed_player_counts,
             "supported_match_kinds": game.rules.supported_match_kinds,
@@ -154,7 +164,7 @@ def lookup(catalog, current_games, args):
 def index(games, offset):
     """VM clients address games by ID, so no session or ref table is required."""
     ordered = sorted(games.values(), key=lambda game: game.id)
-    rows = [{"id": game.id, "name": game.name, "version": game.version,
+    rows = [{"id": game.id, **tournament_links(game), "name": game.name, "version": game.version,
              "aliases": public_game_aliases(game), "category": game.category or "miscellaneous",
              "description": public_game_text(game, game.description)[:350], "popularity_score": game.popularity_score}
             for game in ordered[offset:offset + 50] if game.published and not game.deleted and game.is_declarative]

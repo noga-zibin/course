@@ -198,7 +198,7 @@ class Companion:
             page = self.catalog.search(args)
             for item in page.get("items", []):
                 game = self.catalog.ordered[item["ref"] - 1]
-                item.update(id=game.id, players=game.rules.allowed_player_counts)
+                item.update(id=game.id, players=game.rules.allowed_player_counts, **agent_reference.tournament_links(game))
             return page
         if name == "people":
             user = self.platform.get_user(self.owner)

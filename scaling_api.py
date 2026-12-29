@@ -8,7 +8,7 @@ from google.api_core.exceptions import DeadlineExceeded, ServiceUnavailable
 from game_platform.schemas import (
     CursorPageOut, GameSummaryOut, MatchOut, UserOut, MoveOut,
 )
-from game_platform import app_content
+from game_platform import app_content, portal_analytics
 from game_platform.move_history import history_prefix
 from game_platform.paging import decode_cursor, encode_cursor
 from game_platform.public_payload import PublicPayload, cached_public_payload
@@ -37,11 +37,18 @@ def install(app):
             raise HTTPException(400, str(exc)) from exc
 
     @app.get("/storage/capabilities")
-    def capabilities(platform: Platform, response: Response):
+    def capabilities(platform: Platform, request: Request, response: Response):
         response.headers["Cache-Control"] = "no-cache"
+        response.headers["Vary"] = "X-Portal-Platform, User-Agent"
+        settings = app_content.portal.settings()
+        if portal_analytics.native_client(request):
+            # Keep older native clients hidden even with per-game web overrides.
+            settings["playModes"]["tournament"] = False
+            for modes in settings["gamePlayModes"].values():
+                modes.pop("tournament", None)
         enabled = getattr(platform._store, "scalable", False)
         return {
-            "portal": app_content.portal.settings(),
+            "portal": settings,
             "pagination": enabled,
             "paced_requests": enabled,
             "live_updates": True,

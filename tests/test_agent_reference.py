@@ -136,3 +136,17 @@ def test_live_portal_settings_are_not_pinned_to_a_game_turn(monkeypatch):
     monkeypatch.setattr(app_content, "portal", app_content.Portal(menu=["games"], showRecent=False))
     settings = json.loads(reference.read("portal.json")["text"])
     assert settings["menu"] == ["games"] and not settings["showRecent"]
+
+
+def test_public_reference_uses_the_permanent_game_code_for_tournament_links(shared):
+    api, store, game_id, catalog, player = shared
+    game = store.builder_games()[game_id]
+    assert game.game_code
+    item, = player.call("search_catalog", {"queries": []})["items"]
+    entry, = api.builder.get("/agent-reference").json()["items"]
+    details = json.loads(catalog.reference({"ref": 1, "file": "game.json"})["text"])
+    for row in (item, entry, details):
+        assert row["game_code"] == game.game_code
+        assert row["tournament_url"] == f"https://buildplay.fun/tournament/{game.game_code}"
+    solo = replace(game, rules=replace(game.rules, allowed_player_counts=(1,)))
+    assert "tournament_url" not in reference.tournament_links(solo)

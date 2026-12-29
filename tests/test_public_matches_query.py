@@ -422,3 +422,58 @@ def test_public_matches_keep_their_pinned_renderer_after_game_retirement(query, 
     finally:
         if query:
             api.platform.close_workers()
+
+
+def test_complimentary_gift_entry_is_private_web_only_and_cannot_pay_a_refund(monkeypatch):
+    from cryptography.fernet import Fernet
+    from game_platform import app_content, tournament
+    from game_platform.models import LinkedAccount
+    from game_platform.tests.helpers import local_client
+
+    store = query_store()
+    api = _api_for(store)
+    platform = api.platform
+    try:
+        monkeypatch.setenv("BUILDPLAY_TOURNAMENT_PRIZE_KEY", Fernet.generate_key().decode())
+        monkeypatch.setattr(app_content, "tournaments", app_content.TournamentSettings())
+        game = platform.get_game(api.new_game(owner=api.new_user("Host"), allowed_player_counts=(2,)))
+        assert game.game_code
+        user = platform.create_user(display_name="Player", linked_accounts=(
+            LinkedAccount(kind="email", identifier="entrant@example.test", linked_at=platform.now()),
+        ))
+        api.passwords_by_user_id[user.id] = user.password
+        path = f"/tournaments/{game.game_code}"
+        with local_client(api.client.app) as admin:
+            edition = admin.post("/admin/tournaments/games/" + game.game_code, json={
+                "rules": "The human champion wins the gift card.", "allow_pending_prize": True,
+            }).json()["id"]
+            entry_path = f"/admin/tournaments/{edition}/complimentary-entry"
+            body = {"user_id": user.id, "accept_rules": True}
+            with local_client(api.client.app, admin=False) as guest:
+                assert guest.post(entry_path, json=body).status_code == 401
+            assert admin.post(entry_path, json={**body, "accept_rules": False}).status_code == 422
+            assert api.request("POST", path + "/enter", as_user=user.id, json={
+                "tournament_id": edition, "entry_tokens": 0, "accept_rules": True,
+            }).status_code == 409
+            for _ in range(2):
+                assert admin.post(entry_path, json=body).json() == {"entered": True}
+        while not tournament.backfill_memberships(store):
+            pass
+        mine = "/v2/users/me/tournaments"
+        item, = api.ok("GET", mine, as_user=user.id)["active"]
+        assert item["id"] == edition and item["entry_tokens"] == item["withdrawal_tokens"] == 0
+        assert not api.ok("GET", path, as_user=user.id)["facebook_waiver_used"]
+        public = api.ok("GET", path)
+        assert public["entry_tokens"] == 300 and public["entrant_count"] == 1
+        for client in ("ios", "android"):
+            headers = {"X-Portal-Platform": client}
+            assert api.request("GET", mine, as_user=user.id, headers=headers).json()["active"] == []
+            assert api.request("GET", path + "?edition=" + edition, headers=headers).status_code == 404
+            assert api.request("GET", path + "?tier=regular", headers=headers).status_code == 200
+        api.ok("POST", path + "/leave", as_user=user.id, json={
+            "tournament_id": edition, "entry_id": item["withdrawal_entry_id"],
+        })
+        assert platform.get_user(user.id).token_balance == user.token_balance
+        assert api.ok("GET", mine, as_user=user.id)["active"] == []
+    finally:
+        store.close()

@@ -59,6 +59,11 @@ class EntryRequest(BaseModel):
     accept_rules: StrictBool
 
 
+class ComplimentaryEntry(BaseModel):
+    user_id: str = Field(min_length=1, max_length=128)
+    accept_rules: StrictBool
+
+
 class ReadyRequest(BaseModel):
     tournament_id: str = Field(pattern=r"^[a-f0-9]{32}$")
     match_code: str = Field(min_length=1, max_length=64)
@@ -235,7 +240,7 @@ def load_cards(store, cards, amount_usd=20):
     return retry_transaction(store, operation)
 
 
-def registration(platform, code, caller, body, game=None):
+def registration(platform, code, caller, body, game=None, *, complimentary=False):
     store = platform._store
     settings = app_content.tournaments
 
@@ -271,8 +276,8 @@ def registration(platform, code, caller, body, game=None):
         now = platform.now()
         if not registration_open(row, now):
             raise HTTPException(409, "Registration is closed")
-        waived = row.get("entry_tokens", ENTRY) > 0 and tournament_campaign.free_entry(user, row)
-        fee = 0 if waived else row.get("entry_tokens", ENTRY)
+        waived = not complimentary and row.get("entry_tokens", ENTRY) > 0 and tournament_campaign.free_entry(user, row)
+        fee = 0 if complimentary or waived else row.get("entry_tokens", ENTRY)
         # Older clients displayed the original fee and did not send a quote.
         quoted_fee = ENTRY if body.entry_tokens is None else body.entry_tokens
         if quoted_fee != fee:
@@ -280,10 +285,15 @@ def registration(platform, code, caller, body, game=None):
         if fee:
             platform._check_can_stake(user.id, fee)
         entry = {"id": user.id, "name": user.display_name, "entry_id": uuid.uuid4().hex, "paid_tokens": fee}
-        platform._record_token_movement(user, -fee, reason="tournament_entry", source=entry_source(row, entry))
-        user = replace(user, token_balance=user.token_balance - fee)
-        user = tournament_campaign.record_registration(user, row["id"], now, waived=waived)
-        store.put_user(user)
+        if complimentary:
+            # An operator entry is independent of the player's promotion and wallet.
+            store.assert_account_write_allowed([user.id])
+            entry["complimentary"] = True
+        else:
+            platform._record_token_movement(user, -fee, reason="tournament_entry", source=entry_source(row, entry))
+            user = replace(user, token_balance=user.token_balance - fee)
+            user = tournament_campaign.record_registration(user, row["id"], now, waived=waived)
+            store.put_user(user)
         # Keep the original entrants available for the transaction's index diff.
         row = {**row, "entrants": [*row["entrants"], entry]}
         if row["status"] == "registration" and len(row["entrants"]) >= row.get("minimum", CAPACITY):
@@ -407,7 +417,8 @@ def notify_entrant(platform, row, user, key, tag, *, starts_at=None, **params):
     if user.notifications_enabled:
         messages = [PushMessage(subscription=item, title=notice.title, body=notice.body,
                                 url=url, tag=f"tournament-{row['id']}-{tag}", notification_id=notice.id)
-                    for item in store.list_push_subscriptions(user_id=user.id)]
+                    for item in store.list_push_subscriptions(user_id=user.id)
+                    if item.delivery == "webpush" or row.get("tier") == "regular"]
         if messages:
             platform._push_notifier.enqueue(messages)
     return user
@@ -1287,9 +1298,13 @@ def user_editions(store, known_ids):
                 break
             page = query.start_after({"__name__": documents[-1].reference})
     collection = store.collection("tournaments")
-    for document_id in editions:
-        row = store.raw_get(collection.document(document_id))
-        if known_ids & entrant_ids(row):
+    # A player can enter hundreds of editions. Fetch the documents in bounded
+    # batches rather than making a separate round trip for every registration.
+    refs = [collection.document(document_id) for document_id in editions]
+    rows = store._prefetch_refs(refs)
+    for ref in refs:
+        row = rows.get(("doc", ref.path))
+        if row and known_ids & entrant_ids(row):
             yield row
 
 
@@ -1371,13 +1386,15 @@ def personal_view(store, row, known_ids, now):
     }
 
 
-def personal_tournaments(store, user, now, history, cursor):
+def personal_tournaments(store, user, now, history, cursor, *, regular_only=False):
     scope = [store.namespace, "personal-tournaments", user.id]
     after = decode_cursor(scope, cursor)
     known_ids = {user.id, *user.replaced_user_ids}
     active, past = [], []
     if signed_in(user, "regular"):
         for row in user_editions(store, known_ids):
+            if regular_only and row.get("tier") != "regular":
+                continue
             if not signed_in(user, row.get("tier", "gift_card")):
                 continue
             if not history and row["status"] in PAST_STATUSES:

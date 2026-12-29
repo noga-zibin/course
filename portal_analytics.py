@@ -39,7 +39,7 @@ logger = logging.getLogger(__name__)
 request_state = contextvars.ContextVar("analytics_request", default=None)
 
 
-def identify(request, user):
+def client_platform(request):
     platform = request.headers.get("x-portal-platform")
     if not platform:  # Older releases predate the explicit platform header.
         agent = request.headers.get("user-agent", "").lower()
@@ -49,12 +49,21 @@ def identify(request, user):
             platform = "android"
         elif "cfnetwork" in agent:
             platform = "ios"
+    return platform if platform in ("ios", "android", "web") else "unknown"
+
+
+def native_client(request):
+    return client_platform(request) in ("android", "ios")
+
+
+def identify(request, user):
+    platform = client_platform(request)
     country = request.headers.get("x-portal-country", "").upper()
     trusted = can_review_feedback(user, request.app.state.bug_report_config)
     request.state.analytics_actor = (
         request.app.state.analytics,
         hashlib.sha256(user.id.encode()).hexdigest()[:32],
-        (platform if platform in ("ios", "android", "web") else "unknown",
+        (platform,
          country if re.fullmatch("[A-Z]{2}", country) else "unknown",
          "trusted" if trusted else "regular"),
     )

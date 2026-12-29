@@ -444,6 +444,7 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
 
     const {kind,id}=target;
     if(kind==='app-login')return;
+    if(kind==='tournament'&&Platform.OS!=='web'&&target.tier!=='regular'&&!target.edition)return;
     if((kind==='match'||kind==='rematch')&&p.actions.isDeletedMatch(id)){
       if(mode==='restore'){
         const selected=portal.getSnapshot().selectedMatch;

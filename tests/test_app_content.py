@@ -111,3 +111,18 @@ def test_firestore_avatar_add_replace_disable_and_preserve_owned_picture(monkeyp
     assert api.request("POST", "/users/me/cosmetics/avatar-test", as_user=other).status_code == 409
     with pytest.raises(ValueError):
         avatars.configure(rows[:-1], blobs)
+
+
+def test_native_hides_rewarded_tournaments_even_with_game_overrides(monkeypatch):
+    api = Api()
+    monkeypatch.setattr(app_content, "portal", app_content.Portal(
+        playModes={"tournament": True},
+        gamePlayModes={"tic-tac-toe": {"tournament": True, "communityMatch": False}},
+    ))
+    for headers in ({"X-Portal-Platform": "ios"}, {"X-Portal-Platform": "android"},
+                    {"User-Agent": "okhttp/4"}, {"User-Agent": "BuildPlay CFNetwork/1"}):
+        native = api.client.get("/storage/capabilities", headers=headers).json()["portal"]
+        assert native["playModes"]["tournament"] is False
+        assert native["gamePlayModes"]["tic-tac-toe"] == {"communityMatch": False}
+    web = api.client.get("/storage/capabilities", headers={"X-Portal-Platform": "web"}).json()["portal"]
+    assert web["playModes"]["tournament"] is True and web["gamePlayModes"]["tic-tac-toe"]["tournament"]

@@ -7224,6 +7224,10 @@ class GamePlatform:
             return "end_reason.finished"
         return "notify.match_over"
 
+    @staticmethod
+    def _prize_tournament_url(url: str) -> bool:
+        return url.startswith("/tournament/") and "tier=regular" not in url
+
     def _notify_match_event(
         self,
         key: str,
@@ -7275,6 +7279,8 @@ class GamePlatform:
             if not user.notifications_enabled:
                 continue
             for subscription in self._store.list_push_subscriptions(user_id=user_id):
+                if subscription.delivery == "expo" and self._prize_tournament_url(target_url):
+                    continue
                 messages.append(PushMessage(
                     subscription=subscription,
                     title=entry.title,
@@ -7344,7 +7350,7 @@ class GamePlatform:
         return "notification", item.id
 
     def list_notifications(self, *, caller: User, limit: int = 20,
-                           cursor: str | None = None) -> dict[str, Any]:
+                           cursor: str | None = None, native: bool = False) -> dict[str, Any]:
         """Unread updates, newest per match, from the fresh authenticated account."""
         entries = caller.notifications
         if any(item.read_at is None and (
@@ -7364,6 +7370,8 @@ class GamePlatform:
         seen: set[tuple[str, str]] = set()
         unread = []
         for index, item in enumerate(entries):
+            if native and self._prize_tournament_url(item.url):
+                continue
             group = self._notification_group(item)
             if item.read_at is not None or group in seen:
                 continue
