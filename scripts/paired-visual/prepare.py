@@ -354,17 +354,18 @@ for relative in ['src/ui/CosmeticName.tsx','src/ui/CosmeticFrame.tsx','src/game/
     assert 'AccessibilityInfo.isReduceMotionEnabled()' in data
     path.write_text(data.replace('AccessibilityInfo.isReduceMotionEnabled()', 'Promise.resolve(true)'))
 
-# Observe the committed walkthrough state, without changing its navigation.
+# The playback controls can advance before the board. Use the same painted
+# position as the caption so a previous move cannot satisfy waitForStep.
 path=portal/'src/ui/Walkthrough.tsx'
 data=path.read_text()
-marker="  const finished = current?.isLast && current.status === 'over';"
+marker="  const positionReady = current !== null && paintedMove === current.moveCount && !animating;"
 assert data.count(marker)==1
 path.write_text(data.replace(marker,marker+'''
   useEffect(()=>{
-    if(current&&!busy&&!animating)globalThis.reviewWalkthrough({
+    globalThis.reviewWalkthrough(current&&!busy&&positionReady ? {
       step:current.index+1,move:current.moveCount,finished,speed
-    });
-  },[current,busy,animating,speed,finished]);'''))
+    } : null);
+  },[current,busy,positionReady,speed,finished]);'''))
 
 # Confirm that both account choices decoded before capturing their frames.
 path=portal/'src/ui/AvatarPicker.tsx'
