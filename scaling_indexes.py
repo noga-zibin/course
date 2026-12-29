@@ -59,7 +59,11 @@ def index_config(namespace):
             "match_id": "order",
             "participants": "array",
         },
-        "users": {"invited_by_user_id": "order", "replaced_by_user_id": "order"},
+        "users": {
+            "invited_by_user_id": "order",
+            "replaced_by_user_id": "order",
+            "tournament_campaign_editions": "array",
+        },
         # Equality filters, newest first by document name (merged single-field indexes).
         "feedback": {
             "id": "order",  # an admin changing one feedback's status finds it by id
