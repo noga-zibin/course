@@ -169,13 +169,16 @@ def test_waiting_lobby_uses_latest_game_when_started(api: Api, auto_start: bool)
 
 @pytest.mark.parametrize("size", [2, 4])
 def test_tournament_check_in_uses_rules_published_while_waiting(size: int, monkeypatch) -> None:
+    from typing import cast
+
     from game_platform import tournament
     from game_platform.app_content import TournamentSettings
     from game_platform.match_timing import MatchTiming
+    from game_platform.store import Store
     from game_platform.tests.fake_firestore import query_store
 
     store = query_store()
-    api = Api(store=store)
+    api = Api(store=cast(Store, store))
     try:
         players = [api.new_user(f"Player {i}") for i in range(size)]
         game_id = api.new_game(owner=players[0], allowed_player_counts=(size,))
