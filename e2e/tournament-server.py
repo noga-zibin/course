@@ -32,7 +32,7 @@ def serve():
     from pydantic import BaseModel
     import uvicorn
 
-    from game_platform import game_builder_responses
+    from game_platform import game_builder_responses, tournament
     from game_platform.api import create_app
     from game_platform.config import AuthConfig, EmailAuthConfig
     from game_platform.models import Game, GameRules, LinkedAccount
@@ -144,8 +144,18 @@ def serve():
         return [{"recipient": message.subscription.user_id, "tag": message.tag,
                  "body": message.body} for message in push.messages]
 
-    # Exercise the real review and payout paths without calling a model.
-    with patch.object(game_builder_responses, "run_responses", return_value='{"findings":[]}'):
+    # These browser scenarios cover the saved legacy brackets and gift-card review.
+    create_edition = tournament.new_edition
+
+    def legacy_edition(*args, **kwargs):
+        row = create_edition(*args, **kwargs)
+        row.pop("medium_bots")
+        return row
+
+    with (
+        patch.object(tournament, "new_edition", legacy_edition),
+        patch.object(game_builder_responses, "run_responses", return_value='{"findings":[]}'),
+    ):
         uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("TOURNAMENT_E2E_PORT", "8138")))
 
 
