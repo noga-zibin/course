@@ -207,7 +207,12 @@ async function verifyResume() {
   await rejectResume('title', resume, {...source, game: wrongTitle});
   await rejectResume('roster', resume, {...source, players: 3});
   await rejectResume('segment', {...resume, segment: 3}, source);
-  const wrongAccounts = Buffer.from(json({...stored, accounts: [...stored.accounts].reverse()}));
+  // Preserve every other byte, including server integers beyond JS precision.
+  const accountField = `"accounts":${JSON.stringify(stored.accounts)}`;
+  const checkpointText = prior.toString('utf8');
+  assert.equal(checkpointText.split(accountField).length, 2, 'Expected exactly one serialized account list');
+  const wrongAccounts = Buffer.from(checkpointText.replace(accountField,
+    `"accounts":${JSON.stringify([...stored.accounts].reverse())}`));
   await rejectResume('accounts', {...resume, resume: {...resume.resume, checkpoint_sha256: sha256(wrongAccounts)}},
     {...source, prior: wrongAccounts});
 

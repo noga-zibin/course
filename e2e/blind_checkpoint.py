@@ -11,7 +11,7 @@ import secrets
 from pydantic import TypeAdapter
 
 from game_platform.json_file_store import read_snapshot, write_snapshot
-from game_platform.models import Match, User
+from game_platform.models import Invite, Match, User
 from game_platform.schemas import UserWithPasswordOut
 
 
@@ -109,12 +109,19 @@ def restore(directory: Path, data_file: Path, binding: dict) -> None:
              created_at=now, updated_at=now)
         for position, account in enumerate(saved["accounts"], 1)
     )
+    code = match.invite_code
+    if code is None:
+        raise ValueError("The resumed invited match has no active URL code")
+    # The ordinary match GET renews the code if its active invite record is
+    # missing. Recreate only that synthetic association, without referrals.
+    invite = Invite(token=code, match_id=match.id, created_by_user_id=match.owner_user_id,
+                    created_at=match.created_at, allocation_id=secrets.token_hex(16))
     snapshot = read_snapshot(data_file)
-    require(not snapshot.users and not snapshot.matches
+    require(not snapshot.users and not snapshot.matches and not snapshot.invites
             and len(snapshot.game_versions) == 1
             and (snapshot.game_versions[0].id, snapshot.game_versions[0].version) ==
             (match.game_id, match.game_version))
-    write_snapshot(data_file, replace(snapshot, users=users, matches=(match,)))
+    write_snapshot(data_file, replace(snapshot, users=users, matches=(match,), invites=(invite,)))
     _write(directory / "resume-accounts.json", {
         "id": match.id,
         "code": match.invite_code,
@@ -131,6 +138,9 @@ def save(directory: Path, data_file: Path, binding: dict) -> None:
     current = _binding(binding, binding["segment"], request["moves"])
     _verify(match, accounts, current)
     require(match.id == request["id"]
+            and any(invite.token == match.invite_code and invite.match_id == match.id
+                    and invite.created_by_user_id == match.owner_user_id and not invite.revoked
+                    for invite in snapshot.invites)
             and len(snapshot.users) == len(accounts)
             and {user.id for user in snapshot.users} == set(accounts)
             and {user.id: user.display_name for user in snapshot.users} ==
