@@ -50,6 +50,15 @@ const noop=()=>{};
 const game={...starter,id:'bundled-tictactoe',version:1};
 const players=['Ada','Sam','Alex','Bea','Noah'];
 const people=players.map((name,i)=>({name,identifiers:[name.toLowerCase()+'@example.test', '+1 212 555 010'+i]}));
+function SavingContacts(){
+  const [saving,setSaving]=React.useState(false);
+  return <ContactSelection rows={people} busy={saving} close={noop} save={async book=>{
+    if(book.length!==people.length||book.some((row,i)=>row!==people[i]))throw Error('Unexpected contact selection');
+    // Keep the real Import action pending for the lifetime of this fixture.
+    setSaving(true);
+    await new Promise<void>(()=>{});
+  }}/>;
+}
 const entries=players.map((display_name,i)=>({user_id:i===1?'sample':String(i),display_name,rank:i+1,
   picture_url:Object.values(animals)[i],wins:10-i,draws:1,losses:i,tokens_earned:[22,11,7,1,0][i]}));
 const shop=Object.entries(animals).slice(0,5).map(([name,picture],i)=>({
@@ -140,7 +149,8 @@ export function Extra({state}){
          captured={{context:{},capturedAt:new Date().toISOString(),started:0,captureMs:0}}
          draft={{current:'The last move is hard to see.'}} inputRef={{current:null}} onClose={noop} onSent={noop} onFeedback={noop}/>
      </Dialog>:
-     state.startsWith('contacts')?<ContactSelection rows={state==='contacts-empty'?[]:people} busy={state==='contacts-busy'} close={noop} save={noop}/>:
+     state==='contacts-busy'?<SavingContacts/>:
+     state.startsWith('contacts')?<ContactSelection rows={state==='contacts-empty'?[]:people} busy={false} close={noop} save={noop}/>:
      state.startsWith('reader-')?<PublicPageDialog page={{id:'/'+state.slice(7),lang:'en'}} onClose={noop} onNavigate={noop} onAccount={noop}/>:
      state==='auto-prompt'?<ErrorReportPrompt/>:
      state.startsWith('privacy')?<PrivacyDialog visible onClose={noop}/>:

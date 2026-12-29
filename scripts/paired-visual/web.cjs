@@ -85,6 +85,16 @@ async function expectFullyVisible(locator){
             }
             await expectFullyVisible(page.getByTestId('daily-seed-play'));
           }
+          if(key==='contacts-busy'){
+            const dialog=page.getByRole('dialog',{name:'Choose contacts',exact:true});
+            const save=dialog.getByRole('button',{name:'Import all (5)',exact:true});
+            await expect(save).toBeDisabled();
+            await expect(save).toHaveAttribute('aria-busy','true');
+            await expect(save).toBeInViewport({ratio:1});
+            await expect(save.getByTestId('loading-spinner')).toBeVisible();
+            await expect(dialog.getByRole('checkbox',{checked:true})).toHaveCount(5);
+            await expect(dialog.getByRole('button',{name:'Cancel',exact:true})).toBeDisabled();
+          }
           if(key==='platform-edge-inbox'){
             const dialog=page.getByRole('dialog',{name:'Notifications',exact:true});
             const more=dialog.getByRole('button',{name:'Load more notifications',exact:true});

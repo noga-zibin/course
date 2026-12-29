@@ -16,7 +16,7 @@ export function ReviewLink(props){
 export function ReviewPressable(props){
   useLayoutEffect(()=>{
     const item={keys:[props.testID,props.accessibilityLabel,typeof props.children==='function'?'':text(props.children)],
-      testID:props.testID,press:props.onPress,disabled:props.disabled};
+      testID:props.testID,press:props.onPress,disabled:props.disabled,busy:props.accessibilityState?.busy};
     registry.add(item);
     return ()=>registry.delete(item);
   });
@@ -47,6 +47,9 @@ export function registered(key,value){
 export function buttonReady(key,disabled=false,testID?:string){
   return Array.from(registry).some(item=>item.keys.includes(key)&&(testID===undefined||item.testID===testID)&&
     typeof item.press==='function'&&Boolean(item.disabled)===disabled);
+}
+export function buttonBusy(key){
+  return Array.from(registry).some(item=>item.keys.includes(key)&&item.disabled&&item.busy&&typeof item.press==='function');
 }
 export async function activate(command){
   const [key,input]=command.split('=');

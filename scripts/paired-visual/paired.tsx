@@ -3,7 +3,7 @@ import React,{useEffect,useState} from 'react';
 import {Dimensions,Keyboard,Platform,ScrollView,View,StatusBar} from 'react-native';
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
 import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context';
-import {activate,activateMatchCheckboxes,buttonReady,delay,dismissReviewDialogs,nativeInput,registered,waitForDialogs} from './controls';
+import {activate,activateMatchCheckboxes,buttonBusy,buttonReady,delay,dismissReviewDialogs,nativeInput,registered,waitForDialogs} from './controls';
 import {colors} from './src/ui/components';
 import {CHAT_SPLIT_WIDTH} from './src/ui/ChatViewport';
 import {createCases} from './pairedCases';
@@ -298,9 +298,23 @@ export default function Paired(){
           await activate('Email');
           await waitForLayout(()=>registered('Email',''),'email login form');
         }
+        if(state==='contacts-busy'){
+          await waitForDialogs();
+          const action='Import all (5)';
+          // Let the modal finish moving focus before the upload removes Close.
+          await waitForLayout(()=>buttonReady(action)&&buttonReady('Cancel')&&buttonReady('Close dialog')&&
+            (Platform.OS!=='web'||document.activeElement?.getAttribute('aria-label')==='Close dialog'),
+            'contact chooser before import');
+          await Promise.race([
+            activate(action).then(()=>{throw Error('Contact import finished before capture');}),
+            waitForLayout(()=>buttonBusy(action)&&buttonReady('Cancel',true)&&buttonReady('Clear selection',true)&&
+              !registered('Close dialog')&&[0,1,2,3,4].every(i=>buttonReady('contact-'+i,true)),
+              'pending contact import with locked selection'),
+          ]);
+        }
         if(state==='platform-edge-inbox'){
           await waitForDialogs();
-          await waitForLayout(()=>globalThis.visualNotificationsPending&&buttonReady('Load more notifications',true),
+          await waitForLayout(()=>globalThis.visualNotificationsPending&&buttonBusy('Load more notifications'),
             'pending notification page with disabled load action');
         }
         const accountChoicesReady=()=>buttonReady('Merge accounts permanently')&&
