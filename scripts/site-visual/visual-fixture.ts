@@ -98,7 +98,7 @@ async function capture(page:Page,line:number,explicit:boolean){
   // Allow the interaction to commit a newly mounted dialog before looking
   // for animations. Browser time may be frozen by the test.
   if(line)await page.waitForTimeout(info.file.endsWith('notifications.spec.ts')?160:40).catch(()=>{});
-  await page.evaluate(async()=>{
+  const loginFading=await page.evaluate(async()=>{
     const dialogs=Array.from(document.querySelectorAll('[role="dialog"],[aria-modal="true"],[data-testid="match-reactions"]'));
     if(!dialogs.length)return;
     const pending=document.getAnimations().filter(animation=>{
@@ -109,7 +109,13 @@ async function capture(page:Page,line:number,explicit:boolean){
     });
     if(pending.length)await Promise.race([Promise.allSettled(pending.map(a=>a.finished)),
       new Promise(resolve=>setTimeout(resolve,380))]);
+    // Animated.timing updates inline opacity in JS, outside getAnimations().
+    return Array.from(document.querySelectorAll('[data-testid="login-method-panel"]'))
+      .some(panel=>getComputedStyle(panel).opacity!=='1');
   }).catch(()=>{});
+  if(loginFading)await page.waitForFunction(()=>
+    Array.from(document.querySelectorAll('[data-testid="login-method-panel"]'))
+      .every(panel=>getComputedStyle(panel).opacity==='1'),undefined,{timeout:3000});
   const shot=await page.evaluate(()=>{
     const sites=new Set<string>(),visited=new Set<any>(),elements:string[]=[];
     const overflow:string[]=[];

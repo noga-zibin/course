@@ -517,7 +517,7 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
       {!hasVerifiedLogin&&<Copy muted>{copyText('Verified login methods are unavailable right now.')}</Copy>}
     </>}
     {!enteringLogin&&!required&&(!p.account||!linked.length)&&<Copy small muted testID="verified-login-bonus">{bonusMessage}</Copy>}
-    {allowed&&(!loginPage||savedAccounts)&&<Animated.View style={{gap:18,opacity:loginOpacity}} onLayout={event=>{
+    {allowed&&(!loginPage||savedAccounts)&&<Animated.View testID="login-method-panel" style={{gap:18,opacity:loginOpacity}} onLayout={event=>{
       // Reveal the newly opened form once. Don't move it again as the player types.
       if(!required||!selected||revealMethod.current!==selected)return;
       // The deferred country picker changes the height of the phone form on web.
