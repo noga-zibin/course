@@ -689,8 +689,11 @@ def advance(platform, tournament_id):
         if pair.get("done") or not pair["matches"]:
             continue
         record = pair["matches"][-1]
-        checking_in = "ready_by" in record and not record.get("started") and not record["result"]
-        if checking_in and len(record["ready"]) < size and now < record["ready_by"]:
+        fully_ready = len(record.get("ready", ())) == size
+        # Resume can retry a fully checked-in match after its rules are restored.
+        checking_in = ("ready_by" in record and not record.get("started")
+                       and (record["result"] is None or (record["result"] == "missing" and fully_ready)))
+        if checking_in and not fully_ready and now < record["ready_by"]:
             next_check = min(next_check or record["ready_by"], record["ready_by"])
             continue
         match = store.get_match(record["id"])
@@ -703,7 +706,7 @@ def advance(platform, tournament_id):
             continue
         no_show = False
         if match.status == "waiting_for_players" and checking_in:
-            if len(record["ready"]) == size:
+            if fully_ready:
                 game = game_for_new_match(store, match.game_id, size)
                 if game is None:
                     record["result"] = "missing"
@@ -715,6 +718,7 @@ def advance(platform, tournament_id):
                 else:
                     begin_match(platform, match, game)
                     record["started"] = True
+                    record["result"] = None
                     queue(platform, tournament_id, now)
                 store.raw_put(ref, row)
                 return

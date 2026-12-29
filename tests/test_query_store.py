@@ -2236,7 +2236,7 @@ def test_private_media_survives_migration_and_new_worker(store, tmp_path):
 
 @pytest.mark.parametrize("mode", [
     "default", "increment", "delay", "simultaneous", "one-no-show", "both-no-show",
-    "resign", "missing-game", "zero-move",
+    "resign", "missing-game", "missing-game-resume", "zero-move",
 ])
 def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch, mode, caplog):
     """Use a two-place edition to exercise the entire paid flow in one round."""
@@ -2403,13 +2403,27 @@ def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch, mo
         return
 
     api.ok("POST", path, as_user=other.id, json=ready)
-    if mode == "missing-game":
+    if mode in ("missing-game", "missing-game-resume"):
         with monkeypatch.context() as unavailable:
             unavailable.setattr(store, "get_game_version", lambda *_args, **_kwargs: None)
             platform.run_due_jobs()
         paused = store.raw_get(ref)
         assert paused["status"] == "paused"
         assert paused["rounds"][0]["pairs"][0]["matches"][0]["result"] == "missing"
+        if mode == "missing-game-resume":
+            now += dt.timedelta(seconds=2)
+            response = api.local.post(f"/admin/tournaments/{edition}/resume")
+            assert response.status_code == 200, response.text
+            assert response.json() == {"queued": True}
+            platform.run_due_jobs()
+            resumed = store.raw_get(ref)
+            assert resumed["status"] == "playing"
+            record, = resumed["rounds"][0]["pairs"][0]["matches"]
+            assert record["id"] == match.id and record["started"] and record["result"] is None
+            started = store.get_match(match.id)
+            assert started is not None and started.status == "ongoing"
+            assert started.turn_deadline == now + dt.timedelta(seconds=60)
+            return
         assert tournament.resolve(platform, edition, tournament.ResolvePair(
             pair=0, winner_index=0, reason="Game version unavailable",
         )) == {"resolved": True}
