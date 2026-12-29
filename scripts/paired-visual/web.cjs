@@ -184,11 +184,11 @@ async function expectFullyVisible(locator){
             const language=page.getByTestId('login-language');
             await expect(language).toHaveAttribute('aria-expanded','false');
             await expectFullyVisible(language);
-            const action=key==='login'?page.getByRole('button',{name:'Play as guest',exact:true}):page.getByTestId('account-logins-toggle');
-            await expect(action).toBeEnabled();
-            await expectFullyVisible(action);
           }
           if(key==='login'){
+            const guest=page.getByRole('button',{name:'Play as guest',exact:true});
+            await expect(guest).toBeEnabled();
+            await expectFullyVisible(guest);
             const methods=page.getByTestId('login-method-panel');
             await expect(methods.getByTestId('loading-spinner')).toHaveCount(0);
             await expect(methods.getByRole('button')).toHaveCount(1);
@@ -200,16 +200,12 @@ async function expectFullyVisible(locator){
             await expect(close).toBeFocused();
             await expect(close).toHaveCSS('outline-style','solid');
             await expect(close).toHaveCSS('outline-width','2px');
-            await expect(page.getByTestId('account-logins-toggle')).toHaveAttribute('aria-expanded','false');
             await expect(page.getByRole('button',{name:'Link a verified login',exact:true})).toHaveCount(0);
-            const portrait=page.getByTestId('account-avatar-button');
-            await expect(portrait).toBeEnabled();
-            await expectFullyVisible(portrait);
-            await expect(portrait).toHaveAttribute('aria-expanded','false');
             await expect(page.getByTestId('avatar-picker')).toHaveCount(0);
           }
           if(key.startsWith('platform-edge-unlink+')){
             const dialog=page.getByRole('dialog',{name:'Unlink this login?',exact:true});
+            await expectFullyVisible(dialog.getByRole('heading',{name:'Email · sam@example.test',exact:true}));
             await expectFullyVisible(dialog.getByText(/This is your last login/));
             if(key.endsWith('+Unlink login')){
               await expectFullyVisible(dialog.getByText('Could not unlink this login.',{exact:true}));
@@ -233,12 +229,28 @@ async function expectFullyVisible(locator){
             }else await expect(confirm).toBeEnabled();
             await expect(panel.getByRole('button',{name:'Keep my account',exact:true})).toBeEnabled();
           }
-          if(key==='platform-edge-edit+Edit profile+Display name=Samantha+Save'){
+          const editingProfile=key.startsWith('platform-edge-edit+Edit profile');
+          if(key==='platform-edge-edit'||key==='platform-edge-edit-offline'||editingProfile){
             const card=page.getByTestId('account-profile-card');
             await expect(card.getByRole('heading',{name:'Sam',exact:true})).toBeInViewport({ratio:1});
-            await expect(card.getByText('Could not update this profile.',{exact:true})).toBeInViewport({ratio:1});
+            for(const id of ['account-avatar-button','account-logins-toggle']){
+              const toggle=card.getByTestId(id);
+              await expect(toggle).toBeEnabled();
+              await expect(toggle).toHaveAttribute('aria-expanded','false');
+              await expectFullyVisible(toggle);
+            }
+            const deletion=card.getByRole('button',{name:'Request account deletion',exact:true});
+            if(key==='platform-edge-edit-offline')await expect(deletion).toBeDisabled();
+            else await expect(deletion).toBeEnabled();
+            await expect(deletion).toBeInViewport({ratio:1});
+          }
+          if(editingProfile){
+            const card=page.getByTestId('account-profile-card');
+            const error=card.getByText('Could not update this profile.',{exact:true});
+            if(key.endsWith('+Save'))await expect(error).toBeInViewport({ratio:1});
+            else await expect(error).toHaveCount(0);
             const name=card.getByRole('textbox',{name:'Display name',exact:true});
-            await expect(name).toHaveValue('Samantha');
+            await expect(name).toHaveValue(key.includes('+Display name=Samantha')?'Samantha':'Sam');
             await expectFullyVisible(name);
             const save=card.getByRole('button',{name:'Save',exact:true});
             await expect(save).toBeEnabled();

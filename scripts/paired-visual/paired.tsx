@@ -297,9 +297,17 @@ export default function Paired(){
           await activate('Email');
           await waitForLayout(()=>registered('Email',''),'email login form');
         }
+        const unlinkEmail='Unlink Email · sam@example.test';
         if(state==='platform-edge-unlink'){
+          await waitForLayout(()=>buttonReady('account-logins-toggle')&&!registered(unlinkEmail)&&
+            !registered('Link a verified login'),'collapsed linked logins');
           await activate('account-logins-toggle');
-          await waitForLayout(()=>buttonReady('Link a verified login'),'expanded linked logins');
+          await waitForLayout(()=>buttonReady(unlinkEmail)&&buttonReady('Link a verified login'),'expanded linked logins');
+        }
+        if(state==='platform-edge-edit'||state==='platform-edge-edit-offline'||state==='platform-edge-edit-disconnect'){
+          await waitForLayout(()=>buttonReady('account-logins-toggle')&&buttonReady('Edit profile')&&
+            buttonReady('Request account deletion',state==='platform-edge-edit-offline')&&
+            !registered('Display name')&&!registered('Link a verified login'),'closed profile editor and account actions');
         }
         if(state==='platform-edge-region'||key==='signin+Phone number'){
           await activate('More options');
@@ -457,7 +465,13 @@ export default function Paired(){
           // Keep the existing capture keys for the individual-selection cases.
           if(individualMatchCount)await activateMatchCheckboxes(individualMatchCount);
           else if(selectRecipient)await activate('recipient-bea');
+          else if(state==='platform-edge-unlink'&&command==='Unlink *')await activate(unlinkEmail);
           else await activate(state==='signin'&&command==='Guest'?'Play as guest':command);
+          if(state==='platform-edge-edit'&&(command==='Edit profile'||command==='Display name=Samantha')){
+            const draft=command==='Edit profile'?'Sam':'Samantha';
+            await waitForLayout(()=>registered('Display name',draft)&&buttonReady('Save'),
+              'editable profile with display name '+draft);
+          }
           if(command==='Choose phone country or region'){
             // The closed form can still be on screen after the press resolves.
             await waitForLayout(()=>countrySearch&&registered('Search countries or regions','')&&
