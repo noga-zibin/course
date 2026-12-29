@@ -674,16 +674,13 @@ export default function Paired(){
         }
         if(state==='avatars-error')await waitForLayout(
           ()=>globalThis.reviewNotice==='Could not load profile pictures.','profile picture load error');
-        if(key==='platform-edge-edit+Edit profile+Display name=Samantha+Save'){
+        const profileSaveError=key==='platform-edge-edit+Edit profile+Display name=Samantha+Save';
+        if(profileSaveError){
           await waitForLayout(()=>globalThis.reviewNotice==='Could not update this profile.'&&
             registered('Display name','Samantha')&&buttonReady('Save'),'profile save error and editable draft');
-          if(Dimensions.get('window').width<820){
-            // Keep the error, retained draft and Save in the same phone capture.
-            globalThis.reviewDialog.current.scrollTo({y:200,animated:false});
-          }
         }
-        if(commands.includes('Request account deletion')){
-          // Keep the identity and both decisions together as the controls above the card change.
+        if(commands.includes('Request account deletion')||(profileSaveError&&Dimensions.get('window').width<820)){
+          // Keep the identity and actions together as the controls above the card change.
           await waitForLayout(()=>accountCardY!==undefined,'account card position');
           await delay(300);
           globalThis.reviewDialog.current.scrollTo({y:accountCardY,animated:false});

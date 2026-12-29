@@ -235,6 +235,7 @@ async function expectFullyVisible(locator){
           }
           if(key==='platform-edge-edit+Edit profile+Display name=Samantha+Save'){
             const card=page.getByTestId('account-profile-card');
+            await expect(card.getByRole('heading',{name:'Sam',exact:true})).toBeInViewport({ratio:1});
             await expect(card.getByText('Could not update this profile.',{exact:true})).toBeInViewport({ratio:1});
             const name=card.getByRole('textbox',{name:'Display name',exact:true});
             await expect(name).toHaveValue('Samantha');
