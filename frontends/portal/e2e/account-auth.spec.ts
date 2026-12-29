@@ -1268,11 +1268,16 @@ test('iPhone Google sign-in returns to the same Portal URL and exchanges the tab
       ...user, user_id: user.id, linked_accounts: [{kind: 'google', identifier: 'fixture-subject'}],
     }});
   });
-  await page.goto('/portal?fixture=redirect');
   const button = page.getByRole('button', {name: 'Test Google redirect'});
+  const ready = async () => {
+    await button.waitFor({state:'visible'});
+    await page.getByTestId('login-actions').getByTestId('loading-spinner').waitFor({state:'hidden'});
+  };
+  await page.goto('/portal?fixture=redirect').then(ready);
   await expect(button).toHaveAttribute('data-mode', 'redirect');
-  await button.click();
-  await expect(page.getByText('Google sign-in could not be completed. Try again.')).toBeVisible();
+  const failed=page.getByText('Google sign-in could not be completed. Try again.');
+  await button.click().then(()=>failed.waitFor({state:'visible'})).then(ready);
+  await expect(failed).toBeVisible();
   await expect(page).toHaveURL(origin + '/portal?fixture=redirect');
   await button.click().then(()=>waitForAccountCatalog(page));
   await expect(page).toHaveURL(origin + '/portal?fixture=redirect');

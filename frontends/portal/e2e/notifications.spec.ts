@@ -623,6 +623,7 @@ test('a guest opens the invitation without an empty list and can play again when
   await expect(prompt).toHaveCount(0,{timeout:15000}).then(()=>expect(second).toBeEnabled());
   await expect(page.getByTestId('game-stage').getByRole('img',{name:'O',exact:true})).toBeInViewport({ratio:1});
   await expectPaintedMarks(page,2);
+  await page.screenshot({path:info.outputPath('guest-invite-host-reply.png')});
   await second.click().then(()=>expectPaintedMarks(page,3));
   await expect(page.getByTestId('game-stage').getByRole('img',{name:'X',exact:true})).toHaveCount(2);
   await expectTurnName(page,host.display_name);
@@ -630,6 +631,7 @@ test('a guest opens the invitation without an empty list and can play again when
     const response=await request.get('/matches/'+match.id,{headers:headers(host)});
     return (await response.json()).move_count;
   }).toBe(3);
+  await page.screenshot({path:info.outputPath('guest-invite-second-turn.png')});
   expect(await page.evaluate(()=>(window as any).__notificationPrompts)).toBe(0);
 });
 

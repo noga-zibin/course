@@ -62,13 +62,15 @@ async function manualDiagnostics(page:Page){
   return {dialog,decline};
 }
 
-async function declineDiagnostics(page:Page,consent:Awaited<ReturnType<typeof manualDiagnostics>>){
+async function declineDiagnostics(page:Page,consent:Awaited<ReturnType<typeof manualDiagnostics>>,afterSave?:()=>Promise<void>){
   const {dialog,decline}=consent;
   await expect(dialog.getByRole('button',{name:'Allow automatic reports',exact:true})).toBeInViewport({ratio:1});
   await expect(decline).toBeInViewport({ratio:1});
   const saved=page.waitForResponse(r=>r.request().method()==='PATCH'&&new URL(r.url()).pathname==='/me/consents');
-  await decline.click();
-  expect((await saved).ok()).toBeTruthy();
+  await decline.click().then(async()=>{
+    expect((await saved).ok()).toBeTruthy();
+    await afterSave?.();
+  });
   await expect(dialog).toBeHidden();
 }
 
@@ -595,8 +597,10 @@ test('avatar picker loads distinct artwork, saves a choice and shows it after re
       releaseLoad();
     }
     if(i===0){
-      await declineDiagnostics(page,consent);
-      await expect(page.getByRole('button',{name:'Allow automatic reports',exact:true})).toBeVisible();
+      // The consent response restores an account section below the picker.
+      const reports=page.getByRole('button',{name:'Allow automatic reports',exact:true});
+      await declineDiagnostics(page,consent,()=>reports.waitFor({state:'visible'}));
+      await expect(reports).toBeVisible();
       const failure=picker.getByText('Cannot load pictures');
       await showFully(failure);
       await expect(failure).toBeInViewport({ratio:1});

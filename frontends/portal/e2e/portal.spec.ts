@@ -1147,12 +1147,13 @@ test('campaign arrival persists before login and attributes the guest signup',as
   expect(created.status()).toBe(201);
   const campaign=await created.json();
   try{
-    await page.goto(`/c/${key}`);
+    const playAsGuest=page.getByRole('button',{name:'Play as guest',exact:true});
+    await page.goto(`/c/${key}`).then(()=>playAsGuest.waitFor({state:'visible'}));
     await expect(page).toHaveURL(new RegExp(`/portal\\?campaign=${key}$`));
     await expect.poll(()=>page.evaluate(()=>localStorage.getItem('game-platform.experiment-campaign.v1'))).toBe(key);
     // Drop the query before logging in: attribution must survive navigation.
-    await page.goto('/portal');
-    const playAsGuest=page.getByRole('button',{name:'Play as guest',exact:true});
+    await page.screenshot({path:info.outputPath('campaign-arrival.png')});
+    await page.goto('/portal').then(()=>playAsGuest.waitFor({state:'visible'}));
     await expect(playAsGuest).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath('campaign-login-ready.png')});
     await playAsGuest.click();

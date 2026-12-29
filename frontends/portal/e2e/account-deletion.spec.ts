@@ -48,7 +48,7 @@ test('public deletion instructions explain login, profile, confirmation and the 
 });
 
 test('confirmation dismissals do not mutate and a confirmed request survives reload until undo',async({page,request,context})=>{
-  const user=await createUser(request,'Jordan Lee');
+  const user=await createUserWithFixedAvatar(request,'Jordan Lee');
   await loginAs(page,user);await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   const mutations:string[]=[];page.on('request',r=>{if(new URL(r.url()).pathname==='/users/me/deletion-request')mutations.push(r.method());});
   let dialog=await openAccount(page);
@@ -61,8 +61,8 @@ test('confirmation dismissals do not mutate and a confirmed request survives rel
   const keep=dialog.getByRole('button',{name:'Keep my account',exact:true});
   await context.setOffline(true);
   try{
-    await expect(confirm).toBeDisabled();
-    await showAccountAction(dialog,user.display_name,dialog.getByTestId('account-deletion-confirmation'));
+    await expect(confirm).toBeDisabled()
+      .then(()=>showAccountAction(dialog,user.display_name,dialog.getByTestId('account-deletion-confirmation')));
     await expect(dialog.getByText('Connect to the internet to update account deletion.',{exact:true})).toBeInViewport({ratio:1});
     await expect(keep).toBeEnabled();
     await page.screenshot({path:test.info().outputPath('deletion-confirmation-offline.png')});
@@ -102,6 +102,7 @@ test('confirmation dismissals do not mutate and a confirmed request survives rel
   await page.screenshot({path:test.info().outputPath('deletion-scheduled.png')});
   await page.reload().then(()=>waitForAccountCatalog(page));
   await expect(page.getByTestId('account-deletion-warning').getByText(deadlineLabel,{exact:true})).toBeVisible({timeout:15000});
+  await page.screenshot({path:test.info().outputPath('deletion-after-reload.png')});
   expect((await profile(request,user)).deletion_scheduled_at).toBe(accepted.deletion_scheduled_at);
   const undone=deletionResponse(page,'DELETE');
   await page.getByTestId('account-deletion-warning').getByRole('button',{name:'Undo account deletion',exact:true}).click();

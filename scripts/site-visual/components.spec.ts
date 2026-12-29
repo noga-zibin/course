@@ -559,8 +559,12 @@ for(let group=0;group<5;group++){
 
 test('profile phone region with no matches',async({page},info)=>{
   await page.goto('/portal?visual-case=platform-edge-region');
-  await page.getByRole('button',{name:'Continue with: Phone number',exact:true}).click();
-  await page.getByRole('button',{name:'Choose phone country or region',exact:true}).click();
+  const country=page.getByRole('button',{name:'Choose phone country or region',exact:true});
+  await page.getByRole('button',{name:'Continue with: Phone number',exact:true}).click()
+    .then(()=>country.waitFor({state:'visible'}));
+  await expect(country).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('phone-region-ready.png')});
+  await country.click();
   const filter=page.getByRole('textbox',{name:'Search countries or regions'});
   await filter.fill('Not a country');
   const empty=page.getByText('No matching countries or regions.');
