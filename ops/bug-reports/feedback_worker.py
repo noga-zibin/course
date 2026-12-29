@@ -249,6 +249,13 @@ class ReportReadTransportError(OSError):
 CLOSURE_ASSESSMENT_ERROR = "Closure requires assessed changes"
 CLOSURE_ASSESSMENT_INSTRUCTIONS = agent.agent_text("feedback/closure")
 PUBLISHED_CLOSURE_ERROR = "A published fix requires live verification before closure"
+BUILD_PREREQUISITE_TRACKING_INSTRUCTIONS = (
+    "A source change that only restores the ability to Build or publish is a prerequisite. "
+    "Record its revision and rollout check in the investigation. If no revision yet changes "
+    "the requested behavior, leave commit empty and use pending while the prerequisite "
+    "rollout, Build, publication, or live behavior checks remain. Keep those steps in the "
+    "internal plan and correct any saved commit that points only to the prerequisite."
+)
 RELEASE_VERIFICATION_INSTRUCTIONS = (
     "Use the original request and the reporter's later corrections to identify the affected "
     "surfaces and acceptance criteria. At each follow-up, compare the saved diagnosis and "
@@ -303,11 +310,7 @@ RELEASE_VERIFICATION_INSTRUCTIONS = (
     "another Build can succeed. Use the authorized Build workflow when there is an actionable "
     "recovery. If progress remains blocked internally, keep the outcome pending and record "
     "the next internal action. Carry forward publication and the required verification. "
-    "A source change that only restores the ability to Build or publish is a prerequisite. "
-    "Record its revision and rollout check in the investigation. If no revision yet changes "
-    "the requested behavior, leave commit empty and use pending while the prerequisite "
-    "rollout, Build, publication, or live behavior checks remain. Keep those steps in the "
-    "internal plan and correct any saved commit that points only to the prerequisite. "
+    f"{BUILD_PREREQUISITE_TRACKING_INSTRUCTIONS} "
     "When choosing delegate_game, including after an interrupted Build, turn the requested "
     "game behavior into post-publication checks even if the reporter did not ask for testing. "
     "In next_steps, describe the setup, action and expected result for each check. "
@@ -729,6 +732,7 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
                                   closure=CLOSURE_ASSESSMENT_INSTRUCTIONS)
         prompt += (" Report only the platform proposal outcome. Leave game_id empty and use the scope of the "
                    "platform work. The worker handles any applicable return to isolated Build.")
+        prompt += "\n\n" + BUILD_PREREQUISITE_TRACKING_INSTRUCTIONS
         if delegated:
             prompt += agent.agent_text("feedback/delegated")
         if verifying_approved_proposal or verifying_with_standing_approval:
