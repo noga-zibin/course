@@ -339,6 +339,8 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
   const promotionEdition=promotion?.scope===promotionScope?promotion.edition:undefined;
   const path=tournamentEndpoint(target.id,promotionEdition??target.edition,target.tier);
   const lastRound=row?.rounds?.at(-1);
+  const checkInGame=row?.status==='playing'?lastRound?.pairs.filter(pair=>pair.yours)
+    .flatMap(pair=>pair.games).find(game=>game.ready_by&&game.assigned!==false&&!game.checked_in&&!game.result):undefined;
   const nextStart=row?.status==='scheduled'?row.start:
     row?.status==='playing'&&lastRound?.pairs.some(pair=>!pair.bye)&&
       lastRound.pairs.every(pair=>!pair.games.length)?lastRound.start:undefined;
@@ -459,20 +461,14 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
       {!pair.games.length&&<Copy muted>{pair.bye?copyText(start&&Date.parse(start)<=Date.now()?'Advanced with a bye':'Advances with a bye'):
         !mediumBots&&fourPlayer&&pair.players.length<4?copyText('Table awaiting review'):copyText('Scheduled')}</Copy>}
       {games.map(game=>{
-        const canCheckIn=game.ready_by&&pair.yours&&game.assigned!==false&&!game.checked_in&&row?.status==='playing';
         const replay=game.result&&(game.result==='draw'||game!==pair.games[0]);
         return <View key={game.code} style={{gap:4}}>
-          {canCheckIn&&<Copy muted small>{mediumBots?copyText('Play starts when everyone checks in or when check-in closes.'):
-            fourPlayer?copyText('Play starts after all four players check in.'):
-            copyText('Checking in opens the match. Play starts when both players are ready.')}</Copy>}
           <Row>
             {game.ready_by?<Copy muted small>{copyText('Check in by {v0}',{v0:startTime(game.ready_by,p.locale)})}</Copy>:
               <Copy muted small>{game.winner?copyText('Winner: {v0}',{v0:game.winner}):
                 copyText(game.computer_won?'Computer won':game.result?(finished[game.result]??game.result):'In progress')}</Copy>}
             {game.winner&&game.result&&game.result!=='win'&&finished[game.result]&&
               <Copy muted small>{copyText(finished[game.result])}</Copy>}
-            {canCheckIn&&
-              <Button compact disabled={checkingIn||!p.network} onPress={()=>void ready(game)}>{copyText('I’m ready')}</Button>}
             {(!game.ready_by||game.checked_in)&&game.result!=='missing'&&game.result!=='no_show'&&
               <Button compact secondary onPress={()=>watch(game.code)}>
                 {copyText(!game.result&&pair.yours&&game.assigned!==false?'Open match':replay?'Watch replay':'Watch match')}</Button>}
@@ -486,6 +482,17 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
     {row&&<View testID="page-title"><Title>{row.name}</Title></View>}
     <View testID="tournament-page" style={{gap:12}}>
     <Card testID="tournament-summary" style={{gap:8}}>
+      {checkInGame?.ready_by&&<View testID="tournament-check-in" style={{gap:8}}>
+        <Copy accessibilityLiveRegion="polite" style={{fontWeight:'700'}}>
+          {copyText('Round {v0} check-in is open',{v0:row?.rounds?.length??1})}
+        </Copy>
+        <Copy>{copyText('Check in by {v0}',{v0:startTime(checkInGame.ready_by,p.locale)})}</Copy>
+        <Copy muted small>{mediumBots?copyText('Play starts when everyone checks in or when check-in closes.'):
+          fourPlayer?copyText('Play starts after all four players check in.'):
+          copyText('Checking in opens the match. Play starts when both players are ready.')}</Copy>
+        <Row><Button disabled={checkingIn||!p.network} onPress={()=>void ready(checkInGame)}>{copyText('I’m ready')}</Button></Row>
+        {error&&<Notice error>{error}</Notice>}
+      </View>}
       {row?.cover_url&&<GameDetailCover uri={new URL(row.cover_url,p.baseUrl).href}
         label={row.name} height={width<600?144:200}/>}
       <Title small>{tierName(tier,row?.tier_name)}</Title>
@@ -507,15 +514,15 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
       {row?.entered&&<FirstRoundNotice finalized={Boolean(row.rounds?.length)} bye={firstRoundBye} mediumBots={mediumBots}
         scheduled={row.status==='scheduled'} start={row.start}/>}
       {row&&<TournamentResult row={row}/>}
-      {nextMatch?<TournamentMatchStart match={nextMatch} locale={p.locale}/>:summaryStart&&<TournamentStart startsAt={summaryStart} locale={p.locale}
+      {!checkInGame&&(nextMatch?<TournamentMatchStart match={nextMatch} locale={p.locale}/>:summaryStart&&<TournamentStart startsAt={summaryStart} locale={p.locale}
         historical={historicalSummary}
-        counting={row?.status==='scheduled'||row?.status==='playing'} label={upcomingRound?'Round starts {v0}':'First matches: {v0}'}/>}
+        counting={row?.status==='scheduled'||row?.status==='playing'} label={upcomingRound?'Round starts {v0}':'First matches: {v0}'}/>)}
       {row?.medium_bots&&row.status==='awarded'&&!row.champion&&
         <Copy>{copyText(row.champion_is_computer?'Computer won. First prize was unawarded.':'First prize was unawarded.')}</Copy>}
       {row?.runner_up_is_computer&&tier==='regular'&&<Copy>{copyText('Second prize was unawarded.')}</Copy>}
       {row?.champion&&<Copy>{copyText('Winner: {v0}',{v0:row.champion})}</Copy>}
       {row?.runner_up&&<Copy>{copyText('Second place: {v0}',{v0:row.runner_up})}</Copy>}
-      {row?.entered&&!row.eliminated_round&&row.personal_runner_up_tokens==null&&
+      {!checkInGame&&row?.entered&&!row.eliminated_round&&row.personal_runner_up_tokens==null&&
         <Copy>{copyText(archived?'You entered.':'You’re entered.')}</Copy>}
       {row&&<Row>{row.withdrawal_entry_id&&<Button compact secondary disabled={leaving||!p.network}
         onPress={()=>setWithdrawalEntry(row.withdrawal_entry_id??undefined)}>{copyText('Leave tournament')}</Button>}
@@ -523,7 +530,7 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
         const url=new URL(tournamentPath(target.id,row.id,tier),p.baseUrl).href;
         if(await shareInvite(url)==='copied')notifyStatus(copyText('Tournament link copied.'));
       })}>{copyText('Share tournament')}</Button></Row>}
-      {error&&<Notice error>{error}</Notice>}
+      {!checkInGame&&error&&<Notice error>{error}</Notice>}
       {canEnter&&
         (!row.registered_account?<Row><Button onPress={openAccount}>{copyText('Sign in to enter')}</Button></Row>:
           row.facebook_waiver_available?<><Copy>{copyText('By registering, you agree to the tournament rules.')}</Copy>
