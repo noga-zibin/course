@@ -333,8 +333,6 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
       finally { favoriteWorking.current=false; setFavoriteSaving(false); }
     });
   };
-  const hasInstructions=[game.tutorial_text,game.game_logic_rules,game.game_ui_rules]
-    .some(value=>typeof value==='string'&&value.trim());
   const counts=[...game.allowed_player_counts].sort((a,b)=>a-b);
   const multiplayerCounts=counts.filter(count=>count>1);
   const defaultPlayers=multiplayerCounts.length?Math.min(...multiplayerCounts):counts[0];
@@ -466,11 +464,10 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
         <Button compact testID="game-detail-walkthrough"
           onPress={()=>setWalkthroughOpen(true)}>{copyText('Start tutorial')}</Button>
       </Row>
-      {rulesExpanded&&(hasInstructions
-        ? <GameInstructions game={game}/>
-        : <Copy muted accessibilityLiveRegion="polite">{p.selectedGameLoading
+      {rulesExpanded&&<GameInstructions game={game} descriptionShown
+        emptyContent={<Copy muted accessibilityLiveRegion="polite">{p.selectedGameLoading
           ? t('ui.state.loading','Loading…')
-          : copyText('Game instructions are unavailable.')}</Copy>)}
+          : copyText('Game instructions are unavailable.')}</Copy>}/>}
       {counts.length>1&&<Choices label={t('ui.match.players','Players')} value={players} options={counts.map(value=>({value,label:String(value)}))} onChange={setSelectedPlayers}/>}
     </Card>
     <View testID="play-mode-section" onLayout={event=>{playModeY.current=event.nativeEvent.layout.y;}}

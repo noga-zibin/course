@@ -638,7 +638,9 @@ test('Read rules opens from a catalog summary while the game package is download
   let release!:()=>void;
   const downloading=new Promise<void>(resolve=>{release=resolve;});
   await page.context().route(url=>url.pathname==='/games/'+created.id,async route=>{
-    await downloading;await route.continue();
+    await downloading;
+    const response=await route.fetch();
+    await route.fulfill({response,json:{...await response.json(),tutorial_text:card.description}});
   });
   try {
     const play=page.getByRole('link',{name:'Play '+card.name,exact:true}).first();
@@ -655,8 +657,12 @@ test('Read rules opens from a catalog summary while the game package is download
     await expect(page.getByText('Loading…',{exact:true})).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath('how-to-play-downloading.png')});
     release();
-    await expect(page.getByTestId('game-instructions')).toContainText(created.game_logic_rules);
-    await expect(page.getByTestId('game-instructions')).toBeInViewport({ratio:1});
+    const instructions=page.getByTestId('game-instructions');
+    await expect(instructions).toContainText(created.game_logic_rules);
+    await expect(instructions).toContainText(created.game_ui_rules);
+    await expect(instructions).not.toContainText(card.description);
+    await expect(page.getByText(card.description,{exact:true}).filter({visible:true})).toHaveCount(1);
+    await expect(instructions).toBeInViewport({ratio:1});
     await expect(detailRules).toHaveAttribute('aria-expanded','true');
     await page.screenshot({path:info.outputPath('how-to-play-loaded.png')});
     await detailRules.click();
