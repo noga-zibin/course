@@ -168,6 +168,7 @@ test('toggling push notifications shows immediate feedback and restores the cont
   await selectDrawerItem(page,'account');
   const toggle=page.getByRole('switch',{name:'Account push notifications',exact:true});
   await expect(toggle).toBeChecked();
+  await showFully(toggle);
   const writes=await holdRequest(page,request=>request.method()==='PATCH'&&path(request)===`/users/${owner.id}`);
   const pending=page.getByRole('progressbar',{name:'Loading…',exact:true});
   try{
