@@ -315,6 +315,11 @@ def test_focused_inventory_keeps_the_before_frame_for_each_action(tmp_path):
                 assert "build-loading" in earlier
             earlier.add(key)
     assert {"platform-saved-payout", "platform-saved-timer", "platform-edge-edit", "avatars",
+            "login", "signin", "signin+Guest", "signin+Phone number", "signin+Email=sam@example.test",
+            "signin+Email=sam@example.test+Send verification code", "platform-edge-region",
+            "platform-edge-region+Choose phone country or region",
+            "platform-edge-region+Choose phone country or region+Search countries or regions=Canada",
+            "platform-edge-region+Choose phone country or region+Search countries or regions=No such place",
             "avatars-error", "shop+Manage equipped items", "shop+Search the shop=bee",
             "platform-edge-edit+Request account deletion",
             "platform-edge-edit-disconnect+Request account deletion"} <= earlier
