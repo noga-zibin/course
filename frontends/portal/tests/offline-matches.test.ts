@@ -79,6 +79,29 @@ function fixture(options: FixtureOptions) {
 
 const downloaded = (store: PortalStore) => (store as any).offlineDownloadPromise as Promise<void> | null;
 
+test('the different-games mission finds a playable match beyond the initial rows before starting practice', async () => {
+  const today = match('today'), other = match('their-turn', 'ongoing', false), ready = match('ready');
+  const f = fixture({matches: {alice: [today, other, ready]}, respond: ({url}) => {
+    if (url.pathname === '/storage/capabilities') return {pagination: true, messenger_delta: true, match_rows: true};
+    if (url.pathname === '/messenger/match-changes') return {latest: 10};
+    if (url.pathname === '/v2/match-rows') return {
+      'your-turn': {items: [summary(today)], next_cursor: 'older'},
+    };
+  }, page: url => {
+    if (url.searchParams.get('status') !== 'ongoing') return;
+    return url.searchParams.has('cursor') ? {items: [summary(ready)], next_cursor: null}
+      : {items: [summary(today), summary(other)], next_cursor: 'more'};
+  }});
+  try {
+    await f.store.bootstrap(base);
+    await downloaded(f.store);
+    const resumed = await f.store.actions.playDailyMission('games', [today.game_id]);
+    assert.equal(resumed?.id, ready.id);
+    assert.equal(f.store.getSnapshot().selectedMatch?.id, ready.id);
+    assert.deepEqual(f.store.getSnapshot().localMatches, []);
+  } finally { f.restore(); }
+});
+
 test('the 10-second check follows the live cursor without replaying three matches or dismissed alerts',async t=>{
   const previous = ['one','two','three'].map(id=>({...match(id),updated_at:'2026-11-01T00:00:00Z'}));
   const updated = previous.map((row,i)=>({...row,updated_at:'2026-11-01T00:01:00Z',

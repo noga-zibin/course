@@ -119,6 +119,32 @@ test('the daily computer mission picks a played title and then resumes it on the
   }
 });
 
+test('the different-games mission only starts computer play from eligible history, including later pages', async () => {
+  browserStorage(true);
+  const fixture = JSON.parse(readFileSync(new URL('../src/core/bundled-tictactoe.json', import.meta.url), 'utf8'));
+  const today = {...fixture, id: 'played-today', renderer_type: 'declarative'};
+  const older = {...today, id: 'played-earlier'};
+  const friends = {...today, id: 'friends-only', supported_match_kinds: ['multiplayer']};
+  const restore = mockedFetch(url => {
+    if (url.pathname === '/storage/capabilities') return {pagination: true, game_carousels: true};
+    if (url.pathname === '/v2/users/me/recent-games') return url.searchParams.has('cursor')
+      ? {items: [older], next_cursor: null} : {items: [today, friends], next_cursor: 'older'};
+    if (url.pathname.startsWith('/v2/')) return {items: [], next_cursor: null};
+    if (url.pathname === '/games/played-today') return today;
+    if (url.pathname === '/games/played-earlier') return older;
+  });
+  try {
+    const store = new PortalStore(testRuntime());
+    await store.bootstrap('https://local.test');
+    const started = await store.actions.playDailyMission('games', [today.id]);
+    assert.equal(started?.game_id, older.id);
+    assert.equal(started?.match_kind, 'computer');
+    assert.equal((await store.actions.playDailyMission('games', [today.id]))?.id, started?.id);
+    assert.equal(await store.actions.playDailyMission('games', [today.id, older.id]), undefined);
+    assert.equal(store.getSnapshot().localMatches.length, 1);
+  } finally { restore(); }
+});
+
 test('the daily move shortcut opens the multiplayer match where the player can move', async () => {
   browserStorage(true);
   const players: Match['players'] = [

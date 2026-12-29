@@ -192,6 +192,7 @@ def view(state: dict | None, today: dt.date) -> dict:
         until = (_day(state["lost_day"]) + dt.timedelta(days=REVIVE_WINDOW_DAYS)).isoformat()
     return {
         "day": today.isoformat(),
+        "played_game_ids": list(state.get("played", [])),
         "activity": state.get("activity", []),
         "streak": state["streak"],
         "best_streak": state["best"],

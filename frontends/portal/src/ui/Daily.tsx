@@ -84,9 +84,9 @@ export function DailyMissions({onBalanceChanged}: {onBalanceChanged: (balance: n
   const quickMission = unfinished.find(mission => mission.id !== 'people_finish') ?? unfinished[0];
   const playMission = () => {
     const mission = quickMission?.id;
-    if (mission === 'moves' || mission === 'computer_finish' || mission === 'people_finish') {
+    if (mission === 'moves' || mission === 'games' || mission === 'computer_finish' || mission === 'people_finish') {
       return perform(() => run(async () => {
-        const match = await p.actions.playDailyMission(mission);
+        const match = await p.actions.playDailyMission(mission, daily.played_game_ids);
         if (match) showSelectedMatch(match.id, match.invite_code);
         else navigate('games');
       }));

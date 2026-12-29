@@ -39,6 +39,12 @@ def test_revive_adds_previous_streak_to_current_streak():
     assert restored["streak"] == 4 and restored["lost_streak"] == 0
 
 
+def test_daily_game_ids_reset_with_mission_progress():
+    state, _ = engagement.record(None, DAY, {"games": 1})
+    state["played"] = ["first"]
+    assert engagement.view(state, later(1))["played_game_ids"] == []
+
+
 def test_streaks_freezes_and_revival():
     state, _ = engagement.record(None, DAY, {"people_finish": 1})
     assert state["streak"] == 0  # a win that lands while away is not a visit
@@ -205,9 +211,11 @@ def test_different_games_and_friends_count_once_each(api: Api):
     for _ in range(2):
         play(api, first, ann, bob, winner=bob)
     status = daily(api, ann)
+    assert status["played_game_ids"] == [first]
     assert status["missions"][1]["progress"] == status["weekly_social"]["progress"] == 1
     play(api, second, ann, cam, winner=cam)
     status = daily(api, ann)
+    assert status["played_game_ids"] == [first, second]
     assert status["missions"][1]["done"] and status["weekly_social"]["progress"] == 2
     play(api, first, ann, dan, winner=dan)
     assert daily(api, ann)["weekly_social"] == {"progress": 3, "target": 3, "reward": 5, "paid": True}
@@ -248,6 +256,7 @@ def test_synced_computer_matches_count_but_never_pay(api: Api):
     for _ in range(2):  # a retry adds nothing
         api.ok("POST", "/matches/single-player-sync", as_user=ann, json={"match": snapshot, "expected_revision": 0})
     status = daily(api, ann)
+    assert status["played_game_ids"] == [game]
     assert [m["progress"] for m in status["missions"]] == [5, 1, 1, 0, 0] and status["token_balance"] == 0
 
 

@@ -50,6 +50,7 @@ import type {PhoneContact} from '../platform/contact-book';
 import type { Account, AccountData, BlockedMatchSave, CategoryCarousel, Game, GameCarousel, GameCategory, Match, LocalMatch, MatchRow, MatchCursors, MatchRowCounts, ListKind, PortalState, PracticeOptions } from './types';
 export * from './types';
 
+type MatchMission = 'moves' | 'games' | 'computer_finish' | 'people_finish';
 type MatchRowPage = {items:Match[];next_cursor:string|null;total?:number;non_tournament_total?:number};
 function matchRowCounts(rows:Record<string,MatchRowPage>):MatchRowCounts {
   return Object.fromEntries(Object.entries(rows).flatMap(([section,{total,non_tournament_total}])=>
@@ -2747,9 +2748,13 @@ export class PortalStore {
     return this.pinnedGame(gameId, undefined, undefined, undefined, true, true);
   }
 
-  private async playDailyMission(mission: 'moves' | 'computer_finish' | 'people_finish') {
+  private async playDailyMission(mission: MatchMission, playedGameIds?: string[]) {
     const guard = this.capture();
+    // Older servers only report a count. Don't guess which game earned it.
+    if (mission === 'games' && !playedGameIds) return;
+    const excluded = new Set(mission === 'games' ? playedGameIds : []);
     const playable = (match: Match) => {
+      if (excluded.has(match.game_id)) return false;
       const kind = matchKind(match);
       if (mission === 'computer_finish' && (kind !== 'computer' || match.dailySeed || match.single_player_state?.dailySeed)) return false;
       // Tournament tables still count as multiplayer when every opponent is a bot.
@@ -2765,24 +2770,57 @@ export class PortalStore {
     if (!this.state.matchIndexReady) await this.startOfflineDownloads();
     guard();
     const matches = new Map([...this.state.myMatches, ...this.state.localMatches].map(match => [match.id, match]));
-    for (const match of matches.values()) {
-      if (!playable(match)) continue;
+    const resume = async (match: Match) => {
       try {
         await this.selectMatch(match.id);
       } catch (error) {
         if (!(error instanceof MatchNoLongerExistsError || error instanceof RemovedSavedMatchError)) throw error;
         guard();
         this.patch({missingMatchWarning: undefined});
-        continue;
+        return;
       }
       guard();
       const selected = this.state.selectedMatch;
-      if (selected?.id !== match.id) continue;
+      if (selected?.id !== match.id) return;
       if (this.state.game && playable(selected)) return selected;
       this.clearMatch();
+    };
+    for (const match of matches.values()) {
+      if (!playable(match)) continue;
+      const selected = await resume(match);
+      guard();
+      if (selected) return selected;
     }
     if (mission === 'people_finish') return;
 
+    // The initial rows contain only a few matches and may include finished
+    // computer games. Search ongoing matches before creating a duplicate.
+    const rows = this.state.matchCursors;
+    if (mission === 'games' && this.state.network && (rows?.['your-turn'] || rows?.computer ||
+        rows?.pass_and_play || this.state.cursors.myMatches)) {
+      const query = new URLSearchParams({status: 'ongoing', limit: '10'});
+      const visited = new Set<string>();
+      for (;;) {
+        const page: MatchRowPage = await this.request('GET', `/v2/matches?${query}`);
+        guard();
+        const hidden = hiddenMatchIds(this.data);
+        for (const match of page.items) {
+          if (matches.has(match.id) || hidden.has(match.id) || !playable(match)) continue;
+          const selected = await resume(match);
+          guard();
+          if (selected) return selected;
+        }
+        if (!page.next_cursor || visited.has(page.next_cursor)) break;
+        visited.add(page.next_cursor);
+        query.set('cursor', page.next_cursor);
+      }
+    }
+
+    return this.startMissionPractice(mission, excluded);
+  }
+
+  private async startMissionPractice(mission: MatchMission, excluded: Set<string>) {
+    const guard = this.capture();
     const options = {humans: 1, computerDifficulty: 'easy'} as const;
     const computerSeats = (game: Game) => {
       if (game.renderer_type === 'html' || game.deleted || game.published === false || game.supports_local_practice === false
@@ -2792,19 +2830,29 @@ export class PortalStore {
     if (!this.localOnly && isOnline()) {
       await this.refreshCarousel('recentGames').catch(() => {});
       guard();
-      const recent = unique(this.state.recentGames).filter(game => Number.isFinite(computerSeats(game)));
-      while (recent.length) {
-        const [candidate] = recent.splice(Math.floor(Math.random() * recent.length), 1);
-        const game = await this.latestPracticeGame(candidate.id).catch(error => {
-          if (!(error instanceof ApiError && (error.status === 404 || error.status === 403))) throw error;
-        });
+      const visited = new Set<string>();
+      for (;;) {
+        const recent = unique(this.state.recentGames).filter(game =>
+          !excluded.has(game.id) && Number.isFinite(computerSeats(game)));
+        while (recent.length) {
+          const [candidate] = recent.splice(Math.floor(Math.random() * recent.length), 1);
+          excluded.add(candidate.id);
+          const game = await this.latestPracticeGame(candidate.id).catch(error => {
+            if (!(error instanceof ApiError && (error.status === 404 || error.status === 403))) throw error;
+          });
+          guard();
+          if (!game) continue;
+          const computers = computerSeats(game);
+          if (Number.isFinite(computers)) return this.startPractice(game.id, {...options, computers}, game);
+        }
+        const cursor = this.state.cursors.recentGames;
+        if (mission !== 'games' || !cursor || visited.has(cursor)) break;
+        visited.add(cursor);
+        await this.loadCarousel('recentGames', true);
         guard();
-        if (!game) continue;
-        const computers = computerSeats(game);
-        if (Number.isFinite(computers)) return this.startPractice(game.id, {...options, computers}, game);
       }
     }
-    return this.startPractice(bundled.id, options);
+    if (mission !== 'games') return this.startPractice(bundled.id, options);
   }
 
   async startPractice(gameId: string, options: PracticeOptions = {}, preparedGame?: Game) {
@@ -3501,7 +3549,7 @@ export class PortalStore {
     dismissMatchDeletion: () => {if (!this.state.matchDeletion?.running) this.patch({matchDeletion:null});},
     leaveMatch: (id?: string) => this.perform(() => this.leaveMatch(id)), archiveMatch: (id: string) => this.perform(() => this.archiveMatch(id)), purgeMissingMatch: (id: string) => this.perform(() => this.purgeMissingMatch(id)), submitMove: (move: any) => this.perform(() => this.submitMove(move), false), resolveConflict: (id: string) => this.perform(() => this.resolveConflict(id)), sendMatchReaction: (matchId: string, emote: string) => this.perform(() => this.sendMatchReaction(matchId, emote), false),
     suggestPracticeMove: () => this.suggestPracticeMove(),
-    playDailyMission: (mission: 'moves' | 'computer_finish' | 'people_finish') => this.perform(() => this.playDailyMission(mission)),
+    playDailyMission: (mission: MatchMission, playedGameIds?: string[]) => this.perform(() => this.playDailyMission(mission, playedGameIds)),
     startBundledPractice: (options: PracticeOptions) => this.perform(() => this.startPractice(bundled.id, options)),
     startPractice: (id: string, options?: PracticeOptions) => this.perform(() => this.startPractice(id, options)), practiceMove: (move:any,options?:{waitForSave?:boolean}) => this.perform(() => this.practiceMove(move,options),false), localTurnFeedback: () => this.currentLocalTurnFeedback(), dismissLocalTurnFeedback: () => this.dismissLocalTurnFeedback(),
     revealLocal: () => this.perform(() => this.revealLocal()), resignPractice: (id: string) => this.perform(() => this.resignPractice(id)), deleteLocal: (id: string) => this.perform(() => this.deleteSinglePlayer(id)), removeSavedMatch: (id: string, expected: Match) => this.perform(() => this.removeSavedMatch(id,expected)),

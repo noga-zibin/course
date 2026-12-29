@@ -1,5 +1,5 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
-import {createUser,expectPaintedMarks,loginAs,selectDrawerItem,showFully,uniqueName} from './helpers';
+import {confirmPassAndPlay,createGame,createUser,expectPaintedMarks,loginAs,selectDrawerItem,showFully,uniqueName} from './helpers';
 import {test,expect,type Page,type APIRequestContext} from '@playwright/test';
 
 const headers=(user:any)=>({'X-User-Id':user.id,'X-User-Password':user.password});
@@ -144,4 +144,29 @@ test('the streak Play shortcut starts a real match and the next move counts', as
   await expect(stage.getByRole('button', {name: /^Cell \d$/}).first()).toBeEnabled();
   await expectPaintedMarks(page, 2, stage);
   await page.screenshot({path: info.outputPath('streak-mission-first-exchange.png')});
+});
+
+test('Play at 1/2 different games opens a previous title and the first move completes the mission', async ({page, request}) => {
+  const user = await createUser(request, uniqueName('Different games'));
+  const previous = await createGame(request, uniqueName('Previous game'));
+  const history = await request.post(`/users/me/recent-games/${previous}`, {headers: headers(user)});
+  expect(history.ok()).toBeTruthy();
+  await loginAs(page, user);
+  await page.goto('/portal#local');
+  await page.getByRole('button', {name: 'Pass and play', exact: true}).click();
+  await confirmPassAndPlay(page);
+  const stage = page.getByTestId('game-stage');
+  for (const [index, cell] of [1, 4, 2, 5, 7, 3].entries()) {
+    await stage.getByRole('button', {name: `Cell ${cell}`, exact: true}).click();
+    await expectPaintedMarks(page, index + 1, stage);
+  }
+  const daily = async () => (await request.get('/users/me/daily', {headers: headers(user)})).json();
+  await expect.poll(async () => (await daily()).missions.find((m: {id: string}) => m.id === 'moves').done).toBe(true);
+  await page.goto('/portal#streak');
+  const row = page.getByTestId('mission-games');
+  await expect(row).toContainText('1/2');
+  await row.getByRole('button', {name: 'Play', exact: true}).click();
+  await stage.getByRole('button', {name: /^Cell [1-9]$/}).first().click();
+  await expect.poll(async () => (await daily()).played_game_ids).toEqual(['bundled-tictactoe', previous]);
+  expect((await daily()).missions.find((m: {id: string}) => m.id === 'games').done).toBe(true);
 });
