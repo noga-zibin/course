@@ -82,6 +82,64 @@ for (const [difficulty, budget] of [['easy', 1000], ['medium', 2000], ['hard', 4
   });
 }
 
+test('the daily computer mission picks a played title and then resumes it on the human turn', async () => {
+  browserStorage(true);
+  const fixture = JSON.parse(readFileSync(new URL('../src/core/bundled-tictactoe.json', import.meta.url), 'utf8'));
+  const first = {...fixture, id: 'played-first', renderer_type: 'declarative'};
+  const second = {...first, id: 'played-second'};
+  const unsupported = {...first, id: 'played-with-friends', supported_match_kinds: ['multiplayer']};
+  const packageRequests: string[] = [];
+  const restore = mockedFetch(url => {
+    if (url.pathname === '/users/me/recent-games') return [first, second, unsupported];
+    if (url.pathname.startsWith('/games/played-')) {
+      packageRequests.push(url.pathname);
+      if (url.pathname === '/games/played-second') return {...second, version: 2};
+    }
+  });
+  const originalRandom = Math.random;
+  try {
+    const store = new PortalStore(testRuntime());
+    await store.bootstrap('https://local.test');
+    Math.random = () => 0.9;
+    const started = await store.actions.playDailyMission('computer_finish');
+    assert.equal(started?.game_id, second.id);
+    assert.equal(started?.game_version, 2);
+    assert.deepEqual(started?.turn_of_player_indices, [0]);
+    const resumed = await store.actions.playDailyMission('computer_finish');
+    assert.equal(resumed?.id, started?.id);
+    assert.equal(store.getSnapshot().localMatches.length, 1);
+    assert.equal(packageRequests.filter(path => path === '/games/played-second').length, 1);
+    assert.ok(!packageRequests.includes('/games/played-with-friends'));
+  } finally {
+    Math.random = originalRandom;
+    restore();
+  }
+});
+
+test('the daily move shortcut opens the multiplayer match where the player can move', async () => {
+  browserStorage(true);
+  const players: Match['players'] = [
+    {player_index: 0, id: 'visitor', user_id: 'visitor', kind: 'human'},
+    {player_index: 1, id: 'opponent', user_id: 'opponent', kind: 'human'},
+  ];
+  const match: Match = {id: 'my-turn', game_id: 'bundled-tictactoe', game_version: 3, match_kind: 'multiplayer',
+    owner_user_id: 'visitor', players, status: 'ongoing', turn_of_player_indices: [0],
+    created_at: '2026-12-20T00:00:00Z', move_count: 2};
+  const restore = mockedFetch(url => {
+    if (url.pathname === '/users/visitor') return {id: 'visitor', token_balance: 100};
+    if (url.pathname === '/matches') return [{...match, id: 'their-turn', turn_of_player_indices: [1]}, match];
+    if (url.pathname === '/matches/my-turn') return match;
+  });
+  try {
+    const store = new PortalStore(testRuntime());
+    await store.bootstrap('https://local.test');
+    const resumed = await store.actions.playDailyMission('moves');
+    assert.equal(resumed?.id, match.id);
+    assert.equal(store.getSnapshot().game?.version, match.game_version);
+    assert.deepEqual(store.getSnapshot().localMatches, []);
+  } finally { restore(); }
+});
+
 test('offline startup does not turn an uncached catalog into a service error', async () => {
   browserStorage();
   const restore = mockedFetch();

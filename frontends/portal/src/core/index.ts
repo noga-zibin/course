@@ -13,7 +13,7 @@ import type {CountryCode} from './phone-login';
 import {loadPhoneLogin} from '../platform/portalSiteLoader';
 import {waitForWebStartupPaint} from '../platform/startup-paint';
 import {bulkTargets, deleteMatchesBulk, type BulkTarget} from '../ui/match-bulk-delete';
-import {matchRow} from '../ui/match-kind';
+import {matchKind,matchRow,matchSection,waitingForRandomOpponents} from '../ui/match-kind';
 import type {InviteShareChannel} from './invite-sharing';
 import {withoutPersonalReferral} from './account-data';
 import { useSyncExternalStore } from 'react';
@@ -1572,7 +1572,10 @@ export class PortalStore {
     }
   }
   private async loadPinnedGame(id: string, version?: number, matchId?: string, prefetched?:Promise<Game|undefined>, priority:RequestPriority=false, byCode=false, freshness?:PackageFreshness): Promise<Game> {
-    if (id === bundled.id) return localizeGame(bundled as Game);
+    if (id === bundled.id) {
+      const game = version === undefined ? bundled : bundledPackage(id, version);
+      if (game) return localizeGame(game as Game);
+    }
     const guard = this.capture();
     const path = byCode ? `/games/by-code/${encodeURIComponent(id)}`
       : version === undefined ? `/games/${encodeURIComponent(id)}` : `/games/${encodeURIComponent(id)}/versions/${version}`;
@@ -2738,6 +2741,63 @@ export class PortalStore {
     return this.pinnedGame(gameId, undefined, undefined, undefined, true, true);
   }
 
+  private async playDailyMission(mission: 'moves' | 'computer_finish' | 'people_finish') {
+    const guard = this.capture();
+    const playable = (match: Match) => {
+      const kind = matchKind(match);
+      if (mission === 'computer_finish' && (kind !== 'computer' || match.dailySeed || match.single_player_state?.dailySeed)) return false;
+      if (mission === 'people_finish' && kind !== 'multiplayer') return false;
+      return match.status === 'ongoing' && !match.pending && !match.conflict
+        && !this.state.conflicts[match.id] && !this.state.deletingMatchIds?.includes(match.id)
+        && !waitingForRandomOpponents(match)
+        && (matchSection(match, this.turnIdentity()) === 'your-turn'
+          || kind !== 'multiplayer' && matchSection(match, this.identity()) === 'your-turn');
+    };
+    if (!this.state.matchIndexReady) await this.startOfflineDownloads();
+    guard();
+    const matches = new Map([...this.state.myMatches, ...this.state.localMatches].map(match => [match.id, match]));
+    for (const match of matches.values()) {
+      if (!playable(match)) continue;
+      try {
+        await this.selectMatch(match.id);
+      } catch (error) {
+        if (!(error instanceof MatchNoLongerExistsError || error instanceof RemovedSavedMatchError)) throw error;
+        guard();
+        this.patch({missingMatchWarning: undefined});
+        continue;
+      }
+      guard();
+      const selected = this.state.selectedMatch;
+      if (selected?.id !== match.id) continue;
+      if (this.state.game && playable(selected)) return selected;
+      this.clearMatch();
+    }
+    if (mission === 'people_finish') return;
+
+    const options = {humans: 1, computerDifficulty: 'easy'} as const;
+    const computerSeats = (game: Game) => {
+      if (game.renderer_type === 'html' || game.deleted || game.published === false || game.supports_local_practice === false
+          || game.supported_match_kinds && !game.supported_match_kinds.includes('computer')) return Infinity;
+      return Math.min(...(game.allowed_player_counts ?? []).filter(count => count >= 2)) - 1;
+    };
+    if (!this.localOnly && isOnline()) {
+      await this.refreshCarousel('recentGames').catch(() => {});
+      guard();
+      const recent = unique(this.state.recentGames).filter(game => Number.isFinite(computerSeats(game)));
+      while (recent.length) {
+        const [candidate] = recent.splice(Math.floor(Math.random() * recent.length), 1);
+        const game = await this.latestPracticeGame(candidate.id).catch(error => {
+          if (!(error instanceof ApiError && (error.status === 404 || error.status === 403))) throw error;
+        });
+        guard();
+        if (!game) continue;
+        const computers = computerSeats(game);
+        if (Number.isFinite(computers)) return this.startPractice(game.id, {...options, computers}, game);
+      }
+    }
+    return this.startPractice(bundled.id, options);
+  }
+
   async startPractice(gameId: string, options: PracticeOptions = {}, preparedGame?: Game) {
     if (!this.state.account && !this.localOnly) throw new Error(copyText('Log in to save your matches in the cloud.'));
     const guard = this.capture();
@@ -3431,6 +3491,7 @@ export class PortalStore {
     dismissMatchDeletion: () => {if (!this.state.matchDeletion?.running) this.patch({matchDeletion:null});},
     leaveMatch: (id?: string) => this.perform(() => this.leaveMatch(id)), archiveMatch: (id: string) => this.perform(() => this.archiveMatch(id)), purgeMissingMatch: (id: string) => this.perform(() => this.purgeMissingMatch(id)), submitMove: (move: any) => this.perform(() => this.submitMove(move), false), resolveConflict: (id: string) => this.perform(() => this.resolveConflict(id)), sendMatchReaction: (matchId: string, emote: string) => this.perform(() => this.sendMatchReaction(matchId, emote), false),
     suggestPracticeMove: () => this.suggestPracticeMove(),
+    playDailyMission: (mission: 'moves' | 'computer_finish' | 'people_finish') => this.perform(() => this.playDailyMission(mission)),
     startBundledPractice: (options: PracticeOptions) => this.perform(() => this.startPractice(bundled.id, options)),
     startPractice: (id: string, options?: PracticeOptions) => this.perform(() => this.startPractice(id, options)), practiceMove: (move:any,options?:{waitForSave?:boolean}) => this.perform(() => this.practiceMove(move,options),false), localTurnFeedback: () => this.currentLocalTurnFeedback(), dismissLocalTurnFeedback: () => this.dismissLocalTurnFeedback(),
     revealLocal: () => this.perform(() => this.revealLocal()), resignPractice: (id: string) => this.perform(() => this.resignPractice(id)), deleteLocal: (id: string) => this.perform(() => this.deleteSinglePlayer(id)), removeSavedMatch: (id: string, expected: Match) => this.perform(() => this.removeSavedMatch(id,expected)),

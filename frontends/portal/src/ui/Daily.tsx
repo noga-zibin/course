@@ -82,17 +82,17 @@ export function DailyBadge({onBalanceChanged}: {onBalanceChanged: (balance: numb
   const unfinished = daily.missions.filter(mission => !mission.done);
   const quickMission = unfinished.find(mission => mission.id !== 'people_finish') ?? unfinished[0];
   const playMission = () => {
-    if (quickMission?.id === 'moves' || quickMission?.id === 'computer_finish') {
+    const mission = quickMission?.id;
+    if (mission === 'moves' || mission === 'computer_finish' || mission === 'people_finish') {
       return perform(() => run(async () => {
-        const match = await p.actions.startBundledPractice({humans: 1, computers: 1, computerDifficulty: 'easy'});
-        if (match) {
-          setOpen(false);
-          showSelectedMatch(match.id, match.invite_code);
-        }
+        const match = await p.actions.playDailyMission(mission);
+        setOpen(false);
+        if (match) showSelectedMatch(match.id, match.invite_code);
+        else navigate('games');
       }));
     }
     setOpen(false);
-    navigate(quickMission?.id === 'challenge_finish' ? 'daily-seed' : 'games');
+    navigate(mission === 'challenge_finish' ? 'daily-seed' : 'games');
   };
   const buy = (what: 'freeze' | 'revive') => perform(() => run(async () => {
     const updated: DailyStatus = await p.actions.request('POST', `/users/me/daily/${what}`, {});
