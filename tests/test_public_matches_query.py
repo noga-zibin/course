@@ -36,9 +36,11 @@ def test_query_merge_preserves_the_used_tournament_waiver_and_first_group(monkey
         game = platform.get_game(api.new_game(owner=api.new_user("Host"), allowed_player_counts=(2,)))
         assert game.game_code
         monkeypatch.setenv("BUILDPLAY_TOURNAMENT_PRIZE_KEY", Fernet.generate_key().decode())
-        edition = tournament.open_tournament(platform, game, game.game_code, tournament.OpenTournament(
+        opened = tournament.open_tournament(platform, game, game.game_code, tournament.OpenTournament(
             rules="Play fairly and accept the tournament rules.", allow_pending_prize=True,
-        ))["id"]
+        ))
+        assert opened is not None
+        edition = opened["id"]
         monkeypatch.setattr(app_content, "tournaments", app_content.TournamentSettings(
             facebook_promotions={game.game_code: edition},
         ))
