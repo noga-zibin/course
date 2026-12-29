@@ -137,11 +137,12 @@ test('a refused live move reports its retry and honors Retry-After with the same
 test('a five-second gameplay wait reports its retry count even before the next retry', async t => {
   t.mock.timers.enable({apis:['Date','setTimeout']});
   t.mock.method(performance,'now',()=>Date.now());
-  const calls: {path: string; options: RequestInit}[] = [];
+  const calls: Request[] = [];
   const receipt = '1234567890abcdef';
   const fetcher: typeof fetch = async (url, options) => {
-    const path = new URL(String(url)).pathname;
-    calls.push({path,options:options!});
+    const request = new Request(url,options);
+    const path = new URL(request.url).pathname;
+    calls.push(request);
     if (path === '/client-errors') return new Response(null,{status:202});
     return new Response(null,{status:429,headers:{
       'X-BuildPlay-Busy':'1','Retry-After':'10','X-BuildPlay-Retry-Receipt':receipt,
@@ -156,10 +157,12 @@ test('a five-second gameplay wait reports its retry count even before the next r
   assert.equal(calls.length,1);
   t.mock.timers.tick(10);
   await Promise.resolve();
-  const reports = calls.filter(call=>call.path==='/client-errors');
+  const reports = calls.filter(call=>new URL(call.url).pathname==='/client-errors');
   assert.equal(reports.length,1);
-  assert.equal(new Headers(reports[0].options.headers).has('X-User-Password'),false);
-  assert.equal(new Headers(reports[0].options.headers).get('X-BuildPlay-Gameplay-Retry'),`${receipt}:0:5010`);
+  assert.equal(reports[0].headers.has('X-User-Password'),false);
+  assert.equal(reports[0].headers.get('X-BuildPlay-Gameplay-Retry'),`${receipt}:0:5010`);
+  assert.equal(reports[0].headers.get('Content-Type'),'application/json');
+  assert.deepEqual(await reports[0].json(),{});
   controller.abort();
   assert.equal((await pending).status,429);
   assert.equal(calls.length,2);

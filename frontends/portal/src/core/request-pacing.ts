@@ -72,10 +72,12 @@ export async function pacedFetch(fetcher: typeof fetch, base: string, path: stri
     if (!receipt || reported || performance.now() - started <= GAMEPLAY_RETRY_ALERT_MS) return;
     reported = true;
     // A long Retry-After or a stalled in-flight retry may leave no next
-    // gameplay request to carry the measurement. Send the receipt alone.
+    // gameplay request to carry the measurement. Keep the receipt in the
+    // header and send an empty JSON object for client-error observers.
     void Promise.resolve().then(() => fetcher(base + '/client-errors', {
-      method: 'POST', credentials: 'omit', keepalive: true,
-      headers: {'X-Visitor-Id': options.headers['X-Visitor-Id'] ?? '', [GAMEPLAY_RETRY_HEADER]: reportValue()},
+      method: 'POST', credentials: 'omit', keepalive: true, body: '{}',
+      headers: {'Content-Type': 'application/json', 'X-Visitor-Id': options.headers['X-Visitor-Id'] ?? '',
+        [GAMEPLAY_RETRY_HEADER]: reportValue()},
     })).catch(() => {});
   };
   const alertTimer = receipt ? setTimeout(reportWait,GAMEPLAY_RETRY_ALERT_MS + 10) : undefined;
