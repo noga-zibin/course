@@ -1,6 +1,11 @@
 name: Blind Portal playtest smoke
 on:
   workflow_dispatch:
+    inputs:
+      checkpoint_resume:
+        description: Check resuming an interrupted blind Tic-tac-toe match
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -54,6 +59,11 @@ jobs:
       - env:
           BLIND_PLAY_CI_DIAGNOSTICS: '1'
         run: node audit/blind-play-smoke.mjs "$RUNNER_TEMP/blind-portal/catalog.json" "$RUNNER_TEMP/blind-portal"
+      - name: Check interrupted blind match resume
+        if: ${{ inputs.checkpoint_resume }}
+        env:
+          BLIND_PLAY_CI_DIAGNOSTICS: '1'
+        run: node audit/blind-play-resume-smoke.mjs "$RUNNER_TEMP/blind-portal/catalog.json" "$RUNNER_TEMP/blind-portal"
       - uses: actions/upload-artifact@v4
         if: '!cancelled()'
         with:

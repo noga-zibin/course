@@ -1,11 +1,13 @@
 """Run one blind Portal host in the existing VM browser-audit slice."""
 import argparse
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import pwd
 import secrets
 import shutil
+import stat
 import subprocess
 import tempfile
 
@@ -25,6 +27,23 @@ RUNTIME_FILES = (
 )
 
 
+def stage_checkpoint(source: Path, target: Path, expected: str) -> None:
+    # Only the fixed sibling of operator-owned setup is eligible. Keep the
+    # original file out of the service mount and reject symlinks and devices.
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    with os.fdopen(os.open(source, flags), "rb") as handle:
+        info = os.fstat(handle.fileno())
+        limit = 64 * 1024 * 1024
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                or info.st_mode & 0o077 or info.st_size > limit):
+            raise ValueError("Expected an operator-owned private checkpoint")
+        data = handle.read(limit + 1)
+        if len(data) > limit or sha256(data).hexdigest() != expected:
+            raise ValueError("Trusted checkpoint digest differs")
+    with target.open("xb") as handle:
+        handle.write(data)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("setup", type=Path)
@@ -32,8 +51,9 @@ def main():
     parser.add_argument("--portal-app", type=Path, default=WEB)
     args = parser.parse_args()
     os.umask(0o077)
-    setup = json.loads(args.setup.read_text(encoding="utf-8"))
-    catalog = (args.setup.resolve().parent / setup["catalog"]).resolve(strict=True)
+    setup_path = args.setup.resolve(strict=True)
+    setup = json.loads(setup_path.read_text(encoding="utf-8"))
+    catalog = (setup_path.parent / setup["catalog"]).resolve(strict=True)
     evidence = args.evidence.absolute()
     if evidence.exists() or not evidence.parent.is_dir() or os.getuid() == 0:
         parser.error("Run as the operator with a new evidence directory and an existing parent")
@@ -52,6 +72,13 @@ def main():
         settings = {**setup, "catalog": "catalog.json"}
         (incoming / "setup.json").write_text(json.dumps(settings), encoding="utf-8")
         shutil.copyfile(catalog, incoming / "catalog.json")
+        checkpoint = setup.get("checkpoint")
+        if isinstance(checkpoint, dict) and isinstance(checkpoint.get("resume"), dict):
+            try:
+                stage_checkpoint(setup_path.parent / "checkpoint.json", incoming / "checkpoint.json",
+                                 checkpoint["resume"]["checkpoint_sha256"])
+            except (KeyError, OSError, ValueError):
+                parser.error("The requested private checkpoint could not be staged")
         unit = "buildplay-blind-play-" + secrets.token_hex(12)
         # Only the isolated checkout, public renderer assets, synthetic
         # catalog and a fresh output directory are mounted for the host.

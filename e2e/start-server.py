@@ -13,6 +13,11 @@ from pathlib import Path
 
 repo = Path(__file__).resolve().parent.parent
 port = os.environ.get("E2E_PORT", "8123")
+checkpoint_dir = os.environ.get("E2E_BLIND_CHECKPOINT_DIR")
+if checkpoint_dir and (os.environ.get("E2E_BLIND_PLAY") != "1"
+                       or os.environ.get("E2E_DIRECTORY_FIXTURES") == "1"
+                       or Path(checkpoint_dir) != Path(os.environ["TMPDIR"])):
+    raise RuntimeError("Expected an isolated blind-checkpoint directory")
 
 with tempfile.TemporaryDirectory() as tmp:
     package_alias = Path(tmp) / "game_platform"
@@ -94,15 +99,24 @@ with tempfile.TemporaryDirectory() as tmp:
         data_path = Path(tmp) / "data.json"
         snapshot = read_snapshot(data_path) if data_path.exists() else InMemoryStore().snapshot()
         write_snapshot(data_path, replace(snapshot, game_versions=versions))
+    data_path = Path(tmp) / "data.json"
+    if checkpoint_dir:
+        import json
+        from game_platform.e2e import blind_checkpoint
+
+        directory = Path(checkpoint_dir)
+        binding = json.loads((directory / "checkpoint-binding.json").read_bytes())
+        blind_checkpoint.restore(directory, data_path, binding)
     config = Path(tmp) / "config.json"
     config.write_text(
         '{"server": {"host": "127.0.0.1", "port": %s},'
         ' "master_password": "e2e-test-master",'
         ' "data_file": {"path": "%s"}}' % (port, (Path(tmp) / "data.json").as_posix())
     )
-    sys.exit(
-        subprocess.call(
-            [sys.executable, str(repo / "e2e" / "run-server.py"), str(config)],
-            cwd=tmp,
-        )
+    code = subprocess.call(
+        [sys.executable, str(repo / "e2e" / "run-server.py"), str(config)],
+        cwd=tmp,
     )
+    if code == 0 and checkpoint_dir and (directory / "checkpoint-close.json").is_file():
+        blind_checkpoint.save(directory, data_path, binding)
+    sys.exit(code)

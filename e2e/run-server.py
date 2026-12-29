@@ -22,6 +22,7 @@ if (config.server.host != "127.0.0.1" or config.firestore.enabled
 
 ready_file = os.environ.get("E2E_READY_FILE")
 match_seed = os.environ.get("E2E_MATCH_SEED")
+checkpoint_dir = os.environ.get("E2E_BLIND_CHECKPOINT_DIR")
 original_run = uvicorn.run
 
 
@@ -53,7 +54,28 @@ def run_fixture_server(app, **options):
         options["port"] = listener.getsockname()[1]
         pending.write_text(str(options["port"]), encoding="ascii")
         pending.replace(ready)
-        uvicorn.Server(uvicorn.Config(app, **options)).run(sockets=[listener])
+        server = uvicorn.Server(uvicorn.Config(app, **options))
+        if checkpoint_dir:
+            # This file exists only after the trusted host has drained input
+            # and closed the browser. There is no checkpoint HTTP endpoint.
+            closing = threading.Event()
+
+            def await_checkpoint():
+                request = Path(checkpoint_dir) / "checkpoint-close.json"
+                while not closing.wait(0.1):
+                    if request.is_file():
+                        server.should_exit = True
+                        return
+
+            watcher = threading.Thread(target=await_checkpoint, daemon=True)
+            watcher.start()
+            try:
+                server.run(sockets=[listener])
+            finally:
+                closing.set()
+                watcher.join()
+        else:
+            server.run(sockets=[listener])
 
 
 uvicorn.run = run_fixture_server

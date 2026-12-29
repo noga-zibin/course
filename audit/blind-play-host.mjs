@@ -3,7 +3,7 @@
 import {spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
-import {appendFile, mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {appendFile, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {createInterface} from 'node:readline';
@@ -84,15 +84,46 @@ function setupOf(settings, game) {
   return {mode, players, width, height, mobile, seats, allowed, ...(waitForTurn ? {wait_for_turn: true} : {})};
 }
 
-function startDisposableServer(catalog, directory) {
+async function checkpointSettings(settings, setupPath, setup, game, catalog, asset) {
+  const checkpoint = settings.checkpoint;
+  if (checkpoint === undefined) return null;
+  const {chain, segment, resume} = checkpoint ?? {};
+  if (typeof chain !== 'string' || !/^[a-f0-9]{32}$/.test(chain) ||
+      !bounded(segment, 1, Number.MAX_SAFE_INTEGER) ||
+      Object.keys(checkpoint).length !== (segment === 1 ? 2 : 3) ||
+      setup.mode !== 'multiplayer' ||
+      !isDeepStrictEqual(setup.allowed, Array.from({length: setup.players}, (_, index) => index + 1)) ||
+      (segment === 1 ? resume !== undefined
+        : typeof resume?.checkpoint_sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(resume.checkpoint_sha256) ||
+          !bounded(resume.moves, 1, Number.MAX_SAFE_INTEGER) || Object.keys(resume).length !== 2)) {
+    throw new UnsupportedSetup('Invalid trusted blind-checkpoint setup.');
+  }
+  const binding = {
+    chain, segment, game: game.id, version: game.version, catalog_sha256: digest(catalog),
+    portal_assets_sha256: digest(asset), players: setup.players, ...(resume && {resume}),
+  };
+  let input;
+  if (resume) {
+    const source = path.join(path.dirname(setupPath), 'checkpoint.json');
+    const stat = await lstat(source);
+    if (!stat.isFile() || stat.size > 64 * 1024 * 1024 || (stat.mode & 0o077)) fail();
+    input = await readFile(source);
+    if (digest(input) !== resume.checkpoint_sha256) fail();
+  }
+  return {binding, input};
+}
+
+function startDisposableServer(catalog, directory, checkpoint) {
   const ready = path.join(directory, 'ready');
   const child = spawn(process.env.E2E_PYTHON || 'python3', ['e2e/start-server.py'], {
     cwd: root,
     detached: true,
     stdio: ['ignore', diagnostics ? 'inherit' : 'ignore', diagnostics ? 'inherit' : 'pipe'],
     env: {...childEnvironment, HOME: directory, TMPDIR: directory, PYTHONDONTWRITEBYTECODE: '1',
-      E2E_BLIND_PLAY: '1', E2E_GAME_CATALOG: catalog, E2E_READY_FILE: ready},
+      E2E_BLIND_PLAY: '1', E2E_GAME_CATALOG: catalog, E2E_READY_FILE: ready,
+      ...(checkpoint && {E2E_BLIND_CHECKPOINT_DIR: directory})},
   });
+  const completed = new Promise(resolve => child.once('close', resolve));
   let exited = false;
   let lastError = '';
   child.stderr?.on('data', chunk => { lastError = (lastError + chunk.toString()).slice(-8000); });
@@ -102,6 +133,7 @@ function startDisposableServer(catalog, directory) {
   });
   child.once('exit', () => { exited = true; });
   const stop = () => {
+    if (exited) return;
     exited = true;
     try { process.kill(-child.pid, 'SIGTERM'); } catch {}
   };
@@ -127,7 +159,16 @@ function startDisposableServer(catalog, directory) {
       : exited ? 'The disposable server exited before becoming healthy.'
         : 'The disposable server did not become healthy before its startup deadline.');
   }
-  return {origin, stop};
+  async function checkpointAfterDrain(value) {
+    if (exited) fail();
+    const request = path.join(directory, 'checkpoint-close.json');
+    await writeFile(request + '.pending', JSON.stringify(value), {mode: 0o600, flag: 'wx'});
+    await rename(request + '.pending', request);
+    const code = await Promise.race([completed, delay(20_000, null, {ref: false})]);
+    if (code !== 0) fail();
+    return readFile(path.join(directory, 'checkpoint-output.json'));
+  }
+  return {origin, stop, checkpointAfterDrain};
 }
 
 async function validateLoadedGame(origin, game) {
@@ -146,6 +187,25 @@ async function validateLoadedGame(origin, game) {
   if (mismatches.length) {
     if (diagnostics) process.stderr.write(`Mismatched disposable package fields: ${mismatches.join(', ')}\n`);
     fail();
+  }
+}
+
+async function validateResumedSeats(origin, resumed, binding) {
+  const accounts = new Set(resumed.accounts.map(account => account?.id));
+  if (accounts.size !== binding.players || [...accounts].some(id => !gameId(id))) fail();
+  for (const user of resumed.accounts) {
+    if (typeof user.password !== 'string') fail();
+    const response = await fetch(origin + '/matches/' + resumed.id, {
+      headers: {'x-user-id': user.id, 'x-user-password': user.password},
+      signal: AbortSignal.timeout(10_000), redirect: 'error',
+    });
+    if (!response.ok) fail();
+    const match = await response.json();
+    if (match.id !== resumed.id || match.game_id !== binding.game || match.game_version !== binding.version ||
+        match.match_kind !== 'multiplayer' || match.status !== 'ongoing' ||
+        match.target_player_count !== binding.players || match.move_count !== binding.resume.moves ||
+        match.owner_user_id !== resumed.accounts[0].id || match.invite_code !== resumed.code ||
+        !isDeepStrictEqual(new Set(match.players.map(player => player.user_id)), accounts)) fail();
   }
 }
 
@@ -218,7 +278,7 @@ export async function perform(session, command) {
   }
 }
 
-async function run({browser, origin, setup, game, record, evidence}) {
+async function run({browser, origin, setup, game, record, evidence, checkpoint, resumed}) {
   const {width, height, mobile, seats, allowed, wait_for_turn} = setup;
   const sessions = new Map();
   const observedMatches = new Map();
@@ -227,7 +287,13 @@ async function run({browser, origin, setup, game, record, evidence}) {
   const uiMilestones = new Set();
   const pending = new Set();
   const startupRequests = new Map();
-  let lobby = null;
+  const accounts = new Map();
+  const accepted = new Map();
+  const startingMoves = checkpoint?.binding.resume?.moves ?? 0;
+  let lobby = resumed ? {id: resumed.id, code: resumed.code} : null;
+  if (resumed) {
+    observedMatches.set(lobby.id, {count: startingMoves, seats, status: 'ongoing', code: lobby.code});
+  }
   let seat = 1;
   let screenshotNumber = 0;
   let sequence = 0;
@@ -260,6 +326,7 @@ async function run({browser, origin, setup, game, record, evidence}) {
           !Array.isArray(match.players) || !bounded(match.move_count, 0, Number.MAX_SAFE_INTEGER)) return;
       if (setup.mode === 'multiplayer' && match.target_player_count === setup.players &&
           participant === 1 && url.pathname === '/matches' && inviteCode(match.invite_code)) {
+        if (checkpoint && lobby && lobby.id !== match.id) fail();
         lobby = {id: match.id, code: match.invite_code};
       }
       if (setup.mode === 'multiplayer' && match.id !== lobby?.id) return;
@@ -272,7 +339,13 @@ async function run({browser, origin, setup, game, record, evidence}) {
       if (operation !== 'move' && prior && (prior.count > match.move_count ||
           (prior.count === match.move_count && prior.seats === match.players.length &&
            prior.status === match.status))) return;
-      if (operation === 'move') savedMoves.add(moveKey);
+      if (operation === 'move') {
+        savedMoves.add(moveKey);
+        if (checkpoint) {
+          if (match.move_count <= startingMoves || accepted.has(match.move_count)) fail();
+          accepted.set(match.move_count, participant);
+        }
+      }
       if (!prior || prior.count <= match.move_count) {
         observedMatches.set(match.id, {
           count: match.move_count, seats: match.players.length, status: match.status,
@@ -368,12 +441,19 @@ async function run({browser, origin, setup, game, record, evidence}) {
   }
 
   async function openSession(participant, destination) {
-    const response = await fetch(origin + '/users', {
-      method: 'POST', headers: {'content-type': 'application/json'}, redirect: 'error',
-      body: JSON.stringify({display_name: `Player ${participant}`}), signal: AbortSignal.timeout(10_000),
-    });
-    if (!response.ok) fail();
-    const user = await response.json();
+    let user;
+    if (resumed) {
+      user = resumed.accounts[participant - 1];
+      if (!gameId(user?.id) || typeof user.password !== 'string') fail();
+    } else {
+      const response = await fetch(origin + '/users', {
+        method: 'POST', headers: {'content-type': 'application/json'}, redirect: 'error',
+        body: JSON.stringify({display_name: `Player ${participant}`}), signal: AbortSignal.timeout(10_000),
+      });
+      if (!response.ok) fail();
+      user = await response.json();
+    }
+    if (checkpoint) accounts.set(participant, user.id);
     const context = await browser.newContext({
       viewport: {width, height}, hasTouch: mobile, isMobile: mobile,
       locale: 'en-US', deviceScaleFactor: 1, serviceWorkers: 'block', acceptDownloads: false,
@@ -421,14 +501,28 @@ async function run({browser, origin, setup, game, record, evidence}) {
     return page;
   }
 
-  const owner = await openSession(1, `/portal#game=${game.id}`);
+  if (resumed) {
+    const destination = `/portal#match=${lobby.id}`;
+    for (const participant of allowed) {
+      await openSession(participant, destination);
+    }
+    await record({
+      kind: 'checkpoint_resumed', chain: checkpoint.binding.chain, segment: checkpoint.binding.segment,
+      match: digest(lobby.id).slice(0, 20), moves: startingMoves,
+      checkpoint_sha256: checkpoint.binding.resume.checkpoint_sha256,
+    });
+  } else {
+    await openSession(1, `/portal#game=${game.id}`);
+  }
   try {
-    await owner.locator('[data-testid="play-pass"],[data-testid="play-computer"],[data-testid="play-online"]')
-      .first().waitFor({state: 'attached', timeout: 30_000});
+    if (!resumed) {
+      await sessions.get(1).page.locator('[data-testid="play-pass"],[data-testid="play-computer"],[data-testid="play-online"]')
+        .first().waitFor({state: 'attached', timeout: 30_000});
+    }
   } catch (error) {
     const summary = {error: error.name, requests: Object.fromEntries(startupRequests)};
     await writeFile(path.join(evidence, 'startup.json'), JSON.stringify(summary) + '\n', {mode: 0o600});
-    await owner.screenshot({path: path.join(evidence, 'startup.jpg'), type: 'jpeg', scale: 'css', timeout: 5000})
+    await sessions.get(1).page.screenshot({path: path.join(evidence, 'startup.jpg'), type: 'jpeg', scale: 'css', timeout: 5000})
       .catch(() => {});
     throw error;
   } finally {
@@ -500,6 +594,15 @@ async function run({browser, origin, setup, game, record, evidence}) {
   }
   await Promise.allSettled([...pending]);
   if (evidenceError) fail();
+  const current = lobby && observedMatches.get(lobby.id);
+  if (checkpoint && current?.status === 'ongoing' && current.count > startingMoves) {
+    if (accounts.size !== seats || current.seats !== seats || accepted.size !== current.count - startingMoves) fail();
+    return {
+      id: lobby.id, moves: current.count, accounts: allowed.map(participant => accounts.get(participant)),
+      accepted: [...accepted].sort(([first], [second]) => first - second),
+    };
+  }
+  return null;
 }
 
 async function main() {
@@ -518,6 +621,9 @@ async function main() {
   const [game] = catalog;
   diagnostics = game.id === 'blind-smoke-tictactoe' && process.env.BLIND_PLAY_CI_DIAGNOSTICS === '1';
   const setup = setupOf(settings, game);
+  const assetPath = path.join(root, 'static/app/entry.json');
+  const earlyAsset = settings.checkpoint === undefined ? null : await readFile(assetPath);
+  const checkpoint = await checkpointSettings(settings, setupPath, setup, game, input, earlyAsset);
   await mkdir(evidence, {mode: 0o700});
   const record = value => appendFile(path.join(evidence, 'events.jsonl'),
     [].concat(value).map(entry => JSON.stringify(entry) + '\n').join(''), {mode: 0o600});
@@ -535,23 +641,51 @@ async function main() {
   try {
     const fixed = path.join(directory, 'catalog.json');
     await writeFile(fixed, input, {mode: 0o600, flag: 'wx'});
+    if (checkpoint) {
+      await writeFile(path.join(directory, 'checkpoint-binding.json'), JSON.stringify(checkpoint.binding),
+        {mode: 0o600, flag: 'wx'});
+      if (checkpoint.input) {
+        await writeFile(path.join(directory, 'checkpoint-input.json'), checkpoint.input, {mode: 0o600, flag: 'wx'});
+      }
+    }
     starting = 'disposable server';
-    server = startDisposableServer(fixed, directory);
+    server = startDisposableServer(fixed, directory, checkpoint);
     const origin = await server.origin();
     starting = 'pinned package';
     await validateLoadedGame(origin, game);
+    let resumed;
+    if (checkpoint?.binding.resume) {
+      const accountFile = path.join(directory, 'resume-accounts.json');
+      resumed = JSON.parse(await readFile(accountFile, 'utf8'));
+      await rm(accountFile);
+      if (!gameId(resumed.id) || !inviteCode(resumed.code) || !Array.isArray(resumed.accounts) ||
+          resumed.accounts.length !== setup.players) fail();
+      await validateResumedSeats(origin, resumed, checkpoint.binding);
+    }
     starting = 'browser';
     const {chromium} = require('playwright');
     browser = await chromium.launch({env: {
       ...childEnvironment, HOME: directory, TMPDIR: directory,
       XDG_CACHE_HOME: directory, XDG_CONFIG_HOME: directory,
     }});
-    const asset = await readFile(path.join(root, 'static/app/entry.json'));
+    const asset = earlyAsset ?? await readFile(assetPath);
     await record({kind: 'setup', game: game.id, version: game.version, catalog_sha256: digest(input),
       staged_inputs_hash: game.staged_inputs_hash, snapshot_source_sha256: game.snapshot_source_sha256,
       portal_assets_sha256: digest(asset), ...setup});
     starting = 'Portal session and evidence';
-    await run({browser, origin, setup, game, record, evidence});
+    const closed = await run({browser, origin, setup, game, record, evidence, checkpoint, resumed});
+    if (closed && !process.exitCode) {
+      starting = 'private checkpoint';
+      await browser.close();
+      browser = undefined;
+      const saved = await server.checkpointAfterDrain(closed);
+      const checkpointFile = path.join(evidence, 'checkpoint.json');
+      await writeFile(checkpointFile, saved, {mode: 0o600, flag: 'wx'});
+      await record({
+        kind: 'checkpoint_saved', chain: checkpoint.binding.chain, segment: checkpoint.binding.segment,
+        match: digest(closed.id).slice(0, 20), moves: closed.moves, checkpoint_sha256: digest(saved),
+      });
+    }
   } finally {
     try { await browser?.close(); } finally {
       server?.stop();
