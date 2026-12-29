@@ -49,14 +49,14 @@ test('destination navigation resets scrolling after a long saved-game list witho
   const challenge=page.getByTestId('daily-seed-card');
   await page.goto('/portal#settings').then(()=>challenge.locator('img').first().evaluate((image:HTMLImageElement)=>image.decode()));
   // The retired route opens at the top of Games. On a 390px-high screen
-  // the Play action is below the cover, so check the reset before scrolling.
+  // the game details action is below the cover, so check the reset before scrolling.
   await expect(page.getByRole('combobox',{name:'Search games',exact:true})).toBeInViewport({ratio:1});
   await expect(challenge.getByTestId('daily-seed-play')).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('games-scroll-reset-after-settings-route.png')});
   const recent=page.getByTestId('recentGames');
   // Center the card body so the artwork and the separate action both fit.
-  await showFully(recent.getByRole('link',{name:/^Play /}));
-  await expect(recent.getByRole('button',{name:'Play',exact:true})).toBeInViewport({ratio:1});
+  await showFully(recent.getByRole('link'));
+  await expect(recent.getByRole('button',{name:/^Game details: /})).toBeInViewport({ratio:1});
   await expect(page.getByRole('heading',{name:'Preferences',exact:true})).toHaveCount(0);
   await page.screenshot({path:info.outputPath('games-scroll-reset-recently-played.png')});
 });

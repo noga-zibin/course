@@ -576,10 +576,10 @@ test('a visible catalog row and cover recover from gateway timeouts without reop
   const row=page.getByTestId('category-miscellaneous');
   try{
     await page.goto('/portal').then(()=>page.getByTestId('daily-seed-play').waitFor());
-    const detail=row.getByRole('link',{name:'Play '+card.name,exact:true});
+    const detail=row.getByRole('link',{name:card.name,exact:true});
     await expect(detail).toBeVisible();
     await showFully(detail);
-    await expect(row.getByRole('button',{name:'Play',exact:true})).toBeInViewport({ratio:1});
+    await expect(row.getByRole('button',{name:/^Game details: /})).toBeInViewport({ratio:1});
     expect(manifests).toBe(3);
     await expect(page.getByText('Gateway timeout',{exact:true})).toHaveCount(0);
     expect(reads).toBe(2);
@@ -591,7 +591,7 @@ test('a visible catalog row and cover recover from gateway timeouts without reop
   await art.locator('xpath=self::img | .//img').first().evaluate((image:HTMLImageElement)=>image.decode());
   await expect(art).toBeInViewport({ratio:1});
   await expect(row.getByText('◇',{exact:true})).toHaveCount(0);
-  await expect(row.getByRole('button',{name:'Play',exact:true})).toBeInViewport({ratio:1});
+  await expect(row.getByRole('button',{name:/^Game details: /})).toBeInViewport({ratio:1});
   expect(covers).toBe(3);
   // Only the small cover changes. Preserve the decoded result separately
   // from the placeholder even when the rest of the catalog is identical.
@@ -612,10 +612,13 @@ test('the first play-mode tap works while an uncached game is downloading',async
     downloads++;await downloading;await route.continue();
   });
   try {
-    const play=page.getByRole('link',{name:'Play '+card.name,exact:true}).first();
-    await page.goto('/portal').then(()=>showFully(play));
+    const row=page.getByTestId('category-miscellaneous');
+    const details=row.getByRole('button',{name:`Game details: ${card.name}`,exact:true});
+    await page.goto('/portal').then(()=>showFully(row.getByRole('link',{name:card.name,exact:true})));
+    await expect(details).toHaveText('Game details');
     await page.screenshot({path:info.outputPath('first-download-catalog-card.png')});
-    await play.click();
+    await details.click();
+    await expect(page.getByRole('heading',{name:'How would you like to play?',exact:true})).toBeVisible();
     const pass=page.getByRole('button',{name:'Pass and play',exact:true});
     await showFully(page.getByTestId('game-leaderboard'));
     await page.screenshot({path:info.outputPath('first-download-game-leaderboard.png')});
@@ -661,7 +664,7 @@ test('Read rules opens from a catalog summary while the game package is download
     await route.fulfill({response,json:{...await response.json(),tutorial_text:description}});
   });
   try {
-    const play=page.getByRole('link',{name:'Play '+card.name,exact:true}).first();
+    const play=page.getByRole('link',{name:card.name,exact:true}).first();
     await page.goto('/portal').then(()=>showFully(play));
     await play.click();
     const detailRules=page.getByTestId('game-detail-rules');
@@ -694,13 +697,13 @@ test('browser Back from a local match restores its game detail screen and play c
   await stubAccountCatalog(page.context());
   const recent=page.getByTestId('recentGames');
   const showRecent=async()=>{
-    // Centering the bottom Play button alone clips the cover above the toolbar.
-    const detail=recent.getByRole('link',{name:'Play '+created.name,exact:true});
+    // Centering the bottom game details button alone clips the cover above the toolbar.
+    const detail=recent.getByRole('link',{name:created.name,exact:true});
     await showFully(detail);
     const cover=detail.getByRole('img');
     await cover.locator('xpath=self::img | .//img').first().evaluate((image:HTMLImageElement)=>image.decode());
     await expect(cover).toBeInViewport({ratio:1});
-    await expect(recent.getByRole('button',{name:'Play',exact:true})).toBeInViewport({ratio:1});
+    await expect(recent.getByRole('button',{name:/^Game details: /})).toBeInViewport({ratio:1});
   };
   const created=await game(request,uniqueName('History game'));
   const start=page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true});
@@ -1308,7 +1311,7 @@ test('guest identity survives reload, shared navigation stays responsive, and bu
   await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu'})).toHaveAccessibleDescription('Shared guest'));
   await page.reload().then(()=>waitForAccountCatalog(page));await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu'})).toHaveAccessibleDescription('Shared guest'));
   await showFully(page.getByTestId('daily-seed-play'));
-  await showFully(page.getByTestId('category-new').getByRole('button',{name:'Play',exact:true}));
+  await showFully(page.getByTestId('category-new').getByRole('button',{name:/^Game details: /}));
   // Opening the report captures the catalog asynchronously. Wait for the
   // preview before the gallery records the empty form.
   const preview=page.getByRole('img',{name:'Screenshot captured before opening this report'});

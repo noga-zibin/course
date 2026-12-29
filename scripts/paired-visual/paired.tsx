@@ -330,7 +330,7 @@ export default function Paired(){
         if(state==='platform-chat-calls-error')await waitForLayout(
           ()=>globalThis.reviewNotice==='Call history unavailable','call history error');
         if(state==='platform-saved-welcome'||state==='catalog'){
-          await waitForLayout(()=>registered('Play Tic-tac-toe'),'visible catalog card');
+          await waitForLayout(()=>registered('Tic-tac-toe'),'visible catalog card');
         }
         if(state==='catalog'||state.startsWith('today-')){
           await waitForLayout(()=>dailyChallengeLayout&&buttonReady('daily-seed-play')&&

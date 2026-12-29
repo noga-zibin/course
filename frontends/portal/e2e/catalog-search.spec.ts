@@ -56,7 +56,7 @@ async function waitForChallengeCover(page:Page){
 
 async function waitForCatalogPreview(page:Page){
   await waitForChallengeCover(page);
-  await page.getByRole('link',{name:'Play Cobalt Hotel',exact:true}).first().waitFor();
+  await page.getByRole('link',{name:'Cobalt Hotel',exact:true}).first().waitFor();
 }
 
 async function catalog(page:Page,searchReply?:(query:string)=>Promise<void>){
@@ -260,7 +260,7 @@ test('a malformed catalog search keeps local suggestions available and can be re
   try{
     await page.goto('/portal#games').then(()=>waitForCatalogPreview(page));
     for(const name of ['Cobalt Alpha','Cobalt Hotel']){
-      await expect(page.getByRole('link',{name:'Play '+name,exact:true}).first()).toBeVisible();
+      await expect(page.getByRole('link',{name,exact:true}).first()).toBeVisible();
     }
     await page.getByRole('combobox',{name:'Search games',exact:true}).fill('cobalt');
     await expect(loading).toBeVisible();
@@ -294,10 +294,10 @@ test('both game carousels load additional pages at the horizontal edge',async({p
     });
   }
   await page.goto('/portal#games').then(()=>waitForCatalogPreview(page));
-  await expect(page.getByRole('link',{name:'Play Cobalt Hotel',exact:true}).first()).toBeVisible();
+  await expect(page.getByRole('link',{name:'Cobalt Hotel',exact:true}).first()).toBeVisible();
   for(const kind of ['recentGames','popularGames'] as const){
     const row=page.getByTestId(kind);
-    await expect(row.getByRole('link',{name:`Play ${kind} Cobalt Alpha`,exact:true})).toBeVisible();
+    await expect(row.getByRole('link',{name:`${kind} Cobalt Alpha`,exact:true})).toBeVisible();
     await row.scrollIntoViewIfNeeded();
     const requestedPages=()=>requests[kind].filter(cursor=>cursor!=='first');
 
@@ -309,11 +309,11 @@ test('both game carousels load additional pages at the horizontal edge',async({p
       });
       await expect.poll(requestedPages,{timeout:1000}).toEqual(['empty','last']);
     }).toPass({timeout:10000});
-    const last=row.getByRole('link',{name:`Play ${kind} Quartz`,exact:true});
+    const last=row.getByRole('link',{name:`${kind} Quartz`,exact:true});
     await expect(last).toBeVisible();
     await row.evaluate(element=>{element.scrollLeft=element.scrollWidth;});
     await expect(last).toBeInViewport({ratio:1});
-    await expect(row.getByRole('button',{name:'Play',exact:true}).last()).toBeInViewport({ratio:1});
+    await expect(row.getByRole('button',{name:/^Game details: /}).last()).toBeInViewport({ratio:1});
     await expect(page.getByTestId('catalog-next-'+kind)).toBeDisabled();
   }
 });
@@ -362,7 +362,7 @@ test('the catalog warms one continuation and fetches deeper pages when browsing'
     // Rows can warm their next page before their virtualized cards mount.
     await page.getByRole('heading',{name:title,exact:true}).scrollIntoViewIfNeeded();
     const row=page.getByTestId(kind);
-    await expect(row.getByRole('link',{name:'Play Card 1',exact:true})).toBeVisible();
+    await expect(row.getByRole('link',{name:'Card 1',exact:true})).toBeVisible();
     await row.scrollIntoViewIfNeeded();
     const previous = page.getByTestId(`catalog-previous-${kind}`);
     const next = page.getByTestId(`catalog-next-${kind}`);
@@ -379,7 +379,7 @@ test('the catalog warms one continuation and fetches deeper pages when browsing'
       await expect.poll(()=>row.evaluate(element=>element.scrollLeft)).toBe(Math.round(step));
     });
     await expect(previous).toBeEnabled();
-    await expect(row.getByRole('link',{name:'Play Card 2',exact:true})).toBeInViewport({ratio:1});
+    await expect(row.getByRole('link',{name:'Card 2',exact:true})).toBeInViewport({ratio:1});
     const scroll=async(index:number)=>row.evaluate((element,left)=>{element.scrollLeft=left;},index*step);
     await expect(async()=>{
       await scroll(15);
@@ -387,14 +387,14 @@ test('the catalog warms one continuation and fetches deeper pages when browsing'
     }).toPass({timeout:10000});
     await expect(async()=>{
       await scroll(24);
-      await expect(row.getByRole('link',{name:'Play Card 25',exact:true})).toBeInViewport({timeout:1000});
+      await expect(row.getByRole('link',{name:'Card 25',exact:true})).toBeInViewport({timeout:1000});
     }).toPass({timeout:10000});
     // Both rows end on the same card. Keep each heading and its complete
     // last action in the gallery even when their layout samples are similar.
     await expect(next).toBeDisabled();
     await expect(page.getByRole('heading',{name:title,exact:true})).toBeInViewport({ratio:1});
-    await expect(row.getByRole('link',{name:'Play Card 25',exact:true})).toBeInViewport({ratio:1});
-    await expect(row.getByRole('button',{name:'Play',exact:true}).last()).toBeInViewport({ratio:1});
+    await expect(row.getByRole('link',{name:'Card 25',exact:true})).toBeInViewport({ratio:1});
+    await expect(row.getByRole('button',{name:/^Game details: /}).last()).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath(`last-card-${kind}.png`)});
   }
 
@@ -403,9 +403,9 @@ test('the catalog warms one continuation and fetches deeper pages when browsing'
   const lastCard=lastRow.getByRole('link');
   await lastCard.scrollIntoViewIfNeeded();
   await expect(lastCard).toBeInViewport({ratio:1});
-  // Play is a sibling of the cover and description link.
+  // The details button is a sibling of the cover and description link.
   await lastRow.scrollIntoViewIfNeeded();
-  await expect(lastRow.getByRole('button',{name:'Play',exact:true})).toBeInViewport({ratio:1});
+  await expect(lastRow.getByRole('button',{name:/^Game details: /})).toBeInViewport({ratio:1});
   await expect(lastCard).toBeInViewport({ratio:1});
   expect(lowerRows.filter(row=>row==='miscellaneous')).toHaveLength(1);
 });
@@ -445,12 +445,12 @@ test('narrow catalog prioritizes visible covers, limits prefetch and retries a r
   // The second requested cover is only a sliver until its card is centered.
   for(const card of cards.slice(0,2)){
     const row=page.getByTestId('recentGames');
-    await showFully(row.getByRole('link',{name:'Play '+card.name,exact:true}));
+    await showFully(row.getByRole('link',{name:card.name,exact:true}));
     await expect(row.getByRole('img',{name:card.name,exact:true})).toBeInViewport({ratio:1});
   }
   const card=cards[rateLimitedIndex];
   const row=page.getByTestId('recentGames');
-  await showFully(row.getByRole('link',{name:'Play '+card.name,exact:true}));
+  await showFully(row.getByRole('link',{name:card.name,exact:true}));
   await expectDecodedCover(page,'recentGames',card.name);
   expect(started.filter(index=>index===rateLimitedIndex)).toHaveLength(2);
   await expect(row.getByRole('img',{name:card.name,exact:true})).toBeInViewport({ratio:1});
@@ -519,9 +519,9 @@ test('Favorites covers render while startup reads recover from a transport failu
     await expect(page.getByTestId('savedGames').getByRole('img',{name:'Cobalt Hotel'})).toBeVisible();
     await expectDecodedCover(page,'savedGames',games[7].name);
     const saved=page.getByTestId('savedGames');
-    await showFully(saved.getByRole('link',{name:'Play Cobalt Hotel',exact:true}));
+    await showFully(saved.getByRole('link',{name:'Cobalt Hotel',exact:true}));
     await expect(saved.getByRole('img',{name:'Cobalt Hotel',exact:true})).toBeInViewport({ratio:1});
-    await expect(saved.getByRole('button',{name:'Play',exact:true})).toBeInViewport({ratio:1});
+    await expect(saved.getByRole('button',{name:/^Game details: /})).toBeInViewport({ratio:1});
     expect(coverReads).toBe(2);
     await expect.poll(()=>manifestReads).toBe(2);
     expect(favoritesReads).toBe(2);
@@ -529,9 +529,9 @@ test('Favorites covers render while startup reads recover from a transport failu
   }finally{release();}
   await expect(page.getByRole('heading',{name:'Classical Board Games'})).toBeVisible();
   await expect.poll(()=>matchReads).toBeGreaterThan(0);
-  const recovered=page.getByTestId('category-board').getByRole('link',{name:'Play Cobalt Alpha',exact:true});
+  const recovered=page.getByTestId('category-board').getByRole('link',{name:'Cobalt Alpha',exact:true});
   await page.getByTestId('category-board').scrollIntoViewIfNeeded();
-  await expect(page.getByTestId('category-board').getByRole('button',{name:'Play',exact:true})).toBeInViewport({ratio:1});
+  await expect(page.getByTestId('category-board').getByRole('button',{name:/^Game details: /})).toBeInViewport({ratio:1});
   await expect(recovered).toBeInViewport({ratio:1});
   // Include the first catalog poll after bootstrap, with profile reads still failing.
   await expect.poll(()=>favoritesReads,{timeout:10000}).toBeGreaterThan(2);
@@ -559,7 +559,7 @@ test('catalog keeps the first popular card in place when personal lists resolve 
   });
   try{
     await page.goto('/portal#games').then(()=>waitForChallengeCover(page));
-    const first=page.getByTestId('popularGames').getByRole('link',{name:'Play Cobalt Alpha',exact:true});
+    const first=page.getByTestId('popularGames').getByRole('link',{name:'Cobalt Alpha',exact:true});
     await first.scrollIntoViewIfNeeded();
     await expect(first).toBeInViewport();
     await expect.poll(()=>requested.size).toBe(2);
@@ -631,7 +631,7 @@ test('catalog shows categories before personal rows and reserves carousel height
     await expect(page.getByTestId('daily-seed-play')).toBeVisible();
     await lowerHeading.scrollIntoViewIfNeeded();
     await expect(lowerHeading).toBeInViewport({ratio:1});
-    await expect(page.getByTestId('category-board').getByRole('link',{name:'Play Cobalt Alpha',exact:true})).toHaveCount(0);
+    await expect(page.getByTestId('category-board').getByRole('link',{name:'Cobalt Alpha',exact:true})).toHaveCount(0);
     await page.screenshot({path:info.outputPath('public-catalog-with-reserved-category-space.png')});
     const top=await lowerHeading.evaluate(offset);
     showCards();
@@ -643,18 +643,18 @@ test('catalog shows categories before personal rows and reserves carousel height
     for(const id of ['category-board','category-cards']){
       if(id==='category-cards')await lowerHeading.scrollIntoViewIfNeeded();
       const row=page.getByTestId(id);
-      const first=row.getByRole('link',{name:'Play Cobalt Alpha',exact:true});
+      const first=row.getByRole('link',{name:'Cobalt Alpha',exact:true});
       await row.scrollIntoViewIfNeeded();
-      await expect(row.getByRole('button',{name:'Play',exact:true}).first()).toBeInViewport({ratio:1});
+      await expect(row.getByRole('button',{name:/^Game details: /}).first()).toBeInViewport({ratio:1});
       await expect(first).toBeInViewport({ratio:1});
       await page.screenshot({path:info.outputPath(`${id}-before-personal-rows.png`)});
     }
-    const card=await page.getByTestId('category-board').getByRole('link',{name:'Play Cobalt Alpha',exact:true}).elementHandle();
+    const card=await page.getByTestId('category-board').getByRole('link',{name:'Cobalt Alpha',exact:true}).elementHandle();
     showRecent();
     await expect(page.getByTestId('recentGames')).toBeVisible();
     await expect(recentHeading).toBeVisible();
     await expect(favoritesHeading).toHaveCount(0);
-    const recent=page.getByTestId('recentGames').getByRole('link',{name:`Play ${games[1].name}`,exact:true});
+    const recent=page.getByTestId('recentGames').getByRole('link',{name:${games[1].name},exact:true});
     await showFully(recent);
     await expect(recent).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath('recently-played-before-favorites.png')});
@@ -662,7 +662,7 @@ test('catalog shows categories before personal rows and reserves carousel height
     await expect(page.getByTestId('savedGames')).toBeVisible();
     await expect(favoritesHeading).toBeVisible();
     expect(await card!.evaluate(element=>element.isConnected)).toBe(true);
-    const favorite=page.getByTestId('savedGames').getByRole('link',{name:`Play ${games[7].name}`,exact:true});
+    const favorite=page.getByTestId('savedGames').getByRole('link',{name:${games[7].name},exact:true});
     await showFully(favorite);
     await expect(favorite).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath('favorites-settled-after-public-catalog.png')});

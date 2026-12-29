@@ -24,7 +24,7 @@ async function centerStoreCheckpoint(locator:Locator){
 
 async function showCatalogPlay(page:Page){
   await showFully(page.getByTestId('daily-seed-play'));
-  await showFully(page.getByTestId('category-new').getByRole('button',{name:'Play',exact:true}));
+  await showFully(page.getByTestId('category-new').getByRole('button',{name:/^Game details: /}));
 }
 
 async function showStorePurchases(page:Page){

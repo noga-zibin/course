@@ -40,12 +40,14 @@ import type {CoverTask} from './cover-queue';
 function useText() {const {p} = useApp(); return (key: string, fallback: string) => text(p,key,fallback);}
 function GameCard({game, height}: {game: Game; height: number}) {
   const {p,openGame,run} = useApp();
-  return <Card style={[s.gameCard,{height}]}><Pressable android_ripple={{color:'#465572'}} accessibilityRole="link" accessibilityLabel={copyText("Play {v0}",{v0:game.name})} onPress={()=>run(()=>openGame(game.id,game.game_code))} style={({pressed})=>({flex:1,gap:12,opacity:pressed?.75:1})}>
+  const details = copyText('Game details');
+  const showDetails = () => run(() => openGame(game.id,game.game_code));
+  return <Card style={[s.gameCard,{height}]}><Pressable android_ripple={{color:'#465572'}} accessibilityRole="link" accessibilityLabel={playerText(game.name)} onPress={showDetails} style={({pressed})=>({flex:1,gap:12,opacity:pressed?.75:1})}>
     <GameCover uri={game.cover_url?new URL(game.cover_url,p.baseUrl).href:undefined} label={playerText(game.name)}/>
     <Copy accessibilityRole="header" numberOfLines={2} style={s.gameCardTitle}>{game.name}</Copy><Copy small muted numberOfLines={3}>{game.description}</Copy>
     {Boolean(game.allowed_player_counts?.length)&&<Copy small numberOfLines={1} style={{color:colors.blue}}>{playerCountLabel(game.allowed_player_counts.length===1?game.allowed_player_counts[0]:[...game.allowed_player_counts].sort((a,b)=>a-b).join(', '))}</Copy>}
     <GameCardRating gameId={game.id} ratable={game.renderer_type!=='html'}/>
-  </Pressable><Row><Button compact onPress={()=>run(()=>openGame(game.id,game.game_code))}>{copyText("Play")}</Button></Row></Card>;
+  </Pressable><Row><Button compact label={`${details}: ${game.name}`} onPress={showDetails}>{details}</Button></Row></Card>;
 }
 
 const GAME_CARD_WIDTH = 265;

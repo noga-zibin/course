@@ -26,7 +26,7 @@ async function waitForMemberCatalog(page:Page){
   // Keep the overview as well as a complete first catalog action.
   await first.scrollIntoViewIfNeeded();
   await expect(first).toBeInViewport();
-  await showFully(row.getByRole('button',{name:'Play',exact:true}).first());
+  await showFully(row.getByRole('button',{name:/^Game details: /}).first());
   await page.getByTestId('page-title').scrollIntoViewIfNeeded();
   await expect(page.getByTestId('catalog-next-category-popular')).toBeEnabled();
 }

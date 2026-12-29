@@ -278,7 +278,7 @@ async function showInviteStarter(page:Page){
   const starter=page.getByTestId('category-new');
   await showFully(starter);
   await expect(starter.getByRole('img')).toBeInViewport({ratio:1});
-  await expect(starter.getByRole('button',{name:'Play',exact:true})).toBeInViewport({ratio:1});
+  await expect(starter.getByRole('button',{name:/^Game details: /})).toBeInViewport({ratio:1});
 }
 
 test('signing in as the sender explains the invite even after leaving the link URL', async ({page,request},info)=>{
