@@ -549,7 +549,7 @@ test('Favorites covers render while startup reads recover from a transport failu
   expect(notices.filter(text=>/failed to fetch|load failed|could not load games|quota|pending saves/i.test(text))).toEqual([]);
 });
 
-test('catalog keeps the first popular card in place when personal lists resolve empty',async({page,request})=>{
+test('catalog keeps the first popular card in place when personal lists resolve empty',async({page,request},info)=>{
   await page.setViewportSize({width:390,height:844});
   await loginAs(page,await createUser(request,uniqueName('Empty personal catalog')));
   await catalog(page);
@@ -574,6 +574,7 @@ test('catalog keeps the first popular card in place when personal lists resolve 
     const top=()=>first.evaluate(element=>element.getBoundingClientRect().top);
     const before=await top();
     const pendingHeadings=await personal.count();
+    await page.screenshot({path:info.outputPath('popular-before-empty-lists.png')});
     const replies=Array.from(requested,pathname=>page.waitForResponse(response=>new URL(response.url()).pathname===pathname));
     release();
     await Promise.all(replies.map(async reply=>(await reply).finished()));
@@ -581,6 +582,7 @@ test('catalog keeps the first popular card in place when personal lists resolve 
     await expect(personal).toHaveCount(0);
     expect(await top()).toBeCloseTo(before,0);
     expect(pendingHeadings).toBe(0);
+    await page.screenshot({path:info.outputPath('popular-after-empty-lists.png')});
   }finally{release();}
 });
 
