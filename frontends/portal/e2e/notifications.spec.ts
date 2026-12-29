@@ -598,8 +598,8 @@ test('a guest opens the invitation without an empty list and can play again when
   await page.goto('/match/'+match.invite_code);
   const confirmation=page.getByTestId('confirm-guest-login');
   const submit=confirmation.getByRole('button',{name:'Continue as guest',exact:true});
-  const cancel=confirmation.getByRole('button',{name:'Cancel',exact:true});
-  await page.getByRole('button',{name:'Play as guest',exact:true}).click().then(()=>showFully(cancel));
+  const alternatives=page.getByRole('button',{name:'Try a different login method',exact:true});
+  await page.getByRole('button',{name:'Play as guest',exact:true}).click().then(()=>showFully(alternatives));
   await expect(submit).toBeDisabled();
   await expect(submit).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('guest-invite-empty.png')});

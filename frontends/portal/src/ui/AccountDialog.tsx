@@ -14,7 +14,7 @@ import * as Crypto from 'expo-crypto';
 import * as WebBrowser from 'expo-web-browser';
 import {copyText,tokenCountLabel} from '../platform/i18n';
 import React, {useEffect, useRef, useState} from 'react';
-import {Image, Linking, Platform, Pressable, ScrollView, Text, View, useWindowDimensions} from 'react-native';
+import {AccessibilityInfo, Animated, Image, Linking, Platform, Pressable, ScrollView, Text, View, useWindowDimensions} from 'react-native';
 import {Button, Card, Choices, Copy, Dialog, Field, Notice, Row, Title, colors} from './components';
 import {BugGlyph} from './BugGlyph';
 import {NavigationGlyph} from './NavigationGlyph';
@@ -160,7 +160,17 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
     ...priorityProviders.flatMap(name=>oauthProviders.filter(provider=>provider.name===name)),
     ...oauthProviders.filter(provider=>!priorityProviders.includes(provider.name)),
   ]:oauthProviders;
-  const selected=methods.some(item=>item.value===method)?method:required||googleClientId?'':methods[0]?.value;
+  const selected=methods.some(item=>item.value===method)?method:signingIn||googleClientId?'':methods[0]?.value;
+  const enteringLogin=signingIn&&!!selected;
+  const [loginOpacity]=useState(()=>new Animated.Value(1));
+  const reduceMotion=useRef(true);
+  useEffect(()=>{
+    if(!visible||!signingIn)return;
+    let active=true;
+    AccessibilityInfo.isReduceMotionEnabled().then(value=>{if(active)reduceMotion.current=value;}).catch(()=>{});
+    const subscription=AccessibilityInfo.addEventListener('reduceMotionChanged',value=>{reduceMotion.current=value;});
+    return ()=>{active=false;subscription.remove();};
+  },[visible,signingIn]);
   const hasVerifiedLogin=Boolean(googleClientId||verifiedMethods.length||oauthProviders.length);
   const [chosenPhoneRegion,setChosenPhoneRegion]=useState<{epoch:number;country:CountryCode}>();
   const phoneCountry=chosenPhoneRegion?.epoch===epoch?chosenPhoneRegion.country:undefined;
@@ -273,7 +283,14 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
     revealMethod.current=required?value:'';
     setMethod(value);setIdentifier('');setVerification('');setCode('');
     setError('');setCodeRequestError('');setMagicSent(false);
-    if(value==='guest')setMore(false);
+    if(signingIn){
+      setLanguagesOpen(false);
+      if(!value){setMore(true);if(!p.account)setName('');}
+      if(!reduceMotion.current){
+        loginOpacity.setValue(0);
+        Animated.timing(loginOpacity,{toValue:1,duration:150,useNativeDriver:Platform.OS!=='web',isInteraction:false}).start();
+      }
+    }
   };
   const loginAccounts=verifiedOnly?p.accounts.filter(hasVerifiedPlayerLogin):p.accounts;
   const savedAccounts=!p.account&&loginAccounts.length>0&&<View style={{gap:10}}><Copy small muted>{copyText('Saved accounts on this device')}</Copy>{loginAccounts.map(a=><Button key={a.id} secondary onPress={()=>authenticate(guard=>p.actions.switchAccount(a.id,guard))}>{copyText('Sign in as {v0}',{v0:a.display_name})}</Button>)}</View>;
@@ -335,9 +352,9 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
     title={pageLabels.account(!!p.account)} onClose={required?undefined:close}>
     {(error||loginError)&&<Notice error>{error||loginError}</Notice>}
     {verifiedOnly&&<Copy>{copyText('Facebook promotion: we waive the {v0}-token tournament entry fee once per verified account.',{v0:300})}</Copy>}
-    {required&&<Row><Button secondary compact testID="login-language" label={languageLabel+': '+currentLanguage}
+    {!enteringLogin&&required&&<Row><Button secondary compact testID="login-language" label={languageLabel+': '+currentLanguage}
       icon={<NavigationGlyph kind={languagesOpen?'chevronUp':'chevronDown'} size={16}/>} expanded={languagesOpen} onPress={()=>setLanguagesOpen(!languagesOpen)}>{languageLabel} · {currentLanguage}</Button></Row>}
-    {(!required||languagesOpen)&&<Choices label={languageLabel} value={p.locale} options={languages} onChange={value=>act(async()=>{
+    {!enteringLogin&&(!required||languagesOpen)&&<Choices label={languageLabel} value={p.locale} options={languages} onChange={value=>act(async()=>{
       await p.actions.setLocale(value);setLanguagesOpen(false);
     })}/>}
     {p.account&&<Choices label={t('ui.theme.label','Theme')} value={p.account.theme||''} options={THEME_OPTIONS.map(item=>({value:item.value,label:item.value==='gamenight'?t('ui.theme.gamenight','Game Night'):t('ui.theme.default','Default')}))} onChange={value=>act(()=>p.actions.setTheme(value))}/>}
@@ -385,10 +402,9 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
       </>}
     </Card>}
     {visible&&(p.account?<BuildSharingSettings key={scope} base={p.baseUrl} account={p.account}/>
-      :<AutomaticSettings key={scope} base={p.baseUrl} account={null}/>)}
+      :!enteringLogin&&<AutomaticSettings key={scope} base={p.baseUrl} account={null}/>)}
     {p.account&&<NotificationPreferences/>}
 
-    {!required&&savedAccounts}
     {p.account&&!sharedReview&&<>
       {success&&<Notice>{success}</Notice>}
       {linked.length>0&&<Card><Title small>{t('ui.auth.linked_logins','Linked logins')}</Title>
@@ -419,43 +435,8 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
       {hasVerifiedLogin&&!allowed&&<>{confirmLink===epoch?<Card testID="confirm-login-link"><Title small>{copyText('Link this login to your current account?')}</Title><Copy>{copyText('All linked login methods open the same BuildPlay account, with the same profile, matches and tokens.')}</Copy><Copy small muted>{copyText('If the other account has matches or tokens, you’ll choose whether to merge after verification.')}</Copy><Row><Button onPress={()=>{if(current.current.epoch===epoch&&current.current.visible){setApprovedLink(epoch);setConfirmLink(null);}}}>{copyText('Confirm link')}</Button><Button secondary onPress={()=>setConfirmLink(null)}>{copyText('Cancel')}</Button></Row></Card>:<Button secondary onPress={()=>{setSuccess('');setConfirmLink(epoch);}}>{copyText('Link a verified login')}</Button>}</>}
       {!hasVerifiedLogin&&<Copy muted>{copyText('Verified login methods are unavailable right now.')}</Copy>}
     </>}
-    {!required&&(!p.account||!linked.length)&&<Copy small muted testID="verified-login-bonus">{bonusMessage}</Copy>}
-    {required&&savedAccounts}
-    {allowed && (googleClientId || required) && <View style={providerGroup}>
-      {/* Remount when the method changes so an earlier Google prompt cannot finish the old attempt. */}
-      {googleClientId&&<GoogleLogin
-        key={`${epoch}:${selected??''}`}
-        clientId={googleClientId}
-        locale={p.locale}
-        redirectOrigins={p.authConfig?.google_redirect_origins}
-        accountId={p.account?.id}
-        onToken={token=>authenticate(guard=>p.actions.google(token,Boolean(p.account),guard),googleSuccess)}
-        onBrowserLogin={()=>authenticate(guard=>p.actions.browserLogin(Boolean(p.account),guard,true),copyText('Login verified and linked.'))}
-        onNativeLogin={getToken=>authenticate(async guard=>{
-          const token=await getToken();
-          if(token===null)return false;
-          guard();
-          return p.actions.google(token,Boolean(p.account),guard);
-        },googleSuccess)}
-      />}
-      {required&&<>
-        {providerButtons.filter((_,i)=>loginProviders[i].name==='apple')}
-        <Row style={{alignItems:'stretch'}}>
-          {p.authConfig?.email_login_enabled&&<View style={{flex:1}}>
-            <Button selected={selected==='email'} label={t('ui.auth.login_method','Continue with')+': '+t('ui.auth.email','Email')}
-              onPress={()=>chooseMethod('email')}>{t('ui.auth.email','Email')}</Button>
-          </View>}
-          {!verifiedOnly&&<View style={{flex:1}}><Button selected={selected==='guest'} onPress={()=>chooseMethod('guest')}>{copyText('Play as guest')}</Button></View>}
-        </Row>
-        {(secondaryMethods.length>0||loginProviders.some(provider=>provider.name!=='apple'))&&
-          <Button compact secondary icon={<NavigationGlyph kind={more?'chevronUp':'chevronDown'} size={16}/>} expanded={more} label={copyText('More options')} onPress={()=>{
-            if(selected)chooseMethod('');
-            setMore(!more);
-          }}>{copyText('More options')}</Button>}
-        {more&&providerButtons.filter((_,i)=>loginProviders[i].name!=='apple')}
-      </>}
-    </View>}
-    {allowed&&methods.length>0&&(!required||more||!!selected)&&<View style={{gap:18}} onLayout={event=>{
+    {!enteringLogin&&!required&&(!p.account||!linked.length)&&<Copy small muted testID="verified-login-bonus">{bonusMessage}</Copy>}
+    {allowed&&<Animated.View style={{gap:18,opacity:loginOpacity}} onLayout={event=>{
       // Reveal the newly opened form once. Don't move it again as the player types.
       if(!required||!selected||revealMethod.current!==selected)return;
       // The deferred country picker changes the height of the phone form on web.
@@ -469,12 +450,43 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
         }
       });
     }}>
-      {(!required||more&&secondaryMethods.length>0)&&<Choices label={t('ui.auth.login_method','Continue with')} value={selected??''}
-        options={required?secondaryMethods:methods} onChange={chooseMethod}/>}
+      {!enteringLogin&&savedAccounts}
+      {!enteringLogin && (googleClientId || required) && <View style={providerGroup}>
+        {/* Remount when the method changes so an earlier Google prompt cannot finish the old attempt. */}
+        {googleClientId&&<GoogleLogin
+          key={`${epoch}:${selected??''}`}
+          clientId={googleClientId}
+          locale={p.locale}
+          redirectOrigins={p.authConfig?.google_redirect_origins}
+          accountId={p.account?.id}
+          onToken={token=>authenticate(guard=>p.actions.google(token,Boolean(p.account),guard),googleSuccess)}
+          onBrowserLogin={()=>authenticate(guard=>p.actions.browserLogin(Boolean(p.account),guard,true),copyText('Login verified and linked.'))}
+          onNativeLogin={getToken=>authenticate(async guard=>{
+            const token=await getToken();
+            if(token===null)return false;
+            guard();
+            return p.actions.google(token,Boolean(p.account),guard);
+          },googleSuccess)}
+        />}
+        {required&&<>
+          {providerButtons.filter((_,i)=>loginProviders[i].name==='apple')}
+          <Row style={{alignItems:'stretch'}}>
+            {p.authConfig?.email_login_enabled&&<View style={{flex:1}}>
+              <Button label={t('ui.auth.login_method','Continue with')+': '+t('ui.auth.email','Email')}
+                onPress={()=>chooseMethod('email')}>{t('ui.auth.email','Email')}</Button>
+            </View>}
+            {!verifiedOnly&&<View style={{flex:1}}><Button onPress={()=>chooseMethod('guest')}>{copyText('Play as guest')}</Button></View>}
+          </Row>
+          {(secondaryMethods.length>0||loginProviders.some(provider=>provider.name!=='apple'))&&
+            <Button compact secondary icon={<NavigationGlyph kind={more?'chevronUp':'chevronDown'} size={16}/>} expanded={more} label={copyText('More options')} onPress={()=>setMore(!more)}>{copyText('More options')}</Button>}
+          {more&&providerButtons.filter((_,i)=>loginProviders[i].name!=='apple')}
+        </>}
+      </View>}
+      {!enteringLogin&&(!required?methods.length>0:more&&secondaryMethods.length>0)&&<Choices label={t('ui.auth.login_method','Continue with')} value={selected??''}
+          options={required?secondaryMethods:methods} onChange={chooseMethod}/>}
       {selected==='guest'&&(required?<Card testID="confirm-guest-login">
         <Copy small muted>{copyText('Guests get no free tokens and may lose access if they switch devices.')}</Copy>
         {guestForm}
-        <Button secondary onPress={()=>{++revision.current;setMethod('');setError('');}}>{t('ui.action.cancel','Cancel')}</Button>
       </Card>:guestForm)}
       {(selected==='phone'||selected==='email')&&<>
         {selected==='phone'&&!verification&&PhoneCountryPicker&&<PhoneCountryPicker key={epoch} country={phoneCountry} locale={p.locale}
@@ -495,8 +507,11 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
         {magicSent?<Copy small>{copyText('Check your email for your sign-in link. It works once and expires in 15 minutes.')}</Copy>
           :<Button secondary disabled={!identifier.trim()||!p.network} onPress={requestEmailLink}>{copyText('Email me a sign-in link')}</Button>}
       </View>}
-    </View>}
-    {!required && allowed && providerButtons.length > 0 && <View style={providerGroup}>{providerButtons}</View>}
+      {enteringLogin&&<Button secondary icon={<NavigationGlyph kind="back" size={16}/>} onPress={()=>chooseMethod('')}>
+        {copyText('Try a different login method')}
+      </Button>}
+      {!enteringLogin&&!required&&providerButtons.length>0&&<View style={providerGroup}>{providerButtons}</View>}
+    </Animated.View>}
     <Row>
       <Button secondary compact onPress={()=>setPrivacy(true)}>{t('ui.privacy.title','Privacy')}</Button>
       <Button secondary compact onPress={()=>openResource('https://buildplay.fun/support')}>{copyText('Support')}</Button>

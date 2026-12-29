@@ -154,13 +154,16 @@ test('choosing a login method on a phone brings its fields and actions into view
     await expect(login.getByRole('button',{name:'Test Google sign-in'})).toBeVisible();
     await expect(login.getByRole('button',{name:'Continue with: Email',exact:true})).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath('phone-login-ready.png')});
-    await page.getByRole('button',{name:'More options',exact:true}).click();
+    const alternatives=login.getByRole('button',{name:'Try a different login method',exact:true});
+    const choices=login.getByRole('button',{name:/^(Test Google sign-in|Continue with (Apple|GitHub|Discord)|Continue with: (Email|Phone number)|Play as guest|More options)$/});
     for(const [method,action,checkpoint] of [
       ['Email','Email me a sign-in link','email'],
       ['Phone number','Send code','phone'],
       ['Guest','Continue as guest','guest'],
     ]){
       await login.getByRole('button',{name:method==='Guest'?'Play as guest':'Continue with: '+method,exact:true}).click();
+      await expect(choices).toHaveCount(0);
+      await expect(alternatives).toBeInViewport({ratio:1});
       if(method==='Phone number'){
         await expect(login.getByRole('textbox',{name:'Phone number'})).toBeVisible();
         const country=login.getByRole('button',{name:'Choose phone country or region'});
@@ -175,6 +178,9 @@ test('choosing a login method on a phone brings its fields and actions into view
       await expect(login.getByRole('button',{name:action,exact:true})).toBeInViewport({ratio:1});
       await expect(login.getByRole('textbox')).toBeInViewport({ratio:1});
       await page.screenshot({path:info.outputPath(`phone-login-${checkpoint}-form.png`)});
+      await alternatives.click();
+      await expect(login.getByRole('textbox')).toHaveCount(0);
+      await expect(choices).toHaveCount(8);
     }
   } finally {
     releaseSite();
@@ -206,6 +212,12 @@ test('a wrong code shows the correction beside the phone-sized login form',async
   await expect(error).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Verify',exact:true})).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('wrong-code-corrected.png')});
+  await expect(emailOption).toHaveCount(0);
+  await page.getByRole('button',{name:'Try a different login method',exact:true}).click();
+  await expect(code).toHaveCount(0);
+  await emailOption.click();
+  await expect(page.getByRole('textbox',{name:'Email',exact:true})).toHaveValue('');
+  await expect(code).toHaveCount(0);
 });
 
 test('a sign-in link confirmation belongs only to the address that requested it',async({page},info)=>{
@@ -310,7 +322,7 @@ test('the homepage requires login, orders providers first and confirms guest sig
   const confirmation=login.getByTestId('confirm-guest-login');
   await expect(confirmation).toContainText('Guests get no free tokens');
   await expect(confirmation).not.toContainText('100 free tokens total');
-  const cancelGuest=confirmation.getByRole('button',{name:'Cancel',exact:true});
+  const cancelGuest=login.getByRole('button',{name:'Try a different login method',exact:true});
   const continueGuest=confirmation.getByRole('button',{name:'Continue as guest',exact:true});
   await cancelGuest.scrollIntoViewIfNeeded();
   await expect(continueGuest).toBeInViewport({ratio:1});

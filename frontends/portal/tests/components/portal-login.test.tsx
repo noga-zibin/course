@@ -1,6 +1,6 @@
 import React from 'react';
 import {expect, jest, test} from '@jest/globals';
-import {fireEvent, render, screen} from '@testing-library/react-native';
+import {fireEvent, render, screen, waitFor} from '@testing-library/react-native';
 import App from '../../src/App';
 import {usePortal} from '../../src/core';
 import {BugButton} from '../../src/ui/BugButton';
@@ -69,8 +69,16 @@ test('native launch and logout show only required login until a player session e
   for (const label of ['Language: English', 'Continue with Apple', 'Continue with: Email', 'Continue with: Phone number']) {
     expect(screen.getByRole('button', {name: label})).toBeVisible();
   }
+  await fireEvent.press(screen.getByRole('button', {name: 'Continue with: Email'}));
+  await waitFor(()=>expect(screen.getByLabelText('Email')).toBeVisible());
+  for (const label of ['Continue with Apple', 'Continue with: Email', 'Continue with: Phone number', 'Play as guest', 'More options']) {
+    expect(screen.queryByRole('button', {name: label})).toBeNull();
+  }
+  await fireEvent.press(screen.getByRole('button', {name: 'Try a different login method'}));
+  expect(screen.queryByLabelText('Email')).toBeNull();
+  await waitFor(()=>expect(screen.getByRole('button', {name: 'Continue with: Phone number'})).toBeVisible());
   await fireEvent.press(screen.getByRole('button', {name: 'Play as guest'}));
-  expect(screen.getByTestId('confirm-guest-login')).toBeVisible();
+  await waitFor(()=>expect(screen.getByTestId('confirm-guest-login')).toBeVisible());
 
   await session({id: 'guest'});
   expect(screen.queryByText('Log in')).toBeNull();

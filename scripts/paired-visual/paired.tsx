@@ -256,6 +256,11 @@ export default function Paired(){
           await waitForLayout(()=>registered(payout?'Leave match':'Resign')&&
             (payout?payoutReady:remaining==='3:00'),payout?'match payout':'remaining turn time');
         }
+        // Email now opens in a separate step, including the empty email capture.
+        if(state==='signin'&&(!commands.length||commands[0].startsWith('Email='))){
+          await activate('Email');
+          await waitForLayout(()=>registered('Email',''),'email login form');
+        }
         if(state==='guest')await waitForLayout(()=>registered('Log in'),'guest daily panel');
         if(key==='trusted'&&Platform.OS==='ios'){
           await waitForLayout(()=>drawerRows.has('approvals')&&drawerRows.has('analytics'),
