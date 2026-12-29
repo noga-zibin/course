@@ -57,6 +57,44 @@ def test_web_comparisons_gate_both_deployments_before_nonblocking_device_checks(
         assert "Post-release visual warning" in child
 
 
+@pytest.mark.parametrize("requested, expected, inspected", [
+    ("", "202", ["303", "202"]),
+    ("101", "101", ["101"]),
+    ("303", "", ["303"]),
+])
+def test_visual_build_prefers_newest_complete_run_and_respects_pins(tmp_path, requested, expected, inspected):
+    import os
+    import subprocess
+    from textwrap import dedent
+
+    # The stale build also has both binaries. The newest run is archive-only.
+    gh = tmp_path / "gh"
+    gh.write_text(dedent("""\
+        #!/bin/bash
+        set -eu
+        [[ "$1" == api ]]
+        if [[ "$2" == 'repos/example/repo/actions/workflows/portal-apps.yml/runs?branch=main&status=success&per_page=100&page=1' ]]; then
+            [[ -z "$PIN" ]]
+            echo '{"workflow_runs":[{"run_number":1,"id":101},{"run_number":3,"id":303},{"run_number":2,"id":202}]}'
+        else
+            [[ "$2" == --paginate && "$3" =~ /runs/([0-9]+)/artifacts ]]
+            run=${BASH_REMATCH[1]}
+            echo "$run" >> inspected
+            if [[ "$run" != 303 ]]; then
+                printf '%s\\n' BuildPlay-android-apk BuildPlay-ios-simulator
+            fi
+        fi
+    """))
+    gh.chmod(0o755)
+    env = dict(os.environ, GITHUB_REPOSITORY="example/repo", PIN=requested,
+               PATH=f"{tmp_path}:{os.environ['PATH']}")
+    result = subprocess.run(["bash", ROOT / "scripts/visual-expect/portal-build.sh", requested],
+                            cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert result.returncode == (0 if expected else 1), result.stderr
+    assert result.stdout.strip() == expected
+    assert (tmp_path / "inspected").read_text().splitlines() == inspected
+
+
 @pytest.mark.parametrize("suite", ["paired", "chat"])
 def test_native_input_mismatch_reports_the_build_without_exporting_it(suite, tmp_path):
     import subprocess

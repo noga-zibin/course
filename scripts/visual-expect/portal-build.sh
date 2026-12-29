@@ -6,8 +6,11 @@ if [[ -n "$requested" ]]; then
   [[ "$requested" =~ ^[0-9]+$ ]]
   candidates=$requested
 else
-  candidates=$(gh run list --workflow portal-apps.yml --branch main --status success \
-    --limit 100 --json databaseId --jq '.[].databaseId')
+  # Fetch the whole candidate window in one page. In chat run 52592387220
+  # the first result with both artifacts was six days behind newer builds.
+  candidates=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/portal-apps.yml/runs?branch=main&status=success&per_page=100&page=1" |
+    jq -r '.workflow_runs | sort_by(.run_number) | reverse[] | .id')
+  echo "Newest successful Portal apps candidate: ${candidates%%$'\n'*}" >&2
 fi
 
 # A successful archive-only Portal apps run can skip both simulator builds.
