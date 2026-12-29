@@ -9,7 +9,7 @@ from android_launcher import dismiss_launcher_error
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from visual_policy import action_advisory
-from notice import catalog_challenge_visible, daily_standings_visible, has_contrast, invite_error_visible, ios_picker_ready, ios_rating_ready, ios_store_ready, ranked_result_visible, reactions_visible, reader_body_visible, toolbar_board_visible
+from notice import catalog_challenge_visible, daily_controls_visible, daily_standings_visible, has_contrast, invite_error_visible, ios_picker_ready, ios_rating_ready, ios_store_ready, ranked_result_visible, reactions_visible, reader_body_visible, toolbar_board_visible
 
 device, folder = sys.argv[1:]
 android = device == 'android'
@@ -282,6 +282,12 @@ def ios_frame(index, result):
                 image.close()
                 continue
             result['failure']=result.get('failure') or 'Toolbar board not painted'
+        if keys[index] in ('ready', 'claimed') and not daily_controls_visible(keys[index], image):
+            if attempt < 3:
+                print('Waiting for milestone and challenge controls',index,flush=True)
+                image.close()
+                continue
+            result['failure']=result.get('failure') or 'Incorrect milestone or missing challenge control'
         if keys[index] == 'platform-reactions' and not reactions_visible(image) and attempt < 3:
             print('Waiting for all reaction chips',index,flush=True)
             image.close()

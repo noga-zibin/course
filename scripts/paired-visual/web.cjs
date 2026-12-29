@@ -74,6 +74,17 @@ async function expectFullyVisible(locator){
         console.log(index,key,result.failure||'OK');
         if(result.key!==key||result.failure)errors.push(result);
         try{
+          if(key==='ready'||key==='claimed'){
+            const claim=page.getByRole('button',{name:'Claim',exact:true});
+            if(key==='ready'){
+              await expect(claim).toBeEnabled();
+              await expectFullyVisible(claim);
+            }else{
+              await expect(claim).toHaveCount(0);
+              await expectFullyVisible(page.getByText('Claimed',{exact:true}));
+            }
+            await expectFullyVisible(page.getByTestId('daily-seed-play'));
+          }
           if(key==='platform-chat-inbox'){
             const contacts=page.getByRole('button',{name:'Import Google contacts',exact:true});
             await expect(contacts).toBeVisible();

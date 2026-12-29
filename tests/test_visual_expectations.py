@@ -687,6 +687,39 @@ def test_ios_rating_requires_the_summary_then_both_voting_controls():
                     assert not notice.ios_rating_ready(state, partial), path
 
 
+def test_daily_reward_requires_painted_controls_after_loading():
+    module = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
+    notice = module_from_spec(module)
+    module.loader.exec_module(notice)
+    for size, (_, _, width, height, scale, _) in screens.LAYOUTS.items():
+        for platform in screens.PLATFORMS:
+            folder = screens.ROOT / "approved" / size / platform
+            with Image.open(folder / "ready.webp") as ready, Image.open(folder / "claimed.webp") as claimed:
+                top = notice.daily_claim_top(ready)
+                assert top is not None, folder
+                assert notice.action_visible("claimed", ready, claimed), folder
+                if size != "phone":
+                    for key, image in (("ready", ready), ("claimed", claimed)):
+                        assert notice.daily_controls_visible(key, image), folder
+                        assert notice.daily_controls_visible(key, image.resize((width*scale, height*scale))), folder
+                claimed.paste("#10141f", (width-110, top, width, top+40))
+                assert not notice.action_visible("claimed", ready, claimed), folder
+            with Image.open(folder / "loading.webp") as loading:
+                assert not notice.daily_controls_visible("ready", loading), folder
+
+        # A full-width progress track cannot stand in for either button.
+        for factor in (1, scale):
+            frame = Image.new("RGB", (width*factor, height*factor), "#10141f")
+            frame.paste("#c6f432", (0, 300*factor, frame.width, 308*factor))
+            frame.paste("#c6f432", (30*factor, frame.height-90*factor, 200*factor, frame.height-50*factor))
+            assert not notice.daily_controls_visible("ready", frame)
+            frame.paste("#c6f432", ((width-95)*factor, 400*factor, (width-35)*factor, 440*factor))
+            assert notice.daily_controls_visible("ready", frame)
+            assert not notice.daily_controls_visible("claimed", frame)
+            frame.paste("#10141f", (0, frame.height-90*factor, 220*factor, frame.height))
+            assert not notice.daily_controls_visible("ready", frame)
+
+
 def test_welcome_dialog_has_visible_actions():
     module = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
     notice = module_from_spec(module)
@@ -700,6 +733,10 @@ def test_welcome_dialog_has_visible_actions():
                     frame = image.resize((width*scale, height*scale))
                     assert not notice.stale_chat_frame(key, frame), path
                     frame.paste("#10141f", (0, frame.height//2, frame.width, frame.height))
+                    assert notice.stale_chat_frame(key, frame), path
+                    # The weekly progress track alone used to pass the fill count.
+                    y = frame.height//2 + 30*scale
+                    frame.paste("#c6f432", (40*scale, y, frame.width-40*scale, y+8*scale))
                     assert notice.stale_chat_frame(key, frame), path
 
 

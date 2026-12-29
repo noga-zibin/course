@@ -1,6 +1,6 @@
 // Test-only entry point. It never runs inside a distributed build.
 import React,{useEffect,useState} from 'react';
-import {Dimensions,Keyboard,Platform,View,StatusBar} from 'react-native';
+import {Dimensions,Keyboard,Platform,ScrollView,View,StatusBar} from 'react-native';
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
 import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context';
 import {activate,activateMatchCheckboxes,buttonReady,delay,dismissReviewDialogs,nativeInput,registered,waitForDialogs} from './controls';
@@ -247,7 +247,8 @@ export default function Paired(){
         globalThis.reviewClock=value=>{remaining=value;};
         let tour=null;
         globalThis.reviewWalkthrough=value=>{tour=value;};
-        await present(key,<Catch><Page state={state}/></Catch>);
+        const rewardScroll=state==='ready'||state==='claimed'?React.createRef<ScrollView>():undefined;
+        await present(key,<Catch><Page state={state} rewardScroll={rewardScroll}/></Catch>);
         // Let effects register controls before the first command. Keep all
         // per-screen readiness checks and the final compositor settle below.
         if(commands.length||key==='signin'||key==='platform-edge-region')await delay(100);
@@ -274,13 +275,17 @@ export default function Paired(){
         if(state==='platform-edge-streak'||state==='platform-edge-counted'){
           // The missions render before the asynchronous last-visit
           // check opens the welcome dialog. Wait for both actual actions.
-          await waitForLayout(()=>registered('welcome-back-record')&&registered('welcome-back-dismiss')
+          await waitForLayout(()=>buttonReady('welcome-back-record')&&buttonReady('welcome-back-dismiss')
             &&registered('Close dialog'),'welcome dialog and streak actions');
           await waitForDialogs();
         }
-        if(state==='ready'||state==='claimed'){
-          await waitForLayout(()=>registered('daily-seed-play')&&registered('daily-mission-play')&&
-            registered('Claim')===(state==='ready')&&claimed===(state==='claimed'),'daily missions, milestone and challenge controls');
+        if(rewardScroll){
+          // Inline missions can push both milestone states below the fold.
+          // Wait for the final challenge row to lay out before scrolling.
+          await waitForLayout(()=>rewardScroll.current&&dailyChallengeLayout&&buttonReady('daily-seed-play')&&
+            buttonReady('daily-mission-play')&&(state==='ready'?buttonReady('Claim'):!registered('Claim'))&&
+            claimed===(state==='claimed'),'daily missions, milestone and challenge controls');
+          rewardScroll.current.scrollToEnd({animated:false});
         }
         if(state==='error')await waitForLayout(()=>registered('Try again'),'unavailable challenge');
         if(state==='build-error')await waitForLayout(
@@ -412,8 +417,10 @@ export default function Paired(){
           if(command==='walkthrough-skip-explanation')await waitForStep(4);
           await delay(220);
           if(command==='welcome-back-dismiss'){
-            await waitForLayout(()=>!registered('welcome-back-dismiss')&&!registered('Close dialog'),
-              'welcome dialog dismissal');
+            await waitForLayout(()=>!registered('welcome-back-dismiss')&&!registered('Close dialog')&&
+              buttonReady('daily-buy-freeze')&&(state==='platform-edge-streak'
+                ?buttonReady('daily-mission-play'):!registered('daily-mission-play')),
+              'inline mission controls after welcome dialog dismissal');
             if(Platform.OS==='ios')await delay(380);
           }
           if(state==='platform-edge-stakes'&&command==='Invite your friends to play'){
@@ -653,7 +660,7 @@ export default function Paired(){
         // These layouts can arrive before their rating text, reaction
         // animations and store labels reach the native compositor. Start the
         // settle interval only after that render has had a frame to paint.
-        if(Platform.OS!=='web'&&(state.startsWith('today-')||['ready','platform-edge-analytics','platform-edge-stakes','platform-reactions',
+        if(Platform.OS!=='web'&&(rewardScroll||state.startsWith('today-')||['platform-edge-analytics','platform-edge-stakes','platform-reactions',
           'shop','shop+Manage equipped items','platform-edge-region+Choose phone country or region',
           'messages+New chat','platform-edge-download','shop-partial+More+Collections',
           'seed-ranked','platform-saved-record','platform-edge-analytics-error'].includes(key))){

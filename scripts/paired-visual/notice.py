@@ -228,14 +228,42 @@ def toolbar_board_visible(image):
     return has_contrast(image, (0, h*55//100, w, h*76//100))
 
 
+def accent_button_top(image, box, min_width):
+    # Inline progress tracks use the same accent as the controls. Require
+    # 32 consecutive logical rows of fill, even across the button label.
+    scale = {1179: 3, 1640: 2, 2752: 2}.get(image.width, 1)
+    left, top, right, bottom = box
+    area = image.crop(box).convert('RGB').resize(((right-left)//scale, (bottom-top)//scale), Image.Resampling.BOX)
+    height = 0
+    for y in range(area.height):
+        row = area.crop((0, y, area.width, y+1))
+        filled = sum(g > 130 and g > r and g > 2*b for r,g,b in row.getdata())
+        height = height+1 if filled >= min_width else 0
+        if height == 32:
+            return top + (y+1-height)*scale
+    return None
+
+
+def daily_claim_top(image):
+    # The milestone moves with the mission list and the viewport height.
+    scale = {1179: 3, 1640: 2, 2752: 2}.get(image.width, 1)
+    w, h = image.size
+    return accent_button_top(image, (w-110*scale, 0, w, h), 30)
+
+
+def daily_controls_visible(key, image):
+    scale = {1179: 3, 1640: 2, 2752: 2}.get(image.width, 1)
+    h = image.height
+    play = accent_button_top(image, (0, h//2, 220*scale, h), 65)
+    return play is not None and (daily_claim_top(image) is not None) == (key == 'ready')
+
+
 def stale_chat_frame(key, image):
     if key in ('platform-edge-counted', 'platform-edge-streak'):
         # A missing welcome dialog leaves the inline streak view. Require the
         # filled My Streak button below the midpoint.
         w, h = image.size
-        area = image.crop((0, h//2, w, h*7//10)).convert('RGB')
-        area.thumbnail((480, 200), Image.Resampling.BOX)
-        return sum(g > 130 and g > r and g > 2*b for r,g,b in area.getdata()) < 150
+        return accent_button_top(image, (0, h//2, w, h*7//10), 50) is None
     if key in ('platform-edge-download', 'shop-partial+More+Collections'):
         # A stalled simulator can still show just a game description or
         # Store loading label after the controls have mounted in React.
@@ -345,6 +373,7 @@ def stale_chat_frame(key, image):
 # render can precede presentation by the simulator compositor.
 PRE_ACTION = {
     'ready': 'error',
+    'claimed': 'ready',
     'platform-edge-edit+Request account deletion': 'platform-edge-edit',
     'platform-edge-edit-disconnect+Request account deletion': 'platform-edge-edit',
     'report-sent+Send report+Allow and send': 'report+Send report',
@@ -383,6 +412,15 @@ PRE_ACTION = {
 
 
 def action_visible(key, previous, image):
+    if key == 'claimed':
+        # The same row must replace Claim with the laid-out Claimed label.
+        top = daily_claim_top(previous)
+        if top is None or daily_claim_top(image) is not None:
+            return False
+        scale = {1179: 3, 1640: 2, 2752: 2}.get(image.width, 1)
+        label = image.crop((image.width-110*scale, top, image.width, top+40*scale)).convert('L')
+        return sum(label.histogram()[145:]) > 40*scale*scale
+
     def content(frame):
         w, h = frame.size
         top = .65 if key in ('thread+Emoji', 'platform-chat-draft+Remove') else .09
