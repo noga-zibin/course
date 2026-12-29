@@ -113,7 +113,8 @@ export function Extra({state}){
     suggestGames:async()=>[],refresh:noop,
   };
   const p={account,categoryGames:{},accounts:[],...(recipientProfile?{messengerAvailable:true}:{}),
-    authConfig:state==='signin'?{phone_login_enabled:true,email_login_enabled:true}:
+    // Use a resolved, empty provider list for the guest-only login.
+    authConfig:state==='login'?{oauth_providers:[]}:state==='signin'?{phone_login_enabled:true,email_login_enabled:true}:
       recipientProfile||['messages','people-failed','thread','group'].includes(state)?{google_client_id:'visual-fixture'}:{},network:true,actions,baseUrl:'http://127.0.0.1:8734',
     notifications:items,locale:'en-US',chatDrafts:[],ready:true,
     notificationPrompt:true,notificationPromptReady:true,creationReminder:state==='prompt-match',
