@@ -185,18 +185,23 @@ class Session:
             web_search=False, effort="medium", advance=None, inputs=(), login=None, timeout_seconds=None,
             security_review=False, creation_deadline=None, renew_creation=None, initial_effort=None,
             long_same_device_review=False, long_fixed_online_role: str | None = None,
-            long_fixed_online_seat: int | None = None):
+            long_fixed_online_seat: int | None = None, long_fixed_online_wait: bool = False):
         self.security_review = security_review
         tools = list(tools)
         self.allowed_tools = {tool["name"] for tool in tools}
         long_fixed_online = long_fixed_online_role is not None or long_fixed_online_seat is not None
+        if type(long_fixed_online_wait) is not bool or (long_fixed_online_wait and not long_fixed_online):
+            raise ValueError("The extended wait tool requires one exact fixed online role and seat.")
         if long_same_device_review or long_fixed_online:
             setup = json.loads(prompt)
             expected_mode = "multiplayer" if long_fixed_online else "pass_and_play"
+            allowed_review_tools = {"observe", "tap", "drag", "scroll", "key"}
+            if long_fixed_online_wait:
+                allowed_review_tools.add("wait_for_turn")
             if (not isinstance(setup, dict) or set(setup) != {"mode", "players"}
                     or setup["mode"] != expected_mode
                     or type(setup["players"]) is not int or not 2 <= setup["players"] <= 10
-                    or self.allowed_tools != {"observe", "tap", "drag", "scroll", "key"} or len(tools) != 5
+                    or self.allowed_tools != allowed_review_tools or len(tools) != len(allowed_review_tools)
                     or not security_review or web_search or advance is not None or inputs
                     or timeout_seconds is not None or creation_deadline is not None or renew_creation is not None):
                 raise ValueError(f"The extended budget requires one restricted "

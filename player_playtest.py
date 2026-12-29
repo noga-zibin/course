@@ -167,7 +167,7 @@ class PlayerControls:
                  fixed_online: tuple[int, int] | None = None):
         if long_same_device and (mode != "pass_and_play" or allow_seat_switch or wait_for_turn):
             raise ValueError("The extended budget requires ordinary same-device play.")
-        if fixed_online is not None and (mode != "multiplayer" or allow_seat_switch or wait_for_turn or long_same_device):
+        if fixed_online is not None and (mode != "multiplayer" or allow_seat_switch or long_same_device):
             raise ValueError("The extended online budget requires an ordinary fixed online seat.")
         if wait_for_turn and (mode != "multiplayer" or allow_seat_switch):
             raise ValueError("Wait for turn requires a fixed online seat.")
@@ -256,6 +256,7 @@ def review_lane(codex_user, browser, *, mode, players, instructions, allow_seat_
             web_search=False, security_review=True, timeout_seconds=None if extended else 900,
             long_same_device_review=long_same_device, long_fixed_online_role=long_fixed_online_role,
             long_fixed_online_seat=long_fixed_online_seat,
+            long_fixed_online_wait=fixed_online is not None and wait_for_turn,
         )
     finally:
         if record_action_usage is not None:

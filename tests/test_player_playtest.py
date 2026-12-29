@@ -176,7 +176,7 @@ def test_restricted_same_device_transport_deadline(monkeypatch, extended, expect
     ("multiplayer", "starter", None, False, False, False),
     ("multiplayer", "guest", 4, False, False, False),
     ("multiplayer", "guest", 2, True, False, False),
-    ("multiplayer", "guest", 2, False, True, False),
+    ("multiplayer", "guest", 2, True, True, False),
 ])
 def test_extended_online_review_requires_ordinary_exact_fixed_seat(mode, role, seat, switch, wait, same_device):
     with pytest.raises(ValueError, match="extended"):
@@ -189,7 +189,8 @@ def test_extended_online_review_requires_ordinary_exact_fixed_seat(mode, role, s
 
 
 @pytest.mark.parametrize("role,seat", [("starter", 1), ("guest", 2)])
-def test_extended_online_review_preserves_seat_and_action_citations(monkeypatch, role, seat):
+@pytest.mark.parametrize("wait", [False, True])
+def test_extended_online_review_preserves_seat_and_action_citations(monkeypatch, role, seat, wait):
     usage = {}
 
     def browser(_):
@@ -199,10 +200,15 @@ def test_extended_online_review_preserves_seat_and_action_citations(monkeypatch,
         assert json.loads(prompt) == {"mode": "multiplayer", "players": 3}
         assert (options["long_fixed_online_role"], options["long_fixed_online_seat"]) == (role, seat)
         assert options["security_review"] and not options["web_search"]
-        assert {tool["name"] for tool in options["tools"]} == {"observe", "tap", "drag", "scroll", "key"}
+        assert options["long_fixed_online_wait"] is wait
+        tools = {"observe", "tap", "drag", "scroll", "key"}
+        if wait:
+            tools.add("wait_for_turn")
+        assert {tool["name"] for tool in options["tools"]} == tools
         call = options["call_tool"]
-        for _ in range(1600):
-            call("observe", {})
+        call("observe", {})
+        for _ in range(1599):
+            call("wait_for_turn" if wait else "observe", {})
         assert "action limit" in call("observe", {})["error"]
         assessment = report()
         assessment["grades"]["feedback"]["observations"] = [1600]
@@ -211,7 +217,8 @@ def test_extended_online_review_preserves_seat_and_action_citations(monkeypatch,
     monkeypatch.setattr(player_playtest, "run_codex", run)
     result = player_playtest.review_lane(
         "test-runner", browser, mode="multiplayer", players=3,
-        instructions="Fixed reviewer rubric", long_fixed_online_role=role, long_fixed_online_seat=seat,
+        instructions="Fixed reviewer rubric", wait_for_turn=wait,
+        long_fixed_online_role=role, long_fixed_online_seat=seat,
         record_action_usage=usage.update,
     )
     assert result.observations == 1600
@@ -219,8 +226,11 @@ def test_extended_online_review_preserves_seat_and_action_citations(monkeypatch,
     assert not player_playtest.REPORT_VALIDATOR.is_valid(result.assessment)
 
 @pytest.mark.parametrize("assignment", [(2, 3), (1, 4)])
-def test_extended_online_observation_rejects_wrong_seat_or_roster(assignment):
-    controls = player_playtest.PlayerControls(lambda _: observation(), "multiplayer", fixed_online=assignment)
+@pytest.mark.parametrize("wait", [False, True])
+def test_extended_online_observation_rejects_wrong_seat_or_roster(assignment, wait):
+    controls = player_playtest.PlayerControls(
+        lambda _: observation(), "multiplayer", fixed_online=assignment, wait_for_turn=wait,
+    )
     with pytest.raises(player_playtest.PlaytestError, match="assigned reviewer seat"):
         controls.call("observe", {})
     assert controls.view is None and controls.observations == 0
@@ -246,6 +256,17 @@ def test_restricted_fixed_online_transport_deadline(monkeypatch):
     tools = [{"name": name} for name in ("observe", "tap", "drag", "scroll", "key")]
     assert session.run("Rubric", prompt, tools=tools, security_review=True,
                        long_fixed_online_role="guest", long_fixed_online_seat=4) == "done"
+    wait_tools = [*tools, {"name": "wait_for_turn"}]
+    assert session.run("Rubric", prompt, tools=wait_tools, security_review=True,
+                       long_fixed_online_role="guest", long_fixed_online_seat=4, long_fixed_online_wait=True) == "done"
+    with pytest.raises(ValueError, match="one restricted fixed online"):
+        session.run("Rubric", prompt, tools=wait_tools, security_review=True,
+                    long_fixed_online_role="guest", long_fixed_online_seat=4)
+    with pytest.raises(ValueError, match="one restricted fixed online"):
+        session.run("Rubric", prompt, tools=[*wait_tools, wait_tools[-1]], security_review=True,
+                    long_fixed_online_role="guest", long_fixed_online_seat=4, long_fixed_online_wait=True)
+    with pytest.raises(ValueError, match="exact fixed online role and seat"):
+        session.run("Rubric", prompt, tools=wait_tools, security_review=True, long_fixed_online_wait=True)
     with pytest.raises(ValueError, match="exact fixed role and seat"):
         session.run("Rubric", prompt, tools=tools, security_review=True,
                     long_fixed_online_role="starter", long_fixed_online_seat=4)
