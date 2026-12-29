@@ -72,31 +72,40 @@ test('a permanent community link resumes at the active match after guest login',
   expect(game_code).toMatch(/^community-link/);
   const path='/community/'+game_code;
 
-  await page.goto(path);
   const login=page.getByRole('dialog',{name:'Log in',exact:true});
   const guest=login.getByRole('button',{name:'Play as guest',exact:true});
+  await page.goto(path).then(()=>expect(login).toBeVisible());
   await expect(guest).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('community-link-login.png')});
-  await guest.click();
-  await login.getByRole('textbox').fill('Community guest');
+  const name=login.getByRole('textbox');
+  await guest.click().then(()=>expect(name).toBeInViewport({ratio:1}));
+  await name.fill('Community guest');
   const continueAsGuest=login.getByRole('button',{name:'Continue as guest',exact:true});
   await expect(continueAsGuest).toBeEnabled();
   await expect(continueAsGuest).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('community-link-guest-details.png')});
   const joined=page.waitForResponse(response=>response.request().method()==='POST'&&
     new URL(response.url()).pathname==='/matches'+path);
-  await continueAsGuest.click();
+  // The login dialog closes before the Community route finishes joining.
+  // Keep both navigation checkpoints on the assigned board.
+  const turn=page.getByTestId('community-turn');
+  const board=page.getByTestId('game-stage').locator('svg').first();
+  const ready=async()=>{
+    await turn.waitFor({state:'visible'});
+    await board.waitFor({state:'visible'});
+  };
+  await continueAsGuest.click().then(ready);
   const first=await (await joined).json();
   expect(first.target_player_count).toBe(2);
   expect(first.community_player_index).toEqual(expect.any(Number));
   const yourTurn=first.turn_of_player_indices.includes(first.community_player_index);
-  const turn=page.getByTestId('community-turn');
-  const board=page.getByTestId('game-stage').locator('svg').first();
   const cell=page.getByRole('button',{name:'Cell 1',exact:true});
   async function captureBoard(checkpoint:string){
     await expect(turn.getByText(`Community match · You play as Player ${first.community_player_index+1}`,{exact:true})).toBeInViewport({ratio:1});
     await expect(turn.getByText(yourTurn?'Your turn':'Waiting for another player',{exact:true})).toBeInViewport({ratio:1});
     await expect(board).toBeInViewport({ratio:1});
+    const cells=page.getByTestId('game-stage').getByRole('button',{name:/^Cell [1-9]$/});
+    await expect(cells).toHaveCount(yourTurn?9:0);
     if(yourTurn)await expect(cell).toBeEnabled();
     else await expect(cell).toHaveCount(0);
     await page.screenshot({path:info.outputPath(`community-${checkpoint}.png`)});
@@ -106,7 +115,7 @@ test('a permanent community link resumes at the active match after guest login',
 
   const rejoined=page.waitForResponse(response=>response.request().method()==='POST'&&
     new URL(response.url()).pathname==='/matches'+path);
-  await page.reload();
+  await page.reload().then(ready);
   expect(await (await rejoined).json()).toMatchObject({
     id:first.id,community_player_index:first.community_player_index,
     turn_of_player_indices:first.turn_of_player_indices,
