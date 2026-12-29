@@ -88,19 +88,33 @@ def ios_picker_ready(key, image):
         left, right = 225, 305
         rows = (619, 703, 749)  # Select, Select, Unblock
     elif key == 'platform-edge-region+Choose phone country or region':
+        if width not in (393, 820, 1376):
+            return True
+        # The form is centered independently of the login choices. Locate
+        # the empty search field by its dark fill, then check the labels
+        # below it (46pt field, 8pt gap, 40pt buttons with a 10pt gap).
+        mid = image.width // 2
+        column = image.crop((mid, 0, mid+1, image.height)).convert('L')
+        run = 0
+        for y, shade in enumerate(column.tobytes()):
+            run = run + 1 if 17 <= shade <= 22 else 0
+            if run == 40 * scale:
+                first = (y + 1 - run) // scale + 73
+                break
+        else:
+            return False
         if width == 393:
             left, right = 54, 155
-            rows = (665, 715, 765)
+            # Up to seven rows fit before the scroll viewport clips at 771.
+            rows = range(first, min(first + 350, 771), 50)
+            if len(rows) < 3:
+                return False
             row_half_height = 8
-        elif width == 820:
-            left, right = 150, 258
-            rows = (640, 690, 740, 790)
-            row_half_height = 8
-        elif width == 1376:
-            left, right = 740, 925
-            rows = (605, 655, 705, 755)
         else:
-            return True
+            left, right = (150, 258) if width == 820 else (740, 925)
+            rows = range(first, first + 200, 50)
+            if width == 820:
+                row_half_height = 8
     else:
         return True
     for y in rows:

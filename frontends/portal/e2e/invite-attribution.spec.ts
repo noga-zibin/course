@@ -64,8 +64,8 @@ for(const kind of ['match','invite'] as const)test(`anonymous ${kind} link survi
   await displayName.fill(name);
   await expect(displayName).toHaveValue(name);
   const created=page.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname==='/users');
-  await cancel.scrollIntoViewIfNeeded();
-  await expect(cancel).toBeInViewport({ratio:1});
+  await alternatives.scrollIntoViewIfNeeded();
+  await expect(alternatives).toBeInViewport({ratio:1});
   await expect(submit).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath(`guest-${kind}-signup-ready.png`)});
   // The saved-account cases below hold the loading screens open. Here the

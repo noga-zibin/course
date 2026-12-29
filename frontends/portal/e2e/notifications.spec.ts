@@ -606,7 +606,7 @@ test('a guest opens the invitation without an empty list and can play again when
   await confirmation.getByRole('textbox',{name:/Your name|Display name/}).fill('Invited guest');
   await expect(submit).toBeEnabled();
   await expect(submit).toBeInViewport({ratio:1});
-  await expect(cancel).toBeInViewport({ratio:1});
+  await expect(alternatives).toBeInViewport({ratio:1});
   // The filled name and enabled action occupy very little of a desktop frame.
   await page.screenshot({path:info.outputPath('guest-invite-ready.png')});
   const first=page.getByRole('button',{name:'Cell 1',exact:true});
