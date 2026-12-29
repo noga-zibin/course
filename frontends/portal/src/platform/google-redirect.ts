@@ -1,3 +1,5 @@
+import {isIOSBrowser} from './google-browser';
+
 const intentKey = 'buildplay.google-redirect-intent';
 const resultKey = 'buildplay.google-redirect-result';
 
@@ -9,9 +11,7 @@ type GoogleRedirectIntent = {
 };
 
 export function googleRedirectUri(origins: readonly string[] = []): string | null {
-  const isiOS = /iPhone|iPad|iPod/.test(navigator.userAgent)
-    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  return isiOS && origins.includes(window.location.origin)
+  return isIOSBrowser() && origins.includes(window.location.origin)
     ? window.location.origin + '/auth/google/redirect' : null;
 }
 

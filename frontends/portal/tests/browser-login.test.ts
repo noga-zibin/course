@@ -1,3 +1,4 @@
+import {browserDestination, embeddedIOSBrowser, safariHref} from '../src/platform/google-browser';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loginSession, callbackCode } from '../src/platform/browser-login-protocol';
@@ -26,4 +27,37 @@ test('callback must deliver a fresh authorization code for the exact initiating 
 });
 test('invalid URL diagnostics never echo callback secrets',()=>{
   try{callbackCode(session,`invalid callback ${code}`);assert.fail('must reject');}catch(error){assert.doesNotMatch(String(error),new RegExp(code));}
+});
+
+test('iOS Google sign-in distinguishes embedded browsers and home screen apps from normal tabs', () => {
+  const webView = 'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148';
+  const safari = webView + ' Safari/604.1';
+  assert.ok(embeddedIOSBrowser(webView, false));
+  assert.ok(embeddedIOSBrowser(safari + ' ChatGPT/1.0', false));
+  assert.ok(!embeddedIOSBrowser(webView, true));
+  assert.ok(!embeddedIOSBrowser(safari, false));
+  assert.ok(!embeddedIOSBrowser(webView + ' FxiOS/100', false));
+});
+
+test('Safari receives only the validated current player destination', () => {
+  const origin = 'https://buildplay.fun';
+  for (const [path, safe] of [
+    ['/', '/'],
+    ['/game/tic-tac-toe?token=no#ticket=no', '/game/tic-tac-toe'],
+    ['/match/abcd?redirect=https://example.com', '/match/abcd'],
+    ['/portal?next=//example.com#match=abc&ticket=no', '/portal#match=abc'],
+    ['/portal#chats', '/portal#chats'],
+    ['/tournament/tic-tac-toe?tier=regular&code=no', '/tournament/tic-tac-toe?tier=regular'],
+    ['//example.com', '/portal'],
+    ['/portal#game=//example.com', '/portal'],
+  ]) {
+    const url = browserDestination(origin + path, origin);
+    assert.equal(url, origin + safe);
+    assert.equal(safariHref(url!), 'x-safari-https://buildplay.fun' + safe);
+  }
+  for (const url of [
+    'https://other.example/portal', 'https://name:password@buildplay.fun/portal',
+    origin + '/portal#link-oauth=provider&ticket=no', origin + '/portal#link-email=no',
+    origin + '/auth/app-login#app-login=no', origin + '/portal#app-login=no',
+  ]) assert.equal(browserDestination(url, origin), null);
 });

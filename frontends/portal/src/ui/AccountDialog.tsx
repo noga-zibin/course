@@ -456,6 +456,7 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
         {googleClientId&&<GoogleLogin
           key={`${epoch}:${selected??''}`}
           clientId={googleClientId}
+          showBrowserHelp={more}
           locale={p.locale}
           redirectOrigins={p.authConfig?.google_redirect_origins}
           accountId={p.account?.id}

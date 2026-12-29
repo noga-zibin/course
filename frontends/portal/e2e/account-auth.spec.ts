@@ -864,6 +864,51 @@ test('an emailed account link returns to the requesting player',async({page,requ
   await expect(page.getByRole('heading',{name:user.display_name,exact:true})).toBeVisible();
 });
 
+test('iOS webview offers Safari and manual copying when external navigation is blocked', async ({page, baseURL}, info) => {
+  await verifiedSignInFixtures(page, []);
+  await page.setViewportSize({width: 390, height: 700});
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', {value: 'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148'});
+    Object.defineProperty(navigator, 'clipboard', {value: {async writeText(value: string) {
+      if ((window as any).copied) throw new Error('Clipboard access denied');
+      (window as any).copied = value;
+    }}});
+    document.addEventListener('click', event => {
+      if ((event.target as Element).closest('a')) event.preventDefault();
+    }, true);
+  });
+  await page.goto('/portal?next=https://example.com#matches');
+  const safe = new URL('/portal#matches', baseURL).href;
+  const open = page.getByRole('link', {name: 'Open in Safari'});
+  await expect(open).toBeInViewport({ratio:1});
+  await expect(open).toHaveAttribute('href', safe);
+  expect(await page.evaluate(() => (window as any).__testGoogle.callbacks.length)).toBe(0);
+  await expect(page.getByRole('button', {name:'Play as guest'})).toBeVisible();
+  await info.attach('Embedded browser login', {body: await page.screenshot(), contentType:'image/png'});
+  await open.click();
+  const copy = page.getByRole('button', {name:'Copy link', exact:true});
+  await copy.click();
+  await expect(page.getByText('Link copied. Paste it into Safari.')).toBeVisible();
+  expect(await page.evaluate(() => (window as any).copied)).toBe(safe);
+  await copy.click();
+  await expect(page.getByRole('textbox', {name:'Page link'})).toHaveValue(safe);
+});
+
+test('iOS webview with Safari identification can still reach browser help under More options', async ({page}) => {
+  await verifiedSignInFixtures(page, []);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', {value: 'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1'});
+  });
+  await page.goto('/');
+  const open = page.getByRole('link', {name:'Open in Safari'});
+  const google = page.getByRole('button', {name:'Test Google sign-in'});
+  await expect(google).toBeVisible();
+  await expect(open).toHaveCount(0);
+  await page.getByRole('button', {name:'More options'}).click();
+  await expect(open).toBeVisible();
+  await expect(google).toBeVisible();
+});
+
 test('iPhone Google sign-in returns to the same Portal URL and exchanges the tab proof', async ({page, request, baseURL}) => {
   const user = await createUser(request, 'iPhone Google fixture');
   const origin = new URL(baseURL!).origin;
