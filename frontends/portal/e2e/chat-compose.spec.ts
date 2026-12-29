@@ -151,6 +151,12 @@ test('chat creation requires another player and sends each recipient once',async
 });
 
 test('Google contact import retries an interrupted upload and shows matched contacts',async({page,request},info)=>{
+  // CI uploads the HTML report, not the test's output directory.
+  async function captureContacts(name:string){
+    const path=info.outputPath(name);
+    await page.screenshot({path});
+    await info.attach(name,{path,contentType:'image/png'});
+  }
   await stubEmptyInbox(page);
   const account=await createUser(request,uniqueName('Contact importer'));
   await loginAs(page,account);
@@ -221,13 +227,13 @@ test('Google contact import retries an interrupted upload and shows matched cont
   await expect(emptySelection).toBeDisabled();
   await expect(emptySelection).toBeInViewport({ratio:1});
   await expect(second).toBeInViewport({ratio:1});
-  await page.screenshot({path:info.outputPath('contact-selection-cleared.png')});
+  await captureContacts('contact-selection-cleared.png');
   await first.click();
   await expect(first).toBeChecked();
   await expect(second).not.toBeChecked();
   const importSelected=page.getByRole('button',{name:'Import selected (1)',exact:true});
   await expect(importSelected).toBeInViewport({ratio:1});
-  await page.screenshot({path:info.outputPath('contact-selected-for-upload.png')});
+  await captureContacts('contact-selected-for-upload.png');
   try{
     await importSelected.click();
     await expect.poll(()=>uploads).toBe(1);
@@ -237,12 +243,15 @@ test('Google contact import retries an interrupted upload and shows matched cont
     await expect(first).toBeChecked();
     await expect(second).not.toBeChecked();
     await expect(importSelected).toBeInViewport({ratio:1});
-    await page.screenshot({path:info.outputPath('contact-upload-pending.png')});
+    const spinner=importSelected.getByTestId('loading-spinner');
+    await expect(spinner).toBeVisible();
+    await expect(spinner).toBeInViewport({ratio:1});
+    await captureContacts('contact-upload-pending.png');
   }finally{releaseUpload();}
   await expect(page.getByText('BuildPlay friend',{exact:true})).toBeVisible();
   await expect(page.getByText('1 on BuildPlay · 0 to invite')).toBeVisible();
   await showFully(page.getByText('BuildPlay friend',{exact:true}));
-  await page.screenshot({path:info.outputPath('contact-upload-recovered.png')});
+  await captureContacts('contact-upload-recovered.png');
   expect([reads,uploads]).toEqual([2,2]);
   const search=page.getByLabel('Search people',{exact:true});
   await search.fill('No matching person');
@@ -257,7 +266,7 @@ test('Google contact import retries an interrupted upload and shows matched cont
   await expect(page.getByText('Imported contacts deleted.',{exact:true})).toBeVisible();
   await expect(page.getByText('BuildPlay friend',{exact:true})).toHaveCount(0);
   await showFully(page.getByText('Imported contacts deleted.',{exact:true}));
-  await page.screenshot({path:info.outputPath('contact-deletion-receipt.png')});
+  await captureContacts('contact-deletion-receipt.png');
   expect(deletes).toBe(2);
 });
 
