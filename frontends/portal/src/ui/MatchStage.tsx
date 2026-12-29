@@ -253,8 +253,7 @@ export function MatchStage({boardPendingCueVisible=false,focused=false,openChat,
   const earlyStart=owner&&game?.allowed_player_counts.some(count=>count>=2&&targetPlayers!==null&&count<targetPlayers);
   // Hosts need the link immediately. Visitors should see the terms and Join first.
   const invitation=!checkingIn&&!singlePlayer&&!randomOpponent&&waiting&&!awaitingRematch&&<Card>
-      {owner?inviteUrl&&<Title small>{copyText("Your lobby is ready")}</Title>
-        :participant&&<Title small>{copyText("Waiting for the host")}</Title>}
+      {owner&&inviteUrl&&<Title small>{copyText("Your lobby is ready")}</Title>}
       {seatCount}
       {code&&inviteUrl&&<>
         <Row><Button icon={<NavigationGlyph kind="share" color={colors.ink}/>} onPress={shareMatch}>{copyText('Share link')}</Button></Row>

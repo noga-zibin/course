@@ -190,8 +190,11 @@ test('list Leave frees a waiting guest seat while preserving the host lobby',asy
   await loginAs(page,guest);
   // A seated guest sees the waiting instructions. An unseated visitor
   // instead gets Join, as covered by the attribution journeys.
-  await page.goto('/portal#match='+match.id).then(()=>page.getByText('Waiting for the host',{exact:true}).waitFor());
-  await expect(page.getByText('Waiting for the host',{exact:true})).toBeInViewport({ratio:1});
+  await page.goto('/portal#match='+match.id);
+  const details=page.getByTestId('match-details');
+  await expect(details.getByText('Waiting for players',{exact:true})).toBeInViewport({ratio:1});
+  await expect(details.getByText('2 of 3 seats filled. The match starts automatically when all seats are filled.',{exact:true})).toBeInViewport({ratio:1});
+  await expect(details.getByText('Waiting for the host',{exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Join match',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Share link',exact:true})).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('waiting-with-a-seat.png')});

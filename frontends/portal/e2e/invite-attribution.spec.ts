@@ -18,7 +18,7 @@ async function checkUnjoinedLobby(page:Page,code:string,joinPath:string,sharePat
   const share=page.getByRole('button',{name:'Share link',exact:true});
   await expect(join).toBeInViewport({ratio:1});
   await expect(join).toBeEnabled();
-  await expect(page.getByText('Waiting for the host',{exact:true})).toHaveCount(0);
+  await expect(page.getByText('Your lobby is ready',{exact:true})).toHaveCount(0);
   expect((await join.boundingBox())!.y).toBeLessThan((await share.boundingBox())!.y);
   await page.screenshot({path:joinPath});
   await showFully(share);
