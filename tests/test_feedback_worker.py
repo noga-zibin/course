@@ -304,7 +304,7 @@ def test_retry_records_only_safe_validation_details(worker, tmp_path, capsys):
     assert "private report text" not in log
 
 
-def test_retry_activity_distinguishes_wrapped_timeouts(worker, tmp_path, monkeypatch, capsys):
+def test_report_read_retry_activity_records_safe_operation(worker, tmp_path, monkeypatch, capsys):
     with worker.queue.database(tmp_path) as db:
         worker.queue.enqueue(db, "a" * 32, "one", "submission")
         job = db.execute("SELECT * FROM jobs").fetchone()
@@ -316,7 +316,7 @@ def test_retry_activity_distinguishes_wrapped_timeouts(worker, tmp_path, monkeyp
     initial_due = job["due"]
     scheduled_due = []
     for _ in range(2):
-        with pytest.raises(URLError) as failure:
+        with pytest.raises(worker.ReportReadTransportError) as failure:
             worker.process(tmp_path, {}, job)
         worker.failed(tmp_path, job, "review", failure.value)
         with worker.queue.database(tmp_path) as db:
@@ -329,9 +329,9 @@ def test_retry_activity_distinguishes_wrapped_timeouts(worker, tmp_path, monkeyp
     assert events == [
         ("queued", initial_due, None),
         ("worker attempt started", initial_due, None),
-        ("review: URLError (timeout)", scheduled_due[0], None),
+        ("Report detail read: transport timeout", scheduled_due[0], None),
         ("worker attempt started", scheduled_due[0], "retry"),
-        ("review: URLError", scheduled_due[1], None),
+        ("Report detail read: transport error", scheduled_due[1], None),
     ]
     assert job["attempts"] == 2
     assert "private error detail" not in capsys.readouterr().out

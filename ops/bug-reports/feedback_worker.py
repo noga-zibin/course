@@ -239,6 +239,13 @@ class BuildRequestTransportError(OSError):
         self.timed_out = timed_out
 
 
+class ReportReadTransportError(OSError):
+    """A report detail read failed without a recorded HTTP response."""
+
+    def __init__(self, *, timed_out):
+        self.timed_out = timed_out
+
+
 CLOSURE_ASSESSMENT_ERROR = "Closure requires assessed changes"
 CLOSURE_ASSESSMENT_INSTRUCTIONS = agent.agent_text("feedback/closure")
 PUBLISHED_CLOSURE_ERROR = "A published fix requires live verification before closure"
@@ -415,6 +422,9 @@ AUDIT_EVIDENCE_INSTRUCTIONS = (
     "explicit activity events to identify timeouts and polling when available. "
     "CodexSessionLost records a closed transport. Report a timeout only when the evidence "
     "identifies one. A bare URLError leaves the underlying cause unspecified. "
+    "A report detail read transport failure identifies the failed read, with a timeout "
+    "only when marked. The worker reads report details both before review and before "
+    "saving, so this event alone does not establish whether an agent launched. "
     "A game delegated event records the persisted handoff. A Build request transport "
     "failure identifies the operation, with a timeout only when explicitly marked. "
     "Neither event establishes that the builder started or failed. "
@@ -970,6 +980,15 @@ def trusted_turn(state, config, job, row, evidence, api, policy):
         return result
 
 
+def read_report_for_review(api, identifier):
+    try:
+        return api.get(identifier, include_deleted=True)
+    except TimeoutError:
+        raise ReportReadTransportError(timed_out=True) from None
+    except urllib.error.URLError as exc:
+        raise ReportReadTransportError(timed_out=isinstance(exc.reason, TimeoutError)) from None
+
+
 def process(state, config, job):
     with queue.database(state) as db:
         # Time each worker attempt, including failures before review preparation.
@@ -982,7 +1001,7 @@ def process(state, config, job):
         queue.log_event(db, job["seq"], "worker attempt started", eligible_at=job["due"],
                         scheduled_by=scheduled_by)
     api = review.BugAPI(config)
-    row = api.get(job["report"], include_deleted=True)
+    row = read_report_for_review(api, job["report"])
     if row.get("status") == "deleted":
         cancel_report(state, job["report"])
         return
@@ -1019,7 +1038,7 @@ def process(state, config, job):
     result = saved["result"]
     stage = result["state"]
     if row.get("feedback_run") != job["run"]:
-        current = api.get(job["report"], include_deleted=True)
+        current = read_report_for_review(api, job["report"])
         if current.get("status") == "deleted":
             cancel_report(state, job["report"])
             return
@@ -1124,6 +1143,8 @@ def failed(state, job, phase, exc):
         error = "Build poll: HTTP 404, using capped backoff"
     elif isinstance(exc, BuildRequestTransportError):
         error = "Build request: transport timeout" if exc.timed_out else "Build request: transport error"
+    elif isinstance(exc, ReportReadTransportError):
+        error = "Report detail read: transport timeout" if exc.timed_out else "Report detail read: transport error"
     elif isinstance(exc, urllib.error.URLError) and isinstance(exc.reason, TimeoutError):
         error += " (timeout)"
     elif isinstance(exc, RuntimeError) and str(exc).startswith("Bug-report API returned HTTP "):
