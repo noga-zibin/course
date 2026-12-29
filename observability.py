@@ -346,7 +346,7 @@ def scrub_text(text: str, limit: int) -> str:
 
 def redact_query(query: str) -> dict[str, str]:
     return {
-        key: "<redacted>" if _SECRET_KEY.search(key) or key in {"code", "invite", "app-login", "requests", "facebook_group"}
+        key: "<redacted>" if _SECRET_KEY.search(key) or key in {"code", "invite", "app-login", "requests"}
         else _redact_capability_paths(value)[:200]
         for key, value in urllib.parse.parse_qsl(query, keep_blank_values=True)
     }

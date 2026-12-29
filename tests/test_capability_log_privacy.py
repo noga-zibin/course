@@ -76,6 +76,16 @@ def test_invite_urls_and_batch_paths_are_redacted_but_regular_ids_remain(caplog)
     assert token not in scrub_text(f"Failed to open /i/{token}", 200)
 
 
+def test_campaign_group_is_visible_in_query_logs_while_credentials_stay_hidden():
+    query = "utm_campaign=tournament_promotion&facebook_group=Board%20Games%20%26%20Friends&code=private&token=secret"
+    assert redact_query(query) == {
+        "utm_campaign": "tournament_promotion",
+        "facebook_group": "Board Games & Friends",
+        "code": "<redacted>",
+        "token": "<redacted>",
+    }
+
+
 def test_short_invite_fields_canonical_urls_and_validation_inputs_are_redacted():
     token = "qzvx"
     value = {
