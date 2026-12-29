@@ -450,9 +450,12 @@ assert data.count(loading)==1
 data=data.replace(loading,loading.replace('<Copy muted','<Copy muted onLayout={globalThis.reviewRoster}'))
 data=data.replace('onContentSizeChange={(_width,height)=>{',
                   'onContentSizeChange={(_width,height)=>{if(height>0)globalThis.reviewThread=true;')
-data=data.replace('<Copy muted numberOfLines={2} style={{flex:1}}>{preview}</Copy>',
-    '<Copy muted numberOfLines={2} onLayout={()=>globalThis.reviewPreviews.add(preview)} style={{flex:1}}>{preview}</Copy>')
-assert 'globalThis.reviewThread=true' in data and 'globalThis.reviewPreviews.add' in data
+preview='<Copy muted numberOfLines={2} style={{flex:1}}>{preview}</Copy>'
+bubble="i.kind==='text'?<Copy selectable"
+assert data.count(preview)==1 and data.count(bubble)==1
+data=data.replace(preview, preview.replace('<Copy ', '<Copy onLayout={globalThis.reviewPreview(preview,messageKey(i))} '))
+data=data.replace(bubble, bubble+' onLayout={i===latest?globalThis.reviewLatest(i.text,messageKey(i)):undefined}')
+assert 'globalThis.reviewThread=true' in data
 path.write_text(data)
 
 # Keep UIKit's real spinners in their stopped, visible state. Their tint,

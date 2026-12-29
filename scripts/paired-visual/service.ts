@@ -35,9 +35,13 @@ const played={game_id:'bundled-tictactoe',game_name:starter.name,wins:2,losses:1
 export function services(state){
   const active=state==='group'?group:room;
   const calls=[activity(group,50,'','sample','audio'),activity(room,21,'','peer','video')];
+  // The selected inbox row and the open conversation must end at the same
+  // message, including its author, timestamp and receipt identity.
+  const directLatest=activity(room,7,'Good morning');
+  const groupLatest=activity(group,4,'Who wants to play?','bea');
+  const feed=[directLatest,groupLatest];
   const messages=[activity(active,1500,'How about a game?'),activity(active,60,'Yes, I can play today.','sample'),
-    activity(active,10,'Great!')];
-  const feed=[activity(room,7,'Good morning'),activity(group,4,'Who wants to play?','bea')];
+    activity(active,10,'Great!'),active===group?groupLatest:directLatest];
   const result={kind:'win',rank:2,margin:1,moves:7,prize_tokens:0};
   // A ranked result must have a corresponding row. Only a finalized
   // board has paid prizes, and the previous day has its own date.
@@ -94,7 +98,7 @@ export function services(state){
         // Inbox updates merge into the cached summaries. Explicitly clear
         // Ada's unread badge when leaving the unread inbox scenario.
         summaries:{rooms:{
-          [room.id]:{room:room.id,muted:false,unread:state==='messages'?1:0,latest:feed[0].id,sender:'peer'},
+          [room.id]:{room:room.id,muted:false,unread:state==='messages'?1:0,latest:directLatest.id,sender:directLatest.sender},
         }}};
       return {items:messages,older:null,room:active};
     },

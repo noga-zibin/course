@@ -90,6 +90,10 @@ async function expectFullyVisible(locator){
             await expect(contacts).toBeVisible();
             await expect(contacts).toBeEnabled();
           }
+          if(['thread','thread+Emoji','group','group+Weekend players+Play'].includes(key)){
+            const latest=key.startsWith('group')?'Who wants to play?':'Good morning';
+            await expectFullyVisible(page.getByTestId('chat-transcript').getByText(latest,{exact:true}));
+          }
           if(key==='platform-chat-games'){
             await page.getByText('Game suggestions unavailable',{exact:true}).waitFor({state:'visible'});
           }

@@ -5,6 +5,7 @@ import {GestureHandlerRootView} from 'react-native-gesture-handler';
 import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context';
 import {activate,activateMatchCheckboxes,buttonReady,delay,dismissReviewDialogs,nativeInput,registered,waitForDialogs} from './controls';
 import {colors} from './src/ui/components';
+import {CHAT_SPLIT_WIDTH} from './src/ui/ChatViewport';
 import {createCases} from './pairedCases';
 import {Extra} from './extra';
 import groups from './cases.json';
@@ -256,7 +257,14 @@ export default function Paired(){
           if(id==='peer')peerReady=true;
           if(stacked&&profile.id==='peer')stackedAvatars.add(size);
         };
-        globalThis.reviewPreviews=new Set();
+        const previews=new Map<string,string>();
+        let latestMessage:{text:string;id:string}|undefined;
+        globalThis.reviewPreview=(text,id)=>({nativeEvent:{layout}})=>{
+          if(layout.width>0&&layout.height>0)previews.set(text,id);
+        };
+        globalThis.reviewLatest=(text,id)=>({nativeEvent:{layout}})=>{
+          if(layout.width>0&&layout.height>0)latestMessage={text,id};
+        };
         globalThis.reviewReactions=new Set();
         globalThis.reviewNotice=null;
         globalThis.reviewDialog=null;
@@ -361,6 +369,15 @@ export default function Paired(){
           await waitForLayout(()=>globalThis.reviewThread&&registered('Send')&&
             registered('Audio call')&&registered('Video call'),'conversation and communication controls');
         }
+        if(state==='thread'||state==='group'){
+          // The scroll view can lay out with older history. On split screens
+          // also require the matching room, sender and message in the inbox.
+          const text=state==='group'?'Who wants to play?':'Good morning';
+          const preview=state==='group'?'Bea: '+text:text;
+          const split=Dimensions.get('window').width>=CHAT_SPLIT_WIDTH;
+          await waitForLayout(()=>latestMessage?.text===text&&(!split||previews.get(preview)===latestMessage.id),
+            'latest '+state+' message and matching inbox preview');
+        }
         if(state==='platform-chat-games')await waitForLayout(
           ()=>globalThis.reviewNotice==='Game suggestions unavailable','game picker error');
         if(state==='platform-chat-calls-error')await waitForLayout(
@@ -375,7 +392,7 @@ export default function Paired(){
         if(state.startsWith('calls')&&state!=='calls-empty')await waitForLayout(
           ()=>peerReady&&registered('Call info for Ada'),'equipped caller in history');
         if(state==='messages'||state.startsWith('profile-'))await waitForLayout(
-          ()=>peerReady&&globalThis.reviewPreviews.has('Good morning')&&globalThis.reviewPreviews.has('Bea: Who wants to play?'),'both previews and the equipped profile');
+          ()=>peerReady&&previews.has('Good morning')&&previews.has('Bea: Who wants to play?'),'both previews and the equipped profile');
         if(state==='platform-picker')await waitForLayout(
           ()=>REACTION_EMOTES.every(emote=>buttonReady('reaction-pick-'+emote)),'enabled reaction picker');
         if(state==='platform-reactions')await waitForLayout(
