@@ -216,9 +216,9 @@ export function MatchStage({boardPendingCueVisible=false,focused=false,openChat,
       const previousHuman=match.players.find(player=>player.kind==='human');
       const humanSeat = dailySeed ? (previousHuman?.player_index ?? 0)
         : computers ? Math.floor(Math.random() * (computers + 1)) : 0;
-      const next=await p.actions.startPractice(match.game_id,{humans:match.players.length-computers,computers,humanSeat,
+      const next=await p.actions.startPractice(match.game_id,{humans:match.players.length-computers,humanSeat,
         computerDifficulty,presentOpening:true,
-        ...(dailySeed ? {practiceSeed, dailySeed: {date: dailySeed.date, ranked: false}} : {}),
+        ...(dailySeed ? {practiceSeed, dailySeed: {date: dailySeed.date, ranked: false}} : {computers}),
         ...(computers?{}:{names:match.players.map(player=>player.name||copyText('Player'))})});
       onCloseDetails();
       showSelectedMatch(next.id,next.invite_code);

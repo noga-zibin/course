@@ -2745,7 +2745,14 @@ export class PortalStore {
     // cached on the device still serve matches that have already started.
     const game = preparedGame ?? await this.latestPracticeGame(gameId);
     guard();
-    const humans = options.humans ?? 1, computers = options.computers ?? 1, humanSeat = options.humanSeat ?? 0, total = humans + computers;
+    // The challenge preview can be pinned to older rules than today's practice.
+    let computers = options.computers ?? 1;
+    if (options.dailySeed && options.computers === undefined) {
+      const counts = game.allowed_player_counts.filter(count => count >= 2);
+      if (!counts.length) throw new Error(copyText('This game cannot be played against the computer.'));
+      computers = Math.min(...counts) - 1;
+    }
+    const humans = options.humans ?? 1, humanSeat = options.humanSeat ?? 0, total = humans + computers;
     if (!Number.isInteger(humans) || humans < 1 || !Number.isInteger(computers) || computers < 0 || !Number.isInteger(humanSeat) || humanSeat < 0 || humanSeat + humans > total) throw new Error(copyText('Choose valid local player counts and a human seat.'));
     if (computers > 0 && humans !== 1) throw new Error(copyText('Computer matches have one human player. Use pass and play for several people on one device.'));
     if (!game.allowed_player_counts.includes(total)) throw new Error(`This game supports ${game.allowed_player_counts.join(', ')} players`);
@@ -2808,10 +2815,8 @@ export class PortalStore {
       ? await this.pinnedGame(start.game_id, start.game_version)
       : await this.latestPracticeGame(start.game_id);
     guard();
-    const counts = game.allowed_player_counts.filter(count => count >= 2);
-    if (!counts.length) throw new Error(copyText('This game cannot be played against the computer.'));
     return this.startPractice(game.id, {
-      humans: 1, computers: Math.min(...counts) - 1,
+      humans: 1,
       ...(start.ranked ? {matchId: start.match_id} : {}),
       practiceSeed: start.seed, computerDifficulty,
       dailySeed: {date: start.date, ranked: start.ranked},

@@ -211,7 +211,6 @@ function ChallengePrep({today, close, start}: {today: DailySeedToday; close: () 
     void run(async () => {
       const match = await p.actions.startPractice(game.id, {
         humans: 1, computerDifficulty,
-        computers: Math.min(...game.allowed_player_counts.filter(n => n >= 2))-1,
         dailySeed: {date: today.date, ranked: false},
       });
       if (match) showSelectedMatch(match.id);

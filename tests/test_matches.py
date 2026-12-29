@@ -167,6 +167,40 @@ def test_waiting_lobby_uses_latest_game_when_started(api: Api, auto_start: bool)
     assert (started["status"], started["game_version"]) == ("ongoing", 2)
 
 
+@pytest.mark.parametrize("size", [2, 4])
+def test_tournament_check_in_uses_rules_published_while_waiting(size: int, monkeypatch) -> None:
+    from game_platform import tournament
+    from game_platform.app_content import TournamentSettings
+    from game_platform.match_timing import MatchTiming
+    from game_platform.tests.fake_firestore import query_store
+
+    store = query_store()
+    api = Api(store=store)
+    try:
+        players = [api.new_user(f"Player {i}") for i in range(size)]
+        game_id = api.new_game(owner=players[0], allowed_player_counts=(size,))
+        game = api.platform.get_game(game_id)
+        row = tournament.new_edition(game, game.game_code, "regular", TournamentSettings(), MatchTiming())
+        pair = tournament.pairing(*players)
+        row["rounds"].append({"start": api.platform.now(), "pairs": [pair]})
+        with store.atomic():
+            tournament.start_match(api.platform, row, pair, 0)
+        record, = pair["matches"]
+        waiting = store.get_match(record["id"])
+        assert waiting and waiting.status == "waiting_for_players" and waiting.game_version == 1
+
+        store.add_game_version(replace(game, version=2))
+        record["ready"] = players[:-1]
+        monkeypatch.setattr(api.platform, "_clock", lambda: record["ready_by"])
+        with store.atomic():
+            tournament.start_checked_in_match(api.platform, waiting, record)
+        started = store.get_match(waiting.id)
+        assert started and started.status == "ongoing" and started.game_version == 2
+        assert started.seats[-1].kind == "computer"
+    finally:
+        api.client.close()
+
+
 def test_rematch_requires_a_finished_match_and_an_original_player(api: Api) -> None:
     alice, bob, stranger = (
         api.new_user("alice"),

@@ -142,21 +142,24 @@ test.each(['awarded', 'cancelled'] as const)(
   },
 );
 
-test('the full bracket keeps the player’s branch when a computer-only semifinal is omitted', async () => {
+test.each(['playing', 'awarded'] as const)('the %s bracket keeps the player’s branch when a computer-only semifinal is omitted', async status => {
   const code = 'tic-tac-toe';
   const pair = (table_number: number, players: string[], winner: string|null) => ({
     table_number, players, winner, yours: players.includes('Alice'), done: true,
     computer_count: 2 - players.length, games: [{code: players[0], result: 'win', winner, computer_won: !winner}],
   });
-  const row = {id: 'a'.repeat(32), name: 'Tic-tac-toe', tier: 'regular', status: 'awarded',
-    table_size: 2, medium_bots: true, entered: true, minimum: 4, entry_tokens: 300, champion: 'Alice',
+  const playing = status === 'playing';
+  const row = {id: 'a'.repeat(32), name: 'Tic-tac-toe', tier: 'regular', status,
+    table_size: 2, medium_bots: true, entered: true, minimum: 4, entry_tokens: 300, champion: playing ? null : 'Alice',
     rounds: [
-      {start: '2026-12-23T17:00:00Z', pairs: [
-        pair(1, ['Bob', 'Carol'], null), pair(2, ['Dave', 'Eve'], null),
+      {start: '2026-12-23T17:00:00Z', final:false, pairs: [
+        pair(1, ['Bob'], null), pair(2, ['Dave'], null),
         pair(3, ['Frank', 'Grace'], 'Grace'), pair(4, ['Alice', 'Harry'], 'Alice'),
       ]},
-      {start: '2026-12-24T17:00:00Z', pairs: [pair(2, ['Grace', 'Alice'], 'Alice')]},
-      {start: '2026-12-25T17:00:00Z', pairs: [pair(1, ['Alice'], 'Alice')]},
+      {start: '2026-12-24T17:00:00Z', final:false, pairs: [playing
+        ? {...pair(2, ['Grace', 'Alice'], null), done:false, games:[]}
+        : pair(2, ['Grace', 'Alice'], 'Alice')]},
+      ...(playing ? [] : [{start: '2026-12-25T17:00:00Z', final:true, pairs: [pair(1, ['Alice'], 'Alice')]}]),
     ]};
   const context = {p: {baseUrl: 'https://portal.test', locale: 'en', network: true,
     actions: {request: async () => row}}} as unknown as AppContext;
@@ -170,7 +173,10 @@ test('the full bracket keeps the player’s branch when a computer-only semifina
   const semifinal = within(screen.getByTestId('tournament-round-2'));
   expect(semifinal.getByText(/^Pairing /)).toHaveTextContent('Pairing 2');
   expect(semifinal.getByText(/Grace vs. Alice/)).toBeVisible();
-  expect(within(screen.getByTestId('tournament-round-3')).getByText(/Alice vs. Computer/)).toBeVisible();
+  expect(semifinal.getByText('Round 2')).toBeVisible();
+  const final = within(screen.getByTestId('tournament-round-3'));
+  expect(final.getByText('Final')).toBeVisible();
+  expect(final.getByText(playing ? /Computer \(Medium\) vs\. Winner of pairing 2/ : /Alice vs. Computer/)).toBeVisible();
 });
 
 test('clearing notifications uses the existing native dialog and keeps the confirmed snapshot', async () => {

@@ -959,6 +959,32 @@ test('a suggestion previews one human move without saving or advancing the compu
     }finally{restore();}
   }
 });
+test('Daily Challenge practice sizes its roster from the fresh rules after a pinned preview', async () => {
+  browserStorage(true);
+  const preview = {id:'daily-roster', version:1, name:'Roster fixture', description:'', allowed_player_counts:[2],
+    declarative_ui:{format:'buildplay-ui', version:1, ui_code:'const gameUI = {};'},
+    server_code:`const game={
+      newMatch(ctx){return {state:{seats:ctx.players.length},turn:[ctx.players[0].id]};},
+      viewFor(state){return state;}
+    };`};
+  const restore = mockedFetch(url => {
+    if (url.pathname === '/games/daily-roster/versions/1') return preview;
+    if (url.pathname === '/games/daily-roster') return {...preview, version:2, allowed_player_counts:[3,4]};
+  });
+  try {
+    const store = new PortalStore(testRuntime());
+    await store.bootstrap('https://local.test');
+    const game = await store.actions.dailyChallengeGame(preview.id, preview.version);
+    assert.deepEqual(game.allowed_player_counts, [2]);
+    const dailySeed = {date:'2026-12-18', ranked:false};
+    const match = await store.actions.startPractice(game.id, {humans:1, computerDifficulty:'medium', dailySeed});
+    assert.equal(match.game_version, 2);
+    assert.deepEqual(match.players.map(player => player.kind), ['human','computer','computer']);
+    assert.equal(match.state.seats, 3);
+    assert.deepEqual(match.dailySeed, dailySeed);
+  } finally {restore();}
+});
+
 test('ranked Daily Challenge blocks hints while the computer still replies to player moves', async () => {
   browserStorage(true);const restore=mockedFetch();
   try {

@@ -158,17 +158,28 @@ function TournamentHistory({code,tier,edition,viewedId}:{
   </Card>;
 }
 
+function bracketTables(day:Day) {
+  return new Map(day.pairs.map((pair,index)=>[(pair.table_number??index+1)-1,pair]));
+}
+
 function fullBracket(rounds:Day[]):Day[] {
   const days=[...rounds];
-  while(days.length&&days[days.length-1].pairs.length>1){
-    const previous=days[days.length-1].pairs;
+  // A single visible table can still be a semifinal. Project the remaining
+  // rounds from the opening field, using the same slots as the branch order.
+  while(days.length){
+    const day=days[days.length-1];
+    const width=Math.floor(days[0].pairs.length/(2**(days.length-1)));
+    if(width<2)break;
+    const previous=bracketTables(day);
     const pairs:Pair[]=[];
-    for(let index=0;index+1<previous.length;index+=2){
-      const players=previous.slice(index,index+2).map((pair,slot)=>pair.winner||
-        copyText('Winner of pairing {v0}',{v0:index+slot+1}));
+    for(let index=0;index+1<width;index+=2){
+      const players=[index,index+1].map(slot=>{
+        const pair=previous.get(slot);
+        if(!pair&&day.final===false)return copyText('Computer (Medium)');
+        return pair?.winner||copyText('Winner of pairing {v0}',{v0:slot+1});
+      });
       pairs.push({players, winner:null,yours:false,games:[]});
     }
-    if(!pairs.length)break;
     days.push({start:'',pairs});
   }
   return days;
@@ -209,7 +220,7 @@ function BracketTree({rounds,counting,archived,children}:{
     {days.map((day,round)=>{
       const pitch=height*(2**round);
       const connects=round<days.length-1;
-      const pairs=new Map(day.pairs.map((pair,index)=>[(pair.table_number??index+1)-1,pair]));
+      const pairs=bracketTables(day);
       return <View key={round} testID={`tournament-round-${round+1}`} style={{width:260+(connects?connectorWidth:0)}}>
         <View style={{minHeight:88,gap:4}}>
           <Title small>{round===days.length-1?copyText('Final'):copyText('Round {v0}',{v0:round+1})}</Title>

@@ -897,8 +897,8 @@ def advance(platform, tournament_id):
 
 def start_checked_in_match(platform, match, record):
     ready = set(record["ready"])
-    game = platform._store.get_game_version(match.game_id, match.game_version)
-    if game is None or not game.server_code:
+    game = game_for_new_match(platform._store, match.game_id, len(match.seats))
+    if game is None:
         raise PairUnavailable("Tournament game version unavailable")
     seats = tuple(
         replace(seat, kind="computer", user_id=None) if entrant not in ready else seat

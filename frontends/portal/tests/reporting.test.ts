@@ -314,6 +314,15 @@ test('invite acceptance preserves known messages and reports only safe response 
     body=JSON.stringify({code:'insufficient_tokens',detail:'Un joueur n’a pas assez de jetons.'});
     await assert.rejects(api.request('POST',accept),error=>error instanceof InvitationStateConflict&&
       error.code==='insufficient_tokens'&&error.message==='Un joueur n’a pas assez de jetons.');
+    for(const [code,detail] of [
+      ['game_deleted','Le jeu a été supprimé.'],
+      ['multiplayer_not_supported','Cette version ne prend pas en charge le mode multijoueur.'],
+      ['unsupported_target_player_count','Ce nombre de joueurs n’est pas pris en charge.'],
+    ]){
+      body=JSON.stringify({code,detail});
+      await assert.rejects(api.request('POST',accept),error=>error instanceof InvitationStateConflict&&
+        error.code===code&&error.message===detail);
+    }
     assert.equal(reports.length,0);
 
     body=JSON.stringify({code:'private-unknown-code',detail:'private-response-body private-invite-proof'});
