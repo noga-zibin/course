@@ -25,7 +25,7 @@ async function request(action: 'save' | 'restore' | 'forget', headers: Record<st
       method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
       signal: controller.signal, headers: {'X-BuildPlay-Session': '1', ...headers},
     });
-    if (response.ok) return await response.json();
+    return {status: response.status, data: response.ok ? await response.json() : undefined};
   } finally { clearTimeout(timeout); }
 }
 
@@ -36,23 +36,34 @@ function enqueue<T>(run: () => Promise<T>) {
   return next;
 }
 
-// Undefined means recovery is inapplicable, deferred, or superseded.
-export async function backUpLogin(account: Account, base?: string, switching = false): Promise<boolean | undefined> {
+type BackupFailure = {
+  reason: 'storage' | 'timeout' | 'request' | 'http' | 'invalid_response';
+  status?: number;
+};
+
+// Only failures need a trace. Successful, deferred and superseded saves stay silent.
+export async function backUpLogin(account: Account, base?: string, switching = false): Promise<BackupFailure | undefined> {
   try {
     const cookie = browser(base);
     if (!cookie) return;
     const binding = (!switching && cookie.read()) ||
       Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
     cookie.write(binding);
-    if (cookie.read() !== binding) return false;
-    return await enqueue(async () => {
+    if (cookie.read() !== binding) return {reason: 'storage'};
+    return await enqueue<BackupFailure | undefined>(async () => {
       if (!navigator.onLine) return;
       const current = await getItem('game-platform.current-account.v1');
       if ((current && current !== account.id) || cookie.read() !== binding) return;
-      const result = await request('save', {'X-User-Id': account.id, 'X-User-Password': account.password});
-      if (cookie.read() === binding) return result?.saved === true;
+      try {
+        const {status, data} = await request('save', {'X-User-Id': account.id, 'X-User-Password': account.password});
+        if (cookie.read() !== binding || data?.saved === true) return;
+        return {reason: status >= 400 ? 'http' : 'invalid_response', status};
+      } catch (error) {
+        if (cookie.read() !== binding) return;
+        return {reason: error instanceof Error && error.name === 'AbortError' ? 'timeout' : 'request'};
+      }
     });
-  } catch { return false; }
+  } catch { return {reason: 'storage'}; }
 }
 
 export function forgetLogin(base?: string) {
@@ -69,7 +80,7 @@ export function forgetLogin(base?: string) {
 export async function recoverLogin(base?: string): Promise<Account | null> {
   const cookie = browser(base), binding = cookie?.read();
   if (!binding || !cookie || !navigator.onLine) return null;
-  const account = await request('restore');
+  const {data: account} = await request('restore');
   if (cookie.read() !== binding || !account || !account.id || !account.password) return null;
   return {...account, linked: account.linked_accounts ?? []};
 }

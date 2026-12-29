@@ -115,6 +115,8 @@ export function reportHttpError(method:string,url:string,status:number,response?
   const path=diagnosticPath(url);
   if(/^\/(?:bug-reports|client-errors|me\/consents)\/?$/.test(path))return;
   const verb=method.toUpperCase();
+  // The optional browser backup records its own diagnostic event without prompting for a report.
+  if(verb==='POST'&&path==='/auth/browser-session/save')return;
   let pathname=path;
   try {pathname=new URL(url,'https://buildplay.invalid').pathname;} catch {/* Fall back to the sanitized diagnostic path. */}
   // PortalApi owns these conflicts, including status-only events from a

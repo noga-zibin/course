@@ -954,10 +954,9 @@ export class PortalStore {
   private backUpCurrentLogin(account: Account, switching = false) {
     if (this.localOnly) return;
     const generation = this.generation;
-    void backUpLogin(account, this.state.baseUrl, switching).then(saved => {
-      if (saved === undefined || generation !== this.generation || this.state.account?.id !== account.id) return;
-      const browserRecoveryFailed = !saved;
-      if (browserRecoveryFailed !== Boolean(this.state.browserRecoveryFailed)) this.patch({browserRecoveryFailed});
+    void backUpLogin(account, this.state.baseUrl, switching).then(failure => {
+      if (!failure || generation !== this.generation || this.state.account?.id !== account.id) return;
+      recordDiagnosticEvent('browser_recovery_save_failed', failure);
     });
   }
   private async fetchAuth(early?:Promise<Record<string,unknown>|null>) {
@@ -1954,7 +1953,7 @@ export class PortalStore {
     this.data = emptyAccountData();
     this.patch({ ...initial(), ready, baseUrl, accounts, authConfig, account, accountGeneration: transition, locale, storageError, presentation, missingMatchWarning:undefined, matchRowCounts:undefined,
       network: !this.localOnly && isOnline(), selectedGameId: pendingGame?.id ?? null, selectedGameLoading: !!pendingGame,
-      matchLinkLoading: pendingMatch, browserRecoveryFailed: switching ? undefined : this.state.browserRecoveryFailed });
+      matchLinkLoading: pendingMatch });
     this.backUpCurrentLogin(account, switching);
     const guard = this.capture();
     try {
@@ -2033,7 +2032,7 @@ export class PortalStore {
     // Follow any older selection write; it must not resurrect another login.
     await this.writeSelection('visitor',guard).catch(warning);guard();const { ready, baseUrl, authConfig, locale,storageError,presentation } = this.state;
     this.unknownOnlineMoves.clear(); this.sendingMoves.clear(); this.retryingMatches.clear(); this.deletingMatches.clear();
-    this.data = emptyAccountData(); this.patch({ ...initial(), ready, baseUrl, accounts,authConfig, authConfigReady:true, locale,storageError, presentation, browserRecoveryFailed:undefined, missingMatchWarning:undefined, matchRowCounts:undefined, network: !this.localOnly && isOnline() }); await this.reloadData();guard();this.patch(cachedCarousels(this.data.responses, false));await this.refresh();guard();
+    this.data = emptyAccountData(); this.patch({ ...initial(), ready, baseUrl, accounts,authConfig, authConfigReady:true, locale,storageError, presentation, missingMatchWarning:undefined, matchRowCounts:undefined, network: !this.localOnly && isOnline() }); await this.reloadData();guard();this.patch(cachedCarousels(this.data.responses, false));await this.refresh();guard();
   }
   private async attribution(): Promise<MatchAttribution> {if(this.bootstrapPromise&&!this.state.ready)await this.bootstrapPromise;return newAccountAttribution(this.state.accounts);}
   private async signupAttribution():Promise<MatchAttribution> {

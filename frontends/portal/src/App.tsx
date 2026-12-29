@@ -991,7 +991,6 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
     {(notice || p.error || matchWarning) && <Notice error={notice!=='Call ended'} onDismiss={()=>{setNotice('');p.actions.clearError();}}>{notice || p.error || matchWarning}</Notice>}
     {statusMessage && <Notice role="status" onDismiss={()=>notifyStatus('')}>{statusMessage}</Notice>}
     {p.storageError && <Notice error>{p.storageError}</Notice>}
-    {p.browserRecoveryFailed && <Notice role="status">{copyText('You’re signed in. Browser recovery could not be saved.')}</Notice>}
     {appSession && p.ready && <AppLoginHandoff
       key={JSON.stringify([appSession, p.account?.id])}
       session={appSession}

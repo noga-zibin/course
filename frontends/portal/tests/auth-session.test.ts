@@ -353,6 +353,39 @@ test('an unavailable selection cannot restore a different saved login or undo lo
   } finally { f.restore(); }
 });
 
+function mockBrowserGlobals(globals: Record<string,unknown>) {
+  const descriptors=Object.keys(globals).map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)] as const);
+  for(const [key,value] of Object.entries(globals)){
+    Object.defineProperty(globalThis,key,{configurable:true,value});
+  }
+  return () => {
+    for(const [key,descriptor] of descriptors){
+      if(descriptor)Object.defineProperty(globalThis,key,descriptor);
+      else Reflect.deleteProperty(globalThis,key);
+    }
+  };
+}
+
+test('a rejected browser backup only traces the failure reason and status', async () => {
+  const f=fixture(url=>url.pathname==='/auth/browser-session/save'
+    ? new Response('private server detail',{status:403}) : undefined);
+  const restore=mockBrowserGlobals({
+    document:{cookie:'__Host-bp-browser=fixture'},location:new URL(base),navigator:{onLine:true},
+  });
+  try {
+    const store=new PortalStore(runtime);
+    await store.bootstrap(base);
+    await new Promise<void>(resolve=>setImmediate(resolve));
+    assert.equal(store.getSnapshot().account?.id,'alice');
+    const events=diagnosticSnapshot().events as {name:string;metadata:unknown}[];
+    assert.deepEqual(events.filter(event=>event.name==='browser_recovery_save_failed').map(event=>event.metadata),
+      [{reason:'http',status:403}]);
+  } finally {
+    restore();
+    f.restore();
+  }
+});
+
 for (const marker of [undefined,accountOverflowMarker]) test(
   `cookie recovery releases the write lock when the overflow read stalls (${marker?'existing marker':'missing marker'})`, async t => {
   t.mock.timers.enable({apis:['setTimeout']});
@@ -374,10 +407,7 @@ for (const marker of [undefined,accountOverflowMarker]) test(
     }}},
     indexedDB:{open:()=>{opens++;return {};}},
   };
-  const descriptors=Object.keys(globals).map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)] as const);
-  for(const [key,value] of Object.entries(globals)){
-    Object.defineProperty(globalThis,key,{configurable:true,value});
-  }
+  const restore=mockBrowserGlobals(globals);
   const flush=()=>new Promise<void>(resolve=>setImmediate(resolve));
   try {
     const recovery=assert.rejects(loadSavedLogin(base),/Saved account data did not respond/);
@@ -396,10 +426,7 @@ for (const marker of [undefined,accountOverflowMarker]) test(
     assert.equal(f.saved[CURRENT_KEY],undefined);
     assert.equal(f.saved[snapshotKey],marker);
   } finally {
-    for(const [key,descriptor] of descriptors){
-      if(descriptor)Object.defineProperty(globalThis,key,descriptor);
-      else Reflect.deleteProperty(globalThis,key);
-    }
+    restore();
     f.restore();
   }
 });

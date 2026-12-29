@@ -64,7 +64,6 @@ export interface PortalState {
   syncingSaves: boolean;
   saveSyncIssue: 'retry' | 'storage' | null;
   matchRowCounts?: MatchRowCounts;
-  browserRecoveryFailed?: boolean;
   missingMatchWarning?: {id: string; message: string};
   liveUpdates?: boolean;
   personalTournaments?: boolean;

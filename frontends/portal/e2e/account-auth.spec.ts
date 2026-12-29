@@ -1334,12 +1334,10 @@ test('saved Google login survives quota pressure and an empty first document on 
   await restarted.screenshot({path: info.outputPath('google-restored-profile.png')});
 });
 
-test('browser recovery failure leaves a successful guest sign-in active', async ({page},info) => {
+test('browser recovery failure stays silent after a successful guest sign-in', async ({page},info) => {
   await verifiedSignInFixtures(page, []);
   await page.route('**/auth/browser-session/save', route => route.fulfill({status:403}));
-  // The injected HTTP error can open consent over the account menu.
   const consent = page.getByRole('dialog', {name:'Send automatic error reports?', exact:true});
-  await page.addLocatorHandler(consent, () => consent.getByRole('button', {name:'Don’t send', exact:true}).click());
   await page.goto('/portal');
   const login = page.getByRole('dialog', {name:'Log in', exact:true});
   const guest = login.getByRole('button', {name:'Play as guest', exact:true});
@@ -1353,21 +1351,22 @@ test('browser recovery failure leaves a successful guest sign-in active', async 
   await expect(submit).toBeInViewport({ratio:1});
   await expect(submit).toBeEnabled();
   await page.screenshot({path:info.outputPath('guest-browser-recovery-setup.png')});
+  const backup = page.waitForResponse('**/auth/browser-session/save');
   await submit.click();
+  expect((await backup).status()).toBe(403);
   await expect(login).toHaveCount(0);
   const notice = page.getByText('You’re signed in. Browser recovery could not be saved.');
-  await expect(notice).toBeVisible();
   await checkDrawer(page, () => expect(page.getByRole('button', {name:'Account menu', exact:true})).toHaveAccessibleDescription('Recovery notice fixture'));
   await waitForAccountCatalog(page);
-  await expect(consent).toBeHidden();
-  await expect(notice).toBeInViewport({ratio:1});
-  await page.screenshot({path:info.outputPath('guest-browser-recovery-warning.png')});
+  await expect(consent).toHaveCount(0);
+  await expect(notice).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('guest-browser-recovery-silent.png')});
   await selectDrawerItem(page, 'account');
   await page.getByRole('button', {name:'Log out', exact:true}).click();
   await expect(login).toBeVisible();
   await expect(notice).toHaveCount(0);
   await expect(login.getByRole('button',{name:'Play as guest',exact:true})).toBeInViewport({ratio:1});
-  await page.screenshot({path:info.outputPath('guest-logout-after-recovery-warning.png')});
+  await page.screenshot({path:info.outputPath('guest-logout-after-recovery-failure.png')});
 });
 
 test('profile storage cleanup keeps login and cookie recovery survives local storage loss until logout',async({page,request,context},info)=>{
