@@ -27,6 +27,24 @@ test('bodyless reads restore the right account, locale and clock without reusing
   assert.deepEqual(sent,['0',tag,'0','0','0',null]);
 });
 
+test('only an unusable auth 204 gets one request without the version header', async () => {
+  const sent:(string|null)[] = [];
+  const a='a'.repeat(32), b='b'.repeat(32);
+  const empty=(version:string)=>new Response(null,{status:204,headers:{[VERSION]:version}});
+  const config=(version:string)=>Response.json({google_client_id:version},{headers:{[VERSION]:version}});
+  const replies=[empty(a),config(a),empty(a),empty(b),config(b),empty(a),empty(b)];
+  const api=new PortalApi('https://auth.test',()=> 'en',async (_url,init)=>{
+    sent.push(new Headers(init?.headers).get(VERSION));
+    return replies.shift()!;
+  });
+  const read=()=>api.request('GET','/auth/config');
+  assert.equal((await read()).google_client_id,a);
+  assert.equal((await read()).google_client_id,a);
+  assert.equal((await read()).google_client_id,b);
+  await assert.rejects(read(),/Invalid server response/);
+  assert.deepEqual(sent,['0',null,a,a,null,b,null]);
+});
+
 test('paced reads keep distinct versions even in an entirely empty batch',async()=>{
   const a='a'.repeat(32),b='b'.repeat(32);
   const base='https://batch.test';

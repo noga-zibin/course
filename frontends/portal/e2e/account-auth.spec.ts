@@ -922,7 +922,7 @@ test('iOS webview with no login config can still continue and recovers on a heal
   await verifiedSignInFixtures(page, []);
   await page.setViewportSize({width:375, height:580});
   await page.addInitScript(() => {
-    Object.defineProperty(navigator, 'userAgent', {value:'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1'});
+    Object.defineProperty(navigator, 'userAgent', {value:'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1 Dot/1.0'});
   });
   let recovered = false;
   await page.route('**/auth/config', route => recovered ? route.fallback() : route.fulfill({status:204}));
@@ -946,6 +946,26 @@ test('an empty provider response allows an explicit retry without reloading the 
   await page.goto('/');
   const retry = page.getByRole('button',{name:'Retry',exact:true});
   await expect(retry).toBeVisible();
+  recovered = true;
+  await retry.click();
+  await expect(page.getByRole('button',{name:'Test Google sign-in'})).toBeVisible();
+  await expect(retry).toHaveCount(0);
+});
+
+test('iOS webview with Safari identification retries missing login options in place', async ({page},info) => {
+  await verifiedSignInFixtures(page, []);
+  await page.setViewportSize({width:375,height:550});
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', {value:'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1'});
+  });
+  let recovered = false;
+  await page.route('**/auth/config', route => recovered ? route.fallback() : route.fulfill({status:204}));
+  await page.goto('/');
+  const retry = page.getByRole('button',{name:'Retry',exact:true});
+  await expect(retry).toBeInViewport({ratio:1});
+  await expect(page.getByRole('link',{name:/Google|Safari/})).toHaveCount(0);
+  await expect(page.getByTestId('portal-dialog-scroll').getByRole('button',{name:'Retry'})).toHaveCount(0);
+  await info.attach('Missing methods retry', {body:await page.screenshot(),contentType:'image/png'});
   recovered = true;
   await retry.click();
   await expect(page.getByRole('button',{name:'Test Google sign-in'})).toBeVisible();
@@ -985,6 +1005,81 @@ test('iOS webview tournament login hands off to one Google control on the same b
   await expect(handoff).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Copy link'})).toHaveCount(0);
   await info.attach('Tournament in Safari', {body:await page.screenshot(), contentType:'image/png'});
+});
+
+test('iOS webview shows the actual script hash only for a build check', async ({page},info) => {
+  await verifiedSignInFixtures(page, []);
+  const checks:string[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if(url.pathname==='/portal-entry.json') checks.push(url.search);
+  });
+  await page.goto('/portal');
+  await expect(page.getByRole('button',{name:'Test Google sign-in'})).toBeVisible();
+  await expect(page.getByTestId('login-build')).toHaveCount(0);
+  expect(checks).toEqual([]);
+  await page.goto('/portal?checkBuild=1&next=secret');
+  const src = await page.locator('script[data-portal-entry]').getAttribute('src');
+  const hash = /index-([a-f0-9]{32})\.js$/.exec(src!)![1];
+  const check = page.getByTestId('login-build');
+  await expect(check).toHaveText('BuildPlay · '+hash.slice(0,8)+' ✓');
+  expect(checks).toEqual(['?loginBuild='+hash]);
+  await info.attach('Verified login build', {body:await page.screenshot(),contentType:'image/png'});
+  await page.route('**/portal-entry.json?*',route=>route.fulfill({json:{scripts:['/static/app/different.js']}}));
+  await page.reload();
+  await expect(check).toHaveText('BuildPlay · '+hash.slice(0,8)+' ↻');
+});
+
+test('iOS webview recovers when Google silently inserts a hidden frame', async ({page},info) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator,'userAgent',{value:'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1'});
+    (window as any).google = {accounts:{id:{initialize(){},renderButton(holder:HTMLElement){
+      const frame = document.createElement('iframe');
+      frame.style.visibility='hidden';
+      holder.appendChild(frame);
+    }}}};
+  });
+  await page.route('**/auth/config',route=>route.fulfill({json:{google_client_id:'fixture'}}));
+  await page.goto('/portal');
+  await expect(page.getByRole('link',{name:'Continue with Google'})).toBeInViewport({ratio:1,timeout:12000});
+  await expect(page.getByRole('button',{name:'Copy link'})).toHaveCount(0);
+  await info.attach('Hidden frame recovery', {body:await page.screenshot(),contentType:'image/png'});
+});
+
+test('iOS webview Safari arrival retries a blocked Google script without another handoff', async ({page,request,baseURL},info) => {
+  const shell = await request.get('/portal');
+  await page.route(url=>url.pathname==='/tournament/tic-tac-toe',route=>route.fulfill({response:shell}));
+  await page.route(url=>url.pathname==='/tournaments/tic-tac-toe',route=>route.fulfill({json:{
+    id:'a'.repeat(32),code:'tic-tac-toe',name:'Test tournament',tier:'regular',status:'registration',
+    entrant_count:1,minimum:10,entry_tokens:0,rounds:[],
+  }}));
+  await page.route(url=>url.pathname==='/tournaments/tic-tac-toe/history',route=>route.fulfill({json:{items:[],next_cursor:null}}));
+  await page.route('**/auth/config',route=>route.fulfill({json:{google_client_id:'fixture',google_redirect_origins:[new URL(baseURL!).origin]}}));
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator,'userAgent',{value:'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1'});
+    const set=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(key,value){
+      if(key==='buildplay.google-redirect-intent')throw new DOMException('quota exceeded','QuotaExceededError');
+      set.call(this,key,value);
+    };
+  });
+  let loads=0;
+  await page.route('https://accounts.google.com/gsi/client**',route=>++loads===1?route.abort():route.fulfill({
+    contentType:'application/javascript',
+    body:`window.google={accounts:{id:{
+      initialize(options){if(!options.callback)throw new Error('Cannot redirect without tab storage');},
+      renderButton(holder){const button=document.createElement('button');button.textContent='Test Google sign-in';holder.appendChild(button);}
+    }}};`,
+  }));
+  await page.goto('/tournament/tic-tac-toe?tier=regular#signin=google');
+  const retry=page.getByRole('button',{name:'Retry',exact:true});
+  await expect(retry).toBeInViewport({ratio:1});
+  await expect(page.getByRole('link',{name:/Google|Safari/})).toHaveCount(0);
+  await info.attach('Blocked script retry', {body:await page.screenshot(),contentType:'image/png'});
+  await retry.click();
+  await expect(page.getByRole('button',{name:'Test Google sign-in'})).toBeInViewport({ratio:1});
+  await expect(retry).toHaveCount(0);
+  expect(loads).toBe(2);
 });
 
 test('iPhone Google sign-in returns to the same Portal URL and exchanges the tab proof', async ({page, request, baseURL}) => {

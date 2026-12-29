@@ -15,7 +15,7 @@ import * as WebBrowser from 'expo-web-browser';
 import {copyText,tokenCountLabel} from '../platform/i18n';
 import React, {useEffect, useRef, useState} from 'react';
 import {AccessibilityInfo, Animated, Image, Linking, Platform, Pressable, ScrollView, Text, View, useWindowDimensions} from 'react-native';
-import {Button, Card, Choices, Copy, Dialog, Field, Notice, Row, Title, colors} from './components';
+import {Button, Card, Choices, Copy, Dialog, Field, LoadingSpinner, Notice, Row, Title, colors} from './components';
 import {BugGlyph} from './BugGlyph';
 import {NavigationGlyph} from './NavigationGlyph';
 import {bugButtonLabel,openBugReport} from './bugControl';
@@ -23,7 +23,7 @@ import {THEME_OPTIONS} from './theme';
 import Svg,{Path} from 'react-native-svg';
 import {text,useApp} from './context';
 import GoogleLogin from './GoogleLogin';
-import {browserDestination, isIOSBrowser} from '../platform/google-browser';
+import {browserDestination, checkLoginBuild, embeddedIOSBrowser, isIOSBrowser, tournamentHandoff} from '../platform/google-browser';
 import {NotificationPreferences} from './Notifications';
 import {PrivacyDialog} from './PrivacyDialog';
 import {getLocales} from '../platform/i18n';
@@ -143,7 +143,21 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
   const deletion=accountDeletion(p.account,p.profile);
   const close=()=>{++revision.current;setConfirmDeletion(false);setConfirmLink(null);setApprovedLink(null);setPrivacy(false);onClose();};
   const openResource=(url:string)=>act(()=>Platform.OS!=='web'&&openPlayerUrl?openPlayerUrl(url):Linking.openURL(url));
+  const [buildCheck,setBuildCheck]=useState<Awaited<ReturnType<typeof checkLoginBuild>>>();
+  useEffect(()=>{
+    if(Platform.OS!=='web'||!visible||!signingIn||new URLSearchParams(location.search).get('checkBuild')!=='1')return;
+    let active=true;
+    void checkLoginBuild().then(result=>{if(active)setBuildCheck(result);}).catch(()=>{});
+    return ()=>{active=false;};
+  },[visible,signingIn]);
   const googleClientId=p.authConfig?.google_client_id;
+  const awaitingConfig=visible&&signingIn&&!p.authConfigReady&&!validAuthConfig(p.authConfig);
+  const [slowConfig,setSlowConfig]=useState(false);
+  useEffect(()=>{
+    if(!awaitingConfig){setSlowConfig(false);return;}
+    const timer=setTimeout(()=>setSlowConfig(true),4000);
+    return ()=>clearTimeout(timer);
+  },[awaitingConfig]);
   const [shown,setShown]=useState(false);
   useEffect(()=>{
     if(!visible)setShown(false);
@@ -348,10 +362,16 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
   // panel even if the provider request or scrollable body never loads.
   const safariUrl = Platform.OS === 'web' && visible && !p.account && !enteringLogin && isIOSBrowser()
     ? browserDestination(window.location.href, window.location.origin) : null;
-  const missingConfig = p.authConfigReady && !validAuthConfig(p.authConfig);
+  const missingConfig = (p.authConfigReady || slowConfig) && !validAuthConfig(p.authConfig);
+  const canHandoff = safariUrl && !tournamentHandoff && embeddedIOSBrowser(navigator.userAgent,
+    (navigator as Navigator & {standalone?: boolean}).standalone === true);
+  const recovery = !p.account && !enteringLogin && missingConfig && !canHandoff && <>
+    <Copy muted>{copyText('Verified login methods are unavailable right now.')}</Copy>
+    <Button secondary onPress={p.actions.retryLoginMethods}>{copyText('Retry')}</Button>
+  </>;
   // Never offer a second route next to a working provider. Remount on a
   // method change so a late prompt cannot finish an earlier attempt.
-  const googleButton = (googleClientId || (safariUrl && missingConfig)) ? <GoogleLogin
+  const googleButton = (googleClientId || (canHandoff && missingConfig)) ? <GoogleLogin
     key={`${epoch}:${selected??''}`}
     clientId={googleClientId || ''}
     browserUrl={safariUrl || undefined}
@@ -369,17 +389,17 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
   /> : null;
   // Keep the same native modal open when logout switches it to required login.
   return <Dialog key={Platform.OS==='web'&&required?'required-login':'account'} visible={visible} instant={required} onShow={()=>setShown(true)} scrollRef={loginScroll}
-    beforeBody={safariUrl && googleButton && <View style={providerGroup}>{googleButton}</View>}
+    beforeBody={safariUrl && (googleButton || recovery || awaitingConfig) && <View style={[providerGroup,{minHeight:44,flexShrink:0}]}>
+      {googleButton || recovery || <LoadingSpinner color={colors.accent}/>}
+    </View>}
     headerAction={required&&<Pressable accessibilityRole="button" accessibilityLabel={bugButtonLabel()}
       testID="bug-report-button" onPress={openBugReport}
       style={({pressed,focused}:any)=>({width:44,height:44,alignItems:'center',justifyContent:'center',borderRadius:8,
         outlineStyle:'solid',outlineWidth:0,backgroundColor:pressed?'#465572':focused?'#ffffff1a':'transparent'})}><BugGlyph/></Pressable>}
     title={pageLabels.account(!!p.account)} onClose={required?undefined:close}>
+    {buildCheck&&<Copy small muted testID="login-build">{'BuildPlay · '+buildCheck.hash+(buildCheck.current?' ✓':' ↻')}</Copy>}
     {(error||loginError)&&<Notice error>{error||loginError}</Notice>}
-    {!p.account && !enteringLogin && !safariUrl && missingConfig && <>
-      <Copy muted>{copyText('Verified login methods are unavailable right now.')}</Copy>
-      <Button secondary onPress={p.actions.retryLoginMethods}>{copyText('Retry')}</Button>
-    </>}
+    {!safariUrl && recovery}
     {verifiedOnly&&<Copy>{copyText('Sign in to see if you qualify for a free tournament entry under the one-time Facebook promotion.')}</Copy>}
     {!enteringLogin&&required&&<Row><Button secondary compact testID="login-language" label={languageLabel+': '+currentLanguage}
       icon={<NavigationGlyph kind={languagesOpen?'chevronUp':'chevronDown'} size={16}/>} expanded={languagesOpen} onPress={()=>setLanguagesOpen(!languagesOpen)}>{languageLabel} · {currentLanguage}</Button></Row>}

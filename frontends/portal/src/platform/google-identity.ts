@@ -8,12 +8,20 @@ export function loadGoogleIdentity(feature: 'id' | 'oauth2', language?: string):
     if (language) url.searchParams.set('hl', language);
     script.src = url.href;
     script.async = true;
-    script.onload = () => resolve();
-    script.onerror = () => {
+    const fail = () => {
+      clearTimeout(timer);
+      script.onload = script.onerror = null;
       loading = undefined;
       script.remove();
       reject(new Error('Could not load Google sign-in. Check your connection.'));
     };
+    const timer = setTimeout(fail, 6000);
+    script.onload = () => {
+      if (!(window as any).google?.accounts?.[feature]) return fail();
+      clearTimeout(timer);
+      resolve();
+    };
+    script.onerror = fail;
     document.head.appendChild(script);
   });
 }

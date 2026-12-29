@@ -1,5 +1,26 @@
 import {playerLink, tournamentPath} from '../core/links';
 
+// Read once before the router consumes the fragment. A Safari handoff
+// must offer an in-place retry if Google is also unavailable there.
+export const tournamentHandoff = typeof location !== 'undefined'
+  && location.pathname.startsWith('/tournament/') && location.hash === '#signin=google';
+
+// Opt-in check for a support link. Compare the executing document's entry
+// with the uncached release manifest. Send only the public asset hash.
+export async function checkLoginBuild() {
+  const script = document.querySelector<HTMLScriptElement>('script[data-portal-entry][src]');
+  if (!script) return;
+  const entry = new URL(script.src);
+  const hash = /^\/static\/app\/_expo\/static\/js\/web\/index-([0-9a-f]{32})\.js$/.exec(entry.pathname)?.[1];
+  if (!hash || entry.origin !== location.origin) return;
+  const response = await fetch('/portal-entry.json?loginBuild=' + hash, {
+    cache:'no-store', credentials:'omit', referrerPolicy:'no-referrer',
+  });
+  if (!response.ok) return;
+  const manifest = await response.json();
+  return {hash:hash.slice(0,8), current:Array.isArray(manifest.scripts) && manifest.scripts.includes(entry.pathname)};
+}
+
 export function isIOSBrowser() {
   return /iPhone|iPad|iPod/.test(navigator.userAgent)
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);

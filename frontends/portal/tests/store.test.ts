@@ -267,10 +267,10 @@ test('login refresh keeps verified methods across empty responses, reload and un
   const config = {google_client_id:'fixture', email_login_enabled:true};
   const version = 'a'.repeat(32);
   let reply = () => Response.json(config, {headers:{'X-BuildPlay-Version':version}});
-  let requestedVersion: string | null = null;
+  const requestedVersions: (string|null)[] = [];
   const restore = mockedFetch((url, init) => {
     if (url.pathname === '/auth/config') {
-      requestedVersion = new Headers(init.headers).get('X-BuildPlay-Version');
+      requestedVersions.push(new Headers(init.headers).get('X-BuildPlay-Version'));
       return reply();
     }
   });
@@ -287,8 +287,10 @@ test('login refresh keeps verified methods across empty responses, reload and un
       () => Response.json({google_client_id:42}),
     ]) {
       reply = bad;
+      requestedVersions.length = 0;
       await store.actions.refresh();
-      assert.equal(requestedVersion, version);
+      const unmatched = bad().status === 204 && !bad().headers.has('X-BuildPlay-Version');
+      assert.deepEqual(requestedVersions, unmatched ? [version, null] : [version]);
       assert.deepEqual(store.getSnapshot().authConfig, config);
     }
     const reopened = new PortalStore(testRuntime());
@@ -298,6 +300,33 @@ test('login refresh keeps verified methods across empty responses, reload and un
     await reopened.actions.refresh();
     assert.equal(reopened.getSnapshot().authConfig.email_login_enabled, false);
     assert.equal(reopened.getSnapshot().authConfig.google_client_id, '');
+  } finally { restore(); }
+});
+
+test('a failed device write cannot roll back the current login methods on refresh', async () => {
+  const saved = browserStorage();
+  const base = 'https://quota-login.test';
+  const repo = new AccountRepository(base);
+  const key = repo.key('visitor');
+  const set = (saved as any).setItem;
+  let writes = 0;
+  let response = () => Response.json({google_client_id:'old'});
+  const restore = mockedFetch(url => url.pathname === '/auth/config' ? response() : undefined);
+  try {
+    const store = new PortalStore(testRuntime());
+    await store.bootstrap(base);
+    assert.equal((await repo.read('visitor')).responses['/auth/config'].google_client_id, 'old');
+    (saved as any).setItem = (name:string,value:string) => {
+      if (name === key) { writes++; throw new DOMException('quota exceeded','QuotaExceededError'); }
+      set(name,value);
+    };
+    response = () => Response.json({google_client_id:'fresh'});
+    await store.actions.retryLoginMethods();
+    assert.ok(writes > 0);
+    assert.equal(store.getSnapshot().authConfig.google_client_id,'fresh');
+    response = () => new Response(null,{status:503});
+    await store.actions.retryLoginMethods();
+    assert.equal(store.getSnapshot().authConfig.google_client_id,'fresh');
   } finally { restore(); }
 });
 

@@ -966,11 +966,14 @@ export class PortalStore {
       const prefetched=await early;
       guard();
       const fromStartup = validAuthConfig(prefetched);
-      const authConfig = fromStartup ? prefetched : await this.read('/auth/config');
+      // A public provider list can be used before optional storage finishes.
+      // On failure retain the current selection, even if disk is older.
+      const authConfig = fromStartup ? prefetched : await this.read('/auth/config',false,undefined,false);
       guard();
-      // Older installs may already have cached an empty response.
-      this.patch(validAuthConfig(authConfig) ? {authConfig, authConfigReady:true} : {authConfigReady:true});
-      if(fromStartup)void this.cache('/auth/config',authConfig).catch(()=>{});
+      if (!validAuthConfig(authConfig)) { this.patch({authConfigReady:true}); return; }
+      this.patch({authConfig, authConfigReady:true});
+      const saving=this.cache('/auth/config',authConfig).catch(()=>{});
+      if (!fromStartup) await saving;
     } catch(error) {
       guard();this.patch({authConfigReady:true});throw error;
     }

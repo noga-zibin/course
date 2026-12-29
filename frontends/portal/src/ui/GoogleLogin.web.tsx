@@ -3,14 +3,14 @@ import React, {useEffect, useRef, useState} from 'react';
 import {Button, LoadingSpinner, Notice, colors, usePendingAction} from './components';
 import type {GoogleLoginProps} from './GoogleLogin';
 import {loadGoogleIdentity} from '../platform/google-identity';
-import {embeddedIOSBrowser} from '../platform/google-browser';
+import {embeddedIOSBrowser, tournamentHandoff} from '../platform/google-browser';
 import SafariLogin from './SafariLogin.web';
 import {googleRedirectUri, prepareGoogleRedirect} from '../platform/google-redirect';
 
 export default function GoogleLogin(props: GoogleLoginProps) {
   const [blocked, setBlocked] = useState(false);
   const url = props.browserUrl;
-  if (url && (!props.clientId || blocked || embeddedIOSBrowser(navigator.userAgent,
+  if (url && !tournamentHandoff && (!props.clientId || blocked || embeddedIOSBrowser(navigator.userAgent,
     (navigator as Navigator & {standalone?: boolean}).standalone === true))) {
     return <SafariLogin key={url} url={url}/>;
   }
@@ -35,24 +35,56 @@ function GoogleIdentityButton({clientId, locale, onToken, redirectOrigins, accou
     if (!container) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let observer: ResizeObserver | undefined;
+    let redirecting = false;
     const cancel = () => clearTimeout(timer);
+    const unavailable = () => {
+      if (!active) return;
+      active = false;
+      cancel();
+      observer?.disconnect();
+      container.replaceChildren();
+      if (browserUrl && !tournamentHandoff) onBlocked(true);
+      else setLoadError(copyText('Could not load Google sign-in. Check your connection.'));
+    };
+    // renderButton can return successfully with a hidden or empty frame.
+    // Recheck the actual control after layout, including when resuming a tab.
+    const verify = () => {
+      if (!active || document.hidden) return;
+      const visible = Array.from(container.querySelectorAll<HTMLElement>('iframe,button,[role="button"]')).some(node => {
+        const box = node.getBoundingClientRect();
+        if (box.width < 20 || box.height < 16) return false;
+        for (let el: HTMLElement | null = node; el; el = el.parentElement) {
+          const style = getComputedStyle(el);
+          if (style.visibility === 'hidden' || style.opacity === '0' || style.pointerEvents === 'none' && el === node) return false;
+          if (el === container) break;
+        }
+        return true;
+      });
+      if (redirecting || !visible) unavailable();
+    };
     const watch = () => {
       cancel();
-      if (browserUrl) timer = setTimeout(() => {
-        if (active && !document.hidden) onBlocked(true);
-      }, 6000);
+      if (browserUrl) timer = setTimeout(verify, 6000);
     };
-    // A Safari-like webview may block the script or ignore the redirect.
-    // Never switch the UI if the browser actually left for Google.
-    window.addEventListener('pagehide', cancel);
+    const resume = () => {
+      if (document.hidden) leaving();
+      else watch();
+    };
+    const leaving = () => { redirecting = false; cancel(); };
+    window.addEventListener('pagehide', leaving);
+    document.addEventListener('visibilitychange', resume);
     watch();
-    let observer: ResizeObserver | undefined;
     setRendered(false);
     setLoadError('');
     void loadGoogleIdentity('id', buttonLocale.replace('_', '-')).then(() => {
       if (!active) return;
       const google = (window as any).google.accounts.id;
-      const redirect = redirectUri ? prepareGoogleRedirect(accountId) : null;
+      // A redirect requires durable tab proof. If sessionStorage is
+      // unavailable, use Google's callback mode without weakening that check.
+      const redirect = (() => {
+        try { return redirectUri ? prepareGoogleRedirect(accountId) : null; } catch { return null; }
+      })();
       if (redirect) {
         google.initialize({client_id: clientId, ux_mode: 'redirect', login_uri: redirectUri, nonce: redirect.nonce});
       } else {
@@ -77,23 +109,20 @@ function GoogleIdentityButton({clientId, locale, onToken, redirectOrigins, accou
         google.renderButton(container, {
           theme: 'filled_black', size: 'large', text: 'continue_with', logo_alignment: 'left',
           width, locale: buttonLocale,
-          ...(redirect ? {click_listener: () => { redirect.rememberClick(); watch(); }} : {}),
+          ...(redirect ? {click_listener: () => { redirecting = true; watch(); redirect.rememberClick(); }} : {}),
         });
-        cancel();
+        if (!redirecting) watch();
         setRendered(true);
       };
       render();
       observer = new ResizeObserver(render);
       observer.observe(container);
-    }).catch((error: Error) => {
-      if (!active) return;
-      if (browserUrl) onBlocked(true);
-      else setLoadError(copyText(error.message));
-    });
+    }).catch(unavailable);
     return () => {
       active = false;
       cancel();
-      window.removeEventListener('pagehide', cancel);
+      window.removeEventListener('pagehide', leaving);
+      document.removeEventListener('visibilitychange', resume);
       observer?.disconnect();
       container.replaceChildren();
     };

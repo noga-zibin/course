@@ -180,7 +180,7 @@ export function DialogContent({title,children,onClose,wide,compact,avoidKeyboard
       {scrollBody&&drawer?<DrawerBody footer={drawerFooter}>{children}</DrawerBody>:scrollBody
         // Extend the web scroll viewport around focus outlines without moving the controls.
         ? <PagedScrollView ref={scrollRef} testID={web?'portal-dialog-scroll':undefined} keyboardShouldPersistTaps="handled"
-            style={[web&&{marginStart:-4},footer?{minHeight:0,flexShrink:1}:undefined]}
+            style={[web&&{marginStart:-4},web&&!!beforeBody&&{flexBasis:'auto',minHeight:64},footer?{minHeight:0,flexShrink:1}:undefined]}
             contentContainerStyle={{gap:18,paddingBottom:10,paddingStart:web?4:undefined,paddingEnd:web?8:undefined}}>
             {children}
           </PagedScrollView>

@@ -105,7 +105,19 @@ export class PortalApi {
       if (key) headers[VERSION] = saved?.version ?? '0';
       const fetcher = this.fetcher;
       fetchStarted=performance.now();
-      const response = await pacedFetch(fetcher, this.baseUrl, path, { method, headers, body: payload, signal: controller.signal, cache: 'no-store' }, priority, watchRetry);
+      const send = (requestHeaders: Record<string, string>) => pacedFetch(fetcher, this.baseUrl, path,
+        {method, headers:requestHeaders, body:payload, signal:controller.signal, cache:'no-store'}, priority, watchRetry);
+      let response = await send(headers);
+      let canReuse = true;
+      if (method === 'GET' && path === '/auth/config' && response.status === 204) {
+        // Only validated 200s enter this cache. An unmatched 204 cannot
+        // supply login methods. Retry once within the original timeout.
+        canReuse = !!saved && response.headers.get(VERSION) === saved.version;
+        if (!canReuse) {
+          const {[VERSION]: _validator, ...unconditional} = headers;
+          response = await send(unconditional);
+        }
+      }
       responseResolved=performance.now();
       const invitationAction=invitationConflictAction(method,new URL(path,'https://buildplay.invalid').pathname,response.status);
       let invitationResponseClass:InviteAcceptResponseClass|undefined;
@@ -125,7 +137,7 @@ export class PortalApi {
         serverTiming:invitationAction?undefined:response.headers.get('server-timing')?.slice(0,300)});
       if (gameplay && admissionBusy(response)) throw new GameplayBusyError(response.status,retryAfterMs(response));
       const version = response.headers.get(VERSION);
-      const unchanged = response.status === 204 && saved && version === saved.version;
+      const unchanged = canReuse && response.status === 204 && saved && version === saved.version;
       try {
         value = unchanged ? JSON.parse(saved.text) : text ? JSON.parse(text) : null;
         // A version-matched 204 reuses saved JSON. Reject other empty
