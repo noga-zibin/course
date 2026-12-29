@@ -440,6 +440,10 @@ test('the address bar shares a multiplayer lobby and keeps the same link after p
     await page.screenshot({path:info.outputPath('shared-lobby-guest-joined-alert.png')});
     await alert.getByRole('button',{name:'Dismiss',exact:true}).click();
     await expect(alert).toHaveCount(0);
+    const opponentTitle=waiting.getByRole('heading');
+    await expect(opponentTitle).toContainText(guest.display_name,{timeout:15000});
+    await showFully(opponentTitle);
+    await page.screenshot({path:info.outputPath('shared-lobby-joined-opponent.png')});
     await joined.reload().then(playable);
     await expect(joined.getByTestId('game-stage')).toBeVisible();
     await expect(joined.getByRole('button',{name:'Cell 1',exact:true})).toBeInViewport({ratio:1});

@@ -726,6 +726,10 @@ export class PortalStore {
     guard();
     this.offlineDownloadAfter = 0;
     await this.startOfflineDownloads();
+    guard();
+    // The index can add a new opponent before the board is cached. Offline
+    // downloads only fetch profiles for the boards they actually download.
+    await this.loadProfiles().catch(() => {});
   }
   /** Downloads use the same account-scoped cache and pending-action guards as
    * opening a match, without changing the selected screen or blocking it. */
