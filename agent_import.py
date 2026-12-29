@@ -322,6 +322,10 @@ def merge_update(game, patch, *, preserve_translations=False):
     supplied = patch.model_dump(exclude_unset=True)
     if 'match_display' in supplied and patch.match_display is not None:
         supplied['match_display'] = patch.match_display.to_storage()
+    if 'walkthrough' in supplied and patch.walkthrough is not None:
+        # A full candidate can omit the null move on a narration-only step.
+        # Compare both walkthroughs with their defaults restored.
+        supplied['walkthrough'] = patch.walkthrough.model_dump()
     if 'cover' in supplied:
         if 'images' in supplied:
             raise InvalidRequestError('Supply either cover or images')

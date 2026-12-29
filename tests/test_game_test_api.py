@@ -839,7 +839,8 @@ def test_deferred_build_records_a_game_version_only_when_it_publishes(api, monke
     patch = agent_import.GameUpdate.model_validate({"description": game.description + " Play again."} if changed else {})
     body, _ = agent_import.merge_update(game, patch, preserve_translations=True)
     receipt = api.ok("POST", "/game-test/submissions", json={
-        "game_name": body.name, "body": body.model_dump(), "build_id": build_id, "defer_publication": True,
+        "game_name": body.name, "body": body.model_dump(exclude_none=True),
+        "build_id": build_id, "defer_publication": True,
     })
     submission_id = receipt["submission_id"]
     jobs.update(job, stage="play_tests", submission_id=submission_id, reviewed_hash=receipt["inputs_hash"],
@@ -850,6 +851,12 @@ def test_deferred_build_records_a_game_version_only_when_it_publishes(api, monke
         "submission_id": submission_id, "inputs_hash": receipt["inputs_hash"],
     })
     assert published["status"] == "published"
+    saved_game = platform.find_game_by_id(game.id)
+    assert saved_game is not None
+    assert saved_game.version == published["version"] == game.version
+    assert saved_game.description == body.description
+    if not changed:
+        assert saved_game.updated_at == game.updated_at
     # Finalize after reclaiming the already-recorded publication, as on worker restart.
     active = store.raw_get(jobs.ref(build_id))
     assert active is not None
@@ -861,7 +868,7 @@ def test_deferred_build_records_a_game_version_only_when_it_publishes(api, monke
     result = jobs.poll(build_id, version)
     assert result["version"] == version
     assert result["game_id"] == game.id
-    assert result["published_game_version"] == (published["version"] if changed else None)
+    assert result["published_game_version"] == (saved_game.version if changed else None)
 
     api.ok("POST", f"/me/feedback/{build_id}/messages", as_user=reporter,
            json={"id": "retry-build", "text": "Please try one more update."})
