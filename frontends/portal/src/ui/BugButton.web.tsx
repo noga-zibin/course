@@ -70,7 +70,15 @@ function FullscreenControls({frame,travel,pending,children}:{
   const rightSpace=travel.x-point.x;
   const leftSpace=point.x;
   const placeOnRight=rightSpace>=leftSpace;
-  const availableSpace=Math.max(rightSpace,leftSpace);
+  // On phones the status beside the pair can obscure the centered game
+  // action. Use the nearer edge of the pair and grow toward free space.
+  const stack=travel.x<560&&travel.y>=54;
+  const availableSpace=Math.max(rightSpace,leftSpace)+(stack?Number(frame.width):0);
+  const pendingPosition:React.CSSProperties=stack
+    ? {...(point.y<=travel.y/2?{top:'calc(100% + 6px)'}:{bottom:'calc(100% + 6px)'}),
+       ...(placeOnRight?{left:0}:{right:0})}
+    : {top:'50%',transform:'translateY(-50%)',
+       ...(placeOnRight?{left:'calc(100% + 6px)'}:{right:'calc(100% + 6px)'})};
   const drag=useRef<{id:number;start:BugPoint;origin:BugPoint;button:HTMLButtonElement|null;moved:boolean}|null>(null);
   const suppressClick=useRef(false);
   const pair=useRef<HTMLDivElement>(null);
@@ -121,8 +129,7 @@ function FullscreenControls({frame,travel,pending,children}:{
       if(suppressClick.current&&event.detail!==0){event.preventDefault();event.stopPropagation();}
     }}>
     {children}
-    {pending&&<div style={{position:'absolute',top:'50%',transform:'translateY(-50%)',
-      ...(placeOnRight?{left:'calc(100% + 6px)'}:{right:'calc(100% + 6px)'}),
+    {pending&&<div style={{position:'absolute',...pendingPosition,
       display:'flex',width:'max-content',maxWidth:Math.max(0,availableSpace-6),boxSizing:'border-box',padding:'4px 8px',
       borderRadius:6,background:'#171c2a',overflow:'hidden',pointerEvents:'none'}}>
       <BoardInputPending compact={availableSpace<150}/>
