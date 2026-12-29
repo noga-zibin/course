@@ -21,6 +21,62 @@ def _api_for(store, previous=None):
     return api
 
 
+def test_query_merge_preserves_the_used_tournament_waiver_and_first_group(monkeypatch):
+    from cryptography.fernet import Fernet
+
+    from game_platform import app_content, tournament, tournament_campaign
+    from game_platform.models import LinkedAccount
+
+    store = query_store()
+    store.raw_put(store.collection("meta").document("account_lookups"), {"ready": True})
+    api = _api_for(store)
+    platform = api.platform
+    assert isinstance(platform, ScalablePlatform)
+    try:
+        game = platform.get_game(api.new_game(owner=api.new_user("Host"), allowed_player_counts=(2,)))
+        assert game.game_code
+        monkeypatch.setenv("BUILDPLAY_TOURNAMENT_PRIZE_KEY", Fernet.generate_key().decode())
+        edition = tournament.open_tournament(platform, game, game.game_code, tournament.OpenTournament(
+            rules="Play fairly and accept the tournament rules.", allow_pending_prize=True,
+        ))["id"]
+        monkeypatch.setattr(app_content, "tournaments", app_content.TournamentSettings(
+            facebook_promotions={game.game_code: edition},
+        ))
+        path = f"/tournaments/{game.game_code}"
+
+        def visit(group):
+            user = platform.create_user(display_name=group, linked_accounts=(
+                LinkedAccount(kind="email", identifier=group + "@example.test", linked_at=platform.now()),
+            ))
+            api.passwords_by_user_id[user.id] = user.password
+            api.ok("POST", path + "/facebook-visit", as_user=user.id, json={"facebook_group": group})
+            return user
+
+        source = visit("First")
+        api.ok("POST", path + "/enter", as_user=source.id, json={
+            "tournament_id": edition, "entry_tokens": 0, "accept_rules": True,
+        })
+        target = visit("Later")
+        merged = platform.merge_users(caller_id=source.id, from_user_id=source.id,
+                                      into_user_id=target.id, into_password=target.password)
+        assert merged.id == target.id
+        entered = api.ok("GET", path, as_user=target.id)
+        left = api.ok("POST", path + "/leave", as_user=target.id, json={
+            "tournament_id": edition, "entry_id": entered["withdrawal_entry_id"],
+        })
+        assert left["facebook_waiver_used"] and not left["facebook_waiver_available"]
+        assert left["entry_tokens"] == 300
+        cold = QueryStore(store.client, namespace=store.namespace)
+        replaced = cold.get_user(source.id)
+        assert replaced is not None and not replaced.tournament_campaign_visits
+        assert tournament_campaign.report(cold, edition)["groups"] == [{
+            "facebook_group": "First", "verified_accounts": 1, "registrations": 1, "free_entries": 1,
+        }]
+    finally:
+        platform.close_workers()
+        api.client.close()
+
+
 def test_legacy_regular_review_keeps_the_refund_job_when_the_winner_is_unavailable():
     from dataclasses import replace
 

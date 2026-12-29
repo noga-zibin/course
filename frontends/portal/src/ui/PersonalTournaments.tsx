@@ -6,7 +6,7 @@ import {copyText} from '../platform/i18n';
 import {formatActivityTimestamp} from './activity-timestamp';
 import {Button, Card, colors, Copy, Notice, Row, Title} from './components';
 import {useApp, type Portal} from './context';
-import {checkInTournamentMatch, FirstRoundNotice, tierName, tournamentEndpoint, tournamentStatus, TournamentElimination, TournamentWithdrawalDialog} from './Tournament';
+import {checkInTournamentMatch, FirstRoundNotice, tierName, tournamentEndpoint, tournamentStatus, TournamentElimination, TournamentWithdrawalDialog, withdrawalMessage} from './Tournament';
 import {startTime,TournamentMatchStart,TournamentStart,type UpcomingTournamentMatch} from './TournamentStart';
 import {foreground} from './useLiveUpdates';
 
@@ -225,7 +225,7 @@ function TournamentCard({row,past,onOpenMatch,onLeave,leaving,data}:{row:Persona
   return <Card testID={`my-tournament-${row.id}`} style={{gap:8}}>
     <Title small>{row.name} · {tierName(row.tier,row.tier_name)}</Title>
     <Copy>{tournamentStatus(row.status)} · {copyText('{v0} entered',{v0:row.entrant_count})}</Copy>
-    <FirstRoundNotice finalized={row.first_round_finalized} bye={row.first_round_bye}
+    <FirstRoundNotice finalized={row.first_round_finalized} bye={row.first_round_bye} mediumBots={row.medium_bots}
       scheduled={row.status==='scheduled'} start={row.start}/>
     {row.eliminated_round&&<TournamentElimination round={row.eliminated_round}/>}
     {past&&row.start?<Copy>{copyText('First matches: {v0}',{v0:formatActivityTimestamp(row.start,p.locale)})}</Copy>
@@ -254,7 +254,7 @@ function TournamentCard({row,past,onOpenMatch,onLeave,leaving,data}:{row:Persona
         {copyText(canCheckIn?'I’m ready':'Open match')}</Button>}
       <Button compact secondary={!!current||past} onPress={open}>{copyText(row.eliminated_round?'View bracket':'Tournament details')}</Button>
       {onLeave&&<Button compact secondary disabled={!p.network||leaving} onPress={onLeave}>
-        {copyText('Leave tournament and refund {v0} tokens',{v0:row.entry_tokens})}
+        {row.entry_tokens>0?copyText('Leave tournament and refund {v0} tokens',{v0:row.entry_tokens}):copyText('Leave tournament')}
       </Button>}
     </Row>
     {[...matches].reverse().map(match=><TournamentMatchRow key={match.id} match={match} onOpen={onOpenMatch}/>)}
@@ -283,7 +283,7 @@ export function ActiveTournaments({data,onOpenMatch}:{data:PersonalTournaments;o
         tournament_id:row.id,entry_id:row.withdrawal_entry_id,
       },'inline');
       setLeft({id:row.id,entry:row.withdrawal_entry_id});
-      notifyStatus(copyText('You left the tournament. Your entry fee was refunded.'));
+      notifyStatus(withdrawalMessage(row.entry_tokens));
       void p.actions.refreshProfile().catch(()=>{});
     }catch(reason){
       setError(reason instanceof Error?reason.message:String(reason));

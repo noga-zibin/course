@@ -142,7 +142,8 @@ def test_private_prompts_responses_and_confirmations_are_not_logged():
     from game_platform.observability import _omit_request_bodies
     for path in ("/personal-agent", "/personal-agent/decision", "/users/me/safety-reports",
                  "/users/me/safety-reports/", "/me/consents", "/me/consents/",
-                 "/admin/tournaments/gift-cards", "/messenger/rooms/example"):
+                 "/admin/tournaments/gift-cards", "/messenger/rooms/example",
+                 "/tournaments/tic-tac-toe/facebook-visit", "/admin/tournament-promotions/" + "a" * 32):
         assert _omit_request_bodies({"path": path})
         assert _omit_request_bodies({"path": "/api" + path, "root_path": "/api"})
 

@@ -10,6 +10,7 @@ import {CosmeticName} from '../../src/ui/CosmeticName';
 import {LoadingSpinner} from '../../src/ui/LoadingSpinner';
 import {NotificationInbox} from '../../src/ui/Notifications';
 import {TournamentPage} from '../../src/ui/Tournament';
+import {ActiveTournaments, type PersonalTournaments} from '../../src/ui/PersonalTournaments';
 import {Context, type AppContext} from '../../src/ui/context';
 import {GameDetail} from '../../src/ui/screens';
 
@@ -58,6 +59,44 @@ test('Choices exposes the current selection and reports the selected value', asy
   expect(screen.getByRole('button', {name: 'Sound: Off', selected: true})).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', {name: 'Sound: On', selected: false}));
   expect(choose).toHaveBeenCalledWith(1);
+});
+
+test.each(['details', 'matches'] as const)('leaving a free tournament from %s never promises a refund', async surface => {
+  const code = 'tic-tac-toe';
+  const row = {id: 'a'.repeat(32), code, name: 'Tic-tac-toe', tier: 'gift_card', status: 'registration',
+    minimum: 64, capacity: 64, entrant_count: 1, entered: true, entry_tokens: 0, standard_entry_tokens: 400,
+    facebook_waiver_used: true, withdrawal_entry_id: 'b'.repeat(32), matches: []};
+  const request = jest.fn(async (method: string, _path: string, _body: unknown, _mode: string) => method === 'GET' ? row :
+    {...row, entered: false, withdrawal_entry_id: null, entry_tokens: 400});
+  const notifyStatus = jest.fn();
+  const context = {notifyStatus, p: {baseUrl: 'https://portal.test', locale: 'en', network: true,
+    actions: {request, refreshProfile: async () => {}}}} as unknown as AppContext;
+  const data = {active: [row], refresh: jest.fn()} as unknown as PersonalTournaments;
+  await render(<Context.Provider value={context}>
+    {surface === 'details'
+      ? <TournamentPage target={{kind:'tournament', id:code}} watch={jest.fn()} onChange={jest.fn()}/>
+      : <ActiveTournaments data={data} onOpenMatch={jest.fn()}/>}
+  </Context.Provider>);
+  const leave = {name: 'Leave tournament'};
+  await fireEvent.press(await screen.findByRole('button', leave));
+  expect(screen.getByText('Leave this tournament?')).toBeVisible();
+  expect(screen.queryByText(/will refund|refund 0 tokens/i)).toBeNull();
+  await fireEvent.press(screen.getAllByRole('button', leave).at(-1)!);
+  await waitFor(() => expect(notifyStatus).toHaveBeenCalledWith('You left the tournament.'));
+  expect(request).toHaveBeenCalledWith('POST', '/tournaments/tic-tac-toe/leave',
+    {tournament_id: row.id, entry_id: row.withdrawal_entry_id}, 'inline');
+});
+
+test('scheduled entrants know they will play Round 1 before computer pairings are drawn', async () => {
+  const row = {id: 'a'.repeat(32), name: 'Tic-tac-toe', tier: 'regular', status: 'scheduled',
+    entered: true, medium_bots: true, rounds: [], minimum: 4, entrant_count: 5, entry_tokens: 300};
+  const context = {p: {baseUrl: 'https://portal.test', locale: 'en', network: true,
+    actions: {request: async () => row}}} as unknown as AppContext;
+  await render(<Context.Provider value={context}>
+    <TournamentPage target={{kind:'tournament', id:'tic-tac-toe', tier:'regular'}} watch={jest.fn()} onChange={jest.fn()}/>
+  </Context.Provider>);
+  expect(await screen.findByText('You’re playing in Round 1.')).toBeVisible();
+  expect(screen.queryByText(/it could change whether you play/)).toBeNull();
 });
 
 test.each(['retry a failed first page', 'browse without a current edition'] as const)(

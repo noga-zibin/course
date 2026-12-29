@@ -6,6 +6,7 @@ import App from '../../src/App';
 import {usePortal} from '../../src/core';
 import {BugButton} from '../../src/ui/BugButton';
 import {warmSiteAfterLogin} from '../../src/ui/destinations';
+import {Context, type AppContext} from '../../src/ui/context';
 
 const mockCatalog=jest.fn(()=>null);
 const mockLoadCatalog=jest.fn();
@@ -42,7 +43,7 @@ jest.mock('../../src/ui/DailyPanel', () => ({}));
 
 // App loads this module when the login UI first becomes visible. Compile its
 // dependencies during Jest setup so the test clock measures the interactions.
-jest.requireActual('../../src/ui/AccountDialog');
+const {AccountDialog} = jest.requireActual<typeof import('../../src/ui/AccountDialog')>('../../src/ui/AccountDialog');
 // The Jest native driver does not run opacity animations. Exercise the
 // reduced-motion path here and the animated forms in device captures.
 jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
@@ -89,6 +90,16 @@ test('native launch and logout show only required login until a player session e
   expect(screen.getByText('Log in')).toBeVisible();
   expect(mockCatalog).not.toHaveBeenCalled();
   expect(BugButton).not.toHaveBeenCalled();
+});
+
+test('promotion login waits for a verified account before quoting a tournament fee', async () => {
+  const context = {p: {...state, ready: true}} as unknown as AppContext;
+  await render(<Context.Provider value={context}>
+    <AccountDialog visible required verifiedOnly onClose={jest.fn()}/>
+  </Context.Provider>);
+  expect(screen.getByText(/Facebook/)).toBeVisible();
+  expect(screen.queryByText(/\d+-token tournament entry fee/)).toBeNull();
+  expect(screen.queryByRole('button', {name: 'Play as guest'})).toBeNull();
 });
 
 test('a login form replaces the providers and saved accounts until the player switches methods', async () => {

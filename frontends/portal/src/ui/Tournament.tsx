@@ -286,13 +286,17 @@ export function TournamentWithdrawalDialog({tournament,online,onStay,onLeave}:{
   </Dialog>;
 }
 
-export function FirstRoundNotice({finalized,bye,scheduled,start}:{
-  finalized?:boolean;bye?:boolean;scheduled:boolean;start?:string|null;
+export function withdrawalMessage(fee:number) {
+  return fee>0?copyText('You left the tournament. Your entry fee was refunded.'):copyText('You left the tournament.');
+}
+
+export function FirstRoundNotice({finalized,bye,scheduled,start,mediumBots}:{
+  finalized?:boolean;bye?:boolean;scheduled:boolean;start?:string|null;mediumBots?:boolean;
 }) {
   if(bye&&start&&Date.parse(start)<=Date.now())return <Copy>{copyText('You skipped Round 1 with a bye.')}</Copy>;
   if(bye&&scheduled)return <Copy>{copyText('You skip the first round and play your first match in Round 2.')}</Copy>;
   if(!scheduled)return null;
-  return <Copy>{copyText(finalized?'You’re playing in Round 1.':
+  return <Copy>{copyText(mediumBots||finalized?'You’re playing in Round 1.':
     'If more players join, it could change whether you play in Round 1. You’ll know for sure when the bracket is finalized one hour before the tournament starts.')}</Copy>;
 }
 
@@ -393,7 +397,7 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
       setConfirm(false);
       onChange();
       void p.actions.refreshProfile().catch(()=>{});
-      notifyStatus(copyText('You left the tournament. Your entry fee was refunded.'));
+      notifyStatus(withdrawalMessage(row.entry_tokens));
     }catch(reason){
       setError(reason instanceof Error?reason.message:String(reason));
     }finally{
@@ -483,7 +487,7 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
       </>}
       {row&&<Copy accessibilityLiveRegion="polite">{tournamentStatus(row.status)}
         {row.entrant_count!=null?' · '+copyText('{v0} entered',{v0:row.entrant_count}):''}</Copy>}
-      {row?.entered&&<FirstRoundNotice finalized={Boolean(row.rounds?.length)} bye={firstRoundBye}
+      {row?.entered&&<FirstRoundNotice finalized={Boolean(row.rounds?.length)} bye={firstRoundBye} mediumBots={mediumBots}
         scheduled={row.status==='scheduled'} start={row.start}/>}
       {row?.eliminated_round&&<TournamentElimination round={row.eliminated_round}/>}
       {nextMatch?<TournamentMatchStart match={nextMatch} locale={p.locale}/>:summaryStart&&<TournamentStart startsAt={summaryStart} locale={p.locale}

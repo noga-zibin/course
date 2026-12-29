@@ -46,6 +46,7 @@ from game_platform.models import TokenMovement, merge_sharing_consents, merge_us
 from game_platform.query_store import MOVE_ADAPTER
 from game_platform.ratings import merge_ratings
 from game_platform.store import transfer_game_vote
+from game_platform.tournament_campaign import merge_visits
 
 MERGE_STAGES = (
     "check_matches",
@@ -516,6 +517,8 @@ def _merge_finalize(store, job, *, today=None):
         linked_accounts=(*into.linked_accounts, *moved),
         replaced_user_ids=_dedupe((*into.replaced_user_ids, *absorbed)),
         saved_game_ids=_dedupe((*into.saved_game_ids, *source.saved_game_ids)),
+        tournament_campaign_visits=merge_visits(into.tournament_campaign_visits,
+                                                source.tournament_campaign_visits),
         badge_dates={**source.badge_dates, **into.badge_dates},
         created_game_ids=_dedupe((*into.created_game_ids, *source.created_game_ids)),
         showcased_badges=_dedupe((*into.showcased_badges, *source.showcased_badges))[:3],
@@ -541,6 +544,7 @@ def _merge_finalize(store, job, *, today=None):
                 replaced_by_user_id=into.id,
                 created_game_ids=(),
                 linked_accounts=(),
+                tournament_campaign_visits={},
                 replaced_user_ids=(),
                 token_balance=0,
                 unminted_reward_tokens=0,
