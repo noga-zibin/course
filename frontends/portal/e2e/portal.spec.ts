@@ -1490,9 +1490,14 @@ test('short invitation starts the match after guest sign-in and lets the guest m
   const owner=await account(request,'Invite host'),created=await game(request,`Shared invite ${Date.now()}`),headers={'X-User-Id':owner.id,'X-User-Password':owner.password};
   const response=await request.post('/matches',{headers,data:{game_id:created.id}});expect(response.ok()).toBeTruthy();const match=await response.json();
   expect(match.invite_code).toMatch(/^[a-z]{4}$/);
-  await page.goto(`/match/${match.invite_code}`);await expect(page.getByRole('dialog',{name:'Log in',exact:true})).toBeVisible();
+  const login=page.getByRole('dialog',{name:'Log in',exact:true});
+  const guest=login.getByRole('button',{name:'Play as guest',exact:true});
+  await page.goto(`/match/${match.invite_code}`).then(async()=>{
+    await expect(login).toBeVisible();
+    await expect(guest).toBeInViewport({ratio:1});
+  });
   await expect(page.getByRole('textbox',{name:/Invite link|Player code or ID|Open a match or invite link/})).toHaveCount(0);
-  await page.getByRole('button',{name:'Play as guest',exact:true}).click();
+  await guest.click();
   await page.getByRole('textbox',{name:/Your name|Display name/}).fill('Invited guest');
   let release!:()=>void;
   const acceptance=new Promise<void>(resolve=>{release=resolve;});
