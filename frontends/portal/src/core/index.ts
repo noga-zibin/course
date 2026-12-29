@@ -146,6 +146,8 @@ type LocalTurnFeedbackReceipt = {
   selection: number; generation: number; feedback: TurnFeedback;
 };
 
+type PackageFreshness = {required:boolean; fallback?:{error:unknown}};
+
 const LOCAL_PROJECTION_FEEDBACK_DEADLINE_MS = 300;
 
 export class PortalStore {
@@ -186,7 +188,7 @@ export class PortalStore {
   private carouselRefresh = new Map<GameCarousel, {generation: number; after: number}>();
   private expandedCarouselGeneration: Partial<Record<GameCarousel, number>> = {};
   private refreshPromise: Promise<void> | null = null;
-  private pendingPackages = new Map<string,{promise:Promise<Game>; priority:{foreground:boolean}; freshness:{confirmed:boolean}}>();
+  private pendingPackages = new Map<string,{promise:Promise<Game>; priority:{foreground:boolean}; freshness:PackageFreshness}>();
   private preparedPackage?: {generation:number; owner:string; game:Game; online:boolean};
   private offlineDownloadPromise: Promise<void> | null = null;
   private matchIndexSync: Promise<void> | null = null;
@@ -1517,17 +1519,26 @@ export class PortalStore {
       if (!requireOnline || id===bundled.id) return current.promise;
       // A details request may fall back to its cache. Share its download
       // only if the server confirmed the package.
-      return current.promise.then(game => current.freshness.confirmed ? game
-        : this.pinnedGame(id, version, matchId, prefetched, openingBoard, true));
+      const guard = this.capture();
+      return current.promise.then(game => {
+        guard();
+        const fallback = current.freshness.fallback;
+        if (!fallback) return game;
+        if (current.freshness.required) throw fallback.error;
+        return this.pinnedGame(id, version, matchId, prefetched, openingBoard, true);
+      });
     }
     const priority={foreground:openingBoard};
-    const freshness={confirmed:false};
-    const promise=this.loadPinnedGame(id,version,matchId,prefetched,priority,false,requireOnline,freshness).then(game=>{
+    const freshness:PackageFreshness={required:requireOnline};
+    const promise=this.loadPinnedGame(id,version,matchId,prefetched,priority,false,freshness).then(game=>{
       if(this.generation===generation&&this.identity()===owner)this.preparedPackage={generation,owner,game,online};
       return game;
     }).finally(()=>this.pendingPackages.delete(key));
     this.pendingPackages.set(key,{promise,priority,freshness});
-    return promise;
+    return requireOnline ? promise.then(game => {
+      if (freshness.fallback) throw freshness.fallback.error;
+      return game;
+    }) : promise;
   }
   private async loadSelectedGame(token: number, id: string, version?: number, matchId?: string, prefetched?: Promise<Game|undefined>, openingBoard=false, fromLink=false): Promise<Game|undefined> {
     const guard = this.capture();
@@ -1553,7 +1564,7 @@ export class PortalStore {
       return undefined;
     }
   }
-  private async loadPinnedGame(id: string, version?: number, matchId?: string, prefetched?:Promise<Game|undefined>, priority:RequestPriority=false, byCode=false, requireOnline=false, freshness?:{confirmed:boolean}): Promise<Game> {
+  private async loadPinnedGame(id: string, version?: number, matchId?: string, prefetched?:Promise<Game|undefined>, priority:RequestPriority=false, byCode=false, freshness?:PackageFreshness): Promise<Game> {
     if (id === bundled.id) return localizeGame(bundled as Game);
     const guard = this.capture();
     const path = byCode ? `/games/by-code/${encodeURIComponent(id)}`
@@ -1580,7 +1591,7 @@ export class PortalStore {
       // Verify identity and completeness before saving: a partial response or a
       // different version must never become an immutable offline package.
       try {
-        if (this.localOnly || !isOnline() || (!requireOnline && Date.now() < this.retryAfter)) throw new TypeError('Offline');
+        if (this.localOnly || !isOnline() || (!freshness?.required && Date.now() < this.retryAfter)) throw new TypeError('Offline');
         const candidate=prefetched ? await prefetched : undefined;
         guard();
         if (candidate && version!==undefined && isValidDownloadedGame(candidate,id,version)) game=candidate;
@@ -1593,10 +1604,9 @@ export class PortalStore {
           game = await this.request('GET',`/matches/${encodeURIComponent(matchId)}/game`,undefined,undefined,undefined,priority);
         }
         guard();
-        if (freshness) freshness.confirmed = true;
         this.retryAfter = 0;this.patch({network:isOnline()});
       } catch (error) {
-        guard();if (requireOnline || (error instanceof ApiError && error.status < 500)) throw error;
+        guard();if (error instanceof ApiError && error.status < 500) throw error;
         // A server error opening a catalog entry can be specific to that
         // game. Keep Back to games and other downloads available immediately.
         // Transport failures and pinned match downloads retain their backoff.
@@ -1615,6 +1625,7 @@ export class PortalStore {
           throw error;
         }
         game = await this.cached(cachedPath);guard();
+        if (freshness) freshness.fallback = {error};
       }
       if (version === undefined && game?.deleted === true) throw new ApiError(404, 'Game not found', {retired:true, name:game.name});
       if (!game?.declarative_ui) throw new Error('This game uses an earlier renderer. Open a current game to play.');

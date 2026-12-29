@@ -165,6 +165,37 @@ def test_credit_alert_retries_frozen_message_after_cost_revision(tmp_path, monke
     assert monitor.sent(f"alert-{monitor.start}")
 
 
+def test_first_credit_alert_send_failure_does_not_delay_due_report(tmp_path, monkeypatch):
+    monitor = openai_credit_monitor.CreditMonitor(tmp_path, {
+        "balance_observed_at": "2026-12-20T00:00:00Z",
+        "available_grants": [{"expires_at": "2027-01-10T00:00:00Z", "available_usd": 500}],
+        "report_start": "2026-12-24T00:00:00Z",
+        "report_at": "2027-01-07T00:00:00Z",
+    })
+    sender = Mock()
+    sender.send_message.side_effect = [SenderError("Alert delivery failed"), None, None]
+    costs = Mock(return_value=(Decimal(400), Decimal(0)))
+    monkeypatch.setattr(openai_credit_monitor, "costs", costs)
+    monkeypatch.setattr(openai_credit_monitor, "read_private_file", lambda path: "fake")
+    recipient = "owner@example.test"
+    alert_key = f"alert-{monitor.window(monitor.report_at)}"
+    report_key = f"report-{monitor.report_at}"
+
+    with pytest.raises(SenderError, match="Alert delivery failed"):
+        monitor.check(sender, recipient, monitor.report_at)
+    alert, report = sender.send_message.call_args_list
+    assert alert.args[1] == openai_credit_monitor.ALERT_SUBJECT
+    assert "$400.00" in alert.args[2]
+    assert alert.kwargs["dedupe"] == f"openai-credit/{alert_key}"
+    assert report.args[1] == openai_credit_monitor.REPORT_SUBJECT
+    assert monitor.sent(report_key) and not monitor.sent(alert_key)
+
+    costs.return_value = (Decimal(25), Decimal(0))
+    monitor.check(sender, recipient, monitor.report_at + 300)
+    assert sender.send_message.call_args_list == [alert, report, alert]
+    assert monitor.sent(alert_key)
+
+
 def test_missing_costs_key_preserves_the_last_routing_decision(tmp_path):
     monitor = openai_credit_monitor.CreditMonitor(tmp_path, {
         "balance_observed_at": "2026-12-20T00:00:00Z",

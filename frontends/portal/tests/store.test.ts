@@ -2364,6 +2364,40 @@ test('choosing pass and play while the details download creates one match from t
   } finally {release(fixture);restore();}
 });
 
+test('game details can use the cached rules when a shared practice download fails', async () => {
+  browserStorage(true);
+  const fixture = {...JSON.parse(readFileSync(new URL('../src/core/bundled-tictactoe.json',import.meta.url),'utf8')),
+    id:'cached-practice-details',version:7};
+  let release!: () => void, requested!: () => void, downloads = 0;
+  const pending = new Promise<void>(resolve => {release = resolve;});
+  const requestStarted = new Promise<void>(resolve => {requested = resolve;});
+  const restore = mockedFetch(async url => {
+    if (url.pathname !== '/games/' + fixture.id) return;
+    if (++downloads === 1) return fixture;
+    requested();
+    await pending;
+    return new Response(null, {status:503});
+  });
+  try {
+    const store = new PortalStore(testRuntime());
+    await store.actions.bootstrap('https://local.test');
+    assert.equal((await store.actions.selectGame(fixture.id))?.version, fixture.version);
+
+    const starting = assert.rejects(store.actions.startPractice(fixture.id, {humans:2,computers:0}),
+      {status:503});
+    await requestStarted;
+    const details = store.actions.selectGame(fixture.id);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    release();
+
+    const [game] = await Promise.all([details, starting]);
+    assert.equal(game?.version, fixture.version);
+    assert.equal(store.getSnapshot().game?.id, fixture.id);
+    assert.deepEqual(store.getSnapshot().localMatches, []);
+    assert.equal(downloads, 2);
+  } finally {release();restore();}
+});
+
 test('native checker input publishes consecutive turns while the journal and full-account transaction are blocked',async()=>{
   const storage=browserStorage();
   const store=new PortalStore(testRuntime());await store.bootstrap('https://local.test',true);

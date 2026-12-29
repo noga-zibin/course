@@ -205,7 +205,10 @@ class CreditMonitor:
                             f"In auto mode, new website model sessions now use Codex. "
                             f"The next estimated expiration is {format_date(expires)}. "
                             f"Confirm the balance at {BILLING}.")
-                    self.send_once(sender, recipient, alert_key, ALERT_SUBJECT, body)
+                    try:
+                        self.send_once(sender, recipient, alert_key, ALERT_SUBJECT, body)
+                    except (OSError, SenderError) as error:
+                        failed[alert_key] = error
             if report_due:
                 spent, project = costs(client, self.report_start, self.report_at, self.project_id)
                 body = f"The linked organization reported ${spent:,.2f} in API costs."
