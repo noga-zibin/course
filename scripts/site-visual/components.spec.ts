@@ -351,16 +351,14 @@ for(const [mode,text] of Object.entries({
     if(mode==='counted'||mode==='streak'){
       await expect(page.getByTestId('welcome-back-streak')).toContainText('6-day streak');
       await page.getByTestId('welcome-back-dismiss').click();
-      await page.getByTestId('daily-badge').click();
       await expect(page.getByTestId('mission-moves')).toContainText(mode==='counted'?'5/5':'2/5');
       await expect(page.getByTestId('weekly-social')).toContainText(mode==='counted'?'You earned 5 tokens':'1/3');
       await expect(page.getByTestId('daily-bonus')).toContainText(mode==='counted'?'Bonus +4':'Finish every mission');
       const weekly=page.getByTestId('weekly-social');
       await weekly.scrollIntoViewIfNeeded();
       await expect(weekly).toBeInViewport({ratio:1});
-      const best=page.getByRole('dialog').getByText('Best streak: 8',{exact:true});
-      await best.scrollIntoViewIfNeeded();
-      await expect(best).toBeInViewport({ratio:1});
+      await expect(page.getByTestId('daily-streak-status')).toContainText('Best streak: 8');
+      await showFully(page.getByTestId('daily-buy-freeze'));
       await expect(page.getByTestId('daily-buy-freeze')).toBeInViewport({ratio:1});
     }
     if(['random','pending','rematch'].includes(mode)){

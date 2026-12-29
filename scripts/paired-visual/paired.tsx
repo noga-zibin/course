@@ -272,14 +272,14 @@ export default function Paired(){
           await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
         }
         if(state==='platform-edge-streak'||state==='platform-edge-counted'){
-          // The daily badge renders before the asynchronous last-visit
+          // The missions render before the asynchronous last-visit
           // check opens the welcome dialog. Wait for both actual actions.
           await waitForLayout(()=>registered('welcome-back-record')&&registered('welcome-back-dismiss')
             &&registered('Close dialog'),'welcome dialog and streak actions');
           await waitForDialogs();
         }
         if(state==='ready'||state==='claimed'){
-          await waitForLayout(()=>registered('daily-seed-play')&&registered('daily-badge')&&
+          await waitForLayout(()=>registered('daily-seed-play')&&registered('daily-mission-play')&&
             registered('Claim')===(state==='ready')&&claimed===(state==='claimed'),'daily missions, milestone and challenge controls');
         }
         if(state==='error')await waitForLayout(()=>registered('Try again'),'unavailable challenge');

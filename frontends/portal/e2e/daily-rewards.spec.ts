@@ -117,8 +117,9 @@ test('the streak Play shortcut starts a real match and the next move counts', as
   await page.goto('/portal#streak').then(() => expect(milestones).toBeVisible());
   await expect(panel.getByText(/Daily grant|Win 1 game today|Play 3 different games today|Keep your streak:/)).toHaveCount(0);
   expect(rewardRequests).toEqual([]);
-  await page.getByTestId('daily-badge').click();
-  await expect(page.getByTestId('daily-streak-status')).toHaveText('Complete any one mission to keep your streak.');
+  await expect(panel.getByRole('heading', {name: 'Daily missions', exact: true})).toBeVisible();
+  await expect(panel.getByRole('button', {name: /Daily missions/})).toHaveCount(0);
+  await expect(page.getByTestId('daily-streak-status')).toContainText('Complete any one mission to keep your streak.');
   await expect(page.getByTestId('daily-bonus')).toContainText('0/5');
   await expect(page.getByTestId('mission-challenge_finish')).toContainText('Finish today’s Daily Challenge');
   const play = page.getByTestId('mission-moves').getByRole('button', {name: 'Play', exact: true});

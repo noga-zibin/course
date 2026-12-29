@@ -14,7 +14,7 @@ export function ActivityWeek({daily}:{daily:DailyStatus}) {
   if (!Number.isFinite(midnight)) return null;
   const days = Array.from({length:7},(_,i)=>new Date(midnight-(6-i)*86400000));
   return <View style={{gap:10}}>
-    <Row style={{justifyContent:'space-between'}}>
+    <Row testID="daily-streak" style={{justifyContent:'space-between'}}>
       <Title small>🔥 {copyText('My Streak')} · {daily.streak}</Title>
       <Countdown reset={new Date(midnight+86400000).toISOString()} fallback={copyText('Daily missions')}/>
     </Row>
@@ -31,7 +31,7 @@ export function ActivityWeek({daily}:{daily:DailyStatus}) {
         </View>;
       })}
     </Row>
-    <Copy small muted>{copyText('Best streak: {best}',{best:daily.best_streak})} · {streakStatusLabel(daily, copyText)}</Copy>
+    <Copy small muted testID="daily-streak-status">{copyText('Best streak: {best}',{best:daily.best_streak})} · {streakStatusLabel(daily, copyText)}</Copy>
   </View>;
 }
 

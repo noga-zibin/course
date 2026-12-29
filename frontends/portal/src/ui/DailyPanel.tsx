@@ -4,7 +4,7 @@ import React from 'react';
 import {StyleSheet, View} from 'react-native';
 import {Button, Copy, Row, colors} from './components';
 import {useApp} from './context';
-import {DailyBadge, WeeklyBadge} from './Daily';
+import {DailyMissions, WeeklyBadge} from './Daily';
 import {copyText} from '../platform/i18n';
 
 export function DailyPanel() {
@@ -19,7 +19,7 @@ export function DailyPanel() {
       <Button secondary compact onPress={()=>navigate('record')}>{copyText('Achievements')}</Button>
     </Row>
     <View style={s.panel}>
-      {accountId ? <DailyBadge key={accountId} onBalanceChanged={refresh}/> : <>
+      {accountId ? <DailyMissions key={accountId} onBalanceChanged={refresh}/> : <>
         <Copy muted>{copyText('Log in to see your streak.')}</Copy>
         <Row><Button compact secondary onPress={openAccount}>{copyText('Log in')}</Button></Row>
       </>}

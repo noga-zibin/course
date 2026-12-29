@@ -460,7 +460,7 @@ function ChatState({mode,p,match}){
 
 import {Record as PlayerRecord} from './src/ui/Record';
 import {Leaderboard} from './src/ui/Leaderboard';
-import {DailyBadge} from './src/ui/Daily';
+import {DailyMissions} from './src/ui/Daily';
 import {GameVoteCard} from './src/ui/GameVote';
 import {AccountDeletionBanner} from './src/ui/AccountDeletion';
 import {BuildSharingSettings} from './src/ui/AIConsent';
@@ -592,7 +592,7 @@ function EdgeState({mode,p,match}){
       mode==='visitor'||mode==='records'?<><PageContent page="record"><PlayerRecord/></PageContent>
         <PageContent page="leaderboard"><Leaderboard/></PageContent></>:
       mode==='seed'?<PageContent page="daily-seed"><DailySeedPage/></PageContent>:
-      mode==='counted'||mode==='streak'?<DailyBadge onBalanceChanged={()=>{}}/>:
+      mode==='counted'||mode==='streak'?<DailyMissions onBalanceChanged={()=>{}}/>:
       mode==='entry'?<PageContent page="matches"><FixtureMatches/></PageContent>:
       mode==='rating'?<GameVoteCard gameTitle="Tic-tac-toe" match={{...match,status:'over',end_reason:'finished'}}/>:
       mode==='guest-reports'?<GuestReportSettings base={p.baseUrl}/>:
