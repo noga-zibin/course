@@ -234,7 +234,7 @@ function TournamentCard({row,past,onOpenMatch,onLeave,leaving,data}:{row:Persona
       :start?<TournamentStart startsAt={start} locale={p.locale} counting={row.status==='scheduled'||row.status==='playing'} label={roundStart?(current?.status==='ongoing'?'Round started {v0}':'Round starts {v0}'):'First matches: {v0}'}/>
       :row.status==='registration'&&<Copy>{copyText('Starts after at least {v0} players enter',{v0:row.minimum})}</Copy>}
     {row.tier==='regular'
-      ?<Copy small muted>{row.table_size===4?copyText('First place: {v0} tokens',{v0:row.winner_tokens??0}):
+      ?<Copy small muted>{(row.table_size??2)>2?copyText('First place: {v0} tokens',{v0:row.winner_tokens??0}):
         copyText('First place: {v0} tokens · Second place: {v1} tokens',
           {v0:row.winner_tokens??0,v1:row.runner_up_tokens??0})}</Copy>
       :<Copy small muted>{copyText('The winner gets a ${v0} Amazon gift card.',{v0:row.gift_card_usd??20})}</Copy>}
@@ -244,7 +244,7 @@ function TournamentCard({row,past,onOpenMatch,onLeave,leaving,data}:{row:Persona
     {row.champion&&<Copy>{copyText('Winner: {v0}',{v0:row.champion})}</Copy>}
     {row.runner_up&&<Copy>{copyText('Second place: {v0}',{v0:row.runner_up})}</Copy>}
     {current&&<Copy>{current.players.join(' vs. ')} · {current.status==='ongoing'?copyText('In progress'):current.checked_in?
-      (row.table_size===4?copyText('Waiting for the other players'):copyText('Waiting for your opponent')):
+      ((row.table_size??2)>2?copyText('Waiting for the other players'):copyText('Waiting for your opponent')):
       current.ready_by?copyText('Check in by {v0}',{v0:startTime(current.ready_by)}):copyText('Waiting for players')}</Copy>}
     {canCheckIn&&checkIn?.error&&<Notice error>{checkIn.error}</Notice>}
     <Row>

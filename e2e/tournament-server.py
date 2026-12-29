@@ -150,6 +150,7 @@ def serve():
     def legacy_edition(*args, **kwargs):
         row = create_edition(*args, **kwargs)
         row.pop("medium_bots")
+        row.pop("single_winner")
         return row
 
     with (

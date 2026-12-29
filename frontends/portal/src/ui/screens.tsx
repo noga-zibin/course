@@ -337,7 +337,7 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
   const communityAllowed=game.renderer_type!=='html'&&(solo?passAllowed:onlineAllowed)&&
     playModeVisible(p.presentation,game.game_code,'communityMatch');
   const randomAllowed=onlineAllowed&&!solo&&showRandom;
-  const tournamentEligible=game.renderer_type!=='html'&&onlineAllowed&&(counts.includes(2)||counts.includes(4));
+  const tournamentEligible=game.renderer_type!=='html'&&onlineAllowed&&multiplayerCounts.length>0;
   const showGiftCardTournament=playModeVisible(p.presentation,game.game_code,'tournament');
   const canChoose=(mode:PlayMode)=>mode==='community'?communityAllowed:mode==='random'?randomAllowed:
     mode==='pass'?passAllowed:!solo&&(mode==='computer'?computerAllowed:onlineAllowed);

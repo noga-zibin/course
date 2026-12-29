@@ -2243,6 +2243,7 @@ def legacy_tournament_format(monkeypatch):
     def new_edition(*args, **kwargs):
         row = create(*args, **kwargs)
         row.pop("medium_bots")
+        row.pop("single_winner")
         return row
 
     monkeypatch.setattr(tournament, "new_edition", new_edition)
@@ -3217,7 +3218,7 @@ def test_regular_tournament_notice_late_entry_and_token_payout(store, monkeypatc
 
 @pytest.mark.parametrize(("size", "result"), [
     (2, "human"), (2, "computer"), (2, "all absent"),
-    (4, "human"), (4, "computer"), (4, "all absent"),
+    (4, "human"), (4, "computer"), (4, "all absent"), (3, "human"), (5, "computer"),
 ])
 def test_tournament_bots_keep_the_server_authoritative(store, monkeypatch, size, result):
     import datetime as dt
@@ -3260,10 +3261,16 @@ def test_tournament_bots_keep_the_server_authoritative(store, monkeypatch, size,
         code="<div></div>", game_schemas=dict[str, JsonValue](TEST_GAME_SCHEMAS),
         import_package={"declarative_ui": TEST_DECLARATIVE_UI}, server_code=code,
     )
+    assert game.game_code is not None
+    preview = api.ok("GET", f"/tournaments/{game.game_code}")
+    assert preview["tier"] == "gift_card" and preview["table_size"] == size
+    assert preview["single_winner"]
+    assert api.client.get(f"/tournament/{game.game_code}").status_code == 200
+
     entrants = [api.new_user(f"Player {index}") for index in range(size)]
     row = tournament.new_edition(game, game.game_code, "regular", TournamentSettings(), MatchTiming())
-    # In the two-seat case the assigned opponent fails to check in. In the
-    # four-seat case one no-show and two mid-game forfeits leave one survivor.
+    # Leave the last seat empty at check-in. The four-seat case also
+    # exercises two mid-game forfeits followed by a human-versus-bots finish.
     pair = tournament.pairing(*entrants)
     row["rounds"].append({"start": now, "pairs": [pair]})
     with store.atomic():
@@ -3307,13 +3314,23 @@ def test_tournament_bots_keep_the_server_authoritative(store, monkeypatch, size,
         platform.run_due_jobs()
     match = store.get_match(match.id)
     assert match and match.status == "over" and match.end_reason == "finished"
-    assert tournament.resolve_bot_table(pair, record, match, 2, False)
+    tournament.resolve_knockout_table(pair, record, match, attempt_limit=False)
+    assert pair["done"]
+    assert pair["advancing"] == ([entrants[0]] if result == "human" else [])
+    if size == 2 and result == "computer":
+        assert record["runner_up"] == entrants[0]
+
+    next_round = tournament.pairs_for_round(row)
     if result == "human":
-        assert pair["advancing"] == [entrants[0], None]
-    elif size == 2 and result == "computer":
-        assert pair["advancing"] == [None, entrants[0]]
+        next_table, = next_round
+        assert next_table["players"] == entrants[:1]
+        assert tournament.table_slots(row, next_table, 0) == [entrants[0], *([None] * (size - 1))]
     else:
-        assert pair["advancing"] == [None, None]
+        assert next_round == []
+    if result == "all absent":
+        with store.atomic():
+            tournament.advance_bot_round(platform, store.ref("tournaments", row["id"]), row, row["rounds"][0], now)
+        assert row["status"] == "awarded" and row["winner"] is None
     assert record["computer_won"] == (result != "human")
     assert record["no_shows"] == (entrants if result == "all absent" else entrants[-1:])
 
@@ -3354,3 +3371,20 @@ def test_tournament_computer_champion_keeps_first_prize_unawarded(store):
         tournament.award(platform, gift)
     assert gift["status"] == "awarded" and "card" not in gift and "prize_recipient" not in gift
     assert store.raw_get(tournament.inventory_ref(store, 20)) == {"available": [card]}
+
+
+@pytest.mark.parametrize(("counts", "chosen"), [
+    ((1,), None), ((1, 2, 4, 6), 4), ((2, 3, 6), 3), ((2, 7), 2), ((1, 5, 8), 5), ((6, 9), 6),
+])
+def test_tournament_prefers_largest_supported_table_through_four(counts, chosen):
+    import datetime as dt
+
+    from game_platform import tournament
+    from game_platform.models import Game, GameRules
+
+    now = dt.datetime.now(dt.UTC)
+    game = Game(id="table-sizes", name="Table sizes", description="", version=1,
+                code="", server_code="const game = {};", import_package={"declarative_ui": {}},
+                rules=GameRules(allowed_player_counts=counts, allows_join_mid_match=False, allows_leave_mid_match=False),
+                created_at=now, updated_at=now)
+    assert tournament.table_size(game) == chosen

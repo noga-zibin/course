@@ -25,7 +25,7 @@ type Tournament = {
   id?:string; name:string; status:string; capacity:number; minimum:number; entry_tokens:number;
   cover_url?:string;
   standard_entry_tokens?:number; facebook_waiver_available?:boolean; facebook_waiver_used?:boolean;
-  table_size?:number; medium_bots?:boolean; champion_is_computer?:boolean; runner_up_is_computer?:boolean;
+  table_size?:number; medium_bots?:boolean; single_winner?:boolean; champion_is_computer?:boolean; runner_up_is_computer?:boolean;
   tier?:TournamentTier; tier_name?:string|null; can_enter?:boolean; gift_card_usd?:number|null;
   winner_tokens?:number|null; runner_up_tokens?:number|null; runner_up?:string|null;
   entrant_count?:number; rules?:string; registered_account?:boolean; entered?:boolean; withdrawal_entry_id?:string|null; withdrawal_tokens?:number;
@@ -48,7 +48,7 @@ export function tierName(tier?:TournamentTier, name?:string|null) {
 }
 
 function prizeSummary(row:Tournament) {
-  if(row.tier==='regular'&&row.table_size===4)return copyText('The winner gets the entry pool.');
+  if(row.tier==='regular'&&(row.table_size??2)>2)return copyText('The winner gets the entry pool.');
   if(row.tier==='regular')return copyText('The winner gets the entry pool. Second place gets an extra 10%.', {},
     'First place wins the full entry pool. Second place gets a separate prize equal to 10% of the pool, rounded down.');
   return copyText('The winner gets a ${v0} Amazon gift card.',{v0:row.gift_card_usd??20});
@@ -432,6 +432,8 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
   const timing=row?.timing;
   const turnSeconds=timing?timing.turn_seconds:60;
   const fourPlayer=row?.table_size===4;
+  const groupTable=(row?.table_size??2)>2;
+  const singleWinner=row?.single_winner;
   const mediumBots=row?.medium_bots;
   const canEnter=row&&(row.can_enter??row.status==='registration')&&!row.entered;
   const finished:Record<string,string>={win:'Finished',draw:'Draw',timed_out:'Time expired',
@@ -469,7 +471,7 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
           </Row>
         </View>;
       })}
-      {!!advanced.length&&fourPlayer&&<Copy muted small>{copyText('Advanced · {v0}',{v0:advanced.join(', ')})}</Copy>}
+      {!!advanced.length&&groupTable&&<Copy muted small>{copyText('Advanced · {v0}',{v0:advanced.join(', ')})}</Copy>}
     </>;
   };
   return <>
@@ -486,7 +488,7 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
         {row.facebook_waiver_available&&<Copy>{copyText('Facebook promotion: we waive the {v0}-token tournament entry fee once per verified account.',{v0:row.standard_entry_tokens??300})}</Copy>}
         {target.facebookGroup&&row.facebook_waiver_used&&<Copy>{copyText('You’ve used your one-time waiver. Future tournaments charge the usual entry fee.')}</Copy>}
         <Copy>{prizeSummary(row)}</Copy>
-        {row.tier==='regular'&&Boolean(row.entrant_count)&&<Copy>{fourPlayer
+        {row.tier==='regular'&&Boolean(row.entrant_count)&&<Copy>{groupTable
           ? copyText('First place: {v0} tokens',{v0:row.winner_tokens??0})
           : copyText('First place: {v0} tokens · Second place: {v1} tokens',{
             v0:row.winner_tokens??0,v1:row.runner_up_tokens??0,
@@ -528,7 +530,7 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
     {!!row?.rounds?.length&&<Row><Title small>{copyText('Bracket')}</Title>
       {row.entered&&<Button compact secondary onPress={()=>setOwnBracket(!showOwnBracket)}>
         {copyText(showOwnBracket?'Show full bracket':'Show my pairings')}</Button>}</Row>}
-    {row?.rounds?.length?showOwnBracket||fourPlayer?[...row.rounds].reverse().map((day,position)=>{
+    {row?.rounds?.length?showOwnBracket||groupTable||singleWinner?[...row.rounds].reverse().map((day,position)=>{
       const index=row.rounds!.length-1-position;
       const pairs=day.pairs.map((pair,table)=>({pair,table})).filter(({pair})=>!showOwnBracket||pair.yours);
       if(!pairs.length)return null;
@@ -538,7 +540,7 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
           historical={archived||roundFinished(day)}
           counting={nextMatch?.round!==index+1&&(row.status==='scheduled'||row.status==='playing')} muted/>}
         {pairs.map(({pair,table})=><View key={table} style={{gap:4}}>
-          {fourPlayer&&day.pairs.length>1&&<Copy muted small>{copyText('Table {v0}',{v0:pair.table_number??table+1})}</Copy>}
+          {(groupTable||singleWinner)&&day.pairs.length>1&&<Copy muted small>{copyText('Table {v0}',{v0:pair.table_number??table+1})}</Copy>}
           {showPair(pair,day.start)}
         </View>)}
       </Card>;
@@ -547,7 +549,9 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
       <Title small>{copyText('Rules')}</Title>
       <Copy>{copyText('Sign in with a linked account to enter. Once the minimum is reached, the tournament is scheduled for the next noon EST at least one hour away. Entries stay open until one hour before the tournament starts, while places remain.')}</Copy>
       <Copy>{copyText('You can withdraw for a refund until the tournament reaches its minimum. Once it is scheduled, your entry is locked.')}</Copy>
-      <Copy>{mediumBots?(fourPlayer
+      <Copy>{singleWinner
+        ?copyText('Each table seats {v0} players. Only the human winner advances. If a computer wins, nobody advances from that table.',{v0:row?.table_size??2})
+        :mediumBots?(fourPlayer
         ?copyText('Up to two players advance from each four-player table. The final crowns one winner.')
         :copyText('Win your match to advance. A medium computer fills an empty seat.'))
         :fourPlayer?copyText('One elimination round per day at noon EST (17:00 UTC). One player advances from each four-player table.'):
@@ -560,13 +564,16 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
       {timing?.bank_seconds!=null&&<Copy>{copyText('{v0} in the time bank per player',{v0:duration(timing.bank_seconds)})}</Copy>}
       {timing&&timing.increment_seconds>0&&<Copy>{copyText('{v0} seconds added to your bank after each turn.',{v0:timing.increment_seconds})}</Copy>}
       {timing&&timing.delay_seconds>0&&<Copy>{copyText('Your time bank starts counting down {v0} seconds into each turn.',{v0:timing.delay_seconds})}</Copy>}
-      <Copy>{mediumBots?(fourPlayer
+      <Copy>{singleWinner
+        ?copyText('Medium computers fill empty seats and take over for players who resign or run out of time. The match plays to completion. Tied matches can be replayed.')
+        :mediumBots?(fourPlayer
         ?copyText('If a player resigns or runs out of time, a medium computer takes over and the match continues. A lone human must beat the computers to advance. A playoff can decide an open qualifying spot.')
         :copyText('If a player resigns or runs out of time, a medium computer takes over and the match continues. Tied matches can be replayed.'))
         :fourPlayer?copyText('Tables are drawn when registration closes. A draw can be replayed twice with rotated seats. A sole remaining player advances after a forfeit or missed check-in. Tables with several remaining players and no winner go to review.'):
         copyText('The first-round bracket is drawn when registration closes. A draw is replayed with swapped seats up to twice. Unresolved pairings pause for review. Running out of time or resigning forfeits the match when the other player can advance.')}</Copy>
       {!!timing?.ready_seconds&&!mediumBots&&!fourPlayer&&<Copy>{copyText('If one player misses check-in, the other advances. If both miss it, the pairing goes to review.')}</Copy>}
-      {mediumBots&&<Copy>{copyText('Computers can advance and finish in prize places. Prizes go only to humans who earn those places.')}</Copy>}
+      {mediumBots&&<Copy>{copyText(singleWinner?'Prizes go only to humans who earn those places.':
+        'Computers can advance and finish in prize places. Prizes go only to humans who earn those places.')}</Copy>}
       <Copy>{copyText('One entry per person. Play every match to win. Bots, personal agents, outside coaching, alternate accounts, collusion and intentional losses are prohibited.')}</Copy>
       <Copy>{copyText('Anyone can watch. Signed-in spectators can message players subject to their chat settings. Keep messages free of coaching and harassment.')}</Copy>
       <Copy>{mediumBots?(tier==='regular'?copyText('BuildPlay automatically credits token prizes.'):

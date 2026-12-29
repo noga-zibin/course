@@ -150,15 +150,15 @@ def table_size(game: Game) -> int | None:
     """Choose the table size for a new edition of a published game."""
     if game.deleted or not game.published:
         return None
-    counts = _tournament_player_counts(game)
-    return next((count for count in (2, 4) if count in counts), None)
+    counts = [count for count in _tournament_player_counts(game) if count >= 2]
+    return max((count for count in counts if count <= 4), default=min(counts, default=None))
 
 
 def edition_limits(tier, size):
     if size == 4:
         capacity = FOUR_PLAYER_REGULAR_SIZE if tier == "regular" else CAPACITY
         return capacity, capacity
-    return (REGULAR_MINIMUM if tier == "regular" else CAPACITY), MAX_ENTRANTS
+    return (max(REGULAR_MINIMUM, size) if tier == "regular" else CAPACITY), MAX_ENTRANTS
 
 
 def new_edition(game, code, tier, settings, timing):
@@ -169,7 +169,7 @@ def new_edition(game, code, tier, settings, timing):
         "code": code, "name": game.name, "status": "registration", "tier": tier,
         "entrants": [], "rounds": [], "entry_tokens": settings.entry_tokens,
         "table_size": size, "minimum": minimum, "capacity": capacity,
-        "timing": timing.model_dump(), "medium_bots": True,
+        "timing": timing.model_dump(), "medium_bots": True, "single_winner": True,
     }
 
 
@@ -186,7 +186,7 @@ def open_tournament(platform, game, code, body):
             if previous and previous["status"] not in ("awarded", "cancelled"):
                 raise HTTPException(409, "This game already has a tournament")
         if table_size(game) is None:
-            raise HTTPException(422, "Tournament games must support two or four human players")
+            raise HTTPException(422, "Tournament games must support multiplayer with at least two players")
         usd = settings.gift_card_usd
         pool_ref = inventory_ref(store, usd)
         pool = store.raw_get(pool_ref) or {"available": []}
@@ -487,6 +487,8 @@ def bot_pairs_for_round(row):
     else:
         entrants = [entry["id"] for entry in row["entrants"]]
         secrets.SystemRandom().shuffle(entrants)
+    if row.get("single_winner"):
+        return [pairing(*entrants[i:i + size]) for i in range(0, len(entrants), size)]
     if size == 2 and not row["rounds"]:
         bracket_size = 1 << (len(entrants) - 1).bit_length()
         solo = bracket_size - len(entrants)
@@ -502,7 +504,8 @@ def bot_pairs_for_round(row):
 
 def final_round(row, day):
     return len(day["pairs"]) == 1 and (
-        row.get("table_size", 2) == 2 or day["pairs"][0].get("bracket_seats", len(day["pairs"][0]["players"])) <= 2
+        row.get("single_winner") or row.get("table_size", 2) == 2
+        or day["pairs"][0].get("bracket_seats", len(day["pairs"][0]["players"])) <= 2
     )
 
 
@@ -963,6 +966,20 @@ def resolve_bot_table(pair, record, match, places, attempt_limit):
     return True
 
 
+def resolve_knockout_table(pair, record, match, attempt_limit):
+    roster, winner = record_bot_result(record, match)
+    if winner is None and any(uid is not None for uid in roster) and not attempt_limit:
+        pair["contenders"] = roster
+        return
+    human_winner = record["winner"]
+    advancing = [human_winner] if human_winner is not None else []
+    pair.update(done=True, winner=human_winner, advancing=advancing)
+    record["advancing"] = advancing
+    if winner is not None and len(roster) == 2:
+        record["runner_up"] = roster[1 - winner]
+        record["runner_up_is_computer"] = roster[1 - winner] is None
+
+
 def advance_bot_round(platform, ref, row, day, now):
     store = platform._store
     tournament_id = row["id"]
@@ -1011,23 +1028,35 @@ def advance_bot_round(platform, ref, row, day, now):
                 break
             wake = min(wake or poll_at, poll_at)
             continue
-        size = row["table_size"]
-        places = 2 if (final and size == 2) or (not final and size == 4) else 1
-        # A computer can earn a place without changing the human roster.
-        # Give the next place its own tie allowance even in that case.
+        # Older editions with two qualifying places give the playoff its own
+        # tie allowance, including when the first place went to a computer.
         attempts = 0
         for other in reversed(pair["matches"]):
             if other.get("advancing") or set(other["players"]) != set(record["players"]):
                 break
             attempts += 1
-        resolve_bot_table(pair, record, match, places, attempts >= 3)
+        if row.get("single_winner"):
+            resolve_knockout_table(pair, record, match, attempts >= 3)
+        else:
+            size = row["table_size"]
+            places = 2 if (final and size == 2) or (not final and size == 4) else 1
+            resolve_bot_table(pair, record, match, places, attempts >= 3)
         queue(platform, tournament_id, now)
         break
     else:
         if wake is not None:
             queue(platform, tournament_id, wake)
             return
-        if final:
+        if row.get("single_winner") and (final or not any(pair["advancing"] for pair in day["pairs"])):
+            if final:
+                pair = day["pairs"][0]
+                result = pair["matches"][-1]
+                row.update(winner=pair["winner"], champion_is_computer=result["computer_won"])
+                if row["table_size"] == 2:
+                    row.update(runner_up=result.get("runner_up"),
+                               runner_up_is_computer=result.get("runner_up_is_computer", False))
+            award(platform, row)
+        elif final:
             pair = day["pairs"][0]
             places = pair["advancing"]
             row.update(winner=places[0], champion_is_computer=(
@@ -1367,6 +1396,7 @@ def terms(row):
     return {
         "tier": "regular" if regular else "gift_card",
         "medium_bots": row.get("medium_bots", False),
+        "single_winner": row.get("single_winner", False),
         "champion_is_computer": row.get("status") == "awarded" and row.get("champion_is_computer", False),
         "runner_up_is_computer": row.get("status") == "awarded" and row.get("runner_up_is_computer", False),
         "tier_name": settings.regular_name if regular else settings.gift_card_name,
@@ -1391,7 +1421,7 @@ def preview(store, game, code, tier, caller):
     minimum, capacity = edition_limits(tier, size)
     return {"name": game.name, "status": "registration" if tier == "regular" else "closed",
             **terms({"tier": tier, "gift_card_usd": settings.gift_card_usd, "table_size": size,
-                     "minimum": minimum, "capacity": capacity, "medium_bots": True}),
+                     "minimum": minimum, "capacity": capacity, "medium_bots": True, "single_winner": True}),
             "timing": timing.model_dump(), "entrant_count": 0, "can_enter": tier == "regular",
             "registered_account": bool(user and signed_in(user, tier))}
 
@@ -1655,7 +1685,8 @@ def reveal(platform, tournament_id, caller):
     row = store.raw_get(store.ref("tournaments", tournament_id))
     if not row or row["status"] != "awarded":
         raise HTTPException(404, "Prize unavailable")
-    recipient = platform._opponent_account(row["prize_recipient"])
+    recipient_id = row.get("prize_recipient")
+    recipient = platform._opponent_account(recipient_id) if recipient_id else None
     if recipient is None or recipient.id != caller:
         raise HTTPException(404, "Prize unavailable")
     card = store.raw_get(store.ref("tournament_gift_cards", row["card"]))
