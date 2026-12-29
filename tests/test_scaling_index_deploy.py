@@ -80,6 +80,26 @@ def test_report_mail_queue_has_a_single_field_index(stage):
     assert indexes["mail_stage"] == [{"queryScope": "COLLECTION", "order": "ASCENDING"}]
 
 
+def test_tournament_campaign_attribution_has_a_collection_array_index():
+    store = Mock()
+    store._query.return_value = []
+    store._collect.return_value = []
+    assert list(QueryStore.tournament_campaign_visits(store, "edition")) == []
+
+    kind, filters = store._query.call_args.args
+    assert kind == "users"
+    assert filters == [("tournament_campaign_editions", "array_contains", "edition")]
+    indexes = {
+        row["fieldPath"]: row["indexes"]
+        for row in index_config("test_campaign")["fieldOverrides"]
+        if row["collectionGroup"] == "test_campaign_users"
+    }
+    assert indexes["*"] == []
+    assert indexes["tournament_campaign_editions"] == [
+        {"queryScope": "COLLECTION", "arrayConfig": "CONTAINS"},
+    ]
+
+
 def test_default_database_indexes_require_deliberate_opt_in():
     with pytest.raises(ValueError, match="opt-in"):
         deploy(project="production", database="(default)", namespace="production_v1")
