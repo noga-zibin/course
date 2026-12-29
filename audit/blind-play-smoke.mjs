@@ -109,7 +109,7 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, waitFo
     assert.equal((await act({action: 'tap', x: -2, y: 30})).ok, false);
     if (rosterCatalog) {
       stage = 'select the below-fold four-player roster immediately after a touch scroll';
-      await tap(await waitControl(/^How to play$/));
+      await tap(await waitControl(/^Read rules$/));
       const firstScreen = await observe();
       assert(!firstScreen.controls.some(control => control.label === 'Players: 4'));
       assert.equal((await act({action: 'scroll', x: 209, y: 733, deltaX: 0, deltaY: 540})).ok, true);
@@ -135,7 +135,7 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, waitFo
     }
     if (scrollOnly) {
       stage = 'reveal the below-fold pass and play button by touch scrolling';
-      await waitControl(/^Walkthrough$/);
+      await waitControl(/^Start tutorial$/);
       const firstScreen = await observe();
       assert(!firstScreen.controls.some(control => control.label === 'Pass and play'));
       assert.equal((await act({action: 'scroll', x: 195, y: firstScreen.height - 104,
@@ -147,7 +147,7 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, waitFo
     }
     if (mode === 'pass_and_play') {
       stage = 'walkthrough';
-      await tap(await waitControl(/^Walkthrough$/));
+      await tap(await waitControl(/^Start tutorial$/));
       let complete = false;
       for (let attempt = 0; attempt < 48; attempt++) {
         const view = await observe();
