@@ -396,6 +396,10 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
     else if(mode==='pass'&&!solo)setPassSetup(true);
     else return run(()=>start(mode));
   };
+  // Some localized summaries repeat an entire rules paragraph. Keep that
+  // paragraph in the expanded instructions, including its original order.
+  const summaryInRules=rulesExpanded&&[game.game_logic_rules,game.game_ui_rules].some(
+    value=>typeof value==='string'&&value.trim()===game.description.trim());
   const modes=[
     computerAllowed&&!solo&&<Card key="computer" testID="play-computer" style={modeCard}><Title small>{computerTitle}</Title>
         {computerHint ? <><Copy muted>{computerHint}</Copy><Copy muted>{copyText('A game saved to your account.')}</Copy></>
@@ -452,7 +456,7 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
     <Card style={{borderTopWidth:3,borderTopColor:colors.purple}}>
       {game.cover_url&&<GameDetailCover uri={new URL(game.cover_url,p.baseUrl).href}
         label={playerText(game.name)} height={width<600?144:200}/>}
-      <Row style={{justifyContent:'space-between',alignItems:'flex-start',flexWrap:'nowrap'}}><View style={{flex:1,minWidth:0,gap:8}}><Title>{game.name}</Title><Copy muted>{game.description}</Copy>{game.renderer_type!=='html'&&<GameRating gameId={game.id}/>}{counts.length===1&&<Copy small style={{color:colors.blue}}>{playerCountLabel(counts[0])}</Copy>}</View>{game.renderer_type!=='html'&&<Pressable testID="game-favorite-toggle" accessibilityRole="button" accessibilityLabel={favoriteLabel} accessibilityState={{checked:isFavorite,busy:favoriteSaving,disabled:favoriteSaving}} disabled={favoriteSaving} onPress={toggleFavorite} style={({pressed})=>[s.favoriteButton,pressed&&{opacity:0.7}]}><Copy style={{fontSize:32,lineHeight:38,fontWeight:'700',color:isFavorite?'#ffd43b':'#fff',textShadowColor:'#000',textShadowOffset:{width:0,height:1},textShadowRadius:2}}>{isFavorite?'★':'☆'}</Copy></Pressable>}</Row>
+      <Row style={{justifyContent:'space-between',alignItems:'flex-start',flexWrap:'nowrap'}}><View style={{flex:1,minWidth:0,gap:8}}><Title>{game.name}</Title>{!summaryInRules&&<Copy muted>{game.description}</Copy>}{game.renderer_type!=='html'&&<GameRating gameId={game.id}/>}{counts.length===1&&<Copy small style={{color:colors.blue}}>{playerCountLabel(counts[0])}</Copy>}</View>{game.renderer_type!=='html'&&<Pressable testID="game-favorite-toggle" accessibilityRole="button" accessibilityLabel={favoriteLabel} accessibilityState={{checked:isFavorite,busy:favoriteSaving,disabled:favoriteSaving}} disabled={favoriteSaving} onPress={toggleFavorite} style={({pressed})=>[s.favoriteButton,pressed&&{opacity:0.7}]}><Copy style={{fontSize:32,lineHeight:38,fontWeight:'700',color:isFavorite?'#ffd43b':'#fff',textShadowColor:'#000',textShadowOffset:{width:0,height:1},textShadowRadius:2}}>{isFavorite?'★':'☆'}</Copy></Pressable>}</Row>
       <Row>
         <Button secondary compact testID="game-detail-rules" expanded={rulesExpanded}
           onPress={()=>setRulesExpanded(value=>!value)}>{rulesExpanded?copyText('Hide rules'):copyText('Read rules')}</Button>

@@ -951,6 +951,7 @@ test('full localized instructions remain available between public turns, at game
   const created=await game(request,uniqueName('Instruction game'));
   const detailRules=page.getByTestId('game-detail-rules');
   const detailInstructions=page.getByTestId('game-instructions');
+  const details=page.getByTestId('game-detail-scroll');
   await page.goto(`/portal#game=${created.id}`).then(()=>detailRules.waitFor());
   await expect(detailRules).toHaveAttribute('aria-expanded','false');
   await expect(page.getByTestId('game-instructions')).toHaveCount(0);
@@ -960,6 +961,7 @@ test('full localized instructions remain available between public turns, at game
   await expect(detailInstructions).toHaveCount(0);
   await detailRules.click();
   await expect(detailInstructions).toContainText(created.game_logic_rules);
+  await expect(details.getByText(created.game_logic_rules,{exact:true})).toHaveCount(1);
   await expect(detailInstructions).toContainText(created.game_ui_rules);
   await showFully(detailInstructions);
   await page.screenshot({path:info.outputPath('instructions-detail-english.png')});
@@ -967,6 +969,7 @@ test('full localized instructions remain available between public turns, at game
   await page.getByRole('dialog').getByRole('button',{name:/Arabic · العربية$/}).click();
   await expect(page.locator('html')).toHaveAttribute('lang','ar');await page.getByRole('button',{name:sharedCopy['Close dialog'].ar,exact:true}).click();
   await expect(detailInstructions).toContainText(created.translations.ar.game_logic_rules);
+  await expect(details.getByText(created.translations.ar.game_logic_rules,{exact:true})).toHaveCount(1);
   await expect(detailInstructions).toContainText(created.translations.ar.game_ui_rules);
   await showFully(detailInstructions);
   await page.screenshot({path:info.outputPath('instructions-detail-arabic.png')});
