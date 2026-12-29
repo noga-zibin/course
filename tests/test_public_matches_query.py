@@ -21,6 +21,55 @@ def _api_for(store, previous=None):
     return api
 
 
+def test_legacy_regular_review_keeps_the_refund_job_when_the_winner_is_unavailable():
+    from dataclasses import replace
+
+    from game_platform import app_content, tournament
+    from game_platform.models import LinkedAccount
+
+    store = query_store()
+    api = _api_for(store)
+    platform = api.platform
+    assert isinstance(platform, ScalablePlatform)
+    try:
+        game = platform.get_game(api.new_game(owner=api.new_user("Host"), allowed_player_counts=(2,)))
+        assert game.game_code
+        fee = app_content.tournaments.entry_tokens
+        request = tournament.EntryRequest(tier="regular", entry_tokens=fee, accept_rules=True)
+        players = []
+        for index in range(4):
+            user = platform.create_user(display_name=f"Player {index}", linked_accounts=(
+                LinkedAccount(kind="email", identifier=f"player{index}@example.test", linked_at=platform.now()),
+            ))
+            store.put_user(replace(user, token_balance=fee))
+            tournament.registration(platform, game.game_code, user.id, request, game)
+            players.append(user.id)
+        row = tournament.find(store, game.game_code, tier="regular")
+        assert row and row["status"] == "scheduled"
+        # Older editions queued a review before paying the two finalists.
+        row.pop("medium_bots")
+        row.update(status="review", winner=players[0], runner_up=players[1])
+        ref = store.ref("tournaments", row["id"])
+        store.raw_put(ref, row)
+        winner = platform.get_user(players[0])
+        assert winner.token_balance == 0
+        store.put_user(replace(winner, deletion_requested_at=platform.now()))
+        tournament.resume(platform, row["id"])
+        platform.run_due_jobs()
+        cancelling = store.raw_get(ref)
+        assert cancelling and cancelling["status"] == "cancelling"
+        job = store.raw_get(store.ref("jobs", "tournament:" + row["id"]))
+        assert job and job["kind"] == "tournament" and job["lease"] is None
+        for _ in range(len(players) + 1):
+            platform.run_due_jobs()
+        cancelled = store.raw_get(ref)
+        assert cancelled and cancelled["status"] == "cancelled"
+        assert all(platform.get_user(uid).token_balance == fee for uid in players)
+    finally:
+        platform.close_workers()
+        api.client.close()
+
+
 def test_query_reload_ignores_old_audience_flags_and_preserves_player_projection():
     store = query_store()
     api = _api_for(store)

@@ -1461,6 +1461,8 @@ def finish_review(platform, tournament_id, token, job_ref):
         current = store.raw_get(ref)
         if not job or job.get("lease") != token or not current or current["status"] != "review":
             return
+        # Settlement can replace this review with a refund job at the same key.
+        store.raw_put(job_ref, None)
         current["review_findings"] = flags
         if flags:
             current["status"] = "held"
@@ -1469,7 +1471,6 @@ def finish_review(platform, tournament_id, token, job_ref):
         else:
             award(platform, current)
         store.raw_put(ref, current)
-        store.raw_put(job_ref, None)
 
     if row.get("tier") == "regular":
         retry_transaction(store, lambda: save([]))

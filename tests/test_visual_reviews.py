@@ -13,6 +13,7 @@ import pytest
 def review():
     path = Path(__file__).resolve().parents[1] / "scripts/visual_reviews.py"
     spec = importlib.util.spec_from_file_location("visual_reviews", path)
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -37,6 +38,25 @@ def test_latest_scheduled_audit_replaces_older_work(review, workflow):
         review.discover(q, workflow, [run(15, "workflow_dispatch"), latest, run(13)], None)
     assert q["open"] == [review.record(latest)]
     assert q["latest_success"] == review.record(latest)
+
+
+@pytest.mark.parametrize("workflow", ["site-visual.yml", "chat-visual.yml", "ci.yml"])
+def test_queued_rerun_of_clean_captures_does_not_reopen_an_older_failure(review, workflow):
+    q = queue()
+    deployed = workflow == review.GATE
+    event = "workflow_dispatch" if deployed else "schedule"
+    older = run(11, event, post_release=deployed)
+    clean = run(12, event, "success", post_release=deployed)
+    api = Mock(return_value={"jobs": [{"name": "Visual expectations", "conclusion": "success"}]})
+    review.discover(q, workflow, [clean, older], api)
+    queued = run(12, event, None, post_release=deployed, run_attempt=2, status="queued")
+    review.discover(q, workflow, [queued, older], api)
+    assert q["open"] == []
+    assert q["latest_review"] == review.record(clean)
+
+    failed = dict(queued, status="completed", conclusion="failure")
+    review.discover(q, workflow, [failed, older], api)
+    assert q["open"] == [review.record(failed)]
 
 
 def test_migration_preserves_verification_and_drops_historical_work(review):
@@ -79,6 +99,22 @@ def test_waits_for_next_full_audit_and_tracks_its_attempt(review, tmp_path, monk
     api.assert_called_once_with("actions/runs/2/attempts/1")
     assert [r["id"] for r in q["open"]] == [2]
     assert "check" not in q and not q["history"]
+
+
+def test_cancelled_tracked_audit_does_not_replace_the_review_under_verification(review, tmp_path, monkeypatch):
+    q = pending(review)
+    monkeypatch.setattr(review, "includes", lambda *args: True)
+    audit = run(2, result=None, created_at="1970-01-01T00:00:10Z")
+    review.verify(q, review.SITE, [audit], tmp_path, None)
+    assert q["check"]["run"] == review.record(audit)
+    cancelled = dict(audit, status="completed", conclusion="cancelled")
+    review.verify(q, review.SITE, [cancelled], tmp_path, None)
+    assert q["open"] == [review.record(run(1))]
+    assert "run" not in q["check"] and not q["history"]
+    fresh = run(3, result="success", created_at="1970-01-02T00:00:10Z")
+    review.verify(q, review.SITE, [fresh, cancelled], tmp_path, None)
+    assert q["history"][0]["check"]["run"] == review.record(fresh)
+    assert not q["open"]
 
 
 @pytest.mark.parametrize("workflow", ["site-visual.yml", "chat-visual.yml"])

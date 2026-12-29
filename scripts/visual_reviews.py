@@ -126,12 +126,17 @@ def discover(queue, workflow, runs, api):
             if not queue.get("check"):
                 enqueue(queue, run)
             return
+        if run.get("post_release") and result == "success":
+            queue["latest_review"] = record(run)
     elif run["conclusion"] == "success":
         queue["latest_success"] = record(run)
         if queue["open"]:
             if not queue.get("check"):
                 enqueue(queue, run)
             return
+        # During a rerun GitHub hides the finished attempt. Keep its
+        # watermark even when the clean audit needed no review.
+        queue["latest_review"] = record(run)
     else:
         enqueue(queue, run)
         return
@@ -216,6 +221,10 @@ def verify(queue, workflow, runs, workspace, api):
                         and r["run_attempt"] == tracked["attempt"]), None)
             if run is None:
                 run = api(f"actions/runs/{tracked['id']}/attempts/{tracked['attempt']}")
+            if run["event"] == "schedule" and run["conclusion"] == "cancelled":
+                # A cancelled audit has no replacement evidence for the open review.
+                check.pop("run")
+                return
         else:
             run = next((r for r in runs if token and r["event"] == "workflow_dispatch"
                         and r["display_title"] == "Visual verification " + token), None)
