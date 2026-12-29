@@ -260,6 +260,10 @@ export default function Paired(){
         globalThis.reviewReactions=new Set();
         globalThis.reviewNotice=null;
         globalThis.reviewDialog=null;
+        let accountCardY:number|undefined;
+        globalThis.reviewAccountCard=({nativeEvent:{layout}})=>{
+          if(layout.height>0)accountCardY=layout.y;
+        };
         globalThis.reviewPageLoaded=null;
         let payoutReady=false,remaining='';
         const drawerRows=new Set<string>();
@@ -634,12 +638,10 @@ export default function Paired(){
           }
         }
         if(commands.includes('Request account deletion')){
-          // Languages wrap onto an extra row on the phone. Its scroll offset
-          // cuts through the account name on both wider layouts. Keep the
-          // name and both decisions in view, including the offline warning.
+          // Keep the identity and both decisions together as the controls above the card change.
+          await waitForLayout(()=>accountCardY!==undefined,'account card position');
           await delay(300);
-          const y=Dimensions.get('window').width<820?270:252;
-          globalThis.reviewDialog.current.scrollTo({y,animated:false});
+          globalThis.reviewDialog.current.scrollTo({y:accountCardY,animated:false});
           // UIKit can still be displaying the untouched settings page
           // after the confirmation buttons report layout.
           if(Platform.OS==='ios'){
