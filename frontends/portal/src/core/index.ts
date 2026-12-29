@@ -518,7 +518,10 @@ export class PortalStore {
       const isolatedDiscoveryFailure = isTransientCatalogError(error) &&
         (error instanceof ApiError || !/[?&]q=/.test(path)) &&
         (catalogProfile || /^\/(?:auth\/config|(?:v2\/)?(?:users\/me\/(?:saved|recent)-games|games(?:\/(?:popular|suggestions|carousels(?:\/[^/?]+)?))?))(?:\?|$)/.test(path));
-      if (!isolatedDiscoveryFailure) {
+      // A live match update can succeed while the optional player names
+      // fail. Keep the match usable and let the next refresh retry the names.
+      const optionalProfiles = path.startsWith('/users?ids=') && isOnline() && !(error instanceof OfflineReadError);
+      if (!isolatedDiscoveryFailure && !optionalProfiles) {
         if (Date.now() >= this.retryAfter) this.retryAfter = Date.now() + 10000;
         this.patch({network: false});
       }

@@ -192,6 +192,42 @@ test('the 10-second check follows the live cursor without replaying three matche
   }
 });
 
+test('a failed opponent lookup keeps a live match online and retries even without another change', async () => {
+  const joined = match('lobby');
+  const waiting = {...joined, status: 'waiting_for_players', players: joined.players.slice(0, 1), turn_of_player_indices: null};
+  const cursors: string[] = [];
+  let lookups = 0;
+  const f = fixture({matches: {alice: []}, respond: ({url}) => {
+    if (url.pathname === '/storage/capabilities') return {pagination: true, messenger_delta: true, match_rows: true};
+    if (url.pathname === '/v2/match-rows') return !cursors.length
+      ? {waiting: {items: [summary(waiting)], next_cursor: null, total: 1, non_tournament_total: 1}}
+      : {'your-turn': {items: [summary(joined)], next_cursor: null, total: 1, non_tournament_total: 1}};
+    if (url.pathname === '/messenger/match-changes') {
+      const after = url.searchParams.get('after');
+      if (after === null) return {latest: 10};
+      cursors.push(after);
+      return {items: after === '10' ? [summary(joined)] : [], cursor: 11, removed: [], more: false};
+    }
+    if (url.pathname === '/users' && url.searchParams.get('ids')?.split(',').includes('opponent')) {
+      if (++lookups === 1) return new Response(null, {status: 503});
+    }
+  }});
+  try {
+    await f.store.bootstrap(base);
+    await downloaded(f.store);
+    assert.equal(f.store.getSnapshot().myMatches[0]?.status, 'waiting_for_players');
+    await f.store.actions.refreshMatchList();
+    assert.equal(lookups, 1);
+    assert.equal(f.store.getSnapshot().myMatches[0]?.status, 'ongoing');
+    assert.equal(f.store.getSnapshot().network, true);
+    assert.equal(f.store.getSnapshot().profiles.opponent, undefined);
+    await f.store.actions.refreshMatchList();
+    assert.deepEqual(cursors, ['10', '11']);
+    assert.equal(lookups, 2);
+    assert.equal(f.store.getSnapshot().profiles.opponent?.display_name, 'Player opponent');
+  } finally { await downloaded(f.store); f.restore(); }
+});
+
 test('match journal changes survive a failed totals request and totals recover on the next refresh',async()=>{
   const playing=match('journal-match');
   const finished={...playing,status:'over',turn_of_player_indices:null,move_count:1};
