@@ -13,6 +13,6 @@ test('online taps use only multiplayer counts while ordinary audits retain solo 
 test('only tappable pieces with the requested name contribute to the tap index', () => {
   const name = tapButtonName('Card  (1)');
   const buttons = ['Card (1): Move', 'Card (1): blue: Select', 'Card 1: Select',
-    'Card (1): Select', 'Card (1): Select, Move'];
-  assert.deepEqual(buttons.filter(text => name.test(text)), ['Card (1): Select', 'Card (1): Select, Move']);
+    'Card (1): Select, blue: Select', 'Card (1): Select', 'Card (1): Select, Move, Rotate'];
+  assert.deepEqual(buttons.filter(text => name.test(text)), ['Card (1): Select', 'Card (1): Select, Move, Rotate']);
 });

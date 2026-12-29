@@ -57,7 +57,10 @@ async function readHomePage(request){
   // The installed shell is for offline and slow connections. An online launch
   // should pick up the current release even while the old worker controls it.
   const controller=new AbortController();
-  const timeout=setTimeout(()=>controller.abort(),HOME_NETWORK_TIMEOUT_MS);
+  // Startup recovery reloads after confirming the installed entry was replaced.
+  // Give that request time to finish even on a slow connection.
+  const reload=request.cache==='reload'||request.cache==='no-cache';
+  const timeout=reload?undefined:setTimeout(()=>controller.abort(),HOME_NETWORK_TIMEOUT_MS);
   try{
     const reply=await fetch(request,{cache:'no-cache',signal:controller.signal});
     return reply.ok?reply:saved;

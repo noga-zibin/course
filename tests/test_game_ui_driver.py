@@ -120,6 +120,10 @@ def test_online_tap_plan_counts_duplicate_accessible_names_in_paint_order(api):
           const scene = {pieces: [
             {id:'top', type:'token', board:'board', position:{cell:'1'}, z:2,
              actions:['tap'], aria_label:'Pick one'},
+            {id:'implicit', type:'token', board:'board', position:{cell:'2'}, aria_label:'Pick one'},
+            {id:'child', parent:'bottom', type:'token', board:'board', position:{x:5,y:5},
+             actions:[], aria_label:'Pick one'},
+            {id:'passive', type:'token', board:'board', position:{cell:'3'}, actions:[], aria_label:'Pick one'},
             {id:'bottom', type:'token', board:'board', position:{cell:'0'}, z:1,
              actions:['tap'], aria_label:'Pick  one'}
           ]};
@@ -132,7 +136,9 @@ def test_online_tap_plan_counts_duplicate_accessible_names_in_paint_order(api):
     match = api.new_match(owner=host, game_id=game["id"], joiners=[guest])
     turn = plan(api.platform, match)
     assert turn["move"] == {"pick": "top"}
-    assert turn["taps"] == [{"label": "Pick one", "index": 1}]
+    # The implicit tap, the child inheriting bottom's tap and bottom itself
+    # precede top. The explicitly passive piece has no Select button.
+    assert turn["taps"] == [{"label": "Pick one", "index": 3}]
 
 
 def test_explicit_scene_path_checks_each_input_and_plays_the_expected_move():

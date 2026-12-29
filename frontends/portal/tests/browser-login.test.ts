@@ -49,6 +49,9 @@ test('Safari receives only the validated current player destination', () => {
     ['/portal#chats', '/portal#chats'],
     ['/portal?next=//example.com#achievements', '/portal#record'],
     ['/tournament/tic-tac-toe?tier=regular&code=no', '/tournament/tic-tac-toe?tier=regular#signin=google'],
+    ['/tournament/tic-tac-toe?utm_source=facebook&utm_campaign=tournament_promotion&facebook_group=Board%20%26%20Games&next=//example.com#ticket=no',
+      '/tournament/tic-tac-toe?utm_source=facebook&utm_medium=social&utm_campaign=tournament_promotion&facebook_group=Board+%26+Games#signin=google'],
+    ['/tournament/tic-tac-toe?facebook_group=Unverified', '/tournament/tic-tac-toe#signin=google'],
     ['//example.com', '/portal'],
     ['/portal#game=//example.com', '/portal'],
   ]) {

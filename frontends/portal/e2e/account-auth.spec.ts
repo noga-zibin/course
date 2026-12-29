@@ -973,14 +973,21 @@ for (const manual of [true,false]) test(`iOS webview with Safari identification 
   await expect(retry).toHaveCount(0);
 });
 
-test('iOS webview tournament login hands off to one Google control on the same bracket', async ({page,request,baseURL},info) => {
-  await verifiedSignInFixtures(page, []);
+for (const promoted of [false, true]) test('iOS webview tournament login hands off to one Google control on the same bracket'
+  + (promoted ? ' with a Facebook promotion' : ''), async ({page,request,baseURL},info) => {
+  const user = promoted ? await createUser(request, 'Promotion fixture') : null;
+  await verifiedSignInFixtures(page, user ? [user] : []);
   await page.setViewportSize({width:390,height:700});
-  const path = '/tournament/tic-tac-toe?tier=regular';
+  const path = promoted
+    ? '/tournament/tic-tac-toe?utm_source=facebook&utm_medium=social&utm_campaign=tournament_promotion&facebook_group=Board+Games'
+    : '/tournament/tic-tac-toe?tier=regular';
+  const edition = 'a'.repeat(32);
   const shell = await request.get('/portal');
   await page.route(url => url.pathname === '/tournament/tic-tac-toe', route => route.fulfill({response:shell}));
+  await page.route('**/tournaments/tic-tac-toe/facebook-visit', route => route.fulfill({json:{edition}}));
   await page.route(url => url.pathname === '/tournaments/tic-tac-toe', route => route.fulfill({json:{
-    id:'a'.repeat(32),code:'tic-tac-toe',name:'Test tournament',tier:'regular',status:'registration',
+    id:edition,code:'tic-tac-toe',name:'Test tournament',tier:promoted?'gift_card':'regular',status:'registration',
+    registered_account:promoted,facebook_waiver_available:promoted&&new URL(route.request().url()).searchParams.get('edition')===edition,
     entrant_count:1,minimum:10,entry_tokens:0,rounds:[],
   }}));
   await page.route(url => url.pathname === '/tournaments/tic-tac-toe/history', route => route.fulfill({json:{items:[],next_cursor:null}}));
@@ -989,7 +996,7 @@ test('iOS webview tournament login hands off to one Google control on the same b
     Object.defineProperty(navigator,'userAgent',{value:location.hash ? ua : ua+' Dot/1.0'});
   });
   await page.goto(path);
-  await page.getByRole('button',{name:'Sign in to enter'}).click();
+  if (!promoted) await page.getByRole('button',{name:'Sign in to enter'}).click();
   const handoff = page.getByRole('link',{name:'Continue with Google'});
   const google = page.getByRole('button',{name:'Test Google sign-in'});
   await expect(handoff).toBeInViewport({ratio:1});
@@ -1006,6 +1013,17 @@ test('iOS webview tournament login hands off to one Google control on the same b
   await expect(handoff).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Copy link'})).toHaveCount(0);
   await info.attach('Tournament in Safari', {body:await page.screenshot(), contentType:'image/png'});
+  if (user) {
+    await expect(page.getByRole('button',{name:'Play as guest'})).toHaveCount(0);
+    await page.evaluate(id => { (window as any).__testGoogle.token = id; }, user.id);
+    const [visit] = await Promise.all([
+      page.waitForRequest('**/tournaments/tic-tac-toe/facebook-visit'),
+      google.click(),
+    ]);
+    expect(visit.postDataJSON()).toEqual({facebook_group:'Board Games'});
+    await expect(page.getByRole('button',{name:'Register for free'})).toBeVisible();
+    await expect(page.getByTestId('account-profile-card')).toHaveCount(0);
+  }
 });
 
 test('iOS webview shows the actual script hash only for a build check', async ({page},info) => {

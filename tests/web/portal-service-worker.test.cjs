@@ -114,6 +114,14 @@ test('online launches load the current page and keep the installed shell for off
     signal.addEventListener('abort',()=>reject(signal.reason),{once:true});
   });
   assert.equal(await dispatch('/portal','navigate'),'installed page');
+  // The installed entry may be missing. Both automatic recovery and the
+  // Reload page button must be able to outwait the normal launch timeout.
+  networkReply=({signal})=>new Promise((resolve,reject)=>{
+    signal.addEventListener('abort',()=>reject(signal.reason),{once:true});
+    setTimeout(()=>resolve(new Response('recovered page')),20);
+  });
+  assert.equal(await dispatch('/portal','navigate','reload'),'recovered page');
+  assert.equal(await dispatch('/','navigate','no-cache'),'recovered page');
   networkReply=()=>new Response('unavailable',{status:503});
   assert.equal(await dispatch('/','navigate'),'installed page');
   networkReply=()=>{throw new Error('offline');};

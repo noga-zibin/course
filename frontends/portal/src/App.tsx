@@ -479,7 +479,9 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
       if(Platform.OS==='web'&&mode==='initial'&&homeUrl.hash==='#signin=google'){
         // Consume the browser handoff before Google records its return URL.
         pageHistory.write(path,true);
-        if(!p.account)setAccount(true);
+        // Promotions already require verified login. Don't leave a separate
+        // account dialog open when that requirement clears.
+        if(!p.account&&!target.facebookGroup)setAccount(true);
       }
     }else if(kind==='invite')await openInvite(id,false,false);
     else if(kind==='match'||kind==='rematch')await openMatch(id,undefined,false);

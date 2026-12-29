@@ -46,7 +46,7 @@ export function browserDestination(href: string, origin: string): string | null 
   if (link?.kind === 'tournament') {
     // A tournament is public. Reopen the login dialog on arrival without
     // forwarding any incoming query or fragment as a sign-in instruction.
-    return new URL(tournamentPath(link.id, link.edition, link.tier) + '#signin=google', origin).href;
+    return new URL(tournamentPath(link.id, link.edition, link.tier, link.facebookGroup) + '#signin=google', origin).href;
   }
   if (link && /^\/(game|community|match|i|invite|user)\//.test(url.pathname)) {
     target.pathname = url.pathname;

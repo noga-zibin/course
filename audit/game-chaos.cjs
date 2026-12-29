@@ -10,7 +10,7 @@ function tapButtonName(label) {
   const escaped = label.trim().replace(/\s+/g, ' ').replace(/[.*+?^$()|[\]{}\\]/g, '\\$&');
   // Portal puts Select first on tappable pieces. Other actions and longer
   // piece names sharing this prefix must not shift the planned index.
-  return new RegExp('^' + escaped + ' ?: Select(?:, |$)');
+  return new RegExp('^' + escaped + ' ?: Select(?:, (?:Move|Rotate|Flip|Resize))*$');
 }
 
 module.exports = {auditRosters, tapButtonName};

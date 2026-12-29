@@ -1,6 +1,6 @@
 """Plan one turn on the disposable server. Only Playwright can submit the move."""
 
-from game_platform.declarative_ui import DeclarativeLogic
+from game_platform.declarative_ui import DeclarativeLogic, visible_pieces
 from game_platform.game_ui_actions import replay_actions, scene_event, ui_message
 
 
@@ -33,8 +33,16 @@ def plan(platform, match_id):
         event = path[len(taps)]
         if event["type"] != "tap":
             raise ValueError(f'Expected a tappable piece, got {event}')
-        # Match the renderer's paint order for duplicate accessible names.
-        pieces = sorted((p for p in scene["pieces"] if not p.get("hidden") and "tap" in p.get("actions", [])),
+        # Portal gives omitted actions a default tap and draws each visible
+        # child with its root's actions. Those buttons also affect nth(index).
+        visible = visible_pieces(scene)
+
+        def tappable(piece):
+            while "parent" in piece:
+                piece = visible[piece["parent"]]
+            return "tap" in piece.get("actions", ("tap",))
+
+        pieces = sorted((p for p in visible.values() if tappable(p)),
                         key=lambda p: p.get("z", 0))
         index = next(i for i, p in enumerate(pieces) if p["id"] == event["id"])
         label = piece_name(pieces[index])
