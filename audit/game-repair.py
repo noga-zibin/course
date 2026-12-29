@@ -1,6 +1,11 @@
 """Apply reviewed game diffs to exact public versions and prepare release traces."""
 import argparse
+import base64
 import copy
+import gzip
+import io
+import os
+import re
 import json
 import subprocess
 import tempfile
@@ -50,11 +55,31 @@ def update_fields(game, repair, archive):
     return fields
 
 
-def prepare(repair, out, archive):
+def public_edit(ref, encoded):
+    """Accept public edits without putting game-specific content in the repository."""
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,100}@[1-9][0-9]*", ref):
+        raise ValueError("Expected a game ID@version")
+    game_id, version = ref.split("@")
+    with gzip.GzipFile(fileobj=io.BytesIO(base64.b64decode(encoded, validate=True))) as source:
+        data = source.read(4_000_001)
+    if len(data) > 4_000_000:
+        raise ValueError("Candidate too large")
+    fields = json.loads(data)
+    if not isinstance(fields, dict) or not fields.keys() <= {
+        "declarative_ui", "server_code", "translations", "game_ui_rules", "tutorial_html", "tutorial_text",
+    }:
+        raise ValueError("Expected only public presentation, translation or rules fields")
+    return {"id": game_id, "version": int(version)}, fields
+
+
+def prepare(repair, out, archive=None, fields=None):
     url = f'https://buildplay.fun/games/{repair["id"]}/versions/{repair["version"]}'
     with urlopen(url, timeout=90) as response:
         game = json.load(response)
-    fields = update_fields(game, repair, archive)
+    if game["id"] != repair["id"] or game["version"] != repair["version"]:
+        raise ValueError("Unexpected versioned game")
+    if fields is None:
+        fields = update_fields(game, repair, archive)
     game.update(fields)
     game.pop("client_code", None)
     game["code"] = client_document(game["declarative_ui"])
@@ -92,6 +117,9 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     if args.traces:
         record_traces(args.out)
+    elif encoded := os.environ.get("PUBLIC_CANDIDATE"):
+        repair, fields = public_edit(args.patch, encoded)
+        prepare(repair, args.out, fields=fields)
     else:
         if args.archive is None:
             parser.error("preparing a repair requires --archive")

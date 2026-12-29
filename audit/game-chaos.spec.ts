@@ -201,6 +201,7 @@ for(const {game,players,scenario} of cases)test(`${game.name} [${game.id}@${game
         await loginAs(peer,user);
         onlinePages.set(user.id,peer);
       }
+      if(onlineTaps)await Promise.all([...onlinePages.values()].map(peer=>peer.emulateMedia({reducedMotion:'reduce'})));
       await Promise.all([...onlinePages.values()].map(peer=>peer.goto(`/match/${code}`)));
       matchStatus=onlineMatch!.status;
     }else if(mode==='computer'){
@@ -319,6 +320,8 @@ for(const {game,players,scenario} of cases)test(`${game.name} [${game.id}@${game
         await page.bringToFront();
         const board=page.getByTestId('game-stage');
         await expect(board).toHaveAttribute('data-painted-move-count',String(count),{timeout:15000});
+        // Let any pending paint settle before choosing between duplicate names.
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
         const kind=String(move?.action??move?.kind??move?.type??'move');
         const sample=!seen.has(kind)||count%100===0;
         if(sample){
@@ -327,7 +330,7 @@ for(const {game,players,scenario} of cases)test(`${game.name} [${game.id}@${game
         }
         if(count===0)await capture('waiting',clients.find(c=>c.seat!==seat)!.client);
         for(const [i,{label,index}] of taps.entries()){
-          const escaped=label.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+          const escaped=label.trim().replace(/\s+/g,' ').replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
           const control=board.getByRole('button',{name:new RegExp('^'+escaped+'(?:: |$)')}).nth(index);
           await expect(control).toBeVisible({timeout:8000});
           if(sample&&i===taps.length-1&&i>0)await capture('selected-'+count);

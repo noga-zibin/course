@@ -3,13 +3,19 @@ on:
   workflow_dispatch:
     inputs:
       patch:
-        description: Patch filename from the reviewed repair archive
+        description: Reviewed archive filename or game ID@version for a public candidate
         type: string
         required: true
       archive_ref:
         description: Git revision containing the reviewed repair archive
         type: string
-        required: true
+      public_candidate:
+        description: Optional base64 gzip JSON of public game edits. Inputs are public. Never include private data.
+        type: string
+      online_taps:
+        description: Play a full online match with one mobile browser per seat (tap pieces only)
+        type: boolean
+        default: false
       seed:
         description: Browser input seed
         type: string
@@ -35,7 +41,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: game_platform
+          persist-credentials: false
       - uses: actions/checkout@v4
+        if: inputs.public_candidate == ''
         with:
           ref: ${{ inputs.archive_ref }}
           path: repair_archive
@@ -49,6 +57,8 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Prepare exact versioned repair candidate
         id: prepare
+        env:
+          PUBLIC_CANDIDATE: ${{ inputs.public_candidate }}
         run: PYTHONPATH=.. python audit/game-repair.py "$PATCH_NAME" "$RUNNER_TEMP/game-repair" --archive "$GITHUB_WORKSPACE/repair_archive/games/repairs"
       - uses: actions/setup-node@v4
         with:
@@ -66,9 +76,14 @@ jobs:
           CHAOS_ALL_ROSTERS: '1'
           CHAOS_EXTENDED_CASES: '1'
           CHAOS_CAPTURE_BOARD: '1'
-        run: npx playwright test -c playwright.chaos.config.ts
+        run: |
+          if [[ "${{ inputs.online_taps }}" == true ]]; then
+            CHAOS_ONLINE_TAPS=1 E2E_MATCH_SEED="$CHAOS_SEED" npx playwright test -c playwright.chaos.config.ts --project=mobile --trace=off
+          else
+            npx playwright test -c playwright.chaos.config.ts
+          fi
       - name: Generate the publication playthroughs
-        if: ${{ !cancelled() && steps.prepare.outcome != 'failure' }}
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
         run: PYTHONPATH=.. python audit/game-repair.py "$PATCH_NAME" "$RUNNER_TEMP/game-repair" --traces
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
