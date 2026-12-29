@@ -1127,7 +1127,7 @@ def process(state, config, job):
                 # An audit changes the version even when it only repairs the handoff.
                 # Carry over the live schedule for the same phase and fix.
                 delay_path = "$." + delay_key
-                scheduled = db.execute("""SELECT seq, due, priority, prepared,
+                scheduled = db.execute("""SELECT seq, due, priority, prepared, input,
                         json_extract(input, ?) AS followup_delay FROM jobs
                     WHERE report=? AND source='followup'
                         AND finished IS NULL
@@ -1138,6 +1138,12 @@ def process(state, config, job):
                     (delay_path, row["id"], saved["expected"], followup.get("verification_commit"),
                      delay_path)).fetchone()
                 if scheduled:
+                    # An audit trigger contains findings only. Keep the release
+                    # being checked unless the audit delegated a fresh Build.
+                    if not publication and not saved.get("delegated_by"):
+                        scheduled_publication = json.loads(scheduled["input"]).get("build_publication")
+                        if scheduled_publication:
+                            followup["build_publication"] = scheduled_publication
                     followup[delay_key] = scheduled["followup_delay"]
                     delay = max(0, scheduled["due"] - time.time())
                     priority = scheduled["priority"]

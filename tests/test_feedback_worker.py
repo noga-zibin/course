@@ -485,22 +485,27 @@ def test_audit_preserves_verification_backoff_for_the_same_fix(
     assert predecessor_events == (["queued", "review superseded"] if keep_schedule else ["queued"])
 
 
-@pytest.mark.parametrize(("scheduled_version", "finished", "expected_delay", "expected_due", "expected_priority"), [
-    ("old", None, 86400, 81000, 10),
-    ("stale", None, 600, 1600, 5),
-    ("old", 900, 600, 1600, 5),
+@pytest.mark.parametrize(("scheduled_version", "finished", "delegated", "expected_delay", "expected_due", "expected_priority"), [
+    ("old", None, False, 86400, 81000, 10),
+    ("old", None, True, 86400, 81000, 10),
+    ("stale", None, False, 600, 1600, 5),
+    ("old", 900, False, 600, 1600, 5),
 ])
 def test_pending_audit_preserves_only_the_current_open_followup(
-        worker, tmp_path, monkeypatch, scheduled_version, finished, expected_delay, expected_due, expected_priority):
+        worker, tmp_path, monkeypatch, scheduled_version, finished, delegated, expected_delay, expected_due, expected_priority):
     identifier = "a" * 32
+    publication = {"game_id": "board", "version": 7}
     monkeypatch.setattr(worker.time, "time", lambda: 1000)
     with worker.queue.database(tmp_path) as db:
         worker.queue.enqueue(db, identifier, "scheduled", "followup", {
-            "version": scheduled_version, "pending_delay": 86400,
+            "version": scheduled_version, "pending_delay": 86400, "build_publication": publication,
         }, delay=80000, priority=10)
         db.execute("UPDATE jobs SET finished=? WHERE event='scheduled'", (finished,))
         worker.queue.enqueue(db, identifier, "audit", "audit")
         saved = {"result": {"state": "pending"}, "expected": "old"}
+        if delegated:
+            # The audit ran a new Build that failed before publication.
+            saved["delegated_by"] = "trusted"
         db.execute("UPDATE jobs SET prepared=? WHERE event='audit'", (json.dumps(saved),))
         job = db.execute("SELECT * FROM jobs WHERE event='audit'").fetchone()
     api = Mock()
@@ -512,7 +517,10 @@ def test_pending_audit_preserves_only_the_current_open_followup(
     api.request.assert_not_called()
     with worker.queue.database(tmp_path) as db:
         replacement = db.execute("SELECT * FROM jobs WHERE event=?", ("follow:" + job["run"],)).fetchone()
-    assert json.loads(replacement["input"]) == {"version": "new", "pending_delay": expected_delay}
+    expected = {"version": "new", "pending_delay": expected_delay}
+    if scheduled_version == "old" and finished is None and not delegated:
+        expected["build_publication"] = publication
+    assert json.loads(replacement["input"]) == expected
     assert replacement["due"] == expected_due
     assert replacement["priority"] == expected_priority
 
@@ -1212,6 +1220,7 @@ def test_trusted_game_handoff_is_durable_and_platform_review_stays_bounded(worke
 
 @pytest.mark.parametrize(("build_stage", "build_receipt", "next_step"), [
     ("ready", {"game_id": "board", "published_game_version": 7}, "Open the live game"),
+    ("failed", {"game_id": "board", "published_game_version": 7}, "Open the live game"),
     ("ready", {"game_id": "board", "published_game_version": None}, "Review why Build finished without publishing"),
     ("failed", {"game_id": "board"}, "Review the Build blocker"),
 ])
