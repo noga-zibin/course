@@ -505,8 +505,11 @@ export default function Paired(){
             }
             await waitForLayout(()=>registered('Review look')&&!registered('store-apply-look'),'inline outfit preview');
           }
-          if(command==='Unlink *'){
-            await waitForLayout(()=>registered('Unlink login')&&registered('Cancel'),'unlink confirmation');
+          if(command==='Unlink *'||command==='Unlink login'){
+            const failed=command==='Unlink login';
+            await waitForLayout(()=>buttonReady('Link a verified login')&&buttonReady('Unlink login')&&
+              buttonReady('Cancel')&&(!failed||globalThis.reviewNotice==='Could not unlink this login.'),
+              failed?'unlink error and available actions':'unlink confirmation');
           }
           if(command==='Review look'){
             await waitForLayout(()=>registered('store-apply-look')&&registered('Close dialog'),'outfit review controls');

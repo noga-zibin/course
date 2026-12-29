@@ -562,6 +562,8 @@ test('linked logins omit unused providers and unlink only the selected identity'
   await remove.click();
   await expect(page.getByRole('dialog')).toContainText('create a new account');
   await expect(page.getByRole('dialog')).toContainText('Link a verified login');
+  const relinkHelp=page.getByText('To link it back, choose “Link a verified login” below and verify it again.',{exact:true});
+  await expect(relinkHelp).toHaveCount(0);
   const confirm=page.getByRole('button',{name:'Unlink login',exact:true});
   await page.getByRole('button',{name:'Cancel',exact:true}).click().then(async()=>{
     // The closing dialog restores focus and can undo an earlier scroll.
@@ -572,6 +574,14 @@ test('linked logins omit unused providers and unlink only the selected identity'
   await expect(page.getByText('microsoft-fixture',{exact:true})).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('unlink-cancelled.png')});
   expect(removed).toEqual([]);
+  // Adding a replacement must leave the selected login attached and ask before linking.
+  await remove.click();
+  await expect(confirm).toBeVisible();
+  const linkConfirmation=await openLinkConfirmation(page);
+  await expect(confirm).toHaveCount(0);
+  await linkConfirmation.getByRole('button',{name:'Cancel',exact:true}).click();
+  await showFully(remove);
+  expect(removed).toEqual([]);
   await remove.click().then(()=>showFully(confirm));
   await expect(page.getByRole('dialog')).toContainText('two@example.test');
   await page.screenshot({path:info.outputPath('unlink-after-cancel.png')});
@@ -581,6 +591,8 @@ test('linked logins omit unused providers and unlink only the selected identity'
     await showFully(success);
   });
   await expect(page.getByText('Google (1)',{exact:true})).toBeVisible();
+  await expect(relinkHelp).toBeVisible();
+  await expect(page.getByRole('button',{name:'Link a verified login',exact:true})).toBeEnabled();
   expect(removed).toEqual([{kind:'google',identifier:'two'}]);
   const remaining=page.getByText('one@example.test',{exact:true});
   await remaining.scrollIntoViewIfNeeded();

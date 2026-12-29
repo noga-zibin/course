@@ -120,11 +120,11 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
   const [avatarPickerEpoch,setAvatarPickerEpoch]=useState<number|null>(null);
   const avatarPickerOpen=visible&&avatarPickerEpoch===epoch;
   useEffect(()=>{++revision.current;setMethod('');setName(p.account?.display_name||'');setIdentifier('');setVerification('');setCode('');setError('');setCodeRequestError('');setConfirmDeletion(false);setConfirmLink(null);setApprovedLink(null);setPrivacy(false);setMagicSent(false);},[visible,scope]);
-  const [success,setSuccess]=useState('');
+  const [success,setSuccess]=useState<{message:string;unlinked?:boolean}>();
   const savedLinks=p.account?.linked??p.account?.linked_accounts;
   const [fresh,setFresh]=useState<{epoch:number;source:unknown;links:LinkedLogin[]}|null>(null);
   useEffect(()=>{
-    setSuccess('');setProfileError('');setEditing(false);setLanguagesOpen(false);setMore(false);
+    setSuccess(undefined);setProfileError('');setEditing(false);setLanguagesOpen(false);setMore(false);
   },[visible,scope]);
   useEffect(()=>{
     if(!visible||!p.account||!p.network)return;
@@ -139,7 +139,7 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
     if(!p.pendingLink)return;
     ++revision.current;
     setIdentifier('');setCode('');setVerification('');setApprovedLink(null);setConfirmLink(null);
-    setMagicSent(false);setSuccess('');setError('');setUnlink(null);
+    setMagicSent(false);setSuccess(undefined);setError('');setUnlink(null);
   },[p.pendingLink]);
   const deletion=accountDeletion(p.account,p.profile);
   const close=()=>{++revision.current;setConfirmDeletion(false);setConfirmLink(null);setApprovedLink(null);setPrivacy(false);onClose();};
@@ -255,7 +255,7 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
       const callback=new URL(result.url),ticket=callback.searchParams.get('ticket');
       if(callback.protocol!=='buildplay:'||callback.hostname!=='oauth-link'||callback.searchParams.get('state')!==state||callback.searchParams.get('provider')!==provider||!ticket)throw new Error('Unexpected account link response.');
       if(await p.actions.completeOAuthLink(provider,ticket,guard)===false)return;
-      setSuccess(copyText('Login verified and linked.'));
+      setSuccess({message:copyText('Login verified and linked.')});
       setApprovedLink(null);
     });
   };
@@ -295,7 +295,7 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
       if(result===false||!current.current.visible||current.current.dialog!==dialog)return;
       if(!p.account||!confirmation){onClose();return;}
       setVerification('');setIdentifier('');setCode('');setApprovedLink(null);
-      setSuccess(confirmation);
+      setSuccess({message:confirmation});
     },showError);
   };
   const googleSuccess=copyText('Google login verified and linked.');
@@ -349,17 +349,20 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
       <Button secondary disabled={deciding||!p.network} onPress={()=>choose('switch')}>{copyText('Sign out and switch accounts')}</Button>
     </Dialog>;
   }
+  const linkLogin=<Button secondary disabled={deciding} onPress={()=>{
+    setUnlink(null);setError('');setSuccess(undefined);setConfirmLink(epoch);
+  }}>{copyText('Link a verified login')}</Button>;
   if(p.account&&unlink?.epoch===epoch){
     const cancel=()=>{setUnlink(null);setError('');};
     return <Dialog key="account" visible={visible} title={copyText('Unlink this login?')} onClose={deciding?undefined:cancel}>
       <Title small>{unlink.description}</Title>
       <Copy>{copyText('Your matches and tokens stay here. Signing in with this login after unlinking will create a new account.')}</Copy>
-      <Copy>{copyText('To link it back, choose “Link a verified login” below and verify it again.')}</Copy>
       {linked.length===1&&<Notice>{copyText('This is your last login. Link another before signing out or you may lose access.')}</Notice>}
       {error&&<Notice error>{error}</Notice>}
+      {hasVerifiedLogin&&!sharedReview&&linkLogin}
       <Button danger disabled={deciding||!p.network} onPress={()=>decide(async()=>{
         await p.actions.unlinkLogin(unlink.kind,unlink.identifier);
-        if(current.current.epoch===epoch){setUnlink(null);setSuccess(copyText('Login unlinked.'));}
+        if(current.current.epoch===epoch){setUnlink(null);setSuccess({message:copyText('Login unlinked.'),unlinked:true});}
       })}>{copyText('Unlink login')}</Button>
       <Button secondary disabled={deciding} onPress={cancel}>{copyText('Cancel')}</Button>
     </Dialog>;
@@ -430,7 +433,7 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
     {!loginPage&&languageSelector}
     {verifiedOnly&&<Copy>{copyText('Sign in to see if you qualify for a free tournament entry under the one-time Facebook promotion.')}</Copy>}
     {p.account&&!sharedReview&&<>
-      {success&&<Notice>{success}</Notice>}
+      {success&&<Notice>{success.message}</Notice>}
       {hasVerifiedLogin&&!allowed&&(confirmLink===epoch
         ? <Card testID="confirm-login-link">
             <Title small>{copyText('Link this login to your current account?')}</Title>
@@ -444,7 +447,10 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
               <Button secondary onPress={()=>setConfirmLink(null)}>{copyText('Cancel')}</Button>
             </Row>
           </Card>
-        : <Button secondary onPress={()=>{setSuccess('');setConfirmLink(epoch);}}>{copyText('Link a verified login')}</Button>)}
+        : <>
+            {success?.unlinked&&<Copy>{copyText('To link it back, choose “Link a verified login” below and verify it again.')}</Copy>}
+            {linkLogin}
+          </>)}
     </>}
     {allowed&&(!loginPage||savedAccounts)&&<Animated.View testID="login-method-panel" style={{gap:18,opacity:loginOpacity}} onLayout={event=>{
       // Reveal the newly opened form once. Don't move it again as the player types.
@@ -554,7 +560,7 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
                   onPress={()=>{
                     ++revision.current;
                     setApprovedLink(null);setConfirmLink(null);setVerification('');setCode('');setMagicSent(false);
-                    setSuccess('');setError('');setUnlink({epoch,kind,identifier,description});
+                    setSuccess(undefined);setError('');setUnlink({epoch,kind,identifier,description});
                   }}>
                   <Text style={{fontSize:22,color:colors.muted}}>×</Text>
                 </Pressable>}

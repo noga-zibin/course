@@ -157,6 +157,18 @@ async function expectFullyVisible(locator){
             await expect(portrait).toHaveAttribute('aria-expanded','false');
             await expect(page.getByTestId('avatar-picker')).toHaveCount(0);
           }
+          if(key.startsWith('platform-edge-unlink+')){
+            const dialog=page.getByRole('dialog',{name:'Unlink this login?',exact:true});
+            await expectFullyVisible(dialog.getByText(/This is your last login/));
+            if(key.endsWith('+Unlink login')){
+              await expectFullyVisible(dialog.getByText('Could not unlink this login.',{exact:true}));
+            }
+            for(const name of ['Link a verified login','Unlink login','Cancel']){
+              const button=dialog.getByRole('button',{name,exact:true});
+              await expect(button).toBeEnabled();
+              await expectFullyVisible(button);
+            }
+          }
           if(key.endsWith('+Request account deletion')){
             const card=page.getByTestId('account-profile-card');
             const panel=card.getByTestId('account-deletion-confirmation');
