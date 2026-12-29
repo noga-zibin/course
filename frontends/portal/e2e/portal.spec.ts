@@ -1775,7 +1775,7 @@ test('Daily Challenge lets players learn and practice before reserving the ranke
   await expect(page.getByTestId('history-hint')).toHaveCount(0);
   expect(reservations).toEqual([challenge.date]);
   const finishedActions=page.getByTestId('finished-board-actions');
-  for(let turn=0;turn<5;turn++){
+  const nextTurn=async()=>{
     const ready=await page.waitForFunction(()=>{
       if(document.querySelector('[data-testid="finished-board-actions"]'))return {finished:true};
       const cell=document.querySelector('[data-testid="game-stage"] [aria-label^="Cell "][role="button"]:not([aria-disabled="true"])');
@@ -1783,15 +1783,25 @@ test('Daily Challenge lets players learn and practice before reserving the ranke
     });
     const state=await ready.jsonValue();
     await ready.dispose();
-    if(!state.label)break;
-    const cell=page.getByRole('button',{name:state.label,exact:true});
+    return state.label;
+  };
+  let label=await nextTurn();
+  for(let turn=0;turn<5 && label;turn++){
+    const cell=page.getByRole('button',{name:label,exact:true});
     if(turn===1){
       await expectPaintedMarks(page,2);
       await expect(cell).toBeInViewport({ratio:1});
       await page.screenshot({path:info.outputPath('daily-ranked-first-exchange.png')});
     }
-    await cell.click();
-    await expect(cell).toHaveCount(0);
+    // Capture each exchange after the computer has replied. The last
+    // move can finish the match before a reply is needed.
+    await cell.click().then(()=>expect(cell).toHaveCount(0)).then(async()=>{
+      label=await nextTurn();
+      const count=label ? (turn+1)*2 :
+        await page.getByTestId('game-stage').locator('g[aria-label="X"],g[aria-label="O"]').count();
+      expect(count).toBeGreaterThan(turn*2);
+      await expectPaintedMarks(page,count);
+    });
   }
   await expect(finishedActions.getByTestId('daily-seed-banner')).toHaveCount(1);
   await expect(finishedActions.getByTestId('finished-board-outcome')).toHaveCount(0);

@@ -36,11 +36,11 @@ test('Random opponent plays and rematches in viewable matches', async ({page, re
 
   const opening = page.waitForResponse(response => response.request().method() === 'POST'
     && new URL(response.url()).pathname === `/matches/${lobby.id}/moves`);
-  await page.getByRole('button', {name:'Cell 1', exact:true}).click();
+  await page.getByRole('button', {name:'Cell 1', exact:true}).click()
+    .then(() => expectPaintedMarks(page,1))
+    .then(() => expect(page.getByTestId('history-status')).toHaveText('Waiting for opponents'));
   const movedFirst = await opening;
   expect(movedFirst.ok(), await movedFirst.text()).toBeTruthy();
-  await expectPaintedMarks(page,1);
-  await expect(page.getByTestId('history-status')).toHaveText('Waiting for opponents');
   await expect(page.getByTestId('history-status')).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('random-opponent-waiting-after-opening.png')});
 

@@ -148,27 +148,45 @@ test('the streak Play shortcut starts a real match and the next move counts', as
   await page.screenshot({path: info.outputPath('streak-mission-first-exchange.png')});
 });
 
-test('Play at 1/2 different games opens a previous title and the first move completes the mission', async ({page, request}) => {
+test('Play at 1/2 different games opens a previous title and the first move completes the mission', async ({page, request}, info) => {
   const user = await createUser(request, uniqueName('Different games'));
   const previous = await createGame(request, uniqueName('Previous game'));
   const history = await request.post(`/users/me/recent-games/${previous}`, {headers: headers(user)});
   expect(history.ok()).toBeTruthy();
   await loginAs(page, user);
-  await page.goto('/portal#local');
-  await page.getByRole('button', {name: 'Pass and play', exact: true}).click();
+  const pass = page.getByRole('button', {name: 'Pass and play', exact: true});
+  await page.goto('/portal#local').then(() => expect(pass).toBeEnabled());
+  await pass.click();
   await confirmPassAndPlay(page);
   const stage = page.getByTestId('game-stage');
   for (const [index, cell] of [1, 4, 2, 5, 7, 3].entries()) {
-    await stage.getByRole('button', {name: `Cell ${cell}`, exact: true}).click();
-    await expectPaintedMarks(page, index + 1, stage);
+    await stage.getByRole('button', {name: `Cell ${cell}`, exact: true}).click()
+      .then(() => expectPaintedMarks(page, index + 1, stage));
   }
   const daily = async () => (await request.get('/users/me/daily', {headers: headers(user)})).json();
   await expect.poll(async () => (await daily()).missions.find((m: {id: string}) => m.id === 'moves').done).toBe(true);
-  await page.goto('/portal#streak');
   const row = page.getByTestId('mission-games');
-  await expect(row).toContainText('1/2');
-  await row.getByRole('button', {name: 'Play', exact: true}).click();
-  await stage.getByRole('button', {name: /^Cell [1-9]$/}).first().click();
+  await page.goto('/portal#streak').then(() => expect(row).toContainText('1/2'));
+  const play = row.getByRole('button', {name: 'Play', exact: true});
+  await expect(play).toBeInViewport({ratio: 1});
+  await page.screenshot({path: info.outputPath('different-games-one-of-two.png')});
+  // Use the same first seat as the streak shortcut so both projects
+  // capture the empty board and the computer reply in the previous title.
+  const opening = stage.getByRole('button', {name: 'Cell 1', exact: true});
+  const random = await page.evaluateHandle(() => Math.random);
+  await page.evaluate(() => { Math.random = () => 0.125; });
+  await play.click().then(() => expect(opening).toBeEnabled());
+  await random.evaluate(original => { Math.random = original; });
+  await random.dispose();
+  await expectPaintedMarks(page, 0, stage);
+  await page.screenshot({path: info.outputPath('different-games-opening.png')});
+  await opening.click().then(() => expectPaintedMarks(page, 2, stage))
+    .then(() => expect(stage.getByRole('button', {name: /^Cell [1-9]$/}).first()).toBeEnabled());
+  await page.screenshot({path: info.outputPath('different-games-first-exchange.png')});
   await expect.poll(async () => (await daily()).played_game_ids).toEqual(['bundled-tictactoe', previous]);
   expect((await daily()).missions.find((m: {id: string}) => m.id === 'games').done).toBe(true);
+  await page.goto('/portal#streak').then(() => expect(row).toContainText('2/2'));
+  await expect(row).toBeInViewport({ratio: 1});
+  await expect(row.getByRole('button', {name: 'Play', exact: true})).toHaveCount(0);
+  await page.screenshot({path: info.outputPath('different-games-complete.png')});
 });
