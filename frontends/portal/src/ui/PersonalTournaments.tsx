@@ -5,8 +5,8 @@ import {live} from '../core/live';
 import type {TournamentTier} from '../core/links';
 import {copyText} from '../platform/i18n';
 import {formatActivityTimestamp} from './activity-timestamp';
-import {Button, Card, colors, Copy, Notice, Row, Title} from './components';
-import {useApp, type Portal} from './context';
+import {Button, Card, colors, Copy, Field, Notice, Row, Title} from './components';
+import {text, useApp, type Portal} from './context';
 import {checkInTournamentMatch, FirstRoundNotice, tierName, tournamentEndpoint, tournamentStatus, TournamentResult, TournamentWithdrawalDialog, withdrawalAmount, withdrawalMessage, type PersonalTournamentResult} from './Tournament';
 import {startTime,TournamentMatchStart,TournamentStart,type UpcomingTournamentMatch} from './TournamentStart';
 import {foreground} from './useLiveUpdates';
@@ -275,6 +275,8 @@ export function ActiveTournaments({data,onOpenMatch}:{data:PersonalTournaments;o
   const [leaving,setLeaving]=useState<string|null>(null);
   const [withdrawal,setWithdrawal]=useState<{id:string;entry:string}>();
   const [left,setLeft]=useState<{id:string;entry:string}>();
+  const [expanded,setExpanded]=useState(false);
+  const [query,setQuery]=useState('');
   const leave=async(row:PersonalTournament)=>{
     if(pending.current||!row.withdrawal_entry_id)return;
     pending.current=row.id;
@@ -297,12 +299,25 @@ export function ActiveTournaments({data,onOpenMatch}:{data:PersonalTournaments;o
   };
   const rows=data.active.filter(row=>!left||row.id!==left.id||row.withdrawal_entry_id!==left.entry).sort((a,b)=>
     tournamentPriority(a)-tournamentPriority(b)||(timestamp(a.next_start)-timestamp(b.next_start))||a.name.localeCompare(b.name));
+  // Keep check-ins and scheduled games visible. Long registration lists
+  // shouldn't push the match code field and every other match out of reach.
+  const preview=Math.max(3,rows.filter(row=>row.current_match||row.next_start).length);
+  const collapsible=rows.length>preview;
+  const term=expanded&&collapsible?query.trim().toLowerCase():'';
+  const shown=term?rows.filter(row=>row.name.toLowerCase().includes(term)||row.code.includes(term)):
+    expanded?rows:rows.slice(0,preview);
   const confirmed=withdrawal&&rows.find(row=>row.id===withdrawal.id&&row.withdrawal_entry_id===withdrawal.entry);
   if(!rows.length&&!error&&!data.error)return null;
   return <View testID="active-tournaments" style={{gap:12}}>
     {!!rows.length&&<Title small>{copyText('Your tournaments')}</Title>}
     {(error||data.error)&&<Notice error>{error||data.error}</Notice>}
-    <Progressive items={rows} render={row=>{
+    {collapsible&&<Row><Button secondary compact onPress={()=>{setExpanded(!expanded);setQuery('');}}>
+      {expanded?copyText('Show less'):copyText('Show more')} · {rows.length}
+    </Button></Row>}
+    {collapsible&&expanded&&<Field label={text(p,'ui.games.search','Search games')} value={query}
+      autoCorrect={false} onChangeText={setQuery}/>}
+    {!shown.length&&!!term&&<Copy muted>{copyText('No items found.')}</Copy>}
+    <Progressive key={term} items={shown} render={row=>{
       const entry=row.withdrawal_entry_id;
       return <TournamentCard key={row.id} row={row} data={data} onOpenMatch={onOpenMatch}
         leaving={leaving!==null} onLeave={entry?()=>setWithdrawal({id:row.id,entry}):undefined}/>;

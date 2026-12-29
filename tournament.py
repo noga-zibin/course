@@ -1237,7 +1237,10 @@ def update_memberships(store, ref, before, after):
     old, new = entrant_ids(before), entrant_ids(after)
     for user_id in sorted(old ^ new):
         membership = membership_collection(store, user_id).document(ref.id)
-        store.raw_put(membership, {"entered": True} if user_id in new else None)
+        data: dict[str, bool | str] = {"entered": True}
+        if user_id in new and after.get("tier", "gift_card") == "gift_card":
+            data["tier"] = "gift_card"
+        store.raw_put(membership, data if user_id in new else None)
     for user_id in old | new:
         live_updates.changed(store, ("user", user_id), "tournaments")
 
@@ -1271,7 +1274,7 @@ def backfill_memberships(store):
     return retry_transaction(store, step)
 
 
-def user_editions(store, known_ids):
+def user_editions(store, known_ids, *, regular_only=False):
     if not (store.raw_get(membership_progress(store)) or {}).get("complete"):
         # Serve existing entries while the worker builds the membership index.
         after = None
@@ -1293,7 +1296,10 @@ def user_editions(store, known_ids):
         while True:
             with store._time_firestore():
                 documents = list(page.stream())
-            editions.update(doc.id for doc in documents)
+            # Skip known web-only entries on native. Legacy memberships have
+            # no tier, so still check the authoritative bracket for those.
+            editions.update(doc.id for doc in documents
+                            if not regular_only or doc.to_dict().get("tier") != "gift_card")
             if len(documents) < 50:
                 break
             page = query.start_after({"__name__": documents[-1].reference})
@@ -1392,7 +1398,7 @@ def personal_tournaments(store, user, now, history, cursor, *, regular_only=Fals
     known_ids = {user.id, *user.replaced_user_ids}
     active, past = [], []
     if signed_in(user, "regular"):
-        for row in user_editions(store, known_ids):
+        for row in user_editions(store, known_ids, regular_only=regular_only):
             if regular_only and row.get("tier") != "regular":
                 continue
             if not signed_in(user, row.get("tier", "gift_card")):
