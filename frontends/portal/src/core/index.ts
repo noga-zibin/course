@@ -2750,7 +2750,10 @@ export class PortalStore {
     const playable = (match: Match) => {
       const kind = matchKind(match);
       if (mission === 'computer_finish' && (kind !== 'computer' || match.dailySeed || match.single_player_state?.dailySeed)) return false;
-      if (mission === 'people_finish' && kind !== 'multiplayer') return false;
+      // Tournament tables still count as multiplayer when every opponent is a bot.
+      // Finish credit requires another human account.
+      if (mission === 'people_finish' && (kind !== 'multiplayer' || !match.players.some(player =>
+        player.kind === 'human' && player.user_id && player.user_id !== this.turnIdentity()))) return false;
       return match.status === 'ongoing' && !match.pending && !match.conflict
         && !this.state.conflicts[match.id] && !this.state.deletingMatchIds?.includes(match.id)
         && !waitingForRandomOpponents(match)

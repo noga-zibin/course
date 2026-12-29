@@ -143,6 +143,32 @@ test('the daily move shortcut opens the multiplayer match where the player can m
   } finally { restore(); }
 });
 
+test('the multiplayer finish mission skips a ready tournament turn against only a computer', async () => {
+  browserStorage(true);
+  const tournament: Match = {id: 'solo-table', tournament_id: 'cup', game_id: 'bundled-tictactoe', game_version: 3,
+    match_kind: 'multiplayer', owner_user_id: 'visitor', status: 'ongoing', turn_of_player_indices: [0],
+    created_at: '2026-12-20T00:00:00Z', move_count: 4, players: [
+      {player_index: 0, id: 'seat-0', user_id: 'visitor', kind: 'human'},
+      {player_index: 1, id: 'seat-1', user_id: null, kind: 'computer'},
+    ]};
+  const paired: Match = {...tournament, id: 'paired-table', tournament_id: 'another-cup', players: [
+    tournament.players[0], {player_index: 1, id: 'seat-1', user_id: 'opponent', kind: 'human'},
+  ]};
+  const restore = mockedFetch(url => {
+    if (url.pathname === '/users/visitor') return {id: 'visitor', token_balance: 100};
+    if (url.pathname === '/matches') return [tournament, paired];
+    if (url.pathname === '/matches/solo-table') return tournament;
+    if (url.pathname === '/matches/paired-table') return paired;
+  });
+  try {
+    const store = new PortalStore(testRuntime());
+    await store.bootstrap('https://local.test');
+    assert.equal((await store.actions.playDailyMission('moves'))?.id, tournament.id);
+    assert.equal((await store.actions.playDailyMission('people_finish'))?.id, paired.id);
+    assert.equal(store.getSnapshot().selectedMatch?.id, paired.id);
+  } finally { restore(); }
+});
+
 test('offline startup does not turn an uncached catalog into a service error', async () => {
   browserStorage();
   const restore = mockedFetch();
