@@ -807,10 +807,11 @@ final class ChatTests: XCTestCase {
             .waitForNonExistence(timeout: handoffTimeout - previewStartup),
             "Quick Look did not cover the conversation after opening the new audio message")
         if standalone { XCTAssertFalse(element("Send").exists) }
-        // Quick Look's elapsed-time bubble was still visible on iPhone
-        // after 12 seconds in 51581436946. Give it a longer quiet period
-        // before the single full-screen capture.
-        Thread.sleep(forTimeInterval: split ? 12 : 22)
+        // After 12 seconds Quick Look still showed the elapsed-time bubble
+        // on iPhone (51581436946) and a flat track in place of the waveform
+        // on the landscape iPad (52495878631). Give both the same quiet
+        // period before the single capture. Portrait iPad uses its own handoff.
+        Thread.sleep(forTimeInterval: profile == "ipad" ? 12 : 22)
         XCTAssertTrue(title.exists, "Quick Look closed before the audio capture")
         capture("07-audio-viewer", settle: 0)
     }
