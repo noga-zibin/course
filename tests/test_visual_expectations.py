@@ -315,6 +315,7 @@ def test_focused_inventory_keeps_the_before_frame_for_each_action(tmp_path):
                 assert "build-loading" in earlier
             earlier.add(key)
     assert {"platform-saved-payout", "platform-saved-timer", "platform-edge-edit", "avatars",
+            "platform-edge-stakes+Invite your friends to play+Match options+5 ✦+3 min",
             "login", "signin", "signin+Guest", "signin+Phone number", "signin+Email=sam@example.test",
             "signin+Email=sam@example.test+Send verification code", "platform-edge-region",
             "platform-edge-region+Choose phone country or region",
