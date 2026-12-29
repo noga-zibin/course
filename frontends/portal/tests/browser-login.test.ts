@@ -47,7 +47,7 @@ test('Safari receives only the validated current player destination', () => {
     ['/match/abcd?redirect=https://example.com', '/match/abcd'],
     ['/portal?next=//example.com#match=abc&ticket=no', '/portal#match=abc'],
     ['/portal#chats', '/portal#chats'],
-    ['/tournament/tic-tac-toe?tier=regular&code=no', '/tournament/tic-tac-toe?tier=regular'],
+    ['/tournament/tic-tac-toe?tier=regular&code=no', '/tournament/tic-tac-toe?tier=regular#signin=google'],
     ['//example.com', '/portal'],
     ['/portal#game=//example.com', '/portal'],
   ]) {

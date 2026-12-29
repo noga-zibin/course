@@ -476,6 +476,11 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
     }else if(kind==='tournament'){
       showScreen('games');
       setTournament(target);
+      if(Platform.OS==='web'&&mode==='initial'&&homeUrl.hash==='#signin=google'){
+        // Consume the browser handoff before Google records its return URL.
+        pageHistory.write(path,true);
+        if(!p.account)setAccount(true);
+      }
     }else if(kind==='invite')await openInvite(id,false,false);
     else if(kind==='match'||kind==='rematch')await openMatch(id,undefined,false);
     else if(kind==='game')await openGame(id,undefined,mode);

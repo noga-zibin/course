@@ -160,7 +160,7 @@ function DrawerBody({children,footer}:{children:ReactNode;footer?:ReactNode}) {
   </View>;
 }
 
-export function DialogContent({title,children,onClose,wide,compact,avoidKeyboard,bottomClearance,drawer,scrollBody=true,fullScreen,hideHeader,headerAction,drawerFooter,footer,scrollRef}: {title:string;children:ReactNode;onClose?:()=>void;wide?:boolean;compact?:boolean;avoidKeyboard?:boolean;bottomClearance?:number;drawer?:boolean;scrollBody?:boolean;fullScreen?:boolean;hideHeader?:boolean;headerAction?:ReactNode;drawerFooter?:ReactNode;footer?:ReactNode;scrollRef?:React.Ref<React.ComponentRef<typeof ScrollView>>}) {
+export function DialogContent({title,children,onClose,wide,compact,avoidKeyboard,bottomClearance,drawer,scrollBody=true,fullScreen,hideHeader,headerAction,beforeBody,drawerFooter,footer,scrollRef}: {title:string;children:ReactNode;onClose?:()=>void;wide?:boolean;compact?:boolean;avoidKeyboard?:boolean;bottomClearance?:number;drawer?:boolean;scrollBody?:boolean;fullScreen?:boolean;hideHeader?:boolean;headerAction?:ReactNode;beforeBody?:ReactNode;drawerFooter?:ReactNode;footer?:ReactNode;scrollRef?:React.Ref<React.ComponentRef<typeof ScrollView>>}) {
   const web=Platform.OS==='web';
   const insets=useSafeAreaInsets();
   const fullScreenStyle:ViewStyle|false|undefined=fullScreen&&{
@@ -176,6 +176,7 @@ export function DialogContent({title,children,onClose,wide,compact,avoidKeyboard
       fullScreen&&hideHeader&&{direction:getDirection(),paddingTop:insets.top,paddingBottom:insets.bottom,paddingLeft:insets.left,paddingRight:insets.right},
       drawer&&{direction:getDirection(),gap:12,width:'90%',maxWidth:360,maxHeight:'100%',height:'100%',borderRadius:0,paddingTop:Math.max(insets.top+6,16),paddingBottom:insets.bottom+12}]}>
       {!hideHeader&&<Row style={{justifyContent:'space-between',flexWrap:'nowrap'}}><Title small initialFocus={!!headerAction}>{title}</Title>{headerAction}{onClose&&<Button compact secondary label={copyText('Close dialog')} onPress={onClose}>×</Button>}</Row>}
+      {beforeBody}
       {scrollBody&&drawer?<DrawerBody footer={drawerFooter}>{children}</DrawerBody>:scrollBody
         // Extend the web scroll viewport around focus outlines without moving the controls.
         ? <PagedScrollView ref={scrollRef} testID={web?'portal-dialog-scroll':undefined} keyboardShouldPersistTaps="handled"
@@ -190,7 +191,7 @@ export function DialogContent({title,children,onClose,wide,compact,avoidKeyboard
   const shade=[styles.modalShade,compact&&{paddingHorizontal:10,paddingTop:Math.max(10,insets.top),paddingBottom:Math.max(10,insets.bottom)},drawer&&{direction:'ltr' as const,alignItems:'flex-start' as const,padding:0},fullScreen&&{padding:0},fullScreen&&hideHeader&&{backgroundColor:colors.background},!drawer&&bottomClearance?{paddingBottom:bottomClearance}:undefined];
   return avoidKeyboard&&Platform.OS!=='web'?<KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':'height'} style={shade}>{content}</KeyboardAvoidingView>:<View style={shade}>{content}</View>;
 }
-export function Dialog({visible,fixedBody,avoidKeyboard,title,children,onClose,onShow,onDismiss,wide,compact,reporting,instant,bottomClearance,drawer,fullScreen,hideHeader,headerAction,drawerFooter,footer,scrollRef}: {visible:boolean;fixedBody?:boolean;avoidKeyboard?:boolean;title:string;children:ReactNode;onClose?:()=>void;onShow?:()=>void;onDismiss?:()=>void;wide?:boolean;compact?:boolean;reporting?:boolean;instant?:boolean;bottomClearance?:number;drawer?:boolean;fullScreen?:boolean;hideHeader?:boolean;headerAction?:ReactNode;drawerFooter?:ReactNode;footer?:ReactNode;scrollRef?:React.Ref<React.ComponentRef<typeof ScrollView>>}) {
+export function Dialog({visible,fixedBody,avoidKeyboard,title,children,onClose,onShow,onDismiss,wide,compact,reporting,instant,bottomClearance,drawer,fullScreen,hideHeader,headerAction,beforeBody,drawerFooter,footer,scrollRef}: {visible:boolean;fixedBody?:boolean;avoidKeyboard?:boolean;title:string;children:ReactNode;onClose?:()=>void;onShow?:()=>void;onDismiss?:()=>void;wide?:boolean;compact?:boolean;reporting?:boolean;instant?:boolean;bottomClearance?:number;drawer?:boolean;fullScreen?:boolean;hideHeader?:boolean;headerAction?:ReactNode;beforeBody?:ReactNode;drawerFooter?:ReactNode;footer?:ReactNode;scrollRef?:React.Ref<React.ComponentRef<typeof ScrollView>>}) {
   const id=useRef(Symbol('dialog')).current,captureView=useRef<React.ComponentRef<typeof View>>(null),report=useNativeBugReport();
   useLayoutEffect(()=>{if(visible&&!reporting)return registerDialog(id,captureView);},[visible,reporting,id]);
   // Web fade-out keeps focusable controls mounted after close, including when
@@ -200,7 +201,7 @@ export function Dialog({visible,fixedBody,avoidKeyboard,title,children,onClose,o
     <NativeGestureRoot>
       <View ref={captureView} collapsable={false} style={{flex:1}}>
         <View style={{flex:1}} accessibilityElementsHidden={Boolean(report&&!reporting)} importantForAccessibility={report&&!reporting?'no-hide-descendants':'auto'}>
-          <DialogContent scrollRef={scrollRef} drawerFooter={drawerFooter} footer={footer} title={title} onClose={onClose} wide={wide} compact={compact} drawer={drawer} headerAction={headerAction}
+          <DialogContent scrollRef={scrollRef} drawerFooter={drawerFooter} footer={footer} title={title} onClose={onClose} wide={wide} compact={compact} drawer={drawer} headerAction={headerAction} beforeBody={beforeBody}
             avoidKeyboard={avoidKeyboard||fixedBody||reporting||(fullScreen&&hideHeader&&Platform.OS==='ios')} scrollBody={!fixedBody&&!reporting&&!fullScreen}
             fullScreen={fullScreen} hideHeader={hideHeader} bottomClearance={bottomClearance}>{children}</DialogContent>
         </View>

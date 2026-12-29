@@ -23,8 +23,7 @@ import {THEME_OPTIONS} from './theme';
 import Svg,{Path} from 'react-native-svg';
 import {text,useApp} from './context';
 import GoogleLogin from './GoogleLogin';
-import SafariLogin from './SafariLogin';
-import {browserDestination, embeddedIOSBrowser, isIOSBrowser} from '../platform/google-browser';
+import {browserDestination, isIOSBrowser} from '../platform/google-browser';
 import {NotificationPreferences} from './Notifications';
 import {PrivacyDialog} from './PrivacyDialog';
 import {getLocales} from '../platform/i18n';
@@ -349,18 +348,35 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
   // panel even if the provider request or scrollable body never loads.
   const safariUrl = Platform.OS === 'web' && visible && !p.account && !enteringLogin && isIOSBrowser()
     ? browserDestination(window.location.href, window.location.origin) : null;
-  const embedded = !!safariUrl && embeddedIOSBrowser(navigator.userAgent,
-    (navigator as Navigator & {standalone?: boolean}).standalone === true);
+  const missingConfig = p.authConfigReady && !validAuthConfig(p.authConfig);
+  // Never offer a second route next to a working provider. Remount on a
+  // method change so a late prompt cannot finish an earlier attempt.
+  const googleButton = (googleClientId || (safariUrl && missingConfig)) ? <GoogleLogin
+    key={`${epoch}:${selected??''}`}
+    clientId={googleClientId || ''}
+    browserUrl={safariUrl || undefined}
+    locale={p.locale}
+    redirectOrigins={p.authConfig?.google_redirect_origins}
+    accountId={p.account?.id}
+    onToken={token=>authenticate(guard=>p.actions.google(token,Boolean(p.account),guard),googleSuccess)}
+    onBrowserLogin={()=>authenticate(guard=>p.actions.browserLogin(Boolean(p.account),guard,true),copyText('Login verified and linked.'))}
+    onNativeLogin={getToken=>authenticate(async guard=>{
+      const token=await getToken();
+      if(token===null)return false;
+      guard();
+      return p.actions.google(token,Boolean(p.account),guard);
+    },googleSuccess)}
+  /> : null;
   // Keep the same native modal open when logout switches it to required login.
   return <Dialog key={Platform.OS==='web'&&required?'required-login':'account'} visible={visible} instant={required} onShow={()=>setShown(true)} scrollRef={loginScroll}
-    footer={safariUrl && <SafariLogin key={safariUrl} url={safariUrl} embedded={embedded}/>}
+    beforeBody={safariUrl && googleButton && <View style={providerGroup}>{googleButton}</View>}
     headerAction={required&&<Pressable accessibilityRole="button" accessibilityLabel={bugButtonLabel()}
       testID="bug-report-button" onPress={openBugReport}
       style={({pressed,focused}:any)=>({width:44,height:44,alignItems:'center',justifyContent:'center',borderRadius:8,
         outlineStyle:'solid',outlineWidth:0,backgroundColor:pressed?'#465572':focused?'#ffffff1a':'transparent'})}><BugGlyph/></Pressable>}
     title={pageLabels.account(!!p.account)} onClose={required?undefined:close}>
     {(error||loginError)&&<Notice error>{error||loginError}</Notice>}
-    {!p.account && !enteringLogin && p.authConfigReady && !validAuthConfig(p.authConfig) && <>
+    {!p.account && !enteringLogin && !safariUrl && missingConfig && <>
       <Copy muted>{copyText('Verified login methods are unavailable right now.')}</Copy>
       <Button secondary onPress={p.actions.retryLoginMethods}>{copyText('Retry')}</Button>
     </>}
@@ -465,22 +481,7 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
     }}>
       {!enteringLogin&&savedAccounts}
       {!enteringLogin && (googleClientId || required) && <View style={providerGroup}>
-        {/* Remount when the method changes so an earlier Google prompt cannot finish the old attempt. */}
-        {googleClientId&&!embedded&&<GoogleLogin
-          key={`${epoch}:${selected??''}`}
-          clientId={googleClientId}
-          locale={p.locale}
-          redirectOrigins={p.authConfig?.google_redirect_origins}
-          accountId={p.account?.id}
-          onToken={token=>authenticate(guard=>p.actions.google(token,Boolean(p.account),guard),googleSuccess)}
-          onBrowserLogin={()=>authenticate(guard=>p.actions.browserLogin(Boolean(p.account),guard,true),copyText('Login verified and linked.'))}
-          onNativeLogin={getToken=>authenticate(async guard=>{
-            const token=await getToken();
-            if(token===null)return false;
-            guard();
-            return p.actions.google(token,Boolean(p.account),guard);
-          },googleSuccess)}
-        />}
+        {!safariUrl && googleButton}
         {required&&<>
           {providerButtons.filter((_,i)=>loginProviders[i].name==='apple')}
           <Row style={{alignItems:'stretch'}}>

@@ -9,7 +9,7 @@ export function isIOSBrowser() {
 // instead omits Safari. Home screen apps can also omit it.
 export function embeddedIOSBrowser(userAgent: string, standalone: boolean) {
   if (standalone) return false;
-  return /\b(ChatGPT|Instagram|FBAN|FBAV|Line|TikTok)\b/i.test(userAgent)
+  return /\b(ChatGPT|Dot|Instagram|FBAN|FBAV|Line|TikTok)\b/i.test(userAgent)
     || (/AppleWebKit\//.test(userAgent) && !/Safari\/|CriOS\/|FxiOS\/|EdgiOS\/|OPiOS\//.test(userAgent));
 }
 
@@ -23,7 +23,9 @@ export function browserDestination(href: string, origin: string): string | null 
   const link = playerLink(href, origin);
   const target = new URL('/portal', origin);
   if (link?.kind === 'tournament') {
-    return new URL(tournamentPath(link.id, link.edition, link.tier), origin).href;
+    // A tournament is public. Reopen the login dialog on arrival without
+    // forwarding any incoming query or fragment as a sign-in instruction.
+    return new URL(tournamentPath(link.id, link.edition, link.tier) + '#signin=google', origin).href;
   }
   if (link && /^\/(game|community|match|i|invite|user)\//.test(url.pathname)) {
     target.pathname = url.pathname;
