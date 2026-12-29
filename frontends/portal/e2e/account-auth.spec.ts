@@ -672,8 +672,10 @@ test('the phone-width Account menu shows native language names and lets players 
   }
   await dialog.getByRole('button',{name:/^Language: Chinese · 中文/}).click();
   await expect(page.locator('html')).toHaveAttribute('lang','zh');
-  await expect(selector).toHaveAttribute('aria-expanded','false');
-  await expect(selector).toContainText('中文');
+  // Changing the locale translates the dialog's accessible name too.
+  const translated=page.getByRole('dialog').getByTestId('login-language');
+  await expect(translated).toHaveAttribute('aria-expanded','false');
+  await expect(translated).toContainText('中文');
 });
 
 test('switching saved accounts requires logout and explicit signed-out state survives reload',async({page,request},info)=>{

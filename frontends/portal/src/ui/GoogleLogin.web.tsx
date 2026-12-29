@@ -81,7 +81,7 @@ function GoogleIdentityButton({clientId, locale, onToken, redirectOrigins, accou
     watch();
     setRendered(false);
     setLoadError('');
-    void loadGoogleIdentity('id', buttonLocale.replace('_', '-')).then(() => {
+    void loadGoogleIdentity('id', buttonLocale.replace('_', '-'), attempt > 0).then(() => {
       if (!active) return;
       const google = (window as any).google.accounts.id;
       // A redirect requires durable tab proof. If sessionStorage is

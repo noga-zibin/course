@@ -50,13 +50,12 @@
       early.catch(() => {});
     }
 
-    function loadGoogleIdentity(feature, language) {
-      if (feature === 'id' && early) {
-        const result = early;
-        early = undefined;
-        return result;
-      }
-      return download(feature, language);
+    function loadGoogleIdentity(feature, language, retry) {
+      // The tournament router can remount the button on arrival. Reuse
+      // the same outcome across mounts until the player chooses Retry.
+      if (feature !== 'id') return download(feature, language);
+      if (retry) early = undefined;
+      return early ??= download(feature, language);
     }
     root.BuildPlayGoogleIdentity = {isIOSBrowser, embeddedIOSBrowser, warmLogin, loadGoogleIdentity};
   }
