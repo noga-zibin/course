@@ -35,7 +35,11 @@ export function useAutomaticPrompt(scope:string,signedIn=false){
   return {askForReports,reportPrompt};
 }
 
-export function AutomaticSettings({base,account,shared}:{base:string;account:Account|null;shared?:Choices}){
+export function AutomaticSettings({base,account}:{base:string;account:Account|null}){
+  return useAutomaticSettings(base,account);
+}
+
+export function useAutomaticSettings(base:string,account:Account|null,shared?:Choices){
   const id=account?.id,client=accountConsents(base,account);
   const scope=reportScope(base,id);
   // Account already reads all preferences together. A change made while

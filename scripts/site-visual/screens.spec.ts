@@ -599,9 +599,9 @@ test('avatar picker loads distinct artwork, saves a choice and shows it after re
     }
     if(i===0){
       // The consent response restores an account section below the picker.
-      const reports=page.getByRole('button',{name:'Allow automatic reports',exact:true});
-      await declineDiagnostics(page,consent,()=>reports.waitFor({state:'visible'}));
-      await expect(reports).toBeVisible();
+      const permissions=page.getByRole('button',{name:'Permissions',exact:true});
+      await declineDiagnostics(page,consent,()=>permissions.waitFor({state:'visible'}));
+      await expect(permissions).toHaveAttribute('aria-expanded','false');
       const failure=picker.getByText('Cannot load pictures');
       await showFully(failure);
       await expect(failure).toBeInViewport({ratio:1});
@@ -640,7 +640,7 @@ test('avatar picker loads distinct artwork, saves a choice and shows it after re
       await showFully(picker);
       await expect(picker).toBeInViewport({ratio:1});
       await expect(portrait).toBeInViewport({ratio:1});
-      await expect(page.getByRole('heading',{name:'Automatic error reports',exact:true})).toHaveCount(1);
+      await expect(page.getByRole('button',{name:'Permissions',exact:true})).toHaveCount(1);
       await expect(page.getByRole('heading',{name:'Account push notifications',exact:true})).toHaveCount(1);
       await expect(choice(1)).toBeInViewport({ratio:1});
       await page.screenshot({path:info.outputPath(i===1?'avatar-selected.png':'avatar-restored.png')});

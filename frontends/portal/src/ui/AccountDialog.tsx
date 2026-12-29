@@ -540,7 +540,7 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
         },setProfileError)}>{t('ui.action.save','Save')}</Button>
       </>}
     </Card>}
-    {visible&&(p.account?<BuildSharingSettings key={scope} base={p.baseUrl} account={p.account}/>
+    {visible&&(p.account?<BuildSharingSettings key={scope} base={p.baseUrl} account={p.account} collapsible/>
       :!enteringLogin&&<AutomaticSettings key={scope} base={p.baseUrl} account={null}/>)}
     {p.account&&<NotificationPreferences/>}
 

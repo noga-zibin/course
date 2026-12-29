@@ -208,8 +208,23 @@ test('Portal waits for consent, remembers it and removes queued reports on withd
   await expect.poll(()=>sent.length).toBe(3);
   expect(sent[2].body.diagnostics.automatic_error.stack).toBe('12:9');
   expect(sent[2].body.diagnostics.context.portalBundle).toMatch(/^[0-9a-f]{32}$/);
+  for(const purpose of ['build','agent','report']){
+    const saved=await request.patch('/me/consents',{
+      headers:{'X-User-Id':user.id,'X-User-Password':user.password},data:{purpose,allow:true},
+    });
+    expect(saved.ok()).toBeTruthy();
+  }
+  const permissions=page.getByRole('button',{name:'Permissions',exact:true});
+  const resets=page.getByRole('button',{name:'Ask again next time',exact:true});
   const withdraw=page.getByRole('button',{name:'Turn off automatic reports',exact:true});
   await selectDrawerItem(page,'account');
+  await expect(permissions).toHaveAttribute('aria-expanded','false');
+  await expect(resets).toHaveCount(0);
+  await expect(withdraw).toHaveCount(0);
+  await expect(page.getByRole('switch',{name:'Account push notifications',exact:true})).toBeVisible();
+  await permissions.click();
+  await expect(permissions).toHaveAttribute('aria-expanded','true');
+  await expect(resets).toHaveCount(3);
   await showFully(withdraw);
   await expect(page.getByText('Automatic error reports',{exact:true})).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('automatic-reports-enabled.png')});
@@ -217,6 +232,14 @@ test('Portal waits for consent, remembers it and removes queued reports on withd
   await expect(withdraw).toHaveCount(0);
   await page.screenshot({path:info.outputPath('automatic-reports-withdrawn.png')});
   await expect(allow).toBeVisible();
+  await permissions.click();
+  await expect(resets).toHaveCount(0);
+  await expect(allow).toHaveCount(0);
+  await permissions.click();
+  await expect(allow).toBeVisible();
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await selectDrawerItem(page,'account');
+  await expect(permissions).toHaveAttribute('aria-expanded','false');
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await page.evaluate(()=>window.dispatchEvent(new ErrorEvent('error',{message:'After withdrawal',lineno:1,colno:10})));
   await expect(allow).toHaveCount(0);

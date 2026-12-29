@@ -3,9 +3,10 @@ import {View} from 'react-native';
 import {accountConsents,reportScope,type Choices} from '../core/bug-report-outbox';
 import type {Account} from '../core/types';
 import {isOnline} from '../platform/connectivity';
-import {AutomaticSettings} from './AutomaticReports';
+import {useAutomaticSettings} from './AutomaticReports';
 import {copyText} from '../platform/i18n';
 import {Button,Copy,Dialog,Notice,Row} from './components';
+import {NavigationGlyph} from './NavigationGlyph';
 
 export const reportNotice='Allow BuildPlay to share this report, any screenshot or files, account details and diagnostic logs with OpenAI for review and repair? Offline reports send when you reconnect.';
 export const feedbackNotice='Allow BuildPlay to share this and future Build conversations and attachments with OpenAI to build games, investigate reports and respond?';
@@ -35,7 +36,17 @@ const sharingCopy={
   agent:'You allowed your personal agent to share requests and player context with OpenAI.',
   report:'You allowed BuildPlay to share bug reports, screenshots and diagnostics with OpenAI.',
 };
-export function BuildSharingSettings({base,account}:{base:string;account:Account}){
+function PermissionsDrawer({children}:{children:React.ReactNode}){
+  const [open,setOpen]=useState(false);
+  const label=copyText('Permissions');
+  return <>
+    <Button compact secondary label={label} expanded={open} onPress={()=>setOpen(value=>!value)}
+      icon={<NavigationGlyph kind={open?'chevronUp':'chevronDown'} size={16}/>}>{label}</Button>
+    {open&&children}
+  </>;
+}
+
+export function BuildSharingSettings({base,account,collapsible=false}:{base:string;account:Account;collapsible?:boolean}){
   const client=accountConsents(base,account)!;
   const [choices,setChoices]=useState<Choices>({});
   const [failed,setFailed]=useState(false);
@@ -48,7 +59,10 @@ export function BuildSharingSettings({base,account}:{base:string;account:Account
     return ()=>{current=false;};
   },[base,account.id,retry]);
   const granted=(Object.keys(sharingCopy) as (keyof typeof sharingCopy)[]).filter(k=>choices[k]?.startsWith('allow:'));
-  return <>
+  // Keep observing report decisions even while the drawer is closed.
+  const automatic=useAutomaticSettings(base,account,choices);
+  if(!granted.length&&!failed&&!automatic)return null;
+  const settings=<>
     {(granted.length>0||failed)&&<View style={{gap:8}}>
       {failed&&<><Notice error>{copyText('Could not access AI preferences. Please try again.')}</Notice>
         <Button compact secondary onPress={()=>setRetry(n=>n+1)}>{copyText('Try again')}</Button></>}
@@ -61,8 +75,9 @@ export function BuildSharingSettings({base,account}:{base:string;account:Account
         }}>{copyText('Ask again next time')}</Button>
       </View>)}
     </View>}
-    <AutomaticSettings base={base} account={account} shared={choices}/>
+    {automatic}
   </>;
+  return collapsible?<PermissionsDrawer>{settings}</PermissionsDrawer>:settings;
 }
 
 export function AIConfirmation({inline=false,remember=true,cancel,confirm,busy}:{

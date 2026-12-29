@@ -991,6 +991,7 @@ test('revoke personal agent sharing from Account and reopen chat without consent
     await page.getByTestId('chat-bar').getByRole('button',{name:'Menu',exact:true}).click();
     await page.getByTestId('header-account').click();
   }else await selectDrawerItem(page,'account');
+  await button('Permissions').click();
   const prompt=page.getByText(/You allowed your personal agent to share/);
   await showFully(prompt);
   const revoke=button('Ask again next time');
