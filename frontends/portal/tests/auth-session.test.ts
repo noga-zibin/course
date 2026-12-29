@@ -54,6 +54,42 @@ const runtime=async(game:any,name:string,args:unknown[],ctx:unknown,seed:number|
 function authCalls(calls:{path:string;method:string}[]){return calls.filter(call=>call.method==='POST'&&(call.path.startsWith('/auth/')&&call.path!=='/auth/daily-login'||call.path.endsWith('/merge')));}
 const cancelled=()=>{throw new InactiveSignInError('Account dialog closed or replaced.');};
 
+function mockBrowserGlobals(globals: Record<string,unknown>) {
+  const descriptors=Object.keys(globals).map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)] as const);
+  for(const [key,value] of Object.entries(globals)){
+    Object.defineProperty(globalThis,key,{configurable:true,value});
+  }
+  return () => {
+    for(const [key,descriptor] of descriptors){
+      if(descriptor)Object.defineProperty(globalThis,key,descriptor);
+      else Reflect.deleteProperty(globalThis,key);
+    }
+  };
+}
+
+test('a rejected browser backup only traces the failure reason and status', async () => {
+  const response=deferred<Response>();
+  const f=fixture(url=>url.pathname==='/auth/browser-session/save' ? response.promise : undefined);
+  const restore=mockBrowserGlobals({
+    document:{cookie:'__Host-bp-browser=fixture'},location:new URL(base),navigator:{onLine:true},
+  });
+  try {
+    const store=new PortalStore(runtime);
+    await store.bootstrap(base);
+    assert.deepEqual(authCalls(f.calls),[{method:'POST',path:'/auth/browser-session/save'}]);
+    // Finish the background request after startup has established the account's trace scope.
+    response.resolve(new Response('private server detail',{status:403}));
+    await new Promise<void>(resolve=>setImmediate(resolve));
+    assert.equal(store.getSnapshot().account?.id,'alice');
+    const events=diagnosticSnapshot().events as {name:string;metadata:unknown}[];
+    assert.deepEqual(events.filter(event=>event.name==='browser_recovery_save_failed').map(event=>event.metadata),
+      [{reason:'http',status:403}]);
+  } finally {
+    restore();
+    f.restore();
+  }
+});
+
 test('logging out stays signed out after restart while other credentials and both local saves remain intact',async()=>{
   const f=fixture();
   try{
@@ -351,39 +387,6 @@ test('an unavailable selection cannot restore a different saved login or undo lo
     assert.equal(f.saved[current], 'visitor');
     assert.deepEqual(authCalls(f.calls), []);
   } finally { f.restore(); }
-});
-
-function mockBrowserGlobals(globals: Record<string,unknown>) {
-  const descriptors=Object.keys(globals).map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)] as const);
-  for(const [key,value] of Object.entries(globals)){
-    Object.defineProperty(globalThis,key,{configurable:true,value});
-  }
-  return () => {
-    for(const [key,descriptor] of descriptors){
-      if(descriptor)Object.defineProperty(globalThis,key,descriptor);
-      else Reflect.deleteProperty(globalThis,key);
-    }
-  };
-}
-
-test('a rejected browser backup only traces the failure reason and status', async () => {
-  const f=fixture(url=>url.pathname==='/auth/browser-session/save'
-    ? new Response('private server detail',{status:403}) : undefined);
-  const restore=mockBrowserGlobals({
-    document:{cookie:'__Host-bp-browser=fixture'},location:new URL(base),navigator:{onLine:true},
-  });
-  try {
-    const store=new PortalStore(runtime);
-    await store.bootstrap(base);
-    await new Promise<void>(resolve=>setImmediate(resolve));
-    assert.equal(store.getSnapshot().account?.id,'alice');
-    const events=diagnosticSnapshot().events as {name:string;metadata:unknown}[];
-    assert.deepEqual(events.filter(event=>event.name==='browser_recovery_save_failed').map(event=>event.metadata),
-      [{reason:'http',status:403}]);
-  } finally {
-    restore();
-    f.restore();
-  }
 });
 
 for (const marker of [undefined,accountOverflowMarker]) test(
