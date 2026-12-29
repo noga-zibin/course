@@ -300,7 +300,11 @@ test('empty fitted board space does not scroll or pan and retains real piece tap
   const setup=page.getByRole('dialog',{name:'Pass and play',exact:true});
   for(const player of ['Player 1','Player 2']){
     const name=setup.getByRole('textbox',{name:player,exact:true});
-    await showFully(name);
+    // Center the whole field. Centering just the input crops its caption
+    // in the 180px landscape dialog.
+    await showFully(name.locator('..'));
+    await expect(setup.getByText(player,{exact:true})).toBeInViewport({ratio:1});
+    await expect(name).toBeInViewport({ratio:1});
     await expect(name).toBeEditable();
     await page.screenshot({path:info.outputPath(`short-landscape-${player.toLowerCase().replace(' ','-')}.png`)});
   }
