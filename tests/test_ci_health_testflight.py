@@ -20,7 +20,7 @@ def monitor(monkeypatch):
     return monitor
 
 
-def test_current_main_fetches_missing_objects_without_updating_shared_refs(monitor, tmp_path, monkeypatch):
+def test_current_main_remembers_fetched_revision_without_updating_shared_refs(monitor, tmp_path, monkeypatch):
     remote = tmp_path / "remote"
     checkout = tmp_path / "monitor"
     monkeypatch.chdir(tmp_path)
@@ -42,7 +42,9 @@ def test_current_main_fetches_missing_objects_without_updating_shared_refs(monit
     monkeypatch.setattr(monitor, "github", api)
 
     assert monitor.current_main()[0] == revision
+    assert git("rev-parse", "refs/ci-health/delivery-main") == revision
     assert git("rev-parse", "origin/main") == original
+    assert git("rev-parse", "HEAD") == original
     assert fetch_head.read_text() == "prior fetch\n"
     command = Mock(side_effect=AssertionError("Known revision must not fetch"))
     monkeypatch.setattr(monitor, "command", command)

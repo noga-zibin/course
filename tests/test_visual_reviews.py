@@ -19,6 +19,18 @@ def review():
     return module
 
 
+def test_fetch_objects_uses_a_screenshot_only_tracking_ref(review, tmp_path, monkeypatch):
+    fetch = Mock()
+    monkeypatch.setattr(review, "git", fetch)
+
+    review.fetch_objects(tmp_path)
+
+    fetch.assert_called_once_with(
+        tmp_path, "fetch", "--quiet", "--no-tags", "--refmap=", "--no-write-fetch-head",
+        "origin", "refs/heads/main:refs/ci-health/screenshots-main",
+    )
+
+
 def run(i, event="schedule", result: str | None = "failure", **extra):
     return dict(id=i, head_sha="a"*40, run_attempt=1, event=event, conclusion=result,
                 status="completed" if result else "in_progress", display_title="trial") | extra

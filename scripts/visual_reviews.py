@@ -168,8 +168,9 @@ def git(cwd, *args):
 
 
 def fetch_objects(workspace):
+    # Remember fetched history under a separate ref because delivery uses a different lock.
     git(workspace, "fetch", "--quiet", "--no-tags", "--refmap=", "--no-write-fetch-head",
-        "origin", "refs/heads/main")
+        "origin", "refs/heads/main:refs/ci-health/screenshots-main")
 
 
 def includes(workspace, revision, head):

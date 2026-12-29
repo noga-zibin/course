@@ -60,9 +60,9 @@ def current_main():
         raise ValueError("Invalid main revision")
     if subprocess.run(["git", "cat-file", "-e", f"{sha}^{{commit}}"],
                       capture_output=True, timeout=30).returncode:
-        # Delivery and screenshot polls share a checkout but use different locks.
+        # Keep a negotiation tip without writing the checkout's shared fetch state.
         command("git", "fetch", "--quiet", "--no-tags", "--refmap=", "--no-write-fetch-head",
-                "origin", "refs/heads/main")
+                "origin", "refs/heads/main:refs/ci-health/delivery-main")
         command("git", "cat-file", "-e", f"{sha}^{{commit}}")
     return sha, datetime.fromisoformat(main["commit"]["committer"]["date"])
 
