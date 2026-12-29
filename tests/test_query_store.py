@@ -2666,6 +2666,87 @@ def test_four_player_tournament_advances_table_winners_and_awards_the_final(stor
     assert api.ok("GET", path)["runner_up"] is None
 
 
+def test_facebook_promotion_waives_only_one_entry_and_reports_the_first_group(store, monkeypatch):
+    import datetime as dt
+    from typing import cast
+
+    from cryptography.fernet import Fernet
+    from fastapi import FastAPI
+
+    from game_platform import app_content
+    from game_platform.models import LinkedAccount
+
+    api = api_for(store)
+    app = cast(FastAPI, api.client.app)
+    platform: ScalablePlatform = app.state.platform
+    now = dt.datetime(2026, 12, 29, 15, tzinfo=dt.UTC)
+    monkeypatch.setattr(platform, "_clock", lambda: now)
+    monkeypatch.setattr(platform, "_wake_after", lambda _: None)
+    monkeypatch.setenv("BUILDPLAY_TOURNAMENT_PRIZE_KEY", Fernet.generate_key().decode())
+    monkeypatch.setattr(app_content, "tournaments", app_content.TournamentSettings())
+    guest = api.new_user("Guest")
+    games = [platform.get_game(api.new_game(owner=guest, allowed_player_counts=(2,))) for _ in range(2)]
+    editions = {}
+    with local_client(app) as admin:
+        for game in games:
+            assert game.game_code
+            response = admin.post(f"/admin/tournaments/games/{game.game_code}", json={
+                "rules": "Play fairly and accept the tournament rules.",
+                "allow_pending_prize": True,
+            })
+            assert response.status_code == 201, response.text
+            editions[game.game_code] = response.json()["id"]
+    monkeypatch.setattr(app_content, "tournaments", app_content.TournamentSettings(facebook_promotions=editions))
+    user = platform.create_user(display_name="Facebook Player", linked_accounts=(
+        LinkedAccount(kind="email", identifier="campaign@example.test", linked_at=now),
+    ))
+    store.put_user(replace(user, token_balance=0))
+    api.passwords_by_user_id[user.id] = user.password
+    first, second = (f"/tournaments/{game.game_code}" for game in games)
+    groups = {"facebook_group": "Table Game Group"}
+    assert api.request("POST", first + "/facebook-visit", as_user=guest, json=groups).status_code == 403
+    for group in (groups, {"facebook_group": "Another Group"}):
+        api.ok("POST", first + "/facebook-visit", as_user=user.id, json=group)
+    assert store.get_user(user.id).saved_game_ids == (games[0].id,)
+    ordinary = api.ok("GET", first)
+    promoted = api.ok("GET", first, as_user=user.id)
+    assert ordinary["entry_tokens"] == 300
+    assert promoted["facebook_waiver_available"] and promoted["entry_tokens"] == 0
+
+    def enter(path, edition, quoted):
+        return api.request("POST", path + "/enter", as_user=user.id, json={
+            "tournament_id": edition, "entry_tokens": quoted, "accept_rules": True,
+        })
+
+    assert enter(first, promoted["id"], 300).status_code == 409
+    assert enter(first, promoted["id"], 0).status_code == 200
+    entered = api.ok("GET", first, as_user=user.id)
+    assert entered["entry_tokens"] == 0 and entered["facebook_waiver_used"]
+    api.ok("POST", first + "/leave", as_user=user.id, json={
+        "tournament_id": entered["id"], "entry_id": entered["withdrawal_entry_id"],
+    })
+    assert store.get_user(user.id).token_balance == 0
+    assert enter(first, promoted["id"], 0).status_code == 409
+
+    api.ok("POST", second + "/facebook-visit", as_user=user.id, json=groups)
+    later = api.ok("GET", second, as_user=user.id)
+    assert not later["facebook_waiver_available"] and later["entry_tokens"] == 300
+    assert enter(second, later["id"], 0).status_code == 409
+    store.put_user(replace(store.get_user(user.id), token_balance=300))
+    assert enter(second, later["id"], 300).status_code == 200
+    assert store.get_user(user.id).token_balance == 0
+    report_path = f"/admin/tournament-promotions/{promoted['id']}"
+    with local_client(app, admin=False) as unprivileged:
+        assert unprivileged.get(report_path).status_code == 401
+    with local_client(app) as admin:
+        report = admin.get(report_path)
+    assert report.status_code == 200, report.text
+    assert report.json()["groups"] == [{
+        "facebook_group": "Table Game Group", "verified_accounts": 1,
+        "registrations": 1, "free_entries": 1,
+    }]
+
+
 def test_tournament_history_pages_by_start_and_keeps_prize_details_private(store):
     import datetime as dt
 

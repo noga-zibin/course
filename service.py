@@ -2171,6 +2171,8 @@ class GamePlatform:
                 invited_by = source_inviter
                 attribution = source
         today = self._utc_today()
+        from game_platform.tournament_campaign import merge_visits
+
         owned_cosmetics, worn_cosmetics, refund = merged_cosmetics(into, source)
         self._record_token_movement(into, source.token_balance, reason="account_merged")
         self._record_token_movement(into, refund, reason="account_merged")
@@ -2218,6 +2220,8 @@ class GamePlatform:
             ),
             replaced_user_ids=replaced_ids,
             saved_game_ids=_dedupe((*into.saved_game_ids, *source.saved_game_ids)),
+            tournament_campaign_visits=merge_visits(into.tournament_campaign_visits,
+                                                    source.tournament_campaign_visits),
             recent_game_ids=_dedupe(
                 (*into.recent_game_ids, *source.recent_game_ids)
             ),
@@ -2265,6 +2269,7 @@ class GamePlatform:
                     chat_consent_ids=frozenset(),
                     notifications=(),
                     linked_accounts=(),
+                    tournament_campaign_visits={},
                     replaced_user_ids=(),
                     token_balance=0,
                     unminted_reward_tokens=0,

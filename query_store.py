@@ -1795,11 +1795,25 @@ class QueryStore:
                 user,
                 invited_by_user_id=user.invited_by_user_id,
                 replaced_by_user_id=user.replaced_by_user_id,
+                **({"tournament_campaign_editions": list(user.tournament_campaign_visits)}
+                   if user.tournament_campaign_visits else {}),
             )
             if old_user and (old_user.linked_accounts != user.linked_accounts
                              or old_user.replaced_by_user_id != user.replaced_by_user_id):
                 if acquisition := getattr(self, "acquisition", None):
                     self._local.uow["after"].append(lambda: acquisition.changed(user))
+
+    def tournament_campaign_visits(self, edition):
+        filters = [("tournament_campaign_editions", "array_contains", edition)]
+        after = None
+        while True:
+            docs = self._query("users", filters, limit=100, after=after)
+            for user in self._collect("users", filters, docs):
+                if not user.replaced_by_user_id and (visit := user.tournament_campaign_visits.get(edition)):
+                    yield visit
+            if len(docs) < 100:
+                return
+            after = docs[-1].id
 
     @staticmethod
     def _token_movement_row(movement):

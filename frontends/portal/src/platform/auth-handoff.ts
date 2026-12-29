@@ -4,6 +4,31 @@ import {
   authFromStorageValue,
 } from '../core/feature-bundle';
 import {getItem, removeItem} from './storage';
+import {playerLink,tournamentPath} from '../core/links';
+
+const promotionReturnKey='buildplay.tournament-login-return';
+
+export function rememberTournamentLoginReturn(base:string) {
+  try {
+    const target=playerLink(window.location.href,base);
+    if(target?.kind==='tournament'&&target.facebookGroup){
+      const path=tournamentPath(target.id,target.edition,target.tier,target.facebookGroup);
+      window.sessionStorage.setItem(promotionReturnKey,JSON.stringify({path,expiresAt:Date.now()+15*60*1000}));
+    }
+  } catch { /* The current page still works with storage disabled. */ }
+}
+
+export function takeTournamentLoginReturn(base:string):string|null {
+  try {
+    const raw=window.sessionStorage.getItem(promotionReturnKey);
+    window.sessionStorage.removeItem(promotionReturnKey);
+    if(!raw)return null;
+    const {path,expiresAt}=JSON.parse(raw);
+    if(typeof path!=='string'||typeof expiresAt!=='number'||expiresAt<Date.now())return null;
+    const target=playerLink(path,base);
+    return target?.kind==='tournament'&&target.facebookGroup?path:null;
+  } catch { return null; }
+}
 
 // Web delivery for OAuth and magic link sign-in. The server callback page
 // posts the session to its opener and also leaves it in shared device storage, then

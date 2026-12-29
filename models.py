@@ -275,6 +275,15 @@ def merge_sharing_consents(target: dict[str, str], source: dict[str, str]) -> di
 
 
 @dataclass(frozen=True, kw_only=True)
+class TournamentCampaignVisit:
+    game_code: str
+    facebook_group: str
+    verified_at: dt.datetime
+    registered_at: dt.datetime | None = None
+    waiver_used_at: dt.datetime | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
 class User:
     id: str
     display_name: str
@@ -338,6 +347,9 @@ class User:
     # Games the user saved to their library, most recently saved last. Defaults to
     # empty so older data files load.
     saved_game_ids: tuple[str, ...] = ()
+    # First verified visit per promoted edition. Retained after withdrawal so
+    # the Facebook campaign can only waive one entry fee per account.
+    tournament_campaign_visits: dict[str, TournamentCampaignVisit] = field(default_factory=dict)
     # Recently played games, most recent first, with each game appearing once.
     # Defaults to empty so older account records load unchanged.
     recent_game_ids: tuple[str, ...] = ()

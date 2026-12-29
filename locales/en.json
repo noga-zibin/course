@@ -173,6 +173,7 @@
   "end_reason.finished": "Finished",
   "notify.tournament_title": "Tournament",
   "notify.tournament_confirmed": "The {game} tournament has reached its minimum and starts {start}. These are real-time matches. Be signed in at the start of your round and check in within {grace} of your match opening, or you forfeit and lose your {fee} entry tokens.",
+  "notify.tournament_confirmed_free": "The {game} tournament starts {start}. Be signed in at the start of your round and check in within {grace} of your match opening to keep your place.",
   "notify.tournament_confirmed_immediate": "The {game} tournament has reached its minimum and starts {start}. These are real-time matches. Be signed in and ready to play at the start of your round.",
   "notify.tournament_grace_minutes": "{count} min",
   "notify.tournament_grace_seconds": "{count} sec",

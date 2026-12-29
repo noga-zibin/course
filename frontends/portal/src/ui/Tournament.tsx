@@ -24,6 +24,7 @@ type HistoryPage = {items:HistoryEntry[];next_cursor:string|null};
 type Tournament = {
   id?:string; name:string; status:string; capacity:number; minimum:number; entry_tokens:number;
   cover_url?:string;
+  standard_entry_tokens?:number; facebook_waiver_available?:boolean; facebook_waiver_used?:boolean;
   table_size?:number;
   tier?:TournamentTier; tier_name?:string|null; can_enter?:boolean; gift_card_usd?:number|null;
   winner_tokens?:number|null; runner_up_tokens?:number|null; runner_up?:string|null;
@@ -256,7 +257,7 @@ export function TournamentWithdrawalDialog({tournament,online,onStay,onLeave}:{
 }) {
   return <Dialog compact visible={!!tournament} title={copyText('Leave this tournament?')} onClose={onStay}>
     {tournament&&<>
-      <Copy>{copyText('Leaving {v0} will refund {v1} tokens.',{v0:tournament.name,v1:tournament.entry_tokens})}</Copy>
+      {tournament.entry_tokens>0&&<Copy>{copyText('Leaving {v0} will refund {v1} tokens.',{v0:tournament.name,v1:tournament.entry_tokens})}</Copy>}
       <Row>
         <Button secondary onPress={onStay}>{copyText('Stay in tournament')}</Button>
         <Button danger disabled={!online} onPress={onLeave}>{copyText('Leave tournament')}</Button>
@@ -293,8 +294,11 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
   const withdrawal=useRef({pending:false});
   const [checkingIn,setCheckingIn]=useState(false);
   const [ownBracket,setOwnBracket]=useState<boolean>();
+  const [promotion,setPromotion]=useState<{scope:string;edition:string}>();
   const tier=row?.tier??target.tier??'gift_card';
-  const path=tournamentEndpoint(target.id,target.edition,target.tier);
+  const promotionScope=JSON.stringify([p.baseUrl,p.account?.id,p.accountGeneration,target.id,target.facebookGroup]);
+  const promotionEdition=promotion?.scope===promotionScope?promotion.edition:undefined;
+  const path=tournamentEndpoint(target.id,promotionEdition??target.edition,target.tier);
   const lastRound=row?.rounds?.at(-1);
   const nextStart=row?.status==='scheduled'?row.start:
     row?.status==='playing'&&lastRound?.pairs.some(pair=>!pair.bye)&&
@@ -308,6 +312,23 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
   const openingRound=row?.rounds?.[0];
   const historicalSummary=archived||(!upcomingRound&&Boolean(openingRound&&roundFinished(openingRound)));
   useEffect(()=>{
+    if(!target.facebookGroup||!p.account||!p.network||promotionEdition)return;
+    let active=true;
+    const visit=()=>void p.actions.request('POST',tournamentEndpoint(target.id)+'/facebook-visit',
+      {facebook_group:target.facebookGroup},'inline').then(({edition})=>{
+        if(!active)return;
+        setPromotion({scope:promotionScope,edition});
+        setError('');
+        void p.actions.refreshSavedGames().catch(()=>{});
+      }).catch(reason=>{
+        if(active)setError(reason instanceof Error?reason.message:String(reason));
+      });
+    visit();
+    const interval=setInterval(visit,10000);
+    return ()=>{active=false;clearInterval(interval);};
+  },[p.actions,p.network,promotionEdition,promotionScope,target.facebookGroup,target.id]);
+  useEffect(()=>{
+    if(target.facebookGroup&&!promotionEdition)return;
     let active=true;
     const read=()=>{
       const requestVersion=withdrawal.current;
@@ -323,7 +344,7 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
     const delay=nextStart?Date.parse(nextStart)-Date.now():0;
     const startTimer=delay>0&&delay<2**31?setTimeout(read,delay):undefined;
     return ()=>{active=false;clearInterval(interval);clearTimeout(startTimer);};
-  },[p.actions,path,p.account?.id,p.network,nextStart]);
+  },[p.actions,path,p.account?.id,p.network,nextStart,target.facebookGroup,promotionEdition]);
   const enter=async()=>{
     if(!row||joining)return;
     setJoining(true);
@@ -422,7 +443,11 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
         label={row.name} height={width<600?144:200}/>}
       <Title small>{tierName(tier,row?.tier_name)}</Title>
       {row&&<>
-        <Copy>{copyText('{v0} minimum players · {v1} tokens to enter',{v0:row.minimum??64,v1:row.entry_tokens})}</Copy>
+        <Copy>{row.entry_tokens===0
+          ?copyText('{v0} minimum players · Free entry',{v0:row.minimum??64})
+          :copyText('{v0} minimum players · {v1} tokens to enter',{v0:row.minimum??64,v1:row.entry_tokens})}</Copy>
+        {row.facebook_waiver_available&&<Copy>{copyText('Facebook promotion: we waive the {v0}-token tournament entry fee once per verified account.',{v0:row.standard_entry_tokens??300})}</Copy>}
+        {target.facebookGroup&&row.facebook_waiver_used&&<Copy>{copyText('You’ve used your one-time waiver. Future tournaments charge the usual entry fee.')}</Copy>}
         <Copy>{prizeSummary(row)}</Copy>
         {row.tier==='regular'&&Boolean(row.entrant_count)&&<Copy>{fourPlayer
           ? copyText('First place: {v0} tokens',{v0:row.winner_tokens??0})
@@ -450,6 +475,8 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
       {error&&<Notice error>{error}</Notice>}
       {canEnter&&
         (!row.registered_account?<Row><Button onPress={openAccount}>{copyText('Sign in to enter')}</Button></Row>:
+          row.facebook_waiver_available?<><Copy>{copyText('By registering, you agree to the tournament rules.')}</Copy>
+            <Row><Button disabled={joining||!p.network} onPress={()=>void enter()}>{copyText('Register for free')}</Button></Row></>:
           confirm?<><Copy>{copyText('By entering, you agree to the tournament rules and spend {v0} tokens.',{v0:row.entry_tokens})}</Copy>
             <Row><Button disabled={joining||!p.network} onPress={()=>void enter()}>{copyText('Confirm entry')}</Button>
               <Button secondary disabled={joining} onPress={()=>setConfirm(false)}>{copyText('Cancel')}</Button></Row></>:

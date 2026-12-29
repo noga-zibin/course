@@ -19,10 +19,11 @@ from pathlib import Path
 from typing import Annotated, Final, Literal, cast
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
-from game_platform import core_rewards, tournament
+from game_platform import core_rewards, tournament, tournament_campaign
 from game_platform.query_store import QueryStore, retry_transaction
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi import Path as PathParam
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -2472,6 +2473,21 @@ def tournament_enter(game_code: str, body: tournament.EntryRequest, platform: Pl
     _tournament_store(platform)
     game = platform.get_game_by_code(game_code, backfill=True)
     return tournament.registration(platform, game_code, caller_id, body, game)
+
+
+@router.post("/tournaments/{game_code}/facebook-visit")
+def tournament_facebook_visit(game_code: str, body: tournament_campaign.FacebookVisit,
+                              platform: Platform, caller_id: CallerId):
+    _tournament_store(platform)
+    game = platform.get_game_by_code(game_code, backfill=True)
+    return tournament.facebook_visit(platform, game, caller_id, body)
+
+
+@router.get("/admin/tournament-promotions/{edition}", include_in_schema=False)
+def tournament_promotion_report(
+    edition: Annotated[str, PathParam(pattern=r"^[a-f0-9]{32}$")], platform: Platform, admin: AdminAutomation,
+):
+    return tournament_campaign.report(_tournament_store(platform), edition)
 
 
 @router.post("/tournaments/{game_code}/leave")

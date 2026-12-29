@@ -8,7 +8,8 @@ import {CosmeticName} from './CosmeticName';
 import {PresenceDot} from './Presence';
 import {DeviceStorage} from './DeviceStorage';
 import {GuestBlockSetting} from './PlayerInteractions';
-import {visibleErrorMessage} from '../core/account-scope';
+import {hasVerifiedPlayerLogin,visibleErrorMessage} from '../core/account-scope';
+import {rememberTournamentLoginReturn} from '../platform/auth-handoff';
 import * as Crypto from 'expo-crypto';
 import * as WebBrowser from 'expo-web-browser';
 import {copyText,tokenCountLabel} from '../platform/i18n';
@@ -81,7 +82,7 @@ function AccountPortrait({picture,baseUrl}:{picture?:string;baseUrl:string}) {
   </View>;
 }
 
-export function AccountDialog({visible,onClose,required=false,loginError,children}: {children?:React.ReactNode;visible:boolean;onClose:()=>void;required?:boolean;loginError?:string|null}) {
+export function AccountDialog({visible,onClose,required=false,verifiedOnly=false,loginError,children}: {children?:React.ReactNode;visible:boolean;onClose:()=>void;required?:boolean;verifiedOnly?:boolean;loginError?:string|null}) {
   const {width}=useWindowDimensions();
   const narrowProfile=width<360;
   const {p,openPlayerUrl}=useApp(), t=(key:string,fallback:string)=>text(p,key,fallback);
@@ -152,7 +153,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
   },[visible,required,p.authConfigReady,shown]);
   const verifiedMethods=[...(p.authConfig?.email_login_enabled?[{value:'email',label:t('ui.auth.email','Email')}]:[]),...(p.authConfig?.phone_login_enabled?[{value:'phone',label:t('ui.auth.phone','Phone number')}]:[])];
   const secondaryMethods=verifiedMethods.filter(item=>item.value!=='email');
-  const methods=[...verifiedMethods,...(!p.account?[{value:'guest',label:t('ui.auth.guest','Guest')}]:[])];
+  const methods=[...verifiedMethods,...(!p.account&&!verifiedOnly?[{value:'guest',label:t('ui.auth.guest','Guest')}]:[])];
   const oauthProviders=configuredOAuthProviders(p.authConfig);
   const priorityProviders=['apple','github','discord'];
   const loginProviders=required?[
@@ -206,6 +207,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
       const {url}=await p.actions.request('POST',path+(Platform.OS==='web'?'':'?native=true'));
       guard();
       if(Platform.OS==='web'){
+        if(verifiedOnly)rememberTournamentLoginReturn(p.baseUrl);
         window.location.assign(url);
         return;
       }
@@ -273,7 +275,8 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
     setError('');setCodeRequestError('');setMagicSent(false);
     if(value==='guest')setMore(false);
   };
-  const savedAccounts=!p.account&&p.accounts.length>0&&<View style={{gap:10}}><Copy small muted>{copyText('Saved accounts on this device')}</Copy>{p.accounts.map(a=><Button key={a.id} secondary onPress={()=>authenticate(guard=>p.actions.switchAccount(a.id,guard))}>{copyText('Sign in as {v0}',{v0:a.display_name})}</Button>)}</View>;
+  const loginAccounts=verifiedOnly?p.accounts.filter(hasVerifiedPlayerLogin):p.accounts;
+  const savedAccounts=!p.account&&loginAccounts.length>0&&<View style={{gap:10}}><Copy small muted>{copyText('Saved accounts on this device')}</Copy>{loginAccounts.map(a=><Button key={a.id} secondary onPress={()=>authenticate(guard=>p.actions.switchAccount(a.id,guard))}>{copyText('Sign in as {v0}',{v0:a.display_name})}</Button>)}</View>;
   const guestForm=<>
     <Field label={t('ui.auth.display_name','Your name')} value={name} onChangeText={setName} maxLength={200} autoComplete="name"/>
     <Button disabled={!name.trim()||!p.network} onPress={()=>authenticate(guard=>p.actions.guest(name.trim(),guard))}>{t('ui.auth.continue_guest','Continue as guest')}</Button>
@@ -331,6 +334,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
         outlineStyle:'solid',outlineWidth:0,backgroundColor:pressed?'#465572':focused?'#ffffff1a':'transparent'})}><BugGlyph/></Pressable>}
     title={pageLabels.account(!!p.account)} onClose={required?undefined:close}>
     {(error||loginError)&&<Notice error>{error||loginError}</Notice>}
+    {verifiedOnly&&<Copy>{copyText('Facebook promotion: we waive the {v0}-token tournament entry fee once per verified account.',{v0:300})}</Copy>}
     {required&&<Row><Button secondary compact testID="login-language" label={languageLabel+': '+currentLanguage}
       icon={<NavigationGlyph kind={languagesOpen?'chevronUp':'chevronDown'} size={16}/>} expanded={languagesOpen} onPress={()=>setLanguagesOpen(!languagesOpen)}>{languageLabel} · {currentLanguage}</Button></Row>}
     {(!required||languagesOpen)&&<Choices label={languageLabel} value={p.locale} options={languages} onChange={value=>act(async()=>{
@@ -441,7 +445,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
             <Button selected={selected==='email'} label={t('ui.auth.login_method','Continue with')+': '+t('ui.auth.email','Email')}
               onPress={()=>chooseMethod('email')}>{t('ui.auth.email','Email')}</Button>
           </View>}
-          <View style={{flex:1}}><Button selected={selected==='guest'} onPress={()=>chooseMethod('guest')}>{copyText('Play as guest')}</Button></View>
+          {!verifiedOnly&&<View style={{flex:1}}><Button selected={selected==='guest'} onPress={()=>chooseMethod('guest')}>{copyText('Play as guest')}</Button></View>}
         </Row>
         {(secondaryMethods.length>0||loginProviders.some(provider=>provider.name!=='apple'))&&
           <Button compact secondary icon={<NavigationGlyph kind={more?'chevronUp':'chevronDown'} size={16}/>} expanded={more} label={copyText('More options')} onPress={()=>{
@@ -486,7 +490,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
             <Field label={t('ui.auth.code','Verification code')} value={code} onChangeText={value=>{setCode(value.replace(/[^0-9]/g,''));setCodeRequestError('');}} keyboardType="number-pad" autoComplete="one-time-code" maxLength={12}/>
             <Button disabled={!code||!p.network} onPress={()=>authenticate(guard=>p.actions.verifyCode(selected as 'email'|'phone',verification,code,name.trim()||'Player',Boolean(p.account),guard),copyText(selected==='phone'?'Phone number verified and linked: {v0}':'Email verified and linked: {v0}',{v0:identifier.trim()}),setCodeRequestError)}>{t('ui.auth.verify','Verify and continue')}</Button><Button secondary onPress={()=>{++revision.current;setVerification('');setCode('');setCodeRequestError('');}}>{selected==='phone'?`${t('ui.auth.phone','Phone number')} · ${copyText('Change')}`:copyText('Use another address or resend')}</Button></>}
       </>}
-      {selected==='email'&&!reviewAddress&&<View style={{gap:10}}>
+      {selected==='email'&&!reviewAddress&&!verifiedOnly&&<View style={{gap:10}}>
         <Copy small muted>{copyText('Prefer a link instead of a code?')}</Copy>
         {magicSent?<Copy small>{copyText('Check your email for your sign-in link. It works once and expires in 15 minutes.')}</Copy>
           :<Button secondary disabled={!identifier.trim()||!p.network} onPress={requestEmailLink}>{copyText('Email me a sign-in link')}</Button>}

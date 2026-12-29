@@ -89,6 +89,8 @@ class TournamentSettings(BaseModel):
     regular_name: str | None = Field(default=None, min_length=1, max_length=80)
     gift_card_name: str | None = Field(default=None, min_length=1, max_length=80)
     timing: MatchTiming = Field(default_factory=MatchTiming)
+    facebook_promotions: dict[GameCode, Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]] = Field(
+        default_factory=dict, max_length=64)
 
 
 portal = Portal()

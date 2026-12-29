@@ -7,7 +7,7 @@ import {foreground, useLiveUpdates} from './ui/useLiveUpdates';
 import {PageLayout} from './ui/PageLayout';
 import {randomUUID} from 'expo-crypto';
 import {matchPlayerLabel} from './core/player-label';
-import {AccountScopeChangedError,visibleErrorMessage} from './core/account-scope';
+import {AccountScopeChangedError,hasVerifiedPlayerLogin,visibleErrorMessage} from './core/account-scope';
 import {InviteAcceptConflict,UnrecognizedInviteAcceptConflict} from './core/api';
 import {prepareAlertSounds,playAlertSound} from './platform/alert-sound';
 import {copyText} from './platform/i18n';
@@ -49,7 +49,7 @@ import {latestGroupMatchId,ongoingGroupMatch} from './core/group-match';
 import {useReadNotifications} from './ui/useReadNotifications';
 import {playerLink,gamePath,matchInvitePath,communityMatchPath,tournamentPath,inAppDestination,type CommunityLink,type PublicPage,type TournamentLink} from './core/links';
 import {callbackCode} from './platform/browser-login-protocol';
-import {subscribeAuthHandoff, takeStoredAuthResponse, takeOAuthLinkResult, takeMuseReviewResult} from './platform/auth-handoff';
+import {subscribeAuthHandoff, takeStoredAuthResponse, takeOAuthLinkResult, takeMuseReviewResult, takeTournamentLoginReturn} from './platform/auth-handoff';
 import {takeGoogleRedirect} from './platform/google-redirect';
 import type {InAppNotification,Match} from './core/types';
 import {isSinglePlayerMatch,waitingForRandomOpponents} from './ui/match-kind';
@@ -108,7 +108,10 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
   const [tournament,setTournament]=useState<TournamentLink|null>(null);
   const [loadedTournament,setLoadedTournament]=useState<{target:TournamentLink;id?:string}>();
   const tournamentId=tournament?.edition??(loadedTournament?.target===tournament?loadedTournament?.id:undefined);
-  const loginRequired=sessionRequired&&!tournament&&!p.selectedMatch?.tournament_id;
+  const browserTarget=Platform.OS==='web'&&typeof window!=='undefined'
+    ?playerLink(window.location.href,window.location.origin):null;
+  const promotion=Boolean(tournament?.facebookGroup||browserTarget?.kind==='tournament'&&browserTarget.facebookGroup);
+  const loginRequired=promotion&&!hasVerifiedPlayerLogin(p.account)||sessionRequired&&!tournament&&!p.selectedMatch?.tournament_id;
   // A board link can briefly render the cached Matches list during loading.
   // Only a visit to the list itself should acknowledge those turn labels.
   const [requestedScreen, setScreen] = useState<Screen|'match'>('games');
@@ -159,7 +162,10 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
     const link=takeOAuthLinkResult();
     if(link){
       setAccount(true);
-      void p.actions.completeOAuthLink(link.provider,link.ticket).catch(()=>{});
+      void p.actions.completeOAuthLink(link.provider,link.ticket).catch(()=>{}).finally(()=>{
+        const path=takeTournamentLoginReturn(p.baseUrl);
+        if(path)void receiveLatestLink.current(path).catch(()=>{});
+      });
     }
     let active=true;
     void takeStoredAuthResponse().then(stored=>{if(active&&!link&&!returningLink&&stored)void p.actions.importLogin(stored).catch(()=>{});}).catch(()=>{});
@@ -378,7 +384,7 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
     await openChatMessage(raw);
   };
   const completingLink=useRef<string|null>(null);
-  const receiveLink = async (raw: string | null, attributed=false, mode:'push'|'initial'|'restore'='push') => {
+  const receiveLink = async (raw: string | null, attributed=false, mode:'push'|'initial'|'restore'='push'):Promise<void> => {
     if(!raw)return;
     onCloseMatchMenu();
     const target=playerLink(raw,routeBase);
@@ -410,6 +416,8 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
         else if(emailToken)await p.actions.completeEmailLink(emailToken);
       } finally {
         if(completingLink.current===proof)completingLink.current=null;
+        const path=takeTournamentLoginReturn(routeBase);
+        if(path)await receiveLink(path);
       }
       return;
     }
@@ -453,7 +461,7 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
     }
     const encoded=encodeURIComponent(id);
     const path=kind==='community'?communityMatchPath(id,target.playerCount)
-      :kind==='tournament'?tournamentPath(id,target.edition,target.tier)
+      :kind==='tournament'?tournamentPath(id,target.edition,target.tier,target.facebookGroup)
       :kind==='invite'?matchInvitePath(id)||'/invite/'+encoded
       :kind==='user'?'/user/'+encoded
       :kind==='screen'?portalPath(id)
@@ -838,7 +846,7 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
   const context:AppContext={p,openTournament:(code,tier,edition)=>void receiveLink(new URL(tournamentPath(code,edition,tier),routeBase).href),
     openAgent:p.personalAgent&&p.account&&!p.selectedMatch?.tournament_id?room=>setAgent({scope:chatScope,discovery:false,room}):undefined,openPlayerUrl,notificationDelivery,notify:setNotice,notifyStatus,run,openAccount:()=>openHeaderDialog('account'),navigate,openGame,openMatch,showSelectedMatch,scrollContentTo:y=>content.current?.scrollTo({x:0,y:Math.max(0,y),animated:false})};
   const loginDialogs=<>
-      {AccountDialog&&<AccountDialog visible={accountVisible} required={loginRequired}
+      {AccountDialog&&<AccountDialog visible={accountVisible} required={loginRequired} verifiedOnly={promotion&&loginRequired}
         onClose={()=>setAccount(false)} loginError={loginRequired?notice||p.storageError||p.error:undefined}>{accountVisible&&reader}</AccountDialog>}
       {!accountVisible&&reader}
       {p.ready&&reportPrompt}
@@ -990,7 +998,8 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
     {pendingInvite&&!p.account&&invitePreview?.usable&&<Card><Title small>{copyText('You’re invited to play')}</Title><Copy muted>{copyText('Log in or continue as a guest to join this match.')}</Copy><Row><Button onPress={()=>setAccount(true)}>{copyText('Log in to join')}</Button><Button secondary onPress={()=>{p.actions.watchInvite();clearInvite();replaceMatchRoute(invitePreview.match);}}>{copyText('Watch match')}</Button></Row></Card>}
     {!destinations || !p.ready || loadingInvite || loadingMatchLink ? <View style={s.loading}><ActivityIndicator size="large" color={colors.accent}/><Copy muted>{loadingInvite?copyText('Loading match invitation…'):copyText("Loading BuildPlay…")}</Copy></View>
       : MatchStage ? <MatchStage boardPendingCueVisible={boardPendingCueVisible&&!loginRequired} focused={Platform.OS==='web'&&matchFocused} openChat={openMatchChat} chat={matchChat} chatFullscreen={Boolean(matchChat)&&matchChatFullscreen} closeChat={closeMatchChat} invitePrompt={Boolean(pendingInvite&&invitePreview?.usable)} menuOpen={boardVisible&&matchMenuOpen} onCloseMenu={onCloseMatchMenu} detailsOpen={matchDetailsOpen} onCloseDetails={onCloseMatchDetails} menuHeader={drawerItems} menuExtras={extras} menuFooter={trustedItems} history={history} onMenuDismissed={menuDismissed}/>
-      : tournament ? <TournamentPage key={tournamentPath(tournament.id,tournament.edition,tournament.tier)} target={tournament}
+      : tournament ? <TournamentPage key={JSON.stringify([tournamentPath(tournament.id,tournament.edition,tournament.tier,tournament.facebookGroup),
+          tournament.facebookGroup?p.accountGeneration:undefined])} target={tournament}
           watch={code=>void run(()=>openInvite(code))} onChange={personalTournaments.refresh} onEdition={setLoadedTournament}/>
       : screen==='games' ? p.selectedGameId ? <destinations.GameDetail viewportHeight={Math.max(0,detailViewportHeight-2*detailPadding)} /> : <destinations.Catalog viewport={catalogViewport} onAgent={p.personalAgent&&p.account?()=>setAgent({scope:chatScope,discovery:true}):undefined} />
       : Calls ? <Calls key={chatScope} readable={destinationVisible} onCall={enterCall} onMessage={openConversation}/>

@@ -3286,6 +3286,7 @@ export class PortalStore {
     blockedSaveBoard: (id: string) => this.blockedSaveBoard(id),
     retryBlockedSave: (id: string, reason: string) => this.retryBlockedSave(id, reason),
     refreshProfile: () => this.refreshProfile(), refreshMatch: () => this.refreshMatch(),
+    refreshSavedGames: () => this.list('savedGames'),
     refreshLocalMatchFromStorage: (key?:string|null) => this.refreshLocalMatchFromStorage(key),
     rememberAttribution:(url:string)=>this.rememberAttribution(url),
     acceptChatInvite:(code:string)=>this.acceptChatInvite(code),

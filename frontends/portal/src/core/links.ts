@@ -5,12 +5,18 @@ export type PublicPage = {kind:'public'; id:typeof publicPages[number]; lang?:st
 export type CommunityLink = {kind:'community'; id:string; playerCount?:number};
 
 export type TournamentTier = 'regular' | 'gift_card';
-export type TournamentLink = {kind:'tournament'; id:string; edition?:string; tier?:TournamentTier};
+export type TournamentLink = {kind:'tournament'; id:string; edition?:string; tier?:TournamentTier; facebookGroup?:string};
 
-export function tournamentPath(code: string, edition?: string, tier?:TournamentTier) {
+export function tournamentPath(code: string, edition?: string, tier?:TournamentTier, facebookGroup?:string) {
   const query = new URLSearchParams();
   if(edition)query.set('edition',edition);
   if(tier==='regular')query.set('tier',tier);
+  if(facebookGroup){
+    query.set('utm_source','facebook');
+    query.set('utm_medium','social');
+    query.set('utm_campaign','tournament_promotion');
+    query.set('facebook_group',facebookGroup);
+  }
   const suffix=query.toString();
   return '/tournament/' + encodeURIComponent(code) + (suffix?'?'+suffix:'');
 }
@@ -54,8 +60,12 @@ export function playerLink(raw: string, baseUrl: string): PlayerLink | null {
   if (tournament && tournament[1].length <= 64) {
     const edition = url.searchParams.get('edition');
     const tier=url.searchParams.get('tier');
+    const group=url.searchParams.get('facebook_group')?.trim();
+    const facebookGroup=tier!=='regular'&&url.searchParams.get('utm_source')==='facebook'&&
+      url.searchParams.get('utm_campaign')==='tournament_promotion'&&group&&Array.from(group).length<=120&&
+      !/[\p{Cc}\p{Cf}]/u.test(group)?group:undefined;
     return {kind:'tournament',id:tournament[1],edition:edition&&/^[a-f0-9]{32}$/.test(edition)?edition:undefined,
-      ...(tier==='regular'?{tier}:{})};
+      ...(tier==='regular'?{tier}:{}),...(facebookGroup?{facebookGroup}:{})};
   }
   const game = /^\/game\/([A-Za-z0-9_-]{1,128})\/?$/.exec(path);
   if (game) return {kind: 'game', id: game[1]};

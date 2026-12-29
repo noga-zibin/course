@@ -18,6 +18,7 @@ from google.cloud.firestore_v1.base_query import FieldFilter
 from pydantic import BaseModel, Field, SecretStr, StrictBool, field_validator
 
 from game_platform import app_content, i18n, live_updates, observability
+from game_platform import tournament_campaign
 from game_platform.game_codes import is_valid_game_code
 from game_platform.match_timing import MatchTiming
 from game_platform.models import Match, PHONE_IDENTIFIER, Seat, UserNotification
@@ -238,7 +239,7 @@ def registration(platform, code, caller, body, game=None):
         if body.tournament_id is not None and edition != body.tournament_id:
             raise HTTPException(409, "Reload the tournament before entering")
         row = store.raw_get(store.ref("tournaments", edition)) if edition else None
-        user = platform._require_user(caller)
+        user = platform._resolve_replaced(platform._require_user(caller))
         if not signed_in(user, body.tier):
             raise HTTPException(403, "Sign in with a linked account to enter")
         if not body.accept_rules:
@@ -263,15 +264,18 @@ def registration(platform, code, caller, body, game=None):
         now = platform.now()
         if not registration_open(row, now):
             raise HTTPException(409, "Registration is closed")
-        fee = row.get("entry_tokens", ENTRY)
+        waived = row.get("entry_tokens", ENTRY) > 0 and tournament_campaign.free_entry(user, row)
+        fee = 0 if waived else row.get("entry_tokens", ENTRY)
         # Older clients displayed the original fee and did not send a quote.
         quoted_fee = ENTRY if body.entry_tokens is None else body.entry_tokens
         if quoted_fee != fee:
             raise HTTPException(409, "The entry fee changed. Reload the tournament before entering.")
-        platform._check_can_stake(user.id, fee)
-        entry = {"id": user.id, "name": user.display_name, "entry_id": uuid.uuid4().hex}
+        if fee:
+            platform._check_can_stake(user.id, fee)
+        entry = {"id": user.id, "name": user.display_name, "entry_id": uuid.uuid4().hex, "paid_tokens": fee}
         platform._record_token_movement(user, -fee, reason="tournament_entry", source=entry_source(row, entry))
         user = replace(user, token_balance=user.token_balance - fee)
+        user = tournament_campaign.record_registration(user, row["id"], now, waived=waived)
         store.put_user(user)
         # Keep the original entrants available for the transaction's index diff.
         row = {**row, "entrants": [*row["entrants"], entry]}
@@ -295,6 +299,29 @@ def registration(platform, code, caller, body, game=None):
 
 def entry_source(row, entry):
     return row["id"] + "/" + entry.get("entry_id", entry["id"])
+
+
+def entry_fee(row, entry):
+    return entry.get("paid_tokens", row.get("entry_tokens", ENTRY))
+
+
+def facebook_visit(platform, game, caller, body):
+    store = platform._store
+
+    def operation():
+        edition = tournament_campaign.promoted_edition(game.game_code)
+        row = find(store, game.game_code) if edition else None
+        if not row or row["id"] != edition or row["game_id"] != game.id:
+            raise HTTPException(404, "This tournament promotion is unavailable")
+        user = platform._resolve_replaced(platform._require_user(caller))
+        if not signed_in(user):
+            raise HTTPException(403, "Sign in with a linked account to enter")
+        updated = tournament_campaign.record_visit(user, row, body.facebook_group, platform.now())
+        if updated is not user:
+            store.put_user(updated)
+        return {"edition": edition}
+
+    return retry_transaction(store, operation)
 
 
 def withdrawal_entry_id(row, now, entries):
@@ -323,11 +350,12 @@ def leave(platform, code, caller, body):
             raise HTTPException(409, "You can no longer leave this tournament")
         if allowed_entry != body.entry_id:
             raise HTTPException(409, "Reload the tournament before leaving")
-        fee = row.get("entry_tokens", ENTRY)
+        before = user
         for entry in entries:
+            fee = entry_fee(row, entry)
             if platform._award_tokens(user, fee, reason="tournament_refund", source=entry_source(row, entry)):
                 user = replace(user, token_balance=user.token_balance + fee)
-        if fee:
+        if user is not before:
             store.put_user(user)
         row = {**row, "entrants": [entry for entry in row["entrants"] if entry["id"] not in known_ids]}
         store.raw_put(ref, row)
@@ -381,8 +409,14 @@ def notify_confirmation(platform, row, user):
         "notify.tournament_grace_seconds" if remainder else "notify.tournament_grace_minutes",
         locale, count=seconds if remainder else minutes,
     )
+    identities = {user.id, *user.replaced_user_ids}
+    entry = next((entry for entry in row["entrants"] if entry["id"] in identities), {})
+    fee = entry_fee(row, entry)
+    if not fee:
+        return notify_entrant(platform, row, user, "notify.tournament_confirmed_free", "confirmed",
+                              start=start, starts_at=row["start"], grace=grace)
     return notify_entrant(platform, row, user, "notify.tournament_confirmed", "confirmed",
-                          start=start, starts_at=row["start"], grace=grace, fee=row.get("entry_tokens", ENTRY))
+                          start=start, starts_at=row["start"], grace=grace, fee=fee)
 
 
 def queue(platform, tournament_id, due, *, review=False):
@@ -1062,8 +1096,11 @@ def personal_view(store, row, known_ids, now):
                 matches.append(game)
     if status == "scheduled" and first_round_bye:
         upcoming = None
+    published_terms = terms(row)
+    if entries:
+        published_terms["entry_tokens"] = entry_fee(row, entries[0])
     return {
-        "id": row["id"], "code": row["code"], "name": row["name"], "status": status, **terms(row),
+        "id": row["id"], "code": row["code"], "name": row["name"], "status": status, **published_terms,
         "entrant_count": len(names), "start": row.get("start"), "next_start": upcoming,
         "first_round_bye": first_round_bye, "first_round_finalized": bool(row["rounds"]),
         "champion": names.get(row.get("winner")), "runner_up": names.get(row.get("runner_up")),
@@ -1138,12 +1175,21 @@ def view(store, row, caller, now=None):
     known_ids = {user.id, *user.replaced_user_ids} if user else set()
     entries = [entry for entry in row["entrants"] if entry["id"] in known_ids]
     tier = row.get("tier", "gift_card")
+    published_terms = terms(row)
+    offer = (not entries and bool(user and signed_in(user, tier)) and
+             published_terms["entry_tokens"] > 0 and tournament_campaign.free_entry(user, row))
+    fee = entry_fee(row, entries[0]) if entries else (0 if offer else published_terms["entry_tokens"])
     can_enter = now is not None and registration_open(row, now)
     if can_enter and tier == "regular":
         current = store.raw_get(pointer_ref(store, row["code"], tier)) or {}
         can_enter = current.get("id") == row["id"]
     return {
-        "id": row["id"], "name": row["name"], "status": row["status"], **terms(row),
+        "id": row["id"], "name": row["name"], "status": row["status"], **published_terms,
+        "entry_tokens": fee,
+        "facebook_waiver_available": offer,
+        "facebook_waiver_used": bool(user and any(
+            visit.waiver_used_at for visit in user.tournament_campaign_visits.values())),
+        "standard_entry_tokens": published_terms["entry_tokens"],
         "rules": row.get("rules"), "entered": bool(entries),
         "eliminated_round": eliminated_round(row["rounds"], known_ids),
         "withdrawal_entry_id": withdrawal_entry_id(row, now, entries),
@@ -1429,7 +1475,7 @@ def refund_next(platform, ref, row):
         user = platform._opponent_account(entry["id"])
         if user is not None:
             source = entry_source(row, entry)
-            fee = row.get("entry_tokens", ENTRY)
+            fee = entry_fee(row, entry)
             if platform._award_tokens(user, fee, reason="tournament_refund", source=source):
                 store.put_user(replace(user, token_balance=user.token_balance + fee))
         row["refunded"] = sorted(refunded | {entry["id"]})
