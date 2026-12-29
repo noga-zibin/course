@@ -27,7 +27,7 @@ test('the phone tournament reminder confirms check-in before the list refreshes'
   let checkedIn=false;
   let releaseRefresh!:()=>void;
   const refreshGate=new Promise<void>(resolve=>{releaseRefresh=resolve;});
-  await page.route('**/storage/capabilities',route=>route.fulfill({json:{personal_tournaments:true,catalog_carousels:true,game_carousels:true}}));
+  await page.route('**/storage/capabilities',route=>route.fulfill({json:{personal_tournaments:true}}));
   await page.route(url=>url.pathname==='/v2/users/me/tournaments',async route=>{
     if(checkedIn)await refreshGate;
     return route.fulfill({json:{active:[{...tournament,current_match:{...match,checked_in:checkedIn}}],

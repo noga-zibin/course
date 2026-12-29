@@ -904,7 +904,7 @@ for (const clipboardAllowed of [true, false]) {
   });
 }
 
-test('iOS webview with Safari identification keeps the Google control exclusive even with More options', async ({page}) => {
+test('iOS webview with Safari identification keeps the Google control exclusive even with More options', async ({page}, info) => {
   await verifiedSignInFixtures(page, []);
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'userAgent', {value:'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1'});
@@ -912,10 +912,18 @@ test('iOS webview with Safari identification keeps the Google control exclusive 
   await page.goto('/');
   const google = page.getByRole('button', {name:'Test Google sign-in'});
   await expect(google).toBeInViewport({ratio:1});
-  await page.getByRole('button', {name:'More options'}).click();
+  const more=page.getByRole('button', {name:'More options'});
+  const phone=page.getByRole('button',{name:'Continue with: Phone number',exact:true});
+  await expect(more).toBeInViewport({ratio:1});
+  await expect(phone).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('safari-exclusive-google.png')});
+  await more.click();
+  await expect(phone).toBeInViewport({ratio:1});
+  await expect(google).toBeInViewport({ratio:1});
   await expect(google).toHaveCount(1);
   await expect(page.getByRole('link',{name:/Google|Safari/})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Copy link'})).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('safari-exclusive-google-expanded.png')});
 });
 
 test('iOS webview keeps one handoff while other login methods recover on refresh', async ({page,baseURL},info) => {
