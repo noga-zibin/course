@@ -31,7 +31,9 @@ export function browserDestination(href: string, origin: string): string | null 
     target.pathname = url.pathname;
   } else if (link?.kind === 'screen') {
     if (url.pathname === '/') target.pathname = '/';
-    if (url.hash === '#' + link.id) target.hash = link.id;
+    // Preserve canonical screens even when playerLink resolved a legacy alias.
+    // Unknown fragments also resolve to games, so keep the bare URL for those.
+    if (link.id !== 'games' || url.hash === '#games') target.hash = link.id;
   } else if (link && link.kind !== 'public' && link.kind !== 'app-login') {
     target.hash = new URLSearchParams({[link.kind]: link.id}).toString();
   }
