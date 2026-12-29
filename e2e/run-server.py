@@ -36,6 +36,13 @@ def run_fixture_server(app, **options):
     rate.authoring_slot = threading.BoundedSemaphore(2)
     if match_seed is not None:
         app.state.platform._new_seed = lambda: int(match_seed)
+    if os.environ.get("CHAOS_ONLINE_TAPS") == "1":
+        from game_platform.audit.online_taps import plan
+
+        @app.get("/e2e/online-taps/{match_id}")
+        def online_taps(match_id: str):
+            return plan(app.state.platform, match_id)
+
     if not ready_file:
         return original_run(app, **options)
     # Keep the reserved socket open throughout startup. A different

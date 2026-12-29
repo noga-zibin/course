@@ -46,7 +46,10 @@ def main():
         args.output.write_text(json.dumps(games, separators=(",", ":")), encoding="utf-8")
         print(f"Reused {len(games)} games from the saved catalog")
         return
-    catalog = sorted([get('/games/' + quote(args.game, safe=''))] if args.game else get("/games"), key=ref)
+    selection = [value.strip() for value in args.game.split(",") if value.strip()]
+    if args.game and not selection:
+        parser.error("Expected at least one game ID")
+    catalog = sorted([get('/games/' + quote(key, safe='')) for key in selection] if selection else get("/games"), key=ref)
     refs = [ref(game) for game in catalog]
     if not refs or len(set(refs)) != len(refs):
         raise ValueError("Expected a nonempty catalog with unique versions")

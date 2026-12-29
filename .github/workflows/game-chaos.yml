@@ -3,8 +3,12 @@ on:
   workflow_dispatch:
     inputs:
       game:
-        description: Optional game ID (a saved snapshot also accepts comma-separated IDs)
+        description: Optional comma-separated game IDs
         type: string
+      online_taps:
+        description: Play selected multiplayer games through to the end using tappable pieces
+        type: boolean
+        default: false
       snapshot_run:
         description: Optional earlier chaos run ID to reuse its exact game packages
         type: string
@@ -92,7 +96,7 @@ jobs:
           path: game_platform
       - run: tar -xzf chaos-input.tar.gz
       - run: npx playwright install --with-deps chromium
-      - name: Exercise versioned boards with random browser input
+      - name: Exercise versioned boards with browser input
         env:
           E2E_GAME_CATALOG: ${{ github.workspace }}/game_platform/game-catalog.json
           SELECTED_GAMES: ${{ inputs.game }}
@@ -101,7 +105,10 @@ jobs:
           CHAOS_ALL_ROSTERS: '1'
           CHAOS_EXTENDED_CASES: '1'
         run: |
-          if [[ -n "$SELECTED_GAMES" ]]; then
+          if [[ "${{ inputs.online_taps }}" == true ]]; then
+            [[ -n "$SELECTED_GAMES" ]] || { echo "Select multiplayer games by ID"; exit 1; }
+            CHAOS_ONLINE_TAPS=1 E2E_MATCH_SEED="$CHAOS_SEED" npx playwright test -c playwright.chaos.config.ts --project=mobile --workers=3 --trace=off
+          elif [[ -n "$SELECTED_GAMES" ]]; then
             npx playwright test -c playwright.chaos.config.ts
           else
             npx playwright test -c playwright.chaos.config.ts --shard="$CHAOS_SHARD/12"

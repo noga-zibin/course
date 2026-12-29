@@ -72,6 +72,7 @@ async function drag(page:Page,touch:CDPSession|null,from:Point,to:Point){
   await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
 }
 
+const onlineTaps=process.env.CHAOS_ONLINE_TAPS==='1';
 const scenarios:PointerScenario[]=process.env.CHAOS_POINTER_FILE
   ?JSON.parse(fs.readFileSync(process.env.CHAOS_POINTER_FILE,'utf8')):[];
 const cases:{game:Game;players:number;scenario?:number}[]=games.flatMap(game=>[
@@ -85,7 +86,8 @@ for(const {game,players,scenario} of cases)test(`${game.name} [${game.id}@${game
   }
   const origin=new URL(baseURL).origin;
   await context.route(url=>url.protocol.startsWith('http')&&url.origin!==origin,route=>route.abort());
-  const mode=scenario!==undefined?'online':(!game.supported_match_kinds||game.supported_match_kinds.includes('pass_and_play'))
+  if(onlineTaps)test.setTimeout(1800_000);
+  const mode=onlineTaps||scenario!==undefined?'online':(!game.supported_match_kinds||game.supported_match_kinds.includes('pass_and_play'))
     ?'pass':game.supported_match_kinds.includes('multiplayer')?'online':'computer';
   let page=hostPage, onlineMatch:OnlineMatch|undefined;
   const onlinePages=new Map<string,Page>();
@@ -168,7 +170,7 @@ for(const {game,players,scenario} of cases)test(`${game.name} [${game.id}@${game
       if(window!==window.top)return;
       Math.random=()=>value/0x100000000;
     },seed);
-    const owner=await createUser(request,uniqueName('Chaos player'));
+    const owner=await createUser(request,onlineTaps?'Host':uniqueName('Chaos player'));
     await loginAs(page,owner);
     await page.goto(`/portal#game=${encodeURIComponent(game.id)}`);
     if(game.allowed_player_counts.length>1&&process.env.CHAOS_ALL_ROSTERS){
@@ -177,7 +179,7 @@ for(const {game,players,scenario} of cases)test(`${game.name} [${game.id}@${game
       await expect(count).toHaveAttribute('aria-pressed','true');
     }
     if(mode==='online'){
-      if(scenario===undefined)await expect(page.getByTestId('play-pass')).toHaveCount(0);
+      if(!onlineTaps&&scenario===undefined)await expect(page.getByTestId('play-pass')).toHaveCount(0);
       await expect(page.getByTestId('play-online')).toBeVisible();
       const created=await request.post('/matches',{headers:headers(owner),data:{game_id:game.id,target_player_count:players}});
       expect(created.ok(),await created.text()).toBeTruthy();
@@ -185,7 +187,7 @@ for(const {game,players,scenario} of cases)test(`${game.name} [${game.id}@${game
       onlinePages.set(owner.id,hostPage);
       const code=onlineMatch!.invite_code;
       for(let seat=1;seat<players;seat++){
-        const user=await createUser(request,uniqueName('Chaos opponent'));
+        const user=await createUser(request,onlineTaps?'Guest '+(seat+1):uniqueName('Chaos opponent'));
         const joined=await request.post(`/matches/${onlineMatch!.id}/join`,{headers:headers(user),data:{}});
         expect(joined.ok(),await joined.text()).toBeTruthy();
         onlineMatch=await joined.json();
@@ -295,8 +297,63 @@ for(const {game,players,scenario} of cases)test(`${game.name} [${game.id}@${game
         result.passed=true;
       }
     }
+    if(onlineTaps){
+      const match=onlineMatch!;
+      expect(match.game_version).toBe(game.version);
+      const clients=match.players.map(({player_index,user_id})=>({seat:player_index,client:onlinePages.get(user_id)!}));
+      const seen=new Set<string>();
+      const turns=Array(players).fill(0);
+      const capture=async(label:string,client=page)=>{
+        await info.attach(label+'.png',{body:await client.screenshot(),contentType:'image/png'});
+      };
+      let current=match;
+      while(current.status!=='over'){
+        const count=current.move_count;
+        expect(count).toBeLessThan(1000);
+        const plan=await request.get('/e2e/online-taps/'+match.id);
+        expect(plan.ok(),await plan.text()).toBe(true);
+        const {seat,move,taps,count:plannedCount}=await plan.json();
+        expect(plannedCount).toBe(count);
+        expect(current.turn_of_player_indices).toContain(seat);
+        page=clients.find(c=>c.seat===seat)!.client;
+        await page.bringToFront();
+        const board=page.getByTestId('game-stage');
+        await expect(board).toHaveAttribute('data-painted-move-count',String(count),{timeout:15000});
+        const kind=String(move?.action??move?.kind??move?.type??'move');
+        const sample=!seen.has(kind)||count%100===0;
+        if(sample){
+          await capture('turn-'+count);
+          seen.add(kind);
+        }
+        if(count===0)await capture('waiting',clients.find(c=>c.seat!==seat)!.client);
+        for(const [i,{label,index}] of taps.entries()){
+          const escaped=label.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+          const control=board.getByRole('button',{name:new RegExp('^'+escaped+'(?:: |$)')}).nth(index);
+          await expect(control).toBeVisible({timeout:8000});
+          if(sample&&i===taps.length-1&&i>0)await capture('selected-'+count);
+          const response=i===taps.length-1?page.waitForResponse(r=>r.request().method()==='POST'&&
+            new URL(r.url()).pathname==='/matches/'+match.id+'/moves',{timeout:12000}):null;
+          actions.push({kind:'tap',label});
+          const [saved]=await Promise.all([response,isMobile?control.tap({timeout:8000}):control.click({timeout:8000})]);
+          if(saved){
+            expect(saved.request().postDataJSON().move).toEqual(move);
+            expect(saved.ok(),await saved.text()).toBe(true);
+            current=await saved.json();
+            expect(current.move_count).toBe(count+1);
+            turns[seat]++;
+            if(count%25===0)console.log(game.name,count+1,turns,kind);
+          }else await page.waitForTimeout(150);
+        }
+      }
+      console.log(game.name,'finished',current.move_count,turns,[...seen]);
+      for(const {seat,client} of clients){
+        await client.bringToFront();
+        await expect(client.getByTestId('finished-match')).toBeVisible({timeout:15000});
+        await capture('result-'+seat,client);
+      }
+    }
     const touches=new Map<Page,CDPSession>();
-    for(let i=0;scenario===undefined&&i<72;i++){
+    for(let i=0;!onlineTaps&&scenario===undefined&&i<72;i++){
       if(matchStatus==='over')break;
       const nextPage=activePage();
       if(nextPage!==page){
@@ -379,6 +436,7 @@ for(const {game,players,scenario} of cases)test(`${game.name} [${game.id}@${game
       }
     }
   }catch(error){
+    if(onlineTaps)await info.attach('stalled.png',{body:await page.screenshot(),contentType:'image/png'});
     issue(initialBoard?'interaction':'startup',String(error));
     if(!initialBoard)for(const failure of startupFailures)issue('startup-request',failure);
   }finally{
