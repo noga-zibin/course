@@ -560,6 +560,7 @@ for(let group=0;group<5;group++){
 test('profile phone region with no matches',async({page},info)=>{
   await page.goto('/portal?visual-case=platform-edge-region');
   const country=page.getByRole('button',{name:'Choose phone country or region',exact:true});
+  await page.getByRole('button',{name:'More options',exact:true}).click();
   await page.getByRole('button',{name:'Continue with: Phone number',exact:true}).click()
     .then(()=>country.waitFor({state:'visible'}));
   await expect(country).toBeInViewport({ratio:1});

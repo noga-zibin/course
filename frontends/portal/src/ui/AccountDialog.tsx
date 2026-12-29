@@ -172,17 +172,20 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
       return warmSiteAfterLogin();
     }
   },[visible,required,p.authConfigReady,shown]);
-  const verifiedMethods=[...(p.authConfig?.email_login_enabled?[{value:'email',label:t('ui.auth.email','Email')}]:[]),...(p.authConfig?.phone_login_enabled?[{value:'phone',label:t('ui.auth.phone','Phone number')}]:[])];
-  const secondaryMethods=verifiedMethods.filter(item=>item.value!=='email');
-  const methods=[...verifiedMethods,...(!p.account&&!verifiedOnly?[{value:'guest',label:t('ui.auth.guest','Guest')}]:[])];
+  const emailEnabled=p.authConfig?.email_login_enabled;
+  const phoneEnabled=p.authConfig?.phone_login_enabled;
+  const guestEnabled=!p.account&&!verifiedOnly;
   const oauthProviders=configuredOAuthProviders(p.authConfig);
-  const priorityProviders=['apple','github','discord'];
-  const loginProviders=required?[
-    ...priorityProviders.flatMap(name=>oauthProviders.filter(provider=>provider.name===name)),
-    ...oauthProviders.filter(provider=>!priorityProviders.includes(provider.name)),
-  ]:oauthProviders;
-  const selected=methods.some(item=>item.value===method)?method:signingIn||googleClientId?'':methods[0]?.value;
-  const enteringLogin=signingIn&&!!selected;
+  const apple=oauthProviders.find(provider=>provider.name==='apple');
+  const secondaryProviders=[
+    ...oauthProviders.filter(provider=>provider.name==='github'||provider.name==='discord'),
+    ...oauthProviders.filter(provider=>!['apple','github','discord'].includes(provider.name)),
+  ];
+  const sharedReview=linked.some(login=>login.kind==='review');
+  const allowed=!p.account||(!sharedReview&&approvedLink===epoch);
+  const methodEnabled=method==='email'?emailEnabled:method==='phone'?phoneEnabled:method==='guest'&&guestEnabled;
+  const selected=allowed&&methodEnabled?method:'';
+  const enteringLogin=!!selected;
   const [loginOpacity]=useState(()=>new Animated.Value(1));
   const reduceMotion=useRef(true);
   useEffect(()=>{
@@ -192,15 +195,13 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
     const subscription=AccessibilityInfo.addEventListener('reduceMotionChanged',value=>{reduceMotion.current=value;});
     return ()=>{active=false;subscription.remove();};
   },[visible,signingIn]);
-  const hasVerifiedLogin=Boolean(googleClientId||verifiedMethods.length||oauthProviders.length);
+  const hasVerifiedLogin=Boolean(googleClientId||emailEnabled||phoneEnabled||oauthProviders.length);
   const [chosenPhoneRegion,setChosenPhoneRegion]=useState<{epoch:number;country:CountryCode}>();
   const phoneCountry=chosenPhoneRegion?.epoch===epoch?chosenPhoneRegion.country:undefined;
   const phone=usePhoneLogin(visible&&selected==='phone');
   const PhoneCountryPicker=phone?.PhoneCountryPicker;
   const callingCode=phoneCountry?phone?.phoneLoginCallingCode(phoneCountry):undefined;
   const reviewAddress=selected==='email'&&identifier.trim().toLowerCase().endsWith('@review.buildplay.fun');
-  const sharedReview=linked.some(login=>login.kind==='review');
-  const allowed=!p.account||(!sharedReview&&approvedLink===epoch);
   const act=async(task:()=>Promise<unknown>,showError=setError)=>{
     const own=current.current,rev=revision.current;
     showError('');
@@ -297,20 +298,18 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
   const bonusMessage=t('ui.auth.verified_bonus','Get 10 tokens with your first verified login, then 10 on each later day you visit, up to 100 free tokens total. Days do not need to be consecutive. Guests receive no free tokens.');
   // Google Identity Services caps its web button at 400px.
   const providerGroup = {gap: 10, width: '100%', maxWidth: Platform.OS === 'web' && googleClientId ? 400 : undefined, alignSelf: 'center'} as const;
-  const providerButtons = loginProviders.map(provider => <OAuthProviderButton key={provider.name}
-    provider={provider.name} label={copyText('Continue with {v0}', {v0: provider.label})} onPress={() => startOAuth(provider.name)}/>);
+  const providerButton = (provider:typeof oauthProviders[number]) => <OAuthProviderButton key={provider.name}
+    provider={provider.name} label={copyText('Continue with {v0}', {v0: provider.label})} onPress={() => startOAuth(provider.name)}/>;
   const chooseMethod=(value:string)=>{
     ++revision.current;
     revealMethod.current=required?value:'';
     setMethod(value);setIdentifier('');setVerification('');setCode('');
     setError('');setCodeRequestError('');setMagicSent(false);
-    if(signingIn){
-      setLanguagesOpen(false);
-      if(!value){setMore(true);if(!p.account)setName('');}
-      if(!reduceMotion.current){
-        loginOpacity.setValue(0);
-        Animated.timing(loginOpacity,{toValue:1,duration:150,useNativeDriver:Platform.OS!=='web',isInteraction:false}).start();
-      }
+    setLanguagesOpen(false);
+    if(!value){setMore(true);if(!p.account)setName('');}
+    if(signingIn&&!reduceMotion.current){
+      loginOpacity.setValue(0);
+      Animated.timing(loginOpacity,{toValue:1,duration:150,useNativeDriver:Platform.OS!=='web',isInteraction:false}).start();
     }
   };
   const loginAccounts=verifiedOnly?p.accounts.filter(hasVerifiedPlayerLogin):p.accounts;
@@ -396,34 +395,36 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
       return p.actions.google(token,Boolean(p.account),guard);
     },googleSuccess)}
   /> : null;
-  const loginMethods = <>
-      {!enteringLogin && (googleClientId || required) && <View style={providerGroup}>
-        {!safariUrl && !loginPage && googleButton}
-        {required&&<>
-          {providerButtons.filter((_,i)=>loginProviders[i].name==='apple')}
-          <Row style={{alignItems:'stretch'}}>
-            {p.authConfig?.email_login_enabled&&<View style={{flex:1}}>
-              <Button label={t('ui.auth.login_method','Continue with')+': '+t('ui.auth.email','Email')}
-                onPress={()=>chooseMethod('email')}>{t('ui.auth.email','Email')}</Button>
-            </View>}
-            {!verifiedOnly&&<View style={{flex:1}}><Button onPress={()=>chooseMethod('guest')}>{copyText('Play as guest')}</Button></View>}
-          </Row>
-          {(secondaryMethods.length>0||loginProviders.some(provider=>provider.name!=='apple'))&&
-            <Button compact secondary icon={<NavigationGlyph kind={more?'chevronUp':'chevronDown'} size={16}/>} expanded={more} label={copyText('More options')} onPress={()=>setMore(!more)}>{copyText('More options')}</Button>}
-          {more&&providerButtons.filter((_,i)=>loginProviders[i].name!=='apple')}
-        </>}
-      </View>}
-      {!enteringLogin&&(!required?methods.length>0:more&&secondaryMethods.length>0)&&<Choices label={t('ui.auth.login_method','Continue with')} value={selected??''}
-          options={required?secondaryMethods:methods} onChange={chooseMethod}/>}
+  const languageSelector = !enteringLogin&&<>
+    <Row><Button secondary compact testID="login-language" label={languageLabel+': '+currentLanguage}
+      icon={<NavigationGlyph kind={languagesOpen?'chevronUp':'chevronDown'} size={16}/>} expanded={languagesOpen} onPress={()=>setLanguagesOpen(!languagesOpen)}>{languageLabel} · {currentLanguage}</Button></Row>
+    {languagesOpen&&<Choices label={languageLabel} value={p.locale} options={languages} onChange={value=>act(async()=>{
+      await p.actions.setLocale(value);setLanguagesOpen(false);
+    })}/>}
   </>;
-  const topAction = googleButton || recovery || (awaitingConfig && <LoadingSpinner color={colors.accent}/>);
+  const methodLabel=t('ui.auth.login_method','Continue with');
+  const loginMethods = !enteringLogin&&<View style={providerGroup}>
+    {googleButton || recovery || ((loginPage||safariUrl)&&awaitingConfig&&<LoadingSpinner color={colors.accent}/>)}
+    {apple&&providerButton(apple)}
+    {(emailEnabled||guestEnabled)&&<Row style={{alignItems:'stretch'}}>
+      {emailEnabled&&<View style={{flex:1}}>
+        <Button label={methodLabel+': '+t('ui.auth.email','Email')}
+          onPress={()=>chooseMethod('email')}>{t('ui.auth.email','Email')}</Button>
+      </View>}
+      {guestEnabled&&<View style={{flex:1}}><Button onPress={()=>chooseMethod('guest')}>{copyText('Play as guest')}</Button></View>}
+    </Row>}
+    {(phoneEnabled||secondaryProviders.length>0)&&
+      <Button compact secondary icon={<NavigationGlyph kind={more?'chevronUp':'chevronDown'} size={16}/>} expanded={more} label={copyText('More options')} onPress={()=>setMore(!more)}>{copyText('More options')}</Button>}
+    {more&&secondaryProviders.map(providerButton)}
+    {more&&phoneEnabled&&<Choices label={methodLabel} value="" options={[{value:'phone',label:t('ui.auth.phone','Phone number')}]} onChange={chooseMethod}/>}
+  </View>;
   // Keep the same native modal open when logout switches it to required login.
   return <Dialog key={Platform.OS==='web'&&required?'required-login':'account'} visible={visible} instant={required} onShow={()=>setShown(true)} scrollRef={loginScroll}
     webPage={loginPage}
     beforeBody={loginPage ? <div data-testid="login-actions" style={{width:'100%',maxWidth:400,margin:'0 auto',display:'grid',gap:10,gridTemplateColumns:'minmax(0,1fr)'}}>
-      {topAction}
+      {languageSelector}
       {loginMethods}
-    </div> : safariUrl && topAction && <View style={[providerGroup,{minHeight:44,flexShrink:0}]}>{topAction}</View>}
+    </div> : null}
     headerAction={required&&<Pressable accessibilityRole="button" accessibilityLabel={bugButtonLabel()}
       testID="bug-report-button" onPress={openBugReport}
       style={({pressed,focused}:any)=>({width:44,height:44,alignItems:'center',justifyContent:'center',borderRadius:8,
@@ -431,13 +432,68 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
     title={pageLabels.account(!!p.account)} onClose={required?undefined:close}>
     {buildCheck&&<Copy small muted testID="login-build">{'BuildPlay · '+buildCheck.hash+(buildCheck.current?' ✓':' ↻')}</Copy>}
     {(error||loginError)&&<Notice error>{error||loginError}</Notice>}
-    {!loginPage && !safariUrl && recovery}
+    {!loginPage&&languageSelector}
     {verifiedOnly&&<Copy>{copyText('Sign in to see if you qualify for a free tournament entry under the one-time Facebook promotion.')}</Copy>}
-    {!enteringLogin&&required&&<Row><Button secondary compact testID="login-language" label={languageLabel+': '+currentLanguage}
-      icon={<NavigationGlyph kind={languagesOpen?'chevronUp':'chevronDown'} size={16}/>} expanded={languagesOpen} onPress={()=>setLanguagesOpen(!languagesOpen)}>{languageLabel} · {currentLanguage}</Button></Row>}
-    {!enteringLogin&&(!required||languagesOpen)&&<Choices label={languageLabel} value={p.locale} options={languages} onChange={value=>act(async()=>{
-      await p.actions.setLocale(value);setLanguagesOpen(false);
-    })}/>}
+    {p.account&&!sharedReview&&<>
+      {success&&<Notice>{success}</Notice>}
+      {hasVerifiedLogin&&!allowed&&(confirmLink===epoch
+        ? <Card testID="confirm-login-link">
+            <Title small>{copyText('Link this login to your current account?')}</Title>
+            <Copy>{copyText('All linked login methods open the same BuildPlay account, with the same profile, matches and tokens.')}</Copy>
+            <Copy small muted>{copyText('If the other account has matches or tokens, you’ll choose whether to merge after verification.')}</Copy>
+            <Row>
+              <Button onPress={()=>{
+                if(current.current.epoch!==epoch||!current.current.visible)return;
+                setMethod('');setMore(false);setApprovedLink(epoch);setConfirmLink(null);
+              }}>{copyText('Confirm link')}</Button>
+              <Button secondary onPress={()=>setConfirmLink(null)}>{copyText('Cancel')}</Button>
+            </Row>
+          </Card>
+        : <Button secondary onPress={()=>{setSuccess('');setConfirmLink(epoch);}}>{copyText('Link a verified login')}</Button>)}
+    </>}
+    {allowed&&(!loginPage||savedAccounts)&&<Animated.View testID="login-method-panel" style={{gap:18,opacity:loginOpacity}} onLayout={event=>{
+      // Reveal the newly opened form once. Don't move it again as the player types.
+      if(!required||!selected||revealMethod.current!==selected)return;
+      // The deferred country picker changes the height of the phone form on web.
+      if(Platform.OS==='web'&&selected==='phone'&&!verification&&!PhoneCountryPicker)return;
+      revealMethod.current='';
+      const {y,height}=event.nativeEvent.layout;
+      const scroll=loginScroll.current,rev=revision.current;
+      scroll?.getNativeScrollRef()?.measure((_x,_y,_width,viewport)=>{
+        if(viewport&&revision.current===rev&&loginScroll.current===scroll){
+          scroll.scrollTo({y:Math.max(0,y+height-viewport+8),animated:false});
+        }
+      });
+    }}>
+      {!loginPage && loginMethods}
+      {!enteringLogin&&savedAccounts}
+      {selected==='guest'&&(required?<Card testID="confirm-guest-login">
+        <Copy small muted>{copyText('Guests get no free tokens and may lose access if they switch devices.')}</Copy>
+        {guestForm}
+      </Card>:guestForm)}
+      {(selected==='phone'||selected==='email')&&<>
+        {selected==='phone'&&!verification&&PhoneCountryPicker&&<PhoneCountryPicker key={epoch} country={phoneCountry} locale={p.locale}
+          onSelect={country=>{++revision.current;setChosenPhoneRegion({epoch,country});setCodeRequestError('');}}/>}
+        <Field label={selected==='phone'?t('ui.auth.phone','Phone number'):t('ui.auth.email','Email')} value={identifier} onChangeText={value=>{++revision.current;setIdentifier(value);setCodeRequestError('');setMagicSent(false);}} hint={selected==='phone'&&!verification?(callingCode
+        ?copyText('Local numbers use {v0}. For another country, include + and the country code.',{v0:callingCode})
+        :copyText('Choose a country or enter + and the country code.')):undefined} keyboardType={selected==='phone'?'phone-pad':'email-address'} autoComplete={selected==='phone'?'tel':'email'} autoCapitalize="none" editable={!verification}/>
+        {codeRequestError&&<View testID="verification-request-error"><Notice error>{codeRequestError}</Notice></View>}
+        {!verification?<Row><Button disabled={!identifier.trim()||!p.network} onPress={()=>requestVerification()}>{reviewAddress?t('ui.auth.log_in','Log in'):t('ui.auth.send_code','Send verification code')}</Button>{selected==='phone'&&p.authConfig.phone_call_enabled&&<Button secondary disabled={!identifier.trim()||!p.network} onPress={()=>requestVerification('call')}>{copyText('Call me')}</Button>}</Row>
+          :<>
+            {selected==='email'&&identifier.trim().toLowerCase().endsWith('@privaterelay.appleid.com')&&
+              <Copy small muted>{copyText('Check the inbox and spam folder where Apple forwards your email. The code expires in 10 minutes.')}</Copy>}
+            <Field label={t('ui.auth.code','Verification code')} value={code} onChangeText={value=>{setCode(value.replace(/[^0-9]/g,''));setCodeRequestError('');}} keyboardType="number-pad" autoComplete="one-time-code" maxLength={12}/>
+            <Button disabled={!code||!p.network} onPress={()=>authenticate(guard=>p.actions.verifyCode(selected as 'email'|'phone',verification,code,name.trim()||'Player',Boolean(p.account),guard),copyText(selected==='phone'?'Phone number verified and linked: {v0}':'Email verified and linked: {v0}',{v0:identifier.trim()}),setCodeRequestError)}>{t('ui.auth.verify','Verify and continue')}</Button><Button secondary onPress={()=>{++revision.current;setVerification('');setCode('');setCodeRequestError('');}}>{selected==='phone'?`${t('ui.auth.phone','Phone number')} · ${copyText('Change')}`:copyText('Use another address or resend')}</Button></>}
+      </>}
+      {selected==='email'&&!reviewAddress&&!verifiedOnly&&<View style={{gap:10}}>
+        <Copy small muted>{copyText('Prefer a link instead of a code?')}</Copy>
+        {magicSent?<Copy small>{copyText('Check your email for your sign-in link. It works once and expires in 15 minutes.')}</Copy>
+          :<Button secondary disabled={!identifier.trim()||!p.network} onPress={requestEmailLink}>{copyText('Email me a sign-in link')}</Button>}
+      </View>}
+      {enteringLogin&&<Button secondary icon={<NavigationGlyph kind="back" size={16}/>} onPress={()=>chooseMethod('')}>
+        {copyText('Try a different login method')}
+      </Button>}
+    </Animated.View>}
     {p.account&&<Choices label={t('ui.theme.label','Theme')} value={p.account.theme||''} options={THEME_OPTIONS.map(item=>({value:item.value,label:item.value==='gamenight'?t('ui.theme.gamenight','Game Night'):t('ui.theme.default','Default')}))} onChange={value=>act(()=>p.actions.setTheme(value))}/>}
     {p.account&&<Card testID="account-profile-card" style={{padding:16}}>
       <ProfileBackdrop shade picture={p.profile?.background?new URL(p.profile.background,p.baseUrl).href:undefined} style={{padding:16}}>
@@ -487,7 +543,6 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
     {p.account&&<NotificationPreferences/>}
 
     {p.account&&!sharedReview&&<>
-      {success&&<Notice>{success}</Notice>}
       {linked.length>0&&<Card><Title small>{t('ui.auth.linked_logins','Linked logins')}</Title>
         {[...new Set(linked.map(login=>login.kind))].map(kind=>{
           const entries=linked.filter(login=>login.kind===kind),label=providerLabels[kind]||kind;
@@ -513,54 +568,9 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
           </View>;
         })}
       </Card>}
-      {hasVerifiedLogin&&!allowed&&<>{confirmLink===epoch?<Card testID="confirm-login-link"><Title small>{copyText('Link this login to your current account?')}</Title><Copy>{copyText('All linked login methods open the same BuildPlay account, with the same profile, matches and tokens.')}</Copy><Copy small muted>{copyText('If the other account has matches or tokens, you’ll choose whether to merge after verification.')}</Copy><Row><Button onPress={()=>{if(current.current.epoch===epoch&&current.current.visible){setApprovedLink(epoch);setConfirmLink(null);}}}>{copyText('Confirm link')}</Button><Button secondary onPress={()=>setConfirmLink(null)}>{copyText('Cancel')}</Button></Row></Card>:<Button secondary onPress={()=>{setSuccess('');setConfirmLink(epoch);}}>{copyText('Link a verified login')}</Button>}</>}
       {!hasVerifiedLogin&&<Copy muted>{copyText('Verified login methods are unavailable right now.')}</Copy>}
     </>}
     {!enteringLogin&&!required&&(!p.account||!linked.length)&&<Copy small muted testID="verified-login-bonus">{bonusMessage}</Copy>}
-    {allowed&&(!loginPage||savedAccounts)&&<Animated.View testID="login-method-panel" style={{gap:18,opacity:loginOpacity}} onLayout={event=>{
-      // Reveal the newly opened form once. Don't move it again as the player types.
-      if(!required||!selected||revealMethod.current!==selected)return;
-      // The deferred country picker changes the height of the phone form on web.
-      if(Platform.OS==='web'&&selected==='phone'&&!verification&&!PhoneCountryPicker)return;
-      revealMethod.current='';
-      const {y,height}=event.nativeEvent.layout;
-      const scroll=loginScroll.current,rev=revision.current;
-      scroll?.getNativeScrollRef()?.measure((_x,_y,_width,viewport)=>{
-        if(viewport&&revision.current===rev&&loginScroll.current===scroll){
-          scroll.scrollTo({y:Math.max(0,y+height-viewport+8),animated:false});
-        }
-      });
-    }}>
-      {!enteringLogin&&savedAccounts}
-      {!loginPage && loginMethods}
-      {selected==='guest'&&(required?<Card testID="confirm-guest-login">
-        <Copy small muted>{copyText('Guests get no free tokens and may lose access if they switch devices.')}</Copy>
-        {guestForm}
-      </Card>:guestForm)}
-      {(selected==='phone'||selected==='email')&&<>
-        {selected==='phone'&&!verification&&PhoneCountryPicker&&<PhoneCountryPicker key={epoch} country={phoneCountry} locale={p.locale}
-          onSelect={country=>{++revision.current;setChosenPhoneRegion({epoch,country});setCodeRequestError('');}}/>}
-        <Field label={selected==='phone'?t('ui.auth.phone','Phone number'):t('ui.auth.email','Email')} value={identifier} onChangeText={value=>{++revision.current;setIdentifier(value);setCodeRequestError('');setMagicSent(false);}} hint={selected==='phone'&&!verification?(callingCode
-        ?copyText('Local numbers use {v0}. For another country, include + and the country code.',{v0:callingCode})
-        :copyText('Choose a country or enter + and the country code.')):undefined} keyboardType={selected==='phone'?'phone-pad':'email-address'} autoComplete={selected==='phone'?'tel':'email'} autoCapitalize="none" editable={!verification}/>
-        {codeRequestError&&<View testID="verification-request-error"><Notice error>{codeRequestError}</Notice></View>}
-        {!verification?<Row><Button disabled={!identifier.trim()||!p.network} onPress={()=>requestVerification()}>{reviewAddress?t('ui.auth.log_in','Log in'):t('ui.auth.send_code','Send verification code')}</Button>{selected==='phone'&&p.authConfig.phone_call_enabled&&<Button secondary disabled={!identifier.trim()||!p.network} onPress={()=>requestVerification('call')}>{copyText('Call me')}</Button>}</Row>
-          :<>
-            {selected==='email'&&identifier.trim().toLowerCase().endsWith('@privaterelay.appleid.com')&&
-              <Copy small muted>{copyText('Check the inbox and spam folder where Apple forwards your email. The code expires in 10 minutes.')}</Copy>}
-            <Field label={t('ui.auth.code','Verification code')} value={code} onChangeText={value=>{setCode(value.replace(/[^0-9]/g,''));setCodeRequestError('');}} keyboardType="number-pad" autoComplete="one-time-code" maxLength={12}/>
-            <Button disabled={!code||!p.network} onPress={()=>authenticate(guard=>p.actions.verifyCode(selected as 'email'|'phone',verification,code,name.trim()||'Player',Boolean(p.account),guard),copyText(selected==='phone'?'Phone number verified and linked: {v0}':'Email verified and linked: {v0}',{v0:identifier.trim()}),setCodeRequestError)}>{t('ui.auth.verify','Verify and continue')}</Button><Button secondary onPress={()=>{++revision.current;setVerification('');setCode('');setCodeRequestError('');}}>{selected==='phone'?`${t('ui.auth.phone','Phone number')} · ${copyText('Change')}`:copyText('Use another address or resend')}</Button></>}
-      </>}
-      {selected==='email'&&!reviewAddress&&!verifiedOnly&&<View style={{gap:10}}>
-        <Copy small muted>{copyText('Prefer a link instead of a code?')}</Copy>
-        {magicSent?<Copy small>{copyText('Check your email for your sign-in link. It works once and expires in 15 minutes.')}</Copy>
-          :<Button secondary disabled={!identifier.trim()||!p.network} onPress={requestEmailLink}>{copyText('Email me a sign-in link')}</Button>}
-      </View>}
-      {enteringLogin&&<Button secondary icon={<NavigationGlyph kind="back" size={16}/>} onPress={()=>chooseMethod('')}>
-        {copyText('Try a different login method')}
-      </Button>}
-      {!enteringLogin&&!required&&providerButtons.length>0&&<View style={providerGroup}>{providerButtons}</View>}
-    </Animated.View>}
     <Row>
       <Button secondary compact onPress={()=>setPrivacy(true)}>{t('ui.privacy.title','Privacy')}</Button>
       <Button secondary compact onPress={()=>openResource('https://buildplay.fun/support')}>{copyText('Support')}</Button>

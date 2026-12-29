@@ -259,7 +259,7 @@ test('a sign-in link confirmation belongs only to the address that requested it'
   await page.screenshot({path:info.outputPath('link-address-changed.png')});
 });
 
-test('the homepage requires login, orders providers first and confirms guest signup',async({page,request},info)=>{
+test('the homepage puts language before providers and confirms guest signup',async({page,request},info)=>{
   await verifiedSignInFixtures(page,[]);
   await page.route('**/auth/config',route=>route.fulfill({
     json:{google_client_id:'fixture-google-client',oauth_providers:['discord','github'],email_login_enabled:true,phone_login_enabled:true},
@@ -271,6 +271,8 @@ test('the homepage requires login, orders providers first and confirms guest sig
   await expect(login.getByRole('button',{name:'Continue with: Email',exact:true})).toBeInViewport({ratio:1});
   if(info.project.name!=='mobile')await expect(login.getByRole('button',{name:'Community rules',exact:true})).toBeInViewport({ratio:1});
   await expect(login.getByTestId('login-language').locator('svg')).toBeVisible();
+  await expect(login.getByRole('button',{name:/^(Language: English|Test Google sign-in|Continue with: Email|Play as guest|More options)$/}))
+    .toHaveText(['Language · English','Test Google sign-in','Email','Play as guest','More options']);
   await expect(login.getByRole('button',{name:'More options',exact:true}).locator('svg')).toBeVisible();
   await expect(login.getByRole('button',{name:'Close dialog',exact:true})).toHaveCount(0);
   await expect(page.getByTestId('match-menu-button')).toHaveCount(0);
@@ -361,6 +363,7 @@ async function openLinkConfirmation(page:Page){
 async function showLinkMethod(page:Page,label:'Email'|'Phone number'){
   const field=page.getByRole('textbox',{name:label,exact:true});
   const send=page.getByRole('button',{name:'Send code',exact:true});
+  if(label==='Phone number')await page.getByRole('button',{name:'More options',exact:true}).click();
   await page.getByRole('button',{name:`Continue with: ${label}`,exact:true}).click()
     .then(()=>showFully(field));
   await expect(send).toBeInViewport({ratio:1});
@@ -485,6 +488,9 @@ test('phone login uses the selected country without looking up the network count
 
 test('verified-account Google linking requires confirmation, ignores closed callbacks, and links the current account',async({page,request})=>{
   const user=await createUser(request,'Verified auth fixture');user.linked=[{kind:'email'}];await seedAccounts(page,[user]);await verifiedSignInFixtures(page,[user]);
+  await page.route('**/auth/config',route=>route.fulfill({json:{
+    google_client_id:'fixture-google-client',oauth_providers:['discord','apple','github'],email_login_enabled:true,phone_login_enabled:true,
+  }}));
   const requests:{caller:string|undefined;body:any}[]=[];page.on('request',request=>{if(new URL(request.url()).pathname==='/auth/google')requests.push({caller:request.headers()['x-user-id'],body:request.postDataJSON()});});
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));await selectDrawerItem(page,'account');
   const confirmation=await openLinkConfirmation(page);
@@ -494,7 +500,12 @@ test('verified-account Google linking requires confirmation, ignores closed call
   await confirmation.getByRole('button',{name:'Confirm link',exact:true}).click();
   await expect(page.getByRole('button',{name:'Play as guest',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Continue as guest',exact:true})).toHaveCount(0);
-  await expect(page.getByRole('button',{name:'Test Google sign-in',exact:true})).toBeVisible();
+  const panel=page.getByTestId('login-method-panel');
+  await expect(panel.getByRole('button')).toHaveText(['Test Google sign-in','Continue with Apple','Email','More options']);
+  await panel.getByRole('button',{name:'More options'}).click();
+  await expect(panel.getByRole('button')).toHaveText([
+    'Test Google sign-in','Continue with Apple','Email','More options','Continue with GitHub','Continue with Discord','Phone number',
+  ]);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await page.evaluate(id=>(window as any).__testGoogle.callbacks[0]({credential:id}),user.id);
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));expect(requests).toHaveLength(0);
@@ -505,8 +516,11 @@ test('verified-account Google linking requires confirmation, ignores closed call
   await openLinkConfirmation(page);
   await confirmation.getByRole('button',{name:'Confirm link',exact:true}).click();
   await page.evaluate(id=>{(window as any).__testGoogle.token=id;},user.id);
-  await showLinkMethod(page,'Email');
   await showLinkMethod(page,'Phone number');
+  const back=page.getByRole('button',{name:'Try a different login method',exact:true});
+  await back.click();
+  await showLinkMethod(page,'Email');
+  await back.click();
   await expect(page.getByRole('button',{name:'Continue with: Google',exact:true})).toHaveCount(0);
   await page.getByRole('button',{name:'Test Google sign-in',exact:true}).click()
     .then(()=>expect(page.getByText('Google login verified and linked.')).toBeVisible());
@@ -647,6 +661,10 @@ test('the phone-width Account menu shows native language names and lets players 
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await selectDrawerItem(page,'account');
   const dialog=page.getByRole('dialog',{name:'Account menu',exact:true});
+  const selector=dialog.getByTestId('login-language');
+  await expect(selector).toHaveAttribute('aria-expanded','false');
+  await expect(selector).toHaveAccessibleName('Language: English');
+  await selector.click();
   for(const [name,script] of [['Chinese','中文'],['Hindi','हिन्दी'],['Arabic','العربية']]){
     const option=dialog.getByRole('button',{name:new RegExp(`^Language: ${name} · ${script}`)});
     await expect(option).toContainText(script);
@@ -654,6 +672,8 @@ test('the phone-width Account menu shows native language names and lets players 
   }
   await dialog.getByRole('button',{name:/^Language: Chinese · 中文/}).click();
   await expect(page.locator('html')).toHaveAttribute('lang','zh');
+  await expect(selector).toHaveAttribute('aria-expanded','false');
+  await expect(selector).toContainText('中文');
 });
 
 test('switching saved accounts requires logout and explicit signed-out state survives reload',async({page,request},info)=>{
@@ -807,6 +827,7 @@ test('GitHub linking completes in a fresh tab with the original account',async({
   const confirmation=await openLinkConfirmation(page);
   await confirmation.getByRole('button',{name:'Confirm link',exact:true}).click();
   await expect(page.getByText('Or continue with',{exact:true})).toHaveCount(0);
+  await page.getByRole('button',{name:'More options',exact:true}).click();
   await page.getByRole('button',{name:'Continue with GitHub',exact:true}).click();
   await expect(page).toHaveURL(/fixture-provider/);
   const challenge=callbackTab.getByTestId('daily-seed-card');
@@ -1032,6 +1053,7 @@ test('iOS webview shows promoted login on a narrow screen through storage quota 
   await expect(google).toBeInViewport({ratio:1});
   await expect(email).toBeInViewport({ratio:1});
   await expect(actions.getByRole('button',{name:'Continue with Apple'})).toBeInViewport({ratio:1});
+  await expect(actions.getByRole('button').first()).toHaveAccessibleName('Language: English');
   await expect(page.getByTestId('portal-dialog-scroll')).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Play as guest'})).toHaveCount(0);
   await expect.poll(()=>page.evaluate(()=>Boolean((window as any).quotaHit))).toBe(true);

@@ -285,7 +285,7 @@ class NativeSmoke:
         self.assert_no_bug_control("drawer")
         self.tap_node(account)
         self.wait("Close dialog")
-        self.wait("Language", scroll=True, dialog=True)
+        self.wait("Language: English", clickable=True, scroll=True, dialog=True)
         self.assert_no_bug_control("account-modal")
         self.capture("bug-01-account-modal")
         self.tap("Close dialog", scroll=False)

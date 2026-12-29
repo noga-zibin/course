@@ -97,6 +97,7 @@ test('host controls and the offline starter game retain all eight languages with
   for(const locale of ['es','fr','de','pt','zh','hi','ar','en']){
     await selectDrawerItem(page,'account');
     const entry=locales.find((item:any)=>item.code===locale),endonym=entry.native_name||entry.name||locale;
+    await page.getByTestId('login-language').click();
     const language=page.getByRole('dialog').getByRole('button',{name:endonym});
     await language.click();
     await expect(page.locator('html')).toHaveAttribute('lang',locale);await expect(page.locator('html')).toHaveAttribute('dir',locale==='ar'?'rtl':'ltr');
@@ -132,7 +133,7 @@ test('host controls and the offline starter game retain all eight languages with
     await captureAccount('');
     if(initialViewport.width<accountViewport.width){
       await page.setViewportSize(initialViewport);
-      await showFully(language);
+      await showFully(page.getByTestId('login-language'));
       await captureAccount('-phone');
       await page.setViewportSize(accountViewport);
     }
@@ -966,6 +967,7 @@ test('full localized instructions remain available between public turns, at game
   await showFully(detailInstructions);
   await page.screenshot({path:info.outputPath('instructions-detail-english.png')});
   await selectDrawerItem(page,'account');
+  await page.getByTestId('login-language').click();
   await page.getByRole('dialog').getByRole('button',{name:/Arabic · العربية$/}).click();
   await expect(page.locator('html')).toHaveAttribute('lang','ar');await page.getByRole('button',{name:sharedCopy['Close dialog'].ar,exact:true}).click();
   await expect(detailInstructions).toContainText(created.translations.ar.game_logic_rules);
@@ -1032,7 +1034,9 @@ test('full localized instructions remain available between public turns, at game
   }
   await page.screenshot({path:info.outputPath('arabic-walkthrough-end.png')});
   await page.getByTestId('walkthrough-exit').click();
-  await selectDrawerItem(page,'account');await page.getByRole('button').filter({hasText:'English'}).last().click();
+  await selectDrawerItem(page,'account');
+  await page.getByTestId('login-language').click();
+  await page.getByRole('button').filter({hasText:'English'}).last().click();
   await expect(page.locator('html')).toHaveAttribute('lang','en');await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(page.getByTestId('game-instructions')).toContainText(created.game_logic_rules);
   await expect(page.getByTestId('game-instructions')).not.toContainText(created.translations.ar.game_logic_rules);
@@ -1447,6 +1451,7 @@ test('a genuinely finished local draw stays translated offline in detail and mat
   });
   await context.setOffline(true);
   await selectDrawerItem(page,'account');
+  await page.getByTestId('login-language').click();
   await page.getByRole('button',{name:/Language:.*Español/}).click();
   await expect(page.locator('html')).toHaveAttribute('lang','es');
   await expect.poll(()=>page.evaluate(()=>{

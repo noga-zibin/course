@@ -226,7 +226,10 @@ test('header Back and Forward follow browser page history and skip dialogs',asyn
   await expect(back).toBeEnabled();
   await page.getByTestId('toolbar-account').click();
   const account=page.getByRole('dialog',{name:'Account menu',exact:true});
-  const languages=account.getByRole('button',{name:/^Language: /});
+  const selector=account.getByTestId('login-language');
+  await expect(selector).toHaveAttribute('aria-expanded','false');
+  await selector.click();
+  const languages=account.getByRole('button',{name:/^Language: /}).and(account.locator('[aria-pressed]'));
   await expect(languages).toHaveCount(8);
   for(const language of await languages.all()){
     await expect(language).toBeInViewport({ratio:1});
@@ -394,6 +397,7 @@ for(const locale of ['en','ar'])test(`menu header keeps controls readable with l
   const portrait=page.getByTestId('account-portrait-fallback').locator('svg');
   if(locale==='ar'){
     await page.getByTestId('header-account').click().then(()=>portrait.waitFor());
+    await page.getByTestId('login-language').click();
     await page.getByRole('button',{name:/Language:.*العربية/}).click();
     await closeTopDialog(page,translated('Close dialog','ar'));await openMatchMenu(page);
     await expect.poll(()=>page.evaluate(()=>document.documentElement.dir)).toBe('rtl');

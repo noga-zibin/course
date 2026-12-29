@@ -116,10 +116,13 @@ async function main(){
     await capture(page,'page-preferences');save('page-refresh.json',{...record,phase:'Preferences capture complete; account pending'});
     await page.getByTestId('match-menu-button').click();
     await page.getByTestId('header-account').click();
-    const dialog=page.getByRole('dialog'),close=dialog.getByRole('button',{name:'Close dialog',exact:true}),english=dialog.getByRole('button',{name:'Language: English',exact:true});
-    await expect(dialog.getByRole('button',{name:/^Language: /})).toHaveCount(8);
-    await expect(dialog.getByRole('button',{name:'Language: 中文',exact:true})).toBeVisible();
-    record.localeLabels=await dialog.getByRole('button',{name:/^Language: /}).allTextContents();
+    const dialog=page.getByRole('dialog'),close=dialog.getByRole('button',{name:'Close dialog',exact:true});
+    await dialog.getByTestId('login-language').click();
+    const languages=dialog.getByRole('button',{name:/^Language: /}).and(dialog.locator('[aria-pressed]'));
+    const english=languages.getByText('English',{exact:true});
+    await expect(languages).toHaveCount(8);
+    await expect(dialog.getByRole('button',{name:'Language: Chinese · 中文',exact:true})).toBeVisible();
+    record.localeLabels=await languages.allTextContents();
     await expect(close).toBeVisible();record.accountBeforeScroll=await scrollState(page);await scrollUp(page);
     await expect(close).toBeInViewport({ratio:1});await expect(english).toBeInViewport({ratio:1});
     record.accountAfterScroll=await scrollState(page);await capture(page,'page-account');

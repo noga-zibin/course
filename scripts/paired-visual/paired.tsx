@@ -285,6 +285,10 @@ export default function Paired(){
           await activate('Email');
           await waitForLayout(()=>registered('Email',''),'email login form');
         }
+        if(state==='platform-edge-region'||key==='signin+Phone number'){
+          await activate('More options');
+          await waitForLayout(()=>buttonReady('Phone number'),'phone login option');
+        }
         if(state==='platform-edge-region'){
           await activate('Phone number');
           await waitForLayout(()=>buttonReady('Choose phone country or region'),'phone login form');
@@ -426,7 +430,7 @@ export default function Paired(){
             :0;
           // Keep the existing capture keys for the individual-selection cases.
           if(individualMatchCount)await activateMatchCheckboxes(individualMatchCount);
-          else await activate(command);
+          else await activate(state==='signin'&&command==='Guest'?'Play as guest':command);
           if(command==='Choose phone country or region'){
             // The closed form can still be on screen after the press resolves.
             await waitForLayout(()=>countrySearch&&registered('Search countries or regions','')&&
