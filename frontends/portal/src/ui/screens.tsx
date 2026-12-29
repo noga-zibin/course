@@ -412,7 +412,9 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
         {!p.network&&!game.server_code&&<Copy small muted>{copyText('Connect once to download this game before playing offline.')}</Copy>}
         <View style={s.modeAction}><Button disabled={Boolean(starting)} onPress={()=>chooseMode('computer')}>{computerTitle}</Button></View>
     </Card>,
-    onlineAllowed&&<Card key="online" testID="play-online" style={modeCard}><Title small>{multiplayerTitle}</Title><Copy muted>{copyText('Play with other people, with no computer opponents. Share the invite so friends can join. Turn notifications keep everyone up to date.')}</Copy>
+    onlineAllowed&&<Card key="online" testID="play-online" style={modeCard}>
+        <Title small>{copyText('Play with friends')}</Title>
+        <Copy muted>{copyText('Share an invite so friends can join. Turn notifications keep everyone up to date.')}</Copy>
         <View style={s.modeAction}><Button disabled={solo||Boolean(starting)} onPress={()=>chooseMode('online')}>{inviteLabel}</Button></View>
     </Card>,
     passAllowed&&<Card key="pass" testID="play-pass" style={modeCard}><Title small>{solo?copyText('Single player'):passTitle}</Title><Copy muted>{solo?copyText('A game saved to your account.'):copyText('Take turns with friends on one device.')}</Copy>

@@ -254,7 +254,7 @@ test('game details show a shared player count and align play actions',async({pag
   await expect(twoPlayers).toHaveAttribute('aria-pressed','false');
   await page.screenshot({path:info.outputPath('shared-count-four.png')});
   expect(await cards.evaluateAll(nodes=>nodes.map(node=>node.getAttribute('data-testid')))).toEqual(['play-computer','play-online','play-pass']);
-  for(const [id,title] of [['play-computer','Play against the computer'],['play-online','Multiplayer'],['play-pass','Pass and play']]){
+  for(const [id,title] of [['play-computer','Play against the computer'],['play-online','Play with friends'],['play-pass','Pass and play']]){
     await expect(page.getByTestId(id).getByRole('heading',{name:title,exact:true})).toBeVisible();
     await expect(page.getByTestId(id).getByRole('button',{name:id==='play-online'?'Invite your friends to play':title,exact:true})).toBeVisible();
   }
