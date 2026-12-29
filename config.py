@@ -112,8 +112,8 @@ class AuthConfig(_Section):
     sms: SmsAuthConfig = SmsAuthConfig()
     email: EmailAuthConfig = EmailAuthConfig()
     # Keys are provider names from oauth_providers.PROVIDERS: instagram,
-    # facebook, apple, microsoft, github, x, discord, tiktok, linkedin,
-    # wechat. Unknown keys are ignored by the routes but kept out of
+    # apple, microsoft, github, x, discord, tiktok, linkedin, wechat.
+    # Unknown keys are ignored by the routes but kept out of
     # /auth/config.
     oauth: dict[str, OAuthProviderConfig] = {}
 

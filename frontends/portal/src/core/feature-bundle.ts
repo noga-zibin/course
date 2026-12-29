@@ -121,13 +121,12 @@ export interface AuthConfigData {
 // Registry order from the backend oauth_providers module: the order providers
 // are listed by GET /auth/config and shown in the portal.
 export const OAUTH_PROVIDER_ORDER = [
-  'instagram', 'facebook', 'apple', 'microsoft', 'github',
+  'instagram', 'apple', 'microsoft', 'github',
   'x', 'discord', 'tiktok', 'linkedin', 'wechat',
 ] as const;
 
 export const OAUTH_PROVIDER_LABELS: Record<string, string> = {
   instagram: 'Instagram',
-  facebook: 'Facebook',
   apple: 'Apple',
   microsoft: 'Microsoft',
   github: 'GitHub',

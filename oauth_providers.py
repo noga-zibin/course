@@ -201,14 +201,6 @@ PROVIDERS: dict[str, OAuthProvider] = {
         scopes=("instagram_business_basic",),
         extractor=_standard_extractor("id", ("username",), lambda p: _text(p.get("profile_picture_url"))),
     ),
-    "facebook": OAuthProvider(
-        name="facebook",
-        authorize_url="https://www.facebook.com/v21.0/dialog/oauth",
-        token_url="https://graph.facebook.com/v21.0/oauth/access_token",
-        userinfo_url="https://graph.facebook.com/me",
-        scopes=("public_profile", "email"),
-        extractor=_standard_extractor("id", ("name",), lambda p: _nested_text(p, "picture", "data", "url")),
-    ),
     "apple": OAuthProvider(
         name="apple",
         authorize_url="https://appleid.apple.com/auth/authorize",
@@ -612,8 +604,6 @@ def exchange_code(
                 raise ProviderError("The login provider rejected the request. Try again.")
             params: dict[str, str] = {}
             url = provider.userinfo_url
-            if provider.name == "facebook":
-                params = {"fields": "id,name,email,picture"}
             if provider.name == "instagram":
                 params = {"fields": "id,username,profile_picture_url"}
             if provider.name == "x":

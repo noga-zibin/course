@@ -58,7 +58,7 @@ GITHUB = OAuthProviderConfig(client_id="gh-id", client_secret="gh-secret")
 
 def test_registry_covers_all_providers() -> None:
     assert set(PROVIDERS) == {
-        "instagram", "facebook", "apple", "microsoft", "github",
+        "instagram", "apple", "microsoft", "github",
         "x", "discord", "tiktok", "linkedin", "wechat",
     }
     assert PROVIDERS["x"].pkce_required is True
@@ -82,6 +82,13 @@ def test_start_for_unconfigured_provider_is_an_error_not_a_redirect() -> None:
     api = _oauth_api()
     response = api.client.get("/auth/oauth/github/start", follow_redirects=False)
     assert response.status_code == 501
+
+
+def test_retired_facebook_config_cannot_enable_login() -> None:
+    api = _oauth_api(facebook=OAuthProviderConfig(client_id="retired-app", client_secret="fixture"))
+    assert api.ok("GET", "/auth/config")["oauth_providers"] == []
+    response = api.client.get("/auth/oauth/facebook/start", follow_redirects=False)
+    assert response.status_code == 404
 
 
 def test_start_for_unknown_provider_is_404() -> None:
