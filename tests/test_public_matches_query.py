@@ -529,7 +529,8 @@ def test_missing_card_does_not_cancel_play_or_erase_a_human_win(monkeypatch):
         pair, = day["pairs"]
         record, = pair["matches"]
         winner, other = pair["players"]
-        assert store.get_match(record["id"]).status == "waiting_for_players"
+        match = store.get_match(record["id"])
+        assert match is not None and match.status == "waiting_for_players"
         # Supply a resolved table and exercise normal final settlement.
         record.update(result="win", winner=winner, computer_won=False, runner_up=other)
         pair.update(done=True, winner=winner, advancing=[winner])
@@ -538,7 +539,9 @@ def test_missing_card_does_not_cancel_play_or_erase_a_human_win(monkeypatch):
         assert tournament.approve(platform, edition) == {"awarded": False}
         held = store.raw_get(ref)
         assert held["status"] == "held" and held["winner"] == winner and held["rounds"] == [day]
-        assert store.get_user(winner).token_balance == store.get_user(other).token_balance == 0
+        for entrant in (winner, other):
+            account = store.get_user(entrant)
+            assert account is not None and account.token_balance == 0
         card = SecretStr("EXAMPLE-GIFT-CARD")
         tournament.load_cards(store, [card])
         for _ in range(2):
