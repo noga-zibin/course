@@ -196,13 +196,6 @@ function GameCarouselRow({kind, title, viewport, rowIndex}: {rowIndex: number; k
 
 function GameCardSeparator() {return <View style={{width:GAME_CARD_GAP}}/>;}
 
-function CatalogRowLoading({title}: {title: string}) {
-  return <Row>
-    <Title small>{title}</Title>
-    <Copy small muted accessibilityLiveRegion="polite">{copyText('Loading…')}</Copy>
-  </Row>;
-}
-
 export function Catalog({viewport,onAgent}: {viewport: CatalogViewport;onAgent?:()=>void}) {
   const {p,navigate,openAccount} = useApp(), t=useText();
   useEffect(()=>{if(Platform.OS==='web')return afterPaint(()=>markWebStartupPaint('catalog'));},[]);
@@ -226,10 +219,8 @@ export function Catalog({viewport,onAgent}: {viewport: CatalogViewport;onAgent?:
     {settings?.showSearch!==false&&<GameSearch catalogStatus={catalogStatus}/>}
     {!p.account && settings?.showWelcome!==false && <Card><Title small>{t('ui.auth.welcome','Make yourself at home')}</Title><Copy muted>{t('ui.portal.login_note','Log in or continue as a guest to create and join matches.')}</Copy><Row><Button onPress={openAccount}>{t('ui.auth.log_in','Log in / continue as guest')}</Button><Copy small muted>{copyText('Your account keeps every match saved in the cloud.')}</Copy></Row></Card>}
     {p.account && p.network && <DailySeedCard key={p.account.id} covers={covers}/>}
-    {favorites?<GameCarouselRow viewport={viewport} rowIndex={0} kind="savedGames" title={favoritesTitle}/>
-      : favoritesEnabled&&!p.savedGamesReady&&<CatalogRowLoading title={favoritesTitle}/>}
-    {recent?<GameCarouselRow viewport={viewport} rowIndex={favorites?1:0} kind="recentGames" title={recentTitle}/>
-      : recentEnabled&&!p.recentGamesReady&&<CatalogRowLoading title={recentTitle}/>}
+    {favorites&&<GameCarouselRow viewport={viewport} rowIndex={0} kind="savedGames" title={favoritesTitle}/>}
+    {recent&&<GameCarouselRow viewport={viewport} rowIndex={favorites?1:0} kind="recentGames" title={recentTitle}/>}
     {publicRowsReady ? <>
       {categories.map((row,index) =>
         <GameCarouselRow viewport={viewport} key={row.id} rowIndex={index+personalRowCount} kind={categoryKey(row.id)} title={row.titles?.[p.locale]??(row.custom?copyText(row.title):t(`ui.games.category.${row.id}`,row.title))}/>)}

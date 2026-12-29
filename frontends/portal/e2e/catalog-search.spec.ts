@@ -542,6 +542,41 @@ test('Favorites covers render while startup reads recover from a transport failu
   expect(notices.filter(text=>/failed to fetch|load failed|could not load games|quota|pending saves/i.test(text))).toEqual([]);
 });
 
+test('catalog keeps the first popular card in place when personal lists resolve empty',async({page,request})=>{
+  await page.setViewportSize({width:390,height:844});
+  await loginAs(page,await createUser(request,uniqueName('Empty personal catalog')));
+  await catalog(page);
+  const personalLists=/\/users\/me\/(?:saved-games|recent-games)$/;
+  const requested=new Set<string>();
+  let release!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  const isPersonalList=(url:URL)=>personalLists.test(url.pathname);
+  await page.route(isPersonalList,async route=>{
+    const pathname=new URL(route.request().url()).pathname;
+    requested.add(pathname);
+    await gate;
+    await route.fulfill({json:pathname.startsWith('/v2/')?{items:[],next_cursor:null}:[]});
+  });
+  try{
+    await page.goto('/portal#games').then(()=>waitForChallengeCover(page));
+    const first=page.getByTestId('popularGames').getByRole('link',{name:'Play Cobalt Alpha',exact:true});
+    await first.scrollIntoViewIfNeeded();
+    await expect(first).toBeInViewport();
+    await expect.poll(()=>requested.size).toBe(2);
+    const personal=page.getByRole('heading',{name:/^(Favorites|Recently played)$/});
+    const top=()=>first.evaluate(element=>element.getBoundingClientRect().top);
+    const before=await top();
+    const pendingHeadings=await personal.count();
+    const replies=Array.from(requested,pathname=>page.waitForResponse(response=>new URL(response.url()).pathname===pathname));
+    release();
+    await Promise.all(replies.map(async reply=>(await reply).finished()));
+    await first.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+    await expect(personal).toHaveCount(0);
+    expect(await top()).toBeCloseTo(before,0);
+    expect(pendingHeadings).toBe(0);
+  }finally{release();}
+});
+
 test('catalog shows categories before personal rows and reserves carousel height before cards arrive',async({page,request},info)=>{
   await page.setViewportSize({width:390,height:844});
   await loginAs(page,await createUser(request,uniqueName('Stable catalog')));
@@ -580,17 +615,15 @@ test('catalog shows categories before personal rows and reserves carousel height
     const loading=page.getByTestId('game-search').getByText('Loading games…',{exact:true});
     await expect(search).toBeEditable();
     await expect(loading).toHaveCount(0);
-    const favoritesLoading=page.getByRole('heading',{name:'Favorites',exact:true}).locator('..').getByText('Loading…',{exact:true});
-    const recentLoading=page.getByRole('heading',{name:'Recently played',exact:true}).locator('..').getByText('Loading…',{exact:true});
-    await expect(favoritesLoading).toBeVisible();
-    await expect(recentLoading).toBeVisible();
+    const favoritesHeading=page.getByRole('heading',{name:'Favorites',exact:true});
+    const recentHeading=page.getByRole('heading',{name:'Recently played',exact:true});
+    await expect(favoritesHeading).toHaveCount(0);
+    await expect(recentHeading).toHaveCount(0);
     const lowerHeading=page.getByRole('heading',{name:'Card Games',exact:true});
     await expect(lowerHeading).toBeVisible();
     await expect(page.getByRole('heading',{name:'New Games',exact:true})).toHaveCount(0);
     const boardHeading=page.getByRole('heading',{name:'Classical Board Games',exact:true});
     await expect(boardHeading).toBeInViewport({ratio:1});
-    await expect(favoritesLoading).toBeInViewport({ratio:1});
-    await expect(recentLoading).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath('public-categories-before-personal-rows.png')});
     const offset=(element:Element)=>element.getBoundingClientRect().top-
       document.querySelector('[data-testid="page-content"]')!.getBoundingClientRect().top;
@@ -619,15 +652,15 @@ test('catalog shows categories before personal rows and reserves carousel height
     const card=await page.getByTestId('category-board').getByRole('link',{name:'Play Cobalt Alpha',exact:true}).elementHandle();
     showRecent();
     await expect(page.getByTestId('recentGames')).toBeVisible();
-    await expect(recentLoading).toHaveCount(0);
-    await expect(favoritesLoading).toBeVisible();
+    await expect(recentHeading).toBeVisible();
+    await expect(favoritesHeading).toHaveCount(0);
     const recent=page.getByTestId('recentGames').getByRole('link',{name:`Play ${games[1].name}`,exact:true});
     await showFully(recent);
     await expect(recent).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath('recently-played-before-favorites.png')});
     showFavorites();
     await expect(page.getByTestId('savedGames')).toBeVisible();
-    await expect(favoritesLoading).toHaveCount(0);
+    await expect(favoritesHeading).toBeVisible();
     expect(await card!.evaluate(element=>element.isConnected)).toBe(true);
     const favorite=page.getByTestId('savedGames').getByRole('link',{name:`Play ${games[7].name}`,exact:true});
     await showFully(favorite);
