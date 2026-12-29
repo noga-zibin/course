@@ -100,6 +100,7 @@ with tempfile.TemporaryDirectory() as tmp:
         snapshot = read_snapshot(data_path) if data_path.exists() else InMemoryStore().snapshot()
         write_snapshot(data_path, replace(snapshot, game_versions=versions))
     data_path = Path(tmp) / "data.json"
+    checkpoint = None
     if checkpoint_dir:
         import json
         from game_platform.e2e import blind_checkpoint
@@ -107,6 +108,7 @@ with tempfile.TemporaryDirectory() as tmp:
         directory = Path(checkpoint_dir)
         binding = json.loads((directory / "checkpoint-binding.json").read_bytes())
         blind_checkpoint.restore(directory, data_path, binding)
+        checkpoint = (directory, binding, blind_checkpoint.save)
     config = Path(tmp) / "config.json"
     config.write_text(
         '{"server": {"host": "127.0.0.1", "port": %s},'
@@ -117,6 +119,8 @@ with tempfile.TemporaryDirectory() as tmp:
         [sys.executable, str(repo / "e2e" / "run-server.py"), str(config)],
         cwd=tmp,
     )
-    if code == 0 and checkpoint_dir and (directory / "checkpoint-close.json").is_file():
-        blind_checkpoint.save(directory, data_path, binding)
+    if code == 0 and checkpoint is not None:
+        directory, binding, save = checkpoint
+        if (directory / "checkpoint-close.json").is_file():
+            save(directory, data_path, binding)
     sys.exit(code)

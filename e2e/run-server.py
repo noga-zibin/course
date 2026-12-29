@@ -59,9 +59,9 @@ def run_fixture_server(app, **options):
             # This file exists only after the trusted host has drained input
             # and closed the browser. There is no checkpoint HTTP endpoint.
             closing = threading.Event()
+            request = Path(checkpoint_dir) / "checkpoint-close.json"
 
             def await_checkpoint():
-                request = Path(checkpoint_dir) / "checkpoint-close.json"
                 while not closing.wait(0.1):
                     if request.is_file():
                         server.should_exit = True
