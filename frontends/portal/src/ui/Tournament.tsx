@@ -470,7 +470,8 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
       {nextMatch?<TournamentMatchStart match={nextMatch} locale={p.locale}/>:summaryStart&&<TournamentStart startsAt={summaryStart} locale={p.locale}
         historical={historicalSummary}
         counting={row?.status==='scheduled'||row?.status==='playing'} label={upcomingRound?'Round starts {v0}':'First matches: {v0}'}/>}
-      {row?.champion_is_computer&&<Copy>{copyText('Computer won. First prize was unawarded.')}</Copy>}
+      {row?.medium_bots&&row.status==='awarded'&&!row.champion&&
+        <Copy>{copyText(row.champion_is_computer?'Computer won. First prize was unawarded.':'First prize was unawarded.')}</Copy>}
       {row?.runner_up_is_computer&&tier==='regular'&&<Copy>{copyText('Second prize was unawarded.')}</Copy>}
       {row?.champion&&<Copy>{copyText('Winner: {v0}',{v0:row.champion})}</Copy>}
       {row?.runner_up&&<Copy>{copyText('Second place: {v0}',{v0:row.runner_up})}</Copy>}

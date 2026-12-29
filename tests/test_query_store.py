@@ -3202,7 +3202,8 @@ def test_regular_tournament_notice_late_entry_and_token_payout(store, monkeypatc
 
 
 @pytest.mark.parametrize(("size", "result"), [
-    (2, "human"), (2, "computer"), (2, "all absent"), (4, "human"), (4, "computer"),
+    (2, "human"), (2, "computer"), (2, "all absent"),
+    (4, "human"), (4, "computer"), (4, "all absent"),
 ])
 def test_tournament_bots_keep_the_server_authoritative(store, monkeypatch, size, result):
     import datetime as dt

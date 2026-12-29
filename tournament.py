@@ -980,11 +980,18 @@ def advance_bot_round(platform, ref, row, day, now):
             queue(platform, tournament_id, now)
             break
         if match.status != "over":
+            poll_at = now + dt.timedelta(seconds=10)
             if (any(match.seats[index].kind == "computer" for index in match.turn_of_player_indices or ())
                     and store.raw_get(store.ref("jobs", match.id)) is None):
-                start_refunds(platform, row)
+                move_count = len(match.moves)
+                retries = record.get("bot_retries", 0) if record.get("bot_retry_move") == move_count else 0
+                if retries >= 3:
+                    start_refunds(platform, row)
+                else:
+                    record.update(bot_retry_move=move_count, bot_retries=retries + 1)
+                    platform._schedule_match(match)
+                    queue(platform, tournament_id, poll_at)
                 break
-            poll_at = now + dt.timedelta(seconds=10)
             wake = min(wake or poll_at, poll_at)
             continue
         size = row["table_size"]
@@ -997,9 +1004,13 @@ def advance_bot_round(platform, ref, row, day, now):
     else:
         if wake is not None:
             queue(platform, tournament_id, wake)
-        elif final:
-            places = day["pairs"][0]["advancing"]
-            row.update(winner=places[0], champion_is_computer=places[0] is None)
+            return
+        if final:
+            pair = day["pairs"][0]
+            places = pair["advancing"]
+            row.update(winner=places[0], champion_is_computer=(
+                places[0] is None and pair["matches"][-1].get("computer_won", False)
+            ))
             if row["table_size"] == 2:
                 row.update(runner_up=places[1], runner_up_is_computer=places[1] is None)
             award(platform, row)
@@ -1531,7 +1542,7 @@ def award_tokens(platform, row):
               for place in ("winner", "runner_up") if row.get(place)}
     recipients = [user for user in places.values()
                   if user and user.deletion_requested_at is None and signed_in(user, "regular")]
-    if (("winner" not in places and not row.get("champion_is_computer"))
+    if (("winner" not in places and not row.get("medium_bots"))
             or len({user.id for user in recipients}) != len(places)):
         start_refunds(platform, row)
         return
@@ -1550,7 +1561,7 @@ def award(platform, row):
     if row.get("tier") == "regular":
         award_tokens(platform, row)
         return
-    if row.get("champion_is_computer"):
+    if row.get("medium_bots") and row.get("winner") is None:
         return_reserved_prize(platform._store, row)
         row["status"] = "awarded"
         return
