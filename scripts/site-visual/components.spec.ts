@@ -349,8 +349,16 @@ for(const [mode,text] of Object.entries({
     await message.scrollIntoViewIfNeeded();
     if(mode==='inbox'){
       await page.waitForFunction(()=>(window as any).visualNotificationsPending===true);
-      await expect(page.getByRole('button',{name:'Load more notifications',exact:true})).toBeInViewport({ratio:1});
+      const more=page.getByRole('button',{name:'Load more notifications',exact:true});
+      await expect(more).toBeInViewport({ratio:1});
+      await expect(more).toBeDisabled();
+      await expect(more).toHaveAttribute('aria-busy','true');
+      await expect(more.getByTestId('loading-spinner')).toBeVisible();
+      await expect(page.getByText('No notifications yet.',{exact:true})).toHaveCount(0);
       await page.screenshot({path:info.outputPath('notification-page-pending.png')});
+      await page.evaluate(()=>(window as any).finishVisualNotifications());
+      await expect(more).toHaveCount(0);
+      await expect(page.getByText('No notifications yet.',{exact:true})).toBeInViewport({ratio:1});
     }
     if(mode==='counted'||mode==='streak'){
       await expect(page.getByTestId('welcome-back-streak')).toContainText('6-day streak');

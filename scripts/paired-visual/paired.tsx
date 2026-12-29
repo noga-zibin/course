@@ -282,6 +282,7 @@ export default function Paired(){
         globalThis.reviewClock=value=>{remaining=value;};
         let tour=null;
         globalThis.reviewWalkthrough=value=>{tour=value;};
+        if(state==='platform-edge-inbox')globalThis.visualNotificationsPending=false;
         const rewardScroll=state==='ready'||state==='claimed'?rewardViewport():undefined;
         await present(key,<Catch><Page state={state} rewardScroll={rewardScroll?.props}/></Catch>);
         // Let effects register controls before the first command. Keep all
@@ -296,6 +297,11 @@ export default function Paired(){
         if(state==='signin'&&(!commands.length||commands[0].startsWith('Email='))){
           await activate('Email');
           await waitForLayout(()=>registered('Email',''),'email login form');
+        }
+        if(state==='platform-edge-inbox'){
+          await waitForDialogs();
+          await waitForLayout(()=>globalThis.visualNotificationsPending&&buttonReady('Load more notifications',true),
+            'pending notification page with disabled load action');
         }
         const accountChoicesReady=()=>buttonReady('Merge accounts permanently')&&
           buttonReady('Stay on current account')&&buttonReady('Sign out and switch accounts');

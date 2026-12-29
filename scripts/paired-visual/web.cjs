@@ -85,6 +85,15 @@ async function expectFullyVisible(locator){
             }
             await expectFullyVisible(page.getByTestId('daily-seed-play'));
           }
+          if(key==='platform-edge-inbox'){
+            const dialog=page.getByRole('dialog',{name:'Notifications',exact:true});
+            const more=dialog.getByRole('button',{name:'Load more notifications',exact:true});
+            await expect(more).toBeDisabled();
+            await expect(more).toHaveAttribute('aria-busy','true');
+            await expect(more).toBeInViewport({ratio:1});
+            await expect(more.getByTestId('loading-spinner')).toBeVisible();
+            await expect(dialog.getByText('No notifications yet.',{exact:true})).toHaveCount(0);
+          }
           if(key==='platform-chat-inbox'){
             const contacts=page.getByRole('button',{name:'Import Google contacts',exact:true});
             await expect(contacts).toBeVisible();

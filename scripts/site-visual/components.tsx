@@ -503,12 +503,15 @@ function GuestReportSettings({base}){
 
 function EdgeState({mode,p,match}){
   const pending=()=>new Promise(()=>{});
+  const [notificationCursor,setNotificationCursor]=React.useState(mode==='inbox'?'next':null);
   const storedBytes=React.useRef(1250000);
   const actions={...p.actions,
     async refreshNotifications(more){
       if(mode!=='inbox'||!more)throw Error('Unexpected notification request');
       globalThis.visualNotificationsPending=true;
-      return pending();
+      await new Promise<void>(resolve=>{globalThis.finishVisualNotifications=resolve;});
+      globalThis.visualNotificationsPending=false;
+      setNotificationCursor(null);
     },
     deviceStorageBytes:async()=>storedBytes.current,
     async clearDownloads(){storedBytes.current=250000;return storedBytes.current;},
@@ -586,7 +589,7 @@ function EdgeState({mode,p,match}){
         tutorial_text:'Place three marks in a row.'},
       pendingLink:mode==='switch'?{display_name:'Morgan',token_balance:25}:null,
       selectedGame:{...require('./src/core/bundled-tictactoe.json'),server_code:undefined},
-      notificationCursor:'next',selectedMatch:waiting,network:mode!=='undo-offline'&&mode!=='download'}};
+      notificationCursor,selectedMatch:waiting,network:mode!=='undo-offline'&&mode!=='download'}};
   return <Context.Provider value={value}>
     {['download','stakes'].includes(mode)?<GameDetail viewportHeight={window.innerHeight}/>:
       mode==='approvals-list'?<PageContent page="approvals"><Approvals selected="" onSelect={()=>{}}/></PageContent>:

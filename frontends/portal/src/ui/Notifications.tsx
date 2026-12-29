@@ -53,11 +53,20 @@ export function NotificationPreferences() {
   </Card>;
 }
 
+function MoreNotifications() {
+  const {p,run} = useApp();
+  const {pending,perform} = usePendingAction();
+  const load = () => perform(() => run(() => p.actions.refreshNotifications(true)));
+  return <PageBoundary load={load}>
+    <Button secondary busy={pending} onPress={load}>{copyText('Load more notifications')}</Button>
+  </PageBoundary>;
+}
+
 export function NotificationInbox({visible, onClose, onDismiss, onOpen, tournaments}: {
   visible:boolean; onClose:()=>void; onDismiss:()=>void; onOpen:(notification:InAppNotification)=>Promise<void>;
   tournaments:PersonalTournaments['active'];
 }) {
-  const {p,run} = useApp();
+  const {p} = useApp();
   const [clearThrough,setClearThrough]=useState<string|null>(null);
   const [clearError,setClearError]=useState('');
   const {pending:clearing,perform}=usePendingAction();
@@ -85,9 +94,10 @@ export function NotificationInbox({visible, onClose, onDismiss, onOpen, tourname
       <Copy small muted>{copyText('Your messages, calls, match updates and feedback replies appear here.')}</Copy>
       {newest && <Button secondary disabled={!p.network||clearing}
         onPress={()=>setClearThrough(newest.id)}>{clearLabel}</Button>}
-      {!newest && <Empty>{copyText('No notifications yet.')}</Empty>}
+      {/* Dismissing the last visible row can leave another page to check. */}
+      {!newest && !p.notificationCursor && <Empty>{copyText('No notifications yet.')}</Empty>}
       <Progressive items={p.notifications} size={8} render={item => <NotificationItem key={item.id} item={item} onOpen={onOpen} tournaments={tournaments}/>}/>
-      {visible && p.notificationCursor && <PageBoundary key={p.notificationCursor} load={()=>run(()=>p.actions.refreshNotifications(true))}><Button secondary onPress={() => run(() => p.actions.refreshNotifications(true))}>{copyText('Load more notifications')}</Button></PageBoundary>}
+      {visible && p.notificationCursor && <MoreNotifications key={p.notificationCursor}/>}
   </>;
   const closeClear=clearing?undefined:closeConfirmation;
   if(Platform.OS==='web')return <>
