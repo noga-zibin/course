@@ -17,6 +17,8 @@ PACKAGE = 'fun.buildplay.debug'
 SERVER = 'http://127.0.0.1:18764'
 MAIN = PACKAGE+'/.MainActivity'
 GAME_ID = '5f5293c3-2a3a-4eec-b631-9debf59be0ca'
+# Compare the current title-only link with older benchmark builds.
+CATALOG_LABELS = ('Backgammon', 'Play Backgammon')
 
 
 def first_paint(times, frames, bounds, require_opening=False):
@@ -40,10 +42,11 @@ def first_paint(times, frames, bounds, require_opening=False):
 
 
 def find_control(device, label, scroll=False, editable=False, clickable=False):
+    labels = (label,) if isinstance(label, str) else label
     for _ in range(10):
         device.adb('shell','uiautomator dump --compressed /sdcard/buildplay-startup.xml >/dev/null')
         nodes = ElementTree.fromstring(device.adb('shell','cat','/sdcard/buildplay-startup.xml')).iter('node')
-        candidates = [n for n in nodes if label in (n.get('text'),n.get('content-desc'))]
+        candidates = [n for n in nodes if n.get('text') in labels or n.get('content-desc') in labels]
         if clickable:
             candidates=[n for n in candidates if n.get('clickable')=='true']
         if editable:
@@ -56,7 +59,7 @@ def find_control(device, label, scroll=False, editable=False, clickable=False):
         if scroll:
             device.adb('shell','cmd','input','swipe',225,686,225,264,330)
         time.sleep(.2)
-    raise RuntimeError('Missing fixture control '+label)
+    raise RuntimeError(f'Missing fixture control {label}')
 
 
 def press(device, label, **options):
@@ -82,7 +85,7 @@ def run(device, scenario, dest):
         row['first_activity_ms'] = int(re.search(r'TotalTime: (\d+)',activity)[1])
         if scenario=='home':
             row['home_visible_ms'] = first_paint(times,frames,device.bounds('Games'))
-            row['catalog_visible_ms'] = first_paint(times,frames,device.bounds('Play Backgammon'))
+            row['catalog_visible_ms'] = first_paint(times,frames,find_control(device,CATALOG_LABELS,clickable=True))
         else:
             board = device.bounds(BOARD)
             row['board_visible_ms'] = first_paint(times,frames,board,require_opening=True)
@@ -93,7 +96,7 @@ def run(device, scenario, dest):
         device.adb('shell','cmd','input','text','Benchmark')
         device.adb('shell','cmd','input','keyevent','KEYCODE_BACK')
         press(device,'Continue as guest')
-        x,y = center(find_control(device,'Play Backgammon',scroll=True))
+        x,y = center(find_control(device,CATALOG_LABELS,scroll=True,clickable=True))
         times,frames,_ = device.record_shell(dest,'details',f'cmd input tap {x} {y}',seconds=4)
         row['game_details_visible_ms'] = first_paint(times,frames,device.bounds('How would you like to play?'))
         press(device,'Pass and play',scroll=True)

@@ -757,6 +757,44 @@ def test_reactions_require_three_painted_chips():
                 assert not notice.reactions_visible(frame), path
 
 
+@pytest.mark.parametrize("prefix", ["", "Play "])
+def test_native_startup_opens_the_catalog_link_on_current_and_baseline_builds(tmp_path, monkeypatch, prefix):
+    import sys
+    from unittest.mock import MagicMock, Mock
+
+    drivers = ROOT / "scripts/native-interactions"
+    spec = spec_from_file_location("startup_android", drivers / "startup_android.py")
+    assert spec is not None and spec.loader is not None
+    # No emulator, video decoder or fixture server is needed for control lookup.
+    for dependency in ("numpy", "startup_frames", "android"):
+        monkeypatch.setitem(sys.modules, dependency, Mock())
+    startup = module_from_spec(spec)
+    spec.loader.exec_module(startup)
+    monkeypatch.setattr(startup, "urlopen", MagicMock())
+    monkeypatch.setattr(startup, "time", Mock())
+    monkeypatch.setattr(startup, "press", Mock())
+    center = Mock(return_value=(120, 180))
+    monkeypatch.setattr(startup, "center", center)
+    device = Mock()
+    title = "Backgammon"  # Existing startup fixture
+    label = prefix + title
+    device.adb.return_value = f"""<hierarchy>
+        <node text="{title}" clickable="false" bounds="[10,20][60,40]"/>
+        <node content-desc="Game details: {title}" clickable="true" bounds="[20,310][220,350]"/>
+        <node content-desc="{label}" clickable="true" bounds="[20,60][220,300]"/>
+    </hierarchy>"""
+    device.record_shell.side_effect = RuntimeError("stop at details tap")
+    with pytest.raises(RuntimeError, match="stop at details tap"):
+        startup.run(device, "new", tmp_path / "sample")
+    center.assert_called_once_with((20, 60, 220, 300))
+    device.record_shell.assert_called_once_with(tmp_path / "sample", "details", "cmd input tap 120 180", seconds=4)
+
+    ios = (drivers / "InteractionTests/StartupTests.swift").read_text()
+    assert f"let labels = {json.dumps(startup.CATALOG_LABELS)}" in ios
+    assert 'NSPredicate(format: "label IN %@", labels as NSArray)' in ios
+    assert "catalogCard.waitForExistence" in ios and "let card = catalogCard" in ios
+
+
 def test_ios_catalog_requires_the_first_game_card():
     module = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
     notice = module_from_spec(module)

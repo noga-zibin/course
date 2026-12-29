@@ -8,6 +8,12 @@ final class StartupTests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ OR label == %@", label, label)).firstMatch
     }
 
+    private var catalogCard: XCUIElement {
+        // The same driver also measures baselines from before the catalog relabeling.
+        let labels = ["Backgammon", "Play Backgammon"]
+        return app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", labels as NSArray)).firstMatch
+    }
+
     override func setUp() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
@@ -20,7 +26,7 @@ final class StartupTests: XCTestCase {
         app.launch()
         XCTAssertTrue(element("Games").waitForExistence(timeout: 20))
         print("STARTUP_MS home \((ProcessInfo.processInfo.systemUptime-start)*1000)")
-        XCTAssertTrue(element("Play Backgammon").waitForExistence(timeout: 20))
+        XCTAssertTrue(catalogCard.waitForExistence(timeout: 20))
         print("STARTUP_MS catalog \((ProcessInfo.processInfo.systemUptime-start)*1000)")
     }
 
@@ -106,7 +112,7 @@ final class StartupTests: XCTestCase {
         signup.tap()
         XCTAssertTrue(signup.waitForNonExistence(timeout: 20))
 
-        let card = element("Play Backgammon")
+        let card = catalogCard
         reveal(card)
         let detailsStart = ProcessInfo.processInfo.systemUptime
         card.tap()
