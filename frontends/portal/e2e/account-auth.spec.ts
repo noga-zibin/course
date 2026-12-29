@@ -1282,6 +1282,37 @@ test('iOS webview shows the actual script hash only for a build check', async ({
   await page.screenshot({path:info.outputPath('login-build-mismatch.png')});
 });
 
+test('iOS webview keeps one Google row while the hosted frame replaces the inline button',async({page})=>{
+  await page.addInitScript(()=>{
+    (window as any).google={accounts:{id:{initialize(){},renderButton(holder:HTMLElement){
+      const inline=document.createElement('div');
+      inline.setAttribute('role','button');
+      inline.textContent='Continue with Google';
+      inline.style.height='40px';
+      const frame=document.createElement('iframe');
+      frame.title='Hosted Google button';
+      frame.style.cssText='display:none;height:40px;width:100%;border:0';
+      holder.append(inline,frame);
+    }}}};
+  });
+  await page.route('**/auth/config',route=>route.fulfill({json:{google_client_id:'fixture',email_login_enabled:true}}));
+  await page.goto('/portal');
+  const inline=page.getByRole('button',{name:'Continue with Google',exact:true});
+  const frame=page.locator('iframe[title="Hosted Google button"]');
+  const email=page.getByRole('button',{name:'Continue with: Email',exact:true});
+  await expect(inline).toBeInViewport({ratio:1});
+  await expect(email).toBeVisible();
+  const emailTop=()=>email.evaluate(el=>el.getBoundingClientRect().top);
+  const top=await emailTop();
+  await frame.evaluate(el=>el.style.display='block');
+  await expect(inline).toBeInViewport({ratio:1});
+  await expect(frame).not.toBeInViewport({ratio:0.01});
+  expect(await emailTop()).toBe(top);
+  await inline.evaluate(el=>el.remove());
+  await expect(frame).toBeInViewport({ratio:1});
+  expect(await emailTop()).toBe(top);
+});
+
 test('iOS webview recovers when Google silently inserts a hidden frame', async ({page},info) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator,'userAgent',{value:'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1'});

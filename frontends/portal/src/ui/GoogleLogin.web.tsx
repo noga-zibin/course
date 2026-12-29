@@ -133,7 +133,10 @@ export default function GoogleLogin({clientId, locale, onToken, redirectOrigins,
 
   return <><div style={{display:'flex',flexDirection:'column',alignItems:'center',gap:10,position:'relative'}} aria-busy={pending||(!rendered&&!loadError)}>
     {!rendered&&!loadError&&<div style={{position:'absolute',top:0,height:40,display:'flex',alignItems:'center',pointerEvents:'none'}}><LoadingSpinner color={colors.accent}/></div>}
-    <div ref={holder} hidden={Boolean(loadError)} inert={pending} style={{width:'100%',minHeight:40,opacity:pending?.65:1}} />
+    {/* Google briefly stacks the hosted frame below its inline button. Limit
+        just that overlap to one large button, leaving the final focus ring free. */}
+    <style>{'.google-login-slot:has([role="button"]):has(iframe){max-height:40px;overflow:clip}'}</style>
+    <div ref={holder} className="google-login-slot" hidden={Boolean(loadError)} inert={pending} style={{width:'100%',minHeight:40,opacity:pending?.65:1}} />
     {loadError&&<Button secondary onPress={()=>setAttempt(value=>value+1)}>{copyText('Retry')}</Button>}
     {pending&&<LoadingSpinner color={colors.accent}/>}
   </div>{(loadError||error)&&<Notice error>{loadError||error}</Notice>}</>;
