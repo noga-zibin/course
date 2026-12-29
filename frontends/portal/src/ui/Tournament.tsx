@@ -175,7 +175,11 @@ function fullBracket(rounds:Day[]):Day[] {
 }
 
 function bracketOrder(days:Day[]) {
-  const order=days.map(day=>day.pairs.map((_,index)=>index));
+  // The API omits tables with no human entrants. Keep their slots so the
+  // remaining tables stay aligned with their original feeders.
+  const order=days.map((day,round)=>Array.from({
+    length:Math.max(day.pairs.length,Math.floor(days[0].pairs.length/(2**round))),
+  },(_,index)=>index));
   const firstPair=days[0].pairs.findIndex(pair=>pair.yours);
   if(firstPair<0)return order;
 
@@ -205,13 +209,17 @@ function BracketTree({rounds,counting,archived,children}:{
     {days.map((day,round)=>{
       const pitch=height*(2**round);
       const connects=round<days.length-1;
+      const pairs=new Map(day.pairs.map((pair,index)=>[(pair.table_number??index+1)-1,pair]));
       return <View key={round} testID={`tournament-round-${round+1}`} style={{width:260+(connects?connectorWidth:0)}}>
         <View style={{minHeight:88,gap:4}}>
           <Title small>{round===days.length-1?copyText('Final'):copyText('Round {v0}',{v0:round+1})}</Title>
           {day.start&&<TournamentStart startsAt={day.start} locale={p.locale} counting={counting}
             historical={archived||roundFinished(day)} muted small/>}
         </View>
-        {order[round].map((pairIndex,index)=><View key={pairIndex} style={{height:pitch,justifyContent:'center',paddingRight:connects?connectorWidth:0}}>
+        {order[round].map((pairIndex,index)=>{
+          const pair=pairs.get(pairIndex);
+          if(!pair)return <View key={pairIndex} style={{height:pitch}}/>;
+          return <View key={pairIndex} style={{height:pitch,justifyContent:'center',paddingRight:connects?connectorWidth:0}}>
           {connects&&<View pointerEvents="none" style={{position:'absolute',right:0,top:index%2?0:'50%',width:connectorWidth,height:pitch/2}}>
             <View style={{position:'absolute',width:connectorWidth/2,right:connectorWidth/2,top:index%2?'100%':0,borderTopWidth:1,borderColor:colors.border}}/>
             <View style={{position:'absolute',height:'100%',right:connectorWidth/2,borderRightWidth:1,borderColor:colors.border}}/>
@@ -219,9 +227,9 @@ function BracketTree({rounds,counting,archived,children}:{
           </View>}
           <Card style={{gap:6,minHeight:100,padding:12,justifyContent:'center'}}>
             <Copy small muted>{copyText('Pairing {v0}',{v0:pairIndex+1})}</Copy>
-            {children(day.pairs[pairIndex],day.start)}
+            {children(pair,day.start)}
           </Card>
-        </View>)}
+        </View>})}
       </View>;
     })}
   </ScrollView>;

@@ -229,6 +229,13 @@ export class PortalStore {
   private patch(update: Partial<PortalState>) {
     if (Object.hasOwn(update, 'selectedMatch')) {
       update.selected = update.selectedMatch;
+      // A lobby can change rules without changing its match ID. A cache
+      // refresh can expose the new board before its package finishes loading.
+      const match = update.selectedMatch;
+      if (match && match.id === this.state.selectedMatch?.id && match.game_version !== this.state.selectedMatch.game_version) {
+        this.observations.delete(match.id);
+        if (!Object.hasOwn(update, 'game') && this.state.game?.version !== match.game_version) update.game = null;
+      }
       // A lost reply may be reconciled by a background refresh, with no new
       // user action to clear the notice. Never clear an unrelated failure.
       if ((this.state.error === queuedMoveMessage || this.state.error === copyText(queuedBusyMoveMessage)) &&
@@ -1495,7 +1502,7 @@ export class PortalStore {
     this.patch({ selectedMatch: this.decorate(match) });
     const game = await this.loadSelectedGame(token,match.game_id,match.game_version,match.localMode?undefined:match.id);
     if (!game) return;
-    await this.reloadData();guard(); if (!stillSelected() || removedSavedMatch(this.data,selected.id)) return;
+    await this.reloadData();guard(); if (!stillSelected() || this.state.selectedMatch?.game_version !== match.game_version || removedSavedMatch(this.data,selected.id)) return;
     this.patch({ game, selectedGameId: game.id }); await this.loadProfiles().catch(() => {}); guard(); if (!stillSelected()) return;
     await this.recoverPresentation(match, selected).catch(() => {});
     if (match.status !== selected.status || match.token_pot !== selected.token_pot || !equal(match.token_payouts, selected.token_payouts)) await this.refreshProfile().catch(() => {});
@@ -1830,7 +1837,7 @@ export class PortalStore {
       if(current())throw error;
     });
     if (!game) return;
-    await this.reloadData();if (!current() || removedSavedMatch(this.data,id)) return;
+    await this.reloadData();if (!current() || this.state.selectedMatch?.game_version !== match.game_version || removedSavedMatch(this.data,id)) return;
     this.patch({ game, selectedGameId: game.id });
     // Invitation previews and unsent lobbies can proceed while names and avatars load.
     const profiles = this.loadProfiles().catch(() => {});
@@ -2170,7 +2177,10 @@ export class PortalStore {
       guard();
       throw error;
     });
-    if (result?.id) {
+    if (result?.id === match.id && result.game_version !== match.game_version &&
+        token === this.selection && this.state.selectedMatch?.id === match.id) {
+      await this.selectMatch(match.id, this.selectedInvite?.token, result, false);
+    } else if (result?.id) {
       await this.cache(`/matches/${result.id}`, result);
       if (token === this.selection && this.state.selectedMatch?.id === match.id) this.patch({ selectedMatch: this.decorate(result) });
     }

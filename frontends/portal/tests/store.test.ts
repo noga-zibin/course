@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
-import { PortalStore } from '../src/core';
+import { PortalStore, type Match } from '../src/core';
 import { localFeedbackSource, presentationSource, rulesSource } from '../src/game/runtimeSource';
 import { AccountRepository } from '../src/core/repository';
 import { redactedArchive } from '../src/core/redaction';
@@ -1937,6 +1937,38 @@ test('a missing version of a remembered match cannot block cold-start readiness'
     assert.equal(store.getSnapshot().error,null);
   } finally { restore(); }
 });
+for (const via of ['start', 'poll'] as const) test(`a lobby changing rules via ${via} never renders the started board with the old package`, async () => {
+  browserStorage(true);
+  const fixture = JSON.parse(readFileSync(new URL('../src/core/bundled-tictactoe.json',import.meta.url),'utf8'));
+  const lobby: Match = {id:'updated-lobby', game_id:'updated-rules', game_version:1, owner_user_id:'visitor',
+    match_kind:'multiplayer', status:'waiting_for_players', state:null, turn_of_player_indices:null,
+    players:['visitor','guest'].map((id,player_index)=>({id,user_id:id,player_index,kind:'human' as const,active:true})),
+    move_count:0, created_at:'2026-12-01T00:00:00Z'};
+  const started = {...lobby, game_version:2, status:'ongoing', state:{board:[]}, turn_of_player_indices:[0]};
+  const restore = mockedFetch(url => {
+    if (url.pathname === '/matches/updated-lobby/start' || url.pathname === '/matches/updated-lobby') return started;
+    if (url.pathname === '/games/updated-rules/versions/1') return {...fixture,id:lobby.game_id,version:1};
+    if (url.pathname === '/games/updated-rules/versions/2') return {...fixture,id:lobby.game_id,version:2};
+  });
+  try {
+    const store = new PortalStore(testRuntime());
+    await store.actions.bootstrap('https://local.test');
+    await store.actions.selectMatch(lobby.id, lobby);
+    assert.equal(store.getSnapshot().game?.version, 1);
+    const versions = new Set<number|null>();
+    const unsubscribe = store.subscribe(() => {
+      const {selectedMatch, game} = store.getSnapshot();
+      if (selectedMatch?.status === 'ongoing') versions.add(game?.version ?? null);
+    });
+    if (via === 'start') await store.actions.matchAction('start');
+    else await store.actions.refreshMatch();
+    unsubscribe();
+    assert.equal(store.getSnapshot().selectedMatch?.game_version, 2);
+    assert.equal(store.getSnapshot().game?.version, 2);
+    assert.deepEqual([...versions], [null, 2]);
+  } finally {restore();}
+});
+
 test('match polling reuses prepared artwork until the pinned game version changes',async()=>{
   browserStorage();
   const source=JSON.parse(readFileSync(new URL('../src/core/bundled-tictactoe.json',import.meta.url),'utf8'));

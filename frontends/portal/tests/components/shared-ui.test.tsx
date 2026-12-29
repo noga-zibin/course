@@ -1,7 +1,7 @@
 import React from 'react';
 import {Text} from 'react-native';
 import {expect, jest, test} from '@jest/globals';
-import {act, cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react-native';
+import {act, cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react-native';
 import {ApiError} from '../../src/core/api';
 import type {InAppNotification} from '../../src/core/types';
 import {Button, Choices, Field} from '../../src/ui/components';
@@ -141,6 +141,37 @@ test.each(['awarded', 'cancelled'] as const)(
     expect(openTournament).toHaveBeenCalledWith(code, 'gift_card', latest);
   },
 );
+
+test('the full bracket keeps the player’s branch when a computer-only semifinal is omitted', async () => {
+  const code = 'tic-tac-toe';
+  const pair = (table_number: number, players: string[], winner: string|null) => ({
+    table_number, players, winner, yours: players.includes('Alice'), done: true,
+    computer_count: 2 - players.length, games: [{code: players[0], result: 'win', winner, computer_won: !winner}],
+  });
+  const row = {id: 'a'.repeat(32), name: 'Tic-tac-toe', tier: 'regular', status: 'awarded',
+    table_size: 2, medium_bots: true, entered: true, minimum: 4, entry_tokens: 300, champion: 'Alice',
+    rounds: [
+      {start: '2026-12-23T17:00:00Z', pairs: [
+        pair(1, ['Bob', 'Carol'], null), pair(2, ['Dave', 'Eve'], null),
+        pair(3, ['Frank', 'Grace'], 'Grace'), pair(4, ['Alice', 'Harry'], 'Alice'),
+      ]},
+      {start: '2026-12-24T17:00:00Z', pairs: [pair(2, ['Grace', 'Alice'], 'Alice')]},
+      {start: '2026-12-25T17:00:00Z', pairs: [pair(1, ['Alice'], 'Alice')]},
+    ]};
+  const context = {p: {baseUrl: 'https://portal.test', locale: 'en', network: true,
+    actions: {request: async () => row}}} as unknown as AppContext;
+  await render(<Context.Provider value={context}>
+    <TournamentPage target={{kind:'tournament', id:code, tier:'regular'}} watch={jest.fn()} onChange={jest.fn()}/>
+  </Context.Provider>);
+
+  await fireEvent.press(await screen.findByRole('button', {name: 'Show full bracket'}));
+  const opening = within(screen.getByTestId('tournament-round-1'));
+  expect(opening.getAllByText(/^Pairing /)[0]).toHaveTextContent('Pairing 4');
+  const semifinal = within(screen.getByTestId('tournament-round-2'));
+  expect(semifinal.getByText(/^Pairing /)).toHaveTextContent('Pairing 2');
+  expect(semifinal.getByText(/Grace vs. Alice/)).toBeVisible();
+  expect(within(screen.getByTestId('tournament-round-3')).getByText(/Alice vs. Computer/)).toBeVisible();
+});
 
 test('clearing notifications uses the existing native dialog and keeps the confirmed snapshot', async () => {
   const clearNotifications = jest.fn(async (_throughId: string) => {});
