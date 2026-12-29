@@ -21,7 +21,7 @@ from game_platform import app_content, i18n, live_updates, observability
 from game_platform import tournament_campaign
 from game_platform.game_codes import is_valid_game_code
 from game_platform.match_timing import MatchTiming
-from game_platform.models import Match, PHONE_IDENTIFIER, Seat, UserNotification
+from game_platform.models import Game, Match, PHONE_IDENTIFIER, Seat, UserNotification
 from game_platform.paging import decode_cursor, encode_cursor
 from game_platform.push import PushMessage
 from game_platform.query_store import retry_transaction
@@ -140,12 +140,18 @@ def inventory_ref(store, usd):
     return store.ref("tournament_prizes", key)
 
 
-def table_size(game):
-    if game.deleted or not game.published or not game.is_declarative or not game.server_code:
+def _tournament_player_counts(game: Game) -> tuple[int, ...]:
+    if game.is_declarative and game.server_code and game.rules.supports_match_kind("multiplayer"):
+        return game.rules.allowed_player_counts
+    return ()
+
+
+def table_size(game: Game) -> int | None:
+    """Choose the table size for a new edition of a published game."""
+    if game.deleted or not game.published:
         return None
-    if not game.rules.supports_match_kind("multiplayer"):
-        return None
-    return next((count for count in (2, 4) if count in game.rules.allowed_player_counts), None)
+    counts = _tournament_player_counts(game)
+    return next((count for count in (2, 4) if count in counts), None)
 
 
 def edition_limits(tier, size):
@@ -505,9 +511,7 @@ def game_for_new_match(store, game_id, size=2):
     if current is None or current.deleted or not current.published:
         return None
     game = store.get_game_version(game_id, current.version)
-    if (game is None or not game.is_declarative or not game.server_code
-            or not game.rules.supports_match_kind("multiplayer")
-            or size not in game.rules.allowed_player_counts):
+    if game is None or size not in _tournament_player_counts(game):
         return None
     return game
 
@@ -1358,11 +1362,13 @@ def terms(row):
 
 
 def preview(store, game, code, tier, caller):
+    size = table_size(game)
+    if size is None:
+        raise HTTPException(404, "Tournament not available for this game")
     settings = app_content.tournaments
     overrides = store.raw_get(pointer_ref(store, code, "gift_card")) or {}
     timing = MatchTiming.model_validate(overrides.get("timing", settings.timing))
     user = store.get_user(caller) if caller else None
-    size = table_size(game)
     minimum, capacity = edition_limits(tier, size)
     return {"name": game.name, "status": "registration" if tier == "regular" else "closed",
             **terms({"tier": tier, "gift_card_usd": settings.gift_card_usd, "table_size": size,

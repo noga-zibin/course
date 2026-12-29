@@ -2449,8 +2449,6 @@ def tournament_status(
     if edition:
         raise HTTPException(404, "Tournament not found")
     game = platform.get_game_by_code(game_code, backfill=True)
-    if tournament.table_size(game) is None:
-        raise HTTPException(404, "Tournament not available for this game")
     result = tournament.preview(store, game, game_code, tier, caller_id)
     result["cover_url"] = GameSummaryOut.of(game, include_schemas=False).cover_url
     return result
