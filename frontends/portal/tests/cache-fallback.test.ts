@@ -10,7 +10,7 @@ const game={...bundled,id:'session-download',version:7};
 const packagePath=`/games/${game.id}/versions/${game.version}`;
 const clone=<T>(value:T):T=>JSON.parse(JSON.stringify(value));
 
-async function fixture(signedIn=false){
+async function fixture(signedIn=false, previousGameDetail=false){
   const oldStorage=Object.getOwnPropertyDescriptor(globalThis,'localStorage'),oldFetch=globalThis.fetch;
   const values:Record<string,string>={};
   if(signedIn){values['game-platform.accounts.v1']=JSON.stringify(['alice','bob'].map(id=>({id,password:'synthetic-only',display_name:id})));values['game-platform.current-account.v1']='alice';}
@@ -43,6 +43,12 @@ async function fixture(signedIn=false){
     data.queues.pending=[{requestId:'retain-exact-retry',body:{move:{cell:2},expected_move_count:0},baseState:{exact:true},baseTurn:[0]}];
     data.conflicts.pending={message:'retain-conflict'};
     data.archives=[{id:'recovery',match:{...pending,id:'recovery'},moves:[{requestId:'retain-recovery'}]}];
+    if(previousGameDetail){
+      data.responses[`/games/${game.id}`]={...game,game_code:'offline-tic-tac-toe'};
+      data.responses['/portal/match-games']={
+        [`${game.id}@${game.version}`]:{id:game.id,version:game.version,name:game.name},
+      };
+    }
   });
   await repo.mutate('other',data=>{data.archives=[{private:'another account remains unchanged'}];});
   const store=new PortalStore(async()=>({}));await store.bootstrap(base);
@@ -54,6 +60,23 @@ function assertNoStorageBanner(store:PortalStore){
   assert.equal(store.getSnapshot().error,null);assert.equal(store.getSnapshot().storageError,null);
 }
 function cacheLogs(){return (diagnosticSnapshot().logs as {message:string}[]).filter(entry=>entry.message.includes('Device cache could not be saved'));}
+
+test('a game-code link opens a cached detail after upgrading from metadata without game codes',async()=>{
+  const f=await fixture(false,true);
+  try{
+    f.responses.custom=url=>{
+      if(url.pathname.startsWith('/games/'))throw new TypeError('Offline');
+      return undefined;
+    };
+    const metadata=f.store.getSnapshot().matchGames[`${game.id}@${game.version}`];
+    assert.equal(metadata?.id,game.id);
+    assert.equal(metadata.game_code,undefined);
+    const selected=await f.store.actions.selectGame('offline-tic-tac-toe',true);
+    assert.equal(selected?.id,game.id);
+    assert.equal(selected?.version,game.version);
+    assert.equal(f.store.getSnapshot().selectedGameId,game.id);
+  }finally{f.restore();}
+});
 
 test('unavailable optional cache keeps a downloaded game usable across reloads and logs without its payload',async()=>{
   const f=await fixture();

@@ -1603,8 +1603,12 @@ export class PortalStore {
         if (version !== undefined || !(error instanceof ApiError)) {
           this.retryAfter = Date.now()+10000;this.patch({network:false});
         }
-        const known = byCode ? Object.values(this.state.matchGames).find(item => item.game_code === id) : undefined;
-        const cachedPath = known ? `/games/${encodeURIComponent(known.id)}` : path;
+        // Older installs may only have the code in the cached detail package.
+        const savedDetail = byCode ? Object.entries(this.data.responses).find(([key, value]) =>
+          value?.game_code === id && typeof value.id === 'string' &&
+          key === `/games/${encodeURIComponent(value.id)}` &&
+          isValidDownloadedGame(value,value.id,value.version)) : undefined;
+        const cachedPath = savedDetail?.[0] ?? path;
         const previous = this.data.responses[cachedPath];
         if (!matchesReference(previous) || !isValidDownloadedGame(previous,previous?.id,version ?? previous?.version)) {
           if (byCode && !(error instanceof ApiError)) return this.pinnedGame(id);
