@@ -284,6 +284,9 @@ test('Build remembers approval across devices until withdrawn, separately for ea
   const identity=page.getByRole('dialog').getByText(alice.display_name,{exact:true});
   await reset.waitFor();
   await showFully(page.getByRole('button',{name:'Edit profile',exact:true}));
+  // A wrapped account name can leave the last few pixels of the expanded
+  // permissions control clipped. Reveal just that edge, keeping both visible.
+  await reset.evaluate(node=>node.scrollIntoView({block:'nearest',behavior:'instant'}));
   await expect(identity).toBeInViewport({ratio:1});
   await expect(reset).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('build-consent-active.png')});
