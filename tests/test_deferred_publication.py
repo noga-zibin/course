@@ -269,18 +269,33 @@ def test_deferred_partial_edit_preserves_artifacts_and_rejects_a_stale_target(ap
     assert api.client.post(stage, json=edit).status_code == 401
     assert api.request("POST", stage, json={**edit, "game_id": "other"}).status_code == 422
 
-    def stage_candidate():
-        response = api.request("POST", stage, json=edit)
+    path = "/games/" + game["game_id"]
+    current = api.ok("GET", path)
+    assert current["version"] == game["version"]
+    base = {"base_version": current["version"], "base_updated_at": current["updated_at"]}
+    for invalid in (
+        {"base_version": base["base_version"]},
+        {"base_updated_at": base["base_updated_at"]},
+        {**base, "base_version": "bad-version"},
+        {**base, "base_version": 0},
+        {**base, "base_updated_at": "bad-timestamp"},
+        {**base, "base_updated_at": "2000-01-01T00:00:00"},
+    ):
+        assert api.request("POST", stage, json=edit, params=invalid).status_code == 422
+    for stale in (
+        {**base, "base_version": base["base_version"] + 1},
+        {**base, "base_updated_at": "2000-01-01T00:00:00Z"},
+    ):
+        assert api.request("POST", stage, json=edit, params=stale).status_code == 409
+
+    def stage_candidate(params=None):
+        response = api.request("POST", stage, json=edit, params=params)
         assert response.status_code == 201, response.text
         return {key: response.json()[key] for key in ("submission_id", "inputs_hash")}
 
     candidate = stage_candidate()
     readback = api.ok("GET", "/game-test/submission", params={"submission_id": candidate["submission_id"]})
-    path = "/games/" + game["game_id"]
-    current = api.ok("GET", path)
-    assert current["version"] == game["version"]
-    expected = {**candidate, "game_id": game["game_id"], "base_version": game["version"],
-                "base_updated_at": current["updated_at"]}
+    expected = {**candidate, "game_id": game["game_id"], **base}
     staged = traces.verify_deferred_edit_readback(readback, **expected)
     assert traces.verify_deferred_edit_readback(readback, **candidate, game_id=game["game_id"]) == staged
     assert set(readback) == {"submission_id", "game_name", "created_at", "body", "projection"}
@@ -309,7 +324,12 @@ def test_deferred_partial_edit_preserves_artifacts_and_rejects_a_stale_target(ap
     assert api.ok("GET", path)["version"] == game["version"]
     api.ok("PATCH", path, json={"popularity_score": 35})
     assert api.request("POST", publish, json=candidate).status_code == 409
-    candidate = stage_candidate()
+    assert api.request("POST", stage, json=edit, params=base).status_code == 409
+    updated = api.ok("GET", path)
+    updated_base = {"base_version": updated["version"], "base_updated_at": updated["updated_at"]}
+    candidate = stage_candidate(updated_base)
+    readback = api.ok("GET", "/game-test/submission", params={"submission_id": candidate["submission_id"]})
+    traces.verify_deferred_edit_readback(readback, **candidate, game_id=game["game_id"], **updated_base)
     complete(api, candidate)
     released = api.ok("POST", publish, json=candidate)
     assert released["game_id"] == game["game_id"]

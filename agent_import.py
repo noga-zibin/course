@@ -1,13 +1,14 @@
 """Bounded game creation and authenticated, field-specific partial updates."""
 import asyncio
 import copy
+from datetime import datetime
 import json
 import subprocess
 import sys
 import unicodedata
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, ValidationError, create_model, field_validator, model_validator
 from pydantic_core import to_json
 from starlette.concurrency import run_in_threadpool
@@ -812,11 +813,13 @@ def make_router(platform_dependency, require_local):
                                       runtime_schemas=None if changed & LOGIC_FIELDS else target.game_schemas)
         return {'submission_id': row['id'], 'browser_audit': {'state': 'pending'}}
 
-    async def edit_candidate(request, platform, game_id):
+    async def edit_candidate(request, platform, game_id, *, expected_base=None):
         patch = await read_upload(request, GameUpdate)
         if patch.game_id is not None and patch.game_id != game_id:
             raise HTTPException(422, 'game_id must match the PATCH path')
         target = await run_in_threadpool(game_edit_target, platform, game_id)
+        if expected_base is not None and (target.version, target.updated_at) != expected_base:
+            raise HTTPException(409, 'The game has changed since the expected base revision')
         try:
             body, changed = await run_in_threadpool(merge_update, target, patch)
         except (InvalidRequestError, ValueError) as exc:
@@ -827,14 +830,27 @@ def make_router(platform_dependency, require_local):
                  summary='Stage the merged package for deferred game edit verification',
                  openapi_extra={'requestBody': {'required': True, 'content': {
                      'application/json': {'schema': _request_schema(GameUpdate)}}}})
-    async def stage_edit(request: Request, game_id: str, platform=Depends(platform_dependency),
+    async def stage_edit(request: Request, game_id: str,
+                         base_version: Annotated[int | None, Query(ge=1)] = None,
+                         base_updated_at: str | None = None, platform=Depends(platform_dependency),
                          slot=Depends(validation_slot)):
         from game_platform import game_traces
 
+        if (base_version is None) != (base_updated_at is None):
+            raise HTTPException(422, 'Supply both base_version and base_updated_at')
+        expected_base = None
+        if base_updated_at is not None:
+            try:
+                timestamp = datetime.fromisoformat(base_updated_at)
+                if timestamp.utcoffset() is None:
+                    raise ValueError('Missing UTC offset')
+            except ValueError as exc:
+                raise HTTPException(422, 'base_updated_at must be an ISO 8601 timestamp with a UTC offset') from exc
+            expected_base = (base_version, timestamp)
         store = platform._store
         if not game_traces.traces_supported(store):
             raise HTTPException(501, 'Game test traces require the Firestore query store')
-        merged, changed, target = await edit_candidate(request, platform, game_id)
+        merged, changed, target = await edit_candidate(request, platform, game_id, expected_base=expected_base)
         if not changed:
             raise HTTPException(422, 'The edit contains no changes')
         try:
