@@ -109,6 +109,32 @@ def test_authoring_write_retries_only_a_marked_cpu_busy_response(monkeypatch, bu
         assert delays == []
 
 
+def test_online_tap_plan_counts_duplicate_accessible_names_in_paint_order(api):
+    from game_platform.audit.online_taps import plan
+    from game_platform.tests.helpers import ECHO_SERVER_CODE
+    from game_platform.tests.test_declarative_ui import spec
+
+    host, guest = api.new_user("Host"), api.new_user("Guest")
+    ui = spec("""
+        const gameUI = {reduce(input) {
+          const scene = {pieces: [
+            {id:'top', type:'token', board:'board', position:{cell:'1'}, z:2,
+             actions:['tap'], aria_label:'Pick one'},
+            {id:'bottom', type:'token', board:'board', position:{cell:'0'}, z:1,
+             actions:['tap'], aria_label:'Pick  one'}
+          ]};
+          return input.type === 'ui_event' ? {scene, make_move:{pick:input.event.id}} : {scene};
+        }};
+    """)
+    code = ECHO_SERVER_CODE.replace("return { state: state, turn_indices: [0] };", "return {pick:'top'};")
+    game = api.create_game({"name": "Tap fixture", "allowed_player_counts": [2], "code": "<div></div>",
+                            "server_code": code, "declarative_ui": ui}, host)
+    match = api.new_match(owner=host, game_id=game["id"], joiners=[guest])
+    turn = plan(api.platform, match)
+    assert turn["move"] == {"pick": "top"}
+    assert turn["taps"] == [{"label": "Pick one", "index": 1}]
+
+
 def test_explicit_scene_path_checks_each_input_and_plays_the_expected_move():
     class UI:
         def reduce(self, event, local):

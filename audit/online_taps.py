@@ -7,8 +7,10 @@ from game_platform.game_ui_actions import replay_actions, scene_event, ui_messag
 def piece_name(piece):
     if piece.get("face") == "back":
         return "Covered piece" + (f' · {piece["count"]}' if "count" in piece else "")
-    return piece.get("aria_label") or piece.get("text") or str(
+    name = piece.get("aria_label") or piece.get("text") or str(
         piece.get("die_value", piece.get("count", piece["id"])))
+    # Playwright collapses whitespace before matching accessible names.
+    return " ".join(name.split())
 
 
 def plan(platform, match_id):

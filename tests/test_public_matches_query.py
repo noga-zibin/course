@@ -152,6 +152,94 @@ def test_cancelled_bracket_closes_failed_replay_and_keeps_other_table_result(mon
         api.client.close()
 
 
+@pytest.mark.parametrize("opening_draws", [0, 2])
+def test_computer_qualifier_leaves_a_full_playoff_for_the_second_place(monkeypatch, opening_draws):
+    from game_platform import app_content, tournament
+    from game_platform.match_timing import MatchTiming
+    from game_platform.tests.helpers import ECHO_SERVER_CODE
+
+    store = query_store()
+    api = _api_for(store)
+    platform = api.platform
+    assert isinstance(platform, ScalablePlatform)
+    try:
+        monkeypatch.setattr(platform, "_wake_after", lambda _: None)
+        now = platform.now()
+        monkeypatch.setattr(platform, "_clock", lambda: now)
+        players = [api.new_user(f"Player {i}") for i in range(3)]
+        code = ECHO_SERVER_CODE.replace("ctx.players[0].id", "ctx.players.find(p => p.kind === 'human').id").replace(
+            "return result;",
+            """if (m.winner) {
+              const id = m.winner === 'computer' ? ctx.players.find(p => p.kind === 'computer').id : playerId;
+              result.outcome = {kind: 'win', winner_ids: [id]};
+            }
+            return result;""",
+        )
+        game_id = api.create_game({"name": "Playoff", "allowed_player_counts": [4],
+                                   "code": "<div></div>", "server_code": code}, players[0])["id"]
+        game = platform.get_game(game_id)
+        assert game.game_code
+        row = tournament.new_edition(game, game.game_code, "regular", app_content.tournaments,
+                                     MatchTiming(ready_seconds=0))
+        pair = tournament.pairing(*players)
+        row.update(status="playing", entrants=[{"id": uid, "name": uid} for uid in players],
+                   rounds=[{"start": platform.now(), "pairs": [pair]}])
+        ref = store.ref("tournaments", row["id"])
+        store.raw_put(ref, row)
+
+        def current_pair():
+            saved = store.raw_get(ref)
+            assert saved and saved["status"] == "playing"
+            return saved["rounds"][0]["pairs"][0]
+
+        def play(winner):
+            with store.atomic():
+                tournament.advance(platform, row["id"])
+            record = current_pair()["matches"][-1]
+            mover = record["players"][0]
+            platform.make_move(caller_id=mover, match_id=record["id"], expected_move_count=0,
+                               move={"winner": winner})
+            with store.atomic():
+                tournament.advance(platform, row["id"])
+            return current_pair(), mover
+
+        for _ in range(opening_draws):
+            play(None)
+        pair, _ = play("computer")
+        assert pair["advancing"] == [None] and not pair.get("done")
+        for _ in range(2):
+            pair, _ = play(None)
+            assert not pair.get("done")
+        pair, qualifier = play("human")
+        assert pair["done"] and pair["advancing"] == [None, qualifier]
+    finally:
+        platform.close_workers()
+        api.client.close()
+
+
+@pytest.mark.parametrize("computer_won", [False, True])
+def test_refunded_final_has_no_computer_prize_placements(monkeypatch, computer_won):
+    from game_platform import tournament
+
+    store = query_store()
+    api = _api_for(store)
+    platform = api.platform
+    assert isinstance(platform, ScalablePlatform)
+    try:
+        monkeypatch.setattr(platform, "_wake_after", lambda _: None)
+        row = {"id": "unavailable-finalist", "tier": "regular", "medium_bots": True,
+               "winner": None if computer_won else "missing", "champion_is_computer": computer_won,
+               "runner_up": "missing" if computer_won else None, "runner_up_is_computer": not computer_won}
+        with store.atomic():
+            tournament.award(platform, row)
+        assert row["status"] == "cancelling"
+        terms = tournament.terms(row)
+        assert not terms["champion_is_computer"] and not terms["runner_up_is_computer"]
+    finally:
+        platform.close_workers()
+        api.client.close()
+
+
 def test_legacy_regular_review_keeps_the_refund_job_when_the_winner_is_unavailable():
     from dataclasses import replace
 

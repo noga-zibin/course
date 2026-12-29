@@ -3327,21 +3327,26 @@ def test_tournament_computer_champion_keeps_first_prize_unawarded(store):
     from game_platform import tournament
     from game_platform.models import LinkedAccount
 
-    platform: ScalablePlatform = cast(FastAPI, api_for(store).client.app).state.platform
+    api = api_for(store)
+    platform: ScalablePlatform = cast(FastAPI, api.client.app).state.platform
     runner_up = platform.create_user(display_name="Runner-up", linked_accounts=(
         LinkedAccount(kind="email", identifier="runner-up@example.test", linked_at=dt.datetime.now(dt.UTC)),
     ))
     row = {
-        "id": "computer-final", "code": "tournament", "name": "Tournament",
+        "id": "computer-final", "code": "tournament", "name": "Tournament", "start": platform.now(),
         "medium_bots": True, "champion_is_computer": True, "winner": None,
         "tier": "regular", "runner_up": runner_up.id, "entry_tokens": 300,
         "entrants": [{"id": runner_up.id}, {"id": "absent"}],
     }
     with store.atomic():
         tournament.award(platform, row)
+        store.raw_put(store.ref("tournaments", row["id"]), row)
     assert row["status"] == "awarded"
     assert row["winner"] is None
     assert store.get_user(runner_up.id).token_balance == runner_up.token_balance + 60
+    history = api.ok("GET", "/tournaments/tournament/history", params={"tier": "regular"})
+    archived, = history["items"]
+    assert archived["champion"] is None and archived["champion_is_computer"] is True
 
     card = "unused-test-card"
     gift = {**row, "tier": "gift_card", "card": card, "gift_card_usd": 20}

@@ -951,7 +951,7 @@ def resolve_bot_table(pair, record, match, places, attempt_limit):
         selected = [roster[winner]] if winner is not None else []
         if len(selected) < needed:
             remaining = [uid for index, uid in enumerate(roster) if index != winner]
-            if any(uid is not None for uid in remaining) and not attempt_limit:
+            if winner is not None and any(uid is not None for uid in remaining):
                 advancing.extend(selected)
                 record["advancing"] = selected
                 pair["contenders"] = remaining
@@ -1013,8 +1013,13 @@ def advance_bot_round(platform, ref, row, day, now):
             continue
         size = row["table_size"]
         places = 2 if (final and size == 2) or (not final and size == 4) else 1
-        # Once a place has been earned, give its playoff the same tie allowance.
-        attempts = sum(set(other["players"]) == set(record["players"]) for other in pair["matches"])
+        # A computer can earn a place without changing the human roster.
+        # Give the next place its own tie allowance even in that case.
+        attempts = 0
+        for other in reversed(pair["matches"]):
+            if other.get("advancing") or set(other["players"]) != set(record["players"]):
+                break
+            attempts += 1
         resolve_bot_table(pair, record, match, places, attempts >= 3)
         queue(platform, tournament_id, now)
         break
@@ -1124,7 +1129,7 @@ def history(store, code, tier: Tier, cursor):
     scope = [store.namespace, "tournament-history", code, tier]
     collection = store.collection("tournaments")
     page_size = 12
-    fields = ["id", "tier", "status", "start", "entrants", "winner"]
+    fields = ["id", "tier", "status", "start", "entrants", "winner", "champion_is_computer"]
     base = collection.where(filter=FieldFilter("code", "==", code))
     after = decode_cursor(scope, cursor)
     timestamp, doc_id = after.split("|") if after else ("", "")
@@ -1174,7 +1179,8 @@ def history(store, code, tier: Tier, cursor):
         entrants = row.get("entrants", ())
         winner = next((public_name(entry["name"]) for entry in entrants if entry["id"] == row.get("winner")), None)
         items.append({"id": row["id"], "start": row.get("start"), "status": row["status"], "champion": winner,
-                      **({"champion_is_computer": True} if row.get("champion_is_computer") else {})})
+                      **({"champion_is_computer": True}
+                         if row["status"] == "awarded" and row.get("champion_is_computer") else {})})
     return {"items": items, "next_cursor": next_cursor}
 
 
@@ -1361,8 +1367,8 @@ def terms(row):
     return {
         "tier": "regular" if regular else "gift_card",
         "medium_bots": row.get("medium_bots", False),
-        "champion_is_computer": row.get("champion_is_computer", False),
-        "runner_up_is_computer": row.get("runner_up_is_computer", False),
+        "champion_is_computer": row.get("status") == "awarded" and row.get("champion_is_computer", False),
+        "runner_up_is_computer": row.get("status") == "awarded" and row.get("runner_up_is_computer", False),
         "tier_name": settings.regular_name if regular else settings.gift_card_name,
         "table_size": size,
         "capacity": row.get("capacity", MAX_ENTRANTS if "tier" in row else CAPACITY),

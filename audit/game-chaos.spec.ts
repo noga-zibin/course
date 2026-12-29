@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {auditRosters,tapButtonName} from './game-chaos.cjs';
 import {test,expect,errors,devices,type Page,type CDPSession,type BrowserContext} from '@playwright/test';
 import {confirmPassAndPlay,createUser,loginAs,uniqueName} from '../frontends/portal/e2e/helpers';
 
@@ -76,7 +77,7 @@ const onlineTaps=process.env.CHAOS_ONLINE_TAPS==='1';
 const scenarios:PointerScenario[]=process.env.CHAOS_POINTER_FILE
   ?JSON.parse(fs.readFileSync(process.env.CHAOS_POINTER_FILE,'utf8')):[];
 const cases:{game:Game;players:number;scenario?:number}[]=games.flatMap(game=>[
-  ...(scenarios.length?[]:process.env.CHAOS_ALL_ROSTERS?game.allowed_player_counts:[Math.min(...game.allowed_player_counts)]).map(players=>({game,players})),
+  ...(scenarios.length?[]:auditRosters(game,onlineTaps,process.env.CHAOS_ALL_ROSTERS)).map((players:number)=>({game,players})),
   ...scenarios.map((_,scenario)=>({game,players:2,scenario})),
 ]);
 
@@ -330,8 +331,7 @@ for(const {game,players,scenario} of cases)test(`${game.name} [${game.id}@${game
         }
         if(count===0)await capture('waiting',clients.find(c=>c.seat!==seat)!.client);
         for(const [i,{label,index}] of taps.entries()){
-          const escaped=label.trim().replace(/\s+/g,' ').replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
-          const control=board.getByRole('button',{name:new RegExp('^'+escaped+'(?:: |$)')}).nth(index);
+          const control=board.getByRole('button',{name:tapButtonName(label)}).nth(index);
           await expect(control).toBeVisible({timeout:8000});
           if(sample&&i===taps.length-1&&i>0)await capture('selected-'+count);
           const response=i===taps.length-1?page.waitForResponse(r=>r.request().method()==='POST'&&
