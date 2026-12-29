@@ -449,8 +449,10 @@ export default function Paired(){
           const individualMatchCount=command==='Select all'&&['platform-saved-bulk','platform-saved-two','platform-saved-leave'].includes(state)
             ?state==='platform-saved-two'?2:1
             :0;
+          const selectRecipient=command==='Select'&&(state==='messages'||state==='calls');
           // Keep the existing capture keys for the individual-selection cases.
           if(individualMatchCount)await activateMatchCheckboxes(individualMatchCount);
+          else if(selectRecipient)await activate('recipient-bea');
           else await activate(state==='signin'&&command==='Guest'?'Play as guest':command);
           if(command==='Choose phone country or region'){
             // The closed form can still be on screen after the press resolves.
@@ -560,9 +562,6 @@ export default function Paired(){
               :registered('Block')&&(state==='profile-removed'||profileImages.has('72:effect-sunset'))),
               'recipient profile and activity result');
           }
-          if(command==='Select'&&state==='messages'){
-            await waitForLayout(()=>registered('Open conversation'),'open conversation button');
-          }
           if(command==='game-vote-up'){
             await waitForLayout(()=>rating.has('thanks')&&!registered('game-vote-up'),'rating confirmation');
           }
@@ -593,10 +592,15 @@ export default function Paired(){
             await waitForLayout(()=>registered('Confirm leaving')&&registered('Close dialog'),'leave confirmation');
           }
           if(command==='New chat'||command==='New call'){
-            await waitForLayout(()=>registered('Select')&&registered('Unblock'),'recipient list');
+            await waitForLayout(()=>buttonReady('Select',false,'recipient-peer')&&buttonReady('Select',false,'recipient-bea')&&
+              buttonReady('Unblock')&&!registered('Remove'),'unselected Ada and Bea and blocked opponent');
+            if(command==='New call')await waitForLayout(()=>buttonReady('Audio call',true)&&buttonReady('Video call',true),
+              'disabled call actions before selection');
           }
-          if(command==='Select'&&['calls','messages'].includes(state)){
-            await waitForLayout(()=>registered('Remove'),'selected recipient');
+          if(selectRecipient){
+            await waitForLayout(()=>buttonReady('Remove',false,'recipient-bea')&&buttonReady('Select',false,'recipient-peer')&&
+              (state==='messages'?buttonReady('Open conversation'):buttonReady('Audio call')&&buttonReady('Video call')),
+              'only Bea selected and communication actions enabled');
           }
           if(command.startsWith('Search games=')){
             const term=command.split('=')[1];
@@ -604,7 +608,7 @@ export default function Paired(){
               registered('Tic-tac-toe')===(term==='Tic'),'game search results');
           }
           if(command==='Search people=Ada'){
-            await waitForLayout(()=>registered('Search people','Ada')&&buttonReady('Select')&&
+            await waitForLayout(()=>registered('Search people','Ada')&&buttonReady('Select',false,'recipient-peer')&&!registered('recipient-bea')&&
               !registered('Unblock')&&!registered('Invite'),'filtered recipient list without unrelated invitations');
           }
         }

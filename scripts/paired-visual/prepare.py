@@ -145,7 +145,10 @@ for name in ['components','Daily','Badges','ContactSelection','AccountDialog','P
 path=portal/'src/ui/RecipientPicker.tsx'
 data=path.read_text()
 recipient_group='<View key={label} style={{gap: 6}}>'
-assert data.count(recipient_group)==1
+recipient_toggle='<Button compact secondary onPress={() => toggle(person)}>'
+assert data.count(recipient_group)==data.count(recipient_toggle)==1
+# Both Ada and Bea have a Select button. Keep their real handlers and labels.
+data=data.replace(recipient_toggle,recipient_toggle.replace('<Button ', '<Button testID={"recipient-"+person.id} '))
 path.write_text(data.replace(recipient_group,
     '<View key={label} style={{gap: 6}} onLayout={globalThis.reviewRecipientGroup(label)}>'))
 

@@ -90,6 +90,16 @@ async function expectFullyVisible(locator){
             await expect(contacts).toBeVisible();
             await expect(contacts).toBeEnabled();
           }
+          if(key==='messages+New chat+Select'||key==='calls+New call+Select'){
+            await expectFullyVisible(page.getByText('Selected · Bea',{exact:true}));
+            await expectFullyVisible(page.getByTestId('recipient-bea'));
+            const actions=key.startsWith('calls+')?['Audio call','Video call']:['Open conversation'];
+            for(const name of actions){
+              const button=page.getByRole('button',{name,exact:true});
+              await expect(button).toBeEnabled();
+              await expectFullyVisible(button);
+            }
+          }
           if(key==='messages+New chat+Search people=Ada'){
             await expectFullyVisible(page.getByRole('button',{name:'Select',exact:true}));
             await expect(page.getByRole('button',{name:'Invite',exact:true})).toHaveCount(0);
