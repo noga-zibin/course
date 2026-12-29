@@ -371,6 +371,11 @@ test('call recipient limits, blocked users and retrying saved contacts',async({p
   await lastContact.scrollIntoViewIfNeeded();
   await expect(lastContact).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('last-saved-contact.png')});
+  const search=page.getByLabel('Search people',{exact:true});
+  await search.fill('Invitee 51');
+  await expect(page.getByText('0 on BuildPlay · 1 to invite',{exact:true})).toBeVisible();
+  await expect(lastContact).toBeVisible();
+  await expect(button('Invite')).toHaveCount(1);
 });
 
 // Hold the network page so the manual action joins a real prefetch instead

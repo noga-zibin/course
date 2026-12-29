@@ -55,12 +55,13 @@ export function RecipientPicker({actions}: {
   const disabled = !p.network || !count || count > 7;
   const term = search.trim().toLowerCase();
   const matches = (value: string) => value.toLowerCase().includes(term);
-  const found = p.savedAddressBook?.found ?? [];
+  const matchingPeople = people.filter(person => matches(person.name));
+  const found = (p.savedAddressBook?.found ?? []).filter(person => matches(person.name));
   const phones = p.savedAddressBook?.unmatched ?? [];
   const known = new Set(people.map(person => person.id));
   const groups: [string, Person[]][] = [
-    ['Friends', people.filter(person => person.is_friend)],
-    ['Random opponents', people.filter(person => !person.is_friend)],
+    ['Friends', matchingPeople.filter(person => person.is_friend)],
+    ['Random opponents', matchingPeople.filter(person => !person.is_friend)],
     ['Imported contacts', found.filter(person => !known.has(person.id))],
   ];
   const invitations = phones.filter(contact => [contact.name, ...contact.identifiers].some(matches));
@@ -81,8 +82,7 @@ export function RecipientPicker({actions}: {
     {!!error && <Row><Notice error>{error}</Notice><Button compact secondary onPress={() => reload(n => n+1)}>{copyText('Retry')}</Button></Row>}
     {loadingContacts && !p.savedAddressBook && <Notice busy role="status">{copyText('Loading saved contacts…')}</Notice>}
     {contactsFailed && <Row><Notice error>{copyText('Could not load saved contacts.')}</Notice><Button compact secondary onPress={() => retryContacts(n => n+1)}>{copyText('Retry')}</Button></Row>}
-    {groups.map(([label, rows]) => {
-      const visible = rows.filter(person => matches(person.name));
+    {groups.map(([label, visible]) => {
       return visible.length > 0 && <View key={label} style={{gap: 6}}>
         <Title small>{copyText(label)}</Title>
         <Progressive items={visible} render={person => <Row key={person.id}>
@@ -97,7 +97,7 @@ export function RecipientPicker({actions}: {
         </Row>}/>
       </View>;
     })}
-    {(found.length > 0 || phones.length > 0) && <Copy muted>{found.length} on BuildPlay · {phones.length} to invite</Copy>}
+    {(found.length > 0 || invitations.length > 0) && <Copy muted>{found.length} on BuildPlay · {invitations.length} to invite</Copy>}
     {invitations.length > 0 && <Title small>{copyText('Invite to BuildPlay')}</Title>}
     {invitations.slice(0,limit).map(contact => <Row key={JSON.stringify([contact.name,contact.identifiers])}>
       <Copy>{contact.name}</Copy><Button compact secondary disabled={!inviteUrl}

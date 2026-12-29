@@ -90,6 +90,11 @@ async function expectFullyVisible(locator){
             await expect(contacts).toBeVisible();
             await expect(contacts).toBeEnabled();
           }
+          if(key==='messages+New chat+Search people=Ada'){
+            await expectFullyVisible(page.getByRole('button',{name:'Select',exact:true}));
+            await expect(page.getByRole('button',{name:'Invite',exact:true})).toHaveCount(0);
+            await expect(page.getByText(/on BuildPlay · \d+ to invite/)).toHaveCount(0);
+          }
           if(['thread','thread+Emoji','group','group+Weekend players+Play'].includes(key)){
             const latest=key.startsWith('group')?'Who wants to play?':'Good morning';
             await expectFullyVisible(page.getByTestId('chat-transcript').getByText(latest,{exact:true}));

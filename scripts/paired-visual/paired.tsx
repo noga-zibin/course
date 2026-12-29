@@ -604,8 +604,8 @@ export default function Paired(){
               registered('Tic-tac-toe')===(term==='Tic'),'game search results');
           }
           if(command==='Search people=Ada'){
-            await waitForLayout(()=>registered('Search people','Ada')&&registered('Select')&&
-              !registered('Unblock'),'filtered recipient list');
+            await waitForLayout(()=>registered('Search people','Ada')&&buttonReady('Select')&&
+              !registered('Unblock')&&!registered('Invite'),'filtered recipient list without unrelated invitations');
           }
         }
         if(globalThis.reviewConnected){

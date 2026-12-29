@@ -244,6 +244,13 @@ test('Google contact import retries an interrupted upload and shows matched cont
   await showFully(page.getByText('BuildPlay friend',{exact:true}));
   await page.screenshot({path:info.outputPath('contact-upload-recovered.png')});
   expect([reads,uploads]).toEqual([2,2]);
+  const search=page.getByLabel('Search people',{exact:true});
+  await search.fill('No matching person');
+  await expect(page.getByText('BuildPlay friend',{exact:true})).toHaveCount(0);
+  await expect(page.getByText(/on BuildPlay · \d+ to invite/)).toHaveCount(0);
+  await search.clear();
+  await expect(page.getByText('BuildPlay friend',{exact:true})).toBeVisible();
+  await expect(page.getByText('1 on BuildPlay · 0 to invite')).toBeVisible();
   await page.getByRole('button',{name:'Delete imported contacts',exact:true}).click();
   expect(deletes).toBe(0);
   await page.getByRole('button',{name:'Delete all imported contacts',exact:true}).click();
