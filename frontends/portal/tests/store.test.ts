@@ -38,7 +38,10 @@ function mockedFetch(extra: (url: URL, init: RequestInit) => any = () => undefin
       else if (url.pathname === '/i18n/locales') value = { locales: [{ code: 'en', name: 'English', direction: 'ltr' }] };
       else if (url.pathname.startsWith('/i18n/bundle/')) value = { catalog: { messages: {}, direction: 'ltr' }, games: {} };
       else if (url.pathname === '/storage/capabilities') value = { pagination: false };
-      else if (url.pathname === '/auth/config') value = {};
+      else if (url.pathname === '/auth/config') value = {
+        google_client_id: '', google_redirect_origins: [], oauth_providers: [],
+        email_login_enabled: false, phone_login_enabled: false, phone_call_enabled: false,
+      };
       else if (/^\/users\/[^/]+$/.test(url.pathname)) value = { id: 'alice', token_balance: 100 };
       else value = [];
     }
@@ -282,7 +285,7 @@ test('public gateway timeouts leave independent catalog reads available', async 
     if (url.pathname === '/storage/capabilities') return {pagination:true,catalog_carousels:true};
     if (url.pathname === '/auth/config') {
       if (++authAttempts === 1) throw new ApiError(504,'Gateway Timeout');
-      return {};
+      return undefined;
     }
     if (url.pathname === '/v2/games/carousels') {
       if (++manifestAttempts <= 2) throw new ApiError(504,'Gateway Timeout');
@@ -1664,6 +1667,9 @@ for (const [gameId, visibility] of [
   ['shared-board-hidden-rules', {all_state_public: false, pass_and_play_handoff: false}],
 ] as const) test(`${gameId} matches skip handoff at opening, on turns and after restart`, async () => {
   browserStorage(true);
+  // Restarts must share saved turns only within this case, even if a
+  // previous store is still checkpointing its last turn.
+  const base = `https://handoff-${gameId}.test`;
   const fixture = { ...JSON.parse(readFileSync(new URL('../src/core/bundled-tictactoe.json', import.meta.url), 'utf8')), id: gameId, ...visibility };
   const restore = mockedFetch(url => url.pathname.startsWith(`/games/${gameId}`) ? fixture : undefined);
   try {
@@ -1673,16 +1679,16 @@ for (const [gameId, visibility] of [
       calls.push(args[1]);
       return runtime(...args);
     });
-    await store.bootstrap('https://local.test');
+    await store.bootstrap(base);
     await store.actions.startPractice(gameId, { humans: 2, computers: 0 });
     assert.equal(store.getSnapshot().selectedMatch!.awaitingHandoff, false);
     assert.equal(store.actions.presentationMessage().acting_for_player_index, 0);
     await store.actions.submitMove({ cell: 0 }); const id = store.getSnapshot().selectedMatch!.id;
     assert.equal(store.getSnapshot().selectedMatch!.awaitingHandoff, false);
     if (!visibility.all_state_public) assert.ok(calls.includes('viewFor'));
-    const repository = new AccountRepository('https://local.test');
+    const repository = new AccountRepository(base);
     await repository.mutate('visitor', data => { data.local[id].awaitingHandoff = true; });
-    const restarted = new PortalStore(testRuntime()); await restarted.bootstrap('https://local.test');
+    const restarted = new PortalStore(testRuntime()); await restarted.bootstrap(base);
     assert.equal(restarted.getSnapshot().selectedMatch!.awaitingHandoff, false);
     assert.equal(restarted.actions.presentationMessage().acting_for_player_index, 1);
     await restarted.actions.replay(1); await restarted.actions.replay(null);
