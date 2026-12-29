@@ -124,9 +124,10 @@ class GameValidationRate:
             raise validation_busy(rule, 503, "Server is busy with live play or CPU work. Retry later.", delay)
         with self.lock:
             # Keep public reducer probes from spending local authoring credit.
-            # Each budget allows 20 starts per minute with a burst of three.
+            # Public probes get 20 starts per minute and local authoring gets
+            # 60. Both retain a burst of three after the pressure checks.
             key = "public_reducer_probe" if public_probe else "game_validation"
-            delay = self.buckets.retry_after(key, rate=1, capacity=9, cost=3)
+            delay = self.buckets.retry_after(key, rate=1 if public_probe else 3, capacity=9, cost=3)
         if delay:
             raise validation_busy("validation_rate", 429, "Game validation rate limit reached. Retry later.",
                                   math.ceil(delay))

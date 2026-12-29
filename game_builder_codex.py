@@ -22,8 +22,8 @@ IDLE_SECONDS = 240
 CATALOG_SECONDS = 900
 LONG_SAME_DEVICE_REVIEW_SECONDS = 2400
 LONG_FIXED_ONLINE_REVIEW_SECONDS = 2400
-EDIT_SECONDS = 1800
-CREATION_SECONDS = 2 * 60 * 60
+EDIT_SECONDS = 40 * 60
+CREATION_SECONDS = 3 * 60 * 60
 REVIEW_SECONDS = 180
 WORKSPACE = "/run/buildplay-work"
 
@@ -246,7 +246,7 @@ class Session:
                 return text
             if security_review and creation_deadline is not None:
                 # Host-only guided play may run between review turns. Preserve
-                # the reviewer's own time budget inside the shared creation hour.
+                # the reviewer's own time budget inside the shared creation deadline.
                 deadline = min(creation_deadline, deadline + (time.monotonic() - host_start))
             turn_effort = effort
             if isinstance(following, ReviewTurn):

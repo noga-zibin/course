@@ -775,7 +775,7 @@ class Published(Exception):
 
 
 class CreationExpired(Exception):
-    """Stop nested authoring and specialist retries when the shared hour expires."""
+    """Stop nested authoring and specialist retries at the shared deadline."""
 
 
 class ReviewFailed(Exception):
@@ -2293,7 +2293,9 @@ class BuildAgent:
                 return {"outcome": "incomplete", "message": "The build ended before the game was published."}
             return reply
         except CreationExpired:
-            raise BuildError("The new game reached its two-hour authoring limit before publication.") from None
+            raise BuildError(
+                f"The new game reached its {CREATION_SECONDS // 3600}-hour authoring limit before publication."
+            ) from None
         except ReviewFailed as exc:
             raise BuildError("Build validation still found problems: " + str(exc)[:1500]) from None
         except Published:

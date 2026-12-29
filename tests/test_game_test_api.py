@@ -56,8 +56,10 @@ def test_authoring_retries_share_rate_and_cpu_budget(api, monkeypatch):
     rate = api.client.app.state.game_validation_rate
     now = 0
     cpu = {"process_cpu_percent": 80, "machine_cpu_percent": 0}
+    pressure = False
     monkeypatch.setattr(rate.buckets, "clock", lambda: now)
     monkeypatch.setattr(rate, "cpu_usage", lambda: cpu)
+    monkeypatch.setattr(rate, "cpu_pressure", lambda: pressure)
     play_path = "/game-test/play"
     candidate = {"submission_id": "missing"}
 
@@ -67,18 +69,22 @@ def test_authoring_retries_share_rate_and_cpu_budget(api, monkeypatch):
     assert overloaded.headers["X-BuildPlay-Busy"] == "1"
 
     cpu["process_cpu_percent"] = 10
+    pressure = True
+    assert api.builder.post(play_path, json=candidate).status_code == 503
+
+    pressure = False
     for _ in range(3):
         assert api.builder.post(play_path, json=candidate).status_code == 404
     javascript = "/game-test/javascript"
     limited = api.builder.post(javascript, json={"source": "1 + 1"})
     assert limited.status_code == 429
-    assert limited.headers["Retry-After"] == "3"
+    assert limited.headers["Retry-After"] == "1"
     assert limited.headers["X-BuildPlay-Busy"] == "1"
     assert limited.headers["Cache-Control"] == "private, no-store"
 
-    now += 2
+    now += 0.5
     assert api.builder.post(play_path, json=candidate).headers["Retry-After"] == "1"
-    now += 1
+    now += 0.5
     assert api.builder.post(javascript, json={"source": "1 + 1"}).json() == {"ok": True, "result": 2}
     assert api.builder.post(play_path, json=candidate).status_code == 429
 
