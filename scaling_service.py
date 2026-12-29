@@ -429,7 +429,7 @@ class ScalablePlatform(GamePlatform):
             game
             and game.server_code
             and match.status == "ongoing"
-            and len(match.active_human_user_ids) == 1
+            and (match.tournament_bots or len(match.active_human_user_ids) == 1)
             and match.turn_of_player_indices
             and any(
                 match.seats[i].kind == "computer" for i in match.turn_of_player_indices

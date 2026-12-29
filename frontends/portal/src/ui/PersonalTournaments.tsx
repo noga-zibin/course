@@ -128,7 +128,7 @@ export type PersonalTournaments = ReturnType<typeof usePersonalTournaments>;
 
 const matchResults:Record<string,string>={
   win:'Finished', finished:'Finished', draw:'Draw', timed_out:'Time expired',
-  player_left:'Resigned', missing:'Match unavailable', no_show:'Missed check-in',
+  tournament_cancelled:'Tournament cancelled', player_left:'Resigned', missing:'Match unavailable', no_show:'Missed check-in',
 };
 
 function timestamp(iso?:string|null) {return iso?Date.parse(iso):Infinity;}

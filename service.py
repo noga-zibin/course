@@ -5011,7 +5011,7 @@ class GamePlatform:
                     }
                 )
             else:
-                number = player_id.rsplit("-", 1)[-1]
+                number = seat.player_index + 1 if match.tournament_bots else player_id.rsplit("-", 1)[-1]
                 players.append(
                     {
                         "id": player_id,
@@ -5026,6 +5026,7 @@ class GamePlatform:
             "players": players,
             "pot": match.token_pot if pot is None else pot,
             "move_count": len(match.moves),
+            **({"computer_difficulty": "medium"} if match.tournament_bots else {}),
         }
 
     def _call_seed(self, match: Match) -> int:
@@ -5362,12 +5363,12 @@ class GamePlatform:
         outcome = result.get("outcome")
         if outcome is None:
             return None
-        if outcome["kind"] == "win":
-            return {"kind": "win", "winner_indices": [
-                match.seat_of_player_id(player_id).player_index
-                for player_id in outcome["winner_ids"]
-            ]}
-        return {"kind": outcome["kind"]}
+        resolved: dict[str, JsonValue] = {"kind": outcome["kind"]}
+        for source, target in (("winner_ids", "winner_indices"), ("ranked_ids", "ranked_indices")):
+            if source in outcome:
+                resolved[target] = [match.seat_of_player_id(player_id).player_index
+                                    for player_id in outcome[source]]
+        return resolved
 
     def _pay_logic_result(
         self, match: Match, result: dict[str, Any], *,
@@ -5524,7 +5525,7 @@ class GamePlatform:
             or not game.is_declarative
             or not game.server_code
             or match.status != "ongoing"
-            or len(match.active_human_user_ids) != 1
+            or (not match.tournament_bots and len(match.active_human_user_ids) != 1)
             or not match.turn_of_player_indices
             or not any(
                 match.seats[index].kind == "computer"
@@ -5566,7 +5567,8 @@ class GamePlatform:
             if match is not None:
                 match = self._enforce_clock(match)
                 match = self._rekey_seed(match)
-            if match is None or match.status != "ongoing" or len(match.active_human_user_ids) != 1:
+            if (match is None or match.status != "ongoing"
+                    or (not match.tournament_bots and len(match.active_human_user_ids) != 1)):
                 return
             game = self._store.get_game_version(match.game_id, match.game_version)
             if game is None or not game.server_code:
@@ -5647,6 +5649,7 @@ class GamePlatform:
                     mover_seat=seat,
                     move=move,
                     made_by_user_id="",
+                    move_received_at=self._clock() if current.tournament_bots and current.player_turn_starts else None,
                 )
                 self._notify_after_move(
                     before=before, saved=current, mover_user_id=""
@@ -5995,6 +5998,10 @@ class GamePlatform:
         """Apply the complete quoted result once, without creating a bot."""
         if preview.get("move_count", len(match.moves)) != len(match.moves):
             raise ConflictError("the match changed since this leave was previewed")
+        if match.tournament_bots:
+            saved = self._tournament_forfeit(match, {seat.player_index}, "player_left")
+            self._notify_leave(saved, caller_id=caller_id)
+            return saved
         if match.tournament_id:
             remaining = [player.player_index for player in match.seats
                          if player.active and player.player_index != seat.player_index]
@@ -7248,7 +7255,7 @@ class GamePlatform:
                 seat = next((seat for seat in match.seats if mover is not None
                              and seat.player_index == mover.player_index), None)
                 if seat is not None and seat.kind == "computer":
-                    number = match.player_id_of(seat).rsplit("-", 1)[-1]
+                    number = seat.player_index + 1 if match.tournament_bots else match.player_id_of(seat).rsplit("-", 1)[-1]
                     name = i18n.translate("ui.match.computer_name", locale, number=number)
                 else:
                     name = i18n.translate("notify.opponent", locale)
@@ -8019,9 +8026,8 @@ class GamePlatform:
         """End unsupported legacy rosters or expired speed matches once.
 
         Checked on reads and moves under the lock (a transaction in query mode).
-        Neither leaving nor timing out can introduce a computer opponent.
         """
-        if (match.status == "ongoing" and match.num_computer_opponents
+        if (not match.tournament_bots and match.status == "ongoing" and match.num_computer_opponents
                 and len(match.active_human_user_ids) != 1):
             payouts = self._settle_pot(
                 match.token_pot, dict(match.token_payouts or {}),
@@ -8043,7 +8049,7 @@ class GamePlatform:
             late = [seat for seat in match.seats if seat.player_index not in match.ready_player_indices]
         else:
             late = [seat for seat in match.seats
-                    if seat.player_index in turn and seat.kind == "human"
+                    if seat.player_index in turn and seat.kind == "human" and seat.active
                     and (not match.player_turn_starts or match.player_turn_deadline(seat.player_index) == deadline)]
         timeouts = tuple(
             SeatTimeout(player_index=seat.player_index, user_id=seat.user_id, at=deadline)
@@ -8051,6 +8057,13 @@ class GamePlatform:
             if seat.user_id is not None
         )
         updated = replace(match, timeouts=(*match.timeouts, *timeouts))
+        if match.tournament_bots and not check_in:
+            saved = self._tournament_forfeit(updated, {seat.player_index for seat in late}, "timed_out")
+            if saved.status == "over":
+                self._notify_match_event(
+                    "notify.match_over", match=saved, recipient_ids=match.human_user_ids, tag_suffix="over",
+                )
+            return saved
         # Timeouts never turn a multiplayer seat into a bot. Settle the
         # outstanding pot before ending; repeated reads cannot pay twice.
         # The players who let the clock run out get nothing: the pot goes to
@@ -8076,6 +8089,28 @@ class GamePlatform:
             recipient_ids=[*saved.human_user_ids, *(t.user_id for t in saved.timeouts)],
             tag_suffix="over",
         )
+        return saved
+
+    def _tournament_forfeit(self, match: Match, indices: set[int], reason: Literal["timed_out", "player_left"]) -> Match:
+        remaining = [seat.player_index for seat in match.seats
+                     if seat.kind == "human" and seat.active and seat.player_index not in indices]
+        if len(remaining) <= 1:
+            return self._save(replace(
+                match, status="over", end_reason=reason, turn_of_player_indices=None, pending_leave=None,
+                seats=tuple(replace(seat, active=False) if seat.player_index in indices else seat
+                            for seat in match.seats),
+                outcome={"kind": "win", "winner_indices": remaining} if remaining else {"kind": "draw"},
+            ))
+        saved = self._save(replace(
+            match, pending_leave=None,
+            removed_user_ids=match.removed_user_ids | {
+                seat.user_id for seat in match.seats if seat.player_index in indices and seat.user_id
+            },
+            seats=tuple(replace(seat, kind="computer", user_id=None) if seat.player_index in indices else seat
+                        for seat in match.seats),
+        ))
+        if not getattr(self._store, "scalable", False):
+            self._schedule_computer_moves(saved)
         return saved
 
     def _ended_by_timeout(self, match: Match, late: set[int]) -> Match:
@@ -8126,7 +8161,7 @@ class GamePlatform:
     def _update_match_ratings(
         self, match: Match, payout_order: dict[int, int | Fraction] | None,
     ) -> None:
-        if match.vacant_random_seats:
+        if match.vacant_random_seats or (match.tournament_bots and match.num_computer_opponents):
             return
         if match.end_reason == "timed_out" and not self._enough_mission_moves(match):
             return

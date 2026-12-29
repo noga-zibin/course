@@ -2234,11 +2234,25 @@ def test_private_media_survives_migration_and_new_worker(store, tmp_path):
     assert cold.raw_get(cold.ref("storage_usage", owner))["media_bytes"] == len(new) + len(data)
 
 
+@pytest.fixture
+def legacy_tournament_format(monkeypatch):
+    from game_platform import tournament
+
+    create = tournament.new_edition
+
+    def new_edition(*args, **kwargs):
+        row = create(*args, **kwargs)
+        row.pop("medium_bots")
+        return row
+
+    monkeypatch.setattr(tournament, "new_edition", new_edition)
+
+
 @pytest.mark.parametrize("mode", [
     "default", "increment", "delay", "simultaneous", "one-no-show", "both-no-show",
     "resign", "missing-game", "missing-game-resume", "zero-move",
 ])
-def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch, mode, caplog):
+def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch, mode, caplog, legacy_tournament_format):
     """Use a two-place edition to exercise the entire paid flow in one round."""
     import datetime as dt
 
@@ -2534,7 +2548,7 @@ def test_tournament_entry_clock_bracket_and_private_prize(store, monkeypatch, mo
     assert len(api.client.get(chat, headers=headers).json()["items"]) == 1
 
 
-def test_four_player_tournament_advances_table_winners_and_awards_the_final(store, monkeypatch):
+def test_four_player_tournament_advances_table_winners_and_awards_the_final(store, monkeypatch, legacy_tournament_format):
     import datetime as dt
     from typing import cast
 
@@ -2938,7 +2952,7 @@ def test_review_accounts_can_enter_the_regular_bracket_and_legacy_entries_are_pr
     assert updated["capacity"] == tournament.MAX_ENTRANTS
 
 
-def test_regular_tournament_notice_late_entry_and_token_payout(store, monkeypatch):
+def test_regular_tournament_notice_late_entry_and_token_payout(store, monkeypatch, legacy_tournament_format):
     import datetime as dt
     from typing import cast
 
@@ -3185,3 +3199,84 @@ def test_regular_tournament_notice_late_entry_and_token_payout(store, monkeypatc
     assert tournament.approve(platform, edition) == {"awarded": True}
     upcoming = api.ok("GET", path, params={"tier": "regular"})
     assert upcoming["can_enter"] and "id" not in upcoming and upcoming["entry_tokens"] == 400
+
+
+@pytest.mark.parametrize("size", [2, 4])
+def test_tournament_bots_keep_the_server_authoritative(store, monkeypatch, size):
+    import datetime as dt
+    from typing import cast
+
+    from fastapi import FastAPI
+    from pydantic import JsonValue
+
+    from game_platform import tournament
+    from game_platform.app_content import TournamentSettings
+    from game_platform.match_timing import MatchTiming
+    from game_platform.models import GameRules
+    from game_platform.tests.helpers import ECHO_SERVER_CODE, TEST_DECLARATIVE_UI, TEST_GAME_SCHEMAS
+
+    api = api_for(store)
+    platform: ScalablePlatform = cast(FastAPI, api.client.app).state.platform
+    now = dt.datetime(2026, 12, 25, 17, tzinfo=dt.UTC)
+    monkeypatch.setattr(platform, "_clock", lambda: now)
+    monkeypatch.setattr(platform, "_wake_after", lambda _: None)
+    code = ECHO_SERVER_CODE.replace(
+        "if (m.payouts) result.payouts = m.payouts;",
+        """if (turn === null) {
+          const ranked = [playerId, ...ctx.players.map(p => p.id).filter(id => id !== playerId)];
+          result.outcome = {kind: 'win', winner_ids: [playerId], ranked_ids: ranked};
+        }
+        if (m.payouts) result.payouts = m.payouts;""",
+    ).replace(
+        "if (ctx.move_count >= 25)",
+        """if (ctx.computer_difficulty === 'medium') {
+          const human = ctx.players.findIndex(p => p.kind === 'human' && p.active);
+          return {turn_indices: [human]};
+        }
+        if (ctx.move_count >= 25)""",
+    )
+    game = platform.create_game(
+        name=f"Tournament fixture for {size} seats", description="",
+        rules=GameRules(allowed_player_counts=(size,), allows_join_mid_match=False, allows_leave_mid_match=False),
+        code="<div></div>", game_schemas=dict[str, JsonValue](TEST_GAME_SCHEMAS),
+        import_package={"declarative_ui": TEST_DECLARATIVE_UI}, server_code=code,
+    )
+    entrants = [api.new_user(f"Player {index}") for index in range(size)]
+    row = tournament.new_edition(game, game.game_code, "regular", TournamentSettings(), MatchTiming())
+    # In the two-seat case the assigned opponent fails to check in. In the
+    # four-seat case one no-show and two mid-game forfeits leave one survivor.
+    pair = tournament.pairing(*entrants)
+    row["rounds"].append({"start": now, "pairs": [pair]})
+    with store.atomic():
+        tournament.start_match(platform, row, pair, 0)
+    record, = pair["matches"]
+    record["ready"] = entrants[:-1]
+    now = record["ready_by"]
+    with store.atomic():
+        assert tournament.start_checked_in_match(platform, row, store.get_match(record["id"]), record)
+    match = store.get_match(record["id"])
+    assert match and match.effective_match_kind == "multiplayer"
+    assert match.active_human_user_ids == tuple(entrants[:-1])
+    assert match.seats[-1].kind == "computer"
+    assert match.seats[-1].logic_player_id == f"{match.id}:seat:{size - 1}"
+    platform.make_move(caller_id=entrants[0], match_id=match.id, expected_move_count=0,
+                       move={"turn_indices": [size - 1]})
+    now += dt.timedelta(seconds=2)
+    platform.run_due_jobs()
+    match = store.get_match(match.id)
+    assert match and len(match.moves) == 2 and match.turn_of_player_indices == {0}
+    if size == 2:
+        platform.make_move(caller_id=entrants[0], match_id=match.id, expected_move_count=2, move={})
+    else:
+        platform.leave_match(caller_id=entrants[1], match_id=match.id)
+        match = store.get_match(match.id)
+        assert match and match.status == "ongoing" and match.seats[1].kind == "computer"
+        platform.make_move(caller_id=entrants[0], match_id=match.id, expected_move_count=2,
+                           move={"turn_indices": [2]})
+        now += dt.timedelta(seconds=61)
+        platform.run_due_jobs()
+    match = store.get_match(match.id)
+    assert match and match.status == "over"
+    assert tournament.resolve_bot_table(pair, record, match, 1 if size == 2 else 2, False)
+    assert pair["advancing"] == entrants[:1]
+    assert record["no_shows"] == entrants[-1:]

@@ -22,7 +22,7 @@ MatchStatus = Literal["waiting_for_players", "ongoing", "over"]
 MatchKind = Literal["computer", "pass_and_play", "multiplayer"]
 SeatKind = Literal["human", "computer"]
 # "timed_out": a speed match ended because a player ran out of time to move.
-EndReason = Literal["finished", "player_left", "timed_out", "solo_computers_only", "rematch_declined"]
+EndReason = Literal["finished", "player_left", "timed_out", "solo_computers_only", "rematch_declined", "tournament_cancelled"]
 
 
 LinkedAccountKind = Literal["review", "google", "phone", "email", "instagram", "facebook", "apple", "microsoft", "github", "x", "discord", "tiktok", "linkedin", "wechat"]
@@ -813,6 +813,7 @@ class Match:
     # Community seats belong to a stable bucket of accounts, with no roster or host.
     community_match: bool = False
     tournament_id: str | None = None
+    tournament_bots: bool = False
     cloud_revision: int = 0
     # Owner-only, portable save for the two single-account modes. It contains
     # the local rules state and full replay, including turns made while offline.
@@ -845,6 +846,8 @@ class Match:
     def effective_match_kind(self) -> MatchKind:
         # A legacy or malformed computer roster must never become public just
         # because it still carries an old multiplayer/default discriminator.
+        if self.tournament_bots and self.tournament_id:
+            return "multiplayer"
         return "computer" if self.num_computer_opponents else self.match_kind or "multiplayer"
 
     def held_seats(self) -> int:
@@ -882,7 +885,8 @@ class Match:
         match where a human has the turn (computers never time out)."""
         if self.status == "ongoing" and self.player_turn_starts:
             return min((deadline for i in self.turn_of_player_indices or ()
-                        if (deadline := self.player_turn_deadline(i)) is not None), default=None)
+                        if self.seats[i].kind == "human" and self.seats[i].active
+                        and (deadline := self.player_turn_deadline(i)) is not None), default=None)
         if (
             self.turn_seconds is None
             or self.turn_started_at is None
