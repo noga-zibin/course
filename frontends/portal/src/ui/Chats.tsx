@@ -709,9 +709,9 @@ function Thread({onPreview,onPageBack,matchReactionId,shared,removeShared,reveal
       {!!Object.keys(communication?.peers??{}).length&&<Copy small muted>{copyText('Random opponents must both agree to messages, attachments and calls.')}</Copy>}
       {Object.entries(room.members).map(([id,label])=>{
         const blocked=communication?.blocked_by_you?.includes(id)??false;
-        return <Row key={id}>
+        return <Row key={id} testID="chat-participant">
         <PlayerIdentity presence={id} profile={profileFor(id)} label={profileFor(id)?.display_name||label}
-          style={{flex:1,minWidth:116}}/>
+          style={windowWidth<480?{width:'100%'}:{flex:1,minWidth:116}}/>
         {communication&&id in communication.peers&&consentButton(id,communication.peers[id])}
         {id!==me&&<SafetyReport reference={room.id} player={id}/>}
         {id!==me&&<Button compact secondary disabled={!communication||!p.network||blockAction.pending}

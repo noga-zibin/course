@@ -527,8 +527,8 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
     await expect(firstPlayer.getByRole('button',{name:'Cell 9',exact:true})).toBeInViewport({ratio:1});
     await firstPlayer.screenshot({path:info.outputPath('match-menu-opening-turn.png')});
     if(!hostStarts){
-      await guestPage.getByRole('button',{name:'Cell 1',exact:true}).click();
-      await expectPaintedMarks(page,1);
+      await guestPage.getByRole('button',{name:'Cell 1',exact:true}).click()
+        .then(()=>Promise.all([expectPaintedMarks(guestPage,1),expectPaintedMarks(page,1)]));
     }
     const matchUrl=page.url();
     await page.setViewportSize({width:260,height:667});
@@ -624,8 +624,8 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
     publishChatChange?.();
     await expect(composer).toHaveValue('');
     await expect(chat.getByText('Playing with chat open',{exact:true})).toBeInViewport({ratio:1});
-    await board.getByRole('button',{name:hostStarts?'Cell 1':'Cell 2',exact:true}).click();
-    await expectPaintedMarks(page,hostStarts?1:2);
+    await board.getByRole('button',{name:hostStarts?'Cell 1':'Cell 2',exact:true}).click()
+      .then(()=>expectPaintedMarks(page,hostStarts?1:2));
     await expect(composer).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath('tablet-match-chat.png')});
     await bar.getByRole('button',{name:'Close',exact:true}).click();
@@ -641,6 +641,17 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
     await page.screenshot({path:info.outputPath('reopened-match-chat.png')});
     await bar.getByRole('button',{name:guest.display_name,exact:true}).click();
     const options=page.getByRole('dialog',{name:guest.display_name,exact:true});
+    const participant=options.getByTestId('chat-participant').filter({hasText:guest.display_name});
+    const participantName=participant.getByText(guest.display_name,{exact:true});
+    const report=participant.getByRole('button',{name:'Report abuse',exact:true});
+    await showFully(participant);
+    await expect(participantName).toBeInViewport({ratio:1});
+    const nameBox=(await participantName.boundingBox())!;
+    for(const action of [report,participant.getByRole('button',{name:'Block',exact:true})]){
+      await expect(action).toBeInViewport({ratio:1});
+      expect((await action.boundingBox())!.y).toBeGreaterThanOrEqual(nameBox.y+nameBox.height);
+    }
+    await page.screenshot({path:info.outputPath('match-chat-participant-actions.png')});
     await options.getByRole('button',{name:'Chats',exact:true}).click()
       .then(()=>chat.getByRole('button',{name:'New chat',exact:true}).waitFor());
     await expect(chat.getByTestId('reaction-picker')).toHaveCount(0);
