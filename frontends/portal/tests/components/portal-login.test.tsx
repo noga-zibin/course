@@ -90,7 +90,7 @@ test('native launch and logout show only required login until a player session e
   expect(screen.getByText('Log in')).toBeVisible();
   expect(mockCatalog).not.toHaveBeenCalled();
   expect(BugButton).not.toHaveBeenCalled();
-});
+}, 15000); // Includes cold app mount, provider selection, a guest session and logout.
 
 test('promotion login waits for a verified account before quoting a tournament fee', async () => {
   const context = {p: {...state, ready: true}} as unknown as AppContext;

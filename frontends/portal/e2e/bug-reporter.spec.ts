@@ -125,6 +125,8 @@ test.describe('HTTP error reporting with an active service worker',()=>{
     await page.goto('/portal').then(()=>expect(guest).toBeInViewport({ratio:1}));
     await page.screenshot({path:info.outputPath('worker-report-before-consent.png')});
     await expect(page.locator('#site-bug-button')).toHaveCount(0);
+    // Let the worker finish precaching before checking that it controls this tab.
+    await page.evaluate(async()=>{await navigator.serviceWorker.ready;});
     await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
     const missing='/missing-automatic-http-fixture';
     const workerResponse=page.waitForResponse(response=>new URL(response.url()).pathname===missing&&response.fromServiceWorker());

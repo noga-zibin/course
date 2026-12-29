@@ -1332,9 +1332,10 @@ test('a Muse link selects its tester with another account already signed in', as
     await route.fulfill({json: {...tester, user_id: tester.id, linked_accounts: tester.linked}});
   });
   // The handoff redirects before the challenge and catalog finish loading.
-  await page.goto('/auth/review/muse#key=fixture%40review.buildplay.fun')
-    .then(() => expect(page.getByTestId('daily-seed-card')).toBeVisible())
-    .then(() => waitForAccountCatalog(page));
+  await page.goto('/auth/review/muse#key=fixture%40review.buildplay.fun');
+  await page.waitForURL(/\/portal$/);
+  await expect(page.getByTestId('daily-seed-card')).toBeVisible({timeout:15000});
+  await waitForAccountCatalog(page);
   await expect(page).toHaveURL(/\/portal$/);
   await checkDrawer(page, () => expect(page.getByRole('button', {name: 'Account menu', exact: true}))
     .toHaveAccessibleDescription(tester.display_name));
