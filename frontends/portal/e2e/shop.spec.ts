@@ -356,7 +356,7 @@ test('shop backgrounds preview safely and saved looks survive reload before expl
   await expect(page.getByTestId('store-preview').getByTestId('profile-backdrop-image').locator('img')).toHaveAttribute('src',/woodland\.png/);
   expect(applied).toBe(1);
   const accountDialog=page.getByRole('dialog',{name:'Account menu',exact:true});
-  const accountBalance=accountDialog.getByText('Guest account · 425 tokens',{exact:true});
+  const accountBalance=accountDialog.getByRole('button',{name:/^Guest account · 425 tokens ·/});
   await page.getByRole('button',{name:'Account menu',exact:true}).click().then(()=>expect(accountBalance).toBeVisible());
   await expect(accountBalance).toBeInViewport({ratio:1});
   await expect(accountDialog.getByTestId('profile-backdrop-image').locator('img')).toHaveAttribute('src',/woodland\.png/);

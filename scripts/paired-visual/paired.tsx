@@ -297,6 +297,10 @@ export default function Paired(){
           await activate('Email');
           await waitForLayout(()=>registered('Email',''),'email login form');
         }
+        if(state==='platform-edge-unlink'){
+          await activate('account-logins-toggle');
+          await waitForLayout(()=>buttonReady('Link a verified login'),'expanded linked logins');
+        }
         if(state==='platform-edge-region'||key==='signin+Phone number'){
           await activate('More options');
           await waitForLayout(()=>buttonReady('Phone number'),'phone login option');

@@ -10,7 +10,7 @@ async function profile(request:APIRequestContext,user:any){
 
 async function expectBalance(page:Page,amount:number,visit:string){
   await page.getByTestId('toolbar-account').click();
-  const balance=page.getByRole('dialog').getByText(new RegExp(' · '+amount+' tokens$'));
+  const balance=page.getByTestId('account-logins-toggle').getByText(amount+' tokens',{exact:true});
   await expect(balance).toBeVisible();
   // Finish loading the profile before closing it and starting another
   // navigation. A balance alone can still be visible after an image failed.

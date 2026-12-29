@@ -337,6 +337,10 @@ for(const [mode,text] of Object.entries({
         await expect(picker.getByRole('button',{name:'Current picture',exact:true})).toBeInViewport({ratio:1});
       });
       await page.screenshot({path:info.outputPath('linked-account-pictures.png')});
+      const logins=page.getByTestId('account-logins-toggle');
+      await expect(logins).toHaveAttribute('aria-expanded','false');
+      await logins.click();
+      await expect(logins).toHaveAttribute('aria-expanded','true');
     }else{
       await page.goto('/portal?visual-case=platform-edge-'+mode);
     }

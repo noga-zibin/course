@@ -119,6 +119,8 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
   const epoch=current.current.epoch;
   const [avatarPickerEpoch,setAvatarPickerEpoch]=useState<number|null>(null);
   const avatarPickerOpen=visible&&avatarPickerEpoch===epoch;
+  const [loginsEpoch,setLoginsEpoch]=useState<number|null>(null);
+  const loginsOpen=visible&&loginsEpoch===epoch;
   useEffect(()=>{++revision.current;setMethod('');setName(p.account?.display_name||'');setIdentifier('');setVerification('');setCode('');setError('');setCodeRequestError('');setConfirmDeletion(false);setConfirmLink(null);setApprovedLink(null);setPrivacy(false);setMagicSent(false);},[visible,scope]);
   const [success,setSuccess]=useState<{message:string;unlinked?:boolean}>();
   const savedLinks=p.account?.linked??p.account?.linked_accounts;
@@ -349,7 +351,18 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
       <Button secondary disabled={deciding||!p.network} onPress={()=>choose('switch')}>{copyText('Sign out and switch accounts')}</Button>
     </Dialog>;
   }
-  const linkLogin=<Button secondary disabled={deciding} onPress={()=>{
+  const toggleLogins=()=>{
+    setLoginsEpoch(loginsOpen?null:epoch);
+    if(loginsOpen){
+      setConfirmLink(null);
+      if(allowed){
+        // A provider callback must not complete a form the player closed.
+        chooseMethod('');
+        setApprovedLink(null);
+      }
+    }
+  };
+  const linkLogin=<Button secondary icon={<NavigationGlyph kind="plus" size={18}/>} disabled={deciding} onPress={()=>{
     setUnlink(null);setError('');setSuccess(undefined);setConfirmLink(epoch);
   }}>{copyText('Link a verified login')}</Button>;
   if(p.account&&unlink?.epoch===epoch){
@@ -416,26 +429,16 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
     {more&&secondaryProviders.map(providerButton)}
     {more&&phoneEnabled&&<Choices label={methodLabel} value="" options={[{value:'phone',label:t('ui.auth.phone','Phone number')}]} onChange={chooseMethod}/>}
   </View>;
-  // Keep the same native modal open when logout switches it to required login.
-  return <Dialog key={Platform.OS==='web'&&required?'required-login':'account'} visible={visible} instant={required} onShow={()=>setShown(true)} scrollRef={loginScroll}
-    webPage={loginPage}
-    beforeBody={loginPage ? <div data-testid="login-actions" style={{width:'100%',maxWidth:400,margin:'0 auto',display:'grid',gap:10,gridTemplateColumns:'minmax(0,1fr)'}}>
-      {languageSelector}
-      {loginMethods}
-    </div> : null}
-    headerAction={required&&<Pressable accessibilityRole="button" accessibilityLabel={bugButtonLabel()}
-      testID="bug-report-button" onPress={openBugReport}
-      style={({pressed,focused}:any)=>({width:44,height:44,alignItems:'center',justifyContent:'center',borderRadius:8,
-        outlineStyle:'solid',outlineWidth:0,backgroundColor:pressed?'#465572':focused?'#ffffff1a':'transparent'})}><BugGlyph/></Pressable>}
-    title={pageLabels.account(!!p.account)} onClose={required?undefined:close}>
-    {buildCheck&&<Copy small muted testID="login-build">{'BuildPlay · '+buildCheck.hash+(buildCheck.current?' ✓':' ↻')}</Copy>}
-    {(error||loginError)&&<Notice error>{error||loginError}</Notice>}
-    {!loginPage&&languageSelector}
-    {verifiedOnly&&<Copy>{copyText('Sign in to see if you qualify for a free tournament entry under the one-time Facebook promotion.')}</Copy>}
+  const loginsLabel=t('ui.auth.linked_logins','Linked logins');
+  const accountStatus=linked.length?copyText('Verified account'):copyText('Guest account');
+  const balance=tokenCountLabel(p.profile?.token_balance??0);
+  const accountSummary=accountStatus+' · '+balance;
+  const loginControls=<>
     {p.account&&!sharedReview&&<>
+      {!hasVerifiedLogin&&<Copy muted>{copyText('Verified login methods are unavailable right now.')}</Copy>}
       {success&&<Notice>{success.message}</Notice>}
       {hasVerifiedLogin&&!allowed&&(confirmLink===epoch
-        ? <Card testID="confirm-login-link">
+        ? <View testID="confirm-login-link" style={{gap:14}}>
             <Title small>{copyText('Link this login to your current account?')}</Title>
             <Copy>{copyText('All linked login methods open the same BuildPlay account, with the same profile, matches and tokens.')}</Copy>
             <Copy small muted>{copyText('If the other account has matches or tokens, you’ll choose whether to merge after verification.')}</Copy>
@@ -446,7 +449,7 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
               }}>{copyText('Confirm link')}</Button>
               <Button secondary onPress={()=>setConfirmLink(null)}>{copyText('Cancel')}</Button>
             </Row>
-          </Card>
+          </View>
         : <>
             {success?.unlinked&&<Copy>{copyText('To link it back, choose “Link a verified login” below and verify it again.')}</Copy>}
             {linkLogin}
@@ -495,6 +498,24 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
         {copyText('Try a different login method')}
       </Button>}
     </Animated.View>}
+  </>;
+  // Keep the same native modal open when logout switches it to required login.
+  return <Dialog key={Platform.OS==='web'&&required?'required-login':'account'} visible={visible} instant={required} onShow={()=>setShown(true)} scrollRef={loginScroll}
+    webPage={loginPage}
+    beforeBody={loginPage ? <div data-testid="login-actions" style={{width:'100%',maxWidth:400,margin:'0 auto',display:'grid',gap:10,gridTemplateColumns:'minmax(0,1fr)'}}>
+      {languageSelector}
+      {loginMethods}
+    </div> : null}
+    headerAction={required&&<Pressable accessibilityRole="button" accessibilityLabel={bugButtonLabel()}
+      testID="bug-report-button" onPress={openBugReport}
+      style={({pressed,focused}:any)=>({width:44,height:44,alignItems:'center',justifyContent:'center',borderRadius:8,
+        outlineStyle:'solid',outlineWidth:0,backgroundColor:pressed?'#465572':focused?'#ffffff1a':'transparent'})}><BugGlyph/></Pressable>}
+    title={pageLabels.account(!!p.account)} onClose={required?undefined:close}>
+    {buildCheck&&<Copy small muted testID="login-build">{'BuildPlay · '+buildCheck.hash+(buildCheck.current?' ✓':' ↻')}</Copy>}
+    {(signingIn||!loginsOpen||!allowed)&&(error||loginError)&&<Notice error>{error||loginError}</Notice>}
+    {!loginPage&&languageSelector}
+    {verifiedOnly&&<Copy>{copyText('Sign in to see if you qualify for a free tournament entry under the one-time Facebook promotion.')}</Copy>}
+    {signingIn&&loginControls}
     {p.account&&<Choices label={t('ui.theme.label','Theme')} value={p.account.theme||''} options={THEME_OPTIONS.map(item=>({value:item.value,label:item.value==='gamenight'?t('ui.theme.gamenight','Game Night'):t('ui.theme.default','Default')}))} onChange={value=>act(()=>p.actions.setTheme(value))}/>}
     {p.account&&<Card testID="account-profile-card" style={{padding:16}}>
       <ProfileBackdrop shade picture={p.profile?.background?new URL(p.profile.background,p.baseUrl).href:undefined} style={{padding:16}}>
@@ -516,35 +537,27 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
           </Row>
           <View style={{flex:narrowProfile?undefined:1,gap:4,minWidth:0}}>
             <Title small><CosmeticName color={p.profile?.name_color} effect={p.profile?.name_effect}>{p.account.display_name}</CosmeticName></Title>
-            <Copy small muted>{linked.length?copyText("Verified account"):copyText("Guest account")} · {tokenCountLabel(p.profile?.token_balance??0)}</Copy>
+            {sharedReview||required?<Copy small muted>{accountSummary}</Copy>:
+              <Pressable testID="account-logins-toggle" accessibilityRole="button"
+                accessibilityLabel={accountSummary+' · '+loginsLabel} accessibilityState={{expanded:loginsOpen}}
+                {...(Platform.OS==='web'?{'aria-expanded':loginsOpen}:{})}
+                onPress={toggleLogins}
+                style={({pressed,focused}:any)=>({minHeight:44,justifyContent:'center',borderRadius:8,
+                  backgroundColor:pressed?colors.raised:undefined,outlineColor:colors.blue,
+                  outlineStyle:'solid',outlineWidth:focused?2:0})}>
+                <Row style={{gap:4,flexWrap:'nowrap'}}>
+                  <Copy small style={{fontWeight:'600'}}>{accountStatus}</Copy>
+                  <NavigationGlyph kind={loginsOpen?'chevronUp':'chevronDown'} size={16}/>
+                </Row>
+                <Copy small muted>{balance}</Copy>
+              </Pressable>}
           </View>
         </Row>
       </ProfileBackdrop>
       {avatarPickerOpen&&<AvatarPicker key={epoch}/>}
-      <Row><Button compact secondary onPress={()=>{setProfileError('');setEditing(!editing);}}>{t('ui.auth.edit_name','Edit profile')}</Button><Button compact secondary onPress={()=>act(async()=>{await p.actions.logout();onClose();})}>{t('ui.auth.log_out','Log out')}</Button></Row>
-      {sharedReview?<Copy small>{copyText('Shared review account. Use test data only.')}</Copy>:deletion.pending?<AccountDeletionStatus onUndo={()=>act(()=>p.actions.cancelAccountDeletion())}/>:confirmDeletion?<View testID="account-deletion-confirmation" style={{gap:14}}>
-        <Title small>{copyText('Delete this account?')}</Title>
-        <Copy>{copyText('Deleting this account is permanent.')}</Copy>
-        <Copy>{copyText('Your account, profile and every match you participated in will be removed, including shared and completed matches.')}</Copy>
-        <Copy>{copyText('You can undo for 24 hours. Permanent deletion may take up to another hour.')}</Copy>
-        {!p.network&&<Copy>{copyText('Connect to the internet to update account deletion.')}</Copy>}
-        <Button danger disabled={!p.network||p.deletionUpdating} onPress={()=>act(async()=>{await p.actions.requestAccountDeletion();if(current.current.scope===scope)setConfirmDeletion(false);})}>{copyText('Confirm account deletion')}</Button>
-        <Button secondary disabled={p.deletionUpdating} onPress={()=>setConfirmDeletion(false)}>{copyText('Keep my account')}</Button>
-      </View>:<Button compact secondary danger disabled={!p.network||p.deletionUpdating} onPress={()=>setConfirmDeletion(true)}>{copyText('Request account deletion')}</Button>}
-      {editing&&<>
-        {profileError&&<Notice error>{profileError}</Notice>}
-        <Field label={t('ui.auth.display_name','Display name')} value={name} onChangeText={value=>{setName(value);setProfileError('');}} maxLength={200}/>
-        <Button disabled={!name.trim()} onPress={()=>act(async()=>{
-          await p.actions.updateProfile({display_name:name.trim()});setEditing(false);
-        },setProfileError)}>{t('ui.action.save','Save')}</Button>
-      </>}
-    </Card>}
-    {visible&&(p.account?<BuildSharingSettings key={scope} base={p.baseUrl} account={p.account} collapsible/>
-      :!enteringLogin&&<AutomaticSettings key={scope} base={p.baseUrl} account={null}/>)}
-    {p.account&&<NotificationPreferences/>}
-
-    {p.account&&!sharedReview&&<>
-      {linked.length>0&&<Card><Title small>{t('ui.auth.linked_logins','Linked logins')}</Title>
+      {loginsOpen&&!sharedReview&&!required&&<View testID="account-logins" style={{gap:14,paddingVertical:14,
+        borderColor:colors.border,borderTopWidth:1,borderBottomWidth:1}}>
+        {linked.length>0&&<Title small>{loginsLabel}</Title>}
         {[...new Set(linked.map(login=>login.kind))].map(kind=>{
           const entries=linked.filter(login=>login.kind===kind),label=providerLabels[kind]||kind;
           return <View key={kind} style={{gap:4}}>
@@ -568,9 +581,31 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
             })}
           </View>;
         })}
-      </Card>}
-      {!hasVerifiedLogin&&<Copy muted>{copyText('Verified login methods are unavailable right now.')}</Copy>}
-    </>}
+        {allowed&&error&&<Notice error>{error}</Notice>}
+        {loginControls}
+      </View>}
+      <Row><Button compact secondary onPress={()=>{setProfileError('');setEditing(!editing);}}>{t('ui.auth.edit_name','Edit profile')}</Button><Button compact secondary onPress={()=>act(async()=>{await p.actions.logout();onClose();})}>{t('ui.auth.log_out','Log out')}</Button></Row>
+      {sharedReview?<Copy small>{copyText('Shared review account. Use test data only.')}</Copy>:deletion.pending?<AccountDeletionStatus onUndo={()=>act(()=>p.actions.cancelAccountDeletion())}/>:confirmDeletion?<View testID="account-deletion-confirmation" style={{gap:14}}>
+        <Title small>{copyText('Delete this account?')}</Title>
+        <Copy>{copyText('Deleting this account is permanent.')}</Copy>
+        <Copy>{copyText('Your account, profile and every match you participated in will be removed, including shared and completed matches.')}</Copy>
+        <Copy>{copyText('You can undo for 24 hours. Permanent deletion may take up to another hour.')}</Copy>
+        {!p.network&&<Copy>{copyText('Connect to the internet to update account deletion.')}</Copy>}
+        <Button danger disabled={!p.network||p.deletionUpdating} onPress={()=>act(async()=>{await p.actions.requestAccountDeletion();if(current.current.scope===scope)setConfirmDeletion(false);})}>{copyText('Confirm account deletion')}</Button>
+        <Button secondary disabled={p.deletionUpdating} onPress={()=>setConfirmDeletion(false)}>{copyText('Keep my account')}</Button>
+      </View>:<Button compact secondary danger disabled={!p.network||p.deletionUpdating} onPress={()=>setConfirmDeletion(true)}>{copyText('Request account deletion')}</Button>}
+      {editing&&<>
+        {profileError&&<Notice error>{profileError}</Notice>}
+        <Field label={t('ui.auth.display_name','Display name')} value={name} onChangeText={value=>{setName(value);setProfileError('');}} maxLength={200}/>
+        <Button disabled={!name.trim()} onPress={()=>act(async()=>{
+          await p.actions.updateProfile({display_name:name.trim()});setEditing(false);
+        },setProfileError)}>{t('ui.action.save','Save')}</Button>
+      </>}
+    </Card>}
+    {visible&&(p.account?<BuildSharingSettings key={scope} base={p.baseUrl} account={p.account} collapsible/>
+      :!enteringLogin&&<AutomaticSettings key={scope} base={p.baseUrl} account={null}/>)}
+    {p.account&&<NotificationPreferences/>}
+
     {!enteringLogin&&!required&&(!p.account||!linked.length)&&<Copy small muted testID="verified-login-bonus">{bonusMessage}</Copy>}
     <Row>
       <Button secondary compact onPress={()=>setPrivacy(true)}>{t('ui.privacy.title','Privacy')}</Button>

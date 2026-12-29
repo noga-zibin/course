@@ -8,7 +8,7 @@ export async function expectRestoredProfile(page:Page,name:string,status:RegExp)
   const heading=profile.getByRole('heading',{name,exact:true});
   await expect(heading).toBeVisible();
   await expect(heading).toBeInViewport({ratio:1});
-  await expect(profile.getByText(status)).toBeInViewport({ratio:1});
+  await expect(profile.getByRole('button',{name:status})).toBeInViewport({ratio:1});
   await expect(page.getByTestId('portal-dialog-scroll').getByTestId('login-language')).toBeInViewport({ratio:1});
   const [card,viewport]=await Promise.all([profile.boundingBox(),page.getByTestId('portal-dialog-scroll').boundingBox()]);
   if(card && viewport && card.y+card.height>viewport.y+viewport.height){

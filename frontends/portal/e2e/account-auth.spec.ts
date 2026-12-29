@@ -351,7 +351,20 @@ test('the homepage puts language before providers and confirms guest signup',asy
   await expect(page.getByRole('button',{name:'Account to use: Use another account',exact:true})).toHaveCount(0);
 });
 
+async function expandLogins(page:Page){
+  const toggle=page.getByTestId('account-profile-card').getByTestId('account-logins-toggle');
+  await expect(toggle).toBeVisible();
+  if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded','true');
+  return page.getByTestId('account-profile-card').getByTestId('account-logins');
+}
+
 async function openLinkConfirmation(page:Page){
+  await expandLogins(page);
+  return clickLinkLogin(page);
+}
+
+async function clickLinkLogin(page:Page){
   const confirmation=page.getByTestId('confirm-login-link');
   const link=page.getByRole('button',{name:'Link a verified login',exact:true});
   await showFully(link);
@@ -442,13 +455,14 @@ for(const method of ['email','phone'] as const)test(`linking ${method} confirms 
     await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveAccessibleDescription(user.display_name));
     expect(authCalls.filter(call=>call.path.endsWith('/verify')).at(-1)?.caller).toBe(user.id);
     await selectDrawerItem(page,'account');
-    const verifiedBalance=page.getByRole('dialog').getByText(/ · 10 tokens$/);
+    const verifiedBalance=page.getByTestId('account-logins-toggle').getByText('10 tokens',{exact:true});
     await expect(verifiedBalance).toBeInViewport({ratio:1});
     await expect(page.getByRole('heading',{name:user.display_name,exact:true})).toBeInViewport({ratio:1});
     if(attempt===1){
       await page.screenshot({path:info.outputPath(`linked-${method}-verified-balance.png`)});
     }
-    const linkedIdentity=page.getByText(identifier,{exact:true});
+    await expect(page.getByTestId('account-logins-toggle')).toHaveAttribute('aria-expanded','false');
+    const linkedIdentity=(await expandLogins(page)).getByText(identifier,{exact:true});
     await linkedIdentity.scrollIntoViewIfNeeded();
     await expect(linkedIdentity).toBeVisible();
     await expect(linkedIdentity).toBeInViewport({ratio:1});
@@ -512,7 +526,15 @@ test('verified-account Google linking requires confirmation, ignores closed call
   await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveAccessibleDescription(user.display_name));
   await selectDrawerItem(page,'account');
   await expect(page.getByRole('button',{name:'Test Google sign-in',exact:true})).toHaveCount(0);
-  await expect(page.getByRole('button',{name:'Link a verified login',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Link a verified login',exact:true})).toHaveCount(0);
+  await openLinkConfirmation(page);
+  await confirmation.getByRole('button',{name:'Confirm link',exact:true}).click();
+  await expect(panel.getByRole('button',{name:'Test Google sign-in'})).toBeVisible();
+  await page.getByTestId('account-logins-toggle').click();
+  await expect(panel).toHaveCount(0);
+  await expandLogins(page);
+  await expect(panel).toHaveCount(0);
+  await page.evaluate(id=>(window as any).__testGoogle.callbacks.at(-1)({credential:id}),user.id);
   await openLinkConfirmation(page);
   await confirmation.getByRole('button',{name:'Confirm link',exact:true}).click();
   await page.evaluate(id=>{(window as any).__testGoogle.token=id;},user.id);
@@ -550,6 +572,20 @@ test('linked logins omit unused providers and unlink only the selected identity'
   await page.route('**/auth/config',route=>route.fulfill({json:{oauth_providers:['github','discord']}}));
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await selectDrawerItem(page,'account');
+  const toggle=page.getByTestId('account-profile-card').getByRole('button',{name:/^Verified account .*Linked logins$/});
+  await expect(toggle).toHaveAttribute('aria-expanded','false');
+  const add=page.getByRole('button',{name:'Link a verified login',exact:true});
+  await expect(add).toHaveCount(0);
+  await expect(page.getByText('one@example.test',{exact:true})).toHaveCount(0);
+  const drawer=await expandLogins(page);
+  await expect(drawer.getByRole('heading',{name:'Linked logins',exact:true})).toBeVisible();
+  await expect(drawer.getByRole('button').last()).toHaveAccessibleName('Link a verified login');
+  await expect(add).toHaveCount(1);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded','false');
+  await expect(drawer).toHaveCount(0);
+  await expect(add).toHaveCount(0);
+  await expandLogins(page);
   await expect(page.getByText(/^(Email|Phone number|Discord) \(0\)$/)).toHaveCount(0);
   for(const label of ['Google (2)','GitHub (1)','Microsoft (1)']){
     await expect(page.getByText(label,{exact:true})).toBeVisible();
@@ -577,7 +613,7 @@ test('linked logins omit unused providers and unlink only the selected identity'
   // Adding a replacement must leave the selected login attached and ask before linking.
   await remove.click();
   await expect(confirm).toBeVisible();
-  const linkConfirmation=await openLinkConfirmation(page);
+  const linkConfirmation=await clickLinkLogin(page);
   await expect(confirm).toHaveCount(0);
   await linkConfirmation.getByRole('button',{name:'Cancel',exact:true}).click();
   await showFully(remove);
@@ -661,7 +697,7 @@ test('verified link asks before merging and lets the player stay or switch witho
   await selectDrawerItem(page,'account');
   const switched=accountDialog.getByRole('heading',{name:bob.display_name,exact:true});
   await showFully(switched);
-  await expect(accountDialog.getByText('Verified account · 17 tokens',{exact:true})).toBeInViewport({ratio:1});
+  await expect(accountDialog.getByRole('button',{name:/^Verified account · 17 tokens ·/})).toBeInViewport({ratio:1});
   await expect(page.getByRole('heading',{name:alice.display_name,exact:true})).toHaveCount(0);
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('game-platform.accounts.v1')!).map((user:any)=>user.id))).toEqual([bob.id]);
 });
@@ -812,7 +848,8 @@ test('linking Google survives reload when translation downloads fill browser sto
   })).toBe(true);
   await page.reload().then(()=>waitForAccountCatalog(page));
   await selectDrawerItem(page,'account');
-  await expect(page.getByText(/Verified account ·/)).toBeVisible();
+  await expect(page.getByTestId('account-logins-toggle').getByText('Verified account',{exact:true})).toBeVisible();
+  await expandLogins(page);
   await showFully(page.getByText('player@google.example',{exact:true}));
   await page.screenshot({path:info.outputPath('google-link-restored-after-quota-recovery.png')});
 });
@@ -853,6 +890,7 @@ test('GitHub linking completes in a fresh tab with the original account',async({
   await callbackTab.getByTestId('account-avatar-button').click().then(()=>expectPickerPictures(callbackTab));
   await expect(picker.getByRole('button').first()).toBeVisible();
   await expect(picker.getByText('Account changed',{exact:true})).toHaveCount(0);
+  await expandLogins(callbackTab);
   const github=callbackTab.getByText('GitHub (1)',{exact:true});
   await github.scrollIntoViewIfNeeded();
   await expect(github).toBeInViewport({ratio:1});
@@ -891,6 +929,7 @@ test('an emailed account link returns to the requesting player',async({page,requ
   await magic.click().then(()=>showFully(page.getByText(/Check your email for your sign-in link/)));
   await page.goto('about:blank');
   await page.goto('/portal#link-email=email-proof');
+  await expandLogins(page);
   const email=page.getByText('linked@example.test',{exact:true});
   await showFully(email);
   await expect(email).toBeInViewport({ratio:1});
@@ -1416,6 +1455,7 @@ test('a dedicated review address signs in directly without a code or personal li
   await selectDrawerItem(page,'account');
   const profile=page.getByTestId('account-profile-card');
   await showFully(profile);
+  await expect(profile.getByTestId('account-logins-toggle')).toHaveCount(0);
   await expect(profile.getByText('Shared review account. Use test data only.',{exact:true})).toBeInViewport({ratio:1});
   await expect(profile.getByRole('button',{name:'Log out',exact:true})).toBeInViewport({ratio:1});
   await expect(page.getByRole('button',{name:'Link a verified login',exact:true})).toHaveCount(0);
@@ -1452,6 +1492,7 @@ test('a Muse link selects its tester with another account already signed in', as
   const profile = page.getByTestId('account-profile-card');
   await showFully(profile);
   await expect(profile.getByRole('heading', {name: tester.display_name, exact: true})).toBeInViewport({ratio: 1});
+  await expect(profile.getByTestId('account-logins-toggle')).toHaveCount(0);
   await expect(profile.getByText('Shared review account. Use test data only.', {exact: true})).toBeInViewport({ratio: 1});
   await expect(profile.getByRole('button', {name: 'Log out', exact: true})).toBeInViewport({ratio: 1});
   await page.screenshot({path: info.outputPath('muse-selected-account.png')});

@@ -184,7 +184,7 @@ async function expectFullyVisible(locator){
             const language=page.getByTestId('login-language');
             await expect(language).toHaveAttribute('aria-expanded','false');
             await expectFullyVisible(language);
-            const action=page.getByRole('button',{name:key==='login'?'Play as guest':'Link a verified login',exact:true});
+            const action=key==='login'?page.getByRole('button',{name:'Play as guest',exact:true}):page.getByTestId('account-logins-toggle');
             await expect(action).toBeEnabled();
             await expectFullyVisible(action);
           }
@@ -200,6 +200,8 @@ async function expectFullyVisible(locator){
             await expect(close).toBeFocused();
             await expect(close).toHaveCSS('outline-style','solid');
             await expect(close).toHaveCSS('outline-width','2px');
+            await expect(page.getByTestId('account-logins-toggle')).toHaveAttribute('aria-expanded','false');
+            await expect(page.getByRole('button',{name:'Link a verified login',exact:true})).toHaveCount(0);
             const portrait=page.getByTestId('account-avatar-button');
             await expect(portrait).toBeEnabled();
             await expectFullyVisible(portrait);
