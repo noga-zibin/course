@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {expect, test} from '@playwright/test';
 import {createGame, createUser, loginAs, uniqueName} from './helpers';
-import {stubDailyChallenge} from './daily-challenge';
+import {stubAccountCatalog, waitForAccountCatalog} from './account-catalog';
 
 test('review and retry a blocked lobby that is absent from the match list', async ({page, request, baseURL}, info) => {
   if (!baseURL || !['127.0.0.1', 'localhost'].includes(new URL(baseURL).hostname)) {
@@ -15,7 +15,7 @@ test('review and retry a blocked lobby that is absent from the match list', asyn
   const otherReason = 'The player count in this saved lobby needs review.';
   const key = `buildplay.shared.v1.${encodeURIComponent(baseURL)}.${owner.id}`;
   await loginAs(page, owner);
-  await stubDailyChallenge(page, 'not_played');
+  await stubAccountCatalog(page.context());
   await page.addInitScript(({key, gameId, retryId, retryKey, otherId, reason, otherReason}) => {
     if (window !== window.top || localStorage.getItem(key)) return;
     const creation = (id: string, requestId: string) => ({
@@ -33,9 +33,13 @@ test('review and retry a blocked lobby that is absent from the match list', asyn
     if (sent.method() !== 'POST' || new URL(sent.url()).pathname !== '/matches') return;
     writes.push({match: sent.postDataJSON().client_match_id, key: sent.headers()['idempotency-key']});
   });
-  await page.goto('/portal#games');
+  const ready = async () => {
+    await page.getByTestId('daily-seed-play').waitFor();
+    await waitForAccountCatalog(page);
+  };
+  await page.goto('/portal#games').then(ready);
   await expect(page.getByText(/pending saves: 2\./)).toBeVisible();
-  await page.reload();
+  await page.reload().then(ready);
   const reviewSaves = page.getByRole('button', {name: 'Review saves', exact: true});
   await expect(page.getByText(/pending saves: 2\./)).toBeInViewport({ratio: 1});
   await expect(reviewSaves).toBeInViewport({ratio: 1});

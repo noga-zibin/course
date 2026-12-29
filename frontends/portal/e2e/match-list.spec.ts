@@ -1,6 +1,6 @@
 import {confirmPassAndPlay,expectPaintedMarks,showFully,selectDrawerItem,currentMatchId,ensureMatchMenuOpen,ensureMatchDetailsOpen,ensureMatchDetailsClosed,createGame,createUser,loginAs,uniqueName,chooseComputerDifficulty} from './helpers';
 import {test,expect,type APIRequestContext,type Locator,type Page} from '@playwright/test';
-import {stubAccountCatalog} from './account-catalog';
+import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 
 const headers=(user:any)=>({'X-User-Id':user.id,'X-User-Password':user.password});
 async function profile(request:APIRequestContext,user:any){const response=await request.get(`/users/${user.id}`,{headers:headers(user)});expect(response.ok(),await response.text()).toBeTruthy();return response.json();}
@@ -27,7 +27,7 @@ test('the phone tournament reminder confirms check-in before the list refreshes'
   let checkedIn=false;
   let releaseRefresh!:()=>void;
   const refreshGate=new Promise<void>(resolve=>{releaseRefresh=resolve;});
-  await page.route('**/storage/capabilities',route=>route.fulfill({json:{personal_tournaments:true}}));
+  await page.route('**/storage/capabilities',route=>route.fulfill({json:{personal_tournaments:true,catalog_carousels:true,game_carousels:true}}));
   await page.route(url=>url.pathname==='/v2/users/me/tournaments',async route=>{
     if(checkedIn)await refreshGate;
     return route.fulfill({json:{active:[{...tournament,current_match:{...match,checked_in:checkedIn}}],
@@ -77,15 +77,19 @@ test('the tournament countdown hides on its bracket and returns when the player 
   const pair={players:['Player','Opponent'],winner:null,yours:true,games:[]};
   const tournament={id:'a'.repeat(32),code,name:'Test tournament',tier:'regular',status:'playing',
     entrant_count:10,minimum:10,entry_tokens:0,start,entered:true,rounds:[{start,pairs:[pair]}]};
-  await page.route('**/storage/capabilities',route=>route.fulfill({json:{personal_tournaments:true}}));
+  await page.route('**/storage/capabilities',route=>route.fulfill({json:{personal_tournaments:true,catalog_carousels:true,game_carousels:true}}));
   await page.route(url=>url.pathname==='/v2/users/me/tournaments',route=>route.fulfill({json:{
     active:[{...tournament,next_start:start,next_match:{round:1,start,players:pair.players},current_match:null,matches:[]}],
     items:[],next_cursor:null,
   }}));
   await page.route(url=>url.pathname==='/tournaments/'+code,route=>route.fulfill({json:tournament}));
   await page.route(url=>url.pathname===`/tournaments/${code}/history`,route=>route.fulfill({json:{items:[],next_cursor:null}}));
-  await page.goto('/portal');
+  // Keep the catalog fixture enabled under the tournament capabilities.
   const reminder=page.getByTestId('tournament-reminder');
+  await page.goto('/portal')
+    .then(()=>page.getByTestId('daily-seed-play').waitFor())
+    .then(()=>waitForAccountCatalog(page))
+    .then(()=>reminder.waitFor());
   const countdown=reminder.getByTestId('tournament-countdown');
   const goToTournament=reminder.getByRole('button',{name:'Go to tournament'});
   async function captureReminder(checkpoint:string){

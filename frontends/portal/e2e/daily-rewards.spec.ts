@@ -134,7 +134,9 @@ test('the streak Play shortcut starts a real match and the next move counts', as
   await random.dispose();
   await expect(opening).toBeInViewport({ratio: 1});
   await page.screenshot({path: info.outputPath('streak-mission-opening-board.png')});
-  await opening.click();
+  // The first gallery frame after the tap should show the completed
+  // exchange, including the computer reply and both settled marks.
+  await opening.click().then(() => expectPaintedMarks(page, 2, stage));
   await expect.poll(async () => {
     const response = await request.get('/users/me/daily', {headers: headers(user)});
     if (!response.ok()) return -1;
