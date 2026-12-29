@@ -1,6 +1,6 @@
 import {stubDailyChallenge} from './daily-challenge';
 import {stubAccountCatalog,stubCatalogRows,waitForAccountCatalog} from './account-catalog';
-import {capturePassAndPlaySetup,confirmPassAndPlay,expectTurnName,expectPaintedMarks,showFully,selectDrawerItem,checkDrawer,currentMatchId,ensureMatchMenuOpen,matchDetailsDialog,ensureMatchDetailsOpen,ensureMatchDetailsClosed,createGame,createUser,createUserWithFixedAvatar,loginAs,E2E_ADMIN_HEADERS,uniqueName,chooseComputerDifficulty} from './helpers';
+import {capturePassAndPlaySetup,confirmPassAndPlay,expectTurnName,expectPaintedMarks,showFully,selectDrawerItem,checkDrawer,currentMatchId,ensureMatchMenuOpen,matchDetailsDialog,ensureMatchDetailsOpen,ensureMatchDetailsClosed,createGame,submitGameFixture,createUser,createUserWithFixedAvatar,loginAs,E2E_ADMIN_HEADERS,uniqueName,chooseComputerDifficulty} from './helpers';
 import {test,expect,Page,APIRequestContext,type Locator} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
@@ -628,9 +628,12 @@ test('the first play-mode tap works while an uncached game is downloading',async
 
 test('Read rules opens from a catalog summary while the game package is downloading',async({page,request},info)=>{
   await loginAs(page,await account(request,'Instructions viewer'));
-  const created=await game(request,uniqueName('Downloading instructions'));
   const description='Get three of your marks in a row on a 3×3 grid.';
-  const card={id:created.id,version:created.version,name:created.name,description,
+  const id=await submitGameFixture(request,{...fixture,name:uniqueName('Downloading instructions'),description});
+  const response=await request.get(`/games/${id}`);
+  expect(response.ok()).toBeTruthy();
+  const created=await response.json();
+  const card={id:created.id,version:created.version,name:created.name,description:created.description,
     allowed_player_counts:created.allowed_player_counts,renderer_type:created.renderer_type};
   await page.setViewportSize({width:390,height:844});
   await stubDailyChallenge(page.context(),'not_played');
@@ -641,7 +644,7 @@ test('Read rules opens from a catalog summary while the game package is download
   await page.context().route(url=>url.pathname==='/games/'+created.id,async route=>{
     await downloading;
     const response=await route.fetch();
-    await route.fulfill({response,json:{...await response.json(),description,tutorial_text:description}});
+    await route.fulfill({response,json:{...await response.json(),tutorial_text:description}});
   });
   try {
     const play=page.getByRole('link',{name:'Play '+card.name,exact:true}).first();
