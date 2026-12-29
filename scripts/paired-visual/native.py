@@ -333,6 +333,19 @@ def comparison_frame(key):
     return Image.open(path)
 
 
+def android_reward_failure(key):
+    # Keep the actual screenshot, even when Android acknowledged the scroll
+    # but the controls never reached the framebuffer.
+    from notice import action_visible
+    with comparison_frame(key) as image:
+        if not daily_controls_visible(key, image):
+            return 'Incorrect milestone or missing challenge control'
+        if key == 'claimed':
+            with comparison_frame('ready') as previous:
+                if not action_visible(key, previous, image):
+                    return 'Claimed did not replace Claim in the same row'
+
+
 def incomplete_ios(index, result):
     with ios_frame(index, result) as image:
         from notice import PRE_ACTION, action_visible, stale_chat_frame
@@ -404,6 +417,8 @@ try:
                     screenshot(f'{index:03}')
                     if check_android_focus():
                         raise RuntimeError('Launcher repeatedly interrupted the same capture')
+                if key in ('ready','claimed'):
+                    result['failure']=result.get('failure') or android_reward_failure(key)
                 break
             try:
                 if incomplete_ios(index,result):

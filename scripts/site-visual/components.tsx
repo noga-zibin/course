@@ -89,13 +89,13 @@ function Graphics(){
   </>;
 }
 
-export default function Cases({rewardScroll}: {rewardScroll?: React.ComponentProps<typeof ScrollView>['ref']}){
+export default function Cases({rewardScroll}: {rewardScroll?: React.ComponentPropsWithRef<typeof ScrollView>}){
   return <SafeAreaProvider><Context.Provider value={context}>
     <View testID="visual-case" style={{flex:1,gap:12,padding:14,backgroundColor:colors.background}}>
       {state.startsWith('platform-')?<PlatformState/>:state.startsWith('seed-')?<SeedState/>:state==='boards'||state==='invalid'?<Boards/>:state==='visitors'?<Guests/>:
         state==='ranked'||state==='unranked'?<GameLeaderboard gameId="tictactoe"/>:
         state==='graphics'?<Graphics/>:state==='boundary'?<ErrorBoundary><Unavailable/></ErrorBoundary>:
-        <ScrollView ref={rewardScroll}><DailyPanel/></ScrollView>}
+        <ScrollView {...rewardScroll}><DailyPanel/></ScrollView>}
     </View>
   </Context.Provider></SafeAreaProvider>;
 }

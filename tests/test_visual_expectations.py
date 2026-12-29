@@ -736,7 +736,7 @@ def test_daily_reward_requires_painted_controls_after_loading():
                 top = notice.daily_claim_top(ready)
                 assert top is not None, folder
                 assert notice.action_visible("claimed", ready, claimed), folder
-                if size != "phone":
+                if size != "phone" or platform in ("web", "ios"):
                     for key, image in (("ready", ready), ("claimed", claimed)):
                         assert notice.daily_controls_visible(key, image), folder
                         assert notice.daily_controls_visible(key, image.resize((width*scale, height*scale))), folder
@@ -756,6 +756,56 @@ def test_daily_reward_requires_painted_controls_after_loading():
             assert not notice.daily_controls_visible("claimed", frame)
             frame.paste("#10141f", (0, frame.height-90*factor, 220*factor, frame.height))
             assert not notice.daily_controls_visible("ready", frame)
+
+
+def test_android_reward_ticket_needs_the_painted_controls(tmp_path, monkeypatch):
+    import io
+    import runpy
+    import subprocess
+    import sys
+
+    source = ROOT / "scripts/paired-visual"
+    script = tmp_path / "native.py"
+    script.write_text((source / "native.py").read_text())
+    keys = ["ready", "claimed", "following"]
+    (tmp_path / "cases.json").write_text(json.dumps({"sample": keys}))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.syspath_prepend(str(source))
+    monkeypatch.setattr(sys, "argv", [str(script), "android", str(tmp_path)])
+    monkeypatch.setenv("SIZE", "tablet")
+    tickets = []
+
+    def request(command, **kwargs):
+        tickets.append(command[2].split()[2])
+
+    def device(command, **kwargs):
+        if command[1] == "shell":
+            return "fun.buildplay.debug"
+        if command[2] == "cat":
+            if not tickets:
+                return b'{"ready":true}'
+            ticket = tickets[-1]
+            return json.dumps({"ticket": ticket, "key": keys[int(ticket)], "failure": ""}).encode()
+        assert command[2] == "screencap"
+        frame = Image.new("RGB", (820, 1180), "#10141f")
+        if tickets[-1] == "0":  # Claim visible, but the challenge is below the fold.
+            frame.paste("#c6f432", (730, 800, 790, 840))
+        else:  # The challenge appears, but the claimed row has moved away.
+            frame.paste("#c6f432", (30, 1080, 200, 1120))
+            frame.paste("white", (730, 600, 790, 610))
+        data = io.BytesIO()
+        frame.save(data, "PNG")
+        return data.getvalue()
+
+    monkeypatch.setattr(subprocess, "run", request)
+    monkeypatch.setattr(subprocess, "check_output", device)
+    with pytest.raises(SystemExit, match="2 failed checkpoints"):
+        runpy.run_path(str(script), run_name="__main__")
+    assert tickets == ["0", "1", "2"]
+    assert len(list((tmp_path / "shots").glob("*.png"))) == 3
+    errors = json.loads((tmp_path / "shots/errors.json").read_text())
+    assert [error["key"] for error in errors] == ["ready", "claimed"]
+    assert "challenge" in errors[0]["failure"] and "same row" in errors[1]["failure"]
 
 
 def test_welcome_dialog_has_visible_actions():

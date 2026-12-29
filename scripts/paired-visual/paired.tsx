@@ -37,6 +37,29 @@ async function waitForLayout(ready,description){
   }
   throw Error('Missing '+description+' layout');
 }
+function rewardViewport(){
+  const ref=React.createRef<ScrollView>();
+  let content=0,viewport=0,offset=0;
+  const props: React.ComponentPropsWithRef<typeof ScrollView>={ref};
+  if(Platform.OS==='android'){
+    props.onLayout=({nativeEvent})=>{viewport=nativeEvent.layout.height;};
+    props.onContentSizeChange=(_,height)=>{content=height;};
+    props.onScroll=({nativeEvent})=>{offset=nativeEvent.contentOffset.y;};
+    props.scrollEventThrottle=16;
+  }
+  return {ref,props,async reveal(){
+    if(Platform.OS!=='android'){
+      ref.current!.scrollToEnd({animated:false});
+      return;
+    }
+    // Child layout can fire before Android commits the expanded ScrollView.
+    // Use its measured range and require the native offset before capture.
+    await waitForLayout(()=>viewport>0&&content>viewport,'scrollable reward panel');
+    await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
+    ref.current!.scrollTo({y:content-viewport,animated:false});
+    await waitForLayout(()=>offset>0&&Math.abs(content-viewport-offset)<=1,'bottom of reward panel');
+  }};
+}
 async function focusInviteClock(label){
   const scroll=globalThis.reviewInviteScroll?.current;
   const input=nativeInput(label);
@@ -247,8 +270,8 @@ export default function Paired(){
         globalThis.reviewClock=value=>{remaining=value;};
         let tour=null;
         globalThis.reviewWalkthrough=value=>{tour=value;};
-        const rewardScroll=state==='ready'||state==='claimed'?React.createRef<ScrollView>():undefined;
-        await present(key,<Catch><Page state={state} rewardScroll={rewardScroll}/></Catch>);
+        const rewardScroll=state==='ready'||state==='claimed'?rewardViewport():undefined;
+        await present(key,<Catch><Page state={state} rewardScroll={rewardScroll?.props}/></Catch>);
         // Let effects register controls before the first command. Keep all
         // per-screen readiness checks and the final compositor settle below.
         if(commands.length||key==='signin'||key==='platform-edge-region')await delay(100);
@@ -282,10 +305,10 @@ export default function Paired(){
         if(rewardScroll){
           // Inline missions can push both milestone states below the fold.
           // Wait for the final challenge row to lay out before scrolling.
-          await waitForLayout(()=>rewardScroll.current&&dailyChallengeLayout&&buttonReady('daily-seed-play')&&
+          await waitForLayout(()=>rewardScroll.ref.current&&dailyChallengeLayout&&buttonReady('daily-seed-play')&&
             buttonReady('daily-mission-play')&&(state==='ready'?buttonReady('Claim'):!registered('Claim'))&&
             claimed===(state==='claimed'),'daily missions, milestone and challenge controls');
-          rewardScroll.current.scrollToEnd({animated:false});
+          await rewardScroll.reveal();
         }
         if(state==='error')await waitForLayout(()=>registered('Try again'),'unavailable challenge');
         if(state==='build-error')await waitForLayout(
