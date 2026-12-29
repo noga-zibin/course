@@ -67,6 +67,7 @@ VISUAL_REVISIONS = 2
 MAX_PLANNED_PLAY_EVENTS = 512
 GUIDED_PLAY_BATCHES = 2
 GUIDED_SCENARIO_RESTARTS = 3
+BUILD_WORKERS = 2
 RETRY_DELAYS = (0.5, 1)
 TRANSIENT_HTTP = {408, 429, 500, 502, 503, 504}
 SCRATCH_FILENAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}")
@@ -1048,11 +1049,13 @@ class BuildAgent:
                 break
         return {**report, "events_applied": applied}
 
-    def play_suggested(self, tested):
+    def play_suggested(self, tested, *, previous=None):
         def play(*, suggest=True, **args):
             return self.game_api("/game-test/play", body={**tested, "suggest": suggest, **args})
 
-        report = play()
+        # Automatic play can reuse the suggestions and revision returned by
+        # the previous write. The API still rejects events for stale revisions.
+        report = previous if previous is not None and "suggested_events" in previous else play()
         scenario = report.get("scenario")
         applied = 0
         for batch in range(GUIDED_PLAY_BATCHES):
@@ -1060,7 +1063,7 @@ class BuildAgent:
             if report["status"] != "playing" or report["scenario"] != scenario or not events:
                 break
             report = play(revision=report["revision"], events=events,
-                          suggest=batch + 1 < GUIDED_PLAY_BATCHES)
+                          suggest=previous is not None or batch + 1 < GUIDED_PLAY_BATCHES)
             applied += report.get("events_applied", 0)
             if report.get("stale_revision"):
                 break
@@ -1320,7 +1323,7 @@ class BuildAgent:
         class PlayPending(Exception):
             """An initial review found no blocker but guided play needs a repair."""
 
-        def call_tool(name, args, *, collecting=False):
+        def call_tool(name, args, *, collecting=False, previous_play=None):
             nonlocal snapshots, rehearsed_key, visual_key, candidate, proposal_checked
             nonlocal attempts, tested, draft, last_error, rehearsal, rehearsals, play_progress, accepted_play_events
             nonlocal pointer_scenarios
@@ -1585,10 +1588,14 @@ class BuildAgent:
                         tested = self.stage_tests(pending_submission, stage, walk_regressions, row.get("id"),
                                                   **({"pointer_scenarios": pointer_scenarios} if pointer_scenarios else {}))
                     stage("play_tests", submission_id=tested["submission_id"])
-                    progress = (self.play_suggested(tested) if name == "play_suggested"
+                    progress = (self.play_suggested(tested, previous=previous_play) if name == "play_suggested"
                                 else self.play_events(tested, args))
                     if progress.get("status") == "published":
                         raise BuildError("Play returned an unexpected publication without review.")
+                    scenario = progress.get("scenario")
+                    if scenario is not None and scenario != play_progress.get("scenario"):
+                        trace_build(row, "play_scenario", scenario=scenario,
+                                    scenario_count=progress.get("scenario_count"))
                     play_progress = {key: progress[key] for key in
                                      ("status", "scenario", "scenario_count", "move_count", "revision")
                                      if key in progress}
@@ -2141,7 +2148,7 @@ class BuildAgent:
                         break
                 elif status == "playing":
                     prior_events = accepted_play_events
-                    report = call_tool("play_suggested", {}, collecting=collecting)
+                    report = call_tool("play_suggested", {}, collecting=collecting, previous_play=report or {})
                     if report.get("stale_revision") or (
                             accepted_play_events == prior_events and report.get("status") != "restart_required"):
                         break
@@ -2485,12 +2492,12 @@ def install(app, *, codex_user="", origin="", api_key=None, credit_monitor=None,
                 log_event("game_build_watchdog_failed", "Could not check the game builder queue",
                           level=logging.ERROR, alert="minor", error_type=type(exc).__name__)
 
-    def worker():
+    def worker(*, backfill_creators):
         agent = BuildAgent(codex_user, origin,
                            cache_dir=Path.home() / ".cache" / "buildplay",
                            namespace=platform._store.namespace, current_games=platform._store.builder_games,
                            api_key=api_key, credit_monitor=credit_monitor)
-        creators_backfilled = False
+        creators_backfilled = not backfill_creators
         while not stopped.is_set():
             wake.clear()
             try:
@@ -2526,9 +2533,13 @@ def install(app, *, codex_user="", origin="", api_key=None, credit_monitor=None,
             async with previous_lifespan(application) as state:
                 stopped.clear()
                 if available:
-                    threading.Thread(target=worker, name="game-builder", daemon=True).start()
+                    # Long play-test runs can occupy a worker for the authoring
+                    # deadline. Claims and validation admission remain shared.
+                    for index in range(BUILD_WORKERS):
+                        threading.Thread(target=worker, name=f"game-builder-{index + 1}", daemon=True,
+                                         kwargs={"backfill_creators": index == 0}).start()
                     threading.Thread(target=watchdog, name="game-builder-watchdog", daemon=True).start()
-                    logger.info("Portal game builder worker started")
+                    logger.info("Portal game builder workers started (%d)", BUILD_WORKERS)
                 if credit_monitor is not None:
                     threading.Thread(target=credit_monitor.run, name="openai-credit-monitor", daemon=True,
                                      args=(stopped, app.state.email_sender, BUILD_ALERT_EMAIL)).start()

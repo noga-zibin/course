@@ -1465,6 +1465,33 @@ def test_game_api_retries_temporary_reads_without_replaying_writes(monkeypatch, 
     assert attempts == [method] * request_count
 
 
+def test_guided_play_reuses_suggestions_until_revision_changes(monkeypatch):
+    agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
+    event = {"type": "tap", "id": "play"}
+    tested = {"submission_id": "example"}
+    calls = []
+
+    def api(path, *, body):
+        assert path == "/game-test/play"
+        calls.append(body)
+        revision = body.get("revision", 0)
+        return {
+            "status": "playing", "scenario": 0, "revision": revision + 1,
+            "suggested_events": [event], "events_applied": int("events" in body),
+            **({"stale_revision": True} if revision == 3 else {}),
+        }
+
+    monkeypatch.setattr(agent, "game_api", api)
+    first = agent.play_suggested(tested, previous={})
+    second = agent.play_suggested(tested, previous=first)
+    assert first["events_applied"] == 2
+    assert second["stale_revision"]
+    assert calls == [
+        {**tested, "suggest": True},
+        *({**tested, "suggest": True, "revision": revision, "events": [event]} for revision in (1, 2, 3)),
+    ]
+
+
 def test_game_api_retries_writes_rejected_before_admission(monkeypatch):
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
     delays = []
