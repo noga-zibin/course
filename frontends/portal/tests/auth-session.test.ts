@@ -67,7 +67,8 @@ function mockBrowserGlobals(globals: Record<string,unknown>) {
   };
 }
 
-test('a rejected browser backup only traces the failure reason and status', async () => {
+for (const [status, reason] of [[403, 'http'], [200, 'invalid_response'], [204, 'invalid_response']] as const)
+test(`a failed browser backup only traces the failure reason and status (${status})`, async () => {
   const response=deferred<Response>();
   const f=fixture(url=>url.pathname==='/auth/browser-session/save' ? response.promise : undefined);
   const restore=mockBrowserGlobals({
@@ -78,12 +79,12 @@ test('a rejected browser backup only traces the failure reason and status', asyn
     await store.bootstrap(base);
     assert.deepEqual(authCalls(f.calls),[{method:'POST',path:'/auth/browser-session/save'}]);
     // Finish the background request after startup has established the account's trace scope.
-    response.resolve(new Response('private server detail',{status:403}));
+    response.resolve(new Response(status === 204 ? null : 'private server detail',{status}));
     await new Promise<void>(resolve=>setImmediate(resolve));
     assert.equal(store.getSnapshot().account?.id,'alice');
     const events=diagnosticSnapshot().events as {name:string;metadata:unknown}[];
     assert.deepEqual(events.filter(event=>event.name==='browser_recovery_save_failed').map(event=>event.metadata),
-      [{reason:'http',status:403}]);
+      [{reason,status}]);
   } finally {
     restore();
     f.restore();

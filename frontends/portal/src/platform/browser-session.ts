@@ -25,7 +25,12 @@ async function request(action: 'save' | 'restore' | 'forget', headers: Record<st
       method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
       signal: controller.signal, headers: {'X-BuildPlay-Session': '1', ...headers},
     });
-    return {status: response.status, data: response.ok ? await response.json() : undefined};
+    const data = response.ok ? await response.json().catch(error => {
+      // An empty or malformed save reply is still an HTTP response.
+      if (action === 'save' && error instanceof SyntaxError) return undefined;
+      throw error;
+    }) : undefined;
+    return {status: response.status, data};
   } finally { clearTimeout(timeout); }
 }
 

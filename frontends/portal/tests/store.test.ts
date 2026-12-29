@@ -145,6 +145,26 @@ test('the different-games mission only starts computer play from eligible histor
   } finally { restore(); }
 });
 
+test('the different-games mission resumes a pass-and-play save on the second human turn', async () => {
+  browserStorage(true);
+  const restore = mockedFetch();
+  try {
+    const store = new PortalStore(testRuntime());
+    await store.bootstrap('https://local.test');
+    const saved = await store.actions.startPractice('bundled-tictactoe', {humans: 2, computers: 0});
+    await store.actions.practiceMove({cell: 0}, {waitForSave: true});
+    store.actions.clearMatch();
+
+    // A previous day's game is still playable even though only seat 0 has a user ID.
+    const resumed = await store.actions.playDailyMission('games', ['played-today']);
+    assert.equal(resumed?.id, saved.id);
+    assert.equal(store.actions.presentationMessage().acting_for_player_index, 1);
+    await store.actions.practiceMove({cell: 1}, {waitForSave: true});
+    assert.equal(store.getSnapshot().selectedMatch?.move_count, 2);
+    assert.equal(store.getSnapshot().localMatches.length, 1);
+  } finally { restore(); }
+});
+
 test('the daily move shortcut opens the multiplayer match where the player can move', async () => {
   browserStorage(true);
   const players: Match['players'] = [

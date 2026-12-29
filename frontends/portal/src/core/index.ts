@@ -2768,8 +2768,13 @@ export class PortalStore {
       return match.status === 'ongoing' && !match.pending && !match.conflict
         && !this.state.conflicts[match.id] && !this.state.deletingMatchIds?.includes(match.id)
         && !waitingForRandomOpponents(match)
-        && (matchSection(match, this.turnIdentity()) === 'your-turn'
-          || kind !== 'multiplayer' && matchSection(match, this.identity()) === 'your-turn');
+        // Only the first pass-and-play seat has a user ID, but moves by
+        // every local human count toward the owner's daily missions.
+        && (kind === 'pass_and_play'
+          ? match.players.some(player => player.kind === 'human' && player.active !== false
+            && match.turn_of_player_indices?.includes(player.player_index))
+          : matchSection(match, this.turnIdentity()) === 'your-turn'
+            || kind === 'computer' && matchSection(match, this.identity()) === 'your-turn');
     };
     if (!this.state.matchIndexReady) await this.startOfflineDownloads();
     guard();
