@@ -50,7 +50,10 @@ async function focusInviteClock(label){
   await waitForLayout(()=>input.isFocused()&&Boolean(Keyboard.metrics()?.height),
     'focused clock input and software keyboard');
   await delay(350);
-  if(bank){
+  if(bank||Platform.OS==='ios'){
+    // The keyboard shrinks the dialog body above its pinned footer. On iOS
+    // the initial programmatic Ready focus can leave its value below that
+    // viewport, even though UIKit reports the input as focused.
     scroll.scrollToEnd({animated:false});
     await delay(250);
   }
