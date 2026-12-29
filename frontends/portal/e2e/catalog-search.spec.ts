@@ -654,7 +654,7 @@ test('catalog shows categories before personal rows and reserves carousel height
     await expect(page.getByTestId('recentGames')).toBeVisible();
     await expect(recentHeading).toBeVisible();
     await expect(favoritesHeading).toHaveCount(0);
-    const recent=page.getByTestId('recentGames').getByRole('link',{name:${games[1].name},exact:true});
+    const recent=page.getByTestId('recentGames').getByRole('link',{name:games[1].name,exact:true});
     await showFully(recent);
     await expect(recent).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath('recently-played-before-favorites.png')});
@@ -662,7 +662,7 @@ test('catalog shows categories before personal rows and reserves carousel height
     await expect(page.getByTestId('savedGames')).toBeVisible();
     await expect(favoritesHeading).toBeVisible();
     expect(await card!.evaluate(element=>element.isConnected)).toBe(true);
-    const favorite=page.getByTestId('savedGames').getByRole('link',{name:${games[7].name},exact:true});
+    const favorite=page.getByTestId('savedGames').getByRole('link',{name:games[7].name,exact:true});
     await showFully(favorite);
     await expect(favorite).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath('favorites-settled-after-public-catalog.png')});

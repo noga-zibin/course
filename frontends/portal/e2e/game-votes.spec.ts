@@ -201,7 +201,7 @@ test('game cards show the rating once a game has 5 votes, asking for all cards a
   const decode = (index: number) => cover(index).locator('xpath=self::img | .//img').first()
     .evaluate((image: HTMLImageElement) => image.decode());
   await stubDailyChallenge(page,'not_played');
-  const ratedCard = page.getByRole('link', {name: ${items[0].name}, exact: true});
+  const ratedCard = page.getByRole('link', {name: items[0].name, exact: true});
   const rating = ratedCard.getByTestId('game-card-rating');
   // A decoded cover can appear before its independent ratings request finishes.
   await page.goto('/portal').then(async () => {
@@ -215,9 +215,9 @@ test('game cards show the rating once a game has 5 votes, asking for all cards a
   await expect(cover(0)).toBeInViewport({ratio: 1});
   await expect(rating).toBeInViewport({ratio: 1});
   // A game with fewer than 5 votes shows no rating.
-  await expect(page.getByRole('link', {name: ${items[1].name}, exact: true}).getByTestId('game-card-rating')).toHaveCount(0);
+  await expect(page.getByRole('link', {name: items[1].name, exact: true}).getByTestId('game-card-rating')).toHaveCount(0);
   // The unrated card keeps the line empty, so the game details buttons of the row line up.
-  await expect(page.getByRole('link', {name: ${items[1].name}, exact: true}).getByTestId('game-card-rating-empty')).toHaveCount(1);
+  await expect(page.getByRole('link', {name: items[1].name, exact: true}).getByTestId('game-card-rating-empty')).toHaveCount(1);
   const plays = page.getByRole('button', {name: /^Game details: /});  // the two cards' buttons
   await expect(plays).toHaveCount(2);
   const [first, second] = [await plays.nth(0).boundingBox(), await plays.nth(1).boundingBox()];
@@ -226,7 +226,7 @@ test('game cards show the rating once a game has 5 votes, asking for all cards a
   expect(ratingRequests.filter(url => url.includes(rated) && url.includes(unrated))).toHaveLength(1);
   await plays.first().scrollIntoViewIfNeeded();
   await expect(plays.first()).toBeInViewport({ratio: 1});
-  const unratedCard = page.getByRole('link', {name: ${items[1].name}, exact: true});
+  const unratedCard = page.getByRole('link', {name: items[1].name, exact: true});
   await unratedCard.scrollIntoViewIfNeeded().then(() => decode(1));
   await cover(1).scrollIntoViewIfNeeded();
   await expect(cover(1)).toBeInViewport({ratio: 1});
