@@ -159,14 +159,23 @@ test('a fixed focus board keeps its exact fit when a match menu action becomes a
   const game={...fixture,allowed_player_counts:[2],all_state_public:true,
     match_display:{fixed_frame:true,compact_landscape:true,landscape_max_aspect:3,menu_action:'advance'},
     declarative_ui:{...fixture.declarative_ui,ui_code:fixture.declarative_ui.ui_code
+      // This fixed frame fills the screen underneath the floating focus controls.
+      .replace("id:'viewer',x:20","id:'viewer',x:50")
       .replace('scene:{labels:',"scene:{pieces:[{id:'opening_token',type:'token',board:'board',position:{x:200,y:150},aria_label:'Opening token',actions:m.state.turn===0?['tap']:[]}],labels:")
       .replace("controls:active?[{id:'advance',kind:'button',label:'Advance'}]:[]",
         "controls:active&&m.state.turn===1?[{id:'advance',kind:'button',label:'Advance'}]:[]")}};
   await page.route(url=>/^\/games\/practice-seat-fixture(?:\/versions\/1)?$/.test(url.pathname),route=>route.fulfill({json:game}));
-  await page.goto('/portal#game=practice-seat-fixture');
+  const heading=page.getByRole('heading',{name:game.name,exact:true});
+  await page.goto('/portal#game=practice-seat-fixture').then(()=>expect(heading).toBeInViewport({ratio:1}));
   const start=page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true});
+  await expect(start).toBeEnabled();
+  await page.screenshot({path:info.outputPath('landscape-game-details.png')});
   await showFully(start);
   await start.click();
+  const setup=page.getByRole('dialog',{name:'Pass and play',exact:true});
+  await expect(setup.getByRole('textbox',{name:'Player 1',exact:true})).toBeInViewport({ratio:1});
+  await expect(setup.getByRole('textbox',{name:'Player 2',exact:true})).toBeFocused();
+  await page.screenshot({path:info.outputPath('landscape-pass-and-play-players.png')});
   await capturePassAndPlaySetup(page,info.outputPath('landscape-pass-and-play-setup.png'));
   await confirmPassAndPlay(page);
   const stage=page.getByTestId('game-stage');
@@ -179,12 +188,21 @@ test('a fixed focus board keeps its exact fit when a match menu action becomes a
   const canvas=stage.locator('svg').first();
   const bounds=await canvas.boundingBox();
   const viewBox=await canvas.getAttribute('viewBox');
+  const controls=page.locator('[data-match-controls="focused"]');
+  const expectSeatClear=async(seat:number)=>{
+    const label=stage.getByText(`Your seat ${seat}`,{exact:true});
+    await expect(label).toBeInViewport({ratio:1});
+    const bar=await controls.boundingBox();
+    expect((await label.boundingBox())!.x).toBeGreaterThan(bar!.x+bar!.width);
+  };
+  await expectSeatClear(1);
   await page.screenshot({path:info.outputPath('fixed-board-opening.png')});
   await token.click();
   await expect(stage.getByText('Painted move 1',{exact:true})).toBeVisible();
   await expect(stage.getByRole('button',{name:'Advance',exact:true})).toHaveCount(0);
   expect(await canvas.boundingBox()).toEqual(bounds);
   expect(await canvas.getAttribute('viewBox')).toBe(viewBox);
+  await expectSeatClear(2);
   await page.screenshot({path:info.outputPath('fixed-board-after-move.png')});
 
   await focus.click();
