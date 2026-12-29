@@ -62,10 +62,11 @@ def test_calendar_month_and_shared_reservations(monkeypatch):
     monkeypatch.setattr(agent_usage.time, "time", lambda: old + 1)
     next_month = ledger.reserve(feedback, MODEL, 1_000, 24_000, web_search=False)
     assert next_month is not None and next_month.max_output_tokens == 24_000
-    records = ledger.inspect(user, "2027-02", 1, None)
+    records = ledger.inspect(user, "2027-02", 2, None)
     assert records["next_cursor"]
-    second = ledger.inspect(user, "2027-02", 1, records["next_cursor"])
-    assert {records["items"][0]["state"], second["items"][0]["state"]} == {"settled", "unconfirmed"}
+    second = ledger.inspect(user, "2027-02", 2, records["next_cursor"])
+    assert sorted(r["state"] for r in records["items"] + second["items"]) == [
+        "blocked", "blocked", "settled", "unconfirmed"]
     assert not second["next_cursor"]
 
 
@@ -312,5 +313,86 @@ def test_report_attribution_and_trusted_session_is_bound_to_report_version(monke
     assert args[1]["max_output_tokens"] == 24_000 and args[1]["store"] is False
     assert args[2].user_id == user and args[2].reference == report
 
+    assert not args[2].platform_paid
+    forged = {"Authorization": "Bearer v" + response.json()["token"]}
+    assert local.post(proxy, headers=forged, json=body).status_code == 401
+    signed = local.post(path + "&verification=true", headers=admin).json()["token"]
+    verification = {"Authorization": "Bearer " + signed}
+    assert local.post(proxy, headers=verification, json=body).status_code == 402
+    assert relay.call_args.args[2].platform_paid
+
     store.raw_put(header, {**row, "updated_at": "v2"})
+    assert local.post(proxy, headers=verification, json=body).status_code == 401
     assert local.post(proxy, headers=headers, json=body).status_code == 401
+
+def test_block_alerts_include_holds_below_spend_threshold_and_skip_optional_search():
+    _, user, ledger = account()
+    ctx = ledger.context(user, "feedback", "ref", "trusted review")
+    for _ in range(4):
+        ledger.settle(ledger.reserve(ctx, MODEL, 0, 24000, web_search=True))
+    mail = Mock()
+    client = Mock()
+    client.post.return_value.json.return_value = {"input_tokens": 1000}
+    payload = {"tools": [{"type": "web_search"}], "model": MODEL, "max_output_tokens": 24000}
+    stripped, reservation = game_builder_responses.reserve_response(
+        client, payload, time.monotonic() + 30, ctx, False)
+    assert stripped["tools"] == []
+    ledger.settle(reservation, rejected=True)
+    ledger.send_alerts(mail, "owner@example.test")
+    mail.send_message.assert_not_called()
+    with pytest.raises(agent_usage.BudgetExceeded):
+        game_builder_responses.reserve_response(client, payload, time.monotonic() + 30, ctx, True)
+    mail.send_message.side_effect = [RuntimeError("outbox offline"), None]
+    with pytest.raises(RuntimeError):
+        ledger.send_alerts(mail, "owner@example.test")
+    ledger.send_alerts(mail, "owner@example.test")
+    ledger.send_alerts(mail, "owner@example.test")
+    first, retry = mail.send_message.call_args_list
+    assert first == retry and first.kwargs["dedupe"].startswith("agent-block/")
+    assert "blocked" in first.args[1] and "$40" in first.args[1]
+    assert "$38.36" in first.args[2] and "$0.00" in first.args[2] and "ref" in first.args[2]
+
+
+def test_background_checks_never_consume_reporter_budget_even_when_unconfirmed():
+    platform, user, ledger = account()
+    store = platform._store
+    assert isinstance(store, QueryStore)
+    month = agent_usage.month_at(time.time())
+    ref = store.ref(agent_usage.MONTHS, f"{user}/{month}")
+    store.raw_put(ref, {"user_id": user, "month": month, "reserved_nanodollars": agent_usage.CAP,
+                        "spent_nanodollars": 0, "input_tokens": 0, "output_tokens": 0})
+    ctx = ledger.context(user, "feedback", "report", "website verification", platform_paid=True)
+    ledger.settle(ledger.reserve(ctx, MODEL, 0, 24000, web_search=True))
+    ledger.settle(ledger.reserve(ctx, MODEL, 0, 24000, web_search=True),
+                  response={"usage": {"input_tokens": 1000, "output_tokens": 100}})
+    summary = store.raw_get(ref)
+    assert summary["spent_nanodollars"] == 0 and summary["reserved_nanodollars"] == agent_usage.CAP
+    assert summary["platform_spent_nanodollars"] == 3_000_000
+    mail = Mock()
+    ledger.send_alerts(mail, "owner@example.test")
+    mail.send_message.assert_not_called()
+    with pytest.raises(agent_usage.BudgetExceeded):
+        ledger.require_codex_budget(user)
+    ledger.send_alerts(mail, "owner@example.test")
+    mail.send_message.assert_called_once()
+
+
+def test_verification_credit_is_atomic_scoped_and_idempotent():
+    _, user, ledger = account()
+    month = agent_usage.month_at(time.time())
+    ctx = ledger.context(user, "feedback", "report", "trusted review")
+    ledger.settle(ledger.reserve(ctx, MODEL, 0, 24000, web_search=True))
+    ledger.settle(ledger.reserve(ctx, MODEL, 0, 24000, web_search=True),
+                  response={"usage": {"input_tokens": 1000, "output_tokens": 100}})
+    before = ledger.inspect(user, month, 50, None)
+    ids = [c["id"] for c in before["items"]]
+    for report, batch in (("other", ids), ("report", ids + ["missing"])):
+        with pytest.raises(ValueError):
+            ledger.reclassify_verification(user, month, report, batch)
+    assert ledger.inspect(user, month, 50, None) == before
+    assert ledger.reclassify_verification(user, month, "report", ids) == {"moved": 2}
+    assert ledger.reclassify_verification(user, month, "report", ids) == {"moved": 0}
+    after = ledger.inspect(user, month, 50, None)
+    assert all(c["platform_paid"] for c in after["items"])
+    assert after["summary"]["reserved_nanodollars"] == after["summary"]["spent_nanodollars"] == 0
+    assert after["summary"]["platform_spent_nanodollars"] == 3_000_000

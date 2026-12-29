@@ -263,17 +263,14 @@ RELEASE_VERIFICATION_INSTRUCTIONS = (
     "a different symptom, record that work separately and keep an internal next step for the "
     "original behavior. If the affected element is unclear, use the available report evidence "
     "to identify it and ask a specific clarification only if that evidence is insufficient. "
-    "For a published fix, record whether each affected client has a release containing it and which "
-    "criteria were exercised on each affected surface on that release. Record the release "
-    "identifier and verification method for each result. Keep source, build artifact, preview "
-    "and live-client evidence separate. An artifact can establish what was packaged. "
-    "For criteria about installed or running behavior, record what was observed on that "
-    "client using the qualifying release. Keep each unexercised criterion in the next check "
-    "even when the corresponding artifact has passed inspection. Use the same verification "
-    "scope in the investigation, changes summary and reporter reply. When a live smoke "
-    "check passes, name what it exercised in the summary and in any reply that mentions "
-    "the pass. If a reported scenario requires access or setup the smoke check lacked, "
-    "state that the scenario still needs verification on that client. "
+    "For release verification, check only the live BuildPlay website. This overrides older "
+    "handoffs and client-specific release instructions. Skip TestFlight, native builds, app "
+    "stores, device checks and CI polling. Check the web revision and applicable live behavior "
+    "once per turn. The worker schedules another check in two hours if needed. Never wait "
+    "or loop within a turn. Record what the website demonstrated. If the behavior is native-only, "
+    "confirm that the deployed web revision contains the fix and state explicitly that native "
+    "behavior was not tested. That completes release verification. Never claim native delivery "
+    "or leave a review pending solely for a mobile release or device check. "
     "Verify the preconditions that make the reported behavior observable. Exercise a case "
     "that would have failed before the fix and any distinct cases required by the report. "
     "If the live check lacks a prerequisite or misses a required case, record what the "
@@ -590,7 +587,7 @@ def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, imag
         prompt += (
             " The worker rejected closed with a published commit. Keep the full published commit "
             "in the result. Use verified only with live evidence covering the reported behavior "
-            "on each affected client. Otherwise use pending_verification and record the missing "
+            "on the website. Otherwise use pending_verification and record the missing "
             "evidence and the next internal check. " + CLOSURE_ASSESSMENT_INSTRUCTIONS
         )
     prompt += "\n\n" + RELEASE_VERIFICATION_INSTRUCTIONS
@@ -606,6 +603,9 @@ def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, imag
     endpoint = "/admin/bug-reports/" + row["id"] + "/events"
     identifier = review.report_id(row["id"])
     version = urllib.parse.urlencode({"version": row["updated_at"]})
+    if job["source"] == "followup" or (job["source"] == "audit" and
+                                      row.get("feedback_state") in {"pending", "pending_verification"}):
+        version += "&verification=true"
     token = api.request(f"/admin/bug-reports/{identifier}/agent-model?{version}", method="POST")["token"]
     model_connection = (f"{api.local_origin}/internal/feedback-agent/{identifier}/v1", token)
     next_check = 0
@@ -772,7 +772,7 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
                 if published == commit and row.get("feedback_state") == "pending_verification":
                     result["changes_summary"] = result["changes_summary"] or row.get("changes_summary") or ""
                 result.update(state="pending_verification", commit=published,
-                              next_steps="Verify the published fix on the affected clients. "
+                              next_steps="Verify the published fix on the live website. "
                                          "Remaining work outside the approved proposal: " + result["next_steps"])
             else:
                 result = {**disposition("Review found work outside the approved proposal."),
@@ -1110,7 +1110,7 @@ def process(state, config, job):
                 queue.enqueue(db, row["id"], "resume:" + job["run"], "followup",
                               followup)
     if stage in ("pending", "pending_verification"):
-        delay = 600
+        delay = queue.FOLLOWUP_SECONDS
         priority = 5
         delay_key = "verification_delay" if stage == "pending_verification" else "pending_delay"
         publication = result.get("build_publication")
@@ -1124,22 +1124,20 @@ def process(state, config, job):
                 followup["verification_commit"] = result["commit"]
             if (job["source"] == "followup" and delay_key in evidence
                     and evidence.get("verification_commit") == followup.get("verification_commit")):
-                delay = min(86400, 2 * evidence[delay_key])
                 priority = 10
             followup[delay_key] = delay
             if job["source"] == "audit":
                 # An audit changes the version even when it only repairs the handoff.
                 # Carry over the live schedule for the same phase and fix.
                 delay_path = "$." + delay_key
-                scheduled = db.execute("""SELECT seq, due, priority, prepared, input,
-                        json_extract(input, ?) AS followup_delay FROM jobs
+                scheduled = db.execute("""SELECT seq, due, priority, prepared, input FROM jobs
                     WHERE report=? AND source='followup'
                         AND finished IS NULL
                         AND json_extract(input, '$.version')=?
                         AND json_extract(input, '$.verification_commit') IS ?
                         AND json_type(input, ?)='integer'
                     ORDER BY due, seq LIMIT 1""",
-                    (delay_path, row["id"], saved["expected"], followup.get("verification_commit"),
+                    (row["id"], saved["expected"], followup.get("verification_commit"),
                      delay_path)).fetchone()
                 if scheduled:
                     # An audit trigger contains findings only. Keep the release
@@ -1148,8 +1146,7 @@ def process(state, config, job):
                         scheduled_publication = json.loads(scheduled["input"]).get("build_publication")
                         if scheduled_publication:
                             followup["build_publication"] = scheduled_publication
-                    followup[delay_key] = scheduled["followup_delay"]
-                    delay = max(0, scheduled["due"] - time.time())
+                    delay = min(queue.FOLLOWUP_SECONDS, max(0, scheduled["due"] - time.time()))
                     priority = scheduled["priority"]
             queue.enqueue(db, row["id"], "follow:" + job["run"], "followup", followup,
                           delay=delay, priority=priority)

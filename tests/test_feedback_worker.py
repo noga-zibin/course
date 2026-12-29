@@ -426,7 +426,7 @@ def test_confirmation_finishes_reply_without_reclosing_report(worker, tmp_path, 
         assert finished["finished"] and finished["delivery"] is None
 
 
-def test_pending_followups_back_off_after_legacy_job(worker, tmp_path, monkeypatch):
+def test_pending_followups_stay_two_hours_apart_after_legacy_job(worker, tmp_path, monkeypatch):
     identifier = "d" * 32
     api = Mock()
     monkeypatch.setattr(worker.review, "BugAPI", lambda *_: api)
@@ -434,7 +434,7 @@ def test_pending_followups_back_off_after_legacy_job(worker, tmp_path, monkeypat
         worker.queue.enqueue(db, identifier, "legacy", "followup", {"version": "one"})
         job = db.execute("SELECT * FROM jobs").fetchone()
     monkeypatch.setattr(worker.queue.time, "time", lambda: 1000)
-    for expected_delay in (600, 1200):
+    for expected_delay in (7200, 7200):
         with worker.queue.database(tmp_path) as db:
             saved = {"result": {"state": "pending"}, "address": None}
             db.execute("UPDATE jobs SET prepared=? WHERE seq=?", (json.dumps(saved), job["seq"]))
@@ -452,14 +452,14 @@ def test_pending_followups_back_off_after_legacy_job(worker, tmp_path, monkeypat
     ("stale", "b" * 40, False),
     ("old", "c" * 40, False),
 ])
-def test_audit_preserves_verification_backoff_for_the_same_fix(
+def test_audit_preserves_next_two_hour_check_for_the_same_fix(
         worker, tmp_path, monkeypatch, scheduled_version, scheduled_commit, keep_schedule):
     identifier, commit = "a" * 32, "b" * 40
     monkeypatch.setattr(worker.time, "time", lambda: 1000)
     with worker.queue.database(tmp_path) as db:
         worker.queue.enqueue(db, identifier, "scheduled", "followup", {
-            "version": scheduled_version, "verification_commit": scheduled_commit, "verification_delay": 38400,
-        }, delay=36000, priority=10)
+            "version": scheduled_version, "verification_commit": scheduled_commit, "verification_delay": 7200,
+        }, delay=3600, priority=10)
         worker.queue.enqueue(db, identifier, "audit", "audit")
         saved = {"result": {"state": "pending_verification", "commit": commit}, "expected": "old"}
         db.execute("UPDATE jobs SET prepared=? WHERE event='audit'", (json.dumps(saved),))
@@ -477,19 +477,19 @@ def test_audit_preserves_verification_backoff_for_the_same_fix(
         predecessor_events = [row["kind"] for row in db.execute(
             "SELECT kind FROM activity WHERE job=? ORDER BY id", (predecessor["seq"],))]
     assert json.loads(replacement["input"]) == {
-        "version": "new", "verification_commit": commit, "verification_delay": 38400 if keep_schedule else 600,
+        "version": "new", "verification_commit": commit, "verification_delay": 7200,
     }
-    assert replacement["due"] == (37000 if keep_schedule else 1600)
+    assert replacement["due"] == (4600 if keep_schedule else 8200)
     assert replacement["priority"] == (10 if keep_schedule else 5)
     assert predecessor["finished"] == (1000 if keep_schedule else None)
     assert predecessor_events == (["queued", "review superseded"] if keep_schedule else ["queued"])
 
 
 @pytest.mark.parametrize(("scheduled_version", "finished", "delegated", "expected_delay", "expected_due", "expected_priority"), [
-    ("old", None, False, 86400, 81000, 10),
-    ("old", None, True, 86400, 81000, 10),
-    ("stale", None, False, 600, 1600, 5),
-    ("old", 900, False, 600, 1600, 5),
+    ("old", None, False, 7200, 8200, 10),
+    ("old", None, True, 7200, 8200, 10),
+    ("stale", None, False, 7200, 8200, 5),
+    ("old", 900, False, 7200, 8200, 5),
 ])
 def test_pending_audit_preserves_only_the_current_open_followup(
         worker, tmp_path, monkeypatch, scheduled_version, finished, delegated, expected_delay, expected_due, expected_priority):
@@ -564,7 +564,7 @@ def test_release_jobs_deferred_by_the_daily_schedule(worker, tmp_path, monkeypat
     worker.queue.release_daily_jobs(tmp_path)
     with worker.queue.database(tmp_path) as db:
         assert [(row["due"], row["priority"]) for row in db.execute("SELECT * FROM jobs ORDER BY seq")] == [
-            (1100, 0), (1100, 0), (1600, 5), (87400, 5)]
+            (1100, 0), (1100, 0), (8200, 5), (87400, 5)]
 
 
 def test_reminds_once_per_proposal_after_three_days(worker, tmp_path):
@@ -704,7 +704,7 @@ def test_running_agent_stop_is_scoped_to_the_deleted_run(worker, tmp_path, monke
     with pytest.raises(RuntimeError, match="unit stopped"):
         worker.conversation_turn(tmp_path/"repo", "", tmp_path/"thread",
                                  {"id":"a"*32,"reporter_user_id":"reporter","updated_at":"version"},
-                                 {"run":run, "error":None}, api, False)
+                                 {"run":run, "error":None, "source":"reply"}, api, False)
 
 
 @pytest.mark.parametrize("trusted,automatic,direct", [(False, False, False), (True, True, False), (True, False, True)])
@@ -1280,7 +1280,7 @@ def test_delegated_build_schedules_trusted_followup_without_repolling(
     followup = get_job()
     evidence = json.loads(followup["input"])
     assert followup["source"] == "followup"
-    expected = {"version": "v2", "pending_delay": 600}
+    expected = {"version": "v2", "pending_delay": 7200}
     if build_receipt.get("published_game_version") == 7:
         assert "Build published game board version 7." in status["resolution"]
         expected["build_publication"] = {"game_id": "board", "version": 7}
@@ -1327,3 +1327,16 @@ def test_verified_platform_change_resumes_delegated_game_on_new_version(worker, 
     assert worker.investigate(tmp_path, {}, followup, row, evidence, api) is None
     api.request.assert_called_once_with("/admin/bug-reports/" + identifier + "/build", method="POST",
                                         body={"version": "v2", "approve_game": False, "delegate_game": True})
+
+def test_website_verification_uses_platform_session(worker, tmp_path, monkeypatch):
+    invoke = Mock(return_value={"state": "verified"})
+    monkeypatch.setattr(worker.agent, "invoke", invoke)
+    row = {"id": "a" * 32, "reporter_user_id": "user", "updated_at": "v1"}
+    api = Mock(local_origin="http://127.0.0.1:8003")
+    api.request.return_value = {"token": "token", "state": "pending_verification"}
+    worker.conversation_turn(tmp_path, "Review.", None, row,
+                             {"source": "followup", "run": "job", "error": None}, api, False)
+    assert api.request.call_args_list[0].args[0].endswith("/agent-model?version=v1&verification=true")
+    prompt = invoke.call_args.args[1]
+    assert "check only the live BuildPlay website" in prompt
+    assert "Skip TestFlight" in prompt and "two hours" in prompt

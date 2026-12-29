@@ -4281,6 +4281,18 @@ def create_app(
         install_feedback_model(app, agent_usage, game_builder_api_key, game_builder_credit_monitor,
                                _require_local, _require_admin_automation)
 
+        @app.post("/admin/agent-usage/{user_id}/verification")
+        def reclassify_feedback_verification(
+            user_id: str, admin: AdminAutomation,
+            month: Annotated[str, Query(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")],
+            report: Annotated[str, Query(pattern=r"^[0-9a-f]{32}$")],
+            call_ids: list[str],
+        ):
+            try:
+                return agent_usage.reclassify_verification(user_id, month, report, call_ids)
+            except ValueError as exc:
+                raise HTTPException(400, "Invalid verification batch") from exc
+
         @app.get("/admin/agent-usage/{user_id}")
         def inspect_agent_usage(
             user_id: str, admin: AdminAutomation, response: Response,

@@ -38,7 +38,8 @@ def bearer_matches(request, report, identifier):
         return False
     expiry, _, digest = value[7:].partition(".")
     key = request.app.state.automation_digest
-    return bool(key and expiry.isascii() and expiry.isdigit() and int(expiry) >= time.time()
+    timestamp = expiry.removeprefix("v")
+    return bool(key and timestamp.isascii() and timestamp.isdigit() and int(timestamp) >= time.time()
                 and len(digest) == 64 and digest.isascii()
                 and hmac.compare_digest(signature(key, identifier, report["updated_at"], expiry), digest))
 
@@ -125,11 +126,15 @@ def install(app, ledger, api_key, credit_monitor, require_local, require_admin):
         return ledger.store._read_doc(ledger.store.ref("bug_reports", identifier))
 
     @app.post("/admin/bug-reports/{identifier}/agent-model", dependencies=[Depends(require_admin)])
-    def issue(identifier: str, version: str, request: Request):
+    def issue(identifier: str, version: str, request: Request, verification: bool = False):
         report = report_header(identifier)
         if not current(report, version) or report.get("automatic") or not report.get("reporter_user_id"):
             raise HTTPException(404, "Feedback version is no longer available")
         expiry = str(int(time.time()) + TOKEN_LIFETIME)
+        # Only the authenticated dispatcher can choose the payer. Include the
+        # purpose in the signed token, never in the model's request body.
+        if verification:
+            expiry = "v" + expiry
         digest = signature(request.app.state.automation_digest, identifier, version, expiry)
         return JSONResponse({"token": f"{expiry}.{digest}"}, headers={"Cache-Control": "no-store"})
 
@@ -156,7 +161,10 @@ def install(app, ledger, api_key, credit_monitor, require_local, require_admin):
             return model_error(408, "Timed out receiving the agent request.", "buildplay_upload_timeout")
         del data
         feature = "game_build" if report.get("build") else "feedback"
-        context = ledger.context(report["reporter_user_id"], feature, identifier, "trusted review")
+        verification = request.headers["authorization"].startswith("Bearer v")
+        context = ledger.context(report["reporter_user_id"], feature, identifier,
+                                 "website verification" if verification else "trusted review",
+                                 platform_paid=verification)
         try:
             return await run_in_threadpool(relay, api_key, payload, context)
         except BuildError as exc:

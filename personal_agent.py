@@ -398,7 +398,8 @@ def install(app, runner, *, api_key=None, credit_monitor=None, usage=None):
             if usage is not None:
                 if use_api or not runner:
                     raise BuildError(UNAVAILABLE)
-                usage.require_codex_budget(row["owner"])
+                usage.require_codex_budget(row["owner"], usage.context(
+                    row["owner"], "personal_agent", row["version"], "web research" if web else "chat"))
             return run_codex(runner, *args, **options)
 
         try:

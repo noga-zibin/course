@@ -104,7 +104,8 @@ def reserve_response(client, payload, deadline, context, web_search_required):
             raise BuildError("The agent request is too large to process.")
     try:
         reservation = context.ledger.reserve(context, payload["model"], 0 if web_search else inputs,
-                                             payload["max_output_tokens"], web_search=web_search)
+                                             payload["max_output_tokens"], web_search=web_search,
+                                             optional_search=web_search and not web_search_required)
     except BudgetExceeded:
         if not web_search or web_search_required:
             raise

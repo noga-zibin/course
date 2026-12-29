@@ -6,6 +6,9 @@ import time
 import uuid
 
 
+FOLLOWUP_SECONDS = 2 * 60 * 60
+
+
 @contextmanager
 def database(state):
     db = sqlite3.connect(state / "feedback.sqlite3", timeout=20)
@@ -72,16 +75,22 @@ def checkpoint(db, name, value):
 
 def release_daily_jobs(state):
     with database(state) as db:
-        migration = "immediate-feedback-v1"
+        migration = "two-hour-followups-v1"
         if cursor(db, migration):
             return
         db.execute("""UPDATE jobs SET due=min(due, ?), priority=0
                       WHERE finished IS NULL AND attempts=0
                         AND source IN ('submission', 'reply', 'recovery')""", (time.time(),))
-        db.execute("""UPDATE jobs SET due=min(due, (SELECT min(created) FROM activity
-                          WHERE job=jobs.seq AND kind='queued')
-                          + coalesce(json_extract(input, '$.verification_delay'),
-                                     json_extract(input, '$.pending_delay'), 600))
-                      WHERE finished IS NULL AND attempts=0 AND source='followup'
-                        AND EXISTS (SELECT 1 FROM activity WHERE job=jobs.seq AND kind='queued')""")
+        # Normalize legacy backoff once. Preserve Build polling, failed
+        # attempts, prepared results and immediate resumes after approval.
+        for key in ("verification_delay", "pending_delay"):
+            path = "$." + key
+            db.execute("""UPDATE jobs SET due=(SELECT min(created) FROM activity
+                              WHERE job=jobs.seq AND kind='queued') + ?,
+                          input=json_set(input, ?, ?)
+                          WHERE finished IS NULL AND attempts=0 AND source='followup'
+                            AND prepared IS NULL AND build_poll_due IS NULL AND retry_due IS NULL
+                            AND json_type(input, ?)='integer'
+                            AND EXISTS (SELECT 1 FROM activity WHERE job=jobs.seq AND kind='queued')""",
+                       (FOLLOWUP_SECONDS, path, FOLLOWUP_SECONDS, path))
         checkpoint(db, migration, True)
