@@ -379,7 +379,9 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
   </>;
   // Never offer a second route next to a working provider. Remount on a
   // method change so a late prompt cannot finish an earlier attempt.
-  const googleButton = (googleClientId || (canHandoff && missingConfig)) ? <GoogleLogin
+  // A browser handoff only needs the validated destination. Do not
+  // wait for a slow provider request before offering it in an iOS webview.
+  const googleButton = (googleClientId || (canHandoff && !validAuthConfig(p.authConfig))) ? <GoogleLogin
     key={`${epoch}:${selected??''}`}
     clientId={googleClientId || ''}
     browserUrl={safariUrl || undefined}

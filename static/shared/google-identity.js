@@ -1,0 +1,64 @@
+// The Portal shell and React share one async download. Only the mounted
+// provider initializes Google or supplies a login callback and tab proof.
+(function (root) {
+  if (!root.BuildPlayGoogleIdentity) {
+    function isIOSBrowser() {
+      return /iPhone|iPad|iPod/.test(navigator.userAgent)
+        || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    }
+
+    // Some hosts append an app identifier to Safari. A plain WKWebView
+    // omits Safari, as can an installed home screen app.
+    function embeddedIOSBrowser(userAgent, standalone) {
+      if (standalone) return false;
+      return /\b(ChatGPT|Dot|Instagram|FBAN|FBAV|Line|TikTok)\b/i.test(userAgent)
+        || (/AppleWebKit\//.test(userAgent) && !/Safari\/|CriOS\/|FxiOS\/|EdgiOS\/|OPiOS\//.test(userAgent));
+    }
+
+    let loading, early;
+    function download(feature, language) {
+      if (root.google?.accounts?.[feature]) return Promise.resolve();
+      return loading ??= new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        const url = new URL('https://accounts.google.com/gsi/client');
+        if (language) url.searchParams.set('hl', language);
+        script.src = url.href;
+        script.async = true;
+        const fail = () => {
+          clearTimeout(timer);
+          script.onload = script.onerror = null;
+          loading = undefined;
+          script.remove();
+          reject(new Error('Could not load Google sign-in. Check your connection.'));
+        };
+        const timer = setTimeout(fail, 6000);
+        script.onload = () => {
+          if (!root.google?.accounts?.[feature]) return fail();
+          clearTimeout(timer);
+          resolve();
+        };
+        script.onerror = fail;
+        document.head.appendChild(script);
+      });
+    }
+
+    function warmLogin(language) {
+      if (loading || early || root.google?.accounts?.id) return;
+      if (isIOSBrowser() && embeddedIOSBrowser(navigator.userAgent, navigator.standalone === true)) return;
+      early = download('id', language);
+      // Preserve an early failure for the button's normal recovery path.
+      early.catch(() => {});
+    }
+
+    function loadGoogleIdentity(feature, language) {
+      if (feature === 'id' && early) {
+        const result = early;
+        early = undefined;
+        return result;
+      }
+      return download(feature, language);
+    }
+    root.BuildPlayGoogleIdentity = {isIOSBrowser, embeddedIOSBrowser, warmLogin, loadGoogleIdentity};
+  }
+  if (typeof module !== 'undefined' && module.exports) module.exports = root.BuildPlayGoogleIdentity;
+})(globalThis);

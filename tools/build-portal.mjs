@@ -49,7 +49,8 @@ if (entryTags.length>1) {
   for(const [tag] of entryTags.slice(1))html=html.replace(tag,'');
   for(const file of files)rmSync(file);
 }
-const startup=readFileSync(path.join(root,'tools/portal-startup.js'),'utf8');
+const startup=['static/shared/google-identity.js','tools/portal-startup.js']
+  .map(file=>readFileSync(path.join(root,file),'utf8')).join('\n');
 html=html.replace(/<script(?=\s[^>]*\bsrc="\/static\/app\/_expo\/static\/js\/web\/)/g,
   '<script data-portal-entry');
 if(!html.includes('<head>')||!html.includes('<script data-portal-entry ')){

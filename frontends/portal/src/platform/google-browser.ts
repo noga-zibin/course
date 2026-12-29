@@ -21,18 +21,7 @@ export async function checkLoginBuild() {
   return {hash:hash.slice(0,8), current:Array.isArray(manifest.scripts) && manifest.scripts.includes(entry.pathname)};
 }
 
-export function isIOSBrowser() {
-  return /iPhone|iPad|iPod/.test(navigator.userAgent)
-    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-}
-
-// Some hosts append an app identifier to a Safari UA. A default WKWebView
-// instead omits Safari. Home screen apps can also omit it.
-export function embeddedIOSBrowser(userAgent: string, standalone: boolean) {
-  if (standalone) return false;
-  return /\b(ChatGPT|Dot|Instagram|FBAN|FBAV|Line|TikTok)\b/i.test(userAgent)
-    || (/AppleWebKit\//.test(userAgent) && !/Safari\/|CriOS\/|FxiOS\/|EdgiOS\/|OPiOS\//.test(userAgent));
-}
+export {isIOSBrowser, embeddedIOSBrowser} from './google-identity';
 
 // Rebuild only a recognized player destination. Never copy the raw query,
 // account handoff, or a return URL into another browser or the clipboard.

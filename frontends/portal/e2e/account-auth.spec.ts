@@ -1152,6 +1152,69 @@ for (const promoted of [false, true]) test('iOS webview tournament login hands o
   }
 });
 
+test('iOS webview Safari starts Google before the login bundle and uses one download',async ({page},info)=>{
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator,'userAgent',{value:'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Version/18.1 Mobile/15E148 Safari/604.1'});
+  });
+  await page.route('**/auth/config',route=>route.fulfill({json:{google_client_id:'fixture'}}));
+  let release!:()=>void, downloads=0;
+  const paused=new Promise<void>(resolve=>{release=resolve;});
+  const entry=/\/static\/app\/_expo\/static\/js\/web\/index-[a-f0-9]+\.js$/;
+  await page.route(entry,async route=>{await paused;await route.continue();});
+  await page.route('https://accounts.google.com/gsi/client**',route=>{
+    downloads++;
+    return route.fulfill({contentType:'application/javascript',body:`
+      performance.mark('fixture-google-loaded');
+      window.google={accounts:{id:{initialize(){},renderButton(holder){
+        const button=document.createElement('button');
+        button.textContent='Test Google sign-in';
+        holder.appendChild(button);
+        performance.mark('fixture-google-rendered');
+      }}}};
+    `});
+  });
+  try{
+    await page.goto('/portal',{waitUntil:'commit'});
+    await page.waitForFunction(()=>performance.getEntriesByName('fixture-google-loaded').length===1,undefined,{timeout:5000});
+    expect(await page.getByRole('dialog').count()).toBe(0);
+  }finally{release();}
+  const button=page.getByRole('button',{name:'Test Google sign-in',exact:true});
+  await expect(button).toBeInViewport({ratio:1});
+  await button.click({trial:true});
+  expect(downloads).toBe(1);
+  const timing=await page.evaluate(()=>({
+    loaded:performance.getEntriesByName('fixture-google-loaded')[0].startTime,
+    rendered:performance.getEntriesByName('fixture-google-rendered')[0].startTime,
+    actionable:performance.now(),
+  }));
+  await info.attach('Google startup (fixture, ms)',{body:JSON.stringify(timing),contentType:'application/json'});
+});
+
+test('iOS webview Dot handoff is usable before login settings arrive',async({page,baseURL},info)=>{
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator,'userAgent',{value:'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1 Dot/1.0'});
+  });
+  let release!:()=>void, downloads=0;
+  const paused=new Promise<void>(resolve=>{release=resolve;});
+  await page.route('**/auth/config',async route=>{
+    await paused;
+    await route.fulfill({json:{google_client_id:'fixture',email_login_enabled:true}});
+  });
+  await page.route('https://accounts.google.com/gsi/client**',route=>{downloads++;return route.abort();});
+  const google=page.getByRole('link',{name:'Continue with Google',exact:true});
+  try{
+    await page.goto('/portal',{waitUntil:'domcontentloaded'});
+    await expect(google).toBeInViewport({ratio:1});
+    await expect(google).toHaveAttribute('href',new URL('/portal',baseURL).href);
+    await google.click({trial:true});
+    await expect(page.getByRole('progressbar')).toHaveCount(0);
+    await info.attach('Dot before login settings',{body:await page.screenshot(),contentType:'image/png'});
+  }finally{release();}
+  await expect(page.getByRole('button',{name:'Continue with: Email'})).toBeVisible();
+  await expect(google).toHaveCount(1);
+  expect(downloads).toBe(0);
+});
+
 test('iOS webview shows the actual script hash only for a build check', async ({page},info) => {
   await verifiedSignInFixtures(page, []);
   const checks:string[] = [];
