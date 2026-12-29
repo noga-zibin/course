@@ -59,6 +59,11 @@ class EntryRequest(BaseModel):
     accept_rules: StrictBool
 
 
+class RuleUpdate(BaseModel):
+    previous: str = Field(max_length=8000)
+    rules: str = Field(min_length=20, max_length=8000)
+
+
 class ComplimentaryEntry(BaseModel):
     user_id: str = Field(min_length=1, max_length=128)
     accept_rules: StrictBool
@@ -210,6 +215,24 @@ def open_tournament(platform, game, code, body):
             {"timing": old["timing"]} if "timing" in old else {}
         )})
         return {"id": row["id"]}
+
+    return retry_transaction(store, operation)
+
+
+def update_rules(store, tournament_id, body):
+    """Correct posted terms only before anyone has entered the edition."""
+    ref = store.ref("tournaments", tournament_id)
+
+    def operation():
+        row = store.raw_get(ref)
+        if not row or row.get("tier", "gift_card") != "gift_card":
+            raise HTTPException(404, "Tournament not found")
+        if row.get("rules") == body.rules:
+            return {"updated": False}
+        if row["status"] != "registration" or row["entrants"] or row.get("rules", "") != body.previous:
+            raise HTTPException(409, "Tournament terms are locked or have changed")
+        store.raw_put(ref, {**row, "rules": body.rules})
+        return {"updated": True}
 
     return retry_transaction(store, operation)
 
@@ -771,11 +794,8 @@ def advance(platform, tournament_id):
             if available:
                 row["card"] = available[0]
                 store.raw_put(pool_ref, {"available": available[1:]})
-            elif row.get("medium_bots"):
-                start_refunds(platform, row)
-                store.raw_put(ref, row)
-                return
             else:
+                # Card inventory affects delivery, never the start of play.
                 alert(platform, row, "Tournament started without a prize",
                       f"Upload a ${usd} gift card for {row['name']} before prize settlement.")
     day = days[-1]
@@ -1670,9 +1690,7 @@ def award(platform, row):
     pool_ref = inventory_ref(store, usd)
     available = [] if card_id else (store.raw_get(pool_ref) or {}).get("available", [])
     if not card_id and not available:
-        if row.get("medium_bots"):
-            start_refunds(platform, row)
-            return
+        # Preserve the final and its winner for an idempotent later approval.
         row["status"] = "held"
         message = "Upload a gift card of the configured amount to release the prize."
         if message not in row.setdefault("review_findings", []):
@@ -1682,16 +1700,15 @@ def award(platform, row):
     card_id = card_id or available[0]
     card = store.raw_get(store.ref("tournament_gift_cards", card_id))
     try:
-        if card.get("amount_usd", 20) != usd:
+        if not card or card.get("amount_usd", 20) != usd:
             raise ValueError("Reserved gift card denomination differs")
         prize_cipher().decrypt(card["encrypted"].encode())
     except (HTTPException, InvalidToken, TypeError, KeyError, AttributeError, ValueError):
-        if row.get("medium_bots"):
-            start_refunds(platform, row)
-            return
         row["status"] = "held"
-        row.setdefault("review_findings", []).append("Reserved gift card is unavailable.")
-        alert(platform, row, "Tournament prize held", "Check access to the reserved gift card.")
+        message = "Reserved gift card is unavailable."
+        if message not in row.setdefault("review_findings", []):
+            row["review_findings"].append(message)
+            alert(platform, row, "Tournament prize held", "Check access to the reserved gift card.")
         return
     if available:
         row["card"] = card_id

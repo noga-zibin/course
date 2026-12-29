@@ -2528,6 +2528,14 @@ def tournament_open(game_code: str, body: tournament.OpenTournament, platform: P
     return tournament.open_tournament(platform, game, game_code, body)
 
 
+@router.patch("/admin/tournaments/{tournament_id}/rules", include_in_schema=False)
+def tournament_update_rules(
+    tournament_id: Annotated[str, PathParam(pattern=r"^[a-f0-9]{32}$")],
+    body: tournament.RuleUpdate, platform: Platform, admin: AdminAutomation,
+):
+    return tournament.update_rules(_tournament_store(platform), tournament_id, body)
+
+
 @router.post("/admin/tournaments/{tournament_id}/complimentary-entry", include_in_schema=False)
 def tournament_complimentary_entry(
     tournament_id: Annotated[str, PathParam(pattern=r"^[a-f0-9]{32}$")],

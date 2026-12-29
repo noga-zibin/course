@@ -477,3 +477,74 @@ def test_complimentary_gift_entry_is_private_web_only_and_cannot_pay_a_refund(mo
         assert api.ok("GET", mine, as_user=user.id)["active"] == []
     finally:
         store.close()
+
+
+def test_missing_card_does_not_cancel_play_or_erase_a_human_win(monkeypatch):
+    from dataclasses import replace
+    from cryptography.fernet import Fernet
+    from pydantic import SecretStr
+    from game_platform import app_content, tournament
+    from game_platform.models import LinkedAccount
+    from game_platform.tests.helpers import local_client
+
+    store = query_store()
+    api = _api_for(store)
+    platform = api.platform
+    assert isinstance(platform, ScalablePlatform)
+    try:
+        monkeypatch.setenv("BUILDPLAY_TOURNAMENT_PRIZE_KEY", Fernet.generate_key().decode())
+        monkeypatch.setattr(app_content, "tournaments", app_content.TournamentSettings())
+        monkeypatch.setattr(tournament, "CAPACITY", 2)
+        monkeypatch.setattr(platform, "_wake_after", lambda _: None)
+        game = platform.get_game(api.new_game(owner=api.new_user("Host"), allowed_player_counts=(2,)))
+        code = game.game_code
+        assert code
+        with local_client(api.client.app) as admin:
+            initial = "The human champion wins a gift card."
+            edition = admin.post("/admin/tournaments/games/" + code, json={
+                "rules": initial, "allow_pending_prize": True,
+            }).json()["id"]
+            path = f"/admin/tournaments/{edition}/rules"
+            updated = initial + " Prize delivery may follow the final."
+            change = {"previous": initial, "rules": updated}
+            assert admin.patch(path, json=change).json() == {"updated": True}
+            assert admin.patch(path, json=change).json() == {"updated": False}
+            for index in range(2):
+                player = platform.create_user(display_name=f"Player {index}", linked_accounts=(
+                    LinkedAccount(kind="email", identifier=f"final{index}@example.test", linked_at=platform.now()),
+                ))
+                store.put_user(replace(player, token_balance=300))
+                tournament.registration(platform, code, player.id, tournament.EntryRequest(
+                    tournament_id=edition, entry_tokens=300, accept_rules=True,
+                ), game)
+                assert admin.patch(path, json={"previous": updated, "rules": initial}).status_code == 409
+        ref = store.ref("tournaments", edition)
+        start = store.raw_get(ref)["start"]
+        monkeypatch.setattr(platform, "_clock", lambda: start)
+        platform.run_due_jobs()  # Pending confirmations.
+        platform.run_due_jobs()  # Actual match creation with an empty inventory.
+        row = store.raw_get(ref)
+        assert row["status"] == "playing" and "card" not in row
+        day, = row["rounds"]
+        pair, = day["pairs"]
+        record, = pair["matches"]
+        winner, other = pair["players"]
+        assert store.get_match(record["id"]).status == "waiting_for_players"
+        # Supply a resolved table and exercise normal final settlement.
+        record.update(result="win", winner=winner, computer_won=False, runner_up=other)
+        pair.update(done=True, winner=winner, advancing=[winner])
+        with store.atomic():
+            tournament.advance_bot_round(platform, ref, row, day, start)
+        assert tournament.approve(platform, edition) == {"awarded": False}
+        held = store.raw_get(ref)
+        assert held["status"] == "held" and held["winner"] == winner and held["rounds"] == [day]
+        assert store.get_user(winner).token_balance == store.get_user(other).token_balance == 0
+        card = SecretStr("EXAMPLE-GIFT-CARD")
+        tournament.load_cards(store, [card])
+        for _ in range(2):
+            assert tournament.approve(platform, edition) == {"awarded": True}
+        assert tournament.reveal(platform, edition, winner) == (card.get_secret_value(), 20)
+        assert store.raw_get(tournament.inventory_ref(store, 20))["available"] == []
+    finally:
+        platform.close_workers()
+        api.client.close()
