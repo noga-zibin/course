@@ -7,15 +7,15 @@ const previousFrames = new WeakMap();
 const replacedFrame = error => /detached|execution context was destroyed/i.test(error.message);
 
 export function visibleTurnReady(player) {
-  function visible(node) {
-    if (!node || !node.checkVisibility({opacityProperty: true, visibilityProperty: true})) return false;
+  function visible(node, opacityProperty = true) {
+    if (!node || !node.checkVisibility({opacityProperty, visibilityProperty: true})) return false;
     const rect = node.getBoundingClientRect();
     return rect.width > 0 && rect.height > 0 && rect.right > 0 && rect.bottom > 0
       && rect.left < innerWidth && rect.top < innerHeight;
   }
-  // Portal modals can block input while fading in, before React Native Web
-  // assigns the active dialog role.
-  if (Array.from(document.querySelectorAll('[aria-modal="true"]')).some(visible)) return false;
+  // Portal mounts its modal over the board before it fades in or receives
+  // the dialog role. A transparent modal can still intercept input.
+  if (Array.from(document.querySelectorAll('[aria-modal="true"]')).some(node => visible(node, false))) return false;
   if (visible(document.querySelector('[data-testid="finished-board-actions"]'))) return true;
   const stage = document.querySelector('[data-testid="game-stage"]');
   const status = document.querySelector('[data-testid="history-status"]');

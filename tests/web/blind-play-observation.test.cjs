@@ -24,9 +24,10 @@ async function turnProbe(ariaLabel) {
     setSending(active) {
       children['[data-testid="sending-move"]'] = active ? visible : null;
     },
-    setDialog(open, active = open) {
+    setDialog(open, active = open, painted = true) {
       modals = open ? [{
         ...visible,
+        checkVisibility: ({opacityProperty}) => painted || !opacityProperty,
         matches: selector => selector === '[aria-modal="true"]' ||
           (active && selector === '[role="dialog"][aria-modal="true"]'),
       }] : [];
@@ -63,9 +64,11 @@ test('an online board and its result remain unavailable while a Portal dialog bl
   assert.equal(check('Player 1'), true);
 });
 
-test('a visible Portal modal blocks turns before its opening animation assigns the dialog role', async () => {
+test('a transparent Portal modal blocks turns from the start of its opening animation', async () => {
   const {check, setDialog} = await turnProbe('Current turn · Player 2');
   assert.equal(check('Player 2'), true);
+  setDialog(true, false, false);
+  assert.equal(check('Player 2'), false);
   setDialog(true, false);
   assert.equal(check('Player 2'), false);
   setDialog(false);

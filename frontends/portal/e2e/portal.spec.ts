@@ -445,6 +445,20 @@ test('the address bar shares a multiplayer lobby and keeps the same link after p
     await expect(joined.getByRole('button',{name:'Cell 1',exact:true})).toBeInViewport({ratio:1});
     await expect(joined).toHaveURL(inviteUrl);
     await joined.screenshot({path:info.outputPath('restored-guest-board.png')});
+    const {visibleTurnReady}=await import('../../../audit/blind-play-observation.mjs');
+    const ready=()=>joined.evaluate(visibleTurnReady,guest.display_name);
+    await expect.poll(ready).toBe(true);
+    // Hold the real modal at zero opacity to exercise the start of its fade.
+    const transparency=await joined.addStyleTag({content:'[aria-modal="true"] { opacity: 0 !important; }'});
+    await joined.getByTestId('toolbar-notifications').click();
+    const modal=joined.locator('[aria-modal="true"]').filter({has:joined.getByRole('button',{name:'Close dialog',exact:true})});
+    await expect(modal).toBeAttached();
+    expect(await modal.evaluate(node=>node.checkVisibility({opacityProperty:true}))).toBe(false);
+    expect(await modal.evaluate(node=>node.contains(document.elementFromPoint(innerWidth/2,innerHeight/2)))).toBe(true);
+    expect(await ready()).toBe(false);
+    await transparency.evaluate(node=>node.remove());
+    await modal.getByRole('button',{name:'Close dialog',exact:true}).click();
+    await expect.poll(ready).toBe(true);
   } finally { await guestContext.close(); }
 });
 
