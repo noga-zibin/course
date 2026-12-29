@@ -6,6 +6,7 @@ from threading import Event
 import pytest
 
 from game_platform import player_playtest, player_playtest_seats
+from game_platform.game_builder_codex import ToolImage
 
 
 class Host:
@@ -101,9 +102,12 @@ def test_wait_maps_only_delivered_recapture_to_reviewers_fixed_seat(fixed_online
     broker = player_playtest_seats.SeatBrowserBroker(host, 2, wait_for_turn=True)
     browser, receipt = broker.bind(2, "wait-and-recheck")
     controls = player_playtest.PlayerControls(browser, "multiplayer", wait_for_turn=True, fixed_online=fixed_online)
-    assert controls.call("observe", {}).info["observation"] == 1
+    initial = controls.call("observe", {})
+    assert isinstance(initial, ToolImage)
+    assert initial.info["observation"] == 1
     host.disputed_next_observation = True
     delivered = controls.call("wait_for_turn", {})
+    assert isinstance(delivered, ToolImage)
     assert delivered.info["observation"] == 2 and delivered.info["view"] == 2
     assert receipt() == {"run_id": "wait-and-recheck", "seat": 2, "ordinals": [1, 3]}
     assert controls.actions == 2
@@ -113,7 +117,9 @@ def test_extended_wait_rejects_an_observation_from_the_wrong_seat():
     host = Host()
     host.seat = 2
     controls = player_playtest.PlayerControls(host, "multiplayer", wait_for_turn=True, fixed_online=(2, 2))
-    assert controls.call("observe", {}).info["view"] == 2
+    initial = controls.call("observe", {})
+    assert isinstance(initial, ToolImage)
+    assert initial.info["view"] == 2
     host.seat = 1
 
     def crossed_reply(command):
@@ -123,5 +129,6 @@ def test_extended_wait_rejects_an_observation_from_the_wrong_seat():
     controls.browser = crossed_reply
     with pytest.raises(player_playtest.PlaytestError, match="assigned reviewer seat"):
         controls.call("wait_for_turn", {})
+    assert controls.view is not None
     assert controls.view.seat == 2
     assert controls.observations == 1
