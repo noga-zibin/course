@@ -6,19 +6,21 @@ import {expect,type BrowserContext,type Page} from '@playwright/test';
 // Keep the account backdrop independent of games created by other test files.
 const starter=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../src/core/bundled-tictactoe.json'),'utf8'));
 const cover=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../../games/declarative/tictactoe.json'),'utf8')).images[0].svg;
-export async function stubAccountCatalog(context:BrowserContext){
+type CatalogFixture = {id:string;name:string};
+export async function stubAccountCatalog(context:BrowserContext,extra?:CatalogFixture){
   await stubDailyChallenge(context,'not_played');
-  await stubCatalogRows(context);
+  await stubCatalogRows(context,extra);
 }
 
-export async function stubCatalogRows(context:BrowserContext){
+export async function stubCatalogRows(context:BrowserContext,extra?:CatalogFixture){
   const {id,name,version,description,allowed_player_counts,renderer_type}=starter;
   const cover_url=`/games/${id}/versions/${version}/cover`;
   const card={id,name,version,description,allowed_player_counts,renderer_type,cover_url};
+  const items=extra?[card,{...card,...extra}]:[card];
   await context.route('**/v2/games/carousels',route=>route.fulfill({json:[
     {id:'new',title:'New Games',has_games:true},{id:'popular',title:'Popular Games',has_games:true},
   ]}));
-  await context.route('**/v2/games/carousels/{new,popular}?*',route=>route.fulfill({json:{items:[card],next_cursor:null}}));
+  await context.route('**/v2/games/carousels/{new,popular}?*',route=>route.fulfill({json:{items,next_cursor:null}}));
   await context.route('**'+cover_url,route=>route.fulfill({contentType:'image/svg+xml',body:cover}));
 }
 

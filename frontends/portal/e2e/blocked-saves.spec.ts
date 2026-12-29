@@ -15,7 +15,9 @@ test('review and retry a blocked lobby that is absent from the match list', asyn
   const otherReason = 'The player count in this saved lobby needs review.';
   const key = `buildplay.shared.v1.${encodeURIComponent(baseURL)}.${owner.id}`;
   await loginAs(page, owner);
-  await stubAccountCatalog(page.context());
+  // The unsynced lobby only has its game ID. Include its Tic-tac-toe
+  // fixture in the catalog so the review dialog can resolve the name.
+  await stubAccountCatalog(page.context(), {id: gameId, name: gameName});
   await page.addInitScript(({key, gameId, retryId, retryKey, otherId, reason, otherReason}) => {
     if (window !== window.top || localStorage.getItem(key)) return;
     const creation = (id: string, requestId: string) => ({
