@@ -36,6 +36,7 @@ function GoogleIdentityButton({clientId, locale, onToken, redirectOrigins, accou
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let observer: ResizeObserver | undefined;
+    let providerChanges: MutationObserver | undefined;
     let redirecting = false;
     const cancel = () => clearTimeout(timer);
     const unavailable = () => {
@@ -43,15 +44,15 @@ function GoogleIdentityButton({clientId, locale, onToken, redirectOrigins, accou
       active = false;
       cancel();
       observer?.disconnect();
+      providerChanges?.disconnect();
       container.replaceChildren();
       if (browserUrl && !tournamentHandoff) onBlocked(true);
       else setLoadError(copyText('Could not load Google sign-in. Check your connection.'));
     };
     // renderButton can return successfully with a hidden or empty frame.
     // Recheck the actual control after layout, including when resuming a tab.
-    const verify = () => {
-      if (!active || document.hidden) return;
-      const visible = Array.from(container.querySelectorAll<HTMLElement>('iframe,button,[role="button"]')).some(node => {
+    const hasVisibleControl = () =>
+      Array.from(container.querySelectorAll<HTMLElement>('iframe,button,[role="button"]')).some(node => {
         const box = node.getBoundingClientRect();
         if (box.width < 20 || box.height < 16) return false;
         for (let el: HTMLElement | null = node; el; el = el.parentElement) {
@@ -61,7 +62,10 @@ function GoogleIdentityButton({clientId, locale, onToken, redirectOrigins, accou
         }
         return true;
       });
-      if (redirecting || !visible) unavailable();
+    const verify = () => {
+      if (!active || document.hidden) return;
+      if (redirecting || !hasVisibleControl()) unavailable();
+      else setRendered(true);
     };
     const watch = () => {
       cancel();
@@ -100,6 +104,15 @@ function GoogleIdentityButton({clientId, locale, onToken, redirectOrigins, accou
           });
         }});
       }
+      // The SDK may insert a hidden iframe and reveal it asynchronously.
+      // Keep the loading indicator until the control paints or recovery takes over.
+      const updateVisibility = () => {
+        if (!active) return;
+        const visible = !browserUrl || hasVisibleControl();
+        setRendered(visible);
+        if (visible) providerChanges?.disconnect();
+      };
+      if (browserUrl) providerChanges = new MutationObserver(updateVisibility);
       // Resize just the button without restarting the current sign-in attempt.
       let width = 0;
       const render = () => {
@@ -112,7 +125,9 @@ function GoogleIdentityButton({clientId, locale, onToken, redirectOrigins, accou
           ...(redirect ? {click_listener: () => { redirecting = true; watch(); redirect.rememberClick(); }} : {}),
         });
         if (!redirecting) watch();
-        setRendered(true);
+        providerChanges?.observe(container, {subtree:true, childList:true, attributes:true,
+          attributeFilter:['style','class','hidden','width','height']});
+        updateVisibility();
       };
       render();
       observer = new ResizeObserver(render);
@@ -124,6 +139,7 @@ function GoogleIdentityButton({clientId, locale, onToken, redirectOrigins, accou
       window.removeEventListener('pagehide', leaving);
       document.removeEventListener('visibilitychange', resume);
       observer?.disconnect();
+      providerChanges?.disconnect();
       container.replaceChildren();
     };
   }, [accountId, attempt, buttonLocale, clientId, perform, redirectUri, browserUrl, onBlocked]);

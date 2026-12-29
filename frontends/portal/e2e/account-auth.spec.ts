@@ -866,6 +866,12 @@ test('an emailed account link returns to the requesting player',async({page,requ
   await expect(page.getByRole('heading',{name:user.display_name,exact:true})).toBeVisible();
 });
 
+async function expectGoogleHandoff(page:Page) {
+  const link=page.getByRole('link',{name:'Continue with Google',exact:true});
+  await expect(link).toBeInViewport({ratio:1});
+  await link.locator('img').first().evaluate((icon:HTMLImageElement)=>icon.decode());
+}
+
 for (const clipboardAllowed of [true, false]) {
   test(`iOS webview offers one Google action and recovers after blocked navigation (clipboard ${clipboardAllowed})`, async ({page, baseURL}, info) => {
     await verifiedSignInFixtures(page, []);
@@ -880,7 +886,7 @@ for (const clipboardAllowed of [true, false]) {
         if ((event.target as Element).closest('a')) event.preventDefault();
       }, true);
     }, clipboardAllowed);
-    await page.goto('/portal?next=https://example.com#matches');
+    await page.goto('/portal?next=https://example.com#matches').then(()=>expectGoogleHandoff(page));
     const safe = new URL('/portal#matches', baseURL).href;
     const google = page.getByRole('link', {name:'Continue with Google', exact:true});
     const copy = page.getByRole('button', {name:'Copy link', exact:true});
@@ -894,6 +900,7 @@ for (const clipboardAllowed of [true, false]) {
     await google.click();
     await expect(copy).toBeInViewport({ratio:1});
     await expect(google).toHaveCount(0);
+    await page.screenshot({path:info.outputPath('blocked-handoff.png')});
     await copy.click();
     if (clipboardAllowed) {
       await expect(page.getByText('Link copied. Paste it into Safari.')).toBeVisible();
@@ -901,6 +908,7 @@ for (const clipboardAllowed of [true, false]) {
     } else {
       await expect(page.getByRole('textbox', {name:'Page link'})).toHaveValue(safe);
     }
+    await page.screenshot({path:info.outputPath(clipboardAllowed?'handoff-copied.png':'manual-handoff.png')});
   });
 }
 
@@ -934,7 +942,7 @@ test('iOS webview keeps one handoff while other login methods recover on refresh
   });
   let recovered = false;
   await page.route('**/auth/config', route => recovered ? route.fallback() : route.fulfill({status:204}));
-  await page.goto('/portal?next=https://example.com#games');
+  await page.goto('/portal?next=https://example.com#games').then(()=>expectGoogleHandoff(page));
   const google = page.getByRole('link', {name:'Continue with Google'});
   await expect(google).toBeInViewport({ratio:1});
   await expect(google).toHaveAttribute('href',new URL('/portal#games',baseURL).href);
@@ -952,8 +960,8 @@ test('an empty provider response allows an explicit retry without reloading the 
   await verifiedSignInFixtures(page, []);
   let recovered = false;
   await page.route('**/auth/config', route => recovered ? route.fallback() : route.fulfill({status:204}));
-  await page.goto('/');
   const retry = page.getByRole('button',{name:'Retry',exact:true});
+  await page.goto('/').then(()=>retry.waitFor({state:'visible'}));
   await expect(retry).toBeVisible();
   recovered = true;
   await retry.click();
@@ -969,8 +977,8 @@ for (const manual of [true,false]) test(`iOS webview with Safari identification 
   });
   let recovered = false;
   await page.route('**/auth/config', route => recovered ? route.fallback() : route.fulfill({status:204}));
-  await page.goto('/');
   const retry = page.getByRole('button',{name:'Retry',exact:true});
+  await page.goto('/').then(()=>retry.waitFor({state:'visible'}));
   await expect(retry).toBeInViewport({ratio:1});
   await expect(page.getByRole('link',{name:/Google|Safari/})).toHaveCount(0);
   await expect(page.getByTestId('portal-dialog-scroll').getByRole('button',{name:'Retry'})).toHaveCount(0);
@@ -1090,8 +1098,9 @@ for (const promoted of [false, true]) test('iOS webview tournament login hands o
     const ua = 'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1';
     Object.defineProperty(navigator,'userAgent',{value:location.hash ? ua : ua+' Dot/1.0'});
   });
-  await page.goto(path);
-  if (!promoted) await page.getByRole('button',{name:'Sign in to enter'}).click();
+  const signIn=page.getByRole('button',{name:'Sign in to enter'});
+  await page.goto(path).then(()=>promoted ? expectGoogleHandoff(page) : signIn.waitFor({state:'visible'}));
+  if (!promoted) await signIn.click().then(()=>expectGoogleHandoff(page));
   const handoff = page.getByRole('link',{name:'Continue with Google'});
   const google = page.getByRole('button',{name:'Test Google sign-in'});
   await expect(handoff).toBeInViewport({ratio:1});
@@ -1102,7 +1111,7 @@ for (const promoted of [false, true]) test('iOS webview tournament login hands o
   const destination = await handoff.getAttribute('href');
   expect(destination).toBe(new URL(path+'#signin=google',baseURL).href);
   await page.goto('about:blank');
-  await page.goto(destination!);
+  await page.goto(destination!).then(()=>google.waitFor({state:'visible'}));
   await expect(google).toBeInViewport({ratio:1});
   await expect(page).toHaveURL(new URL(path,baseURL).href);
   await expect(handoff).toHaveCount(0);
@@ -1132,16 +1141,17 @@ test('iOS webview shows the actual script hash only for a build check', async ({
   await expect(page.getByRole('button',{name:'Test Google sign-in'})).toBeVisible();
   await expect(page.getByTestId('login-build')).toHaveCount(0);
   expect(checks).toEqual([]);
-  await page.goto('/portal?checkBuild=1&next=secret');
+  const check = page.getByTestId('login-build');
+  await page.goto('/portal?checkBuild=1&next=secret').then(()=>check.waitFor({state:'visible'}));
   const src = await page.locator('script[data-portal-entry]').getAttribute('src');
   const hash = /index-([a-f0-9]{32})\.js$/.exec(src!)![1];
-  const check = page.getByTestId('login-build');
   await expect(check).toHaveText('BuildPlay · '+hash.slice(0,8)+' ✓');
   expect(checks).toEqual(['?loginBuild='+hash]);
   await info.attach('Verified login build', {body:await page.screenshot(),contentType:'image/png'});
   await page.route('**/portal-entry.json?*',route=>route.fulfill({json:{scripts:['/static/app/different.js']}}));
-  await page.reload();
+  await page.reload().then(()=>check.waitFor({state:'visible'}));
   await expect(check).toHaveText('BuildPlay · '+hash.slice(0,8)+' ↻');
+  await page.screenshot({path:info.outputPath('login-build-mismatch.png')});
 });
 
 test('iOS webview recovers when Google silently inserts a hidden frame', async ({page},info) => {
@@ -1154,8 +1164,13 @@ test('iOS webview recovers when Google silently inserts a hidden frame', async (
     }}}};
   });
   await page.route('**/auth/config',route=>route.fulfill({json:{google_client_id:'fixture'}}));
-  await page.goto('/portal');
-  await expect(page.getByRole('link',{name:'Continue with Google'})).toBeInViewport({ratio:1,timeout:12000});
+  const actions=page.getByTestId('login-actions');
+  await page.goto('/portal').then(()=>actions.locator('iframe').waitFor({state:'attached'}));
+  await expect(actions.getByTestId('loading-spinner')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('hidden-google-frame-pending.png')});
+  await expect(page.getByRole('link',{name:'Continue with Google'})).toBeInViewport({ratio:1,timeout:12000})
+    .then(()=>expectGoogleHandoff(page));
+  await expect(actions.getByTestId('loading-spinner')).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Copy link'})).toHaveCount(0);
   await info.attach('Hidden frame recovery', {body:await page.screenshot(),contentType:'image/png'});
 });
@@ -1185,8 +1200,10 @@ test('iOS webview Safari arrival retries a blocked Google script without another
       renderButton(holder){const button=document.createElement('button');button.textContent='Test Google sign-in';holder.appendChild(button);}
     }}};`,
   }));
-  await page.goto('/tournament/tic-tac-toe?tier=regular#signin=google');
   const retry=page.getByRole('button',{name:'Retry',exact:true});
+  await page.goto('/tournament/tic-tac-toe?tier=regular#signin=google')
+    .then(()=>retry.waitFor({state:'visible'}))
+    .then(()=>page.getByText('Test tournament',{exact:true}).first().waitFor({state:'visible'}));
   await expect(retry).toBeInViewport({ratio:1});
   await expect(page.getByRole('link',{name:/Google|Safari/})).toHaveCount(0);
   await info.attach('Blocked script retry', {body:await page.screenshot(),contentType:'image/png'});

@@ -20,7 +20,10 @@ for(const name of fs.readdirSync(root).filter(n=>n.endsWith('.spec.ts'))){
       // at the call site so the setup survives the next click and deduplication.
       const screenshot=/^await\s+(\w+)\.screenshot\(/.exec(call);
       const setup=/^await\s+capturePassAndPlaySetup\(\s*(\w+)\s*,/.exec(call);
-      const screenshotPage=screenshot?.[1]??setup?.[1];
+      // A full-page shot attached to Playwright is also an explicit checkpoint.
+      // Only pass a Page to visualCheckpoint, never a cropped locator attachment.
+      const attachment=/^await\s+info\.attach\([\s\S]*?\bbody:\s*await\s+(page)\.screenshot\(/.exec(call);
+      const screenshotPage=screenshot?.[1]??setup?.[1]??attachment?.[1];
       if(screenshotPage||assertion.test(call)||interaction.test(call)||/^await\s+showFully\(/.test(call)){
         const line=node.loc.start.line;
         inserts.push([node.end,';await visualCheckpoint('+line+(screenshotPage?','+screenshotPage:'')+');']);
