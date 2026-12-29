@@ -182,8 +182,8 @@ test('multiplayer-only games omit private starts on the game page and on the ope
   await expect(board).toBeInViewport({ratio:1});
   await expectPaintedMarks(page,0,stage);
   await page.screenshot({path:info.outputPath('multiplayer-only-opening.png')});
-  await firstCell.click();
-  await expectPaintedMarks(page,1,stage);
+  // The waiting label can precede the end of the opening mark's pulse.
+  await firstCell.click().then(()=>expectPaintedMarks(page,1,stage));
   const status=page.getByTestId('history-status');
   await expect(status).toHaveText('Waiting for opponents');
   await expect(status).toBeInViewport({ratio:1});
