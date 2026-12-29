@@ -442,7 +442,9 @@ for(const method of ['email','phone'] as const)test(`linking ${method} confirms 
     const verifiedBalance=page.getByRole('dialog').getByText(/ · 10 tokens$/);
     await expect(verifiedBalance).toBeInViewport({ratio:1});
     await expect(page.getByRole('heading',{name:user.display_name,exact:true})).toBeInViewport({ratio:1});
-    if(attempt===1)await page.screenshot({path:info.outputPath(`linked-${method}-verified-balance.png`)});
+    if(attempt===1){
+      await page.screenshot({path:info.outputPath(`linked-${method}-verified-balance.png`)});
+    }
     const linkedIdentity=page.getByText(identifier,{exact:true});
     await linkedIdentity.scrollIntoViewIfNeeded();
     await expect(linkedIdentity).toBeVisible();
