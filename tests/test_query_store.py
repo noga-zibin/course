@@ -3201,8 +3201,10 @@ def test_regular_tournament_notice_late_entry_and_token_payout(store, monkeypatc
     assert upcoming["can_enter"] and "id" not in upcoming and upcoming["entry_tokens"] == 400
 
 
-@pytest.mark.parametrize("size", [2, 4])
-def test_tournament_bots_keep_the_server_authoritative(store, monkeypatch, size):
+@pytest.mark.parametrize(("size", "result"), [
+    (2, "human"), (2, "computer"), (2, "all absent"), (4, "human"), (4, "computer"),
+])
+def test_tournament_bots_keep_the_server_authoritative(store, monkeypatch, size, result):
     import datetime as dt
     from typing import cast
 
@@ -3223,8 +3225,9 @@ def test_tournament_bots_keep_the_server_authoritative(store, monkeypatch, size)
     code = ECHO_SERVER_CODE.replace(
         "if (m.payouts) result.payouts = m.payouts;",
         """if (turn === null) {
-          const ranked = [playerId, ...ctx.players.map(p => p.id).filter(id => id !== playerId)];
-          result.outcome = {kind: 'win', winner_ids: [playerId]};
+          const winner = m.lose ? ctx.players.find(p => p.kind === 'computer').id : playerId;
+          const ranked = [winner, ...ctx.players.map(p => p.id).filter(id => id !== winner)];
+          result.outcome = {kind: 'win', winner_ids: [winner]};
           result.ranked_ids = ranked;
         }
         if (m.payouts) result.payouts = m.payouts;""",
@@ -3232,7 +3235,7 @@ def test_tournament_bots_keep_the_server_authoritative(store, monkeypatch, size)
         "if (ctx.move_count >= 25)",
         """if (ctx.computer_difficulty === 'medium') {
           const human = ctx.players.findIndex(p => p.kind === 'human' && p.active);
-          return {turn_indices: [human]};
+          return human === -1 ? {} : {turn_indices: [human]};
         }
         if (ctx.move_count >= 25)""",
     )
@@ -3251,35 +3254,81 @@ def test_tournament_bots_keep_the_server_authoritative(store, monkeypatch, size)
     with store.atomic():
         tournament.start_match(platform, row, pair, 0)
     record, = pair["matches"]
-    record["ready"] = entrants[:-1]
+    record["ready"] = [] if result == "all absent" else entrants[:-1]
     now = record["ready_by"]
     with store.atomic():
-        assert tournament.start_checked_in_match(platform, row, store.get_match(record["id"]), record)
+        tournament.start_checked_in_match(platform, store.get_match(record["id"]), record)
     match = store.get_match(record["id"])
     assert match and match.effective_match_kind == "multiplayer"
-    assert match.active_human_user_ids == tuple(entrants[:-1])
+    assert match.active_human_user_ids == tuple(record["ready"])
     assert match.seats[-1].kind == "computer"
     assert match.seats[-1].logic_player_id == f"{match.id}:seat:{size - 1}"
-    platform.make_move(caller_id=entrants[0], match_id=match.id, expected_move_count=0,
-                       move={"turn_indices": [size - 1]})
-    now += dt.timedelta(seconds=2)
-    platform.run_due_jobs()
-    match = store.get_match(match.id)
-    assert match and len(match.moves) == 2 and match.turn_of_player_indices == {0}
-    if size == 2:
-        platform.make_move(caller_id=entrants[0], match_id=match.id, expected_move_count=2, move={})
-    else:
-        platform.leave_match(caller_id=entrants[1], match_id=match.id)
+    if result != "all absent":
+        platform.make_move(caller_id=entrants[0], match_id=match.id, expected_move_count=0,
+                           move={"turn_indices": [size - 1]})
+        now += dt.timedelta(seconds=2)
+        platform.run_due_jobs()
         match = store.get_match(match.id)
-        assert match and match.status == "ongoing" and match.seats[1].kind == "computer"
-        platform.make_move(caller_id=entrants[0], match_id=match.id, expected_move_count=2,
-                           move={"turn_indices": [2]})
-        now += dt.timedelta(seconds=61)
+        assert match and len(match.moves) == 2 and match.turn_of_player_indices == {0}
+        if size == 4:
+            platform.leave_match(caller_id=entrants[1], match_id=match.id)
+            match = store.get_match(match.id)
+            assert match and match.status == "ongoing" and match.seats[1].kind == "computer"
+            platform.make_move(caller_id=entrants[0], match_id=match.id, expected_move_count=2,
+                               move={"turn_indices": [2]})
+            now += dt.timedelta(seconds=61)
+            platform.run_due_jobs()
+            now += dt.timedelta(seconds=2)
+            platform.run_due_jobs()
+            match = store.get_match(match.id)
+            assert match and match.status == "ongoing" and match.active_human_user_ids == (entrants[0],)
+            assert match.turn_of_player_indices == {0} and len(match.moves) == 4
+        platform.make_move(caller_id=entrants[0], match_id=match.id, expected_move_count=len(match.moves),
+                           move={"lose": result == "computer"})
+    else:
+        now += dt.timedelta(seconds=2)
         platform.run_due_jobs()
     match = store.get_match(match.id)
-    assert match and match.status == "over"
-    assert tournament.resolve_bot_table(pair, record, match, 1 if size == 2 else 2, False)
-    assert pair["advancing"] == entrants[:1]
-    if size == 2:
-        assert match.outcome["ranked_indices"] == [0, 1]
-    assert record["no_shows"] == entrants[-1:]
+    assert match and match.status == "over" and match.end_reason == "finished"
+    assert tournament.resolve_bot_table(pair, record, match, 2, False)
+    if result == "human":
+        assert pair["advancing"] == [entrants[0], None]
+    elif size == 2 and result == "computer":
+        assert pair["advancing"] == [None, entrants[0]]
+    else:
+        assert pair["advancing"] == [None, None]
+    assert record["computer_won"] == (result != "human")
+    assert record["no_shows"] == (entrants if result == "all absent" else entrants[-1:])
+
+
+def test_tournament_computer_champion_keeps_first_prize_unawarded(store):
+    import datetime as dt
+    from typing import cast
+
+    from fastapi import FastAPI
+
+    from game_platform import tournament
+    from game_platform.models import LinkedAccount
+
+    platform: ScalablePlatform = cast(FastAPI, api_for(store).client.app).state.platform
+    runner_up = platform.create_user(display_name="Runner-up", linked_accounts=(
+        LinkedAccount(kind="email", identifier="runner-up@example.test", linked_at=dt.datetime.now(dt.UTC)),
+    ))
+    row = {
+        "id": "computer-final", "code": "tournament", "name": "Tournament",
+        "medium_bots": True, "champion_is_computer": True, "winner": None,
+        "tier": "regular", "runner_up": runner_up.id, "entry_tokens": 300,
+        "entrants": [{"id": runner_up.id}, {"id": "absent"}],
+    }
+    with store.atomic():
+        tournament.award(platform, row)
+    assert row["status"] == "awarded"
+    assert row["winner"] is None
+    assert store.get_user(runner_up.id).token_balance == runner_up.token_balance + 60
+
+    card = "unused-test-card"
+    gift = {**row, "tier": "gift_card", "card": card, "gift_card_usd": 20}
+    with store.atomic():
+        tournament.award(platform, gift)
+    assert gift["status"] == "awarded" and "card" not in gift and "prize_recipient" not in gift
+    assert store.raw_get(tournament.inventory_ref(store, 20)) == {"available": [card]}

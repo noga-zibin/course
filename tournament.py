@@ -481,12 +481,13 @@ def bot_pairs_for_round(row):
     groups = [entrants[i:i + size] for i in range(0, len(entrants), size)]
     if size == 4 and len(groups) > 1 and len(groups[-1]) == 1:
         groups[-1].insert(0, groups[-2].pop())
-    return [pairing(*group) for group in groups]
+    return [{**pairing(*(uid for uid in group if uid is not None)), "bracket_seats": len(group)}
+            for group in groups]
 
 
 def final_round(row, day):
     return len(day["pairs"]) == 1 and (
-        row.get("table_size", 2) == 2 or len(day["pairs"][0]["players"]) <= 2
+        row.get("table_size", 2) == 2 or day["pairs"][0].get("bracket_seats", len(day["pairs"][0]["players"])) <= 2
     )
 
 
@@ -520,11 +521,19 @@ def start_match(platform, row, pair, index):
     attempt = len(pair["matches"])
     match_id = uuid.uuid5(uuid.UUID(row["id"]), f"{len(row['rounds'])}/{index}/{attempt}").hex
     slots = table_slots(row, pair, attempt)
-    players = [uid for uid in slots if uid is not None]
     users = [platform._opponent_account(uid) if uid is not None else None for uid in slots]
-    account_ids = [user.id for user in users if user is not None and user.deletion_requested_at is None]
-    if len(account_ids) != len(players) or len(set(account_ids)) != len(players):
-        raise PairUnavailable("A tournament entry is unavailable")
+    account_ids = []
+    for seat, user in enumerate(users):
+        if user is not None and user.deletion_requested_at is None and user.id not in account_ids:
+            account_ids.append(user.id)
+        elif slots[seat] is not None:
+            if not row.get("medium_bots"):
+                raise PairUnavailable("A tournament entry is unavailable")
+            slots[seat] = None
+            users[seat] = None
+    players = [uid for uid in slots if uid is not None]
+    # Bot-only boards still need a custodial account for the spectator link.
+    owner_id = account_ids[0] if account_ids else row["entrants"][0]["id"]
     now = platform.now()
     # Editions already opened retain their published timing.
     timing = MatchTiming.model_validate(row["timing"]) if "timing" in row else (
@@ -532,7 +541,7 @@ def start_match(platform, row, pair, index):
     )
     bank = timing.bank_seconds
     match = Match(
-        id=match_id, game_id=game.id, game_version=game.version, owner_user_id=account_ids[0],
+        id=match_id, game_id=game.id, game_version=game.version, owner_user_id=owner_id,
         tournament_id=row["id"], tournament_bots=row.get("medium_bots", False), match_kind="multiplayer", target_player_count=size,
         status="waiting_for_players", state=None, turn_of_player_indices=None,
         end_reason=None, moves=(), hidden_for_user_ids=frozenset(),
@@ -550,7 +559,7 @@ def start_match(platform, row, pair, index):
     if row.get("medium_bots"):
         record["slots"] = slots
     pair["matches"].append(record)
-    if not timing.ready_seconds:
+    if not timing.ready_seconds or not players:
         if row.get("medium_bots"):
             record["started"] = True
         begin_match(platform, match, game)
@@ -882,65 +891,57 @@ def advance(platform, tournament_id):
     store.raw_put(ref, row)
 
 
-def start_checked_in_match(platform, row, match, record):
+def start_checked_in_match(platform, match, record):
     ready = set(record["ready"])
-    slots = record["slots"]
-    if not ready:
-        close_check_in(platform, match, record)
-        record["result"] = "no_show"
-        return False
     game = platform._store.get_game_version(match.game_id, match.game_version)
     if game is None or not game.server_code:
         raise PairUnavailable("Tournament game version unavailable")
     seats = tuple(
         replace(seat, kind="computer", user_id=None) if entrant not in ready else seat
-        for seat, entrant in zip(match.seats, slots)
+        for seat, entrant in zip(match.seats, record["slots"])
     )
     record.update(started=True, no_shows=[uid for uid in record["players"] if uid not in ready])
-    begin_match(platform, replace(match, seats=seats, owner_user_id=next(
-        seat.user_id for seat in seats if seat.user_id is not None
-    )), game)
-    return True
+    owner_id = next((seat.user_id for seat in seats if seat.user_id is not None), match.owner_user_id)
+    begin_match(platform, replace(match, seats=seats, owner_user_id=owner_id), game)
 
 
 def resolve_bot_table(pair, record, match, places, attempt_limit):
-    """Qualify humans from a finished table or schedule its next playoff."""
-    entrants = record["slots"]
-    active = {entrants[seat.player_index] for seat in match.seats
-              if seat.kind == "human" and seat.active and seat.user_id is not None}
-    contenders = [uid for uid in pair.get("contenders", pair["players"]) if uid in active]
+    """Record placements and play off any place the game didn't report."""
+    roster = [uid if seat.kind == "human" and seat.active else None
+              for seat, uid in zip(match.seats, record["slots"])]
     advancing = pair.setdefault("advancing", [])
     needed = places - len(advancing)
     outcome = match.outcome or {}
     winners = outcome.get("winner_indices") or []
     ranked = outcome.get("ranked_indices") or []
-    record["result"] = (("win" if winners else "draw") if match.end_reason == "finished"
-                        else record["result"] or match.end_reason)
-    record["winner"] = entrants[winners[0]] if len(winners) == 1 and entrants[winners[0]] in active else None
-    if record["result"] == "no_show":
-        selected = []
-    elif match.end_reason in ("timed_out", "player_left"):
-        selected = contenders[:1]
-    elif len(contenders) == 1:
-        # A match that started with a single human only qualifies on an outright win.
-        selected = contenders if record["winner"] in active else []
-        if not selected and not winners and not attempt_limit:
-            pair["contenders"] = contenders
-            return False
+    winner = winners[0] if len(winners) == 1 else None
+    record.update(result="win" if winner is not None else "draw",
+                  winner=roster[winner] if winner is not None else None,
+                  computer_won=winner is not None and roster[winner] is None)
+    humans = sum(uid is not None for uid in roster)
+    if humans == 0:
+        selected = [None] * needed
+    elif winner is None and not ranked and not attempt_limit:
+        pair["contenders"] = roster
+        return False
+    elif len(roster) == 2 and winner is not None:
+        selected = [roster[winner], roster[1 - winner]][:needed]
+    elif humans == 1 and (winner is None or roster[winner] is None):
+        selected = [None] * needed
     elif ranked:
-        selected = [entrants[i] for i in ranked if entrants[i] in active][:needed]
+        selected = [roster[index] for index in ranked[:needed]]
     else:
-        selected = [record["winner"]] if record["winner"] else []
-        remaining = [uid for uid in contenders if uid not in selected]
-        if len(contenders) <= needed or attempt_limit:
-            selected.extend(remaining[:needed - len(selected)])
-        elif len(selected) < needed:
-            advancing.extend(selected)
-            record["advancing"] = selected
-            pair["contenders"] = remaining
-            return False
+        selected = [roster[winner]] if winner is not None else []
+        if len(selected) < needed:
+            remaining = [uid for index, uid in enumerate(roster) if index != winner]
+            if any(uid is not None for uid in remaining) and not attempt_limit:
+                advancing.extend(selected)
+                record["advancing"] = selected
+                pair["contenders"] = remaining
+                return False
+            selected.extend([None] * (needed - len(selected)))
     advancing.extend(selected)
-    pair.update(done=True, winner=advancing[0] if advancing else None)
+    pair.update(done=True, winner=advancing[0])
     record["advancing"] = selected
     return True
 
@@ -949,22 +950,18 @@ def advance_bot_round(platform, ref, row, day, now):
     store = platform._store
     tournament_id = row["id"]
     final = final_round(row, day)
-    cutoff = next_start(day["start"])
-    wake = cutoff
+    wake = None
     for index, pair in enumerate(day["pairs"]):
         if pair.get("done"):
             continue
         record = pair["matches"][-1] if pair["matches"] else None
         if record is None or record.get("result"):
-            if now >= cutoff:
+            try:
+                start_match(platform, row, pair, index)
+            except (PairUnavailable, PlatformError):
                 start_refunds(platform, row)
             else:
-                try:
-                    start_match(platform, row, pair, index)
-                except (PairUnavailable, PlatformError):
-                    start_refunds(platform, row)
-                else:
-                    queue(platform, tournament_id, now)
+                queue(platform, tournament_id, now)
             break
         match = store.get_match(record["id"])
         if match is None:
@@ -973,41 +970,38 @@ def advance_bot_round(platform, ref, row, day, now):
         if match.status == "waiting_for_players":
             fully_ready = len(record["ready"]) == len(record["players"])
             if not fully_ready and now < record["ready_by"]:
-                wake = min(wake, record["ready_by"])
+                wake = min(wake or record["ready_by"], record["ready_by"])
                 continue
             try:
-                started = start_checked_in_match(platform, row, match, record)
+                start_checked_in_match(platform, match, record)
             except (PairUnavailable, PlatformError):
                 start_refunds(platform, row)
                 break
-            if started:
-                queue(platform, tournament_id, now)
-                break
-            match = store.get_match(match.id)
+            queue(platform, tournament_id, now)
+            break
         if match.status != "over":
-            if now >= cutoff:
+            if (any(match.seats[index].kind == "computer" for index in match.turn_of_player_indices or ())
+                    and store.raw_get(store.ref("jobs", match.id)) is None):
                 start_refunds(platform, row)
                 break
-            wake = min(wake, now + dt.timedelta(seconds=10))
+            poll_at = now + dt.timedelta(seconds=10)
+            wake = min(wake or poll_at, poll_at)
             continue
-        places = 1 if final else max(1, len(pair["players"]) // 2)
+        size = row["table_size"]
+        places = 2 if (final and size == 2) or (not final and size == 4) else 1
         # Once a place has been earned, give its playoff the same tie allowance.
         attempts = sum(set(other["players"]) == set(record["players"]) for other in pair["matches"])
-        resolve_bot_table(pair, record, match, places, attempts >= 3 or now >= cutoff)
+        resolve_bot_table(pair, record, match, places, attempts >= 3)
         queue(platform, tournament_id, now)
         break
     else:
-        if any(not pair.get("done") for pair in day["pairs"]):
+        if wake is not None:
             queue(platform, tournament_id, wake)
-        elif not any(pair["advancing"] for pair in day["pairs"]):
-            start_refunds(platform, row)
         elif final:
-            pair = day["pairs"][0]
-            finalists = pair["players"]
-            row.update(winner=pair["winner"], runner_up=next(
-                (uid for uid in finalists if uid != pair["winner"]), None
-            ) if row["table_size"] == 2 and len(finalists) == 2
-                 and not pair["matches"][-1].get("no_shows") else None)
+            places = day["pairs"][0]["advancing"]
+            row.update(winner=places[0], champion_is_computer=places[0] is None)
+            if row["table_size"] == 2:
+                row.update(runner_up=places[1], runner_up_is_computer=places[1] is None)
             award(platform, row)
         else:
             earliest = now + NOTICE
@@ -1151,7 +1145,8 @@ def history(store, code, tier: Tier, cursor):
             continue
         entrants = row.get("entrants", ())
         winner = next((public_name(entry["name"]) for entry in entrants if entry["id"] == row.get("winner")), None)
-        items.append({"id": row["id"], "start": row.get("start"), "status": row["status"], "champion": winner})
+        items.append({"id": row["id"], "start": row.get("start"), "status": row["status"], "champion": winner,
+                      **({"champion_is_computer": True} if row.get("champion_is_computer") else {})})
     return {"items": items, "next_cursor": next_cursor}
 
 
@@ -1338,6 +1333,8 @@ def terms(row):
     return {
         "tier": "regular" if regular else "gift_card",
         "medium_bots": row.get("medium_bots", False),
+        "champion_is_computer": row.get("champion_is_computer", False),
+        "runner_up_is_computer": row.get("runner_up_is_computer", False),
         "tier_name": settings.regular_name if regular else settings.gift_card_name,
         "table_size": size,
         "capacity": row.get("capacity", MAX_ENTRANTS if "tier" in row else CAPACITY),
@@ -1400,10 +1397,12 @@ def view(store, row, caller, now=None):
                         "winner": names.get(p["winner"]), "yours": bool(known_ids.intersection(p["players"])),
                         "bye": not row.get("medium_bots") and len(p["players"]) == 1,
                         "done": p.get("done", False), "table_number": index + 1,
-                        "advancing": [names[uid] for uid in p.get("advancing", ())],
+                        "advancing": [names[uid] for uid in p.get("advancing", ()) if uid is not None],
+                        "computers_advancing": p.get("advancing", []).count(None),
                         "computer_count": size - len(p["players"]) if row.get("medium_bots") else 0,
                         "games": [{"code": m["code"], "result": m["result"],
                                    "winner": names.get(m.get("winner")),
+                                   "computer_won": m.get("computer_won", False),
                                    "assigned": bool(known_ids.intersection(m["players"])) and
                                    not bool(known_ids.intersection(m.get("no_shows", ()))),
                                 **({"ready_by": m["ready_by"],
@@ -1532,7 +1531,8 @@ def award_tokens(platform, row):
               for place in ("winner", "runner_up") if row.get(place)}
     recipients = [user for user in places.values()
                   if user and user.deletion_requested_at is None and signed_in(user, "regular")]
-    if "winner" not in places or len({user.id for user in recipients}) != len(places):
+    if (("winner" not in places and not row.get("champion_is_computer"))
+            or len({user.id for user in recipients}) != len(places)):
         start_refunds(platform, row)
         return
     pot = row["entry_tokens"] * len(row["entrants"])
@@ -1549,6 +1549,10 @@ def award(platform, row):
     """Settle a completed edition."""
     if row.get("tier") == "regular":
         award_tokens(platform, row)
+        return
+    if row.get("champion_is_computer"):
+        return_reserved_prize(platform._store, row)
+        row["status"] = "awarded"
         return
     from game_platform import messenger_feed, messenger_inbox
 
@@ -1705,9 +1709,13 @@ def refund_next(platform, ref, row):
         row["refunded"] = sorted(refunded | {entry["id"]})
         queue(platform, row["id"], platform.now())
     else:
-        if row.get("card"):
-            pool_ref = inventory_ref(store, row.get("gift_card_usd", 20))
-            pool = store.raw_get(pool_ref) or {"available": []}
-            store.raw_put(pool_ref, {"available": [*pool["available"], row["card"]]})
+        return_reserved_prize(store, row)
         row["status"] = "cancelled"
     store.raw_put(ref, row)
+
+
+def return_reserved_prize(store, row):
+    if card := row.pop("card", None):
+        ref = inventory_ref(store, row.get("gift_card_usd", 20))
+        pool = store.raw_get(ref) or {"available": []}
+        store.raw_put(ref, {"available": [*pool["available"], card]})

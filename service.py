@@ -5959,7 +5959,7 @@ class GamePlatform:
         # other account ends when either account leaves.
         ends_opening = bool(match.vacant_random_seats and len(match.active_human_user_ids) < 3)
         if match.tournament_id:
-            return {"player_id": caller_id, "payout": 0, "end": True,
+            return {"player_id": caller_id, "payout": 0, "end": not match.tournament_bots,
                     "move_count": len(match.moves)}
         has_leave_hook = not ends_opening and self._has_logic_function(game, match, "playerLeft")
         if has_leave_hook:
@@ -6001,7 +6001,7 @@ class GamePlatform:
         if preview.get("move_count", len(match.moves)) != len(match.moves):
             raise ConflictError("the match changed since this leave was previewed")
         if match.tournament_bots:
-            saved = self._tournament_forfeit(match, {seat.player_index}, "player_left")
+            saved = self._replace_tournament_players(match, {seat.player_index})
             self._notify_leave(saved, caller_id=caller_id)
             return saved
         if match.tournament_id:
@@ -8060,12 +8060,7 @@ class GamePlatform:
         )
         updated = replace(match, timeouts=(*match.timeouts, *timeouts))
         if match.tournament_bots and not check_in:
-            saved = self._tournament_forfeit(updated, {seat.player_index for seat in late}, "timed_out")
-            if saved.status == "over":
-                self._notify_match_event(
-                    "notify.match_over", match=saved, recipient_ids=match.human_user_ids, tag_suffix="over",
-                )
-            return saved
+            return self._replace_tournament_players(updated, {seat.player_index for seat in late})
         # Timeouts never turn a multiplayer seat into a bot. Settle the
         # outstanding pot before ending; repeated reads cannot pay twice.
         # The players who let the clock run out get nothing: the pot goes to
@@ -8093,16 +8088,7 @@ class GamePlatform:
         )
         return saved
 
-    def _tournament_forfeit(self, match: Match, indices: set[int], reason: Literal["timed_out", "player_left"]) -> Match:
-        remaining = [seat.player_index for seat in match.seats
-                     if seat.kind == "human" and seat.active and seat.player_index not in indices]
-        if len(remaining) <= 1:
-            return self._save(replace(
-                match, status="over", end_reason=reason, turn_of_player_indices=None, pending_leave=None,
-                seats=tuple(replace(seat, active=False) if seat.player_index in indices else seat
-                            for seat in match.seats),
-                outcome={"kind": "win", "winner_indices": remaining} if remaining else {"kind": "draw"},
-            ))
+    def _replace_tournament_players(self, match: Match, indices: set[int]) -> Match:
         saved = self._save(replace(
             match, pending_leave=None,
             removed_user_ids=match.removed_user_ids | {
@@ -8113,6 +8099,7 @@ class GamePlatform:
         ))
         if not getattr(self._store, "scalable", False):
             self._schedule_computer_moves(saved)
+            return self._store.get_match(saved.id) or saved
         return saved
 
     def _ended_by_timeout(self, match: Match, late: set[int]) -> Match:

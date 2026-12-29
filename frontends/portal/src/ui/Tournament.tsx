@@ -10,22 +10,22 @@ import {useApp} from './context';
 import {GameDetailCover} from './GameCover';
 import {startTime,TournamentMatchStart,TournamentStart} from './TournamentStart';
 
-type BracketGame = {code:string; result:string|null; winner?:string|null; ready_by?:string; checked_in?:boolean; assigned?:boolean};
+type BracketGame = {code:string; result:string|null; winner?:string|null; ready_by?:string; checked_in?:boolean; assigned?:boolean; computer_won?:boolean};
 type Timing = {
   ready_seconds:number; turn_seconds:number|null; bank_seconds:number|null;
   increment_seconds:number; delay_seconds:number;
 };
-type Pair = {players:string[]; winner:string|null; yours:boolean; bye?:boolean; table_number?:number; done?:boolean; advancing?:string[]; computer_count?:number; games:BracketGame[]};
+type Pair = {players:string[]; winner:string|null; yours:boolean; bye?:boolean; table_number?:number; done?:boolean; advancing?:string[]; computers_advancing?:number; computer_count?:number; games:BracketGame[]};
 type Day = {start:string; final?:boolean; pairs:Pair[]};
 const roundFinished=(day:Day)=>day.pairs.length>0&&day.pairs.every(pair=>pair.done||pair.bye||pair.winner);
 const finishedEdition=(status:string)=>status==='awarded'||status==='cancelled';
-type HistoryEntry = {id:string;start:string|null;status:'awarded'|'cancelled';champion:string|null};
+type HistoryEntry = {id:string;start:string|null;status:'awarded'|'cancelled';champion:string|null; champion_is_computer?:boolean};
 type HistoryPage = {items:HistoryEntry[];next_cursor:string|null};
 type Tournament = {
   id?:string; name:string; status:string; capacity:number; minimum:number; entry_tokens:number;
   cover_url?:string;
   standard_entry_tokens?:number; facebook_waiver_available?:boolean; facebook_waiver_used?:boolean;
-  table_size?:number; medium_bots?:boolean;
+  table_size?:number; medium_bots?:boolean; champion_is_computer?:boolean; runner_up_is_computer?:boolean;
   tier?:TournamentTier; tier_name?:string|null; can_enter?:boolean; gift_card_usd?:number|null;
   winner_tokens?:number|null; runner_up_tokens?:number|null; runner_up?:string|null;
   entrant_count?:number; rules?:string; registered_account?:boolean; entered?:boolean; withdrawal_entry_id?:string|null;
@@ -138,6 +138,7 @@ function TournamentHistory({code,tier,edition,viewedId}:{
     {expanded&&history?.items.map(item=><Row key={item.id} style={{justifyContent:'space-between'}}>
       <View style={{flex:1}}>
         {item.start&&<Copy>{formatActivityTimestamp(item.start,p.locale)}</Copy>}
+        {item.champion_is_computer&&<Copy muted small>{copyText('Computer won')}</Copy>}
         {item.champion&&<Copy muted small>{copyText('Winner: {v0}',{v0:item.champion})}</Copy>}
         {item.status==='cancelled'&&<Copy muted small>{copyText('Tournament cancelled')}</Copy>}
       </View>
@@ -410,7 +411,9 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
     const games=liveGame&&liveGame!==pair.games[0]
       ? [liveGame,...pair.games.filter(game=>game!==liveGame)]
       : pair.games;
-    const seats=[...pair.players,...Array.from({length:pair.computer_count??0},()=>copyText('Computer (Medium)'))];
+    const computer=copyText('Computer (Medium)');
+    const seats=[...pair.players,...Array(pair.computer_count??0).fill(computer)];
+    const advanced=[...(pair.advancing??[]),...Array(pair.computers_advancing??0).fill(computer)];
     return <>
       <Copy>{seats.join(' vs. ')}{pair.yours?' · '+copyText('Your pairing'):''}</Copy>
       {!pair.games.length&&<Copy muted>{pair.bye?copyText(start&&Date.parse(start)<=Date.now()?'Advanced with a bye':'Advances with a bye'):
@@ -425,7 +428,7 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
           <Row>
             {game.ready_by?<Copy muted small>{copyText('Check in by {v0}',{v0:startTime(game.ready_by,p.locale)})}</Copy>:
               <Copy muted small>{game.winner?copyText('Winner: {v0}',{v0:game.winner}):
-                copyText(game.result?(finished[game.result]??game.result):'In progress')}</Copy>}
+                copyText(game.computer_won?'Computer won':game.result?(finished[game.result]??game.result):'In progress')}</Copy>}
             {game.winner&&game.result&&game.result!=='win'&&finished[game.result]&&
               <Copy muted small>{copyText(finished[game.result])}</Copy>}
             {canCheckIn&&
@@ -436,8 +439,7 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
           </Row>
         </View>;
       })}
-      {!!pair.advancing?.length&&fourPlayer&&
-        <Copy muted small>{copyText('Advanced · {v0}',{v0:pair.advancing.join(', ')})}</Copy>}
+      {!!advanced.length&&fourPlayer&&<Copy muted small>{copyText('Advanced · {v0}',{v0:advanced.join(', ')})}</Copy>}
     </>;
   };
   return <>
@@ -468,6 +470,8 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
       {nextMatch?<TournamentMatchStart match={nextMatch} locale={p.locale}/>:summaryStart&&<TournamentStart startsAt={summaryStart} locale={p.locale}
         historical={historicalSummary}
         counting={row?.status==='scheduled'||row?.status==='playing'} label={upcomingRound?'Round starts {v0}':'First matches: {v0}'}/>}
+      {row?.champion_is_computer&&<Copy>{copyText('Computer won. First prize was unawarded.')}</Copy>}
+      {row?.runner_up_is_computer&&tier==='regular'&&<Copy>{copyText('Second prize was unawarded.')}</Copy>}
       {row?.champion&&<Copy>{copyText('Winner: {v0}',{v0:row.champion})}</Copy>}
       {row?.runner_up&&<Copy>{copyText('Second place: {v0}',{v0:row.runner_up})}</Copy>}
       {row?.entered&&!row.eliminated_round&&<Copy>{copyText(archived?'You entered.':'You’re entered.')}</Copy>}
@@ -526,12 +530,12 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
       {timing&&timing.increment_seconds>0&&<Copy>{copyText('{v0} seconds added to your bank after each turn.',{v0:timing.increment_seconds})}</Copy>}
       {timing&&timing.delay_seconds>0&&<Copy>{copyText('Your time bank starts counting down {v0} seconds into each turn.',{v0:timing.delay_seconds})}</Copy>}
       <Copy>{mediumBots?(fourPlayer
-        ?copyText('A medium computer takes over if a player resigns or runs out of time. The last human advances if another human started the match. A lone starter must beat the computers. A playoff can decide an open qualifying spot.')
-        :copyText('Resigning or running out of time forfeits the match. Tied matches can be replayed.'))
+        ?copyText('If a player resigns or runs out of time, a medium computer takes over and the match continues. A lone human must beat the computers to advance. A playoff can decide an open qualifying spot.')
+        :copyText('If a player resigns or runs out of time, a medium computer takes over and the match continues. Tied matches can be replayed.'))
         :fourPlayer?copyText('Tables are drawn when registration closes. A draw can be replayed twice with rotated seats. A sole remaining player advances after a forfeit or missed check-in. Tables with several remaining players and no winner go to review.'):
         copyText('The first-round bracket is drawn when registration closes. A draw is replayed with swapped seats up to twice. Unresolved pairings pause for review. Running out of time or resigning forfeits the match when the other player can advance.')}</Copy>
       {!!timing?.ready_seconds&&!mediumBots&&!fourPlayer&&<Copy>{copyText('If one player misses check-in, the other advances. If both miss it, the pairing goes to review.')}</Copy>}
-      {mediumBots&&<Copy>{copyText('Check the bracket for your round start times. If a round cannot finish by the next scheduled start, BuildPlay cancels the event and refunds entry fees.')}</Copy>}
+      {mediumBots&&<Copy>{copyText('Computers can advance and finish in prize places. Prizes go only to humans who earn those places.')}</Copy>}
       <Copy>{copyText('One entry per person. Play every match to win. Bots, personal agents, outside coaching, alternate accounts, collusion and intentional losses are prohibited.')}</Copy>
       <Copy>{copyText('Anyone can watch. Signed-in spectators can message players subject to their chat settings. Keep messages free of coaching and harassment.')}</Copy>
       <Copy>{mediumBots?(tier==='regular'?copyText('BuildPlay automatically credits token prizes.'):

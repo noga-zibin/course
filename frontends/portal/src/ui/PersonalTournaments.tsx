@@ -19,7 +19,7 @@ type PersonalTournament = {
   id:string; code:string; name:string; status:string; tier:TournamentTier; tier_name?:string;
   entrant_count:number; minimum:number; entry_tokens:number; winner_tokens?:number;
   runner_up_tokens?:number|null; table_size?:number; gift_card_usd?:number; start:string|null; next_start:string|null;
-  champion?:string; runner_up?:string; withdrawal_entry_id?:string|null;
+  champion?:string; runner_up?:string; champion_is_computer?:boolean; runner_up_is_computer?:boolean; withdrawal_entry_id?:string|null;
   first_round_bye?:boolean; first_round_finalized?:boolean; current_match:TournamentMatch|null; matches:TournamentMatch[];
   next_match?:UpcomingTournamentMatch|null; eliminated_round?:number|null;
 };
@@ -237,6 +237,8 @@ function TournamentCard({row,past,onOpenMatch,onLeave,leaving,data}:{row:Persona
         copyText('First place: {v0} tokens · Second place: {v1} tokens',
           {v0:row.winner_tokens??0,v1:row.runner_up_tokens??0})}</Copy>
       :<Copy small muted>{copyText('The winner gets a ${v0} Amazon gift card.',{v0:row.gift_card_usd??20})}</Copy>}
+    {row.champion_is_computer&&<Copy>{copyText('Computer won. First prize was unawarded.')}</Copy>}
+    {row.runner_up_is_computer&&row.tier==='regular'&&<Copy>{copyText('Second prize was unawarded.')}</Copy>}
     {row.champion&&<Copy>{copyText('Winner: {v0}',{v0:row.champion})}</Copy>}
     {row.runner_up&&<Copy>{copyText('Second place: {v0}',{v0:row.runner_up})}</Copy>}
     {current&&<Copy>{current.players.join(' vs. ')} · {current.status==='ongoing'?copyText('In progress'):current.checked_in?
