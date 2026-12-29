@@ -49,15 +49,14 @@ for(const kind of ['match','invite'] as const)test(`anonymous ${kind} link survi
   const {host,match,name:gameName}=await lobby(request,'guest '+kind),name=uniqueName('Recruited guest'),calls:{path:string;visitor:string|undefined}[]=[];
   await verifiedSignInFixtures(page,[]);
   page.on('request',request=>{const path=new URL(request.url()).pathname;if(path===`/matches/${match.id}`||path.startsWith('/invites/')||path==='/users')calls.push({path,visitor:request.headers()['x-visitor-id']});});
-  await page.goto(kind==='invite'?`/match/${match.invite_code}`:`/portal#match=${match.id}`);
   const submit=page.getByRole('button',{name:'Continue as guest',exact:true});
   const alternatives=page.getByRole('button',{name:'Try a different login method',exact:true});
   const displayName=page.getByRole('textbox',{name:/Your name|Display name/});
   const guest=page.getByRole('button',{name:'Play as guest',exact:true});
-  if(kind==='invite'){
-    await expect(guest).toBeInViewport({ratio:1});
-    await page.screenshot({path:info.outputPath('guest-invite-login-ready.png')});
-  }
+  await page.goto(kind==='invite'?`/match/${match.invite_code}`:`/portal#match=${match.id}`)
+    .then(()=>expect(page.getByRole('button',{name:'Test Google sign-in',exact:true})).toBeInViewport({ratio:1}));
+  await expect(guest).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath(`guest-${kind}-login-ready.png`)});
   await guest.click().then(()=>showFully(alternatives));
   await expect(displayName).toBeInViewport({ratio:1});
   await expect(submit).toBeInViewport({ratio:1});

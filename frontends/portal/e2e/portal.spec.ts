@@ -1532,9 +1532,12 @@ test('retrying a match invitation clears the admission error',async({page,reques
   await page.route(`**/invites/${match.invite_code}/accept`,route=>route.fulfill({
     status:409,json:{code:'unknown',detail:'concurrent update; reload and retry'},
   }),{times:1});
-  await page.goto(`/match/${match.invite_code}`);
-  await expect(notice).toBeVisible();
   const consent=page.getByRole('dialog',{name:'Send automatic error reports?',exact:true});
+  await page.goto(`/match/${match.invite_code}`)
+    .then(()=>expect(notice).toBeVisible())
+    .then(()=>expect(page.getByText(host.display_name,{exact:true})).toBeVisible())
+    .then(()=>expect(consent).toBeVisible());
+  await page.screenshot({path:info.outputPath('invite-admission-report-consent.png')});
   await consent.getByRole('button',{name:'Don’t send',exact:true}).click();
   await expect(consent).toBeHidden();
   const join=page.getByRole('button',{name:'Join match',exact:true});

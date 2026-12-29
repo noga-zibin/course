@@ -15,10 +15,11 @@ test('the visitor Join button stays at its original position as a six-seat lobby
   expect(created.ok(),await created.text()).toBeTruthy();
   const match=await created.json();
   await loginAs(page,visitor);
-  await page.goto('/portal#match='+match.id);
   const details=page.getByTestId('match-details');
   const join=details.getByRole('button',{name:'Join match',exact:true});
-  await expect(details.getByText('Lobby host',{exact:true})).toBeVisible();
+  await page.goto('/portal#match='+match.id)
+    .then(()=>expect(details.getByText('Lobby host',{exact:true})).toBeVisible())
+    .then(()=>expect(join).toBeEnabled());
   await expect(details.getByText('Free match',{exact:true})).toBeInViewport({ratio:1});
   await expect(details.getByText('60 seconds per turn',{exact:true})).toBeInViewport({ratio:1});
   await expect(join).toHaveCount(1);
