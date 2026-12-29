@@ -23,7 +23,8 @@ import {THEME_OPTIONS} from './theme';
 import Svg,{Path} from 'react-native-svg';
 import {text,useApp} from './context';
 import GoogleLogin from './GoogleLogin';
-import {browserDestination, checkLoginBuild, embeddedIOSBrowser, isIOSBrowser, tournamentHandoff} from '../platform/google-browser';
+import {checkLoginBuild} from '../platform/google-browser';
+import {isIOSBrowser, unsupportedGoogleBrowser} from '../platform/google-identity';
 import {NotificationPreferences} from './Notifications';
 import {PrivacyDialog} from './PrivacyDialog';
 import {getLocales} from '../platform/i18n';
@@ -156,7 +157,10 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
     }).catch(()=>{});
     return ()=>{active=false;};
   },[visible,signingIn,verifiedOnly,p.account?.id]);
-  const googleClientId=p.authConfig?.google_client_id;
+  // Exclude unsupported embedded browsers before computing available
+  // methods, so a Google-only promotion still has a recovery action.
+  const googleClientId=Platform.OS==='web' && unsupportedGoogleBrowser()
+    ? undefined : p.authConfig?.google_client_id;
   const awaitingConfig=visible&&signingIn&&!p.authConfigReady&&!validAuthConfig(p.authConfig);
   const [slowConfig,setSlowConfig]=useState(false);
   useEffect(()=>{
@@ -363,28 +367,17 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
   const providerLabels:Record<string,string>={
     google:'Google',email:t('ui.auth.email','Email'),phone:t('ui.auth.phone','Phone number'),...OAUTH_PROVIDER_LABELS,
   };
-  // The host can look exactly like Safari. Keep a way out of the login
-  // panel even if the provider request or scrollable body never loads.
-  const safariUrl = Platform.OS === 'web' && visible && !p.account && !enteringLogin && isIOSBrowser()
-    ? browserDestination(window.location.href, window.location.origin) : null;
   const loginPage = Platform.OS==='web' && visible && required && !p.account && !enteringLogin
     && (verifiedOnly || isIOSBrowser());
   const missingConfig = (p.authConfigReady || slowConfig) && !validAuthConfig(p.authConfig);
-  const canHandoff = safariUrl && !tournamentHandoff && embeddedIOSBrowser(navigator.userAgent,
-    (navigator as Navigator & {standalone?: boolean}).standalone === true);
   const noVerifiedMethod = loginPage && verifiedOnly && p.authConfigReady && validAuthConfig(p.authConfig) && !hasVerifiedLogin;
-  const recovery = !p.account && !enteringLogin && (noVerifiedMethod || (missingConfig && !canHandoff)) && <>
+  const recovery = !p.account && !enteringLogin && (noVerifiedMethod || missingConfig) && <>
     <Copy muted>{copyText('Verified login methods are unavailable right now.')}</Copy>
     <Button secondary onPress={p.actions.retryLoginMethods}>{copyText('Retry')}</Button>
   </>;
-  // Never offer a second route next to a working provider. Remount on a
-  // method change so a late prompt cannot finish an earlier attempt.
-  // A browser handoff only needs the validated destination. Do not
-  // wait for a slow provider request before offering it in an iOS webview.
-  const googleButton = (googleClientId || (canHandoff && !validAuthConfig(p.authConfig))) ? <GoogleLogin
+  const googleButton = googleClientId ? <GoogleLogin
     key={`${epoch}:${selected??''}`}
-    clientId={googleClientId || ''}
-    browserUrl={safariUrl || undefined}
+    clientId={googleClientId}
     locale={p.locale}
     redirectOrigins={p.authConfig?.google_redirect_origins}
     accountId={p.account?.id}
@@ -406,7 +399,7 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
   </>;
   const methodLabel=t('ui.auth.login_method','Continue with');
   const loginMethods = !enteringLogin&&<View style={providerGroup}>
-    {googleButton || recovery || ((loginPage||safariUrl)&&awaitingConfig&&<LoadingSpinner color={colors.accent}/>)}
+    {googleButton || recovery || (awaitingConfig&&<LoadingSpinner color={colors.accent}/>)}
     {apple&&providerButton(apple)}
     {(emailEnabled||guestEnabled)&&<Row style={{alignItems:'stretch'}}>
       {emailEnabled&&<View style={{flex:1}}>

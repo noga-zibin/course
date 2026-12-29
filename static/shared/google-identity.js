@@ -9,10 +9,13 @@
 
     // Some hosts append an app identifier to Safari. A plain WKWebView
     // omits Safari, as can an installed home screen app.
-    function embeddedIOSBrowser(userAgent, standalone) {
+    function unsupportedGoogleBrowser(userAgent = navigator.userAgent,
+      standalone = navigator.standalone === true, ios = isIOSBrowser()) {
       if (standalone) return false;
+      if (!ios && !/Android/i.test(userAgent)) return false;
+      if (!ios && /;\s*wv\)/i.test(userAgent)) return true;
       return /\b(ChatGPT|Dot|Instagram|FBAN|FBAV|Line|TikTok)\b/i.test(userAgent)
-        || (/AppleWebKit\//.test(userAgent) && !/Safari\/|CriOS\/|FxiOS\/|EdgiOS\/|OPiOS\//.test(userAgent));
+        || (ios && /AppleWebKit\//.test(userAgent) && !/Safari\/|CriOS\/|FxiOS\/|EdgiOS\/|OPiOS\//.test(userAgent));
     }
 
     let loading, early;
@@ -44,7 +47,7 @@
 
     function warmLogin(language) {
       if (loading || early || root.google?.accounts?.id) return;
-      if (isIOSBrowser() && embeddedIOSBrowser(navigator.userAgent, navigator.standalone === true)) return;
+      if (unsupportedGoogleBrowser()) return;
       early = download('id', language);
       // Preserve an early failure for the button's normal recovery path.
       early.catch(() => {});
@@ -57,7 +60,7 @@
       if (retry) early = undefined;
       return early ??= download(feature, language);
     }
-    root.BuildPlayGoogleIdentity = {isIOSBrowser, embeddedIOSBrowser, warmLogin, loadGoogleIdentity};
+    root.BuildPlayGoogleIdentity = {isIOSBrowser, unsupportedGoogleBrowser, warmLogin, loadGoogleIdentity};
   }
   if (typeof module !== 'undefined' && module.exports) module.exports = root.BuildPlayGoogleIdentity;
 })(globalThis);

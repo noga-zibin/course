@@ -1,4 +1,4 @@
-import {isIOSBrowser} from './google-browser';
+import {isIOSBrowser} from './google-identity';
 
 const intentKey = 'buildplay.google-redirect-intent';
 const resultKey = 'buildplay.google-redirect-result';

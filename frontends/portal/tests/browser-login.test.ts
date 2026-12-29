@@ -1,4 +1,4 @@
-import {browserDestination, embeddedIOSBrowser, safariHref} from '../src/platform/google-browser';
+import {unsupportedGoogleBrowser} from '../src/platform/google-identity';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loginSession, callbackCode } from '../src/platform/browser-login-protocol';
@@ -29,39 +29,15 @@ test('invalid URL diagnostics never echo callback secrets',()=>{
   try{callbackCode(session,`invalid callback ${code}`);assert.fail('must reject');}catch(error){assert.doesNotMatch(String(error),new RegExp(code));}
 });
 
-test('iOS Google sign-in distinguishes embedded browsers and home screen apps from normal tabs', () => {
+test('Google skips embedded browsers and stays available in browser tabs and home screen apps', () => {
   const webView = 'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148';
   const safari = webView + ' Safari/604.1';
-  assert.ok(embeddedIOSBrowser(webView, false));
-  assert.ok(embeddedIOSBrowser(safari + ' ChatGPT/1.0', false));
-  assert.ok(!embeddedIOSBrowser(webView, true));
-  assert.ok(!embeddedIOSBrowser(safari, false));
-  assert.ok(!embeddedIOSBrowser(webView + ' FxiOS/100', false));
-});
-
-test('Safari receives only the validated current player destination', () => {
-  const origin = 'https://buildplay.fun';
-  for (const [path, safe] of [
-    ['/', '/'],
-    ['/game/tic-tac-toe?token=no#ticket=no', '/game/tic-tac-toe'],
-    ['/match/abcd?redirect=https://example.com', '/match/abcd'],
-    ['/portal?next=//example.com#match=abc&ticket=no', '/portal#match=abc'],
-    ['/portal#chats', '/portal#chats'],
-    ['/portal?next=//example.com#achievements', '/portal#record'],
-    ['/tournament/tic-tac-toe?tier=regular&code=no', '/tournament/tic-tac-toe?tier=regular#signin=google'],
-    ['/tournament/tic-tac-toe?utm_source=facebook&utm_campaign=tournament_promotion&facebook_group=Board%20%26%20Games&next=//example.com#ticket=no',
-      '/tournament/tic-tac-toe?utm_source=facebook&utm_medium=social&utm_campaign=tournament_promotion&facebook_group=Board+%26+Games#signin=google'],
-    ['/tournament/tic-tac-toe?facebook_group=Unverified', '/tournament/tic-tac-toe#signin=google'],
-    ['//example.com', '/portal'],
-    ['/portal#game=//example.com', '/portal'],
-  ]) {
-    const url = browserDestination(origin + path, origin);
-    assert.equal(url, origin + safe);
-    assert.equal(safariHref(url!), 'x-safari-https://buildplay.fun' + safe);
-  }
-  for (const url of [
-    'https://other.example/portal', 'https://name:password@buildplay.fun/portal',
-    origin + '/portal#link-oauth=provider&ticket=no', origin + '/portal#link-email=no',
-    origin + '/auth/app-login#app-login=no', origin + '/portal#app-login=no',
-  ]) assert.equal(browserDestination(url, origin), null);
+  assert.ok(unsupportedGoogleBrowser(webView, false, true));
+  assert.ok(unsupportedGoogleBrowser(safari + ' ChatGPT/1.0', false, true));
+  assert.ok(!unsupportedGoogleBrowser(webView, true, true));
+  assert.ok(!unsupportedGoogleBrowser(safari, false, true));
+  assert.ok(!unsupportedGoogleBrowser(webView + ' FxiOS/100', false, true));
+  assert.ok(!unsupportedGoogleBrowser(webView + ' CriOS/100', false, true));
+  assert.ok(unsupportedGoogleBrowser('Mozilla/5.0 (Linux; Android 15; Pixel; wv) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36',false,false));
+  assert.ok(!unsupportedGoogleBrowser('Mozilla/5.0 (Linux; Android 15; Pixel) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36',false,false));
 });

@@ -2,23 +2,11 @@ import {copyText} from '../platform/i18n';
 import React, {useEffect, useRef, useState} from 'react';
 import {Button, LoadingSpinner, Notice, colors, usePendingAction} from './components';
 import type {GoogleLoginProps} from './GoogleLogin';
-import {loadGoogleIdentity} from '../platform/google-identity';
-import {embeddedIOSBrowser, tournamentHandoff} from '../platform/google-browser';
-import SafariLogin from './SafariLogin.web';
+import {isIOSBrowser, loadGoogleIdentity} from '../platform/google-identity';
 import {googleRedirectUri, prepareGoogleRedirect} from '../platform/google-redirect';
 
-export default function GoogleLogin(props: GoogleLoginProps) {
-  const [blocked, setBlocked] = useState(false);
-  const url = props.browserUrl;
-  if (url && !tournamentHandoff && (!props.clientId || blocked || embeddedIOSBrowser(navigator.userAgent,
-    (navigator as Navigator & {standalone?: boolean}).standalone === true))) {
-    return <SafariLogin key={url} url={url}/>;
-  }
-  return <GoogleIdentityButton {...props} onBlocked={setBlocked}/>;
-}
-
-function GoogleIdentityButton({clientId, locale, onToken, redirectOrigins, accountId = null, browserUrl, onBlocked}:
-  GoogleLoginProps & {onBlocked: (blocked: boolean) => void}) {
+export default function GoogleLogin({clientId, locale, onToken, redirectOrigins, accountId = null}: GoogleLoginProps) {
+  const checkVisibility = isIOSBrowser();
   const holder = useRef<HTMLDivElement>(null);
   const callback = useRef(onToken);
   callback.current = onToken;
@@ -46,8 +34,7 @@ function GoogleIdentityButton({clientId, locale, onToken, redirectOrigins, accou
       observer?.disconnect();
       providerChanges?.disconnect();
       container.replaceChildren();
-      if (browserUrl && !tournamentHandoff) onBlocked(true);
-      else setLoadError(copyText('Could not load Google sign-in. Check your connection.'));
+      setLoadError(copyText('Could not load Google sign-in. Check your connection.'));
     };
     // renderButton can return successfully with a hidden or empty frame.
     // Recheck the actual control after layout, including when resuming a tab.
@@ -69,7 +56,7 @@ function GoogleIdentityButton({clientId, locale, onToken, redirectOrigins, accou
     };
     const watch = () => {
       cancel();
-      if (browserUrl) timer = setTimeout(verify, 6000);
+      if (checkVisibility) timer = setTimeout(verify, 6000);
     };
     const resume = () => {
       if (document.hidden) leaving();
@@ -108,11 +95,11 @@ function GoogleIdentityButton({clientId, locale, onToken, redirectOrigins, accou
       // Keep the loading indicator until the control paints or recovery takes over.
       const updateVisibility = () => {
         if (!active) return;
-        const visible = !browserUrl || hasVisibleControl();
+        const visible = !checkVisibility || hasVisibleControl();
         setRendered(visible);
         if (visible) providerChanges?.disconnect();
       };
-      if (browserUrl) providerChanges = new MutationObserver(updateVisibility);
+      if (checkVisibility) providerChanges = new MutationObserver(updateVisibility);
       // Resize just the button without restarting the current sign-in attempt.
       let width = 0;
       const render = () => {
@@ -142,7 +129,7 @@ function GoogleIdentityButton({clientId, locale, onToken, redirectOrigins, accou
       providerChanges?.disconnect();
       container.replaceChildren();
     };
-  }, [accountId, attempt, buttonLocale, clientId, perform, redirectUri, browserUrl, onBlocked]);
+  }, [accountId, attempt, buttonLocale, clientId, perform, redirectUri, checkVisibility]);
 
   return <><div style={{display:'flex',flexDirection:'column',alignItems:'center',gap:10,position:'relative'}} aria-busy={pending||(!rendered&&!loadError)}>
     {!rendered&&!loadError&&<div style={{position:'absolute',top:0,height:40,display:'flex',alignItems:'center',pointerEvents:'none'}}><LoadingSpinner color={colors.accent}/></div>}

@@ -7,7 +7,7 @@ import time
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
-DIGEST = "2b0db56881ec337c30c47eaa4b563d38b284b7950fc26134f6e60496f789682a"
+DIGEST = "0c323af4bfe00a586560ffc2c77358588be0f744a0af5316675c9049919ab20b"
 URL = "https://buildplay.fun/v2/offline-copy/" + DIGEST
 
 
@@ -44,7 +44,7 @@ def restore():
     # making every visitor download the entire game and site vocabulary.
     ui = ROOT / "frontends/portal/src/ui"
     login = "\n".join((ui / name).read_text() for name in (
-        "AccountDialog.tsx", "GoogleLogin.web.tsx", "SafariLogin.web.tsx", "PrivacyDialog.tsx",
+        "AccountDialog.tsx", "GoogleLogin.web.tsx", "PrivacyDialog.tsx",
         "pageLabels.ts", "components.tsx", "bugControl.ts",
     ))
     copy = {text: value for text, value in snapshot["copy"].items() if text in login}

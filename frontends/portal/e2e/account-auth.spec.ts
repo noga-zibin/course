@@ -889,49 +889,37 @@ test('an emailed account link returns to the requesting player',async({page,requ
   await expect(page.getByRole('heading',{name:user.display_name,exact:true})).toBeVisible();
 });
 
-async function expectGoogleHandoff(page:Page) {
-  const link=page.getByRole('link',{name:'Continue with Google',exact:true});
-  await link.locator('img').first().evaluate((icon:HTMLImageElement)=>icon.decode());
-  await expect(link).toBeInViewport({ratio:1});
+async function expectNoGoogleLogin(page:Page) {
+  await expect(page.getByRole('link',{name:/Google|Safari/})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:/Google|Copy link|Open in Safari/})).toHaveCount(0);
+  await expect(page.locator('script[src*="accounts.google.com/gsi/"],iframe[src*="accounts.google.com"]')).toHaveCount(0);
 }
 
-for (const clipboardAllowed of [true, false]) {
-  test(`iOS webview offers one Google action and recovers after blocked navigation (clipboard ${clipboardAllowed})`, async ({page, baseURL}, info) => {
-    await verifiedSignInFixtures(page, []);
-    await page.setViewportSize({width:390, height:700});
-    await page.addInitScript(allowed => {
-      Object.defineProperty(navigator, 'userAgent', {value:'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148'});
-      Object.defineProperty(navigator, 'clipboard', {value:{async writeText(value: string) {
-        if (!allowed) throw new Error('Clipboard access denied');
-        (window as any).copied = value;
-      }}});
-      document.addEventListener('click', event => {
-        if ((event.target as Element).closest('a')) event.preventDefault();
-      }, true);
-    }, clipboardAllowed);
-    await page.goto('/portal?next=https://example.com#matches').then(()=>expectGoogleHandoff(page));
-    const safe = new URL('/portal#matches', baseURL).href;
-    const google = page.getByRole('link', {name:'Continue with Google', exact:true});
-    const copy = page.getByRole('button', {name:'Copy link', exact:true});
-    await expect(google).toBeInViewport({ratio:1});
-    await expect(google).toHaveAttribute('href', safe);
-    await expect(copy).toHaveCount(0);
-    await expect(page.getByText('Open in Safari',{exact:true})).toHaveCount(0);
-    expect(await page.evaluate(() => (window as any).__testGoogle.callbacks.length)).toBe(0);
-    await expect(page.getByRole('button', {name:'Play as guest'})).toBeVisible();
-    await info.attach('Embedded browser login', {body:await page.screenshot(), contentType:'image/png'});
-    await google.click();
-    await expect(copy).toBeInViewport({ratio:1});
-    await expect(google).toHaveCount(0);
-    await page.screenshot({path:info.outputPath('blocked-handoff.png')});
-    await copy.click();
-    if (clipboardAllowed) {
-      await expect(page.getByText('Link copied. Paste it into Safari.')).toBeVisible();
-      expect(await page.evaluate(() => (window as any).copied)).toBe(safe);
-    } else {
-      await expect(page.getByRole('textbox', {name:'Page link'})).toHaveValue(safe);
-    }
-    await page.screenshot({path:info.outputPath(clipboardAllowed?'handoff-copied.png':'manual-handoff.png')});
+for (const [host,agent] of [
+  ['WKWebView','Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148'],
+  ['Android','Mozilla/5.0 (Linux; Android 15; Pixel; wv) AppleWebKit/537.36 Version/4.0 Chrome/130 Mobile Safari/537.36'],
+  ['Dot','Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1 Dot/1.0'],
+]) {
+  test('iOS webview and Android skip Google and keep alternate sign-in in '+host,async ({page},info)=>{
+    await page.setViewportSize({width:390,height:700});
+    await page.addInitScript(ua=>Object.defineProperty(navigator,'userAgent',{value:ua}),agent);
+    let downloads=0;
+    await page.route('https://accounts.google.com/gsi/client**',route=>{downloads++;return route.abort();});
+    await page.route('**/auth/config',route=>route.fulfill({json:{google_client_id:'fixture',email_login_enabled:true,
+      phone_login_enabled:true,oauth_providers:['apple','github']}}));
+    await page.goto('/portal');
+    const email=page.getByRole('button',{name:'Continue with: Email'});
+    await expect(email).toBeInViewport({ratio:1});
+    await expect(page.getByRole('button',{name:'Continue with Apple'})).toBeInViewport({ratio:1});
+    await expect(page.getByRole('button',{name:'Play as guest'})).toBeVisible();
+    await expectNoGoogleLogin(page);
+    await info.attach('Embedded browser login '+host,{body:await page.screenshot(),contentType:'image/png'});
+    await page.getByRole('button',{name:'More options'}).click();
+    await expect(page.getByRole('button',{name:'Continue with: Phone number'})).toBeVisible();
+    await expectNoGoogleLogin(page);
+    await email.click();
+    await expect(page.getByRole('textbox',{name:'Email',exact:true})).toBeVisible();
+    expect(downloads).toBe(0);
   });
 }
 
@@ -957,26 +945,23 @@ test('iOS webview with Safari identification keeps the Google control exclusive 
   await page.screenshot({path:info.outputPath('safari-exclusive-google-expanded.png')});
 });
 
-test('iOS webview keeps one handoff while other login methods recover on refresh', async ({page,baseURL},info) => {
+test('iOS webview keeps Google hidden when login methods recover on refresh', async ({page},info) => {
   await verifiedSignInFixtures(page, []);
   await page.setViewportSize({width:375, height:580});
   await page.addInitScript(() => {
-    Object.defineProperty(navigator, 'userAgent', {value:'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1 Dot/1.0'});
+    Object.defineProperty(navigator,'userAgent',{value:'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1 Dot/1.0'});
   });
   let recovered = false;
-  await page.route('**/auth/config', route => recovered ? route.fallback() : route.fulfill({status:204}));
-  await page.goto('/portal?next=https://example.com#games').then(()=>expectGoogleHandoff(page));
-  const google = page.getByRole('link', {name:'Continue with Google'});
-  await expect(google).toBeInViewport({ratio:1});
-  await expect(google).toHaveAttribute('href',new URL('/portal#games',baseURL).href);
-  await expect(page.getByTestId('portal-dialog-scroll').getByRole('link', {name:'Continue with Google'})).toHaveCount(0);
-  await expect(page.getByRole('button',{name:'Copy link'})).toHaveCount(0);
-  await info.attach('No login config', {body:await page.screenshot(),contentType:'image/png'});
+  await page.route('**/auth/config',route=>recovered ? route.fallback() : route.fulfill({status:204}));
+  await page.goto('/portal#games');
+  await expect(page.getByRole('button',{name:'Retry',exact:true})).toBeInViewport({ratio:1});
+  await expectNoGoogleLogin(page);
+  await info.attach('No login config',{body:await page.screenshot(),contentType:'image/png'});
   recovered = true;
   await expect(page.getByRole('button',{name:'Continue with: Email'})).toBeVisible({timeout:12000});
-  await expect(google).toBeInViewport({ratio:1});
-  await expect(page.getByRole('button',{name:'Test Google sign-in'})).toHaveCount(0);
-  await info.attach('Recovered login', {body:await page.screenshot(),contentType:'image/png'});
+  await expectNoGoogleLogin(page);
+  expect(await page.evaluate(()=>(window as any).__testGoogle.callbacks.length)).toBe(0);
+  await info.attach('Recovered login',{body:await page.screenshot(),contentType:'image/png'});
 });
 
 test('an empty provider response allows an explicit retry without reloading the page', async ({page}) => {
@@ -1100,7 +1085,7 @@ test('iOS webview promoted login always has a recovery action with unavailable m
   await info.attach('Promoted login blocked script',{body:await page.screenshot(),contentType:'image/png'});
 });
 
-for (const promoted of [false, true]) test('iOS webview tournament login hands off to one Google control on the same bracket'
+for (const promoted of [false, true]) test('iOS webview tournament offers email and Safari offers one Google control on the same bracket'
   + (promoted ? ' with a Facebook promotion' : ''), async ({page,request,baseURL},info) => {
   const user = promoted ? await createUser(request, 'Promotion fixture') : null;
   await verifiedSignInFixtures(page, user ? [user] : []);
@@ -1123,22 +1108,19 @@ for (const promoted of [false, true]) test('iOS webview tournament login hands o
     Object.defineProperty(navigator,'userAgent',{value:location.hash ? ua : ua+' Dot/1.0'});
   });
   const signIn=page.getByRole('button',{name:'Sign in to enter'});
-  await page.goto(path).then(()=>promoted ? expectGoogleHandoff(page) : signIn.waitFor({state:'visible'}));
-  if (!promoted) await signIn.click().then(()=>expectGoogleHandoff(page));
-  const handoff = page.getByRole('link',{name:'Continue with Google'});
-  const google = page.getByRole('button',{name:'Test Google sign-in'});
-  await expect(handoff).toBeInViewport({ratio:1});
-  await expect(google).toHaveCount(0);
-  await info.attach('Tournament browser handoff', {body:await page.screenshot(), contentType:'image/png'});
-  // Simulate a fresh Safari document. Following a fragment on loopback
-  // would keep the original webview alive instead of starting a browser.
-  const destination = await handoff.getAttribute('href');
-  expect(destination).toBe(new URL(path+'#signin=google',baseURL).href);
+  await page.goto(path);
+  if (!promoted) await signIn.click();
+  const google=page.getByRole('button',{name:'Test Google sign-in'});
+  await expect(page.getByRole('button',{name:'Continue with: Email'})).toBeInViewport({ratio:1});
+  await expectNoGoogleLogin(page);
+  if(promoted)await expect(page.getByRole('button',{name:'Play as guest'})).toHaveCount(0);
+  await info.attach('Tournament in webview',{body:await page.screenshot(),contentType:'image/png'});
+  // Previously shared tournament URLs still open in a normal browser.
   await page.goto('about:blank');
-  await page.goto(destination!).then(()=>google.waitFor({state:'visible'}));
+  await page.goto(path+'#signin=google');
   await expect(google).toBeInViewport({ratio:1});
   await expect(page).toHaveURL(new URL(path,baseURL).href);
-  await expect(handoff).toHaveCount(0);
+  await expect(page.getByRole('link',{name:/Google|Safari/})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Copy link'})).toHaveCount(0);
   await info.attach('Tournament in Safari', {body:await page.screenshot(), contentType:'image/png'});
   if (user) {
@@ -1192,29 +1174,23 @@ test('iOS webview Safari starts Google before the login bundle and uses one down
   await info.attach('Google startup (fixture, ms)',{body:JSON.stringify(timing),contentType:'application/json'});
 });
 
-test('iOS webview Dot handoff is usable before login settings arrive',async({page,baseURL},info)=>{
+test('iOS webview offers recovery when the only configured provider is unsupported',async({page,request})=>{
+  const shell=await request.get('/portal');
+  await page.route(url=>url.pathname==='/tournament/tic-tac-toe',route=>route.fulfill({response:shell}));
   await page.addInitScript(()=>{
-    Object.defineProperty(navigator,'userAgent',{value:'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1 Dot/1.0'});
+    Object.defineProperty(navigator,'userAgent',{value:'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148'});
   });
-  let release!:()=>void, downloads=0;
-  const paused=new Promise<void>(resolve=>{release=resolve;});
-  await page.route('**/auth/config',async route=>{
-    await paused;
-    await route.fulfill({json:{google_client_id:'fixture',email_login_enabled:true}});
-  });
-  await page.route('https://accounts.google.com/gsi/client**',route=>{downloads++;return route.abort();});
-  const google=page.getByRole('link',{name:'Continue with Google',exact:true});
-  try{
-    await page.goto('/portal',{waitUntil:'domcontentloaded'});
-    await expect(google).toBeInViewport({ratio:1});
-    await expect(google).toHaveAttribute('href',new URL('/portal',baseURL).href);
-    await google.click({trial:true});
-    await expect(page.getByRole('progressbar')).toHaveCount(0);
-    await info.attach('Dot before login settings',{body:await page.screenshot(),contentType:'image/png'});
-  }finally{release();}
-  await expect(page.getByRole('button',{name:'Continue with: Email'})).toBeVisible();
-  await expect(google).toHaveCount(1);
-  expect(downloads).toBe(0);
+  let email=false;
+  await page.route('**/auth/config',route=>route.fulfill({json:{google_client_id:'fixture',email_login_enabled:email}}));
+  await page.goto(promotionPath+'#signin=google');
+  const retry=page.getByRole('button',{name:'Retry',exact:true});
+  await expect(retry).toBeInViewport({ratio:1});
+  await expectNoGoogleLogin(page);
+  email=true;
+  await retry.click();
+  await expect(page.getByRole('button',{name:'Continue with: Email'})).toBeInViewport({ratio:1});
+  await expect(retry).toHaveCount(0);
+  await expectNoGoogleLogin(page);
 });
 
 test('iOS webview shows the actual script hash only for a build check', async ({page},info) => {
@@ -1255,8 +1231,8 @@ test('iOS webview recovers when Google silently inserts a hidden frame', async (
   await page.goto('/portal').then(()=>actions.locator('iframe').waitFor({state:'attached'}));
   await expect(actions.getByTestId('loading-spinner')).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('hidden-google-frame-pending.png')});
-  await expect(page.getByRole('link',{name:'Continue with Google'})).toBeInViewport({ratio:1,timeout:12000})
-    .then(()=>expectGoogleHandoff(page));
+  await expect(page.getByRole('button',{name:'Retry',exact:true})).toBeInViewport({ratio:1,timeout:12000});
+  await expect(page.getByRole('link',{name:/Google|Safari/})).toHaveCount(0);
   await expect(actions.getByTestId('loading-spinner')).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Copy link'})).toHaveCount(0);
   await info.attach('Hidden frame recovery', {body:await page.screenshot(),contentType:'image/png'});
