@@ -1,6 +1,7 @@
 import React from 'react';
 import {expect, jest, test} from '@jest/globals';
-import {fireEvent, render, screen, waitFor} from '@testing-library/react-native';
+import {AccessibilityInfo} from 'react-native';
+import {fireEvent, render, screen} from '@testing-library/react-native';
 import App from '../../src/App';
 import {usePortal} from '../../src/core';
 import {BugButton} from '../../src/ui/BugButton';
@@ -42,14 +43,18 @@ jest.mock('../../src/ui/DailyPanel', () => ({}));
 // App loads this module when the login UI first becomes visible. Compile its
 // dependencies during Jest setup so the test clock measures the interactions.
 jest.requireActual('../../src/ui/AccountDialog');
+// The Jest native driver does not run opacity animations. Exercise the
+// reduced-motion path here and the animated forms in device captures.
+jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+
+const state = {
+  ready: false, account: null, accounts: [], notifications: [], localMatches: [],
+  baseUrl: 'https://buildplay.fun', locale: 'en', selectedMatch: null, replayIndex: null,
+  network: false, notificationPrompt: false, actions: {refreshNotifications: async () => {}},
+  authConfig: {email_login_enabled: true, phone_login_enabled: true, oauth_providers: ['apple']},
+};
 
 test('native launch and logout show only required login until a player session exists', async () => {
-  const state = {
-    ready: false, account: null, accounts: [], notifications: [], localMatches: [],
-    baseUrl: 'https://buildplay.fun', locale: 'en', selectedMatch: null, replayIndex: null,
-    network: false, notificationPrompt: false, actions: {refreshNotifications: async () => {}},
-    authConfig: {email_login_enabled: true, phone_login_enabled: true, oauth_providers: ['apple']},
-  };
   const session = (account: {id: string} | null) => {
     jest.mocked(usePortal).mockReturnValue({...state, ready: true, account} as unknown as ReturnType<typeof usePortal>);
     return screen.rerender(<App/>);
@@ -69,16 +74,8 @@ test('native launch and logout show only required login until a player session e
   for (const label of ['Language: English', 'Continue with Apple', 'Continue with: Email', 'Continue with: Phone number']) {
     expect(screen.getByRole('button', {name: label})).toBeVisible();
   }
-  await fireEvent.press(screen.getByRole('button', {name: 'Continue with: Email'}));
-  await waitFor(()=>expect(screen.getByLabelText('Email')).toBeVisible());
-  for (const label of ['Continue with Apple', 'Continue with: Email', 'Continue with: Phone number', 'Play as guest', 'More options']) {
-    expect(screen.queryByRole('button', {name: label})).toBeNull();
-  }
-  await fireEvent.press(screen.getByRole('button', {name: 'Try a different login method'}));
-  expect(screen.queryByLabelText('Email')).toBeNull();
-  await waitFor(()=>expect(screen.getByRole('button', {name: 'Continue with: Phone number'})).toBeVisible());
   await fireEvent.press(screen.getByRole('button', {name: 'Play as guest'}));
-  await waitFor(()=>expect(screen.getByTestId('confirm-guest-login')).toBeVisible());
+  expect(screen.getByTestId('confirm-guest-login')).toBeVisible();
 
   await session({id: 'guest'});
   expect(screen.queryByText('Log in')).toBeNull();
@@ -92,6 +89,23 @@ test('native launch and logout show only required login until a player session e
   expect(screen.getByText('Log in')).toBeVisible();
   expect(mockCatalog).not.toHaveBeenCalled();
   expect(BugButton).not.toHaveBeenCalled();
+});
+
+test('a login form replaces the providers and saved accounts until the player switches methods', async () => {
+  const returning = {...state, ready: true, accounts: [{id: 'saved', display_name: 'Sam'}]};
+  jest.mocked(usePortal).mockReturnValue(returning as unknown as ReturnType<typeof usePortal>);
+  await render(<App/>);
+  expect(screen.getByRole('button', {name: 'Sign in as Sam'})).toBeVisible();
+  await fireEvent.press(screen.getByRole('button', {name: 'More options'}));
+  await fireEvent.press(screen.getByRole('button', {name: 'Continue with: Email'}));
+  expect(screen.getByLabelText('Email')).toBeVisible();
+  for (const label of ['Sign in as Sam', 'Continue with Apple', 'Continue with: Email', 'Continue with: Phone number', 'Play as guest', 'More options']) {
+    expect(screen.queryByRole('button', {name: label})).toBeNull();
+  }
+  await fireEvent.press(screen.getByRole('button', {name: 'Try a different login method'}));
+  expect(screen.queryByLabelText('Email')).toBeNull();
+  expect(screen.getByRole('button', {name: 'Continue with: Phone number'})).toBeVisible();
+  expect(screen.getByRole('button', {name: 'Sign in as Sam'})).toBeVisible();
 });
 
 test('native warmup waits for paint and cancels pending idle work on a fast sign-in', () => {
