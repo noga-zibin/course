@@ -10,7 +10,11 @@ const devices=process.env.MATCHED_SIZES==='true'?{
 async function capture(name,[engine,width,height,deviceScaleFactor,keyboard]){
   const browser=await engine.launch();
   const page=await browser.newPage({viewport:{width,height},deviceScaleFactor,isMobile:!!keyboard,hasTouch:!!keyboard});
-  page.on('pageerror',error=>console.error(error));
+  // Preserve the remaining checkpoints even if the app throws between shots.
+  page.on('pageerror',error=>{
+    console.error(name,error);
+    process.exitCode=1;
+  });
   const shot=async label=>{
     await page.waitForTimeout(350);
     await page.screenshot({path:'shots/web-'+name+'/'+label+'.png'});
@@ -67,6 +71,8 @@ async function capture(name,[engine,width,height,deviceScaleFactor,keyboard]){
     await page.setViewportSize({width,height:height-keyboard});
     await input.fill('Typing a reply');
     await chronological();
+    await expect(input).toHaveValue('Typing a reply');
+    await expect(button('Send')).toBeEnabled();
     await shot('02-keyboard');
     await expect(input).toBeInViewport({ratio:visibleRatio});
     await expect(button('Send')).toBeInViewport({ratio:visibleRatio});
@@ -74,6 +80,8 @@ async function capture(name,[engine,width,height,deviceScaleFactor,keyboard]){
     await page.setViewportSize({width,height});
     await expect(page.getByTestId('chat-transcript').getByText('Typing a reply',{exact:true})).toBeVisible();
     await waitForInbox('Typing a reply');
+    await expect(input).toHaveValue('');
+    await expect(button('Send')).toBeDisabled();
     await shot('03-sent');
     for(const [label,control,preview] of [['05-photo','Open photo','Photo'],['06-video','Play video','Video'],['07-audio','tone.wav','tone.wav']]){
       await button('Menu').click();
@@ -146,9 +154,21 @@ async function capture(name,[engine,width,height,deviceScaleFactor,keyboard]){
     await expect(pinned).toHaveText('Yesterday');
     await chronological();
     await shot('09-scroll');
-    await button('Emoji').click();
+    const emoji=button('Emoji');
+    const choices=['🐶','🐱','🐰','🦊','🐼','🐯'].map(button);
+    await expect(emoji).toHaveAttribute('aria-expanded','false');
+    await emoji.click();
+    await expect(emoji).toHaveAttribute('aria-expanded','true');
+    for(const choice of choices){
+      await expect(choice).toBeEnabled();
+      await expect(choice).toBeInViewport({ratio:visibleRatio});
+    }
+    await expect(input).toBeInViewport({ratio:visibleRatio});
+    await expect(button('Send')).toBeInViewport({ratio:visibleRatio});
     await shot('10-emoji');
-    await button('Emoji').click();
+    await emoji.click();
+    await expect(emoji).toHaveAttribute('aria-expanded','false');
+    for(const choice of choices)await expect(choice).toHaveCount(0);
     // Send from history. The first tone is near the top and must not
     // stand in for the newly shared attachment below the last message.
     await expect(pinned).toHaveText('Yesterday');
