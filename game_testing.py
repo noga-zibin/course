@@ -15,9 +15,9 @@ game logic must be deterministic given `ctx.random`.
 A walk is fully derived from its seed, so a failing walk replays
 exactly. The seeds of failing walks are returned in the report; the
 platform stores them on the game and replays them first on the next
-run, as regression seeds. The whole run shares one time budget
-(default one second): if not even one walk finishes in it, the game is
-reported as too slow.
+run, as regression seeds. If not even one walk finishes within the
+exploration budget, the game is reported as too slow. Retained Build
+paths are additional checks and never count as exploration.
 
 See docs/server-side-game-api.md (the Testing section).
 """
@@ -209,23 +209,24 @@ def test_server_code(
         and game_schemas.get("state") == game_schemas.get("view")
         and (not contract or contract["state_schema"] == contract["view_schema"])
     )
+    first_walk_budget = max(budget_seconds, first_walk_budget_seconds) \
+        if first_walk_budget_seconds is not None else budget_seconds
+    throttled = build_regressions is not None and first_walk_budget_seconds is not None
     # Replays are extra checks, never credited as fresh walks. In particular
     # an HTTP client cannot supply a short winning path to replace exploration.
     replay_failures = _check_paths(
         make_logic(), rules, public_rules_state, build_regressions, max_moves_per_walk,
-        time.monotonic() + budget_seconds,
+        budget_seconds=budget_seconds,
+        cpu_budget=min(first_walk_budget, budget_seconds * len(build_regressions)) if throttled else None,
     ) if build_regressions else []
     # No JavaScript globals from replays may influence the fresh checks.
     logic = make_logic()
     master = random.Random(run_seed)
     started = time.monotonic()
     deadline = started + budget_seconds
-    first_walk_budget = max(budget_seconds, first_walk_budget_seconds) \
-        if first_walk_budget_seconds is not None else budget_seconds
     # A throttled Build validator can take two seconds of elapsed time to
     # receive one CPU second. Keep both clocks bounded. Ordinary checks and
     # subsequent walks always use the original elapsed-time budget.
-    throttled = build_regressions is not None and first_walk_budget_seconds is not None
     first_walk_cpu_deadline = time.process_time() + first_walk_budget if throttled else None
     first_walk_deadline = started + first_walk_budget * (2 if throttled else 1)
     walk_seeds = [
@@ -295,17 +296,29 @@ def test_server_code(
     )
 
 
-def _check_paths(logic, rules, public, paths, max_moves, deadline):
+def _check_paths(logic, rules, public, paths, max_moves, *, budget_seconds, cpu_budget):
+    """Share one allowance across retained paths and any selector reruns.
+
+    Under Build throttling, allow up to two elapsed seconds per CPU second.
+    The enclosing validator's process limits still bound the entire request.
+    """
+    deadline = time.monotonic() + (2 * cpu_budget if cpu_budget is not None else budget_seconds)
+    cpu_deadline = time.process_time() + cpu_budget if cpu_budget is not None else None
+
+    def expired():
+        return time.monotonic() >= deadline or (cpu_deadline is not None and time.process_time() >= cpu_deadline)
+
     for path in paths:
         for moves in (path["moves"], ()):
-            replay = _Walk(logic, rules=rules, seed=path["seed"], deadline=deadline,
+            replay = _Walk(logic, rules=rules, seed=path["seed"], deadline=deadline, cpu_deadline=cpu_deadline,
                            public_rules_state=public, replay_moves=moves)
-            if time.monotonic() >= deadline or not replay.run(max_moves):
+            completed = not expired() and replay.run(max_moves)
+            if replay.failures:
+                return replay.failures
+            if not completed or expired():
                 return [TestFailure(
                     function="test", message="Repair replay exceeded its time budget",
                     seed=path["seed"], player_count=0, move_number=replay.move_count)]
-            if replay.failures:
-                return replay.failures
             # If bot behavior changed, also exercise the same seed with the
             # new selectors. Otherwise this replay already did both jobs.
             if not replay.overrode_move:

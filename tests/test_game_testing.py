@@ -268,6 +268,65 @@ def test_build_walk_has_separate_cpu_and_elapsed_limits(monkeypatch, wall, cpu, 
     assert report.walks_completed == int(passed)
 
 
+@pytest.mark.parametrize("wall_per_move,cpu_per_move,invalid_saved_move,expected_seeds", [
+    (0.5, 0.25, False, [7, 7, 8, 8, 9, 9]),
+    (1, 0.25, False, [7, 7, 8, 8]),
+    (0.5, 1, False, [7, 7]),
+    (0.5, 0.25, True, [7]),
+])
+def test_build_replays_are_exact_and_bounded_before_fresh_walks(
+    monkeypatch, wall_per_move, cpu_per_move, invalid_saved_move, expected_seeds,
+):
+    clock = SimpleNamespace(wall=0, cpu=0)
+    monkeypatch.setattr(game_testing, "time", SimpleNamespace(
+        monotonic=lambda: clock.wall, process_time=lambda: clock.cpu,
+    ))
+    paths = [{"seed": seed, "moves": [{"player_id": "human-1", "move": {"add": 2}}]}
+             for seed in (7, 8, 9)]
+    code = GOOD_GAME.replace("count >= 10", "count >= 30")
+    if invalid_saved_move:
+        code = code.replace("return {count: state.count};",
+                            "return {count: state.count, legal_moves: [{add: 2}]};")
+    else:
+        code = code.replace("move.add !== 1", "(move.add !== 1 && move.add !== 2)")
+
+    recorded = []
+    original_step = game_testing._Walk._step
+    original_run = game_testing._Walk.run
+
+    def step(walk, state, turn):
+        clock.wall += wall_per_move
+        clock.cpu += cpu_per_move
+        return original_step(walk, state, turn)
+
+    def run(walk, max_moves):
+        completed = original_run(walk, max_moves)
+        recorded.append((walk._seed, walk.actions, walk.move_count))
+        return completed
+
+    monkeypatch.setattr(game_testing._Walk, "_step", step)
+    monkeypatch.setattr(game_testing._Walk, "run", run)
+    rules = GameRules(allowed_player_counts=(2,), allows_leave_mid_match=False, allows_join_mid_match=False)
+    report = run_game_tests(code, rules=rules, run_seed=7, public_rules_state=False,
+                            budget_seconds=24, first_walk_budget_seconds=60,
+                            build_regressions=paths, max_walks=1)
+    assert report.walks_completed == 1 and report.moves_made == 30
+    assert [seed for seed, _, _ in recorded[:-1]] == expected_seeds
+    if invalid_saved_move:
+        assert not report.passed
+        assert report.failures[0].function == "applyMove"
+        assert "offered regression" in report.failures[0].message
+    else:
+        assert recorded[0][1][0]["move"] == {"add": 2}
+        assert recorded[1][1][0]["move"] == {"add": 1}
+        if len(expected_seeds) == 6:
+            assert report.passed
+            assert all(count == 30 for _, _, count in recorded)
+        else:
+            assert not report.passed
+            assert report.failures[0].message == "Repair replay exceeded its time budget"
+
+
 @pytest.mark.parametrize('first_budget,reported_budget', [(None, 8), (30, 30), (2, 8)])
 def test_slow_first_walk_reports_its_effective_allowance(monkeypatch, first_budget, reported_budget):
     now = [0.0]

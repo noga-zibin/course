@@ -1307,7 +1307,12 @@ def make_router(platform_dependency, require_local):
 
     @router.post("/game-test/server-check", dependencies=[Depends(validation_slot)])
     def server_check(request: Request, payload: ServerCheckIn, platform=Depends(platform_dependency)):
-        """Run server checks, or read the pointer audit for this submission with pointer_status: true."""
+        """Run server checks, or read the pointer audit with pointer_status: true.
+
+        Build regression paths share a separate CPU allowance of 24 seconds per
+        path, capped at 60 CPU seconds and twice the CPU allowance in elapsed
+        time. Replays do not replace fresh walks or extend the request limit.
+        """
         store = store_of(platform)
         row = require_submission(store, payload.submission_id)
         if payload.pointer_status:
