@@ -460,7 +460,18 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
     <Card style={{borderTopWidth:3,borderTopColor:colors.purple}}>
       {game.cover_url&&<GameDetailCover uri={new URL(game.cover_url,p.baseUrl).href}
         label={playerText(game.name)} height={width<600?144:200}/>}
-      <Row style={{justifyContent:'space-between',alignItems:'flex-start',flexWrap:'nowrap'}}><View style={{flex:1,minWidth:0,gap:8}}><Title>{game.name}</Title>{!summaryInRules&&<Copy muted>{game.description}</Copy>}{game.renderer_type!=='html'&&<GameRating gameId={game.id}/>}{counts.length===1&&<Copy small style={{color:colors.blue}}>{playerCountLabel(counts[0])}</Copy>}</View>{game.renderer_type!=='html'&&<Pressable testID="game-favorite-toggle" accessibilityRole="button" accessibilityLabel={favoriteLabel} accessibilityState={{checked:isFavorite,busy:favoriteSaving,disabled:favoriteSaving}} disabled={favoriteSaving} onPress={toggleFavorite} style={({pressed})=>[s.favoriteButton,pressed&&{opacity:0.7}]}><Copy style={{fontSize:32,lineHeight:38,fontWeight:'700',color:isFavorite?'#ffd43b':'#fff',textShadowColor:'#000',textShadowOffset:{width:0,height:1},textShadowRadius:2}}>{isFavorite?'★':'☆'}</Copy></Pressable>}</Row>
+      <Row style={{justifyContent:'space-between',alignItems:'flex-start',flexWrap:'nowrap'}}>
+        <View style={{flex:1,minWidth:0,gap:8}}>
+          <Title>{game.name}</Title>
+          {!summaryInRules&&<Copy muted>{game.description}</Copy>}
+          {game.renderer_type!=='html'&&<GameRating gameId={game.id}/>}
+          {counts.length===1&&<Copy small testID="game-detail-player-count" style={{color:colors.blue}}>
+            {playerCountLabel(counts[0])}
+            {computerAllowed&&!solo&&`\n${copyText('Single player')} · ${computerTitle}`}
+          </Copy>}
+        </View>
+        {game.renderer_type!=='html'&&<Pressable testID="game-favorite-toggle" accessibilityRole="button" accessibilityLabel={favoriteLabel} accessibilityState={{checked:isFavorite,busy:favoriteSaving,disabled:favoriteSaving}} disabled={favoriteSaving} onPress={toggleFavorite} style={({pressed})=>[s.favoriteButton,pressed&&{opacity:0.7}]}><Copy style={{fontSize:32,lineHeight:38,fontWeight:'700',color:isFavorite?'#ffd43b':'#fff',textShadowColor:'#000',textShadowOffset:{width:0,height:1},textShadowRadius:2}}>{isFavorite?'★':'☆'}</Copy></Pressable>}
+      </Row>
       <Row>
         <Button secondary compact testID="game-detail-rules" expanded={rulesExpanded}
           onPress={()=>setRulesExpanded(value=>!value)}>{rulesExpanded?copyText('Hide rules'):copyText('Read rules')}</Button>
