@@ -214,8 +214,9 @@ final class ChatTests: XCTestCase {
     // A plain PNG attachment avoids recompression by XCTest.
     private func capture(_ name: String, settle: TimeInterval = 0.65) {
         Thread.sleep(forTimeInterval: settle)
-        if !standalone && profile == "iphone" &&
-            ["05-photo", "06-video-viewer", "08-long"].contains(name) {
+        let heldVideo = (profile == "iphone" || profile == "ipad") && name == "06-video-viewer"
+        let heldPhone = profile == "iphone" && (name == "05-photo" || name == "08-long")
+        if !standalone && (heldVideo || heldPhone) {
             captureOnSimulatorHost(name)
             return
         }
@@ -259,8 +260,8 @@ final class ChatTests: XCTestCase {
     private func captureOnSimulatorHost(_ name: String) {
         // XCTest's screenshot service timed out after the assertions for
         // 08-long in 51835447374, 05-photo in 51886318306 and the ended
-        // video in 52209422205. Hold the live checkpoint while CoreSimulator
-        // captures the display.
+        // video on iPhone (52209422205) and portrait iPad (52720840429).
+        // Hold the live checkpoint while CoreSimulator captures the display.
         requestingFrame = name
         do {
             let folder = FileManager.default.temporaryDirectory

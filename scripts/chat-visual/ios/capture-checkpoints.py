@@ -1,4 +1,4 @@
-"""Capture held checkpoints on the matched iPhone's simulator host."""
+"""Capture held checkpoints on the matched simulator host."""
 
 import pathlib
 import plistlib
@@ -54,9 +54,13 @@ def capture(simulator: str, folder: pathlib.Path, stage: str) -> None:
 
 
 if __name__ == "__main__":
-    simulator, runner_info = sys.argv[1:]
+    simulator, runner_info, device = sys.argv[1:]
+    stages = {
+        "iphone": ("05-photo", "06-video-viewer", "08-long"),
+        "ipad": ("06-video-viewer",),
+    }[device]
     with open(runner_info, "rb") as info:
         bundle_id = plistlib.load(info)["CFBundleIdentifier"]
     folder = runner_temp(simulator, bundle_id)
-    for stage in ("05-photo", "06-video-viewer", "08-long"):
+    for stage in stages:
         capture(simulator, folder, stage)
