@@ -791,7 +791,10 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
   created.walkthrough={steps:[{text:'Make a line of three.'},...moves.map((cell,index)=>({move:{cell},text:captions[index]}))]};
   await page.route(url=>url.pathname===`/games/${created.id}`||url.pathname===`/games/${created.id}/versions/${created.version}`,route=>route.fulfill({json:created}));
   const walkthrough=page.getByTestId('game-detail-walkthrough');
-  await page.goto(`/portal#game=${created.id}`).then(()=>expect(walkthrough).toBeInViewport({ratio:1}));
+  const cover=page.getByRole('img',{name:created.name,exact:true});
+  const decodeCover=()=>cover.locator('xpath=self::img | .//img').first().evaluate((image:HTMLImageElement)=>image.decode());
+  await page.goto(`/portal#game=${created.id}`).then(decodeCover);
+  await expect(walkthrough).toBeInViewport({ratio:1});
   const stage=page.getByTestId('walkthrough-stage');
   const painted=(count:number)=>expectPaintedMarks(page,count,stage);
   const openingStatus=await page.evaluateHandle(()=>{
@@ -930,7 +933,7 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
   await expect(caption).toHaveText(captions[6]!);
   await next.click().then(()=>painted(7));
   await expect(caption).toHaveText('Match finished');
-  await page.getByTestId('walkthrough-begin-play').click();
+  await page.getByTestId('walkthrough-begin-play').click().then(decodeCover);
   await expect(page.getByTestId('play-mode-section')).toBeInViewport({ratio:1});
   for(const mode of ['computer','online','pass','random']){
     const card=page.getByTestId('play-'+mode);
@@ -1303,7 +1306,15 @@ test('a full legacy browser cache is evicted while saved games can still be play
   expect(preserved.credentials).toBe('[]');expect(preserved.selection).toBe('visitor');expect(preserved.other).toBe('protected other account bytes');
   const owner=await createUser(request,'Player 1');await loginAs(page,owner);
   const title=page.getByRole('heading',{name:created.name,exact:true});
-  await page.reload().then(()=>expect(title).toBeVisible());
+  await page.reload().then(async()=>{
+    await expect(title).toBeVisible();
+    const cover=page.getByRole('img',{name:created.name,exact:true});
+    await cover.locator('xpath=self::img | .//img').first().evaluate((image:HTMLImageElement)=>image.decode());
+  });
+  const computer=page.getByTestId('play-computer');
+  await showFully(computer);
+  await expect(computer.getByRole('button')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('legacy-quota-computer-card.png')});
   await checkDrawer(page,()=>expect(page.getByTestId('header-account')).toHaveAccessibleName('Account menu'));
   await expect(title).toBeVisible();
   await page.evaluate(async()=>{if('serviceWorker'in navigator)await navigator.serviceWorker.ready;});await context.setOffline(true);

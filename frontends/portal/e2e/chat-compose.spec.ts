@@ -1231,10 +1231,15 @@ test('the chat game picker fills with favorites first and paginates past duplica
     'Favorite 1','Favorite 2',...Array.from({length:10},(_,i)=>'Weekly game '+(i+1)),
   ]);
   await expect(page.getByRole('button',{name:'Solo favorite',exact:true})).toHaveCount(0);
+  await expect(suggestions.first()).toBeInViewport({ratio:1});
+  await expect(suggestions.nth(1)).toBeInViewport({ratio:1});
+  await page.screenshot({path:test.info().outputPath('game-picker-favorites.png')});
   // The picker has its own scroll area. Text assertions include offscreen rows.
   for(const suggestion of await suggestions.all()){
     await showFully(suggestion);
   }
+  await expect(suggestions.last()).toBeInViewport({ratio:1});
+  await page.screenshot({path:test.info().outputPath('game-picker-last-page.png')});
   await showFully(done);
   await done.click();
   await expect(suggestions).toHaveCount(0);

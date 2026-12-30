@@ -174,7 +174,7 @@ test('shop collection filters, safe previews and mobile layout', async ({page,re
 
 test('shop favorites persist, details preview safely, and collections are reviewed before purchase',async({page,request,baseURL})=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw Error('Local shop fixtures only');
-  const user=await createUser(request,'Shop expanded flow');await loginAs(page,user);
+  const user=await createUserWithFixedAvatar(request,'Shop expanded flow');await loginAs(page,user);
   let wallet={token_balance:500,owned_cosmetic_ids:[] as string[],equipped_cosmetic_ids:[] as string[]};
   let applied:string[]=[];
   let releaseWallet!:()=>void;
@@ -258,11 +258,16 @@ test('shop favorites persist, details preview safely, and collections are review
   await page.getByRole('button',{name:'Favorites',exact:true}).click();
   await page.getByRole('button',{name:'Affordable',exact:true}).click();
   await page.getByRole('button',{name:'Not owned',exact:true}).click();
-  await page.getByRole('button',{name:'Price ↑',exact:true}).click();
+  const ascending=page.getByRole('button',{name:'Price ↑',exact:true});
+  await ascending.click();
+  await expect(ascending).toBeInViewport({ratio:1});
+  await page.screenshot({path:test.info().outputPath('shop-filter-price-ascending.png')});
   await showItems(page);
   await expect(page.getByTestId('store-item-frame-dragon')).toHaveCount(0);
   await expect(page.getByTestId('store-item-frame-blossom')).toHaveCount(0);
   await expect(page.locator('[data-testid^="store-item-frame-"]').first()).toHaveAttribute('data-testid','store-item-frame-bronze');
+  await showFully(page.getByTestId('store-item-frame-bronze'));
+  await page.screenshot({path:test.info().outputPath('shop-first-affordable-unowned-frame.png')});
   await openMore(page, 'Owned');
   await showFully(page.getByTestId('store-item-frame-blossom'));
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
