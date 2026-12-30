@@ -86,7 +86,8 @@ test('five entrants play a three-day Tic-tac-toe tournament and receive prizes',
       await page.goto(`/game/${fixture.game_id}`);
       const community=page.getByTestId('play-community');
       const tournament=page.getByTestId('play-regular-tournament');
-      const tournamentButton=tournament.getByRole('button',{name:'Regular tournament'});
+      const tournamentButton=tournament.getByRole('button',{name:'Tournament',exact:true});
+      await expect(tournament.getByRole('heading',{name:'Tournament',exact:true})).toBeVisible();
       await tournamentButton.scrollIntoViewIfNeeded();
       await expect(tournament).toBeInViewport({ratio:1});
       await expect(community).toBeInViewport({ratio:1});
@@ -101,6 +102,7 @@ test('five entrants play a three-day Tic-tac-toe tournament and receive prizes',
       await tournamentButton.click();
       await page.setViewportSize(viewport);
       await expect(entry).toBeVisible();
+      await expect(card.getByRole('heading',{name:'Tournament',exact:true})).toBeVisible();
       await expect(page.getByTestId('page-title')).toHaveText('Tic-tac-toe');
       await expect(card.getByText('Tic-tac-toe',{exact:true})).toHaveCount(0);
     }else await showBracket(name);
@@ -212,7 +214,7 @@ test('five entrants play a three-day Tic-tac-toe tournament and receive prizes',
     expect(await balance(ava)).toBe(initialBalance-300);
     await selectDrawerItem(avaPage,'matches');
     const entries=avaPage.getByTestId('active-tournaments');
-    await expect(entries.getByText(/Regular tournament/)).toBeVisible();
+    await expect(entries.getByText('Tic-tac-toe · Tournament',{exact:true})).toBeVisible();
     await entries.getByRole('button',{name:'Leave tournament and refund 300 tokens',exact:true}).click();
     await expect(withdrawal).toBeVisible();
     expect(await balance(ava)).toBe(initialBalance-300);

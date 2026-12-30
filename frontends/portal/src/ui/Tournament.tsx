@@ -47,7 +47,7 @@ export function checkInTournamentMatch(request:ReturnType<typeof useApp>['p']['a
 }
 
 export function tierName(tier?:TournamentTier, name?:string|null) {
-  return name || (tier==='regular'?copyText('Regular tournament'):copyText('Rewarded tournament'));
+  return name || (tier==='regular'?copyText('Regular tournament', {}, 'Tournament'):copyText('Rewarded tournament'));
 }
 
 function prizeSummary(row:Tournament) {
