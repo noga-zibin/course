@@ -14,7 +14,8 @@ test('Random opponent plays and rematches in viewable matches', async ({page, re
   const second = await createUser(request, uniqueName('Second player'));
   const gameId = await createGame(request, uniqueName('Random opponent game'));
   await loginAs(page, first);
-  await page.goto(`/portal#game=${gameId}`).then(()=>expect(page.getByTestId('play-random')).toContainText('1500–1599'));
+  await page.goto(`/portal#game=${gameId}`);
+  await expect(page.getByTestId('play-random')).toContainText('Find opponents rated 1500–1599 in this game.');
   await captureRankedGameDetails(page,info);
   const waiting = page.waitForResponse(response =>
     response.request().method() === 'POST' && new URL(response.url()).pathname === '/matches/random-opponent');

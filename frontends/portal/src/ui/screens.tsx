@@ -349,8 +349,13 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
   const passTitle=t('ui.practice.pass','Pass and play');
   const inviteLabel=copyText('Invite your friends to play');
   const randomLabel=copyText('Random opponent');
+  // Keep the catalog key so older clients can pick up the clearer wording.
   const randomHint=ratingBracket?.scope===bracketScope
-    ? copyText('Find players with skills close to yours. Your rating range for this game is {v0}–{v1}.',{v0:ratingBracket.lower,v1:ratingBracket.upper})
+    ? copyText(
+      'Find players with skills close to yours. Your rating range for this game is {v0}–{v1}.',
+      {v0:ratingBracket.lower,v1:ratingBracket.upper},
+      'Find opponents rated {v0}–{v1} in this game.',
+    )
     : copyText('Find players with a similar rating in this game.');
   const start=async(mode:PlayMode,computerDifficulty?:ComputerDifficulty,names?:string[])=>{
     if(!p.account){openAccount();return;}
