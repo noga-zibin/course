@@ -31,6 +31,10 @@ PLAY_PRODUCTION_BLOCK = (
     "Play publication failed: Production has pending review/publication changes; "
     "finish them in Play Console before retrying."
 )
+PLAY_IN_REVIEW = (
+    "Play publication failed: Google Play is reviewing the production release. "
+    "Wait for the review to finish before retrying internal testing."
+)
 PORTAL_INPUTS = (
     "frontends/portal", ".github/workflows/portal-apps.yml",
     "tests/fixtures/declarative/svg-grid.json", "tests/performance",
@@ -349,7 +353,7 @@ def play_production_blocked(run):
                       f"repos/{REPO}/actions/jobs/{upload['id']}/logs")
         return any(
             re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z", stamp)
-            and message == PLAY_PRODUCTION_BLOCK
+            and message in (PLAY_PRODUCTION_BLOCK, PLAY_IN_REVIEW)
             for stamp, _, message in (line.partition(" ") for line in log.splitlines())
         )
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):

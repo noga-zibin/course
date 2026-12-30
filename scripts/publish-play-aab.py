@@ -98,6 +98,10 @@ def production_clear(request, tracks):
     if not releases:
         return releases
     state = request("GET", APP + "/tracks/production/releases")
+    if any(release.get("releaseLifecycleState") == "RELEASE_LIFECYCLE_STATE_IN_REVIEW"
+           for release in state.get("releases", [])):
+        raise PlayError("Google Play is reviewing the production release. Wait for the review to finish "
+                        "before retrying internal testing.")
     if any(release.get("releaseLifecycleState") not in
            ("RELEASE_LIFECYCLE_STATE_PUBLISHED", "RELEASE_LIFECYCLE_STATE_DRAFT")
            for release in state.get("releases", [])):

@@ -152,8 +152,11 @@ def test_divergent_release_source_is_not_overwritten():
 def test_pending_production_changes_block_before_upload(state):
     api = API()
     api.production = [{"releaseLifecycleState": state}]
-    with pytest.raises(publication.PlayError, match="Production has pending"):
+    message = ("Google Play is reviewing the production release"
+               if state == "RELEASE_LIFECYCLE_STATE_IN_REVIEW" else "Production has pending")
+    with pytest.raises(publication.PlayError, match=message):
         publish(api)
+    assert not committed(api)
     assert not any(path.startswith("/upload/") for _, path, _, _ in api.calls)
     assert api.calls[-1][:2] == ("DELETE", EDIT)
 

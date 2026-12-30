@@ -80,6 +80,7 @@ def test_portal_run_stays_current_for_browser_only_changes(monitor, tmp_path, mo
 
 @pytest.mark.parametrize("case,blocked", [
     ("production hold", True),
+    ("in review", True),
     ("upload error", False),
     ("additional failed job", False),
     ("incomplete jobs", False),
@@ -95,6 +96,8 @@ def test_play_production_hold_requires_unambiguous_attempt_evidence(monitor, mon
         jobs.append({"name": "Shared portal checks for Play", "conclusion": "failure"})
     api = Mock(return_value={"total_count": len(jobs) + (case == "incomplete jobs"), "jobs": jobs})
     message = "Play publication failed: HTTP 503" if case == "upload error" else monitor.PLAY_PRODUCTION_BLOCK
+    if case == "in review":
+        message = monitor.PLAY_IN_REVIEW
     log = Mock(return_value=f"2026-12-25T23:46:06.3310739Z {message}\n")
     if case == "missing log":
         log.side_effect = subprocess.CalledProcessError(1, ["gh"])
