@@ -7190,6 +7190,8 @@ class GamePlatform:
             if not user.notifications_enabled:
                 raise ConflictError("notifications are turned off")
             subscriptions = self._store.list_push_subscriptions(user_id=user_id)
+            if self._prize_tournament_url(url):
+                subscriptions = [item for item in subscriptions if item.delivery == "webpush"]
             if not subscriptions:
                 raise NotFoundError("push subscription not found")
             entry = UserNotification(
@@ -7226,7 +7228,10 @@ class GamePlatform:
 
     @staticmethod
     def _prize_tournament_url(url: str) -> bool:
-        return url.startswith("/tournament/") and "tier=regular" not in url
+        if not url.startswith("/tournament/"):
+            return False
+        # Match the Portal router's first tier parameter, including blank values.
+        return parse_qs(urlsplit(url).query, keep_blank_values=True).get("tier", [""])[0] != "regular"
 
     def _notify_match_event(
         self,
@@ -7395,7 +7400,7 @@ class GamePlatform:
                     latest.setdefault(key, entry.cleared)
         return {key for key, cleared in latest.items() if cleared}
 
-    def clear_notifications(self, *, caller_id: str, through_id: str) -> list[str]:
+    def clear_notifications(self, *, caller_id: str, through_id: str, native: bool = False) -> list[str]:
         """Dismiss the inbox snapshot and its page badges, preserving new arrivals."""
         with self._lock:
             user = self._require_user(caller_id)
@@ -7404,15 +7409,16 @@ class GamePlatform:
             if index is None:
                 raise InvalidRequestError("notification snapshot expired")
             now = self._clock()
-            older = entries[index:]
-            updated = tuple(item if item.read_at else replace(
+            older = [item for item in entries[index:] if not native or not self._prize_tournament_url(item.url)]
+            dismissed = {item.id for item in older}
+            updated = tuple(item if item.read_at or item.id not in dismissed else replace(
                 item, read_at=now, cleared=True, match_id=self._notification_match_id(item),
-            ) for item in older)
-            if updated != older:
+            ) for item in entries)
+            if updated != entries:
                 if getattr(self._store, "scalable", False):
                     from game_platform.messenger import clear_notification_badges
                     clear_notification_badges(self._store, caller_id, older)
-                self._store.put_user(replace(user, notifications=entries[:index] + updated))
+                self._store.put_user(replace(user, notifications=updated))
             return [item.id for item in older]
 
     def read_notification(self, *, caller_id: str, notification_id: str,

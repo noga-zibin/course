@@ -800,8 +800,9 @@ def list_notifications(
 
 
 @router.post("/users/me/notifications/{through_id}/clear")
-def clear_notifications(platform: Platform, caller_id: CallerId, through_id: str) -> list[str]:
-    return platform.clear_notifications(caller_id=caller_id, through_id=through_id)
+def clear_notifications(request: Request, platform: Platform, caller_id: CallerId, through_id: str) -> list[str]:
+    return platform.clear_notifications(caller_id=caller_id, through_id=through_id,
+                                        native=portal_analytics.native_client(request))
 
 
 @router.post("/users/me/notifications/{notification_id}/read")

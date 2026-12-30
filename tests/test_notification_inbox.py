@@ -379,6 +379,50 @@ def test_native_push_can_be_disabled_on_server():
     assert api.ok("GET", "/push/config")["native_enabled"] is False
 
 
+def test_custom_tournament_push_only_targets_devices_that_can_open_the_link():
+    notifier = FakeNotifier()
+    api = Api(push_notifier=notifier)
+    user = api.new_user("recipient")
+    assert _native(api, user).status_code == 201
+    path = "/admin/push/send"
+    payload = {"user_id": user, "title": "Tournament", "body": "Registration is open.",
+               "url": "/tournament/tic-tac-toe"}
+    assert api.local.post(path, json=payload).status_code == 404
+    assert not notifier.messages and not _feed(api, user)["items"]
+
+    _subscribe_ok(api, user, "https://push.example.com/recipient")
+    for suffix, deliveries in (("", ["webpush"]), ("?utm_content=tier=regular", ["webpush"]),
+                               ("?tier=regular", ["expo", "webpush"])):
+        response = api.local.post(path, json={**payload, "url": payload["url"] + suffix})
+        assert response.status_code == 202
+        assert sorted(message.subscription.delivery for message in notifier.messages) == deliveries
+        notifier.messages.clear()
+    native = api.request("GET", "/users/me/notifications", as_user=user, headers={"X-Portal-Platform": "ios"})
+    assert [item["url"] for item in native.json()["items"]] == [payload["url"] + "?tier=regular"]
+    assert _feed(api, user)["unread_count"] == 3
+
+
+def test_clearing_native_inbox_preserves_web_only_tournament_confirmations():
+    from game_platform import tournament
+
+    api = Api(push_notifier=FakeNotifier())
+    user = api.new_user("recipient")
+    for tier, key in (("gift_card", "a"), ("regular", "b")):
+        row = {"id": key * 32, "code": "tic-tac-toe", "name": "Tic-tac-toe",
+               "tier": tier, "start": api.platform.now() + dt.timedelta(days=1)}
+        tournament.notify_confirmation(api.platform, row, api.platform.get_user(user))
+    inbox = "/users/me/notifications"
+    headers = {"X-Portal-Platform": "android"}
+    regular, prize = _feed(api, user)["items"]
+    page = api.request("GET", inbox, as_user=user, headers=headers).json()
+    assert page["items"] == [regular] and page["unread_count"] == 1
+    cleared = api.request("POST", f"{inbox}/{regular['id']}/clear", as_user=user, headers=headers)
+    assert cleared.json() == [regular["id"]]
+    assert api.request("GET", inbox, as_user=user, headers=headers).json()["unread_count"] == 0
+    assert _feed(api, user)["items"] == [prize]
+    assert api.ok("POST", f"{inbox}/{prize['id']}/clear", as_user=user) == [prize["id"]]
+
+
 def test_inbox_groups_chat_by_conversation_and_preserves_newer_messages_and_calls():
     from game_platform.models import UserNotification
     api = Api()

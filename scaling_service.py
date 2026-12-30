@@ -830,9 +830,9 @@ class ScalablePlatform(GamePlatform):
         subscribe = super().subscribe_push
         return self._retry_transaction(lambda: subscribe(**kwargs))
 
-    def clear_notifications(self, *, caller_id: str, through_id: str) -> list[str]:
+    def clear_notifications(self, *, caller_id: str, through_id: str, native: bool = False) -> list[str]:
         clear = super().clear_notifications
-        return self._retry_transaction(lambda: clear(caller_id=caller_id, through_id=through_id))
+        return self._retry_transaction(lambda: clear(caller_id=caller_id, through_id=through_id, native=native))
 
     def read_notification(self, *, caller_id: str, notification_id: str,
                           acknowledge_message: bool = True) -> tuple[UserNotification, tuple[str, ...]]:

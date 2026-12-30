@@ -3,6 +3,7 @@ import {Text} from 'react-native';
 import {expect, jest, test} from '@jest/globals';
 import {act, cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react-native';
 import {ApiError} from '../../src/core/api';
+import {playerLink, tournamentPath} from '../../src/core/links';
 import type {InAppNotification} from '../../src/core/types';
 import {Button, Choices, Field} from '../../src/ui/components';
 import {useDialogCount} from '../../src/ui/bugModal';
@@ -92,6 +93,34 @@ test.each([
     ? 'You left the tournament. Your entry fee was refunded.' : 'You left the tournament.'));
   expect(request).toHaveBeenCalledWith('POST', '/tournaments/tic-tac-toe/leave',
     {tournament_id: row.id, entry_id: row.withdrawal_entry_id}, 'inline');
+});
+
+test.each(['regular', 'unavailable'] as const)('native check-in link waits for a %s edition before showing rules', async outcome => {
+  const baseUrl = 'https://portal.test';
+  const edition = 'a'.repeat(32);
+  const target = playerLink(tournamentPath('tic-tac-toe', edition), baseUrl);
+  if (target?.kind !== 'tournament') throw new Error('Expected a tournament check-in link');
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const request = jest.fn(async () => {
+    await pending;
+    if (outcome === 'unavailable') throw new ApiError(404, 'Tournament not found');
+    return {id: edition, name: 'Tic-tac-toe', tier: 'regular', tier_name: 'Regular bracket',
+      status: 'registration', minimum: 4, capacity: 64, entry_tokens: 300};
+  });
+  const context = {p: {baseUrl, locale: 'en', network: true, actions: {request}}} as unknown as AppContext;
+  await render(<Context.Provider value={context}>
+    <TournamentPage target={target} watch={jest.fn()} onChange={jest.fn()}/>
+  </Context.Provider>);
+  expect(screen.queryByText('Rewarded tournament')).toBeNull();
+  expect(screen.queryByText('Rules')).toBeNull();
+  expect(screen.getByTestId('loading-spinner')).toBeVisible();
+  await act(async () => { release(); });
+  expect(await screen.findByText(outcome === 'regular' ? 'Regular bracket' : 'Tournament not found')).toBeVisible();
+  expect(screen.queryByText('Rewarded tournament')).toBeNull();
+  expect(screen.queryByText(/sends the prize to the winner/)).toBeNull();
+  if (outcome === 'regular') expect(screen.getByText('Rules')).toBeVisible();
+  else expect(screen.queryByText('Rules')).toBeNull();
 });
 
 test('scheduled entrants know they will play Round 1 before computer pairings are drawn', async () => {

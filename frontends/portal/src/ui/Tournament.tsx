@@ -1,11 +1,11 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {ScrollView, useWindowDimensions, View, type ViewStyle} from 'react-native';
+import {Platform, ScrollView, useWindowDimensions, View, type ViewStyle} from 'react-native';
 import {copyText, t} from '../platform/i18n';
 import {shareInvite} from '../platform/share';
 import {ApiError} from '../core/api';
 import {tournamentPath, type TournamentLink, type TournamentTier} from '../core/links';
 import {formatActivityTimestamp} from './activity-timestamp';
-import {Button, Card, colors, Copy, Dialog, Notice, Row, Title} from './components';
+import {Button, Card, colors, Copy, Dialog, LoadingSpinner, Notice, Row, Title} from './components';
 import {useApp} from './context';
 import {GameDetailCover} from './GameCover';
 import {startTime,TournamentMatchStart,TournamentStart} from './TournamentStart';
@@ -386,6 +386,13 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
     const startTimer=delay>0&&delay<2**31?setTimeout(read,delay):undefined;
     return ()=>{active=false;clearInterval(interval);clearTimeout(startTimer);};
   },[p.actions,path,p.account?.id,p.network,nextStart,target.facebookGroup,promotionEdition]);
+  // Match check-in links carry only the edition. Native must wait for the
+  // server to identify a regular bracket before showing its title and rules.
+  if(Platform.OS!=='web'&&target.edition&&!target.tier&&!row){
+    return <View testID="tournament-page">
+      {error?<Notice error>{error}</Notice>:<LoadingSpinner color={colors.accent}/>}
+    </View>;
+  }
   const enter=async()=>{
     if(!row||joining)return;
     setJoining(true);
