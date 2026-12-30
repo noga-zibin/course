@@ -1700,18 +1700,21 @@ test('Account menu shows a scroll cue to download cleanup when browser scrollbar
   await selectDrawerItem(page,'account');
   const dialog=page.getByRole('dialog',{name:'Account menu',exact:true});
   const scroll=dialog.getByTestId('portal-dialog-scroll');
-  const indicator=dialog.getByTestId('dialog-scroll-position');
+  const cue=dialog.getByTestId('dialog-scroll-cue');
+  const description=dialog.getByText(/^Clear downloaded copies for all accounts/);
   const clear=dialog.getByRole('button',{name:'Clear downloads',exact:true});
   await expect(clear).toBeEnabled();
   await expect(clear).not.toBeInViewport();
-  await expect(indicator).toBeVisible();
+  await expect(cue).toBeVisible();
   expect(await scroll.evaluate(node=>node.scrollTop)).toBe(0);
-  const start=(await indicator.boundingBox())!.y;
   await scroll.evaluate(node=>{node.scrollTop=node.scrollHeight;});
+  await expect(description).toBeInViewport({ratio:1});
   await expect(clear).toBeInViewport({ratio:1});
-  await expect.poll(async()=>(await indicator.boundingBox())!.y).toBeGreaterThan(start);
+  await expect(cue).toHaveCount(0);
+  await scroll.evaluate(node=>{node.scrollTop=0;});
+  await expect(cue).toBeVisible();
   await page.setViewportSize({width:820,height:2000});
-  await expect(indicator).toHaveCount(0);
+  await expect(cue).toHaveCount(0);
   await expect(clear).toBeInViewport({ratio:1});
 });
 
