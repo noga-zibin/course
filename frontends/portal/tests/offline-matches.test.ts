@@ -141,6 +141,29 @@ test('Almost there skips withdrawn and solo-only recent games and uses the curre
   } finally { f.restore(); }
 });
 
+for (const path of ['/v2/users/me/recent-games', '/v2/games/popular']) {
+  test(`Almost there rechecks a formerly solo-only game from ${path}`, async () => {
+    const solo = {...game('updated'), allowed_player_counts: [1], supported_match_kinds: ['pass_and_play']};
+    const f = fixture({matches: {alice: []}, respond: ({url}) => {
+      if (url.pathname === '/storage/capabilities') return {pagination: true, game_carousels: true};
+      if (url.pathname === '/v2/users/me/recent-games' || url.pathname === '/v2/games/popular')
+        return {items: url.pathname === path ? [solo] : [], next_cursor: null};
+      if (url.pathname === '/games/updated')
+        return {...game('updated', 8), allowed_player_counts: [1, 3], supported_match_kinds: ['pass_and_play', 'multiplayer']};
+    }});
+    try {
+      await f.store.bootstrap(base);
+      f.store.matchRandomOpponent = async (id, players) => {
+        assert.deepEqual([id, players], ['updated', 3]);
+        return {...match('new'), game_id: id, game_version: 8};
+      };
+      const selected = await f.store.actions.playAchievement({id:'first-match', category:'matches'},
+        {user_id:'alice', played_games:[]});
+      assert.equal(selected?.game_id, 'updated');
+    } finally { f.restore(); }
+  });
+}
+
 test('the different-games mission finds a playable match beyond the initial rows before starting practice', async () => {
   const today = match('today'), other = match('their-turn', 'ongoing', false), ready = match('ready');
   const f = fixture({matches: {alice: [today, other, ready]}, respond: ({url}) => {

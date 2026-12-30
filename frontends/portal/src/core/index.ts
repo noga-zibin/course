@@ -2912,7 +2912,7 @@ export class PortalStore {
       if (!this.state[kind].length) await this.loadCarousel(kind);
       guard();
       for (;;) {
-        const game = await eligibleGame(this.state[kind].filter(game => Number.isFinite(players(game))).map(game => game.id));
+        const game = await eligibleGame(this.state[kind].map(game => game.id));
         guard();
         if (game) return start(game);
         const cursor = this.state.cursors[kind];
