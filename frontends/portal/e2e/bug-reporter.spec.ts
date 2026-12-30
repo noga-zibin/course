@@ -163,6 +163,8 @@ test.describe('HTTP error reporting with an active service worker',()=>{
     await context.setOffline(true);
     expect(await page.evaluate(()=>fetch('/offline-automatic-http-fixture').then(()=>false,()=>true))).toBe(true);
     await context.setOffline(false);
+    // Capture the static stars supported by the error page, not two phases of its infinite twinkle.
+    await page.emulateMedia({reducedMotion:'reduce'});
     expect((await page.goto('/navigation-automatic-http-fixture'))?.status()).toBe(404);
     await expect(page.getByRole('link',{name:/^Back to games/})).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath('worker-report-not-found.png')});

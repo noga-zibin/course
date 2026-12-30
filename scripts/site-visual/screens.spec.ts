@@ -232,6 +232,10 @@ for(const member of [false,true]){
 
 test('leaderboard details, failure, retry, rankings and friends',async({page,request},info)=>{
   await loginAs(page,await createUser(request,uniqueName('Ranked visitor')));
+  // The default tab must not inherit other journeys' weekly scores.
+  await page.route('**/leaderboards/weekly?*',route=>route.fulfill({json:{
+    everyone:[],you:{rank:null,points:0},
+  }}));
   let first=true;
   await page.route('**/leaderboard?scope=*',route=>{
     if(first){first=false;return route.fulfill({status:400,json:{detail:'Rankings unavailable'}});}
@@ -242,7 +246,10 @@ test('leaderboard details, failure, retry, rankings and friends',async({page,req
     ]}});
   });
   const consent=await manualDiagnostics(page);
-  await page.goto('/portal#leaderboard');
+  const emptyWeek=page.getByText('No points yet this week.',{exact:true});
+  await page.goto('/portal#leaderboard').then(()=>emptyWeek.waitFor());
+  await expect(emptyWeek).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('rankings-weekly-empty.png')});
   await page.getByRole('button',{name:'Leaderboard: Global'}).click().then(()=>consent.dialog.waitFor());
   await declineDiagnostics(page,consent);
   const retry=page.getByRole('button',{name:'Try again',exact:true});
@@ -251,21 +258,27 @@ test('leaderboard details, failure, retry, rankings and friends',async({page,req
   await expect(page.getByText('Rankings unavailable',{exact:true})).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('rankings-retry.png')});
   await expect(page.getByRole('button',{name:'Challenges',exact:true})).toHaveCount(0);
-  await retry.click();
   const firstRow=page.getByTestId('leaderboard-entry-ada');
+  await retry.click().then(()=>firstRow.waitFor());
   await expect(firstRow).toBeInViewport({ratio:1});
   await expect(firstRow).toContainText('4 wins · 1 loss · 1 draw');
   const last=page.getByTestId('leaderboard-entry-leo');
   await expect(last).toContainText('1 win · 2 losses · 0 draws');
   await expect(last).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('rankings-recovered.png')});
   await page.getByRole('button',{name:'How the leaderboard works'}).click();
   await expect(page.getByText(/Wins, losses and draws count/)).toBeVisible();
   await showFully(last);
   await expect(firstRow).toBeInViewport({ratio:1});
   await expect(last).toBeInViewport({ratio:1});
-  await page.getByRole('button',{name:'Leaderboard: Friends',exact:true}).click();
+  await page.screenshot({path:info.outputPath('rankings-details.png')});
+  const noFriends=page.getByText(/No friends appear/);
+  await page.getByRole('button',{name:'Leaderboard: Friends',exact:true}).click().then(()=>noFriends.waitFor());
   await expect(page.getByText(/No friends appear/)).toBeVisible();
-  await showFully(page.getByText(/No friends appear/));
+  await showFully(noFriends);
+  await expect(firstRow).toHaveCount(0);
+  await expect(last).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('rankings-friends-empty.png')});
 });
 
 for(const status of ['ranked','started','not_played','rejected']){

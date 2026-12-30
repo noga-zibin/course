@@ -350,6 +350,9 @@ for(const [mode,text] of Object.entries({
     }else{
       await page.goto('/portal?visual-case=platform-edge-'+mode);
     }
+    if(mode==='edit'||mode==='unlink'){
+      await expect(page.getByTestId('login-language')).toHaveAccessibleName('Language: English');
+    }
     const message=page.getByText(text).first();
     await expect(message).toBeVisible({timeout:6000});
     await message.scrollIntoViewIfNeeded();
@@ -417,11 +420,15 @@ for(const [mode,text] of Object.entries({
     if(mode==='edit'){
       await expect(page.getByTestId('local-storage-usage')).toHaveText(/^Using .+ on this device$/);
       await expect(page.getByRole('button',{name:'Clear downloads',exact:true})).toBeEnabled();
-      await message.click();
       const field=page.getByRole('textbox',{name:'Display name',exact:true});
+      const save=page.getByRole('button',{name:'Save',exact:true});
+      await message.click().then(()=>showFully(field));
+      await expect(save).toBeInViewport({ratio:1});
       await field.fill('Samantha');
       await expect(field).toHaveValue('Samantha');
-      await page.getByRole('button',{name:'Save',exact:true}).click();
+      await expect(save).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath('profile-save-draft.png')});
+      await save.click().then(()=>showFully(field));
       const failure=page.getByText('Could not update this profile.',{exact:true});
       await expect(failure).toBeVisible();
       await expect(failure).toBeInViewport({ratio:1});

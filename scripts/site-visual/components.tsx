@@ -600,7 +600,8 @@ function EdgeState({mode,p,match}){
     bet_per_player:stake,token_pot:stake,pending:mode==='pending'?1:0,
     players:mode==='roster'?match.players:mode==='pending'?[match.players[0],{...match.players[1],active:false}]:match.players.slice(0,1)};
   const value={...context,openMatch:async()=>{},notificationDelivery:{busy:mode==='permissions',status:{permission:'denied'}},
-    p:{...p,actions,account,accounts:[],authConfig:{phone_login_enabled:true,phone_call_enabled:mode==='region'},game:mode==='roster'?
+    // AccountDialog looks up the active language by its Portal code.
+    p:{...p,locale:['edit','unlink'].includes(mode)?'en':p.locale,actions,account,accounts:[],authConfig:{phone_login_enabled:true,phone_call_enabled:mode==='region'},game:mode==='roster'?
         {name:'Sample multiplayer game',allowed_player_counts:[2,3]}:
         {...require('./src/core/bundled-tictactoe.json'),
         tutorial_text:'Place three marks in a row.'},
