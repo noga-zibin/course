@@ -133,17 +133,57 @@ def check_offline_copy(revision):
         raise ValueError(f"Refresh the offline dictionaries and update the pin in {PIN}")
 
 
-def changed_files(revision, remote_revision):
+def unchecked_specs(source):
+    """Find the direct, unguarded importlib pattern without importing any tests."""
+    if "spec_from_file_location" not in source:
+        return {}
+    found = {}
+    for scope in ast.walk(ast.parse(source)):
+        if not isinstance(scope, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        for first, second in zip(scope.body, scope.body[1:]):
+            match first, second:
+                case (ast.Assign(targets=[ast.Name(id=spec)], value=ast.Call(func=create)),
+                      ast.Assign(value=ast.Call(func=load, args=[ast.Name(id=argument)]))):
+                    if (spec == argument
+                            and ast.unparse(create) in ("spec_from_file_location", "importlib.util.spec_from_file_location")
+                            and ast.unparse(load) in ("module_from_spec", "importlib.util.module_from_spec")):
+                        name = scope.name if not isinstance(scope, ast.Module) else "<module>"
+                        found.setdefault(name, []).append((first.lineno, spec))
+    return found
+
+
+def check_test_loaders(base, path, source):
+    current = unchecked_specs(source)
+    if not current:
+        return
+    # Existing tests have a Pyright allowance. Compare by function so line
+    # shifts don't block unrelated changes or conceal a new unchecked test.
+    previous = git("ls-tree", "-z", base, "--", f":(literal){path}")
+    old = unchecked_specs(blob(base, path).decode("utf-8")) if previous.startswith(b"100") else {}
+    for name, calls in current.items():
+        if len(calls) > len(old.get(name, [])):
+            line, spec = calls[-1]
+            raise ValueError(f"{path}:{line} in {name}: guard the import before module_from_spec "
+                             f"with 'assert {spec} is not None and {spec}.loader is not None'")
+
+
+def diff_base(remote_revision):
     base = remote_revision if remote_revision.strip("0") else "refs/remotes/origin/main"
     if subprocess.run(["git", "cat-file", "-e", f"{base}^{{commit}}"],
                       stderr=subprocess.DEVNULL).returncode:
         base = "refs/remotes/origin/main"
+    return base
+
+
+def changed_files(revision, base):
     paths = git("diff", "--no-renames", "--name-only", "-z", base, revision, "--")
     return {os.fsdecode(path) for path in paths.split(b"\0") if path}
 
 
 def check_revision(revision, remote_revision):
-    paths = changed_files(revision, remote_revision)
+    base = diff_base(remote_revision)
+    paths = changed_files(revision, base)
     if paths.intersection((PIN, ENGLISH, *POLICY_FILES)):
         check_offline_copy(revision)
 
@@ -154,16 +194,17 @@ def check_revision(revision, remote_revision):
         path for path in paths
         if Path(path).parent == PORTAL_TESTS and path.endswith(".test.ts")
     }
+    python_tests = {path for path in paths if path.startswith("tests/test_") and path.endswith(".py")}
     candidates = [
         path for path in sorted(paths)
         if Path(path).suffix in storage["SOURCE"]
         and not {"tests", "e2e", "androidTest"}.intersection(Path(path).parts)
         and path != STORAGE_CHECK
     ]
-    if candidates or portal_tests:
+    if candidates or portal_tests or python_tests:
         # List the surviving blobs in one call. Deletions and submodules are not source files.
         files = git("ls-tree", "-rz", "--format=%(objectmode) %(path)", revision, "--",
-                    *(f":(literal){path}" for path in sorted(set(candidates) | portal_tests)))
+                    *(f":(literal){path}" for path in sorted(set(candidates) | portal_tests | python_tests)))
         failures = 0
         test_sources = []
         for entry in files.split(b"\0"):
@@ -171,7 +212,9 @@ def check_revision(revision, remote_revision):
             if mode in (b"100644", b"100755"):
                 path = os.fsdecode(filename)
                 source = blob(revision, path).decode("utf-8")
-                if path in portal_tests:
+                if path in python_tests:
+                    check_test_loaders(base, path, source)
+                elif path in portal_tests:
                     test_sources.append((path, source))
                 else:
                     failures += not storage["check"](Path(path), source)

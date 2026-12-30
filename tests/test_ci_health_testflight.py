@@ -20,6 +20,21 @@ def monitor(monkeypatch):
     return monitor
 
 
+def test_only_fresh_empty_cancellation_behind_an_active_push_can_wait(monitor, monkeypatch):
+    current = dict(id=5, event="push", conclusion="cancelled", status="completed")
+    previous = dict(id=4, event="push", status="in_progress")
+    runs = [current, previous]
+    empty = {"jobs": [], "total_count": 0}
+    monkeypatch.setattr(monitor, "age", lambda run: monitor.timedelta(seconds=25))
+    assert monitor.pending_replacement(current, empty, runs)
+    assert not monitor.pending_replacement(current, empty, [current])
+    assert not monitor.pending_replacement(current, dict(empty, total_count=1), runs)
+    assert not monitor.pending_replacement(current, dict(empty, jobs=[{"conclusion": "failure"}]), runs)
+    assert not monitor.pending_replacement(dict(current, conclusion="failure"), empty, runs)
+    monkeypatch.setattr(monitor, "age", lambda run: monitor.timedelta(minutes=3))
+    assert not monitor.pending_replacement(current, empty, runs)
+
+
 def test_current_main_remembers_fetched_revision_without_updating_shared_refs(monitor, tmp_path, monkeypatch):
     remote = tmp_path / "remote"
     checkout = tmp_path / "monitor"

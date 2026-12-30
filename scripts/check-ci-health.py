@@ -361,6 +361,16 @@ def play_production_blocked(run):
         return False
 
 
+def pending_replacement(current, listing, runs):
+    # During a busy push sequence GitHub can cancel the pending run before
+    # its replacement is visible. Never suppress an attempted or stale job.
+    return (current["conclusion"] == "cancelled" and current["event"] == "push"
+            and listing.get("total_count") == 0 and not listing["jobs"]
+            and age(current) < timedelta(minutes=3)
+            and any(run["id"] < current["id"] and run["event"] == "push"
+                    and run["status"] == "in_progress" for run in runs))
+
+
 def repair(problems, workspace, state):
     if not problems:
         return
@@ -450,8 +460,12 @@ def main():
                           flush=True)
                     del problems[key]
                 if workflow == "ci.yml" and args.repair and current["status"] == "completed":
-                    jobs = github(f"actions/runs/{current['id']}/jobs", per_page=100)["jobs"]
-                    failed = [j["name"] for j in jobs if j["conclusion"] in ("failure", "timed_out")]
+                    listing = github(f"actions/runs/{current['id']}/jobs", per_page=100)
+                    if pending_replacement(current, listing, runs):
+                        print("CI/CD: fresh cancellation without jobs behind an active push. "
+                              "Recheck for a replacement at the next poll.", flush=True)
+                        del problems[key]
+                    failed = [j["name"] for j in listing["jobs"] if j["conclusion"] in ("failure", "timed_out")]
                     if "Visual expectations" in failed:
                         other = [name for name in failed if not name.startswith(
                             ("paired / ", "chat / ", "compare / ", "Visual expectations"))]

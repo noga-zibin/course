@@ -85,7 +85,7 @@ def coalesce(queue):
     queue["due"] = 0
 
 
-def discover(queue, workflow, runs, api):
+def latest_finished(queue, workflow, runs, api):
     # Capture availability lags main. Use the newest finished run for this
     # source, skipping unstarted cancellations and unrelated dispatches.
     for run in runs:
@@ -100,13 +100,17 @@ def discover(queue, workflow, runs, api):
             if k not in queue.get("unstarted", []):
                 jobs = api(f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs", per_page=100)
                 if jobs["jobs"]:
-                    break
+                    return run
                 queue.setdefault("unstarted", []).append(k)
             continue
-        break
-    else:
-        return
+        return run
+    return None
 
+
+def discover(queue, workflow, runs, api):
+    run = latest_finished(queue, workflow, runs, api)
+    if not run:
+        return
     k = key(run)
     if k in queue["seen"] or not is_newer(queue, run):
         return
@@ -141,6 +145,28 @@ def discover(queue, workflow, runs, api):
         enqueue(queue, run)
         return
     queue["seen"].append(k)
+
+
+def discover_late_release(queue, pushes, deployments, api):
+    # A WebKit failure can arrive before an older deployment finishes on
+    # devices. Preserve the push watermark and inspect the latest device
+    # evidence independently. It cannot verify the newer push.
+    if not queue["open"] or queue.get("late_release"):
+        return
+    current = queue["open"][0]
+    if not any(r["event"] == "push" and r["id"] == current["id"] for r in pushes):
+        return
+    release = latest_finished(queue, GATE, deployments, api)
+    if not release or release["id"] >= current["id"] or key(release) in queue["seen"]:
+        return
+    if gate_result(api, release, include_advisories=True) == "success":
+        queue["seen"].append(key(release))
+        return
+    queue["late_release"] = record(release)
+    if queue.get("check"):
+        queue["last_check"] = queue.pop("check")
+        queue["last_check"]["result"] = "late device evidence requires inspection"
+        queue["due"] = 0
 
 
 def is_newer(queue, run):
@@ -285,6 +311,9 @@ def accept_result(queue, result, checkout):
     if not any(result[k].strip() for k in ("bugs", "fixes", "open")) or (status == "continue" and not result["open"].strip()):
         raise ValueError("Missing progress")
     if status != "continue":
+        late = queue.get("late_release")
+        if late and not any(f"{late['id']}/{late['attempt']}" in result[k] for k in ("bugs", "fixes", "open")):
+            raise ValueError("Missing report for late deployment")
         revision = result["revision"]
         if not re.fullmatch("[0-9a-f]{40}", revision):
             raise ValueError("Invalid revision")
@@ -292,8 +321,15 @@ def accept_result(queue, result, checkout):
         if (revision != git(checkout, "rev-parse", "HEAD") or
                 not includes(checkout, revision, "origin/main") or
                 any(not includes(checkout, run["sha"], revision) for run in queue["open"]) or
+                (late and not includes(checkout, late["sha"], revision)) or
                 git(checkout, "status", "--porcelain")):
             raise ValueError("Finish integrating and pushing the reviewed checkout")
+        # A continuation or interrupted worker still owes this inspection,
+        # even if another push arrives before the next batch.
+        if late:
+            queue.pop("late_release")
+            queue["seen"].append(f"{late['id']}-{late['attempt']}")
+            queue["last_device_review"] = late
         queue["check"] = {"revision": revision, "count": len(queue["open"]),
                           "ready": status == "verify", "started": time.time()}
     queue["report"] = result
@@ -341,13 +377,23 @@ def reviewer(folder, queue, workflow, workspace):
             f"attempt {current['attempt']}. Check the revision in the benchmark title. "
             "It supplies screenshots only and cannot verify deployment."
         )
+    late = queue.get("late_release")
+    if late:
+        prompt += (
+            f"\nAlso inspect the latest previously missed deployment {url(late)} {late['sha']} "
+            "independently. It finished behind a newer web review. Check every warning, "
+            "failed job and changed capture under the same review rules. Keep the two "
+            f"revisions separate. Include {late['id']}/{late['attempt']} and its findings in "
+            "the bugs or fixes field. Record both attempts in the journal. Return continue "
+            "until both inspections are done. Older evidence cannot verify newer work."
+        )
     baseline = queue["history"][-1]["check"]["run"] if queue["history"] else None
     prompt += (
-        "\nReview only the single current run listed above. Compare its captures with "
+        "\nReview only the listed evidence. Compare the captures with "
         "the current approved references. Use the last verified review as historical "
         "context when useful: " + (url(baseline) if baseline else "none recorded") + ". "
         "Carry forward unresolved findings only if relevant to the current captures. "
-        "Skip superseded attempts, and do not infer a pass for any missing captures."
+        "Skip other superseded attempts, and do not infer a pass for any missing captures."
     )
     log = folder / f"worker-{int(time.time())}.log"
     args = ["codex", "-a", "never", "exec", "-s", "danger-full-access"]
@@ -406,6 +452,8 @@ def summary(root, queues):
             lines.append(url(q["open"][0]))
             if "benchmark" in q["open"][0]:
                 lines.append("Diagnostic screenshots " + url(q["open"][0]["benchmark"]))
+            if q.get("late_release"):
+                lines.append("Additional deployment awaiting inspection " + url(q["late_release"]))
             if q.get("notice"):
                 lines.append(q["notice"])
             check = q.get("check") or q.get("last_check")
@@ -507,10 +555,10 @@ def tick(workspace, state, api, *, poll_only=False):
         if q.pop("working", False):
             interrupted(folder, q, "interrupted")
         try:
-            runs = recent(api, workflow, 1)
+            runs = sorted(recent(api, workflow, 1), key=lambda r: r["id"], reverse=True)
             audits = []
             if workflow == GATE:
-                audits = recent(api, RELEASE, 1)
+                audits = sorted(recent(api, RELEASE, 1), key=lambda r: r["id"], reverse=True)
                 deployments = list(release_runs(audits))
                 candidates = sorted(runs + deployments, key=lambda run: run["id"], reverse=True)
                 runs = deployments
@@ -525,6 +573,7 @@ def tick(workspace, state, api, *, poll_only=False):
             if verifying and not q.get("check"):
                 discover(q, workflow, runs, api)
             if workflow == GATE:
+                discover_late_release(q, candidates, runs, api)
                 discover_benchmark(q, candidates, audits)
             q.pop("error", None)
             if q["open"] and not q.get("check") and q.get("due", 0) <= time.time():

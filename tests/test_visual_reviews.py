@@ -434,3 +434,69 @@ def test_unstarted_deployments_do_not_replace_latest_finished_evidence(review):
         review.discover(q, review.GATE, runs, api)
     assert q["open"] == [review.record(runs[2])]
     api.assert_called_once()
+
+
+def test_late_device_warning_survives_newer_web_pushes_until_inspected(review, tmp_path, monkeypatch):
+    monkeypatch.setattr(review, "fetch_objects", Mock())
+    monkeypatch.setattr(review, "includes", lambda *args: True)
+    monkeypatch.setattr(review.time, "time", lambda: 60)
+    folder = tmp_path / "reviews/ci"
+    folder.mkdir(parents=True)
+    q = pending(review)
+    push = run(5, "push")
+    q["open"] = [review.record(push)]
+    q["latest_review"] = review.record(push)
+    q["seen"].append("5-1")
+    review.save(folder, q)
+    deployed = run(4, "workflow_dispatch", "success", display_title="VM screenshots " + "b"*40)
+    older = dict(deployed, id=2)
+    runs = {review.GATE: [push], review.RELEASE: [older, deployed]}
+
+    def api(path, **kwargs):
+        if path.endswith("/jobs"):
+            assert path == "actions/runs/4/attempts/1/jobs"
+            return {"jobs": [{"name": "Visual expectations", "conclusion": "success"},
+                             {"name": "chat / device (iphone)", "conclusion": "failure"}]}
+        return {"workflow_runs": runs.get(path.split("/")[2], [])}
+
+    review.tick(tmp_path, tmp_path, api, poll_only=True)
+    state = json.loads((folder / "queue.json").read_text())
+    assert state["open"] == q["open"] and state["latest_review"] == q["latest_review"]
+    assert "check" not in state and not state["history"]
+    assert state["late_release"]["sha"] == "b"*40 and "4-1" not in state["seen"]
+    assert review.url(state["late_release"]) in (folder.parent / "summary.md").read_text()
+
+    report = dict(status="continue", bugs="WebKit", fixes="", open="inspect devices", revision="a"*40)
+    review.accept_result(state, report, tmp_path)
+    review.enqueue(state, run(6, "push"))
+    report.update(status="recheck", open="need fresh deployment")
+    with pytest.raises(ValueError, match="Missing report"):
+        review.accept_result(state, report, tmp_path)
+    assert state["late_release"]["id"] == 4
+    monkeypatch.setattr(review, "git", Mock(side_effect=["", "a"*40, ""]))
+    report["bugs"] = "4/1 failed iPhone keyboard edit"
+    review.accept_result(state, report, tmp_path)
+    assert state["open"][0]["id"] == 6 and state["seen"].count("4-1") == 1
+    assert not state["check"]["ready"] and not state["history"]
+    review.discover_late_release(state, [run(6, "push")], list(review.release_runs([deployed])), None)
+    assert "late_release" not in state and "check" in state
+
+
+def test_visual_test_import_pre_push_check_ignores_existing_debt_and_guards(monkeypatch):
+    import runpy
+
+    check = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/check-pre-push.py"))
+    validate = check["check_test_loaders"]
+    old = """def test_prior():
+    spec = spec_from_file_location('old', path)
+    module = module_from_spec(spec)
+    spec.loader.exec_module(module)
+"""
+    monkeypatch.setitem(validate.__globals__, "git", Mock(return_value=b"100644 blob"))
+    monkeypatch.setitem(validate.__globals__, "blob", Mock(return_value=old.encode()))
+    path = "tests/test_visual_expectations.py"
+    new = old.replace("test_prior", "test_capture")
+    validate("base", path, "\n" + old)
+    validate("base", path, old + new.replace("    module =", "    assert spec and spec.loader\n    module ="))
+    with pytest.raises(ValueError, match="test_capture.*spec.loader"):
+        validate("base", path, old + new)
