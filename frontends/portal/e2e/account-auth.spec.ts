@@ -448,11 +448,15 @@ for(const method of ['email','phone'] as const)test(`linking ${method} confirms 
     await expect(code).toHaveAttribute('autocomplete','one-time-code');
     await code.fill('a012-345');
     await expect(code).toHaveValue('012345');
+    await expect(page.getByRole('button',{name:'Verify',exact:true})).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath(`link-${method}-code-ready-${attempt}.png`)});
     const verified=page.waitForRequest(req=>new URL(req.url()).pathname===`/auth/${method}/verify`);
     // The gallery checkpoint after this action should show the finished link.
     await page.getByRole('button',{name:'Verify',exact:true}).click()
       .then(()=>expect(page.getByRole('alert')).toContainText(`${label} verified and linked: ${identifier}`));
     expect((await verified).postDataJSON().code).toBe('012345');
+    await showFully(page.getByRole('alert'));
+    await page.screenshot({path:info.outputPath(`link-${method}-success-${attempt}.png`)});
     await expect(page.getByRole('button',{name:'Confirm link',exact:true})).toHaveCount(0);
     await expect(page.getByText(`${label} (1)`,{exact:true})).toBeVisible();
     await page.getByRole('button',{name:'Close dialog',exact:true}).click();
@@ -670,7 +674,7 @@ test('linked logins omit unused providers and unlink only the selected identity'
   await page.screenshot({path:info.outputPath('unlink-remaining-logins.png')});
 });
 
-test('verified link asks before merging and lets the player stay or switch without merging',async({page,request})=>{
+test('verified link asks before merging and lets the player stay or switch without merging',async({page,request},info)=>{
   const alice=await createUser(request,'Current account fixture'),bob=await createUser(request,'Second account fixture');
   alice.linked=[{kind:'email',identifier:'current@example.test'}];
   bob.linked=[{kind:'google',identifier:'other'}];
@@ -725,6 +729,7 @@ test('verified link asks before merging and lets the player stay or switch witho
   const switched=accountDialog.getByRole('heading',{name:bob.display_name,exact:true});
   await showFully(switched);
   await expect(accountDialog.getByRole('button',{name:/^Verified account · 17 tokens ·/})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('switched-account-balance.png')});
   await expect(page.getByRole('heading',{name:alice.display_name,exact:true})).toHaveCount(0);
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('game-platform.accounts.v1')!).map((user:any)=>user.id))).toEqual([bob.id]);
 });
@@ -1323,15 +1328,16 @@ test('iOS webview shows the actual script hash only for a build check', async ({
   await page.screenshot({path:info.outputPath('login-build-mismatch.png')});
 });
 
-test('iOS webview keeps one Google row while the hosted frame replaces the inline button',async({page})=>{
+test('iOS webview keeps one Google row while the hosted frame replaces the inline button',async({page},info)=>{
   await page.addInitScript(()=>{
     (window as any).google={accounts:{id:{initialize(){},renderButton(holder:HTMLElement){
       const inline=document.createElement('div');
       inline.setAttribute('role','button');
       inline.textContent='Continue with Google';
-      inline.style.height='40px';
+      inline.style.cssText='height:40px;background:white;color:black;text-align:center;font:14px/40px sans-serif';
       const frame=document.createElement('iframe');
       frame.title='Hosted Google button';
+      frame.srcdoc='<body style="margin:0"><button style="width:100%;height:40px">Hosted Google sign-in</button></body>';
       frame.style.cssText='display:none;height:40px;width:100%;border:0';
       holder.append(inline,frame);
     }}}};
@@ -1345,6 +1351,7 @@ test('iOS webview keeps one Google row while the hosted frame replaces the inlin
   await expect(email).toBeVisible();
   const emailTop=()=>email.evaluate(el=>el.getBoundingClientRect().top);
   const top=await emailTop();
+  await page.screenshot({path:info.outputPath('inline-google-row.png')});
   await frame.evaluate(el=>el.style.display='block');
   await expect(inline).toBeInViewport({ratio:1});
   await expect(frame).not.toBeInViewport({ratio:0.01});
@@ -1352,6 +1359,11 @@ test('iOS webview keeps one Google row while the hosted frame replaces the inlin
   await inline.evaluate(el=>el.remove());
   await expect(frame).toBeInViewport({ratio:1});
   expect(await emailTop()).toBe(top);
+  const hosted=page.frameLocator('iframe[title="Hosted Google button"]').getByRole('button',{name:'Hosted Google sign-in',exact:true});
+  await expect(hosted).toBeInViewport({ratio:1});
+  await hosted.click({trial:true});
+  expect(await emailTop()).toBe(top);
+  await page.screenshot({path:info.outputPath('hosted-google-row.png')});
 });
 
 test('iOS webview recovers when Google silently inserts a hidden frame', async ({page},info) => {
@@ -1594,8 +1606,8 @@ test('a Muse link selects its tester with another account already signed in', as
 test('saved Google login survives quota pressure and an empty first document on restart', async ({page, request, context}, info) => {
   const user = await createUser(request, 'Returning Google player');
   await verifiedSignInFixtures(page, [user]);
-  await page.goto('/portal');
   const button = page.getByRole('button', {name: 'Test Google sign-in', exact: true});
+  await page.goto('/portal').then(() => expectDialogActionReady(button));
   await expect(button).toBeVisible();
   const snapshotKey = 'buildplay.shared.v1.previous-player';
   const snapshot = JSON.stringify({version: 1, responses: {}, local: {}, queues: {pending: [{body: 'x'.repeat(350000)}]}});
