@@ -4,7 +4,7 @@ import {expect,test,type Page} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 import {createGame,createUser,currentMatchId,loginAs,selectDrawerItem,uniqueName} from './helpers';
 
-test('call history shows relative dates and opens private call details',async({page,request})=>{
+test('call history shows relative dates and opens private call details',async({page,request},info)=>{
   const owner=await createUser(request,'Call history owner with a long display name');
   const peer=await createUser(request,'Call contact with a long display name');
   await loginAs(page,owner);
@@ -59,6 +59,8 @@ test('call history shows relative dates and opens private call details',async({p
   for(const name of ['Message','Audio','Video','Profile']){
     await expect(page.getByRole('button',{name,exact:true})).toBeVisible();
   }
+  await expect(page.getByText(/Duration.*05:21/)).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('answered-video-call.png')});
   await page.getByRole('button',{name:'Profile',exact:true}).click();
   const profile=page.getByRole('dialog',{name:'Profile',exact:true});
   await expect(profile.getByText('Online',{exact:true})).toBeVisible();
@@ -73,6 +75,9 @@ test('call history shows relative dates and opens private call details',async({p
   await expect(page.getByText('Yesterday',{exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Call info for '+peer.display_name,exact:true}).nth(1).click();
   await expect(page.getByText(/Sunday, December 13, 2026.*12:34:56 PM/)).toBeVisible();
+  await expect(page.getByText('No answer',{exact:true})).toBeInViewport({ratio:1});
+  await expect(page.getByText(/Duration.*00:00/)).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('unanswered-audio-call.png')});
   await page.getByRole('button',{name:'Message',exact:true}).click();
   await expect(page).toHaveURL(new RegExp('#chat='+room.id+'$'));
   await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeVisible();

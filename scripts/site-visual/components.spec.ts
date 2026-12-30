@@ -323,8 +323,10 @@ for(const [mode,text] of Object.entries({
       try{
         await page.goto('/portal?visual-case=platform-edge-'+mode);
         await expect(page.getByText('Loading…',{exact:true})).toBeInViewport({ratio:1});
+        await page.screenshot({path:info.outputPath('visitor-weekly-loading.png')});
       }finally{release();}
       await expect(page.getByText('No points yet this week.')).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath('visitor-weekly-empty.png')});
     }else if(mode.startsWith('sharing')){
       await page.goto('/portal?visual-case=platform-edge-'+mode).then(()=>page.getByText(text).waitFor());
     }else if(mode==='unlink'){
@@ -462,6 +464,7 @@ for(const [mode,text] of Object.entries({
       await expect(logins).toHaveCount(2);
       await logins.last().scrollIntoViewIfNeeded();
       await expect(logins.last()).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath('visitor-friends-login.png')});
     }
     if(mode==='records')await expect(page.getByText('Loading…')).toHaveCount(2);
     if(mode==='sharing-error'){
@@ -1029,7 +1032,10 @@ test('daily challenge preparation recovers and friends retain global ranks',asyn
   await expect(button('Practice with a computer')).toBeInViewport({ratio:1});
   await expect(button('Start ranked match')).toBeInViewport({ratio:1});
   await button('Close dialog').click();
-  await page.getByTestId('daily-seed-card').getByRole('button',{name:'Leaderboard',exact:true}).click();
+  const challenge=page.getByTestId('daily-seed-card');
+  await showFully(challenge);
+  await page.screenshot({path:info.outputPath('daily-preparation-return.png')});
+  await challenge.getByRole('button',{name:'Leaderboard',exact:true}).click();
   await expect(dialog.getByText('Leo',{exact:true})).toBeVisible();
   await page.screenshot({path:info.outputPath('daily-everyone.png')});
   await button('Players: Friends').click();
