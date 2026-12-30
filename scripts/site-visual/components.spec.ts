@@ -10,10 +10,16 @@ for(const [state,text] of Object.entries({
   offline:'Offline',ready:'Streak milestones',claimed:'Streak milestones',
   boundary:'Reload the screen',graphics:'remaining',
 })){
-  test('component states · '+state,async({page,baseURL})=>{
+  test('component states · '+state,async({page,baseURL},info)=>{
     if(!baseURL||new URL(baseURL).hostname!=='127.0.0.1')throw Error('Requires disposable server');
     await page.goto('/portal?visual-case='+state);
     await expect(page.getByTestId('visual-case')).toContainText(text);
+    if(state==='offline'){
+      await expect(page.getByTestId('page-title')).toHaveText('Challenges');
+      await expect(page.getByTestId('page-title')).toBeInViewport({ratio:1});
+      await expect(page.getByTestId('daily-panel').getByText('Offline',{exact:true})).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath('challenges-offline.png')});
+    }
     if(state==='ready')await expect(page.getByText('Allow and send',{exact:true})).toHaveCount(0);
     if(state==='ready'||state==='claimed'){
       await expect(page.getByText('Streak milestones',{exact:true})).toBeVisible();
@@ -732,6 +738,7 @@ for(const state of ['list','request']){
       const loading=page.getByText('Loading…').first();
       await expect(loading).toBeVisible();
       await expect(loading).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath(`approvals-${state}-loading.png`)});
     }finally{release();}
     const notice=page.getByText('Review temporarily unavailable.').first();
     await expect(notice).toBeVisible();

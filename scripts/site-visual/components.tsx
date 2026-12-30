@@ -96,6 +96,7 @@ export default function Cases({rewardScroll}: {rewardScroll?: React.ComponentPro
       {state.startsWith('platform-')?<PlatformState/>:state.startsWith('seed-')?<SeedState/>:state==='boards'||state==='invalid'?<Boards/>:state==='visitors'?<Guests/>:
         state==='ranked'||state==='unranked'?<GameLeaderboard gameId="tictactoe"/>:
         state==='graphics'?<Graphics/>:state==='boundary'?<ErrorBoundary><Unavailable/></ErrorBoundary>:
+        state==='offline'?<ScrollView {...rewardScroll}><PageContent page="streak"><DailyPanel/></PageContent></ScrollView>:
         <ScrollView {...rewardScroll}><DailyPanel/></ScrollView>}
     </View>
   </Context.Provider></SafeAreaProvider>;

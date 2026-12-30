@@ -507,6 +507,6 @@ function Thread({id,api,back,readable,onRemoved,approval,onGame,onNew}:{
       {approval&&detail.proposal&&detail.requested_at&&<Card>
         <ApprovalActions proposal={{...detail,proposal:detail.proposal,requested_at:detail.requested_at}} busy={approval.busy} onDecide={approval.onDecide}/>
       </Card>}
-      </>:!error&&<Copy muted>{copyText('Loading…')}</Copy>}
+      </>:!error&&<Notice busy role="status">{copyText('Loading…')}</Notice>}
   </ThreadLayout>;
 }
