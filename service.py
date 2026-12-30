@@ -17,6 +17,7 @@ import re
 import secrets
 import threading
 import time
+import unicodedata
 import uuid
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import asdict, dataclass, replace
@@ -7190,7 +7191,7 @@ class GamePlatform:
             if not user.notifications_enabled:
                 raise ConflictError("notifications are turned off")
             subscriptions = self._store.list_push_subscriptions(user_id=user_id)
-            if self._prize_tournament_url(url):
+            if self._prize_tournament_url(url, custom=True):
                 subscriptions = [item for item in subscriptions if item.delivery == "webpush"]
             if not subscriptions:
                 raise NotFoundError("push subscription not found")
@@ -7226,12 +7227,29 @@ class GamePlatform:
             return "end_reason.finished"
         return "notify.match_over"
 
-    @staticmethod
-    def _prize_tournament_url(url: str) -> bool:
+    def _prize_tournament_url(self, url: str, *, custom: bool = False) -> bool:
         if not url.startswith("/tournament/"):
             return False
         # Match the Portal router's first tier parameter, including blank values.
-        return parse_qs(urlsplit(url).query, keep_blank_values=True).get("tier", [""])[0] != "regular"
+        target = urlsplit(url)
+        query = parse_qs(target.query, keep_blank_values=True)
+        regular = query.get("tier", [""])[0] == "regular"
+        edition = query.get("edition", [""])[0]
+        if custom and re.fullmatch(r"[a-f0-9]{32}", edition) and getattr(self._store, "scalable", False):
+            # Portal resolves promotion links to the promoted prize edition first.
+            group = query.get("facebook_group", [""])[0].strip()
+            if (not regular and query.get("utm_source", [""])[0] == "facebook"
+                    and query.get("utm_campaign", [""])[0] == "tournament_promotion"
+                    and 0 < len(group) <= 120 and not any(unicodedata.category(c) in {"Cc", "Cf"} for c in group)):
+                return True
+            # Custom links can omit or contradict the tier. Like tournament_status,
+            # use the requested edition. Server-generated notices already encode it.
+            from game_platform import tournament
+
+            code = target.path.removeprefix("/tournament/").rstrip("/")
+            row = tournament.find(self._store, code, edition)
+            return not row or row.get("tier") != "regular"
+        return not regular
 
     def _notify_match_event(
         self,
@@ -7375,10 +7393,12 @@ class GamePlatform:
         seen: set[tuple[str, str]] = set()
         unread = []
         for index, item in enumerate(entries):
-            if native and self._prize_tournament_url(item.url):
+            if item.read_at is not None:
+                continue
+            if native and self._prize_tournament_url(item.url, custom=item.event == "announcement"):
                 continue
             group = self._notification_group(item)
-            if item.read_at is not None or group in seen:
+            if group in seen:
                 continue
             seen.add(group)
             unread.append((index, item))
@@ -7409,7 +7429,8 @@ class GamePlatform:
             if index is None:
                 raise InvalidRequestError("notification snapshot expired")
             now = self._clock()
-            older = [item for item in entries[index:] if not native or not self._prize_tournament_url(item.url)]
+            older = [item for item in entries[index:] if not native or not self._prize_tournament_url(
+                item.url, custom=item.event == "announcement")]
             dismissed = {item.id for item in older}
             updated = tuple(item if item.read_at or item.id not in dismissed else replace(
                 item, read_at=now, cleared=True, match_id=self._notification_match_id(item),

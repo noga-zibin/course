@@ -402,6 +402,55 @@ def test_custom_tournament_push_only_targets_devices_that_can_open_the_link():
     assert _feed(api, user)["unread_count"] == 3
 
 
+def test_custom_tournament_notices_follow_the_linked_edition_when_tier_is_missing_or_wrong():
+    from typing import cast
+
+    from game_platform import app_content, tournament
+    from game_platform.store import Store
+    from game_platform.tests.fake_firestore import query_store
+
+    store = query_store()
+    notifier = FakeNotifier()
+    api = Api(store=cast(Store, store), push_notifier=notifier)
+    try:
+        user = api.new_user("recipient")
+        game = api.platform.get_game(api.new_game(owner=user, allowed_player_counts=(2,)))
+        assert game.game_code
+        assert _native(api, user).status_code == 201
+        _subscribe_ok(api, user, "https://push.example.com/recipient")
+        headers = {"X-Portal-Platform": "android"}
+        settings = app_content.tournaments
+
+        def edition_link(tier, suffix, status):
+            row = tournament.new_edition(game, game.game_code, tier, settings, settings.timing)
+            store.raw_put(store.ref("tournaments", row["id"]), row)
+            target = f"/{game.game_code}?edition={row['id']}{suffix}"
+            assert api.request("GET", "/tournaments" + target, headers=headers).status_code == status
+            return "/tournament" + target
+
+        prize_link = edition_link("gift_card", "&tier=regular", 404)
+        regular_link = edition_link("regular", "", 200)
+        promotion = regular_link + "&utm_source=facebook&utm_campaign=tournament_promotion&facebook_group=Players"
+        for url, channels in ((prize_link, ["webpush"]), (promotion, ["webpush"]),
+                              (regular_link, ["expo", "webpush"])):
+            response = api.local.post("/admin/push/send", json={
+                "user_id": user, "title": "Tournament", "body": "Check in.", "url": url,
+            })
+            assert response.status_code == 202
+            assert sorted(message.subscription.delivery for message in notifier.messages) == channels
+            notifier.messages.clear()
+
+        regular, promoted, prize = _feed(api, user)["items"]
+        assert [regular["url"], promoted["url"], prize["url"]] == [regular_link, promotion, prize_link]
+        inbox = "/users/me/notifications"
+        assert api.request("GET", inbox, as_user=user, headers=headers).json()["items"] == [regular]
+        cleared = api.request("POST", f"{inbox}/{regular['id']}/clear", as_user=user, headers=headers)
+        assert cleared.json() == [regular["id"]]
+        assert _feed(api, user)["items"] == [promoted, prize]
+    finally:
+        store.close()
+
+
 def test_clearing_native_inbox_preserves_web_only_tournament_confirmations():
     from game_platform import tournament
 
