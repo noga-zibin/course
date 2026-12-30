@@ -284,7 +284,9 @@ final class ChatTests: XCTestCase {
             let folder = FileManager.default.temporaryDirectory
             let frameURL = folder.appendingPathComponent("chat-host-\(name).png")
             let failureURL = folder.appendingPathComponent("chat-host-\(name).error")
-            try Data().write(to: folder.appendingPathComponent("chat-host-\(name).ready"), options: .atomic)
+            let readyURL = folder.appendingPathComponent("chat-host-\(name).ready")
+            try Data().write(to: readyURL, options: .atomic)
+            var coveredFrames = 0
             let start = ProcessInfo.processInfo.systemUptime
             // Leave time for the host to publish the PNG or timeout receipt.
             let deadline: TimeInterval = name == "08-long" ? 155 : 110
@@ -298,10 +300,25 @@ final class ChatTests: XCTestCase {
                     requestingFrame = nil
                     let frame = try XCTUnwrap(UIImage(data: data)?.cgImage, "Unreadable \(name) PNG")
                     let proof = XCTAttachment(data: data, uniformTypeIdentifier: "public.png")
-                    proof.name = "chat-frame-\(name)"
                     proof.lifetime = .keepAlways
+                    // In 52730663386 a SpringBoard banner obscured the video
+                    // header. Use the same bounded wait as XCTest screenshots,
+                    // on this live screen and within the original deadline.
+                    let covered = bannerInHeader(frame)
+                    if covered && coveredFrames < 3 {
+                        coveredFrames += 1
+                        proof.name = "chat-banner-\(name)-\(coveredFrames)"
+                        add(proof)
+                        try FileManager.default.removeItem(at: frameURL)
+                        print("Waiting for iOS notification to clear at \(name), attempt \(coveredFrames)")
+                        Thread.sleep(forTimeInterval: 3)
+                        requestingFrame = name
+                        try Data().write(to: readyURL, options: .atomic)
+                        continue
+                    }
+                    proof.name = "chat-frame-\(name)"
                     add(proof)
-                    XCTAssertFalse(bannerInHeader(frame), "Notification still covering \(name)")
+                    XCTAssertFalse(covered, "Notification still covering \(name)")
                     return
                 }
                 Thread.sleep(forTimeInterval: 0.2)

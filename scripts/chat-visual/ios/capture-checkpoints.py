@@ -19,10 +19,14 @@ def runner_temp(simulator: str, bundle_id: str) -> pathlib.Path:
         time.sleep(2)
 
 
-def capture(simulator: str, folder: pathlib.Path, stage: str) -> None:
+def capture_if_requested(simulator: str, folder: pathlib.Path, stage: str) -> None:
     prefix = f"chat-host-{stage}"
-    while not (folder / f"{prefix}.ready").is_file():
-        time.sleep(0.2)
+    ready = folder / f"{prefix}.ready"
+    if not ready.is_file():
+        return
+    # Consume the request before publishing the response. Only XCTest can
+    # request a new frame, after saving an obstructed one as a diagnostic.
+    ready.unlink()
 
     # Publish only a complete frame. XCTest keeps the verified UI visible
     # until the PNG arrives or the capture fails.
@@ -62,5 +66,8 @@ if __name__ == "__main__":
     with open(runner_info, "rb") as info:
         bundle_id = plistlib.load(info)["CFBundleIdentifier"]
     folder = runner_temp(simulator, bundle_id)
-    for stage in stages:
-        capture(simulator, folder, stage)
+    # run.sh stops this helper when the journey exits.
+    while True:
+        for stage in stages:
+            capture_if_requested(simulator, folder, stage)
+        time.sleep(0.2)

@@ -237,6 +237,34 @@ def test_xctest_preserves_the_complete_chat_journey():
     assert "XCUIScreen.main.screenshot()" in swift
 
 
+def test_held_chat_frame_requires_an_explicit_request_for_each_sample(tmp_path, monkeypatch):
+    import subprocess
+
+    spec = spec_from_file_location("checkpoints", ROOT / "scripts/chat-visual/ios/capture-checkpoints.py")
+    host = module_from_spec(spec)
+    spec.loader.exec_module(host)
+    stage = "06-video-viewer"
+    ready = tmp_path / f"chat-host-{stage}.ready"
+    frame = ready.with_suffix(".png")
+    samples = []
+
+    def screenshot(command, **kwargs):
+        assert not ready.exists() and not frame.exists()
+        assert command[:-1] == ["xcrun", "simctl", "io", "device", "screenshot"]
+        assert kwargs == {"check": True, "timeout": 90}
+        samples.append(command[-1])
+        Path(command[-1]).write_bytes(b"banner" if len(samples) == 1 else b"clear")
+
+    monkeypatch.setattr(subprocess, "run", screenshot)
+    for expected in (b"banner", b"clear"):
+        ready.touch()
+        host.capture_if_requested("device", tmp_path, stage)
+        host.capture_if_requested("device", tmp_path, stage)
+        assert frame.read_bytes() == expected
+        frame.unlink()
+    assert len(samples) == 2
+
+
 def test_ipad_host_capture_requires_a_complete_successful_journey(tmp_path, monkeypatch):
     import subprocess
     import sys
@@ -264,19 +292,22 @@ def test_ipad_host_capture_requires_a_complete_successful_journey(tmp_path, monk
     early = [dict(suggestedHumanReadableName=f"chat-frame-{s}.png", exportedFileName="frame")
              for s in stages[:-1]]
     receipt = dict(suggestedHumanReadableName="chat-proof-tablet-audio-ready_1")
+    banner = dict(suggestedHumanReadableName="chat-banner-06-video-viewer-1_0_ID.png", exportedFileName="frame")
 
     def collect(items, status="0"):
         (tmp_path / "manifest.json").write_text(json.dumps([{"attachments": items}]))
         monkeypatch.setattr(sys, "argv", ["-", str(tmp_path), str(shots), "device", status])
         exec(export, {})
 
-    for invalid in (early, early + [receipt, receipt], early[1:] + [receipt]):
+    without_video = [item for item in early if "06-video-viewer" not in item["suggestedHumanReadableName"]]
+    for invalid in (early, early + [receipt, receipt], early[1:] + [receipt], without_video + [banner, receipt]):
         with pytest.raises(SystemExit, match="Quick Look receipt"):
             collect(invalid)
     with pytest.raises(SystemExit, match="Missing checkpoints"):
         collect(early + [receipt], status="1")
     assert not captures
-    collect(early + [receipt])
+    collect(early + [banner, receipt])
+    assert (shots / "diagnostics/banner-06-video-viewer-1.png").read_bytes() == b"earlier"
     assert len(captures) == 1
     assert (shots / "07-audio-viewer.png").read_bytes() == b"audio viewer"
 

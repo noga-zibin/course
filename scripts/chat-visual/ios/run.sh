@@ -171,6 +171,11 @@ for test in json.loads((folder/'manifest.json').read_text()):
         if name.startswith('chat-frame-failure_'):
             shutil.copyfile(folder/item['exportedFileName'], shots/'failure.png')
             continue
+        banner = re.fullmatch(r'chat-banner-([a-z0-9-]+-[1-3])(?:_.*|\.png)?', name)
+        if banner:
+            (shots/'diagnostics').mkdir(exist_ok=True)
+            shutil.copyfile(folder/item['exportedFileName'], shots/'diagnostics'/f'banner-{banner[1]}.png')
+            continue
         if not name.startswith('chat-frame-'):
             continue
         matches = [stage for stage in expected
