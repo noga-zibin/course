@@ -1,5 +1,5 @@
 import {test, expect,type Page} from '@playwright/test';
-import {createUser, loginAs, showFully, waitForStoreAvatars, waitForStoreFrames} from './helpers';
+import {createUser, createUserWithFixedAvatar, loginAs, showFully, waitForStoreAvatars, waitForStoreFrames} from './helpers';
 async function openFilters(page:Page){await page.getByRole('button',{name:'Filters',exact:true}).click();}
 async function showItems(page:Page){await page.getByRole('button',{name:'Show items',exact:true}).click();}
 async function openMore(page:Page,name:string,ready?:()=>Promise<void>){
@@ -268,8 +268,8 @@ test('shop favorites persist, details preview safely, and collections are review
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
 });
 
-test('shop claims existing pass goals and refreshes ownership',async({page,request})=>{
-  const user=await createUser(request,'Shop pass flow');await loginAs(page,user);
+test('shop claims existing pass goals and refreshes ownership',async({page,request},info)=>{
+  const user=await createUserWithFixedAvatar(request,'Shop pass flow');await loginAs(page,user);
   let claimed=false;
   const coinTier={id:'first-match',name:'Play your first match',target:1,progress:0,done:false,claimed:false,reward_tokens:5,reward_item_id:'',reward_name:'+5 tokens'};
   const tier=()=>({id:'ten-wins',name:'Win 10 games',target:10,progress:10,done:true,claimed,reward_tokens:0,reward_item_id:'frame-bronze',reward_name:'Bronze frame'});
@@ -281,6 +281,9 @@ test('shop claims existing pass goals and refreshes ownership',async({page,reque
   const bronze=page.getByTestId('store-item-frame-bronze');
   const offer=bronze.getByRole('button',{name:'Also available as a reward',exact:true});
   await expect(offer).toBeVisible();
+  await showFully(bronze);
+  await expect(offer).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('bronze-frame-reward-offer.png')});
   await openMore(page,'Milestone rewards');
   await expect(page.getByTestId('store-pass-first-match')).toHaveCount(0);
   await expect(page.getByTestId('store-pass-ten-wins')).toContainText('Bronze frame');
@@ -293,8 +296,21 @@ test('shop claims existing pass goals and refreshes ownership',async({page,reque
   await showFully(bronze);
   await expect(offer).toHaveCount(0);
   await bronze.getByRole('button',{name:'View details: Bronze frame',exact:true}).click();
-  await page.getByTestId('store-item-details').getByRole('button',{name:'Milestone rewards',exact:true}).click();
-  await expect(reward.getByText('Claimed',{exact:true})).toBeVisible();
+  const details=page.getByTestId('store-item-details');
+  const milestones=details.getByRole('button',{name:'Milestone rewards',exact:true});
+  // On short desktop windows the large artwork fills the first view.
+  // Phones should fit all three actions without scrolling.
+  if(page.viewportSize()!.width>=600)await showFully(milestones);
+  for(const name of ['Try in my look','Save favorite','Milestone rewards']){
+    await expect(details.getByRole('button',{name,exact:true})).toBeInViewport({ratio:1});
+  }
+  await page.screenshot({path:info.outputPath('bronze-frame-owned-actions.png')});
+  await milestones.click();
+  const claimedLabel=reward.getByText('Claimed',{exact:true});
+  await expect(claimedLabel).toBeVisible();
+  await showFully(reward);
+  await expect(claimedLabel).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('bronze-frame-claimed-after-return.png')});
 });
 
 test('shop backgrounds preview safely and saved looks survive reload before explicit application',async({page,request,baseURL})=>{
