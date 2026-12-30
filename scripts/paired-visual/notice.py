@@ -312,7 +312,9 @@ def mission_progress_visible(key, image):
         return False
 
     if key == 'platform-edge-counted':
-        return track(190, 355, 85, 100) and track(390, 600, 80, 100)
+        # The completed weekly track starts at y=378 on WebKit after the
+        # mission notes were removed. The approved iPhone track ends at 502.
+        return track(190, 355, 85, 100) and track(370, 515, 80, 100)
     # The unfinished fixture has made 2/5 moves and played 1/3 friends.
     return track(190, 355, 34, 42) and track(390, 600, 26, 35)
 

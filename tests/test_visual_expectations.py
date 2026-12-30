@@ -929,10 +929,19 @@ def test_inline_missions_show_the_correct_daily_and_weekly_progress():
                     assert notice.stale_chat_frame(other, image), path
                     frame = image.resize((width*scale, height*scale))
                     assert not notice.stale_chat_frame(key, frame), path
-                    for top, bottom in ((190, 355), (390, 600)):
+                    for top, bottom in ((190, 355), (370, 600)):
                         partial = frame.copy()
                         partial.paste("#10141f", (0, top*scale, frame.width, bottom*scale))
                         assert notice.stale_chat_frame(key, partial), path
+
+        # A full stripe below the completed challenge cannot substitute
+        # for the weekly track in the compact layout.
+        frame = Image.new("RGB", (width, height), "#10141f")
+        frame.paste("#c6f432", (14, 222, width-14, 230))
+        frame.paste("#c6f432", (27, 550, width-27, 558))
+        assert notice.stale_chat_frame("platform-edge-counted", frame)
+        frame.paste("#c6f432", (27, 378, width-27, 386))
+        assert not notice.stale_chat_frame("platform-edge-counted", frame)
 
 
 def test_reactions_require_three_painted_chips():
