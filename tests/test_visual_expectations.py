@@ -610,6 +610,24 @@ def test_android_tablet_controls_must_be_below_the_composer(width, height):
     assert notice.tablet_navigation_visible(image)
 
 
+def test_android_invite_error_requires_complete_footer_above_keyboard():
+    module = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
+    notice = module_from_spec(module)
+    module.loader.exec_module(notice)
+    image = Image.new("RGB", (1179, 2556), "#141b27")
+    # Three physical pixels per dp, as in the phone keyboard diagnostic.
+    image.paste("#ffaaaa", (130, 1051, 1049, 1054))
+    image.paste("#ffaaaa", (180, 1115, 600, 1145))
+    image.paste("#ffaaaa", (130, 1207, 1049, 1210))
+    assert not notice.invite_error_visible(image, 520, 393)
+    image.paste("#c6f432", (130, 1234, 1049, 1366))
+    assert notice.invite_button_rows(image, 520, 393) == (1234, 1365)
+    assert notice.invite_error_visible(image, 520, 393)
+    assert not notice.invite_error_visible(image, 450, 393)  # button partially hidden
+    image.paste("#141b27", (130, 1207, 1049, 1210))
+    assert not notice.invite_error_visible(image, 520, 393)  # missing bottom border
+
+
 def test_incomplete_chat_fails_and_keeps_other_devices_for_review(tmp_path, monkeypatch):
     path = tmp_path / 'android.png'
     Image.new("RGB", (1179, 2556), 'navy').save(path)

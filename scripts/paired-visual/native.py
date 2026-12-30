@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from visual_policy import action_advisory
 from notice import (
     catalog_challenge_visible, daily_controls_visible, daily_standings_visible,
-    has_contrast, invite_error_visible, ios_banner_visible, ios_picker_ready,
+    has_contrast, invite_button_rows, invite_error_visible, ios_banner_visible, ios_picker_ready,
     ios_rating_ready, ios_store_ready, ranked_result_visible, reactions_visible,
     reader_body_visible, toolbar_board_visible,
 )
@@ -171,21 +171,15 @@ def capture_invite_submit(keyboard_top, logical_width):
             if invite_error_visible(frame, keyboard_top, logical_width):
                 return
         time.sleep(.2)
-    raise RuntimeError('Insufficient tokens notice did not paint above the software keyboard')
+    raise RuntimeError('Expected the complete insufficient tokens notice and Create invite above the keyboard')
 
 
 def tap_invite_above_keyboard(path, keyboard_top, logical_width):
     from PIL import Image
     with Image.open(path) as frame:
-        rgb = frame.convert('RGB')
-    width, height = rgb.size
-    # The pinned CTA is the only wide, solid accent control in this fixture.
-    # Sample each side of its label and require a single full-height button.
-    top = min(height, round(keyboard_top * width / logical_width))
-    accent = (198, 244, 50)
-    rows = [y for y in range(top) if rgb.getpixel((width//4,y)) == accent
-            and rgb.getpixel((3*width//4,y)) == accent]
-    if len(rows) < width//12 or len(rows) != rows[-1]-rows[0]+1:
+        width = frame.width
+        rows = invite_button_rows(frame, keyboard_top, logical_width)
+    if not rows:
         raise RuntimeError('No visible Create invite button above the software keyboard')
     subprocess.run(['adb','shell','input','tap',str(width//2),str((rows[0]+rows[-1])//2)],
                    check=True, timeout=10)

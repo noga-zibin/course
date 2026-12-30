@@ -79,22 +79,43 @@ def picker_error(image, split=True):
                for y,n in enumerate(rows))
 
 
+def invite_button_rows(image, keyboard_top, logical_width):
+    # Only Create invite spans both sample columns. Require the full
+    # non-compact button (44 dp) above the number pad, including after the
+    # notice grows the footer. Return framebuffer coordinates for the tap.
+    rgb = image.convert('RGB')
+    width = rgb.width
+    top = min(rgb.height, round(keyboard_top * width / logical_width))
+    accent = (198, 244, 50)
+    rows = [y for y in range(top) if rgb.getpixel((width//4,y)) == accent
+            and rgb.getpixel((3*width//4,y)) == accent]
+    if not rows or len(rows) < max(width//12, round(44 * width / logical_width)):
+        return None
+    if len(rows) != rows[-1]-rows[0]+1:
+        return None
+    return rows[0], rows[-1]
+
+
 def invite_error_visible(image, keyboard_top, logical_width):
-    # Check the notice's border and lettering between the modal header and
-    # the keyboard. Layout has already confirmed the exact error message.
+    # Layout confirms the message. Its text and both borders must paint
+    # between the modal header and the still-visible Create invite button.
+    button = invite_button_rows(image, keyboard_top, logical_width)
     scale = image.width / logical_width
-    keyboard_y = min(image.height, round(keyboard_top * scale))
-    modal = image.crop((0, round(110 * scale), image.width, keyboard_y)).convert('RGB')
-    logical = modal.resize((logical_width, round(modal.height / scale)), Image.Resampling.BOX)
+    header = round(110 * scale)
+    if not button or button[0] <= header:
+        return False
+    modal = image.crop((0, header, image.width, button[0])).convert('RGB')
+    logical = modal.resize((logical_width, max(1, round(modal.height / scale))), Image.Resampling.BOX)
 
     def error_color(pixel):
         red, green, blue = pixel
         return red > 145 and red - green > 40 and red - blue > 40
 
     text = logical.crop((round(logical_width / 6), 0, round(logical_width * 5 / 6), logical.height))
-    border_rows = [sum(map(error_color, row)) > logical.width / 3 for row in rgb_rows(logical)]
+    border_rows = [sum(map(error_color, row)) > logical.width / 2 for row in rgb_rows(logical)]
     text_rows = [sum(map(error_color, row)) >= 8 for row in rgb_rows(text)]
-    return any(border and sum(text_rows[y+8:y+42]) >= 3 for y, border in enumerate(border_rows))
+    return any(border and sum(text_rows[y+8:y+42]) >= 3 and any(border_rows[y+42:])
+               for y, border in enumerate(border_rows))
 
 
 def ios_picker_ready(key, image):

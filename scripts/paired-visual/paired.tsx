@@ -130,8 +130,10 @@ async function connect(show){
       last=ticket;
       let failure='',keyboard;
       try{
-        await waitForLayout(()=>globalThis.reviewNotice==='Not enough tokens to create a match.',
-          'insufficient tokens notice after the native tap');
+        await waitForLayout(()=>globalThis.reviewNotice==='Not enough tokens to create a match.'&&
+          buttonReady('Create invite')&&buttonSelected('5 ✦')&&buttonSelected('3 min')&&buttonSelected('None')&&
+          registered(inviteReady.label,inviteReady.edited)&&registered(inviteBank.label,inviteBank.edited),
+          'insufficient tokens notice with the edited clocks, original options and enabled invite action');
         keyboard=Keyboard.metrics();
         if(!keyboard?.height)throw Error('Software keyboard closed after Create invite');
       }catch(error){failure=String(error);}
