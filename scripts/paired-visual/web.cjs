@@ -135,6 +135,11 @@ async function expectFullyVisible(locator){
             await expectFullyVisible(action);
             if(key==='record-failed')await expectFullyVisible(page.getByText('Record unavailable',{exact:true}));
           }
+          if(key.startsWith('leaders')||key==='platform-edge-visitor'||key==='platform-edge-records'){
+            const board=page.getByTestId('page-content').last();
+            await expect(board.getByTestId('page-title')).toHaveText('Leaderboard');
+            await expect(board.getByText('Leaderboard',{exact:true})).toHaveCount(1);
+          }
           if(key==='platform-edge-visitor'||key==='platform-edge-records'){
             const sections=page.getByTestId('page-content');
             await expect(sections.getByTestId('page-title')).toHaveText(['Achievements','Leaderboard']);
@@ -158,12 +163,22 @@ async function expectFullyVisible(locator){
               await expectFullyVisible(tab);
             }
             await expect(page.getByTestId('weekly-standings')).toHaveCount(0);
+            const expanded=key==='leaders+How the leaderboard works';
+            const details=page.getByRole('button',{name:'How the leaderboard works',exact:true});
+            await expect(details).toBeEnabled();
+            await expect(details).toHaveAttribute('aria-expanded',String(expanded));
+            await expectFullyVisible(details);
+            const rules=page.getByText(/^Global shows up to 20 players\. Friends filters that list/);
+            if(expanded)await expectFullyVisible(rules);
+            else await expect(rules).toHaveCount(0);
             if(key==='leaders-empty'){
               await expectFullyVisible(page.getByText('No players yet. Finish a multiplayer match to qualify.',{exact:true}));
             }
             if(key==='leaders-error'){
               await expectFullyVisible(page.getByText('Rankings unavailable',{exact:true}));
-              await expectFullyVisible(page.getByRole('button',{name:'Try again',exact:true}));
+              const retry=page.getByRole('button',{name:'Try again',exact:true});
+              await expect(retry).toBeEnabled();
+              await expectFullyVisible(retry);
             }
           }
           if(key==='calls-answered+Call info for Ada+Profile'||key==='profile-updated+New chat+Ada'){

@@ -411,7 +411,9 @@ rank='<Copy style={s.rank}>{index + 1}'
 weekly='<Copy style={s.rank}>{row.rank'
 weekly_empty="""<Copy muted>{copyText('No points yet this week.')}"""
 empty='if (data.entries.length === 0) return <Copy muted'
-assert data.count(rank)==data.count(weekly)==data.count(weekly_empty)==data.count(empty)==1
+rules="""<Copy>{copyText('Global shows up to 20 players."""
+assert data.count(rank)==data.count(weekly)==data.count(weekly_empty)==data.count(empty)==data.count(rules)==1
+data=data.replace(rules,rules.replace('<Copy>', '<Copy onLayout={globalThis.reviewRankingRules}>'))
 data=data.replace(weekly, """<Copy style={s.rank}
   onLayout={globalThis.reviewRank('weekly',row.rank-1,row.display_name)}>{row.rank""")
 data=data.replace(weekly_empty,weekly_empty.replace('<Copy ', """<Copy onLayout={globalThis.reviewEmptyBoard('weekly')} """))

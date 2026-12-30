@@ -218,6 +218,10 @@ export default function Paired(){
           if(layout.width>0&&layout.height>0)badges.add(id);
         };
         const ranks={weekly:[],global:[],friends:[]};
+        let rankingRulesVisible=false;
+        globalThis.reviewRankingRules=({nativeEvent:{layout}})=>{
+          rankingRulesVisible=layout.width>0&&layout.height>0;
+        };
         globalThis.reviewRank=(scope,index,id)=>({nativeEvent:{layout}})=>{
           if(ranks[scope]&&layout.height>0)ranks[scope][index]=id;
         };
@@ -573,6 +577,8 @@ export default function Paired(){
               'country graph with the menu closed');
             if(Platform.OS==='ios')await delay(380);
           }
+          if(state==='leaders'&&command==='How the leaderboard works')await waitForLayout(
+            ()=>rankingRulesVisible,'expanded Global ranking rules');
           if(state==='leaders'&&command==='Friends')await waitForLayout(
             ()=>ranks.friends.join(',')==='0,sample,3','filtered friends in ranking order');
           if(state.startsWith('shop')&&commands[0]==='More'){
