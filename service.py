@@ -8394,33 +8394,46 @@ class GamePlatform:
 
         everyone, rank, mine = [], 0, None
         weekly = self._store.get_leaderboard(self._week_board(monday))
-        for row in weekly[:engagement.LEADERBOARD_SHOWN]:
+        find_caller = caller is not None and any(row["user_id"] == caller.id for row in weekly)
+        for row in weekly:
+            if len(everyone) >= engagement.LEADERBOARD_SHOWN and (not find_caller or mine is not None):
+                break
             user = board_user(row["user_id"])
             if not visible(user):
                 continue
             rank += 1
             if caller is not None and user.id == caller.id:
                 mine = rank
-            everyone.append(shown(rank, user, row["points"]))
+            if rank <= engagement.LEADERBOARD_SHOWN:
+                everyone.append(shown(rank, user, row["points"]))
 
         friends = None
         points = engagement.roll(caller.daily, today)["points"] if caller is not None else 0
         if caller is not None and include_friends:
-            # Older clients also show a weekly friends board. Read ranked
-            # friends first, then fill any remaining places with inactive ones.
+            # A full site board can omit friends who earned points. In that
+            # case compare their scores before filling places with inactive friends.
             candidates = caller.friend_ids | {caller.id}
             ranked = [row["user_id"] for row in weekly if row["user_id"] in candidates]
+            full_board = len(weekly) >= engagement.LEADERBOARD_STORED
+            # Keep the legacy lookup bound of the caller plus 200 friends.
+            remaining_limit = engagement.LEADERBOARD_STORED - len(set(ranked) - {caller.id})
+            remaining = sorted(caller.friend_ids.difference(ranked))[:remaining_limit]
+            if caller.id not in ranked:
+                remaining.append(caller.id)
+                remaining.sort()
             rows, users = [], {}
-            for user_id in (ranked + sorted(candidates.difference(ranked)))[:engagement.LEADERBOARD_SHOWN]:
+            for user_id in ranked + remaining:
                 user = board_user(user_id)
                 if not visible(user) or user.id in users:
                     continue
                 users[user.id] = user
                 state = engagement.roll(user.daily, today)
                 rows.append({"user_id": user.id, "points": state["points"], "seconds": state["seconds"]})
+                if len(rows) == engagement.LEADERBOARD_SHOWN and (not full_board or user_id in ranked):
+                    break
             rows.sort(key=engagement.weekly_order)
             friends = [shown(index, users[row["user_id"]], row["points"])
-                       for index, row in enumerate(rows, 1)]
+                       for index, row in enumerate(rows[:engagement.LEADERBOARD_SHOWN], 1)]
         return {"week_start": monday, "everyone": everyone, "friends": friends,
                 "you": None if caller is None else {"rank": mine, "points": points}}
 
@@ -8469,7 +8482,11 @@ class GamePlatform:
             caller = self._resolve_replaced(caller)
         hidden = caller.blocked_user_ids if caller is not None else frozenset()
         entries, you_rank, rank = [], None, 0
-        for row in self._store.get_leaderboard(game_id)[:engagement.LEADERBOARD_SHOWN]:
+        board = self._store.get_leaderboard(game_id)
+        find_caller = caller is not None and any(row["user_id"] == caller.id for row in board)
+        for row in board:
+            if len(entries) >= engagement.LEADERBOARD_SHOWN and (not find_caller or you_rank is not None):
+                break
             if row["user_id"] in hidden:
                 continue
             user = self._store.get_user(row["user_id"])
@@ -8480,8 +8497,9 @@ class GamePlatform:
             you = caller is not None and user.id == caller.id
             if you:
                 you_rank = rank
-            entries.append({"rank": rank, "display_name": user.display_name, **public_appearance(user),
-                            "rating": row["rating"], "matches": row["matches"], "you": you})
+            if rank <= engagement.LEADERBOARD_SHOWN:
+                entries.append({"rank": rank, "display_name": user.display_name, **public_appearance(user),
+                                "rating": row["rating"], "matches": row["matches"], "you": you})
         mine = None
         if caller is not None:
             mine = {"rank": you_rank, "rating": caller.game_ratings.get(game_id),
@@ -8668,6 +8686,9 @@ class GamePlatform:
 
     def leaderboard(self, *, scope: str = "global", caller_id: str | None = None) -> dict[str, Any]:
         """Rank from player statistics and filter friends by the caller's relationships."""
+        if scope == "friends" and caller_id is not None and getattr(self._store, "scalable", False):
+            # Migrate legacy match headers once, outside the leaderboard transaction.
+            self._backfill_previous_opponents(caller_id)
         with self._lock:
             caller = None
             friend_ids: set[str] = set()

@@ -204,6 +204,18 @@ def test_a_match_against_people_fills_missions_boards_and_popularity(monkeypatch
     assert [g.id for g in platform.page_game_category("popular", limit=5, cursor=None).items] == [game]
 
 
+def test_friends_leaderboard_includes_opponents_from_before_groups_were_recorded(api: Api):
+    ann, bob = api.new_user("ann"), api.new_user("bob")
+    game = api.new_game(owner=ann, allowed_player_counts=(2,))
+    play(api, game, ann, bob, winner=ann)
+    store = api.platform._store
+    # A legacy account still has the match, but neither opponent group.
+    store.put_user(replace(api.platform.get_user(bob), friend_ids=frozenset(),
+                           previous_opponent_ids=frozenset(), opponent_groups_backfilled=False))
+    board = api.ok("GET", "/leaderboard", as_user=bob, params={"scope": "friends"})
+    assert [row["user_id"] for row in board["entries"]] == [ann, bob]
+
+
 def test_different_games_and_friends_count_once_each(api: Api):
     ann, bob, cam, dan = [api.new_user(name) for name in ("ann", "bob", "cam", "dan")]
     for user in (ann, bob, cam, dan):
@@ -283,6 +295,56 @@ def test_buying_freezes_and_ranking_after_placement(api: Api):
     assert len(api.ok("GET", f"/games/{game}/leaderboard")["entries"]) == 2
     api.ok("PUT", block + "?blocked=false", as_user=bob)
     assert api.ok("GET", f"/games/{game}/leaderboard", as_user=bob) == board
+
+
+def test_top_twenty_counts_visible_players_and_preserves_personal_standing():
+    api = Api()
+    caller = api.new_user("Caller")
+    game = api.new_game(owner=caller)
+    platform = api.platform
+    store = platform._store
+    players = [platform.create_user(display_name=f"Player {i}") for i in range(21)]
+    today = platform._utc_today()
+    rated, weekly = [], []
+    for i, user in enumerate([*players, platform.get_user(caller)]):
+        state, _ = engagement.record(None, today, {"moves": 5}, seconds=i)
+        store.put_user(replace(user, daily=state, game_ratings={game: 1600 - i}, game_rated_counts={game: 5}))
+        rated = engagement.ranked(rated, user.id, 1600 - i, 5)
+        weekly = engagement.ranked_week(weekly, user.id, state["points"], state["seconds"])
+    store.put_leaderboard(game, rated)
+    store.put_leaderboard("weekly:" + engagement.week_of(today), weekly)
+    store.put_user(replace(platform.get_user(caller), blocked_user_ids=frozenset({players[0].id}),
+                           friend_ids=frozenset(user.id for user in players)))
+
+    board = api.ok("GET", f"/games/{game}/leaderboard", as_user=caller)
+    week = api.ok("GET", "/leaderboards/weekly", as_user=caller)
+    for rows in (board["entries"], week["everyone"], week["friends"]):
+        assert [row["display_name"] for row in rows] == [user.display_name for user in players[1:]]
+        assert [row["rank"] for row in rows] == list(range(1, 21))
+    assert board["you"]["rank"] == week["you"]["rank"] == 21
+
+
+def test_weekly_friend_outside_full_site_board_outranks_inactive_friends():
+    api = Api()
+    caller = api.new_user("Caller")
+    platform = api.platform
+    store = platform._store
+    peers = [platform.create_user(display_name=f"Friend {i}") for i in range(21)]
+    store.put_user(replace(platform.get_user(caller), friend_ids=frozenset(user.id for user in peers)))
+    # Put the only active friend last in ID order and below the storage cutoff.
+    active = max(peers, key=lambda user: user.id)
+    today = platform._utc_today()
+    weekly = []
+    for i in range(engagement.LEADERBOARD_STORED):
+        other = platform.create_user(display_name=f"Other {i}")
+        weekly = engagement.ranked_week(weekly, other.id, 2, i)
+    store.put_leaderboard("weekly:" + engagement.week_of(today), weekly)
+    platform._record_daily(active.id, {"moves": 5}, match_id="match", pays=False, game_id=api.new_game(owner=caller))
+
+    board = api.ok("GET", "/leaderboards/weekly", as_user=caller)
+    assert len(board["friends"]) == 20
+    assert board["friends"][0]["display_name"] == active.display_name
+    assert board["friends"][0]["points"] == 1
 
 
 def test_still_revivable_longer_streak_survives_second_lapse():
