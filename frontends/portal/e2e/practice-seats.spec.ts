@@ -535,7 +535,12 @@ test('computer batch playback keeps the full host queue outside the twelve-entry
   if(!position)throw new Error('Expected the pending action to retain its touch target');
   await page.mouse.click(position.x+position.width/2,position.y+position.height/2);
   await expect(finalBoard).toBeVisible();
-  await page.screenshot({path:info.outputPath('batch-human-board-pending.png')});
+  // Keep both sides of the input transition in the hosted Playwright report.
+  const captureTurn=async(label:string,file:string)=>{
+    const body=await page.screenshot({path:info.outputPath(file)});
+    await info.attach(label,{body,contentType:'image/png'});
+  };
+  await captureTurn('Docked turn pending','batch-human-board-pending.png');
   const focus=page.getByTestId('match-focus-button');
   await focus.focus();
   await page.keyboard.press('Enter');
@@ -557,7 +562,7 @@ test('computer batch playback keeps the full host queue outside the twelve-entry
     statusBox.x>=fullscreenAction!.x+fullscreenAction!.width ||
     statusBox.y+statusBox.height<=fullscreenAction!.y ||
     statusBox.y>=fullscreenAction!.y+fullscreenAction!.height).toBe(true);
-  await page.screenshot({path:info.outputPath('batch-fullscreen-board-pending.png')});
+  await captureTurn('Focused turn pending','batch-fullscreen-board-pending.png');
   await page.clock.resume();
   // Every accepted frame includes the package's settle/turn pause, so the
   // complete ordered batch can outlast the usual five-second UI assertion.
@@ -567,7 +572,7 @@ test('computer batch playback keeps the full host queue outside the twelve-entry
   expect(await fullscreen.boundingBox()).toEqual(fullscreenButtons);
   expect(await advance.boundingBox()).toEqual(fullscreenAction);
   await expect(finalBoard).toBeInViewport({ratio:1});
-  await page.screenshot({path:info.outputPath('batch-fullscreen-queue-complete.png')});
+  await captureTurn('Focused turn ready','batch-fullscreen-queue-complete.png');
   await focus.click();
   await expect(page.getByTestId('history-status')).toHaveText(/Current turn ·/);
   await expect(page.getByText('Reducer history 12',{exact:true})).toBeInViewport({ratio:1});
@@ -575,7 +580,7 @@ test('computer batch playback keeps the full host queue outside the twelve-entry
   // At phone size the final board can look like step zero in a layout sample.
   await expect(page.getByText('Accepted step 13',{exact:true})).toBeInViewport({ratio:1});
   await expect(advance).toBeInViewport({ratio:1});
-  await page.screenshot({path:info.outputPath('batch-queue-complete.png')});
+  await captureTurn('Docked turn ready','batch-queue-complete.png');
   const frames=await page.evaluate(()=>(window as any).__batchPaint as {n:number;history:number}[]);
   expect(frames.filter(frame=>frame.n>=2).map(frame=>frame.n)).toEqual(Array.from({length:12},(_,i)=>i+2));
   expect(frames.every(frame=>frame.history<=12)).toBe(true);
