@@ -700,7 +700,7 @@ test('Read rules opens from a catalog summary while the game package is download
     await page.goto('/portal').then(()=>showFully(play));
     await play.click();
     const detailRules=page.getByTestId('game-detail-rules');
-    const soloComputer=page.getByTestId('game-detail-solo-computer');
+    const soloComputer=page.getByRole('button',{name:'Single player · Play against the computer',exact:true});
     await expect(page.getByTestId('game-detail-walkthrough')).toHaveAccessibleName('Start tutorial');
     await expect(detailRules).toHaveAccessibleName('Read rules');
     await expect(detailRules).toHaveAttribute('aria-expanded','false');
@@ -727,6 +727,9 @@ test('Read rules opens from a catalog summary while the game package is download
     await expect(detailRules).toHaveAccessibleName('Read rules');
     await expect(detailRules).toHaveAttribute('aria-expanded','false');
     await expect(page.getByTestId('game-instructions')).toBeHidden();
+    await soloComputer.click();
+    const difficulty=page.getByRole('dialog',{name:'Computer difficulty',exact:true});
+    await expect(difficulty.getByRole('button',{name:'Easy',exact:true})).toBeVisible();
   } finally {release();}
 });
 

@@ -467,9 +467,13 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
           {game.renderer_type!=='html'&&<GameRating gameId={game.id}/>}
           {counts.length===1&&<View>
             <Copy small style={{color:colors.blue}}>{playerCountLabel(counts[0])}</Copy>
-            {computerAllowed&&!solo&&<Copy small testID="game-detail-solo-computer" style={{color:colors.blue}}>
-              {copyText('Single player')}{' · '}{computerTitle}
-            </Copy>}
+            {computerAllowed&&!solo&&<Pressable testID="game-detail-solo-computer" accessibilityRole="button"
+              accessibilityState={{disabled:Boolean(starting)}} disabled={Boolean(starting)} hitSlop={8}
+              onPress={()=>chooseMode('computer')} style={({pressed,focused}:any)=>[
+                pressed&&{opacity:0.7},focused&&{outlineColor:colors.blue,outlineStyle:'solid',outlineWidth:2},
+              ]}>
+              <Copy small style={{color:colors.blue}}>{copyText('Single player')}{' · '}{computerTitle}</Copy>
+            </Pressable>}
           </View>}
         </View>
         {game.renderer_type!=='html'&&<Pressable testID="game-favorite-toggle" accessibilityRole="button" accessibilityLabel={favoriteLabel} accessibilityState={{checked:isFavorite,busy:favoriteSaving,disabled:favoriteSaving}} disabled={favoriteSaving} onPress={toggleFavorite} style={({pressed})=>[s.favoriteButton,pressed&&{opacity:0.7}]}><Copy style={{fontSize:32,lineHeight:38,fontWeight:'700',color:isFavorite?'#ffd43b':'#fff',textShadowColor:'#000',textShadowOffset:{width:0,height:1},textShadowRadius:2}}>{isFavorite?'★':'☆'}</Copy></Pressable>}
