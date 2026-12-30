@@ -369,11 +369,16 @@ test('a rejected capture from a previous account cannot enter the next report di
   await page.getByRole('textbox',{name:'Bug or feature request'}).fill('Bob report must exclude the old capture failure.');
   const sent=page.waitForRequest(request=>request.method()==='POST'&&new URL(request.url()).pathname==='/bug-reports');
   await page.getByRole('button',{name:'Send report',exact:true}).click();
-  await page.getByRole('button',{name:'Allow and send',exact:true}).click();
+  const openReport=page.locator('dialog[data-bug-report-dialog][open]');
+  const viewConversation=openReport.getByRole('button',{name:'View conversation',exact:true});
+  // The click can return while the disabled draft is still on screen.
+  await page.getByRole('button',{name:'Allow and send',exact:true}).click()
+    .then(()=>expect(viewConversation).toBeInViewport({ratio:1}));
   const submitted=await sent;expect(submitted.headers()['x-user-id']).toBe(bob.id);
   expect(JSON.stringify(submitted.postDataJSON().diagnostics)).not.toContain('alice-private-capture-failure-marker');
   const receipt=await (await submitted.response())!.json();
-  const openReport=page.locator('dialog[data-bug-report-dialog][open]');
+  await expect(openReport.getByText('Thanks! Your report was sent.',{exact:true})).toBeVisible();
+  await page.screenshot({path:info.outputPath('second-account-report-sent.png')});
   await page.evaluate(()=>{
     const pushState=history.pushState;
     history.pushState=function(data,unused,url){
@@ -383,7 +388,7 @@ test('a rejected capture from a previous account cannot enter the next report di
       return pushState.call(this,data,unused,url);
     };
   });
-  await openReport.getByRole('button',{name:'View conversation',exact:true}).click();
+  await viewConversation.click();
   await expect(page).toHaveURL(url=>url.hash==='#feedback='+receipt.id);
   await expect(page.locator('body')).toHaveAttribute('data-report-open-at-feedback-navigation','false');
   await expect(openReport).toHaveCount(0);
@@ -393,6 +398,9 @@ test('a rejected capture from a previous account cannot enter the next report di
   await preview.locator('xpath=self::img | .//img').first().evaluate((image:HTMLImageElement)=>image.decode());
   await showFully(preview);
   await page.screenshot({path:info.outputPath('second-account-conversation.png')});
+  // Centering a tall screenshot can scroll the thread footer out of view.
+  await showFully(page.getByRole('button',{name:'Delete conversation',exact:true}));
+  await page.screenshot({path:info.outputPath('second-account-conversation-actions.png')});
 });
 
 test('a late report success preserves a newer reopened draft',async({page,request},info)=>{

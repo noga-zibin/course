@@ -297,7 +297,7 @@ test('late suggestions cannot replace newer typing and a real suggestion tap ope
   }finally{release();}
 });
 
-test('a malformed catalog search keeps local suggestions available and can be retried',async({page,request})=>{
+test('a malformed catalog search keeps local suggestions available and can be retried',async({page,request},info)=>{
   await loginAs(page,await createUser(request,uniqueName('Search retry player')));
   await catalog(page);
   let attempts=0;
@@ -322,21 +322,26 @@ test('a malformed catalog search keeps local suggestions available and can be re
     await page.getByRole('combobox',{name:'Search games',exact:true}).fill('cobalt');
     await expect(loading).toBeVisible();
     await checkLocalMatches();
+    await page.screenshot({path:info.outputPath('local-suggestions-pending.png')});
     release[0]();
     await expect(page.getByText('Search is unavailable. Try again.',{exact:true})).toBeVisible();
     await expect(page.getByText('Invalid list response',{exact:true})).toHaveCount(0);
     await checkLocalMatches();
+    await expect(page.getByRole('button',{name:'Try again',exact:true})).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('local-suggestions-retry.png')});
     await page.getByRole('button',{name:'Try again',exact:true}).click();
     await expect(loading).toBeVisible();
     await checkLocalMatches();
+    await page.screenshot({path:info.outputPath('local-suggestions-retrying.png')});
     release[1]();
     await expect(page.getByRole('option',{name:'Cobalt Foxtrot',exact:true})).toBeVisible();
     await expect(page.getByText('Search is unavailable. Try again.',{exact:true})).toHaveCount(0);
+    await page.screenshot({path:info.outputPath('local-suggestions-recovered.png')});
     expect(attempts).toBe(2);
   }finally{for(const done of release)done();}
 });
 
-test('both game carousels load additional pages at the horizontal edge',async({page,request})=>{
+test('both game carousels load additional pages at the horizontal edge',async({page,request},info)=>{
   const user=await createUser(request,uniqueName('Carousel player'));await loginAs(page,user);
   await catalog(page);
   await page.route('**/storage/capabilities',route=>route.fulfill({json:{pagination:true,game_carousels:true}}));
@@ -356,6 +361,9 @@ test('both game carousels load additional pages at the horizontal edge',async({p
     const row=page.getByTestId(kind);
     await expect(row.getByRole('link',{name:`${kind} Cobalt Alpha`,exact:true})).toBeVisible();
     await row.scrollIntoViewIfNeeded();
+    // Recent and popular cards share a layout, but page independently.
+    await expect(row.getByRole('link',{name:`${kind} Cobalt Alpha`,exact:true})).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath(`first-page-${kind}.png`)});
     const requestedPages=()=>requests[kind].filter(cursor=>cursor!=='first');
 
     await expect(async()=>{
@@ -372,6 +380,7 @@ test('both game carousels load additional pages at the horizontal edge',async({p
     await expect(last).toBeInViewport({ratio:1});
     await expect(row.getByRole('button',{name:/^Game details: /}).last()).toBeInViewport({ratio:1});
     await expect(page.getByTestId('catalog-next-'+kind)).toBeDisabled();
+    await page.screenshot({path:info.outputPath(`last-page-${kind}.png`)});
   }
 });
 
@@ -437,6 +446,7 @@ test('the catalog warms one continuation and fetches deeper pages when browsing'
     });
     await expect(previous).toBeEnabled();
     await expect(row.getByRole('link',{name:'Card 2',exact:true})).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath(`second-card-${kind}.png`)});
     const scroll=async(index:number)=>row.evaluate((element,left)=>{element.scrollLeft=left;},index*step);
     await expect(async()=>{
       await scroll(15);
@@ -465,6 +475,7 @@ test('the catalog warms one continuation and fetches deeper pages when browsing'
   await expect(lastRow.getByRole('button',{name:/^Game details: /})).toBeInViewport({ratio:1});
   await expect(lastCard).toBeInViewport({ratio:1});
   expect(lowerRows.filter(row=>row==='miscellaneous')).toHaveLength(1);
+  await page.screenshot({path:info.outputPath('last-category-loaded.png')});
 });
 
 test('narrow catalog prioritizes visible covers, limits prefetch and retries a rate-limited cover',async({page,request},info)=>{
@@ -512,6 +523,15 @@ test('narrow catalog prioritizes visible covers, limits prefetch and retries a r
   expect(started.filter(index=>index===rateLimitedIndex)).toHaveLength(2);
   await expect(row.getByRole('img',{name:card.name,exact:true})).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('recovered-rate-limited-cover.png')});
+  // With the challenge below Recently played, the popular actions are
+  // below the fold. Scroll only after measuring prefetch and retry counts.
+  const popular=page.getByTestId('popularGames');
+  for(const [index,{name}] of cards.slice(0,2).entries()){
+    await showFully(popular.getByRole('link',{name,exact:true}));
+    await expectDecodedCover(page,'popularGames',name);
+    await expect(popular.getByRole('button',{name:`Game details: ${name}`,exact:true})).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath(`popular-cover-and-action-${index}.png`)});
+  }
 });
 
 test('Favorites covers render while startup reads recover from a transport failure',async({page,request})=>{
@@ -599,7 +619,7 @@ test('Favorites covers render while startup reads recover from a transport failu
   expect(notices.filter(text=>/failed to fetch|load failed|could not load games|quota|pending saves/i.test(text))).toEqual([]);
 });
 
-test('Daily Challenge loading keeps recently played actions in place on a tablet',async({page,request})=>{
+test('Daily Challenge loading keeps recently played actions in place on a tablet',async({page,request},info)=>{
   await page.setViewportSize({width:820,height:1024});
   await loginAs(page,await createUser(request,uniqueName('Recently played tablet')));
   await catalog(page);
@@ -619,14 +639,15 @@ test('Daily Challenge loading keeps recently played actions in place on a tablet
     await expect(details.nth(1)).toBeInViewport({ratio:1});
   };
   try{
-    await page.goto('/portal#games');
+    await page.goto('/portal#games').then(expectBothInView);
     await expect(page.getByTestId('daily-seed-card')).toContainText('Loading today’s challenge…');
-    await expectBothInView();
     const before=await positions();
+    await page.screenshot({path:info.outputPath('tablet-recent-challenge-loading.png')});
     releaseChallenge();
     await expect(page.getByTestId('daily-seed-play')).toBeVisible();
     await expectBothInView();
     expect(await positions()).toEqual(before);
+    await page.screenshot({path:info.outputPath('tablet-recent-challenge-ready.png')});
   }finally{releaseChallenge();}
 });
 
