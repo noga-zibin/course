@@ -25,7 +25,7 @@ runs:
         shopt -s nullglob
         packages=("$cache"/*.deb)
         if (( ${#packages[@]} )); then
-          sudo cp -n -- "${packages[@]}" /var/cache/apt/archives/ || echo "Some downloads could not be reused"
+          sudo cp --update=none -- "${packages[@]}" /var/cache/apt/archives/ || echo "Some downloads could not be reused"
         fi
         npx playwright install --with-deps webkit
         if [[ "$CACHE_HIT" != true ]]; then
