@@ -5,6 +5,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from struct import iter_unpack
 from android_launcher import dismiss_launcher_error
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -83,7 +84,8 @@ def wait_for_android_paint(index, key):
             w,h=frame.size
             strip=frame.crop((w*8//100,h//8,w*18//100,h*4//5)).convert('RGB')
             strip.thumbnail((100,700),Image.Resampling.BOX)
-            if sum(abs(r-121)+abs(g-234)+abs(b-194)<34 for r,g,b in strip.getdata())>=40:
+            pixels = iter_unpack('BBB', strip.tobytes())
+            if sum(abs(r-121)+abs(g-234)+abs(b-194)<34 for r,g,b in pixels)>=40:
                 return
     if key == 'platform-reactions':
         return 'Missing reaction chips'
