@@ -1032,8 +1032,9 @@ test('iOS webview keeps Google hidden when login methods recover on refresh', as
   });
   let recovered = false;
   await page.route('**/auth/config',route=>recovered ? route.fallback() : route.fulfill({status:204}));
-  await page.goto('/portal#games');
-  await expect(page.getByRole('button',{name:'Retry',exact:true})).toBeInViewport({ratio:1});
+  const retry=page.getByRole('button',{name:'Retry',exact:true});
+  await page.goto('/portal#games').then(()=>retry.waitFor({state:'visible'}));
+  await expect(retry).toBeInViewport({ratio:1});
   await expectNoGoogleLogin(page);
   await info.attach('No login config',{body:await page.screenshot(),contentType:'image/png'});
   recovered = true;
@@ -1105,7 +1106,7 @@ test('iOS webview shows promoted login on a narrow screen through storage quota 
     return route.fulfill({headers,json:{google_client_id:'fixture',email_login_enabled:true,oauth_providers:['apple','github']}});
   });
   const check=page.waitForRequest(req=>new URL(req.url()).pathname==='/portal-entry.json');
-  await page.goto(promotionPath);
+  await page.goto(promotionPath).then(()=>page.getByRole('button',{name:'Test Google sign-in'}).waitFor({state:'visible'}));
   const received=await check;
   expect(new URL(received.url()).search).toMatch(/^\?loginBuild=[a-f0-9]{32}$/);
   expect(received.headers().referer).toBeUndefined();
@@ -1127,6 +1128,11 @@ test('iOS webview shows promoted login on a narrow screen through storage quota 
   await expect(google).toBeInViewport({ratio:1});
   await expect(login.getByRole('link',{name:/Google|Safari/})).toHaveCount(0);
   await info.attach('Narrow promotion login',{body:await page.screenshot(),contentType:'image/png'});
+  const rules=login.getByRole('button',{name:'Community rules',exact:true});
+  await showFully(rules);
+  await expect(rules).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('narrow-promotion-policies.png')});
+  await showFully(email);
   await email.click();
   await expect(page.getByRole('textbox',{name:'Email',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Try a different login method'}).click();
@@ -1187,10 +1193,11 @@ for (const promoted of [false, true]) test('iOS webview tournament offers email 
     Object.defineProperty(navigator,'userAgent',{value:location.hash ? ua : ua+' Dot/1.0'});
   });
   const signIn=page.getByRole('button',{name:'Sign in to enter'});
-  await page.goto(path);
+  const email=page.getByRole('button',{name:'Continue with: Email'});
+  await page.goto(path).then(()=>(promoted?email:signIn).waitFor({state:'visible'}));
   if (!promoted) await signIn.click();
   const google=page.getByRole('button',{name:'Test Google sign-in'});
-  await expectDialogActionReady(page.getByRole('button',{name:'Continue with: Email'}));
+  await expectDialogActionReady(email);
   await expectNoGoogleLogin(page);
   if(promoted)await expect(page.getByRole('button',{name:'Play as guest'})).toHaveCount(0);
   await info.attach('Tournament in webview',{body:await page.screenshot(),contentType:'image/png'});
