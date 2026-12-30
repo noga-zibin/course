@@ -73,6 +73,7 @@ def test_request_diagnostics_do_not_block_the_event_loop(monkeypatch, caplog):
 
     asyncio.run(run())
     [call] = _api_calls(caplog)
+    assert "API_CALL " + json.dumps(call, ensure_ascii=False, separators=(",", ":")) in caplog.messages
     assert len(reads) == 2 and loop_thread not in reads
     [(writer, request_id)] = writes
     assert writer != loop_thread

@@ -3,6 +3,7 @@
 from game_platform.tests.helpers import TEST_MASTER, local_client
 import json
 import logging
+import logging.handlers
 import time
 from collections.abc import Callable
 from types import SimpleNamespace
@@ -125,6 +126,49 @@ def test_setup_logging_chooses_json_or_text() -> None:
         observability.setup_logging("INFO", "text")
         assert isinstance(root.handlers[0].formatter, observability.TextFormatter)
     finally:
+        root.handlers[:] = saved
+        root.setLevel(level)
+
+
+@pytest.mark.parametrize("stderr_format", ["json", "text"])
+def test_json_handlers_share_encoding_through_rotation(tmp_path, capsys, monkeypatch, stderr_format) -> None:
+    root = logging.getLogger()
+    saved, level = list(root.handlers), root.level
+    path = tmp_path / "server.log"
+    encoded = []
+    format_json = JsonFormatter.format
+
+    def count_encoding(formatter, record):
+        encoded.append(record.getMessage())
+        return format_json(formatter, record)
+
+    monkeypatch.setattr(JsonFormatter, "format", count_encoding)
+    try:
+        observability.setup_logging("INFO", stderr_format, str(path))
+        file_handler = root.handlers[1]
+        assert isinstance(file_handler, logging.handlers.RotatingFileHandler)
+        log_event("demo", "before rotation", value="Montréal")
+        file_handler.maxBytes = 1
+        token = observability.REQUEST_ID.set("req-rotation")
+        try:
+            log_event("demo", "after rotation", value=3)
+        finally:
+            observability.REQUEST_ID.reset(token)
+
+        before = path.with_suffix(".log.1").read_text(encoding="utf-8")
+        after = path.read_text(encoding="utf-8")
+        stderr = capsys.readouterr().err
+        if stderr_format == "json":
+            assert stderr == before + after
+        else:
+            assert "INFO game_platform.events: before rotation" in stderr
+            assert "INFO game_platform.events: after rotation" in stderr
+        assert json.loads(before)["value"] == "Montréal"
+        assert json.loads(after)["request_id"] == "req-rotation"
+        assert encoded == ["before rotation", "after rotation"]
+    finally:
+        for handler in root.handlers:
+            handler.close()
         root.handlers[:] = saved
         root.setLevel(level)
 

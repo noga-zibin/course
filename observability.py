@@ -196,6 +196,19 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(entry, default=str, ensure_ascii=False)
 
 
+class _HandlerJsonFormatter(JsonFormatter):
+    """Reuse the JSON line during synchronous delivery of a log record."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        # The rotating handler formats once to check the size and again to write.
+        # The stderr handler can share that same line when it also uses JSON.
+        cached = getattr(record, "_game_platform_json", None)
+        if cached is None:
+            cached = super().format(record)
+            setattr(record, "_game_platform_json", cached)
+        return cached
+
+
 class TextFormatter(logging.Formatter):
     """Readable lines for a terminal, with an event's fields at the end."""
 
@@ -220,11 +233,12 @@ def setup_logging(level: str, log_format: Literal["text", "json"], log_file: str
     """Sends every log line to stderr in [log_format], and as JSON to [log_file] if given
     (which is where the Ops Agent reads it). A file that can't be opened is reported, not
     fatal: the server still runs."""
+    json_formatter = _HandlerJsonFormatter() if log_file else JsonFormatter()
     handler = logging.StreamHandler()
     # Exact game replays can contain hidden state. The protected structured
     # file feeds Cloud Logging. Keep replay chunks out of stderr and journald.
     handler.addFilter(lambda record: not getattr(record, "_file_only", False))
-    handler.setFormatter(JsonFormatter() if log_format == "json" else TextFormatter())
+    handler.setFormatter(json_formatter if log_format == "json" else TextFormatter())
     root = logging.getLogger()
     for existing in list(root.handlers):
         root.removeHandler(existing)
@@ -240,7 +254,7 @@ def setup_logging(level: str, log_format: Literal["text", "json"], log_file: str
             file_handler = logging.handlers.RotatingFileHandler(
                 log_file, maxBytes=50_000_000, backupCount=15, encoding="utf-8"
             )
-            file_handler.setFormatter(JsonFormatter())
+            file_handler.setFormatter(json_formatter)
             root.addHandler(file_handler)
         except OSError as error:
             logging.getLogger(__name__).error("cannot write the log file %s: %s", log_file, error)
@@ -1640,7 +1654,10 @@ class RequestLogMiddleware:
             record["response_body"] = RequestLogMiddleware._body_for_log(
                 bytes(response_body), response_headers, config, response_size
             )
-        logger.info("API_CALL %s", json.dumps(record, default=str, ensure_ascii=False))
+        logger.info(
+            "API_CALL %s",
+            json.dumps(record, default=str, ensure_ascii=False, separators=(",", ":")),
+        )
 
     @staticmethod
     def _body_for_log(
