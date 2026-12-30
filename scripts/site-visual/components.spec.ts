@@ -643,10 +643,10 @@ test('offline game setup and missing walkthrough package',async({page},info)=>{
     await expect(card.getByText('Connect once to download')).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath(id+'-offline-download.png')});
   }
-  const community=page.getByRole('button',{name:'Community match',exact:true});
+  const community=page.getByTestId('play-community');
   await community.scrollIntoViewIfNeeded();
-  await expect(community).toBeDisabled();
-  await expect(page.getByTestId('play-community')).toBeInViewport({ratio:1});
+  await expect(community.getByRole('button',{name:'Community match',exact:true})).toBeDisabled();
+  await expect(community).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('community-match-offline.png')});
   await page.getByTestId('game-detail-walkthrough').click();
   await expect(page.getByText('Download the latest version')).toBeVisible();
