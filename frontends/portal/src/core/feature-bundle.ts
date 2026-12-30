@@ -59,6 +59,7 @@ export interface RecordData extends PublicAppearance {
   matches_played: number;
   win_rate: number | null;
   tokens_earned: number;
+  weekly?: {start: string; wins: number; draws: number; losses: number; tokens_earned: number} | null;
   streak: {count: number; best: number; last_play_day: string | null};
   last_played_at: string | null;
   played_games: RecordGameEntry[];

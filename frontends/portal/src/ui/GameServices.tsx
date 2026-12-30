@@ -35,11 +35,12 @@ export function useGameProgressSync(p: Portal, localOnly: boolean) {
   }, [localOnly, p.ready, p.network, p.baseUrl, p.accountGeneration, p.account?.id]);
 }
 
-export function GameServices({view}: {view: 'leaderboard' | 'achievements'}) {
-  return Platform.OS === 'android' && gameServices ? <PlayGamesControls view={view}/> : null;
+export function GameServices({view}: {view: GameServicesView}) {
+  if (Platform.OS !== 'android' || !gameServices || (view === 'tokens' && !gameServices.tokensEnabled)) return null;
+  return <PlayGamesControls key={view} view={view}/>;
 }
 
-function PlayGamesControls({view}: {view: 'leaderboard' | 'achievements'}) {
+function PlayGamesControls({view}: {view: GameServicesView}) {
   const {p} = useApp();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -88,7 +89,9 @@ function PlayGamesControls({view}: {view: 'leaderboard' | 'achievements'}) {
         {copyText('Stop syncing on this device')}
       </Button>}
     </Row>
-    {!linked && <Copy small muted>{copyText('Share your all-time wins and badge progress with {v0}.', {v0: service.label})}</Copy>}
+    {(!linked || service.tokensEnabled) && <Copy small muted>{service.tokensEnabled
+      ? copyText('Share your all-time wins, tokens earned and badge progress with {v0}.', {v0: service.label})
+      : copyText('Share your all-time wins and badge progress with {v0}.', {v0: service.label})}</Copy>}
     {error && <Copy small>{copyText('Could not sync with {v0}. Check your game profile and try again.', {v0: service.label})}</Copy>}
   </>;
 }

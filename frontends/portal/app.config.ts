@@ -10,6 +10,8 @@ const gameCenterEnabled = process.env.BUILDPLAY_GAME_CENTER_ENABLED === '1'
 const playGames = process.env.BUILDPLAY_PLAY_GAMES_CONFIG && process.env.BUILDPLAY_VARIANT !== 'debug'
   ? JSON.parse(process.env.BUILDPLAY_PLAY_GAMES_CONFIG) : undefined;
 if (playGames && (!/^\d+$/.test(playGames.appId) || !/^[A-Za-z0-9_-]+$/.test(playGames.leaderboardId)
+  || (playGames.tokensLeaderboardId !== undefined && (typeof playGames.tokensLeaderboardId !== 'string'
+    || !/^[A-Za-z0-9_-]+$/.test(playGames.tokensLeaderboardId) || playGames.tokensLeaderboardId === playGames.leaderboardId))
   || !playGames.badgeIds || Object.values(playGames.badgeIds).some(id => typeof id !== 'string' || !/^[A-Za-z0-9_-]+$/.test(id)))) {
   throw new Error('Invalid BUILDPLAY_PLAY_GAMES_CONFIG.');
 }

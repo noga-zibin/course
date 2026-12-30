@@ -10,7 +10,7 @@ const mockNative = {
   submit: jest.fn(async (_player: string, _board: string, _wins: number | null, _progress: Record<string, number>) => {}),
   show: jest.fn(),
 };
-jest.mock('expo-constants', () => ({expoConfig: {extra: {playGames: {leaderboardId: 'wins', badgeIds: {}}}}}));
+jest.mock('expo-constants', () => ({expoConfig: {extra: {playGames: {leaderboardId: 'wins', tokensLeaderboardId: 'tokens', badgeIds: {}}}}}));
 jest.mock('expo-modules-core', () => ({requireOptionalNativeModule: () => mockNative}));
 jest.mock('../../src/platform/storage', () => ({
   getItem: async () => mockLink,
@@ -44,4 +44,43 @@ test('Game Center syncs silently and keeps progress tied to the same player and 
   await service.sync(account);
   expect(account.load).toHaveBeenCalledTimes(2);
   expect(mockNative.show).not.toHaveBeenCalled();
+});
+
+test('native scores use earned tokens, independent board IDs and fresh Game Center weeks', async () => {
+  const service: GameServices = require('../../src/platform/game-services.native').gameServices;
+  mockLink = null;
+  mockNative.submit.mockClear();
+  mockNative.show.mockClear();
+  const weekly = {start: '2027-01-04', wins: 2, draws: 1, losses: 3, tokens_earned: 10};
+  const account: GameProgressAccount = {
+    baseUrl: 'https://buildplay.fun', accountId: 'ranked', isCurrent: () => true,
+    load: async () => ({wins: 7, matches_played: 13, tokens_earned: 44, weekly, badges: []}) as unknown as RecordData,
+  };
+  if (Platform.OS === 'android') {
+    await service.sync(account, 'tokens');
+    expect(mockNative.submit.mock.calls).toEqual([['player', 'wins', 7, {}], ['player', 'tokens', 44, {}]]);
+    expect(mockNative.show).toHaveBeenCalledWith('player', 'tokens', true);
+    await service.sync(account, 'wins');
+    expect(mockNative.show).toHaveBeenLastCalledWith('player', 'wins', true);
+    expect(mockNative.submit).toHaveBeenCalledTimes(2);
+    return;
+  }
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-01-05T01:00:00Z'));
+  try {
+    await service.sync(account);
+    expect(mockNative.submit.mock.calls).toEqual([
+      ['player', 'buildplay.all_time_wins', 7, {}], ['player', 'buildplay.all_time_tokens', 44, {}],
+      ['player', 'buildplay.weekly_wins', 2, {}], ['player', 'buildplay.weekly_tokens', 10, {}],
+    ]);
+    clock.mockReturnValue(Date.parse('2027-01-11T00:00:00Z'));
+    weekly.wins++;
+    await service.sync(account);
+    expect(mockNative.submit).toHaveBeenCalledTimes(4);
+    weekly.start = '2027-01-11';
+    await service.sync(account);
+    expect(mockNative.submit).toHaveBeenCalledTimes(6);
+    expect(mockNative.show).not.toHaveBeenCalled();
+  } finally {
+    clock.mockRestore();
+  }
 });

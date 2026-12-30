@@ -86,7 +86,7 @@ export function Leaderboard() {
         {value: 'wins', label: copyText('Wins')},
       ]}/>
     </View>
-    {period === 'all' && scope === 'global' && metric === 'wins' && <GameServices view="leaderboard"/>}
+    {period === 'all' && scope === 'global' && <GameServices view={metric}/>}
     <Standings key={boardKey} period={period} scope={scope} metric={metric}/>
   </View>;
 }

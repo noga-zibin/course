@@ -265,7 +265,9 @@ def test_calendar_boards_roll_independently_and_count_multiplayer_ties():
     platform = GamePlatform(store=store, clock=lambda: now)
     alice, bob = _verified(platform, "first"), _verified(platform, "second")
     _finish(platform, match_id="sun", game_id="g", winner=alice, loser=bob, day=now)
+    assert platform.my_record(caller_id=alice.id)["weekly"]["tokens_earned"] == 10
     now += dt.timedelta(minutes=1)
+    assert platform.my_record(caller_id=alice.id)["weekly"] is None
     assert not platform.leaderboard(period="weekly")["entries"]
     assert not platform.leaderboard(period="weekly", metric="tokens")["entries"]
     mon = _finish(platform, match_id="mon", game_id="g", winner=bob, loser=alice, day=now)

@@ -8746,6 +8746,8 @@ class GamePlatform:
                 "matches_played": stats.matches_played,
                 "win_rate": (stats.wins / stats.matches_played) if stats.matches_played else None,
                 "tokens_earned": stats.tokens_earned,
+                "weekly": (asdict(stats.weekly) if stats.weekly and
+                           stats.weekly.start == engagement.week_of(self._utc_today()) else None),
                 "streak": {
                     "count": user.streak_count,
                     "best": user.streak_best,
