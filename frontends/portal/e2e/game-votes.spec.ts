@@ -122,10 +122,13 @@ test('rate a game after a match, edit the vote and see the public rating on its 
   await rating.getByTestId('game-vote-change').click();
   await rating.getByTestId('game-vote-down').click();
   await expect(comment).toHaveValue('The computer is too easy to beat.');
+  await expect(rating.getByRole('button', {name: 'Remove comment', exact: true})).toBeInViewport({ratio: 1});
+  await page.screenshot({path: info.outputPath('rating-saved-comment.png')});
   await comment.clear();
   await expect(comment).toHaveValue('');
   await expect(rating.getByRole('button', {name: 'Send', exact: true})).toBeDisabled();
   await expect(rating.getByRole('button', {name: 'Remove comment', exact: true})).toBeInViewport({ratio: 1});
+  await page.screenshot({path: info.outputPath('rating-cleared-comment.png')});
   await rating.getByRole('button', {name: 'Skip', exact: true}).click();
   expect(await mine()).toMatchObject({my_vote: 'down', my_comment: 'The computer is too easy to beat.'});
   await rating.getByTestId('game-vote-change').click();

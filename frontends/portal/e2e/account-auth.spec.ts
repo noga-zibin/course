@@ -931,8 +931,8 @@ test('GitHub linking completes in a fresh tab with the original account',async({
   await callbackTab.screenshot({path:test.info().outputPath('github-linked-pictures.png')});
 });
 
-test('an emailed account link returns to the requesting player',async({page,request})=>{
-  const user=await createUser(request,'Email link fixture');
+test('an emailed account link returns to the requesting player',async({page,request},info)=>{
+  const user=await createUserWithFixedAvatar(request,'Email link fixture');
   user.linked=[{kind:'discord',identifier:'original'}];
   await seedAccounts(page,[user]);
   await verifiedSignInFixtures(page,[user]);
@@ -955,16 +955,20 @@ test('an emailed account link returns to the requesting player',async({page,requ
   await page.getByRole('textbox',{name:'Email',exact:true}).fill('linked@example.test').then(()=>showFully(magic));
   await magic.click().then(()=>showFully(page.getByText(/Check your email for your sign-in link/)));
   await page.goto('about:blank');
-  await page.goto('/portal#link-email=email-proof');
-  await expandLogins(page);
+  const profile=page.getByTestId('account-profile-card');
   const email=page.getByText('linked@example.test',{exact:true});
-  await showFully(email);
+  await page.goto('/portal#link-email=email-proof').then(async()=>{
+    await expandLogins(page);
+    await email.waitFor();
+    await profile.evaluate(node=>node.scrollIntoView({block:'start',behavior:'instant'}));
+  });
   await expect(email).toBeInViewport({ratio:1});
   await expect(page.getByText('Email (1)',{exact:true})).toBeVisible();
   await expect(page.getByText('Email (1)',{exact:true})).toBeInViewport({ratio:1});
   await expect(page.getByText('Discord (1)',{exact:true})).toBeVisible();
   await expect(page.getByText('Discord (1)',{exact:true})).toBeInViewport({ratio:1});
-  await expect(page.getByRole('heading',{name:user.display_name,exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:user.display_name,exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('email-link-returned-account.png')});
 });
 
 async function expectNoGoogleLogin(page:Page) {
@@ -986,10 +990,11 @@ for (const [host,agent] of [
     await page.route(googleButtonFont,route=>{downloads++;return route.abort();});
     await page.route('**/auth/config',route=>route.fulfill({json:{google_client_id:'fixture',email_login_enabled:true,
       phone_login_enabled:true,oauth_providers:['apple','github']}}));
-    await page.goto('/portal');
+    const apple=page.getByRole('button',{name:'Continue with Apple'});
+    await page.goto('/portal').then(()=>apple.locator('img').evaluate((image:HTMLImageElement)=>image.decode()));
     const email=page.getByRole('button',{name:'Continue with: Email'});
     await expect(email).toBeInViewport({ratio:1});
-    await expect(page.getByRole('button',{name:'Continue with Apple'})).toBeInViewport({ratio:1});
+    await expect(apple).toBeInViewport({ratio:1});
     await expect(page.getByRole('button',{name:'Play as guest'})).toBeVisible();
     await expectNoGoogleLogin(page);
     await info.attach('Embedded browser login '+host,{body:await page.screenshot(),contentType:'image/png'});
@@ -1151,9 +1156,9 @@ test('iOS webview promoted login always has a recovery action with unavailable m
     ?{google_client_id:'',email_login_enabled:false,oauth_providers:[]}
     :{google_client_id:'fixture',email_login_enabled:true}}));
   await page.route('https://accounts.google.com/gsi/client**',route=>route.abort());
-  await page.goto(promotionPath+'#signin=google');
   const actions=page.getByTestId('login-actions');
   const retry=actions.getByRole('button',{name:'Retry',exact:true});
+  await page.goto(promotionPath+'#signin=google').then(()=>expectDialogActionReady(retry));
   await expect(retry).toBeInViewport({ratio:1});
   await info.attach('Promoted login retry',{body:await page.screenshot(),contentType:'image/png'});
   state='disabled';
@@ -1168,6 +1173,9 @@ test('iOS webview promoted login always has a recovery action with unavailable m
   await expect(actions.getByRole('button',{name:'Continue with: Email'})).toBeInViewport({ratio:1});
   await expect(actions.getByRole('link',{name:/Google|Safari/})).toHaveCount(0);
   await info.attach('Promoted login blocked script',{body:await page.screenshot(),contentType:'image/png'});
+  await showFully(page.getByRole('button',{name:'Community rules',exact:true}));
+  await expect(actions.getByRole('button',{name:'Continue with: Email'})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('blocked-promotion-policies.png')});
 });
 
 for (const promoted of [false, true]) test('iOS webview tournament offers email and Safari offers one Google control on the same bracket'

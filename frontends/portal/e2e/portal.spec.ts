@@ -355,6 +355,9 @@ test('the computer card explains the mark assignment before starting Tic-Tac-Toe
   await expect(play).toBeEnabled();
   await expect(play).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('computer-game-mark-assignment.png')});
+  await showFully(card);
+  await expect(play).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('computer-setup-full-card.png')});
 });
 
 test('the address bar shares a multiplayer lobby and keeps the same link after play starts',async({page,request,browser,baseURL},info)=>{
