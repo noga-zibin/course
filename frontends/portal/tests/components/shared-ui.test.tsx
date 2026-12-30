@@ -103,7 +103,7 @@ test('Your tournaments previews three cards by urgency then entrants, with Show 
   const cards = () => screen.getAllByTestId(/^my-tournament-/).map(card => card.props.testID);
   expect(cards()).toEqual(['my-tournament-Live', 'my-tournament-Soon', 'my-tournament-Popular']);
   const more = screen.getAllByRole('button').at(-1)!;
-  expect(more).toHaveTextContent('Show more');
+  expect(more).toHaveTextContent('Show more · 6');
   await fireEvent.press(more);
   expect(cards()).toEqual(['my-tournament-Live', 'my-tournament-Soon', 'my-tournament-Popular',
     'my-tournament-Later', 'my-tournament-Tomorrow', 'my-tournament-Alpha']);
