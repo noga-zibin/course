@@ -47,7 +47,11 @@ for (const scenario of ['updated', 'still stale', 'current bundle failed'] as co
       return route.fulfill({status: 404, body: ''});
     });
     const checked = page.waitForResponse(url => new URL(url.url()).pathname === '/portal-entry.json');
-    await page.goto('/portal?source=startup-test#browse', {waitUntil: 'commit'});
+    // The saved reporting choice loads after the login dialog first mounts.
+    const restoredChoice = page.getByRole('button', {name: 'Turn off automatic reports', exact: true});
+    const waitForLogin = () => expect(restoredChoice).toBeInViewport({ratio: 1});
+    await page.goto('/portal?source=startup-test#browse', {waitUntil: 'commit'})
+      .then(() => scenario === 'updated' ? waitForLogin() : undefined);
     await checked;
     if (scenario === 'updated') {
       await expect(page.locator('#root > *').first()).toBeVisible();
@@ -85,7 +89,7 @@ for (const scenario of ['updated', 'still stale', 'current bundle failed'] as co
       const reload = recovery.getByRole('button', {name: 'Reload page'});
       await expect(reload).toBeInViewport({ratio: 1});
       serveUpdatedDocument = true;
-      await reload.click();
+      await reload.click().then(waitForLogin);
       await expect(page.locator('#root > *').first()).toBeVisible();
       await expect(recovery).toHaveCount(0);
       await expect(page).toHaveURL(/\/portal\?source=startup-test#browse$/);

@@ -194,4 +194,10 @@ for(const fault of ['quota','cleanup-denied'] as const)test(`${fault}: cache fai
   const play=page.getByTestId('play-online').getByRole('button',{name:'Invite your friends to play',exact:true});
   await showFully(play);
   await expect(play).toBeEnabled();
+  // Centering the invite alone can leave the bottom of Random opponent
+  // outside the recovered phone viewport. Keep both actions in the final frame.
+  const random=page.getByTestId('play-random');
+  await random.evaluate(node=>node.scrollIntoView({block:'nearest',behavior:'instant'}));
+  await expect(random.getByRole('button')).toBeInViewport({ratio:1});
+  await expect(play).toBeInViewport({ratio:1});
 });
