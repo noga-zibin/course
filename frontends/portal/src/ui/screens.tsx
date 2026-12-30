@@ -401,6 +401,8 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
     else if(mode==='pass'&&!solo)setPassSetup(true);
     else return run(()=>start(mode));
   };
+  // Leave room for the first full play action below the cover on phones.
+  const compactHeader=width<600&&Boolean(game.cover_url)&&counts.length===1&&!solo&&passAllowed;
   const modeShortcut=(mode:'pass'|'computer',label:string)=>(
     <Pressable testID={mode==='pass'?'game-detail-pass':'game-detail-solo-computer'}
       accessibilityRole="button" accessibilityLabel={label}
@@ -469,7 +471,8 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
     <Button disabled={Boolean(starting)} onPress={()=>start('online')}>{copyText('Create invite')}</Button>
   </>;
   return <>
-    <Card style={{borderTopWidth:3,borderTopColor:colors.purple}}>
+    <Card style={{borderTopWidth:3,borderTopColor:colors.purple,
+      ...(compactHeader?{paddingVertical:14,gap:10}:{})}}>
       {game.cover_url&&<GameDetailCover uri={new URL(game.cover_url,p.baseUrl).href}
         label={playerText(game.name)} height={width<600?144:200}/>}
       <Row style={{justifyContent:'space-between',alignItems:'flex-start',flexWrap:'nowrap'}}>
