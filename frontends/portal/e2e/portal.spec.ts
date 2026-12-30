@@ -446,18 +446,24 @@ test('the address bar shares a multiplayer lobby and keeps the same link after p
     const joined=await guestContext.newPage();
     await loginAs(joined,guest);
     const playable=()=>expect(joined.getByRole('button',{name:'Cell 1',exact:true})).toBeEnabled();
-    await joined.goto(inviteUrl).then(playable);
+    // A join can reach the host's inbox before the updated player profile.
+    // The gallery records both tabs as soon as this navigation completes.
+    const alert=page.getByTestId('foreground-notification');
+    const opponentTitle=waiting.getByRole('heading');
+    await joined.goto(inviteUrl).then(()=>Promise.all([
+      playable(),
+      expect(alert).toContainText(guest.display_name,{timeout:15000}),
+      expect(opponentTitle).toContainText(guest.display_name,{timeout:15000}),
+    ]));
     await expect(joined.getByTestId('game-stage')).toBeVisible();
     await expect(joined.getByRole('button',{name:'Cell 1',exact:true})).toBeInViewport({ratio:1});
     await expect(joined).toHaveURL(inviteUrl);
     // Record the host alert deliberately instead of racing the last capture.
-    const alert=page.getByTestId('foreground-notification');
     await expect(alert).toContainText('Copied link guest',{timeout:15000});
     await expect(alert).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath('shared-lobby-guest-joined-alert.png')});
     await alert.getByRole('button',{name:'Dismiss',exact:true}).click();
     await expect(alert).toHaveCount(0);
-    const opponentTitle=waiting.getByRole('heading');
     await expect(opponentTitle).toContainText(guest.display_name,{timeout:15000});
     await showFully(opponentTitle);
     await page.screenshot({path:info.outputPath('shared-lobby-joined-opponent.png')});
@@ -478,6 +484,8 @@ test('the address bar shares a multiplayer lobby and keeps the same link after p
     expect(await modal.evaluate(node=>node.contains(document.elementFromPoint(innerWidth/2,innerHeight/2)))).toBe(true);
     expect(await ready()).toBe(false);
     await transparency.evaluate(node=>node.remove());
+    await expect.poll(()=>modal.evaluate(node=>node.checkVisibility({opacityProperty:true}))).toBe(true);
+    await joined.screenshot({path:info.outputPath('restored-guest-notifications.png')});
     await modal.getByRole('button',{name:'Close dialog',exact:true}).click();
     await expect.poll(ready).toBe(true);
   } finally { await guestContext.close(); }
