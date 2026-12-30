@@ -212,6 +212,17 @@ async function expectFullyVisible(locator){
             await expect(methods.getByTestId('loading-spinner')).toHaveCount(0);
             await expect(methods.getByRole('button')).toHaveCount(1);
           }
+          if(key==='platform-edge-region+Choose phone country or region'){
+            const more=page.getByRole('button',{name:'Show more',exact:true});
+            await expect(more).toBeEnabled();
+            await expectFullyVisible(more);
+          }
+          if(key.endsWith('+Search countries or regions=Canada')||key.endsWith('+Search countries or regions=No such place')){
+            await expect(page.getByRole('button',{name:'Show more',exact:true})).toHaveCount(0);
+            await expectFullyVisible(key.endsWith('=Canada')
+              ?page.getByRole('button',{name:'Canada (+1)',exact:true})
+              :page.getByText('No matching countries or regions.',{exact:true}));
+          }
           if(key==='platform-edge-edit'){
             // WebKit can finish laying out the account panel before the
             // modal transfers focus. Observe both focus and its visible ring.
