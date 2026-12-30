@@ -680,6 +680,12 @@ test('store details, favorites and the pass fallback for an equipped reward',asy
   const dialog=page.getByRole('dialog');
   const save=dialog.getByRole('button',{name:'Save favorite',exact:true});
   const earn=dialog.getByRole('button',{name:'Milestone rewards',exact:true});
+  if(page.viewportSize()!.width<600){
+    // Check the initial fit with a wrapped name before scrolling can hide clipping.
+    await expect(dialog.getByRole('button',{name:'Try in my look',exact:true})).toBeInViewport({ratio:1});
+    await expect(save).toBeInViewport({ratio:1});
+    await expect(earn).toBeInViewport({ratio:1});
+  }
   await earn.scrollIntoViewIfNeeded();
   await expect(save).toBeInViewport({ratio:1});
   await save.click();
