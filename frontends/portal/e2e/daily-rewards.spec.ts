@@ -105,6 +105,27 @@ test('My record only fetches account data when signed in', async ({page, request
   await page.screenshot({path:info.outputPath('achievements-empty-record.png')});
 });
 
+test('Almost there opens a new multiplayer match from recent games', async ({page, request}, info) => {
+  const user = await createUser(request, uniqueName('Achievement player'));
+  const gameId = await createGame(request, uniqueName('Recent multiplayer game'));
+  const history = await request.post(`/users/me/recent-games/${gameId}`, {headers: headers(user)});
+  expect(history.ok()).toBeTruthy();
+  await loginAs(page, user);
+  await page.goto('/portal#record');
+  await expect(page.getByTestId('page-title')).toHaveText('Achievements');
+  const play = page.getByTestId('achievement-play');
+  await expect(play).toHaveAccessibleName('Play');
+  await showFully(play);
+  await page.screenshot({path:info.outputPath('almost-there-play.png')});
+  const started = page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/matches/random-opponent');
+  await play.click();
+  const response = await started;
+  expect(response.ok(), await response.text()).toBeTruthy();
+  expect(await response.json()).toMatchObject({game_id:gameId, match_kind:'multiplayer', bet_per_player:0});
+  await expect(page).toHaveURL(/\/match\/[a-z]+$/);
+  await expectPaintedMarks(page, 0);
+});
+
 test('the streak Play shortcut starts a real match and the next move counts', async ({page, request}, info) => {
   const user = await createUser(request, uniqueName('Streak mission player'));
   await loginAs(page, user);

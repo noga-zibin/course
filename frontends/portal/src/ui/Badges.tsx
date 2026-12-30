@@ -35,7 +35,7 @@ function Meter({percent}: {percent:number}) {
 }
 
 export function Badges({data, update}:{data:RecordData; update:(data:RecordData)=>void}) {
-  const {p,run} = useApp();
+  const {p,run,showSelectedMatch,navigate} = useApp();
   const [selected,select] = useState('');
   const [group,filter] = useState('');
   // Older record responses can lack both rewards formats. The player's
@@ -59,13 +59,21 @@ export function Badges({data, update}:{data:RecordData; update:(data:RecordData)
     <Copy small muted>{copyText('Your badges never expire. Choose up to three for your public profile.')}</Copy>
     <GameServices view="achievements"/>
     <Showcase ids={pins}/>
-    {closest && <Pressable accessibilityRole="button" onPress={()=>select(closest.id)}
-      style={{backgroundColor:colors.raised,padding:12,borderRadius:12,gap:6}}>
-      <Copy small style={{fontWeight:'800',color:colors.accent}}>{copyText('Almost there')}</Copy>
-      <Copy>{icon(closest.id)} {name(closest)} · {closest.progress}/{closest.target}</Copy>
+    {closest && <View style={{backgroundColor:colors.raised,padding:12,borderRadius:12,gap:8}}>
+      <Row style={{flexWrap:'nowrap',justifyContent:'space-between'}}>
+        <Pressable accessibilityRole="button" onPress={()=>select(closest.id)} style={{flex:1,gap:4}}>
+          <Copy small style={{fontWeight:'800',color:colors.accent}}>{copyText('Almost there')}</Copy>
+          <Copy>{icon(closest.id)} {name(closest)} · {closest.progress}/{closest.target}</Copy>
+        </Pressable>
+        <Button compact testID="achievement-play" disabled={!p.network} onPress={()=>run(async()=>{
+          const match = await p.actions.playAchievement(closest,data);
+          if (match) showSelectedMatch(match.id,match.invite_code);
+          else navigate('games');
+        })}>{copyText('Play')}</Button>
+      </Row>
       <Copy small muted>{requirement(closest)} {reward(closest)}</Copy>
       <Meter percent={tierProgressPercent(closest)}/>
-    </Pressable>}
+    </View>}
     {categories.length>0 && <Row>{['',...categories].map(key=>
       <Button key={key} compact secondary selected={group===key} onPress={()=>filter(key)}>{copyText(groups[key] || 'All')}</Button>)}</Row>}
     <View style={{flexDirection:'row',flexWrap:'wrap',justifyContent:'space-between',rowGap:10}}>

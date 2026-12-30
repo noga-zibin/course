@@ -1,6 +1,6 @@
-import {validAuthConfig} from './feature-bundle';
+import {validAuthConfig, type PassTierState, type RecordData} from './feature-bundle';
 import {COMPUTER_MOVE_BUDGET_MS, type ComputerDifficulty} from './computer-difficulty';
-import {presentation} from './presentation';
+import {playModeVisible, presentation} from './presentation';
 import {readTurnFeedback, turnFeedbackText, type TurnFeedback} from '../game/matchBoardLayout';
 import {localFeedbackInput, permitsProjectionFeedback, readLocalProjectionFeedback, type LocalFeedbackInput} from '../game/localProjectionFeedback';
 import {requiresPassAndPlayHandoff, usesPublicRulesState} from './public-game-state';
@@ -50,6 +50,8 @@ import type {PhoneContact} from '../platform/contact-book';
 import type { Account, AccountData, BlockedMatchSave, CategoryCarousel, Game, GameCarousel, GameCategory, Match, LocalMatch, MatchRow, MatchCursors, MatchRowCounts, ListKind, PortalState, PracticeOptions } from './types';
 export * from './types';
 
+type Achievement = Pick<PassTierState, 'id' | 'category'>;
+type AchievementRecord = Pick<RecordData, 'user_id' | 'played_games' | 'badges'>;
 type MatchMission = 'moves' | 'games' | 'computer_finish' | 'people_finish';
 type MatchRowPage = {items:Match[];next_cursor:string|null;total?:number;non_tournament_total?:number};
 function matchRowCounts(rows:Record<string,MatchRowPage>):MatchRowCounts {
@@ -2751,7 +2753,7 @@ export class PortalStore {
       }
     }
   }
-  private latestPracticeGame(gameId: string) {
+  private latestGame(gameId: string) {
     return this.pinnedGame(gameId, undefined, undefined, undefined, true, true);
   }
 
@@ -2779,6 +2781,14 @@ export class PortalStore {
           : matchSection(match, this.turnIdentity()) === 'your-turn'
             || kind === 'computer' && matchSection(match, this.identity()) === 'your-turn');
     };
+    const match = await this.resumeMissionMatch(playable, mission === 'games' ? 'all' : 'loaded');
+    guard();
+    if (match || mission === 'people_finish') return match;
+    return this.startMissionPractice(mission, excluded);
+  }
+
+  private async resumeMissionMatch(playable: (match: Match) => boolean, search: 'loaded' | 'all' | 'multiplayer') {
+    const guard = this.capture();
     if (!this.state.matchIndexReady) await this.startOfflineDownloads();
     guard();
     const matches = new Map([...this.state.myMatches, ...this.state.localMatches].map(match => [match.id, match]));
@@ -2797,23 +2807,29 @@ export class PortalStore {
       if (this.state.game && playable(selected)) return selected;
       this.clearMatch();
     };
-    for (const match of matches.values()) {
-      if (!playable(match)) continue;
+    const candidates = [...matches.values()].filter(playable);
+    // Move count is a tie-breaker, since a summary cannot predict the outcome.
+    if (search === 'multiplayer') candidates.sort((a,b) => b.move_count - a.move_count);
+    for (const match of candidates) {
       const selected = await resume(match);
       guard();
       if (selected) return selected;
     }
-    if (mission === 'people_finish') return;
+    if (search === 'loaded' || !this.state.network) return;
 
     // The initial rows contain only a few matches and may include finished
     // computer games. Search ongoing matches before creating a duplicate.
     const rows = this.state.matchCursors;
-    if (mission === 'games' && this.state.network && (rows?.['your-turn'] || rows?.computer ||
-        rows?.pass_and_play || this.state.cursors.myMatches)) {
-      const query = new URLSearchParams({status: 'ongoing', limit: '10'});
+    const turnCursor = search === 'multiplayer' ? rows?.['your-turn'] : null;
+    if (rows?.['your-turn'] || (search === 'all' && (rows?.computer || rows?.pass_and_play)) || this.state.cursors.myMatches) {
+      const query = turnCursor
+        ? new URLSearchParams({section:'your-turn', cursor:turnCursor, limit:'10'})
+        : new URLSearchParams({status:'ongoing', limit:'10'});
       const visited = new Set<string>();
       for (;;) {
-        const page: MatchRowPage = await this.request('GET', `/v2/matches?${query}`);
+        const page: MatchRowPage = turnCursor
+          ? (await this.request('GET', `/v2/match-rows?${query}`))['your-turn']
+          : await this.request('GET', `/v2/matches?${query}`);
         guard();
         const hidden = hiddenMatchIds(this.data);
         for (const match of page.items) {
@@ -2827,8 +2843,78 @@ export class PortalStore {
         query.set('cursor', page.next_cursor);
       }
     }
+  }
 
-    return this.startMissionPractice(mission, excluded);
+  private async playAchievement(badge: Achievement, record: AchievementRecord) {
+    const guard = this.capture();
+    if (this.localOnly || !this.state.network || !this.state.account || record.user_id !== this.turnIdentity()) return;
+    // Collector advances by earning another badge. Prefer a distinct title
+    // when that can earn an exploration badge in a single finish.
+    const explore = badge.category === 'games' || badge.id.endsWith('-games') ||
+      (badge.id === 'collector' && record.badges?.some(b => !b.done && b.category === 'games' && b.progress + 1 === b.target));
+    const excluded = new Set(explore ? record.played_games.map(row => row.game_id) : []);
+    const invite = badge.id === 'invite' || badge.id === 'play-friend';
+    if (badge.id !== 'invite') {
+      const people: {id:string; is_friend?:boolean}[] = badge.id === 'play-friend'
+        ? await this.request('GET', '/messenger/people') : [];
+      guard();
+      const friends = new Set(people.filter(person => person.is_friend).map(person => person.id));
+      const me = this.turnIdentity();
+      const resumed = await this.resumeMissionMatch(match =>
+        matchKind(match) === 'multiplayer' && !excluded.has(match.game_id) &&
+        matchSection(match, me) === 'your-turn' && !match.pending && !match.conflict &&
+        !this.state.conflicts[match.id] && !this.state.deletingMatchIds?.includes(match.id) &&
+        !match.players.some(player => player.vacant) &&
+        match.players.some(player => player.kind === 'human' && player.active !== false &&
+          player.user_id && player.user_id !== me && (badge.id !== 'play-friend' || friends.has(player.user_id))),
+      'multiplayer');
+      guard();
+      if (resumed) return resumed;
+    }
+
+    const players = (game: Game) => game.deleted || game.published === false || game.renderer_type === 'html' ||
+      (game.supported_match_kinds && !game.supported_match_kinds.includes('multiplayer'))
+      ? Infinity : Math.min(...game.allowed_player_counts.filter(count => count >= 2));
+    const start = (game: Game) => {
+      const count = players(game);
+      return !invite && playModeVisible(this.state.presentation, game.game_code, 'randomOpponent')
+        ? this.matchRandomOpponent(game.id, count)
+        : this.createMatch({game_id:game.id, match_kind:'multiplayer', target_player_count:count, bet_per_player:0, turn_seconds:null});
+    };
+    // Lifetime counts cover games outside the loaded carousels. For titles
+    // without competitive finishes, use frequency in the available saves.
+    const counts = new Map<string, number>();
+    for (const match of unique([...this.state.myMatches, ...this.state.localMatches])) {
+      if (match.move_count > 0) counts.set(match.game_id, (counts.get(match.game_id) ?? 0) + 1);
+    }
+    const preferred = [
+      ...[...record.played_games].sort((a,b) => b.matches - a.matches).map(row => row.game_id),
+      ...[...counts.keys()].sort((a,b) => counts.get(b)! - counts.get(a)!),
+    ];
+    for (const id of preferred) {
+      if (excluded.has(id) || id === bundled.id) continue;
+      excluded.add(id);
+      const game = await this.latestGame(id).catch(error => {
+        if (!(error instanceof ApiError && (error.status === 404 || error.status === 403))) throw error;
+      });
+      guard();
+      if (game && Number.isFinite(players(game))) return start(game);
+    }
+
+    for (const kind of ['recentGames','popularGames'] as const) {
+      const visited = new Set<string>();
+      if (!this.state[kind].length) await this.loadCarousel(kind);
+      guard();
+      for (;;) {
+        const game = this.state[kind].find(game => !excluded.has(game.id) && game.id !== bundled.id && Number.isFinite(players(game)));
+        if (game) return start(game);
+        const cursor = this.state.cursors[kind];
+        if (!cursor || visited.has(cursor)) break;
+        visited.add(cursor);
+        await this.loadCarousel(kind, true);
+        guard();
+      }
+    }
   }
 
   private async startMissionPractice(mission: MatchMission, excluded: Set<string>) {
@@ -2849,7 +2935,7 @@ export class PortalStore {
         while (recent.length) {
           const [candidate] = recent.splice(Math.floor(Math.random() * recent.length), 1);
           excluded.add(candidate.id);
-          const game = await this.latestPracticeGame(candidate.id).catch(error => {
+          const game = await this.latestGame(candidate.id).catch(error => {
             if (!(error instanceof ApiError && (error.status === 404 || error.status === 403))) throw error;
           });
           guard();
@@ -2872,7 +2958,7 @@ export class PortalStore {
     const guard = this.capture();
     // Starting a catalog match requires a fresh response. Exact packages
     // cached on the device still serve matches that have already started.
-    const game = preparedGame ?? await this.latestPracticeGame(gameId);
+    const game = preparedGame ?? await this.latestGame(gameId);
     guard();
     // The challenge preview can be pinned to older rules than today's practice.
     let computers = options.computers ?? 1;
@@ -2942,7 +3028,7 @@ export class PortalStore {
     }
     const game = start.ranked
       ? await this.pinnedGame(start.game_id, start.game_version)
-      : await this.latestPracticeGame(start.game_id);
+      : await this.latestGame(start.game_id);
     guard();
     return this.startPractice(game.id, {
       humans: 1,
@@ -3561,6 +3647,7 @@ export class PortalStore {
     dismissMatchDeletion: () => {if (!this.state.matchDeletion?.running) this.patch({matchDeletion:null});},
     leaveMatch: (id?: string) => this.perform(() => this.leaveMatch(id)), archiveMatch: (id: string) => this.perform(() => this.archiveMatch(id)), purgeMissingMatch: (id: string) => this.perform(() => this.purgeMissingMatch(id)), submitMove: (move: any) => this.perform(() => this.submitMove(move), false), resolveConflict: (id: string) => this.perform(() => this.resolveConflict(id)), sendMatchReaction: (matchId: string, emote: string) => this.perform(() => this.sendMatchReaction(matchId, emote), false),
     suggestPracticeMove: () => this.suggestPracticeMove(),
+    playAchievement: (badge: Achievement, record: AchievementRecord) => this.perform(() => this.playAchievement(badge, record)),
     playDailyMission: (mission: MatchMission, playedGameIds?: string[]) => this.perform(() => this.playDailyMission(mission, playedGameIds)),
     startBundledPractice: (options: PracticeOptions) => this.perform(() => this.startPractice(bundled.id, options)),
     startPractice: (id: string, options?: PracticeOptions) => this.perform(() => this.startPractice(id, options)), practiceMove: (move:any,options?:{waitForSave?:boolean}) => this.perform(() => this.practiceMove(move,options),false), localTurnFeedback: () => this.currentLocalTurnFeedback(), dismissLocalTurnFeedback: () => this.dismissLocalTurnFeedback(),

@@ -79,6 +79,48 @@ function fixture(options: FixtureOptions) {
 
 const downloaded = (store: PortalStore) => (store as any).offlineDownloadPromise as Promise<void> | null;
 
+const played = (game_id: string, matches: number) => ({game_id, matches, losses: matches, draws: 0, wins: 0});
+
+test('Scout skips credited games and unavailable turns and resumes a qualifying match on the next page', async () => {
+  const credited = match('credited'), ready = match('ready');
+  const first = [credited, match('their-turn', 'ongoing', false),
+    {...match('practice'), match_kind: 'pass_and_play' as const},
+    {...match('vacant'), players: [ready.players[0], {...ready.players[1], vacant: true, user_id: null}]}];
+  const f = fixture({matches: {alice: [...first, ready]}, respond: ({url}) => {
+    if (url.pathname === '/storage/capabilities') return {pagination: true, messenger_delta: true, match_rows: true};
+    if (url.pathname === '/messenger/match-changes') return {latest: 10};
+    if (url.pathname === '/v2/match-rows') return {'your-turn': url.searchParams.get('cursor') === 'more'
+      ? {items: [summary(ready)], next_cursor: null} : {items: first.map(summary), next_cursor: 'more'}};
+  }});
+  try {
+    await f.store.bootstrap(base);
+    const resumed = await f.store.actions.playAchievement({id:'three-games', category:'games'},
+      {user_id:'alice', played_games:[played(credited.game_id, 10), played('other', 1)]});
+    assert.equal(resumed?.id, ready.id);
+    assert.equal(f.store.getSnapshot().selectedMatch?.id, ready.id);
+    assert.ok(!f.requests.some(item => item.url.pathname === '/matches/random-opponent'));
+  } finally { f.restore(); }
+});
+
+test('Almost there starts free matchmaking for the most played eligible game', async () => {
+  const f = fixture({matches: {alice: []}, respond: ({url}) => {
+    if (url.pathname === '/games/private') return {...game('private'), supported_match_kinds:['computer']};
+    if (url.pathname === '/games/frequent') return {...game('frequent'), allowed_player_counts:[3,1,2]};
+  }});
+  try {
+    await f.store.bootstrap(base);
+    const started = match('new');
+    f.store.matchRandomOpponent = async (id, players) => {
+      assert.equal(id, 'frequent');
+      assert.equal(players, 2);
+      return started;
+    };
+    const selected = await f.store.actions.playAchievement({id:'first-win', category:'wins'},
+      {user_id:'alice', played_games:[played('once', 1), played('private', 15), played('frequent', 9)]});
+    assert.equal(selected?.id, started.id);
+  } finally { f.restore(); }
+});
+
 test('the different-games mission finds a playable match beyond the initial rows before starting practice', async () => {
   const today = match('today'), other = match('their-turn', 'ongoing', false), ready = match('ready');
   const f = fixture({matches: {alice: [today, other, ready]}, respond: ({url}) => {

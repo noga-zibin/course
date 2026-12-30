@@ -199,7 +199,7 @@ test('page headings match the drawer and share one toolbar',async({page,request}
       }
       if(id==='analytics')await expect(page.getByText('No data in this time range.',{exact:true})).toBeVisible();
     });
-    const heading=page.getByRole('heading',{name:id==='record'?'My Achievements':name!,exact:true});
+    const heading=page.getByRole('heading',{name:name!,exact:true});
     await expect(heading).toBeInViewport();
     await expect(page.getByRole('button',{name:'Menu',exact:true})).toHaveCount(1);
     for(const control of ['toolbar-brand','bug-report-button','toolbar-notifications','toolbar-account']){
