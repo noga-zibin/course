@@ -55,8 +55,8 @@ def alert_account_text(account):
 
 
 def rates(inputs):
-    # GPT-6.2 Sol, Standard, with long-context rates applied to the full request.
-    return (4000, 200, 15000) if inputs > 272_000 else (2000, 100, 10000)
+    # GPT-6.3 Astra, Standard, with long-context rates applied to the full request.
+    return (16_000, 800, 60_000) if inputs > 272_000 else (8_000, 400, 40_000)
 
 
 def response_usage(response):

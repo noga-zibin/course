@@ -2229,14 +2229,14 @@ def test_private_revision_draft_cannot_claim_success(monkeypatch):
                      None, lambda *a, **kw: None, lambda *a: pytest.fail("Unexpected publication"))
 
 
-def test_isolated_builder_pins_sol_and_rejects_provider_substitution(monkeypatch):
+def test_isolated_builder_pins_astra_and_rejects_provider_substitution(monkeypatch):
     session = Session.__new__(Session)
 
     def request(_identifier, method, options):
         if method == "initialize":
             return {}
         assert method == "thread/start"
-        assert options["model"] == "gpt-6.2-sol"
+        assert options["model"] == "gpt-6.3-astra"
         assert options["allowProviderModelFallback"] is False
         return {"model": "unexpected-model"}
 

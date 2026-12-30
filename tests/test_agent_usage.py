@@ -27,6 +27,21 @@ def account():
     return platform, platform.create_user(display_name="Player").id, agent_usage.AgentUsage(store)
 
 
+@pytest.mark.parametrize(("inputs", "input_rate", "cache_rate", "output_rate"), [
+    (272_000, 8_000, 400, 40_000),
+    (272_001, 16_000, 800, 60_000),
+])
+def test_astra_standard_usage_includes_cache_reads_and_writes(inputs, input_rate, cache_rate, output_rate):
+    assert MODEL == "gpt-6.3-astra"
+    usage = agent_usage.response_usage({"usage": {
+        "input_tokens": inputs, "output_tokens": 3,
+        "input_tokens_details": {"cached_tokens": 10, "cache_write_tokens": 6,
+                                 "cache_write_tokens_details": {"ttl_12h_tokens": 2}},
+    }})
+    # Four 30-minute writes and two 12-hour writes each cost five input tokens in total.
+    assert usage["cost_nanodollars"] == (inputs - 16 + 5 + 5) * input_rate + 10 * cache_rate + 3 * output_rate
+
+
 def test_calendar_month_and_shared_reservations(monkeypatch):
     platform, user, ledger = account()
     old = datetime.fromisoformat("2027-03-01T04:59:59+00:00").timestamp()
@@ -44,12 +59,12 @@ def test_calendar_month_and_shared_reservations(monkeypatch):
     first = ledger.reserve(build, MODEL, 1_000, 24_000, web_search=False)
     assert first is not None
     assert first.month_ref.id == feb.id
-    assert first.max_output_tokens == 9_750
+    assert first.max_output_tokens == 2_250
     with pytest.raises(agent_usage.BudgetExceeded, match="March 1 at midnight ET"):
         ledger.reserve(personal, MODEL, 1, 100, web_search=False)
-    ledger.settle(first, response={"id": "one", "usage": {"input_tokens": 1_000, "output_tokens": 9_750}})
-    ledger.settle(first, response={"id": "one", "usage": {"input_tokens": 1_000, "output_tokens": 9_750}})
-    assert store.raw_get(feb)["spent_nanodollars"] == agent_usage.CAP - 500_000
+    ledger.settle(first, response={"id": "one", "usage": {"input_tokens": 1_000, "output_tokens": 2_250}})
+    ledger.settle(first, response={"id": "one", "usage": {"input_tokens": 1_000, "output_tokens": 2_250}})
+    assert store.raw_get(feb)["spent_nanodollars"] == agent_usage.CAP - 2_000_000
     retained = ledger.reserve(personal, MODEL, 1, 100, web_search=False)
     ledger.settle(retained)  # A lost response might still be billed.
     with pytest.raises(agent_usage.BudgetExceeded):
@@ -111,7 +126,7 @@ def test_alert_over_threshold_is_retried_and_deduplicated(tmp_path, monkeypatch)
         LinkedAccount(kind="apple", identifier="private-apple", linked_at=owner.created_at),
     )))
     month_ref = store.ref(agent_usage.MONTHS, f"{user}/{month}")
-    store.raw_put(month_ref, {"user_id": user, "month": month, "spent_nanodollars": agent_usage.ALERT - 10_000,
+    store.raw_put(month_ref, {"user_id": user, "month": month, "spent_nanodollars": agent_usage.ALERT - 40_000,
                              "reserved_nanodollars": 0, "input_tokens": 0, "output_tokens": 0,
                              "alert": {"spent_nanodollars": 10 * agent_usage.DOLLAR + 1},
                              "alert_pending": False})
@@ -179,7 +194,7 @@ def test_trusted_accounts_keep_accounting_without_budget_or_alerts(owner_pin):
     assert booking.max_output_tokens == 24_000
     ledger.settle(booking, response={"id": "resp", "usage": {"input_tokens": 1_000, "output_tokens": 100}})
     summary = ledger.inspect(user_id, month, 50, None)
-    assert summary["summary"]["spent_nanodollars"] == agent_usage.CAP + 3_000_000
+    assert summary["summary"]["spent_nanodollars"] == agent_usage.CAP + 12_000_000
     assert "alert" not in summary["summary"] and summary["items"][0]["budget_exempt"] is True
 
 
@@ -232,7 +247,7 @@ def test_alert_counts_a_response_settled_after_account_merge(already_alerted):
 
     source_month = store.raw_get(booking.month_ref)
     assert source_month["reserved_nanodollars"] == 0
-    assert source_month["spent_nanodollars"] == source_spent + 10_000
+    assert source_month["spent_nanodollars"] == source_spent + 40_000
     assert "alert" not in source_month
     survivor_month = store.raw_get(survivor_ref)
     assert survivor_month["alert_pending"] is not already_alerted
@@ -240,7 +255,7 @@ def test_alert_counts_a_response_settled_after_account_merge(already_alerted):
     if already_alerted:
         assert alert == original_alert
     else:
-        assert alert["spent_nanodollars"] == agent_usage.ALERT + 10_000
+        assert alert["spent_nanodollars"] == agent_usage.ALERT + 40_000
         assert alert["reference"] == "report-in-flight"
         assert (alert["feature"], alert["activity"]) == ("feedback", "review")
         assert "Display name: Surviving player" in alert["account_details"]
@@ -328,8 +343,7 @@ def test_report_attribution_and_trusted_session_is_bound_to_report_version(monke
 def test_block_alerts_include_holds_below_spend_threshold_and_skip_optional_search():
     _, user, ledger = account()
     ctx = ledger.context(user, "feedback", "ref", "trusted review")
-    for _ in range(4):
-        ledger.settle(ledger.reserve(ctx, MODEL, 0, 24000, web_search=True))
+    ledger.settle(ledger.reserve(ctx, MODEL, 0, 24000, web_search=True))
     mail = Mock()
     client = Mock()
     client.post.return_value.json.return_value = {"input_tokens": 1000}
@@ -350,7 +364,7 @@ def test_block_alerts_include_holds_below_spend_threshold_and_skip_optional_sear
     first, retry = mail.send_message.call_args_list
     assert first == retry and first.kwargs["dedupe"].startswith("agent-block/")
     assert "blocked" in first.args[1] and "$40" in first.args[1]
-    assert "$38.36" in first.args[2] and "$0.00" in first.args[2] and "ref" in first.args[2]
+    assert "$38.33" in first.args[2] and "$0.00" in first.args[2] and "ref" in first.args[2]
 
 
 @pytest.mark.parametrize("retry", [False, True])
@@ -360,7 +374,7 @@ def test_first_block_after_merge_is_visible_at_the_alert_link_and_survives_relea
     assert isinstance(store, QueryStore)
     store.raw_put(store.collection("meta").document("account_lookups"), {"ready": True})
     context = ledger.context(source, "feedback", "report", "trusted review")
-    holds = [ledger.reserve(context, MODEL, 0, 24000, web_search=True) for _ in range(4)]
+    hold = ledger.reserve(context, MODEL, 0, 24000, web_search=True)
     survivor = platform.create_user(display_name="Survivor")
     platform.merge_users(caller_id=source, from_user_id=source, into_user_id=survivor.id,
                          into_password=survivor.password)
@@ -375,8 +389,7 @@ def test_first_block_after_merge_is_visible_at_the_alert_link_and_survives_relea
         mail.send_message.side_effect = [RuntimeError("outbox offline"), None]
         with pytest.raises(RuntimeError):
             ledger.send_alerts(mail, "owner@example.test")
-        for hold in holds:
-            ledger.settle(hold, rejected=True)
+        ledger.settle(hold, rejected=True)
         ledger.settle(ledger.reserve(merged, MODEL, 0, 24000, web_search=True), rejected=True)
     ledger.send_alerts(mail, "owner@example.test")
     ledger.send_alerts(mail, "owner@example.test")
@@ -385,7 +398,7 @@ def test_first_block_after_merge_is_visible_at_the_alert_link_and_survives_relea
     blocked_ref = store.ref(agent_usage.CALLS, blocked["id"])
     assert attempts[0].kwargs["dedupe"] == f"agent-block/{blocked_ref.id}"
     assert f"/admin/agent-usage/{survivor.id}?month={month}" in attempts[0].args[2]
-    assert "$38.36" in attempts[0].args[2] and "new-report" in attempts[0].args[2]
+    assert "$38.33" in attempts[0].args[2] and "new-report" in attempts[0].args[2]
     assert store.raw_get(blocked_ref)["alert_pending"] is False
 
 
@@ -403,7 +416,7 @@ def test_background_checks_never_consume_reporter_budget_even_when_unconfirmed()
                   response={"usage": {"input_tokens": 1000, "output_tokens": 100}})
     summary = store.raw_get(ref)
     assert summary["spent_nanodollars"] == 0 and summary["reserved_nanodollars"] == agent_usage.CAP
-    assert summary["platform_spent_nanodollars"] == 3_000_000
+    assert summary["platform_spent_nanodollars"] == 12_000_000
     mail = Mock()
     ledger.send_alerts(mail, "owner@example.test")
     mail.send_message.assert_not_called()
@@ -418,7 +431,7 @@ def test_verification_credit_is_atomic_scoped_and_idempotent():
     month = agent_usage.month_at(time.time())
     ctx = ledger.context(user, "feedback", "report", "trusted review")
     ledger.settle(ledger.reserve(ctx, MODEL, 0, 24000, web_search=True))
-    ledger.settle(ledger.reserve(ctx, MODEL, 0, 24000, web_search=True),
+    ledger.settle(ledger.reserve(ctx, MODEL, 1000, 24000, web_search=False),
                   response={"usage": {"input_tokens": 1000, "output_tokens": 100}})
     before = ledger.inspect(user, month, 50, None)
     ids = [c["id"] for c in before["items"]]
@@ -431,4 +444,4 @@ def test_verification_credit_is_atomic_scoped_and_idempotent():
     after = ledger.inspect(user, month, 50, None)
     assert all(c["platform_paid"] for c in after["items"])
     assert after["summary"]["reserved_nanodollars"] == after["summary"]["spent_nanodollars"] == 0
-    assert after["summary"]["platform_spent_nanodollars"] == 3_000_000
+    assert after["summary"]["platform_spent_nanodollars"] == 12_000_000

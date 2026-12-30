@@ -13,9 +13,8 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT.parents[1]))
 from agent_content import prompt as agent_text, require_reference
 from build_policy import CompactedReview, is_compaction
-from game_builder_codex import CodexFrameError, CodexTimeout, Session
+from game_builder_codex import MODEL, CodexFrameError, CodexTimeout, Session
 
-MODEL = "gpt-6.2-sol"
 POLICY = "ops/bug-reports/report-instructions.md"
 
 
