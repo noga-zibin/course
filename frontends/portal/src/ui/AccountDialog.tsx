@@ -85,7 +85,7 @@ function AccountPortrait({picture,baseUrl}:{picture?:string;baseUrl:string}) {
 }
 
 export function AccountDialog({visible,onClose,required=false,verifiedOnly=false,loginError,children}: {children?:React.ReactNode;visible:boolean;onClose:()=>void;required?:boolean;verifiedOnly?:boolean;loginError?:string|null}) {
-  const {width}=useWindowDimensions();
+  const {width,height}=useWindowDimensions();
   const narrowProfile=width<360;
   const {p,openPlayerUrl}=useApp(), t=(key:string,fallback:string)=>text(p,key,fallback);
   const compactLanguages=width<600;
@@ -507,6 +507,7 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
   // Keep the same native modal open when logout switches it to required login.
   return <Dialog key={Platform.OS==='web'&&required?'required-login':'account'} visible={visible} instant={required} onShow={()=>setShown(true)} scrollRef={loginScroll}
     webPage={loginPage} webScrollCue={!!p.account}
+    compact={Platform.OS==='web'&&required&&width<600&&height<800}
     beforeBody={loginPage ? <div data-testid="login-actions" style={{width:'100%',maxWidth:400,margin:'0 auto',display:'grid',gap:10,gridTemplateColumns:'minmax(0,1fr)'}}>
       {languageSelector}
       {loginMethods}

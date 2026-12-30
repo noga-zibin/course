@@ -183,6 +183,7 @@ test('choosing a login method on a phone brings its fields and actions into view
       await alternatives.click();
       await expect(login.getByRole('textbox')).toHaveCount(0);
       await expect(choices).toHaveCount(8);
+      await expect(login.getByRole('button',{name:'Community rules',exact:true})).toBeInViewport({ratio:1});
     }
   } finally {
     releaseSite();
@@ -213,6 +214,7 @@ test('a wrong code shows the correction beside the phone-sized login form',async
   await code.fill('222222');
   await expect(error).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Verify',exact:true})).toBeInViewport({ratio:1});
+  await expect(page.getByRole('button',{name:'Community rules',exact:true})).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('wrong-code-corrected.png')});
   await expect(emailOption).toHaveCount(0);
   await page.getByRole('button',{name:'Try a different login method',exact:true}).click();
