@@ -241,6 +241,7 @@ def test_held_chat_frame_requires_an_explicit_request_for_each_sample(tmp_path, 
     import subprocess
 
     spec = spec_from_file_location("checkpoints", ROOT / "scripts/chat-visual/ios/capture-checkpoints.py")
+    assert spec is not None and spec.loader is not None
     host = module_from_spec(spec)
     spec.loader.exec_module(host)
     stage = "06-video-viewer"
@@ -612,6 +613,7 @@ def test_android_tablet_controls_must_be_below_the_composer(width, height):
 
 def test_android_invite_error_requires_complete_footer_above_keyboard():
     module = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
+    assert module is not None and module.loader is not None
     notice = module_from_spec(module)
     module.loader.exec_module(notice)
     image = Image.new("RGB", (1179, 2556), "#141b27")
