@@ -1438,6 +1438,8 @@ test('bundled public-state game is playable offline without handoffs, persists, 
   await outcome.scrollIntoViewIfNeeded();
   await expect(outcome).toBeInViewport({ratio:1});
   await ensureMatchDetailsClosed(page);await page.getByRole('button',{name:'Previous move',exact:true}).click().then(()=>expectPaintedMarks(page,4));await expect(page.getByTestId('history-status')).toHaveText('Move 4 of 5');
+  await expect(page.getByTestId('history-status')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('bundled-offline-previous-move.png')});
   await page.getByRole('button',{name:'Play history',exact:true}).click().then(()=>expectPaintedMarks(page,5));await expect(page.getByTestId('history-status')).toHaveCount(0);await ensureMatchDetailsOpen(page);await expect(outcome).toHaveText('Player 1 won');await ensureMatchDetailsClosed(page);await expect(page.getByRole('button',{name:'Play history',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Go to end',exact:true})).toHaveCount(0);
   await page.screenshot({path:info.outputPath('bundled-offline-finished-replay.png')});

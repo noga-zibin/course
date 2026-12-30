@@ -681,7 +681,7 @@ test('match menu opens inbox and account while the bug form opens from the heade
 test('game details and browsing share the left drawer without a full-screen button',async({page,request},info)=>{
   await stubEmptyInbox(page);
   const name=uniqueName('Navigation game'),id=await createGame(request,name);
-  const player=await createUser(request,uniqueName('Navigation player'));
+  const player=await createUserWithFixedAvatar(request,'Navigation player 1234567890123-1234567890123');
   await loginAs(page,player);
   await stubAccountCatalog(page.context());
   for(const width of [320,390,1440]){
@@ -728,6 +728,7 @@ test('game details and browsing share the left drawer without a full-screen butt
     }
     if(width<1440){
       await showFully(page.getByRole('dialog').getByRole('button',{name:'Request account deletion',exact:true}));
+      await page.screenshot({path:info.outputPath(`drawer-account-deletion-${width}.png`)});
       const previews=page.getByRole('switch',{name:'Show message previews',exact:true});
       await showFully(previews);
       await expect(page.getByText('Show message previews',{exact:true})).toBeInViewport({ratio:1});

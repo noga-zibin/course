@@ -424,7 +424,7 @@ test('a late report success preserves a newer reopened draft',async({page,reques
   await page.screenshot({path:info.outputPath('cleared-sent-draft.png')});
 });
 
-test('fast draft edits survive an account visit and reopening from the header without sending',async({page,request})=>{
+test('fast draft edits survive an account visit and reopening from the header without sending',async({page,request},info)=>{
   await loginAs(page,await createUser(request,'Report player with a long display name'));
   let sent=0;page.on('request',request=>{if(request.method()==='POST'&&new URL(request.url()).pathname==='/bug-reports')sent++;});
   await stubAccountCatalog(page.context());
@@ -450,6 +450,8 @@ test('fast draft edits survive an account visit and reopening from the header wi
   await page.getByRole('button',{name:label,exact:true}).click();await expect(input).toHaveValue(draft);
   await input.click();await input.press('ControlOrMeta+End');await input.pressSequentially(' Still here.',{delay:0});
   await expect(input).toHaveValue(draft+' Still here.');await expect(input).toBeFocused();expect(sent).toBe(0);
+  await expect(input).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('report-reopened-and-edited.png')});
 });
 
 test('captures the match and header before opening and sends real screenshot with recent diagnostics',async({page,request},info)=>{

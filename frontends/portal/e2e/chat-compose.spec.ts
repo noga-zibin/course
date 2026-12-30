@@ -577,7 +577,12 @@ test('chat rows show last activity, own checks, unread count and mute state',asy
   title='Name from another device';
   await expect(groupName).toHaveValue(title,{timeout:20000});
   await expect(saveName).toBeDisabled();
+  await expect(groupName).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('group-name-from-another-device.png')});
   await groupName.fill('Friday games');
+  await expect(saveName).toBeEnabled();
+  await expect(saveName).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('group-rename-draft.png')});
   await saveName.click();
   await expect(page.getByRole('heading',{name:'Friday games',exact:true})).toBeVisible();
   await page.screenshot({path:info.outputPath('group-renamed.png')});

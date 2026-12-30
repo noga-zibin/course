@@ -111,19 +111,22 @@ test('Almost there opens a new multiplayer match from recent games', async ({pag
   const history = await request.post(`/users/me/recent-games/${gameId}`, {headers: headers(user)});
   expect(history.ok()).toBeTruthy();
   await loginAs(page, user);
-  await page.goto('/portal#record');
-  await expect(page.getByTestId('page-title')).toHaveText('Achievements');
   const play = page.getByTestId('achievement-play');
+  await page.goto('/portal#record').then(() => play.waitFor());
+  await expect(page.getByTestId('page-title')).toHaveText('Achievements');
   await expect(play).toHaveAccessibleName('Play');
   await showFully(play);
   await page.screenshot({path:info.outputPath('almost-there-play.png')});
   const started = page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/matches/random-opponent');
-  await play.click();
+  const opening = page.getByTestId('game-stage').getByRole('button', {name: 'Cell 1', exact: true});
+  await play.click().then(() => expect(opening).toBeVisible());
   const response = await started;
   expect(response.ok(), await response.text()).toBeTruthy();
   expect(await response.json()).toMatchObject({game_id:gameId, match_kind:'multiplayer', bet_per_player:0});
   await expect(page).toHaveURL(/\/match\/[a-z]+$/);
   await expectPaintedMarks(page, 0);
+  await expect(opening).toBeInViewport({ratio: 1});
+  await page.screenshot({path:info.outputPath('almost-there-multiplayer.png')});
 });
 
 test('the streak Play shortcut starts a real match and the next move counts', async ({page, request}, info) => {
