@@ -19,6 +19,8 @@ import { animateLastMove, moveTracks, trackPosition, type MoveTrack } from './mo
 import { animateSceneUpdate, sceneTracks, sceneTransform, type SceneTrack } from './sceneAnimations';
 import {TabletopGraphic} from './TabletopGraphic';
 import {compileTimeline,inferredGroupTracks, pathsTimeline} from './composition';
+import {selectionDestinations,selectionPickup,selectionSources,type DragSelection,type SelectionSource} from './dragSelection';
+import {closestTarget} from './interactions';
 import {dragPosition,pieceGrabOffset} from './dragPosition';
 import {projectCanvas,scenePoint} from './boardInputGeometry';
 import {useBoardInput,type BoardInputResult} from './BoardInput';
@@ -50,6 +52,7 @@ export type GameRendererProps = {
   omitPieceId?: string;
   pendingTurnLabelId?: string;
   boardPresentation?: {
+    dragSelection?: DragSelection;
     visibleBoard?: (board: Board) => boolean;
     presentScene: (scene: Scene, message: StateMessage, previousScene?: Scene, previousMessage?: StateMessage | null) => Scene;
     pieceTypeOverrides?: Record<string, Partial<PieceType>>;
@@ -112,6 +115,7 @@ export function GameRenderer(props: GameRendererProps) {
 
 type Camera = {zoom: number; x: number; y: number};
 type Gesture = {
+  selection?:SelectionSource;
   centered?:boolean;
   first: Point; last: Point; camera: Camera; piece?: string; target?: string; moved: boolean;
   kind: 'press' | 'pan' | 'pinch'; distance?: number; anchor?: Point; touch: boolean;
@@ -126,7 +130,7 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
-  const [drag, setDragState] = useState<{id: string; at: Point; target?: string} | null>(null);
+  const [drag, setDragState] = useState<{id: string; at: Point; target?: string; selection?:SelectionSource} | null>(null);
   const dragFrames=useMemo(()=>createDragFrames<Point>('game_piece'),[]);
   const setDrag = (value: typeof drag) => setDragState(old=>
     old?.id===value?.id&&old?.target===value?.target&&old?.at.x===value?.at.x&&old?.at.y===value?.at.y ? old : value);
@@ -145,6 +149,7 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
   const sceneRef = useRef<Scene>({}), queue = useRef(Promise.resolve());
   const pendingSubmission = useRef<number | null>(null);
   const movePulses = useRef<{moveCount:number;pieces:Map<string,string>}|null>(null);
+  const lastTap=useRef<string|undefined>(undefined);
   const lastResponse = useRef<PresentationResult | null>(null);
   const lastTimelineKey = useRef<string | undefined>(undefined);
   const animationKeys = useRef(new Map<string,string>());
@@ -176,6 +181,8 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
   const current = useRef({camera,view,width,height,bounds,display,selected,preview,reducedMotion,framed,frameHeight,fill,windowHeight:dimensions.height});
   current.current={camera,view,width,height,bounds,display,selected,preview,reducedMotion,framed,frameHeight,fill,windowHeight:dimensions.height};
   const active = canMove(latest.current,sent.current) && renderedRevision.current === revision.current && !busy && !motionBusy;
+  const dragSelection=boardPresentation?.dragSelection;
+  const sources=useMemo(()=>selectionSources(spec,display.scene,dragSelection),[spec,display.scene,dragSelection]);
   // Preserve the painted turn while a batch presents computer moves.
   const inputPending = ready && !error && canMove(message) && canMove(lastPaint.current) && !active;
   useLayoutEffect(()=>{onInputPendingChange?.(inputPending);},[inputPending,onInputPendingChange]);
@@ -269,9 +276,9 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
     return()=>window.removeEventListener('keydown',cancel,true);
   },[]);
 
-  const apply = useCallback(async (input: StateMessage | {type:'ui_event';event:UIEvent;state_changed:StateMessage|null}, atRevision: number, stateChange: boolean, queuedAt?:number, localOnly = false) => {
+  const apply = useCallback(async (input: StateMessage | {type:'ui_event';event:UIEvent;state_changed:StateMessage|null}, atRevision: number, stateChange: boolean, queuedAt?:number, localOnly = false, initialLocal=local.current) => {
     const started=performance.now();
-    const prepared = await runPreparedPresentation(spec,input,local.current,()=>
+    const prepared = await runPreparedPresentation(spec,input,initialLocal,()=>
       alive.current && atRevision === revision.current,report);
     if (!prepared || !alive.current || atRevision !== revision.current) return;
     const {result,resolved} = prepared;
@@ -364,6 +371,7 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
     local.current = result.local_state === undefined ? null : copy(result.local_state);
     const revisionChanged=renderedRevision.current!==atRevision;
     renderedRevision.current=atRevision;
+    lastTap.current=input.type==='ui_event'&&input.event.type==='tap'?input.event.id:undefined;
     lastResponse.current=result;
     const inferGroups=Boolean(animate && !explicit && animations===null && groupScene && previous);
     if (inferGroups) tracks=inferredGroupTracks(spec,previous!.scene,raw);
@@ -616,8 +624,56 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
     else dispatch({type:'tap',id:target.id});
   }
 
-  const actions = useRef({boardPoint,setSafeCamera,zoomAt,zoomTo,activatePiece,activateTarget,dispatch,transform,select,showPreview});
-  actions.current={boardPoint,setSafeCamera,zoomAt,zoomTo,activatePiece,activateTarget,dispatch,transform,select,showPreview};
+  // Evaluate selection in isolation. Only a release on one of the resulting
+  // destinations may commit local state or send a move. A fast release can
+  // await the same preview even before its destination hints have painted.
+  const prepareSelection=useCallback(async(source:SelectionSource)=>{
+    const message=latest.current,response=lastResponse.current,atRevision=revision.current;
+    const event:UIEvent={type:'tap',id:source.tap};
+    const current=()=>alive.current&&revision.current===atRevision&&renderedRevision.current===atRevision&&
+      response===lastResponse.current&&message===latest.current&&Date.now()>=motionUntil.current&&
+      eventAllowed(sceneRef.current,event,message,sent.current);
+    if(!dragSelection||!message||!current())return;
+    const options=(scene:Scene,initialLocal:Json)=>({
+      current,scene,initialLocal,targets:selectionDestinations(spec,scene,dragSelection,source),
+    });
+    if(lastTap.current===source.tap){
+      const selected=options(sceneRef.current,local.current);
+      if(selected.targets.length)return selected;
+    }
+    const prepared=await runPreparedPresentation(spec,{type:'ui_event',event,state_changed:message},
+      local.current,current,()=>{});
+    if(!prepared||!current()||prepared.result.make_move!==undefined)return;
+    const scene=boardPresentation!.presentScene(prepared.resolved,message,sceneRef.current,lastPaint.current);
+    return options(scene,prepared.result.local_state??null);
+  },[spec,dragSelection,boardPresentation]);
+  const selectionCache=useRef<{tap:string;response:PresentationResult|null;revision:number;
+    preview:ReturnType<typeof prepareSelection>}|null>(null);
+  const previewSelection=useCallback((source:SelectionSource)=>{
+    const cached=selectionCache.current;
+    if(cached&&cached.tap===source.tap&&cached.response===lastResponse.current&&cached.revision===revision.current)
+      return cached.preview;
+    const preview=prepareSelection(source);
+    selectionCache.current={tap:source.tap,response:lastResponse.current,revision:revision.current,preview};
+    return preview;
+  },[prepareSelection]);
+  function releaseSelection(source:SelectionSource,at:Point){
+    const atRevision=revision.current,queuedAt=performance.now(),preview=previewSelection(source);
+    if(soundEnabledRef.current)unlockGameSounds();
+    const submitted=queue.current.catch(()=>{}).then(async()=>{
+      const next=await preview;
+      if(!next?.current())return;
+      const event=closestTarget(next.targets,at)?.event;
+      if(!event||!eventAllowed(next.scene,event,latest.current,sent.current))return;
+      select(null);showPreview(null);
+      return apply({type:'ui_event',event,state_changed:latest.current},atRevision,false,queuedAt,false,next.initialLocal);
+    }).catch(report);
+    queue.current=submitted.then(()=>{});
+    return submitted;
+  }
+
+  const actions = useRef({sources,releaseSelection,boardPoint,setSafeCamera,zoomAt,zoomTo,activatePiece,activateTarget,dispatch,transform,select,showPreview});
+  actions.current={sources,releaseSelection,boardPoint,setSafeCamera,zoomAt,zoomTo,activatePiece,activateTarget,dispatch,transform,select,showPreview};
   useEffect(()=>{
     if(Platform.OS!=='web'||!cameraEnabled)return;
     const node=canvas.current as unknown as HTMLElement | null;
@@ -715,9 +771,11 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
         node?.closest?.('[role="button"]')?.focus?.();
       }
       const c=current.current,{scaleX,scaleY}=projectCanvas(c.width,c.height,c.view,c.fill);
-      const center=piece?position(spec,piece):point;
+      const selection=piece?.move_targets?.length?undefined:selectionPickup(actions.current.sources,piece?.id,target?.id);
+      const artwork=selection?scene.pieces?.find(p=>p.id===selection.artwork):piece;
+      const center=artwork?position(spec,artwork):point;
       const native=e as unknown as {pointerType?:string;type?:string};
-      gesture.current={kind:'press',first:at,last:at,camera:current.current.camera,piece:piece?.id,target:target?.id,moved:false,
+      gesture.current={kind:'press',selection,first:at,last:at,camera:current.current.camera,piece:piece?.id,target:target?.id,moved:false,
         grab:pieceGrabOffset(center,point,scaleX,scaleY,pickup?.centered),centered:pickup?.centered,
         toolbarPiece:selectedRef.current,toolbarPreview:previewRef.current,
         touch:Platform.OS!=='web'||native.pointerType==='touch'||native.type?.startsWith('touch')===true};
@@ -754,7 +812,14 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
       if(Math.hypot(dx,dy)>7)g.moved=true;
       g.last=at;
       const piece=sceneRef.current.pieces?.find(p=>p.id===g.piece);
-      if(piece?.move_targets?.length&&g.moved&&canMove(latest.current,sent.current)){
+      if(g.selection&&g.moved&&canMove(latest.current,sent.current)){
+        const selection=g.selection;
+        dragFrames.move(at,next=>{
+          if(gesture.current!==g||g.kind!=='press')return;
+          const held={x:next.x+g.grab.x,y:next.y+g.grab.y};
+          setDrag({id:selection.artwork,at:actions.current.boardPoint(held,false),selection});
+        });
+      }else if(piece?.move_targets?.length&&g.moved&&canMove(latest.current,sent.current)){
         if(selectedRef.current!==piece.id)actions.current.select(piece.id);
         dragFrames.move(at,next=>{
           if(gesture.current!==g||g.kind!=='press')return;
@@ -779,6 +844,11 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
       if(g.moved){
         const held=current.current;
         const released=at.x>=0&&at.x<=held.width&&at.y>=0&&at.y<=held.height;
+        if(g.selection){
+          setDrag(null);
+          if(released)actions.current.releaseSelection(g.selection,point);
+          return;
+        }
         // Resolve release using the same touch priority as the drag preview.
         const target=released&&piece?.move_targets?.length?projectDrag(at,g,piece,true).target:undefined;
         if(target&&piece)actions.current.dispatch({type:'drop',id:piece.id,piece_id:piece.id,target_id:target});
@@ -835,6 +905,7 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
     }
     if(Date.now()<motionUntil.current||!canMove(latest.current,sent.current))return;
     const scene=sceneRef.current;
+    if(result.kind==='selection')return releaseSelection(result.source,result.at);
     if(result.kind==='drop'){
       select(null);showPreview(null);
       if(result.target)return dispatch({type:'drop',id:result.piece,piece_id:result.piece,target_id:result.target});
@@ -867,10 +938,18 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
   const boardInput=useBoardInput({
     spec,scene:display.scene,order:painting.order,revision:revision.current,presentedRevision:renderedRevision.current,moveCount:lastPaint.current?.move_count,active,selected,
     lastMoveWasOwn:lastPaint.current?.my_player_index!=null&&lastPaint.current.my_player_index===lastPaint.current.last_move_player_index,
-    selectionRequired:showDestinationsAfterSelection,width,height,view,bounds,camera,fill,cameraEnabled,
+    sources,selectionRequired:showDestinationsAfterSelection,width,height,view,bounds,camera,fill,cameraEnabled,
     onResult:finishBoardInput,onCamera:setSafeCamera,renderHeld,renderPreview,
     renderDestination:(target,accessible)=><TargetGraphic target={target} spec={spec} enabled selected={preview===target.id} onPress={accessible?pressTarget:undefined}/>,
   });
+  const heldSelection=drag?.selection??boardInput.selection;
+  const [hints,setHints]=useState<Awaited<ReturnType<typeof prepareSelection>>>();
+  useEffect(()=>{
+    if(!heldSelection){setHints(undefined);return;}
+    let cancelled=false;
+    void previewSelection(heldSelection).then(result=>{if(!cancelled&&result?.current())setHints(result);}).catch(report);
+    return ()=>{cancelled=true;};
+  },[heldSelection,previewSelection,report]);
   const heldId=drag?.id??boardInput.heldId;
   const targetSource=heldId?display.scene.pieces?.find(piece=>piece.id===heldId):selectedPiece;
   const hidePieceOutlines=!!heldId&&!outlineHeldPiece;
@@ -910,6 +989,7 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
     }
     return {ids,lower,upper};
   },[painting,spec]);
+  const artworkIds=useMemo(()=>new Set(sources?.map(source=>source.artwork)),[sources]);
   const secondaryTouchIds=useMemo(()=>new Set(active
     ? display.scene.pieces?.flatMap(piece=>piece.move_source_pieces??[]) : []),[active,display.scene]);
   const pieceLayers=useMemo(()=>{
@@ -920,12 +1000,12 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
         spec={spec} {...item.options} serial={display.serial} enabled={active&&!item.ghost} selected={item.piece.selected||rootId===selected}
         started={display.started} concealed={rootId===draggedId} onPress={pressPiece} hideOutline={hidePieceOutlines}
         artworkRef={templates.ids.get(item.piece)} outlineWidth={boardPresentation?.activeOutlineWidth}
-        secondaryTouch={!item.ghost&&secondaryTouchIds.has(item.piece.id)}/>;
-      (item.z<=STATIC_PIECE_Z_MAX?lower:upper).push(!item.ghost&&pieceActions(item.piece).length&&boardInput.wrapPiece?
+        secondaryTouch={!item.ghost&&(artworkIds.has(rootId)||secondaryTouchIds.has(item.piece.id))}/>;
+      (item.z<=STATIC_PIECE_Z_MAX?lower:upper).push(!item.ghost&&(artworkIds.has(rootId)||pieceActions(item.piece).length)&&boardInput.wrapPiece?
         boardInput.wrapPiece(graphic,rootId):graphic);
     }
     return {lower,upper};
-  },[painting,spec,display.serial,display.started,active,selected,draggedId,hidePieceOutlines,boardInput.wrapPiece,pressPiece,templates,boardPresentation,secondaryTouchIds]);
+  },[painting,spec,display.serial,display.started,active,selected,draggedId,hidePieceOutlines,boardInput.wrapPiece,pressPiece,templates,boardPresentation,secondaryTouchIds,artworkIds]);
   function draggedPosition(piece:Piece): Point {
     const root=display.scene.pieces!.find(p=>p.id===drag!.id)!;
     const center=position(spec,root), at=position(spec,piece);
@@ -946,7 +1026,7 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
   };
   const webProps: Record<string, unknown>=Platform.OS==='web'?{onKeyDown:keyboard}:{};
 
-  const canvasWebStyle=Platform.OS==='web'&&(fullscreen||framed||camera.zoom>1)?{...styles.canvas,touchAction:'none'}:undefined;
+  const canvasWebStyle=Platform.OS==='web'&&(sources?.length||fullscreen||framed||camera.zoom>1)?{...styles.canvas,touchAction:'none'}:undefined;
   const svgFrame={width:'100%' as const,height:'100%' as const,preserveAspectRatio:fill?'none':undefined,
     viewBox:`${view.x} ${view.y} ${view.width} ${view.height}`};
   const nativeLayers=Platform.OS==='ios'||Platform.OS==='android';
@@ -973,6 +1053,11 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
       return sceneLabel(label,playerText(label.text),fontOf(spec));
     }),
     ...pieceLayers.upper,
+    ...(heldSelection&&hints?.current()?hints.targets.map(({id,center,box})=>{
+      const r=Math.min(box.width,box.height)*.24;
+      return <Circle key={`hint:${id}`} pointerEvents="none" cx={center.x} cy={center.y} r={r}
+        fill="#143529" fillOpacity={.45} stroke="#cbff80" strokeWidth={Math.max(2,r*.22)}/>;
+    }):[]),
     ...(drag?display.scene.pieces?.filter(piece=>!piece.hidden && (piece.parent??piece.id)===drag.id)||[]:[]).map(piece=><PieceGraphic key={`drag:${piece.id}`} piece={{...piece,hand:undefined,position:draggedPosition(piece)}} spec={spec} animate={false} serial={display.serial} enabled={false} selected={outlineHeldPiece} dragged/>),
   ];
   const boardCanvas=<View ref={canvas} collapsable={false} focusable style={[styles.canvas,framed?{flex:1,minHeight:0}:{height},canvasWebStyle]} {...webProps} {...(!boardInput.wrapCanvas&&responders.panHandlers)}

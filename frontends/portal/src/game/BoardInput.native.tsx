@@ -5,6 +5,7 @@ import {scheduleOnRN,scheduleOnUI} from 'react-native-worklets';
 import {Platform,StyleSheet,View} from 'react-native';
 import Svg,{G,Path,type GProps} from 'react-native-svg';
 import {recordDiagnosticEvent} from '../core/diagnostics';
+import {selectionPickup,type SelectionSource} from './dragSelection';
 import {pieceGrabOffset} from './dragPosition';
 import {boardHit,boardInputGeometry,projectCanvas,projectPiece,scenePoint,tapChoice,type BoardCamera,type BoardRect,type InputTarget,type Projection} from './boardInputGeometry';
 import type {BoardInput,BoardInputProps,BoardInputResult} from './BoardInput';
@@ -19,7 +20,7 @@ type Trace={down:number;continued:boolean;start:number;last:number;inputs:number
 type Gesture={
   epoch:number; token:number; first:Point; down:number;continued:boolean;canvas:Projection; camera:BoardCamera;
   hit:ReturnType<typeof boardHit>; source:string|null; selected:string|null; grab:Point; touch:boolean; moved:boolean;
-  claimsTouch:boolean; pinch?:{distance:number;anchor:Point};
+  selection?:SelectionSource; claimsTouch:boolean; pinch?:{distance:number;anchor:Point};
 };
 type Drag={id:string; token:number; x:number; y:number};
 type Origin=Drag & {hidden:boolean};
@@ -130,8 +131,8 @@ export function useBoardInput(props:BoardInputProps):BoardInput {
   const {spec,scene,order,revision,presentedRevision,moveCount,lastMoveWasOwn,active,selected,selectionRequired,width,height,view,bounds,camera,fill,cameraEnabled}=props;
   const latest=useRef(props);
   latest.current=props;
-  const play=useMemo(()=>({geometry:boardInputGeometry(spec,scene,order,android),selectionRequired}),
-    [spec,scene,order,selectionRequired]);
+  const play=useMemo(()=>({sources:props.sources,geometry:boardInputGeometry(spec,scene,order,android),selectionRequired}),
+    [spec,scene,order,selectionRequired,props.sources]);
   const projection=useMemo(()=>projectCanvas(width,height,view,fill),[width,height,view.x,view.y,view.width,view.height,fill]);
   const sprites=useMemo(()=>{
     const pieces=scene.pieces??[],sources=pieces.filter(p=>!p.hidden&&!p.parent&&p.move_targets?.length);
@@ -169,7 +170,7 @@ export function useBoardInput(props:BoardInputProps):BoardInput {
   const pendingDrop=useSharedValue<number|null>(null);
   const nextContact=useSharedValue<{first:Point;down:number;touch:boolean;moveCount:number;width:number;height:number}|null>(null);
   const dropTiming=useRef<{ended:number;received:number;revision:number;token:number}|null>(null);
-  const [lifted,setLifted]=useState<{id:string;token:number;epoch:number}|null>(null);
+  const [lifted,setLifted]=useState<{id:string;token:number;epoch:number;selection?:SelectionSource}|null>(null);
   const epoch=useRef(0);
 
   const surface=useMemo(()=>({width,height,view,bounds,camera,fill}),
@@ -210,8 +211,8 @@ export function useBoardInput(props:BoardInputProps):BoardInput {
   const mounted=useRef(true);
   useLayoutEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
 
-  const reportLift=useCallback((id:string,token:number,atEpoch:number)=>{
-    if(mounted.current&&epoch.current===atEpoch)setLifted({id,token,epoch:atEpoch});
+  const reportLift=useCallback((id:string,token:number,atEpoch:number,selection?:SelectionSource)=>{
+    if(mounted.current&&epoch.current===atEpoch)setLifted({id,token,epoch:atEpoch,selection});
   },[]);
   const finish=useCallback((atEpoch:number,token:number,result:BoardInputResult|undefined,
       trace:Trace|undefined,ended:number)=>{
@@ -268,12 +269,14 @@ export function useBoardInput(props:BoardInputProps):BoardInput {
     const selectedDestination=!!target&&(hit.centered||model.selected!==null&&
       !!model.play.geometry.pieces[model.selected]?.targets.some(item=>item.id===target.id));
     const source=piece?.targets.length&&!selectedDestination?piece.id:model.selected;
+    const selection=piece?.targets.length?undefined:selectionPickup(model.play.sources,piece?.id,target?.id);
+    const artwork=selection?model.play.geometry.pieces[selection.artwork]:piece;
     const claimsTouch=!!(piece||target||area.camera.zoom>1);
     if(!android&&model.play.selectionRequired&&model.selected===null&&piece&&model.directSources.includes(piece.id))
       pressedTargets.value=piece.targets.map(dest=>dest.id);
     gesture.value={epoch:model.epoch,token:++sequence.value,first:{x:first.x,y:first.y},down,continued,canvas,
       camera:area.camera,hit,source,selected:model.selected,touch,moved:false,claimsTouch,
-      grab:pieceGrabOffset(piece?.center??point,point,canvas.scaleX,canvas.scaleY,hit.centered)};
+      selection,grab:pieceGrabOffset(artwork?.center??point,point,canvas.scaleX,canvas.scaleY,hit.centered)};
     feedback.value=target&&(selectedDestination||!piece)?{target,scale:canvas.scale}:
       piece?{...(piece.pressPath&&(!piece.targets.length||android&&model.spriteIds.includes(piece.id))?{piecePath:piece.pressPath}:{piece:piece.id}),scale:canvas.scale}:null;
     glow.value=1;
@@ -341,15 +344,15 @@ export function useBoardInput(props:BoardInputProps):BoardInput {
       if(!at)return;
       const dx=at.x-held.first.x,dy=at.y-held.first.y;
       if(!held.moved&&Math.hypot(dx,dy)<=7)return;
-      const pans=!held.hit.piece&&(!held.hit.target||cameraControls&&initialCamera.zoom>1);
+      const pans=!held.selection&&!held.hit.piece&&(!held.hit.target||cameraControls&&initialCamera.zoom>1);
       if(held.epoch!==model.epoch&&!pans)return;
-      const piece=held.hit.piece;
-      if(piece?.targets.length){
+      const piece=held.selection?model.play.geometry.pieces[held.selection.artwork]:held.hit.piece;
+      if(piece&&(piece.targets.length||held.selection)){
         const now=Date.now(),previous=trace.value,gap=previous?now-previous.last:0;
         if(!held.moved)gesture.value={...held,moved:true};
         trace.value={down:held.down,continued:held.continued,start:previous?.start??now,last:now,inputs:(previous?.inputs??0)+1,
           maxGap:Math.max(previous?.maxGap??0,gap),slowGaps:(previous?.slowGaps??0)+(gap>=34?1:0)};
-        const next=projectPiece(canvas,at,held.grab,piece,held.touch);
+        const next=projectPiece(canvas,at,held.grab,piece,held.touch&&!held.selection);
         const prepared=model.spriteIds.includes(piece.id);
         const position={id:piece.id,token:held.token,x:next.x,y:next.y};
         drag.value=position;
@@ -363,7 +366,7 @@ export function useBoardInput(props:BoardInputProps):BoardInput {
         if(feedback.value?.target?.id!==next.target?.id||!previous)
           feedback.value=next.target?{target:next.target,scale:canvas.scale}:null;
         if(!previous&&(android||held.selected!==null||!model.directSources.includes(piece.id)))
-          scheduleOnRN(reportLift,piece.id,held.token,held.epoch);
+          scheduleOnRN(reportLift,piece.id,held.token,held.epoch,held.selection);
       }else{
         if(!held.moved){gesture.value={...held,moved:true};feedback.value=null;}
         if(cameraEnabled&&pans)
@@ -386,7 +389,10 @@ export function useBoardInput(props:BoardInputProps):BoardInput {
       if(!held.pinch&&at&&held.epoch===model.epoch&&model.active){
         const {canvas,hit,source}=held;
         const moved=held.moved||Math.hypot(at.x-held.first.x,at.y-held.first.y)>7;
-        if(moved&&hit.piece?.targets.length){
+        if(moved&&held.selection){
+          if(at.x>=0&&at.x<=canvas.width&&at.y>=0&&at.y<=canvas.height)
+            result={kind:'selection',source:held.selection,at:scenePoint(canvas,at)};
+        }else if(moved&&hit.piece?.targets.length){
           const projected=at.x>=0&&at.x<=canvas.width&&at.y>=0&&at.y<=canvas.height?
             projectPiece(canvas,at,held.grab,hit.piece,held.touch,true):undefined;
           result={kind:'drop',piece:hit.piece.id,target:projected?.target?.id};
@@ -423,6 +429,7 @@ export function useBoardInput(props:BoardInputProps):BoardInput {
   const selectedTargets=active&&selectionRequired&&!held&&selected!==null&&directSources.includes(selected)
     ?play.geometry.pieces[selected].targets:undefined;
   return {
+    selection:held?.selection,
     heldId:spriteOnly&&!selectionRequired?undefined:held?.id,
     drawsSelectedTargets:!!selectedTargets||Boolean(spriteOnly&&selectionRequired),
     // Reveal the already drawn art on contact. Once selection commits, expose

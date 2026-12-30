@@ -56,7 +56,7 @@ export function boardHit(geometry:Geometry,point:Point,selected:string|null,sele
   const sourceId=hit?.root??secondary;
   const piece=sourceId===undefined?undefined:geometry.pieces[sourceId];
   const source=selected===null?undefined:geometry.pieces[selected];
-  const target=closestTarget(source?.targets??(selectionRequired?[]:geometry.targets),point);
+  const target=closestTarget(source?.targets.length?source.targets:selectionRequired?[]:geometry.targets,point);
   return {piece,target,centered:secondary!==undefined};
 }
 

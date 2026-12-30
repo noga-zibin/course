@@ -1,10 +1,12 @@
 import type {ReactElement, ReactNode} from 'react';
 import type {BoardCamera, BoardRect} from './boardInputGeometry';
-import type {GameSpec, Scene, Target} from './types';
+import type {SelectionSource} from './dragSelection';
+import type {GameSpec, Point, Scene, Target} from './types';
 
 export type BoardInputResult =
   | {kind:'tap';choice?:{kind:'target'|'piece';id:string};source:string|null;selected:string|null;touch:boolean}
   | {kind:'drop';piece:string;target?:string}
+  | {kind:'selection';source:SelectionSource;at:Point}
   | {kind:'clear'};
 
 export type BoardInputProps = {
@@ -18,6 +20,7 @@ export type BoardInputProps = {
   active:boolean;
   selected:string|null;
   selectionRequired:boolean;
+  sources?:SelectionSource[];
   width:number;
   height:number;
   fill:boolean;
@@ -34,6 +37,7 @@ export type BoardInputProps = {
 
 export type BoardInput = {
   heldId?:string;
+  selection?:SelectionSource;
   wrapCanvas?:(canvas:ReactElement)=>ReactElement;
   wrapPiece?:(piece:ReactElement,root:string)=>ReactElement;
   feedback?:ReactNode;

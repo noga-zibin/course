@@ -73,6 +73,61 @@ test('fullscreen fits the board in both orientations and enables pinch zoom for 
   expect((await current.json()).move_count).toBe(0);
 });
 
+test('dragging a tap zone uses its temporary selection only on a legal release',async({page,request})=>{
+  const gameId=await createGame(request,uniqueName('Drag selection'),{
+    matchDisplay:{fit_board:true,drag_selection:{sources:['pick'],artwork:['token'],destinations:['cell_']}},
+  });
+  const host=await createUser(request,'Host'),guest=await createUser(request,'Guest');
+  const headers={'X-User-Id':host.id,'X-User-Password':host.password};
+  const match=await (await request.post('/matches',{headers,data:{game_id:gameId}})).json();
+  const joined=await (await request.post(`/matches/${match.id}/join`,{
+    headers:{'X-User-Id':guest.id,'X-User-Password':guest.password},data:{},
+  })).json();
+  const actor=joined.players.find(player=>player.player_index===joined.turn_of_player_indices[0]);
+  await page.route(url=>[`/matches/${match.id}/game`,`/games/${gameId}`,
+    `/games/${gameId}/versions/${match.game_version}`].includes(url.pathname),async route=>{
+    const response=await route.fetch(),game=await response.json();
+    game.declarative_ui.piece_types.disc={shape:'circle',width:80,height:80};
+    game.declarative_ui.ui_code+=`
+      {
+        const original=gameUI.reduce;
+        gameUI.reduce=function(input,local){
+          const result=original.call(this,input,local);
+          if(result.scene.targets.length!==9)return result;
+          const pick={id:'pick',board:'main',position:{cell:'0'},aria_label:'Pick up'};
+          result.scene.pieces.push({id:'token',type:'disc',board:'main',position:{cell:'0'},actions:[]});
+          if(!local?.selected)delete result.make_move;
+          result.local_state={selected:input.event?.id==='pick'};
+          result.scene.targets=result.local_state.selected?[pick,result.scene.targets[4]]:[pick];
+          return result;
+        };
+      }`;
+    await route.fulfill({response,json:game});
+  });
+  await loginAs(page,actor.user_id===host.id?host:guest);
+  await page.goto(`/portal#match=${match.id}`);
+  const source=page.getByRole('button',{name:'Pick up',exact:true});
+  await expect(source).toBeEnabled();
+  const square=(await source.locator('rect').first().boundingBox())!;
+  const x=square.x+square.width/2,y=square.y+square.height/2;
+  for(const legal of [false,true]){
+    await page.mouse.move(x,y);
+    await page.mouse.down();
+    await page.mouse.move(x+square.width,y+(legal?square.height:0),{steps:6});
+    await expect(page.getByTestId('dragged-piece')).toBeVisible();
+    await expect(page.locator('circle[stroke="#cbff80"]')).toHaveCount(1);
+    await page.mouse.up();
+    await expect(page.getByTestId('dragged-piece')).toHaveCount(0);
+    if(!legal){
+      await expect(page.getByRole('button',{name:'Cell 5',exact:true})).toHaveCount(0);
+      await expect(source).toBeEnabled();
+    }
+  }
+  await expectOpeningMark(page);
+  const saved=await (await request.get(`/matches/${match.id}`,{headers})).json();
+  expect(saved.move_count).toBe(1);
+});
+
 test('match display fits a fixed board and shows only the held piece’s destinations',async({page,request,browserName},info)=>{
   const gameId=await createGame(request,uniqueName('Fit board'),{
     matchDisplay:{fit_board:true,camera_enabled:true,show_destinations:true,hide_labels:true},

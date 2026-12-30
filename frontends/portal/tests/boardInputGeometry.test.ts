@@ -1,3 +1,4 @@
+import {selectionDestinations,selectionPickup,selectionSources} from '../src/game/dragSelection';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {boardHit,boardInputGeometry,projectCanvas,projectPiece,scenePoint,tapChoice} from '../src/game/boardInputGeometry';
@@ -216,4 +217,26 @@ test('secondary pickup uses the actual passive footprint and leaves normal grabs
   ]};
   assert.equal(piecePickup(spec,secondaryOverlap,deep),undefined);
   assert.equal(boardHit(boardInputGeometry(spec,secondaryOverlap,new Map()),deep,null,true).piece,undefined);
+});
+
+test('selection drags use the selected scene and preserve ordinary move targets',()=>{
+  const config={sources:['pick','token'],artwork:['tile'],destinations:['land']};
+  const scene:Scene={pieces:[
+    {id:'tile',type:'token',board:'board',position:{x:20,y:30},actions:[]},
+    {id:'token',type:'token',board:'board',position:{x:90,y:30},actions:['tap']},
+  ],targets:[{id:'pick',board:'board',position:{x:20,y:30}}]};
+  assert.equal(selectionSources(spec,scene),undefined);
+  const sources=selectionSources(spec,scene,config);
+  assert.deepEqual(selectionPickup(sources,undefined,'pick'),{tap:'pick',artwork:'tile'});
+  const source=selectionPickup(sources,'token')!;
+  assert.deepEqual(source,{tap:'token',artwork:'token'});
+  assert.deepEqual(selectionDestinations(spec,scene,config,source),[]);
+  scene.targets!.push({id:'land',board:'board',position:{x:100,y:100}});
+  const after=boardInputGeometry(spec,scene,new Map());
+  assert.equal(boardHit(after,{x:100,y:100},'token',false).target?.id,'land');
+  const events=()=>selectionDestinations(spec,scene,config,source).map(target=>target.event);
+  assert.deepEqual(events(),[{type:'tap',id:'land'}]);
+  scene.pieces![1].move_targets=['land'];
+  assert.equal(selectionPickup(selectionSources(spec,scene,config),'token'),undefined);
+  assert.deepEqual(events(),[{type:'drop',id:'token',piece_id:'token',target_id:'land'}]);
 });

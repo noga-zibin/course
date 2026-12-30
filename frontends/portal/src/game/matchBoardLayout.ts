@@ -14,6 +14,7 @@ export type LocalProjectionFeedback = ProjectionPaths & {when_move: MoveEquality
 export type MoveProjectionBranch = ProjectionPaths & {when_move: MoveEquality};
 export type LocalProjectionFeedbackConfig = LocalProjectionFeedback | {branches: MoveProjectionBranch[]};
 export type MatchDisplay = {
+  drag_selection?: import('./dragSelection').DragSelection;
   compact_landscape?: boolean;
   fixed_frame?: boolean;
   fit_board?: boolean;
@@ -110,6 +111,7 @@ export function matchBoardPresentation(display: MatchDisplay | null | undefined,
     roll_settle_ms: roll, turn_pause_ms: pause,
   } = display;
   return {
+    dragSelection: display.drag_selection,
     visibleBoard: landscape && display.reveal_boards_in_landscape ? () => true :
       hiddenBoards?.length ? board => !hiddenBoards.includes(board.id) : undefined,
     presentScene(scene, message, previousScene, previousMessage) {
