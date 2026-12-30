@@ -24,7 +24,7 @@ async function updatePackage(request:APIRequestContext,gameId:string,description
   expect(response.status(),await response.text()).toBe(200);return response.json();
 }
 
-test('player screens hide game revisions while saved matches retain their exact package',async({page,request},info)=>{
+test('player screens hide game revisions while saved matches retain their exact package',async({page,request,hasTouch},info)=>{
   test.setTimeout(120000);
   const name=uniqueName('Game metadata'),gameId=await createGame(request,name);
   const original=await request.get(`/games/${gameId}`);expect(original.ok()).toBeTruthy();
@@ -45,19 +45,30 @@ test('player screens hide game revisions while saved matches retain their exact 
   await page.goto(`/portal#game=${gameId}`).then(()=>page.getByTestId('play-online').waitFor());
   expect((await(await detailDownload).json()).version).toBe(1);
   await expect(page.getByTestId('play-online')).toBeVisible();
+  const captureMetadata=async(filename:string)=>{
+    const body=await page.screenshot({path:info.outputPath(filename)});
+    await info.attach(filename,{body,contentType:'image/png'});
+  };
   for(const width of [390,1440]){
     await page.setViewportSize({width,height:900});
     const title=page.getByRole('heading',{name,exact:true}),metadata=title.locator('..');
     await expect(title).toBeInViewport({ratio:1});
     await expect(metadata.getByText(game.description,{exact:true})).toBeInViewport({ratio:1});
-    await expect(metadata.getByText('2 players',{exact:true})).toBeInViewport({ratio:1});
+    const pass=metadata.getByRole('button',{name:'2 players · Pass and play',exact:true});
+    await expect(pass).toBeInViewport({ratio:1});
+    await expect(pass).toHaveText('2 players · Pass and play');
     expect(await page.locator('body').innerText()).not.toMatch(/\bv\s*1\b|\bversion\s*1\b/i);
-    await page.screenshot({path:info.outputPath(`game-detail-metadata-${width}.png`)});
+    await captureMetadata(`game-detail-metadata-${width}.png`);
     if(width===390){
+      if(hasTouch)await pass.tap();else await pass.click();
+      const setup=page.getByRole('dialog',{name:'Pass and play',exact:true});
+      await expect(setup.getByRole('textbox')).toHaveCount(2);
+      await setup.getByRole('button',{name:'Cancel',exact:true}).click();
+      await expect(setup).toBeHidden();
       const invite=page.getByTestId('play-online').getByRole('button',{name:'Invite your friends to play',exact:true});
       await showFully(invite);
       await expect(invite).toBeEnabled();
-      await page.screenshot({path:info.outputPath('game-detail-metadata-phone-actions.png')});
+      await captureMetadata('game-detail-metadata-phone-actions.png');
       await showFully(title);
     }
   }
