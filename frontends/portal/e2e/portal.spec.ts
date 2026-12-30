@@ -377,11 +377,18 @@ test('the address bar shares a multiplayer lobby and keeps the same link after p
   await expect(threeMinutes).toHaveAttribute('aria-pressed','true');
   await expect(threeMinutes).toBeInViewport({ratio:1});
   await expect(createInvite).toBeInViewport({ratio:1});
-  await page.screenshot({path:info.outputPath('shared-lobby-timed-options.png')});
+  // The phone overview ends partway through the clock fields. Keep both
+  // scroll positions in the CI report as well as the website audit gallery.
+  await expect(setup.getByRole('textbox',{name:'Ready window in seconds',exact:true})).toHaveValue('300');
+  const overview='shared-lobby-timed-options.png';
+  await info.attach(overview,{body:await page.screenshot({path:info.outputPath(overview)}),contentType:'image/png'});
   const timeBank=setup.getByRole('textbox',{name:'Time bank per player in seconds',exact:true});
   await showFully(timeBank);
+  await expect(timeBank).toBeEditable();
+  await expect(timeBank).toHaveValue('600');
   await expect(createInvite).toBeInViewport({ratio:1});
-  await page.screenshot({path:info.outputPath('shared-lobby-time-bank.png')});
+  const bankView='shared-lobby-time-bank.png';
+  await info.attach(bankView,{body:await page.screenshot({path:info.outputPath(bankView)}),contentType:'image/png'});
   await setup.getByRole('button',{name:'Time per move: No clock',exact:true}).click();
   await options.click();
   const share=page.getByRole('button',{name:'Share link',exact:true});
