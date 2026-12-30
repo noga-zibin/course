@@ -1262,12 +1262,15 @@ def process(state, config, job):
                     (row["id"], saved["expected"], followup.get("verification_commit"),
                      delay_path)).fetchone()
                 if scheduled:
+                    scheduled_input = json.loads(scheduled["input"])
                     # An audit trigger contains findings only. Keep the release
                     # being checked unless the audit delegated a fresh Build.
-                    if not publication and not saved.get("delegated_by"):
-                        scheduled_publication = json.loads(scheduled["input"]).get("build_publication")
-                        if scheduled_publication:
+                    if not saved.get("delegated_by"):
+                        scheduled_publication = scheduled_input.get("build_publication")
+                        if not publication and scheduled_publication:
                             followup["build_publication"] = scheduled_publication
+                        if stage == "pending_verification" and "full_review_due" in scheduled_input:
+                            followup.setdefault("full_review_due", scheduled_input["full_review_due"])
                     delay = min(queue.FOLLOWUP_SECONDS, max(0, scheduled["due"] - time.time()))
                     priority = scheduled["priority"]
             # Recovery of a prepared review can take most of the eight-hour

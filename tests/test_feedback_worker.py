@@ -609,13 +609,15 @@ def test_pending_followups_stay_two_hours_apart_after_legacy_job(worker, tmp_pat
     ("stale", "b" * 40, False),
     ("old", "c" * 40, False),
 ])
-def test_audit_preserves_next_two_hour_check_for_the_same_fix(
+def test_audit_preserves_check_schedule_and_deadline_for_the_same_fix(
         worker, tmp_path, monkeypatch, scheduled_version, scheduled_commit, keep_schedule):
     identifier, commit = "a" * 32, "b" * 40
+    deadline = 4600
     monkeypatch.setattr(worker.time, "time", lambda: 1000)
     with worker.queue.database(tmp_path) as db:
         worker.queue.enqueue(db, identifier, "scheduled", "followup", {
             "version": scheduled_version, "verification_commit": scheduled_commit, "verification_delay": 7200,
+            "full_review_due": deadline,
         }, delay=3600, priority=10)
         worker.queue.enqueue(db, identifier, "audit", "audit")
         saved = {"result": {"state": "pending_verification", "commit": commit}, "expected": "old"}
@@ -633,10 +635,13 @@ def test_audit_preserves_next_two_hour_check_for_the_same_fix(
         predecessor = db.execute("SELECT seq, finished FROM jobs WHERE event='scheduled'").fetchone()
         predecessor_events = [row["kind"] for row in db.execute(
             "SELECT kind FROM activity WHERE job=? ORDER BY id", (predecessor["seq"],))]
-    assert json.loads(replacement["input"]) == {
+    expected = {
         "version": "new", "verification_commit": commit, "verification_delay": 7200,
     }
-    assert replacement["due"] == (4600 if keep_schedule else 8200)
+    if keep_schedule:
+        expected["full_review_due"] = deadline
+    assert json.loads(replacement["input"]) == expected
+    assert replacement["due"] == (deadline if keep_schedule else 8200)
     assert replacement["priority"] == (10 if keep_schedule else 5)
     assert predecessor["finished"] == (1000 if keep_schedule else None)
     assert predecessor_events == (["queued", "review superseded"] if keep_schedule else ["queued"])
