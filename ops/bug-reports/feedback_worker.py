@@ -256,13 +256,7 @@ BUILD_PREREQUISITE_TRACKING_INSTRUCTIONS = (
     "rollout, Build, publication, or live behavior checks remain. Keep those steps in the "
     "internal plan and correct any saved commit that points only to the prerequisite."
 )
-RELEASE_VERIFICATION_INSTRUCTIONS = (
-    "Use the original request and the reporter's later corrections to identify the affected "
-    "surfaces and acceptance criteria. At each follow-up, compare the saved diagnosis and "
-    "check plan against the requested behavior before reusing them. If earlier work addressed "
-    "a different symptom, record that work separately and keep an internal next step for the "
-    "original behavior. If the affected element is unclear, use the available report evidence "
-    "to identify it and ask a specific clarification only if that evidence is insufficient. "
+LIVE_RELEASE_EVIDENCE_INSTRUCTIONS = (
     "For release verification, check only the live BuildPlay website. This overrides older "
     "handoffs and client-specific release instructions. Skip TestFlight, native builds, app "
     "stores, device checks and CI polling. Check the web revision and applicable live behavior "
@@ -284,6 +278,15 @@ RELEASE_VERIFICATION_INSTRUCTIONS = (
     "If only readback and harness results are available, keep the live behavior check in "
     "the internal follow-up and describe the two results accurately in the reply. "
     "A merge, passing build, or check on another surface does not establish live behavior. "
+)
+RELEASE_VERIFICATION_INSTRUCTIONS = (
+    "Use the original request and the reporter's later corrections to identify the affected "
+    "surfaces and acceptance criteria. At each follow-up, compare the saved diagnosis and "
+    "check plan against the requested behavior before reusing them. If earlier work addressed "
+    "a different symptom, record that work separately and keep an internal next step for the "
+    "original behavior. If the affected element is unclear, use the available report evidence "
+    "to identify it and ask a specific clarification only if that evidence is insufficient. "
+    f"{LIVE_RELEASE_EVIDENCE_INSTRUCTIONS}"
     "For a Git-backed fix, use pending_verification while the worker is checking for a release "
     "that contains the fix or verifying the behavior after rollout. Record the next check. "
     "Use the commit field for the revision that changes the shipped behavior. When a later "
@@ -748,6 +751,7 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
         prompt += (" Report only the platform proposal outcome. Leave game_id empty and use the scope of the "
                    "platform work. The worker handles any applicable return to isolated Build.")
         prompt += "\n\n" + BUILD_PREREQUISITE_TRACKING_INSTRUCTIONS
+        prompt += "\n\n" + LIVE_RELEASE_EVIDENCE_INSTRUCTIONS
         if delegated:
             prompt += agent.agent_text("feedback/delegated")
         if verifying_approved_proposal or verifying_with_standing_approval:
