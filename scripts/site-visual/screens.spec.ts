@@ -363,7 +363,10 @@ test('returning player checks progress, revives a streak, buys a freeze and chec
     everyone:['Ada','Sam','Leo','Bea'].map((display_name,i)=>({rank:i+1,display_name,points:8-i,you:i===1})),
     friends:[],you:{rank:2,points:7},
   }}));
-  await page.goto('/portal#streak');
+  await page.goto('/portal#streak').then(async()=>{
+    await page.getByTestId('mission-moves').waitFor();
+    await page.getByTestId('daily-seed-play').waitFor();
+  });
   await expect(page.getByTestId('mission-moves')).toBeInViewport({ratio:1});
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByTestId('mission-games')).toContainText('Play 2 different games');
@@ -384,6 +387,8 @@ test('returning player checks progress, revives a streak, buys a freeze and chec
   await showFully(freeze);
   await expect(freeze).toHaveText('Buy a freeze · 10 tokens');
   await expect(page.getByText(/Streak freezes: 1 of 2/)).toBeInViewport({ratio:1});
+  await expect(freeze).toBeEnabled();
+  await page.screenshot({path:info.outputPath('returning-player-freeze-offer.png')});
   await freeze.click();
   await expect(page.getByText(/Streak freezes: 2 of 2/)).toBeVisible();
   await expect(freeze).toBeDisabled();
