@@ -55,7 +55,7 @@ export function singlePlayerSnapshot(match: LocalMatch, owner: string): LocalMat
       active: player.active !== false, ...(player.name ? {name: player.name} : {})})),
     status: match.status, state: match.state, logicState: match.logicState,
     practiceSeed: match.practiceSeed, moves: (match.moves || []).map(move => Object.fromEntries(
-      ['move_number','player_index','new_state','next_turn_player_indices','move','player_id','created_at'].filter(key => Object.hasOwn(move,key)).map(key => [key,move[key]]))),
+      ['move_number','player_index','viewer_player_index','new_state','next_turn_player_indices','move','player_id','created_at'].filter(key => Object.hasOwn(move,key)).map(key => [key,move[key]]))),
     initialState: match.initialState, initialTurn: match.initialTurn,
     turn_of_player_indices: match.turn_of_player_indices, move_count: match.move_count,
     created_at: match.created_at,

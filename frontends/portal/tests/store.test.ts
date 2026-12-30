@@ -11,6 +11,7 @@ import { AccountScopeChangedError, visibleErrorMessage } from '../src/core/accou
 import { ApiError } from '../src/core/api';
 import { REACTION_COOLDOWN_MS } from '../src/core/reactions';
 import { matchOutcome } from '../src/core/results';
+import { singlePlayerSnapshot } from '../src/core/single-player';
 import { presentationSteps } from '../src/game/interactions';
 import { localFeedbackInput, permitsProjectionFeedback } from '../src/game/localProjectionFeedback';
 import type { LocalProjectionFeedback, LocalProjectionFeedbackConfig } from '../src/game/matchBoardLayout';
@@ -1281,7 +1282,7 @@ test('pass-and-play replay attributes each saved private view to its historical 
   const fixture={id:'private-replay',version:1,name:'Private replay fixture',description:'',allowed_player_counts:[2,3,4],renderer_type:'declarative',
     declarative_ui:{format:'buildplay-ui',version:1,viewport:{width:400,height:300},boards:[{id:'board',kind:'zone',x:0,y:0,width:400,height:300}],piece_types:{},ui_code:'const gameUI={reduce(){return {scene:{}};}};'},server_code:`const game={
     newMatch(ctx){return {state:{step:0},turn:[ctx.players[0].id]};},
-    applyMove(s,id,m,ctx){if(id!==ctx.players[s.step].id||m.go!==true)throw new InvalidMove('Wrong player');s.step++;return {state:s,turn:s.step===ctx.players.length?null:[ctx.players[s.step].id]};},
+    applyMove(s,id,m,ctx){if(id!==ctx.players[s.step].id||m.go!==true)throw new InvalidMove('Wrong player');s.step++;return s.step===ctx.players.length?{state:s,turn:null,outcome:{kind:'win',winner_ids:[ctx.players[0].id]}}:{state:s,turn:[ctx.players[s.step].id]};},
     viewFor(s,id,ctx){const seat=ctx.players.findIndex(p=>p.id===id);return {...s,private_for:id,hand_counts:ctx.players.map((p,i)=>i+1),your_hand:Array.from({length:seat+1},()=>seat)};}
   };`};
   for(const count of [2,3,4]){
@@ -1293,13 +1294,32 @@ test('pass-and-play replay attributes each saved private view to its historical 
         await store.actions.revealLocal();
         await store.actions.submitMove({go:true});
       }
+      const finished=store.actions.presentationMessage();
+      assert.equal(finished.my_player_index,count-1);
+      assert.equal(finished.view.private_for,`local-player-${count-1}`);
+      assert.equal(finished.acting_for_player_index,null);
+      assert.deepEqual(matchOutcome(store.getSnapshot().selectedMatch!,null),{kind:'winner',winner:0});
+      const repo=new AccountRepository('https://local.test');
+      const portable=singlePlayerSnapshot((await repo.read('visitor')).local[id],'visitor');
+      assert.equal(portable.moves.at(-1).viewer_player_index,count-1);
       const restarted=new PortalStore(testRuntime());await restarted.bootstrap('https://local.test');assert.equal(restarted.getSnapshot().selectedMatch!.id,id);
       for(let frame=0;frame<=count;frame++){
-        await restarted.actions.replay(frame);const m=restarted.actions.presentationMessage(),expected=frame<count?frame:0;
+        await restarted.actions.replay(frame);const m=restarted.actions.presentationMessage(),expected=Math.min(frame,count-1);
         assert.equal(m.my_player_index,expected,`frame ${frame} of ${count}`);assert.equal(m.view.private_for,`local-player-${expected}`);
         assert.equal(m.view.your_hand.length,m.view.hand_counts[m.my_player_index]);assert.equal(m.acting_for_player_index,null);
       }
-      await restarted.actions.replay(null);assert.equal(restarted.actions.presentationMessage().my_player_index,0);assert.equal(restarted.getSnapshot().selectedMatch!.move_count,count);
+      await restarted.actions.replay(null);assert.equal(restarted.actions.presentationMessage().my_player_index,count-1);assert.equal(restarted.getSnapshot().selectedMatch!.move_count,count);
+      // Pre-change saves contain the first seat's view even when another seat acted last.
+      await repo.mutate('visitor',data=>{
+        const saved=data.local[id],last=saved.moves.at(-1);
+        delete last.viewer_player_index;
+        saved.state=last.new_state={...saved.state,private_for:'local-player-0',your_hand:[0]};
+      });
+      const legacy=new PortalStore(testRuntime());await legacy.bootstrap('https://local.test',true);
+      assert.equal(legacy.actions.presentationMessage().my_player_index,0);
+      await legacy.actions.replay(count);
+      assert.equal(legacy.actions.presentationMessage().my_player_index,0);
+      assert.equal(legacy.actions.presentationMessage().view.private_for,'local-player-0');
     }finally{restore();}
   }
 });

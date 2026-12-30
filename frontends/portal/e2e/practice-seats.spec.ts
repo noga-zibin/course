@@ -648,6 +648,8 @@ test('pass-and-play replay keeps each private hand attributed to its frame viewe
       : expect(ready).toBeInViewport({ratio:1}));
   }
   await expect(page.getByTestId('finished-board-outcome')).toHaveText('Winner: Player 4');
+  await expect(page.getByText('Your seat 4',{exact:true})).toBeVisible();
+  await expect(page.getByText('Hand belongs to local-player-3',{exact:true})).toBeVisible();
   await page.screenshot({path:info.outputPath('private-finish.png')});
   await ensureMatchDetailsOpen(page);
   await expect(page.getByTestId('match-outcome')).toHaveText('Player 4 won');await reloadMatch(page,id,4);
@@ -664,7 +666,8 @@ test('pass-and-play replay keeps each private hand attributed to its frame viewe
   }
   expect((await savedMatch(page,id)).move_count).toBe(4);
   await page.getByRole('button',{name:'Go to end',exact:true}).click();
-  await expect(page.getByText('Your seat 1',{exact:true})).toBeVisible();
+  await expect(page.getByText('Your seat 4',{exact:true})).toBeVisible();
+  await expect(page.getByText('Hand belongs to local-player-3',{exact:true})).toBeVisible();
   await ensureMatchDetailsOpen(page);
   const outcome=page.getByTestId('match-outcome');
   await expect(outcome).toHaveText('Player 4 won');

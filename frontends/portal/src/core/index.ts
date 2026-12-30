@@ -2735,10 +2735,18 @@ export class PortalStore {
     match.outcome = resolveRulesOutcome(result.outcome, result.turn, match.players);
     match.logicState = result.state; match.turn_of_player_indices = result.turn === null ? null : result.turn.map((id: string) => ids.indexOf(id)); match.status = result.turn === null ? 'over' : 'ongoing'; match.end_reason = result.turn === null ? 'finished' : null;
     if (record) { match.move_count++; match.last_move_player_index = actor; }
-    const seat = viewer ?? (match.localMode === 'pass' ? match.turn_of_player_indices?.find(i => match.players[i].kind === 'human') ?? localHumanSeat(match) : localHumanSeat(match));
+    // A private finish has no next seat or handoff. Keep the device holder's view.
+    const terminalViewer = match.localMode === 'pass' && result.turn === null && requiresPassAndPlayHandoff(game)
+      ? actor : null;
+    const seat = viewer ?? terminalViewer ?? (match.localMode === 'pass'
+      ? match.turn_of_player_indices?.find(i => match.players[i].kind === 'human') ?? localHumanSeat(match)
+      : localHumanSeat(match));
     match.state = usesPublicRulesState(game) ? match.logicState :
       await this.callGame(game, 'viewFor', [match.logicState, ids[seat]], match);
-    if (record) match.moves = [...(match.moves || []), { move_number: match.move_count, player_index: actor, new_state: match.state, next_turn_player_indices: match.turn_of_player_indices }];
+    if (record) match.moves = [...(match.moves || []), {
+      move_number: match.move_count, player_index: actor, new_state: match.state, next_turn_player_indices: match.turn_of_player_indices,
+      ...(terminalViewer !== null ? {viewer_player_index: seat} : {}),
+    }];
   }
   private async practiceComputers(game: Game, match: LocalMatch) {
     for (let count = 0; match.status === 'ongoing'; count++) {
@@ -3491,11 +3499,25 @@ export class PortalStore {
   }
   presentationMessage(): any {
     const match = this.state.selectedMatch; if (!match) return null;
-    const replay = this.state.replayIndex; const history = this.state.history; let view = match; let replayActor: number | null = null;
-    if (replay !== null && history) { const move = replay === 0 ? { new_state: history.initial_state, next_turn_player_indices: history.initial_turn_player_indices } : history.moves?.[replay - 1 - (history.offset || 0)]; if (move) { view = { ...match, state: move.new_state, turn_of_player_indices: move.next_turn_player_indices, move_count: replay, status: move.next_turn_player_indices === null ? 'over' : 'ongoing' }; replayActor = Number.isInteger(move.player_index) ? move.player_index : null; } }
-    // Local pass-and-play snapshots contain the next human's private view.
-    // During replay its viewer must follow that frame, not the live match turn.
-    const local = this.data.local[match.id]; const seat = local ? local.localMode === 'pass' ? view.turn_of_player_indices?.find(i => match.players[i].kind === 'human') ?? localHumanSeat(match) : localHumanSeat(match) : onlinePlayerIndex(match, this.state.account?.id);
+    const local = this.data.local[match.id];
+    const replay = this.state.replayIndex, history = this.state.history;
+    const frame = replay === null ? local?.moves?.at(-1) : !history ? undefined : replay === 0
+      ? {new_state: history.initial_state, next_turn_player_indices: history.initial_turn_player_indices}
+      : history.moves?.[replay - 1 - (history.offset || 0)];
+    let view = match, replayActor: number | null = null;
+    if (replay !== null && frame) {
+      view = {...match, state: frame.new_state, turn_of_player_indices: frame.next_turn_player_indices,
+        move_count: replay, status: frame.next_turn_player_indices === null ? 'over' : 'ongoing'};
+      replayActor = Number.isInteger(frame.player_index) ? frame.player_index : null;
+    }
+    // Ongoing frames follow the next human. Older finishes were projected for
+    // the first human, so never infer their viewer from the last move alone.
+    const terminalViewer = view.status === 'over' && Number.isInteger(frame?.viewer_player_index) &&
+      frame.viewer_player_index === frame.player_index && match.players[frame.player_index]?.kind === 'human'
+      ? frame.viewer_player_index : null;
+    const seat = !local ? onlinePlayerIndex(match, this.state.account?.id) : local.localMode === 'pass'
+      ? view.turn_of_player_indices?.find(i => match.players[i].kind === 'human') ?? terminalViewer ?? localHumanSeat(match)
+      : localHumanSeat(match);
     const allowed = replay === null && !match.matchmaking_paused && !this.sendingMoves.has(match.id) && !match.pending && (local || !match.conflict) && (!local || this.state.account || this.localOnly) && !this.awaitingLocalHandoff(local) && view.status === 'ongoing' && seat !== null && view.turn_of_player_indices?.includes(seat);
     // A departed player still saw their own projection after settlement.
     const viewer = seat ?? (match.status === 'over' && this.state.game && usesPublicRulesState(this.state.game)

@@ -12,14 +12,14 @@ export interface TurnStorage {
 // Cloud acknowledgements, credentials and downloaded game packages stay outside it.
 export interface DeviceTurn {
   id:string; matchId:string; gameId:string; version:number; from:number; revision:number; baseState:unknown;
-  changes:Pick<LocalMatch,'logicState'|'state'|'status'|'end_reason'|'turn_of_player_indices'|'last_move_player_index'|'awaitingHandoff'|'move_count'>;
+  changes:Pick<LocalMatch,'logicState'|'state'|'status'|'end_reason'|'outcome'|'turn_of_player_indices'|'last_move_player_index'|'awaitingHandoff'|'move_count'>;
   moves:LocalMatch['moves'];
 }
 
 export function deviceTurn(id:string, before:LocalMatch, after:LocalMatch):DeviceTurn {
   return {id,matchId:before.id,gameId:before.game_id,version:before.game_version,from:before.move_count,
     revision:localRevision(before),baseState:before.logicState,
-    changes:{logicState:after.logicState,state:after.state,status:after.status,end_reason:after.end_reason,
+    changes:{logicState:after.logicState,state:after.state,status:after.status,end_reason:after.end_reason,outcome:after.outcome,
       turn_of_player_indices:after.turn_of_player_indices,last_move_player_index:after.last_move_player_index,
       awaitingHandoff:after.awaitingHandoff,move_count:after.move_count},moves:after.moves.slice(before.moves?.length??0)};
 }
