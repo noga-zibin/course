@@ -83,9 +83,9 @@ test('Google sign-in can recover when its script initially fails to load', async
       holder.appendChild(button);
     }}}};`,
   }));
-  await page.goto('/');
   const login = page.getByRole('dialog', {name: 'Log in', exact: true});
   const retry = login.getByRole('button', {name: 'Retry', exact: true});
+  await page.goto('/').then(() => retry.waitFor());
   await expect(login.getByText('Could not load Google sign-in. Check your connection.')).toBeInViewport({ratio:1});
   await expect(retry).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('google-script-error-and-retry.png')});
@@ -1329,19 +1329,20 @@ test('iOS webview shows the actual script hash only for a build check', async ({
     const url = new URL(request.url());
     if(url.pathname==='/portal-entry.json') checks.push(url.search);
   });
-  await page.goto('/portal');
-  await expect(page.getByRole('button',{name:'Test Google sign-in'})).toBeVisible();
+  const google = page.getByRole('button',{name:'Test Google sign-in',exact:true});
+  await page.goto('/portal').then(()=>google.waitFor());
+  await expect(google).toBeVisible();
   await expect(page.getByTestId('login-build')).toHaveCount(0);
   expect(checks).toEqual([]);
   const check = page.getByTestId('login-build');
-  await page.goto('/portal?checkBuild=1&next=secret').then(()=>check.waitFor({state:'visible'}));
+  await page.goto('/portal?checkBuild=1&next=secret').then(()=>Promise.all([check.waitFor(),google.waitFor()]));
   const src = await page.locator('script[data-portal-entry]').getAttribute('src');
   const hash = /index-([a-f0-9]{32})\.js$/.exec(src!)![1];
   await expect(check).toHaveText('BuildPlay · '+hash.slice(0,8)+' ✓');
   expect(checks).toEqual(['?loginBuild='+hash]);
   await info.attach('Verified login build', {body:await page.screenshot(),contentType:'image/png'});
   await page.route('**/portal-entry.json?*',route=>route.fulfill({json:{scripts:['/static/app/different.js']}}));
-  await page.reload().then(()=>check.waitFor({state:'visible'}));
+  await page.reload().then(()=>Promise.all([check.waitFor(),google.waitFor()]));
   await expect(check).toHaveText('BuildPlay · '+hash.slice(0,8)+' ↻');
   await page.screenshot({path:info.outputPath('login-build-mismatch.png')});
 });
@@ -1710,9 +1711,10 @@ test('browser recovery failure stays silent after a successful guest sign-in', a
   await verifiedSignInFixtures(page, []);
   await page.route('**/auth/browser-session/save', route => route.fulfill({status:403}));
   const consent = page.getByRole('dialog', {name:'Send automatic error reports?', exact:true});
-  await page.goto('/portal');
   const login = page.getByRole('dialog', {name:'Log in', exact:true});
   const guest = login.getByRole('button', {name:'Play as guest', exact:true});
+  const google = login.getByRole('button', {name:'Test Google sign-in', exact:true});
+  await page.goto('/portal').then(() => google.waitFor());
   await expect(guest).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('guest-browser-recovery-login.png')});
   await guest.click();
@@ -1734,7 +1736,7 @@ test('browser recovery failure stays silent after a successful guest sign-in', a
   await expect(notice).toHaveCount(0);
   await page.screenshot({path:info.outputPath('guest-browser-recovery-silent.png')});
   await selectDrawerItem(page, 'account');
-  await page.getByRole('button', {name:'Log out', exact:true}).click();
+  await page.getByRole('button', {name:'Log out', exact:true}).click().then(() => google.waitFor());
   await expect(login).toBeVisible();
   await expect(notice).toHaveCount(0);
   await expect(login.getByRole('button',{name:'Play as guest',exact:true})).toBeInViewport({ratio:1});

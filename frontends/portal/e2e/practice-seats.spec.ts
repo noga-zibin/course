@@ -222,7 +222,17 @@ test('a fixed focus board keeps its exact fit when a match menu action becomes a
   await expect(action).toBeInViewport({ratio:1});
   await expect(stage.getByText('Painted move 1',{exact:true})).toBeAttached();
   await page.screenshot({path:info.outputPath('fixed-board-menu-action.png')});
-  await action.click();
+  // The vote row reduces the available height after the last move. Wait for
+  // the landscape aspect limit to be applied before the first finish capture.
+  await action.click().then(async()=>{
+    await page.getByTestId('game-vote-card').waitFor();
+    await expect.poll(async()=>{
+      const frame=await stage.boundingBox(),svg=await canvas.boundingBox();
+      if(!frame||!svg||frame.height<=0)return false;
+      const width=Math.min(frame.width,frame.height*game.match_display.landscape_max_aspect);
+      return Math.abs(svg.width-width)<1&&Math.abs(svg.height-frame.height)<1;
+    }).toBe(true);
+  });
   await expect(page.getByTestId('finished-match')).toBeVisible();
   await expect(stage.getByText('Painted move 2',{exact:true})).toBeInViewport({ratio:1});
   await expect(page.getByTestId('finished-board-outcome')).toHaveText('Winner: Player 2');
