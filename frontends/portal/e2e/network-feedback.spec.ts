@@ -231,11 +231,11 @@ test('Google sign-in shows immediate feedback and ignores duplicate provider cal
   const account=await createUser(request,uniqueName('Slow Google sign-in'));
   await stubAccountCatalog(page.context());
   await verifiedSignInFixtures(page,[account]);
-  await page.goto('/portal');
+  const signIn=page.getByRole('button',{name:'Test Google sign-in',exact:true});
+  await page.goto('/portal').then(()=>expect(signIn).toBeInViewport({ratio:1}));
   const posts=await holdRequest(page,request=>path(request)==='/auth/google');
   await page.evaluate(id=>{(window as any).__testGoogle.token=id;},account.id);
   try{
-    const signIn=page.getByRole('button',{name:'Test Google sign-in',exact:true});
     await expect(signIn).toBeEnabled();
     await expect(signIn).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath('google-sign-in-ready.png')});

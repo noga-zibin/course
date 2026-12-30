@@ -16,10 +16,13 @@ test.beforeEach(async({baseURL,context})=>{
 test('login initially focuses the heading and leaves the bug icon unhighlighted', async ({page, browserName}, info) => {
   await verifiedSignInFixtures(page, []);
   await page.setViewportSize({width: 390, height: 700});
-  await page.goto('/');
   const login = page.getByRole('dialog', {name: 'Log in', exact: true});
   const heading = login.getByRole('heading', {name: 'Log in', exact: true});
   const bug = login.getByTestId('bug-report-button');
+  await page.goto('/').then(async () => {
+    await expect(heading).toBeFocused();
+    await expect(login.getByRole('button', {name: 'Test Google sign-in'})).toBeInViewport({ratio: 1});
+  });
   await expect(heading).toBeFocused();
   await expect(bug).not.toBeFocused();
   await expect(bug).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
@@ -30,6 +33,7 @@ test('login initially focuses the heading and leaves the bug icon unhighlighted'
     await page.keyboard.press('Tab');
     await expect(bug).toBeFocused();
     await expect(bug).toHaveCSS('outline-width', '0px');
+    await page.screenshot({path: info.outputPath('login-bug-keyboard-focus.png')});
   }
 });
 
@@ -1043,9 +1047,21 @@ test('iOS webview keeps Google hidden when login methods recover on refresh', as
     Object.defineProperty(navigator,'userAgent',{value:'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1 Dot/1.0'});
   });
   let recovered = false;
-  await page.route('**/auth/config',route=>recovered ? route.fallback() : route.fulfill({status:204}));
+  let release!:()=>void;
+  const pending=new Promise<void>(resolve=>{release=resolve;});
+  await page.route('**/auth/config',async route=>{
+    if(recovered)return route.fallback();
+    await pending;
+    await route.fulfill({status:204});
+  });
   const retry=page.getByRole('button',{name:'Retry',exact:true});
-  await page.goto('/portal#games').then(()=>retry.waitFor({state:'visible'}));
+  // Record the pending provider list separately from the empty response.
+  const loading=page.getByRole('dialog',{name:'Log in',exact:true}).getByTestId('loading-spinner');
+  try{
+    await page.goto('/portal#games').then(()=>expect(loading).toBeInViewport({ratio:1}));
+    await page.screenshot({path:info.outputPath('login-methods-pending.png')});
+  }finally{release();}
+  await expect(retry).toBeVisible();
   await expect(retry).toBeInViewport({ratio:1});
   await expectNoGoogleLogin(page);
   await info.attach('No login config',{body:await page.screenshot(),contentType:'image/png'});
