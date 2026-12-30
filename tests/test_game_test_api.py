@@ -73,7 +73,7 @@ def test_authoring_retries_share_rate_and_cpu_budget(api, monkeypatch):
     assert api.builder.post(play_path, json=candidate).status_code == 503
 
     pressure = False
-    for _ in range(3):
+    for _ in range(6):
         assert api.builder.post(play_path, json=candidate).status_code == 404
     javascript = "/game-test/javascript"
     limited = api.builder.post(javascript, json={"source": "1 + 1"})
@@ -82,9 +82,9 @@ def test_authoring_retries_share_rate_and_cpu_budget(api, monkeypatch):
     assert limited.headers["X-BuildPlay-Busy"] == "1"
     assert limited.headers["Cache-Control"] == "private, no-store"
 
-    now += 0.5
+    now += 0.25
     assert api.builder.post(play_path, json=candidate).headers["Retry-After"] == "1"
-    now += 0.5
+    now += 0.25
     assert api.builder.post(javascript, json={"source": "1 + 1"}).json() == {"ok": True, "result": 2}
     assert api.builder.post(play_path, json=candidate).status_code == 429
 
