@@ -149,8 +149,9 @@ test('page headings match the drawer and share one toolbar',async({page,request}
     picture_url:'/static/avatars/shop/'+animal+'.png',
     user_id:'rank-'+i,display_name:'Player '+(i+1),wins:10-i,losses:i,draws:0,tokens_earned:50-i*5,
   }));
+  const weeklyEntries=entries.map((entry,i)=>({...entry,rank:i+1,points:8-i,you:i===1}));
   await page.route('**/leaderboards/weekly?*',route=>route.fulfill({json:{
-    everyone:entries.map((entry,i)=>({...entry,rank:i+1,points:8-i,you:i===1})),you:{rank:2,points:7},
+    everyone:weeklyEntries,you:{rank:2,points:7},
   }}));
   await page.route('**/leaderboard?scope=global',route=>route.fulfill({json:{entries}}));
   let releaseFriends!:()=>void;
@@ -190,8 +191,22 @@ test('page headings match the drawer and share one toolbar',async({page,request}
         await expect(page.getByTestId('page-content').getByText('Leaderboard',{exact:true})).toHaveCount(1);
         await expect(page.getByRole('button',{name:'Leaderboard: Weekly'})).toHaveAttribute('aria-pressed','true');
         await expect(page.getByTestId('weekly-rank-1')).toBeInViewport({ratio:1});
-        await expect(page.getByTestId('weekly-standings')).toContainText('Your points this week: 7');
-        await page.screenshot({path:info.outputPath('weekly-standings.png')});
+        const weekly=page.getByTestId('weekly-standings');
+        await expect(weekly).toContainText('Your points this week: 7');
+        const rows=weekly.getByTestId(/^weekly-rank-\d+$/);
+        await expect(rows).toHaveCount(weeklyEntries.length);
+        for(const [i,entry] of weeklyEntries.entries()){
+          const row=rows.nth(i);
+          await expect(row).toHaveAttribute('data-testid','weekly-rank-'+entry.rank);
+          await expect(row.getByText(entry.display_name,{exact:true})).toBeVisible();
+          await expect(row.getByText(String(entry.points),{exact:true})).toBeVisible();
+          const picture=row.getByTestId('player-picture').locator('img');
+          await expect(picture).toHaveAttribute('src',new URL(entry.picture_url,page.url()).href);
+          await picture.evaluate((image:HTMLImageElement)=>image.decode());
+        }
+        // The paired walkthrough switches to Global before taking its screenshot.
+        const overview='weekly-standings.png';
+        await info.attach(overview,{body:await page.screenshot({path:info.outputPath(overview)}),contentType:'image/png'});
         await page.getByRole('button',{name:'Leaderboard: Global',exact:true}).click();
         const portraits=page.locator('[data-testid^="leaderboard-entry-rank-"]').getByTestId('player-picture').locator('img');
         await expect.poll(()=>portraits.count()).toBe(entries.length);
