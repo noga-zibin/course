@@ -219,9 +219,10 @@ export function Catalog({viewport,onAgent}: {viewport: CatalogViewport;onAgent?:
     <Copy muted>{copyText('Play against computers, pass the device, or invite friends.')}</Copy>
     {settings?.showSearch!==false&&<GameSearch/>}
     {!p.account && settings?.showWelcome!==false && <Card><Title small>{t('ui.auth.welcome','Make yourself at home')}</Title><Copy muted>{t('ui.portal.login_note','Log in or continue as a guest to create and join matches.')}</Copy><Row><Button onPress={openAccount}>{t('ui.auth.log_in','Log in / continue as guest')}</Button><Copy small muted>{copyText('Your account keeps every match saved in the cloud.')}</Copy></Row></Card>}
-    {p.account && p.network && <DailySeedCard key={p.account.id} covers={covers}/>}
     {favorites&&<GameCarouselRow viewport={viewport} rowIndex={0} kind="savedGames" title={favoritesTitle}/>}
     {recent&&<GameCarouselRow viewport={viewport} rowIndex={favorites?1:0} kind="recentGames" title={recentTitle}/>}
+    {/* The challenge changes height as it loads. Keep the personal actions above it. */}
+    {p.account && p.network && <DailySeedCard key={p.account.id} covers={covers}/>}
     {publicRowsReady ? <>
       {categories.map((row,index) =>
         <GameCarouselRow viewport={viewport} key={row.id} rowIndex={index+personalRowCount} kind={categoryKey(row.id)} title={row.titles?.[p.locale]??(row.custom?copyText(row.title):t(`ui.games.category.${row.id}`,row.title))}/>)}

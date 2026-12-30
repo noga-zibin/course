@@ -2,7 +2,7 @@ import {test,expect,type Page,type TestInfo} from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import {createUser,loginAs,showFully,uniqueName} from './helpers';
-import {stubDailyChallenge} from './daily-challenge';
+import {challengeGame,stubDailyChallenge} from './daily-challenge';
 
 const packageFixture=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../src/core/bundled-tictactoe.json'),'utf8'));
 const coverArt=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../../games/declarative/tictactoe.json'),'utf8')).images[0].svg;
@@ -597,6 +597,37 @@ test('Favorites covers render while startup reads recover from a transport failu
   expect(coverReads).toBe(2);
   const notices=await page.evaluate(()=>Reflect.get(window,'catalogStartupNotices') as string[]);
   expect(notices.filter(text=>/failed to fetch|load failed|could not load games|quota|pending saves/i.test(text))).toEqual([]);
+});
+
+test('Daily Challenge loading keeps recently played actions in place on a tablet',async({page,request})=>{
+  await page.setViewportSize({width:820,height:1024});
+  await loginAs(page,await createUser(request,uniqueName('Recently played tablet')));
+  await catalog(page);
+  await page.route('**/users/me/recent-games',route=>route.fulfill({json:games.slice(0,2)}));
+  await page.route('**/v2/users/me/saved-games?*',route=>route.fulfill({json:{items:[],next_cursor:null}}));
+  let releaseChallenge!:()=>void;
+  const pendingChallenge=new Promise<void>(resolve=>{releaseChallenge=resolve;});
+  await page.route('**/daily-seed/today',async route=>{
+    await pendingChallenge;
+    await route.fulfill({json:{...challengeGame,seed:42,status:'not_played',has_cover:false,streak:{current:0,best:0}}});
+  });
+  const details=page.getByTestId('recentGames').getByRole('button',{name:/^Game details: /});
+  const positions=()=>details.evaluateAll(buttons=>buttons.map(button=>button.getBoundingClientRect().top));
+  const expectBothInView=async()=>{
+    await expect(details).toHaveCount(2);
+    await expect(details.nth(0)).toBeInViewport({ratio:1});
+    await expect(details.nth(1)).toBeInViewport({ratio:1});
+  };
+  try{
+    await page.goto('/portal#games');
+    await expect(page.getByTestId('daily-seed-card')).toContainText('Loading today’s challenge…');
+    await expectBothInView();
+    const before=await positions();
+    releaseChallenge();
+    await expect(page.getByTestId('daily-seed-play')).toBeVisible();
+    await expectBothInView();
+    expect(await positions()).toEqual(before);
+  }finally{releaseChallenge();}
 });
 
 test('catalog keeps the first popular card in place when personal lists resolve empty',async({page,request},info)=>{

@@ -1750,16 +1750,16 @@ test('Daily Challenge lets players learn and practice before reserving the ranke
     return route.fulfill({json:{...challenge,match_id:crypto.randomUUID(),ranked:true}});
   });
   const button=(name:string)=>page.getByRole('button',{name,exact:true});
-  // The challenge loads independently of the row below it. Capture both
-  // the initial catalog and the return from practice with the cover painted.
+  // Capture the initial catalog and the return from practice with the cover painted.
   const openGames=async(row:string)=>{
     await page.goto('/portal#games').then(async()=>{
       await page.getByTestId('daily-seed-play').waitFor();
       const art=page.getByTestId(row).getByRole('img',{name:row==='recentGames'?created.name:'Tic-tac-toe',exact:true});
       await art.locator('xpath=self::img | .//img').first().evaluate((img:HTMLImageElement)=>img.decode());
     });
-    await expect(page.getByTestId('daily-seed-play')).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath(`daily-${row}.png`)});
+    await showFully(page.getByTestId('daily-seed-play'));
+    await expect(page.getByTestId('daily-seed-play')).toBeInViewport({ratio:1});
   };
   await openGames('category-new');
   await page.getByTestId('daily-seed-play').click();

@@ -55,7 +55,6 @@ test('destination navigation resets scrolling after a long saved-game list witho
   // The retired route opens at the top of Games. On a 390px-high screen
   // the game details action is below the cover, so check the reset before scrolling.
   await expect(page.getByRole('combobox',{name:'Search games',exact:true})).toBeInViewport({ratio:1});
-  await expect(challenge.getByTestId('daily-seed-play')).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('games-scroll-reset-after-settings-route.png')});
   const recent=page.getByTestId('recentGames');
   // Center the card body so the artwork and the separate action both fit.
@@ -63,6 +62,8 @@ test('destination navigation resets scrolling after a long saved-game list witho
   await expect(recent.getByRole('button',{name:/^Game details: /})).toBeInViewport({ratio:1});
   await expect(page.getByRole('heading',{name:'Preferences',exact:true})).toHaveCount(0);
   await page.screenshot({path:info.outputPath('games-scroll-reset-recently-played.png')});
+  await showFully(challenge.getByTestId('daily-seed-play'));
+  await expect(challenge.getByTestId('daily-seed-play')).toBeInViewport({ratio:1});
 });
 
 test('game details keep all play options reachable at tablet widths',async({page,request,baseURL},info)=>{
