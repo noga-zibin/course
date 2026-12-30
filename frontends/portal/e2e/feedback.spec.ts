@@ -171,15 +171,16 @@ test('feedback groups actionable conversations and keeps a long thread reply abo
   await expect(history.getByRole('button',{name:'Delete conversation'})).toHaveCount(0);
   await expect(page.getByTestId('build-stage')).toBeInViewport();
   const saved=page.waitForRequest(r=>r.method()==='POST'&&new URL(r.url()).pathname===path+'/messages');
-  // The keyboard closes when the composer gives focus to the consent dialog.
+  // Finish the viewport resize and mount the consent dialog before the click checkpoint.
+  const allow=page.getByRole('button',{name:'Allow and send',exact:true});
   await send.click().then(()=>page.evaluate(()=>{
     const viewport=window.visualViewport!;
     Reflect.deleteProperty(viewport,'height');
     Reflect.deleteProperty(viewport,'offsetTop');
     viewport.dispatchEvent(new Event('resize'));
-  }));
-  const allow=page.getByRole('button',{name:'Allow and send',exact:true});
+  })).then(()=>allow.waitFor());
   await expect(allow).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('feedback-reply-consent.png')});
   const posted=history.getByText('It worked.',{exact:true});
   await allow.click().then(async()=>{
     await expect(input).toHaveValue('');

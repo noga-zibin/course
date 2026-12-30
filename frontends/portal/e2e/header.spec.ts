@@ -305,6 +305,10 @@ test('header Back and Forward follow browser page history and skip dialogs',asyn
   await showFully(profile);
   await expect(profile).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('matches-history-account.png')});
+  const deletion=account.getByRole('button',{name:'Request account deletion',exact:true});
+  await showFully(deletion);
+  await expect(deletion).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('matches-history-account-deletion.png')});
   await closeTopDialog(page);
   await expect(page).toHaveURL(/#matches$/);
   await expect(forward).toHaveCount(0);

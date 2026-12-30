@@ -205,7 +205,7 @@ test('automatic read throttles report only an allowlisted operation after consen
   }
 });
 
-test('standalone GET conflicts keep the correlation ID without putting the path in the error', async ({page}) => {
+test('standalone GET conflicts keep the correlation ID without putting the path in the error', async ({page},info) => {
   const sent:any[]=[];
   await page.route('**/bug-reports',route=>{
     sent.push(route.request().postDataJSON());
@@ -224,7 +224,13 @@ test('standalone GET conflicts keep the correlation ID without putting the path 
   });
   expect(observed).toEqual({status:409,errors:['HTTP 409 GET']});
   expect(sent).toHaveLength(0);
-  await page.getByRole('button',{name:'Allow automatic reports',exact:true}).click();
+  const consent=page.getByRole('dialog',{name:'Send automatic error reports?',exact:true});
+  const allow=consent.getByRole('button',{name:'Allow automatic reports',exact:true});
+  await expect(consent.getByRole('button',{name:'Don’t send',exact:true})).toBeInViewport({ratio:1});
+  await expect(allow).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('conflict-report-consent.png')});
+  await allow.click();
+  await expect(consent).toHaveCount(0);
   await expect.poll(()=>sent.length).toBe(1);
   expect(sent[0].diagnostics.automatic_error).toEqual({
     kind:'http_error',message:'HTTP 409 GET',stack:'',method:'GET',status:409,operation:'matches',requestId:'0123456789abcdef',
