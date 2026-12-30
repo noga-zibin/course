@@ -810,10 +810,15 @@ def test_private_review_uses_run_and_verification_instructions(worker, tmp_path,
 
 
 @pytest.mark.parametrize("fields, guidance", [
-    ({"score": None}, "its score or changes_summary was missing"),
-    ({"commit": "a" * 40}, "Otherwise use pending_verification"),
+    ({"score": None}, ("its score or changes_summary was missing",)),
+    ({"commit": "a" * 40}, ("Otherwise use pending_verification",
+                           "Keep the full published commit", "Use verified only with live evidence")),
+    ({"investigation": " "}, ("investigation or rationale was blank",
+                             "Fill both fields even when the phase is unchanged")),
+    ({"rationale": ""}, ("investigation or rationale was blank",
+                         "Fill both fields even when the phase is unchanged")),
 ])
-def test_retry_reviewer_gets_closure_requirements(worker, tmp_path, monkeypatch, fields, guidance):
+def test_retry_reviewer_gets_validation_guidance(worker, tmp_path, monkeypatch, fields, guidance):
     invoke = Mock()
     monkeypatch.setattr(worker.agent, "invoke", invoke)
     with worker.queue.database(tmp_path) as db:
@@ -831,11 +836,9 @@ def test_retry_reviewer_gets_closure_requirements(worker, tmp_path, monkeypatch,
 
     prompt = invoke.call_args.args[1]
     assert "The worker rejected" in prompt
-    assert guidance in prompt
-    if "commit" in fields:
-        assert "Keep the full published commit" in prompt
-        assert "Use verified only with live evidence" in prompt
-    else:
+    for requirement in guidance:
+        assert requirement in prompt
+    if "score" in fields:
         assert worker.CLOSURE_ASSESSMENT_INSTRUCTIONS in prompt
 
 

@@ -253,6 +253,7 @@ CLOSURE_ASSESSMENT_INSTRUCTIONS = agent.agent_text("feedback/closure")
 PUBLISHED_CLOSURE_ERROR = "A published fix requires live verification before closure"
 REPORTER_MESSAGE_ERROR = "Reporter message is required"
 IMPLEMENTATION_COMMIT_ERROR = "Unexpected implementation commit"
+REVIEW_EXPLANATION_ERROR = "Missing investigation or rationale"
 BUILD_PREREQUISITE_TRACKING_INSTRUCTIONS = (
     "A source change that only restores the ability to Build or publish is a prerequisite. "
     "Record its revision and rollout check in the investigation. If no revision yet changes "
@@ -571,7 +572,7 @@ def checked_result(result, contactable, *, handled_reply=False, current_state=No
         if not isinstance(result[field], str) or len(result[field]) > limit:
             raise ReviewResultError(f"Invalid result field {field}")
     if not result["investigation"].strip() or not result["rationale"].strip():
-        raise ReviewResultError("Missing investigation or rationale")
+        raise ReviewResultError(REVIEW_EXPLANATION_ERROR)
     score = result["score"]
     if score is not None and (type(score) is not int or not 0 <= score <= 10):
         raise ReviewResultError("Invalid assessment")
@@ -639,6 +640,13 @@ def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, imag
             "Keep the internal next step when verification remains pending. "
             "The message may stay empty for a valid acknowledgment, an update staying in "
             "pending_verification, or a scheduled follow-up staying in pending with an empty commit."
+        )
+    elif job["error"] == f"review: ReviewResultError: {REVIEW_EXPLANATION_ERROR}":
+        prompt += (
+            " The worker rejected the previous result because investigation or rationale was blank. "
+            "Fill both fields even when the phase is unchanged and no reporter message is needed. "
+            "In investigation, record the evidence examined, the checks actually performed and "
+            "any limits. In rationale, explain why that evidence supports the selected state."
         )
     elif job["error"] == f"review: ReviewResultError: {IMPLEMENTATION_COMMIT_ERROR}":
         prompt += (
