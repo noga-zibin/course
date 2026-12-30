@@ -28,6 +28,22 @@ def reader_body_visible(image):
     return has_contrast(image, (0, round(image.height*.16), image.width, round(image.height*.85)))
 
 
+def ios_banner_visible(image):
+    """Check the oriented simulator framebuffer before advancing the inventory."""
+    center = image.width // 2
+
+    def covered(radius, top, bottom, minimum):
+        bar = image.crop((center-radius, top, center+radius, bottom)).convert('L')
+        return sum(bar.histogram()[minimum:]) >= bar.width * bar.height // 2
+
+    if image.width == 1179:
+        return covered(360, 165, 186, 120)  # Below the Dynamic Island.
+    # As in ChatTests, inspect the iPad's upper center too. A retracting
+    # notification in 52720840429 still reached the comparison area after
+    # its bright body had cleared the lower strip.
+    return covered(360, 24, 40, 120) or covered(180, 4, 16, 70)
+
+
 def reactions_visible(image):
     # An onLayout for all three chips can precede the individual fade-ins.
     # Look for three separate bands of bright lettering and emoji, away

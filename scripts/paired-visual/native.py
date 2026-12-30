@@ -10,7 +10,12 @@ from android_launcher import dismiss_launcher_error
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from visual_policy import action_advisory
-from notice import catalog_challenge_visible, daily_controls_visible, daily_standings_visible, has_contrast, invite_error_visible, ios_picker_ready, ios_rating_ready, ios_store_ready, ranked_result_visible, reactions_visible, reader_body_visible, toolbar_board_visible
+from notice import (
+    catalog_challenge_visible, daily_controls_visible, daily_standings_visible,
+    has_contrast, invite_error_visible, ios_banner_visible, ios_picker_ready,
+    ios_rating_ready, ios_store_ready, ranked_result_visible, reactions_visible,
+    reader_body_visible, toolbar_board_visible,
+)
 
 device, folder = sys.argv[1:]
 android = device == 'android'
@@ -220,18 +225,10 @@ def ios_frame(index, result):
             if image.size==(2064,2752):
                 image=image.transpose(Image.Transpose.ROTATE_90)
                 rotated=True
-        # A simulator notification covers both the otherwise dark safe
-        # area and the app. On iPhone it appears below the Dynamic Island.
-        center=image.width//2
-        if image.width == 1179:
-            top,bottom=165,186
-        elif image.width in (1640,2752):
-            top,bottom=24,40
-        else:
+        if image.width not in (1179, 1640, 2752):
             image.close()
             raise MissingComparisonFrame(f'Unexpected iOS framebuffer width {image.width}')
-        bar=image.crop((center-360,top,center+360,bottom)).convert('L')
-        if sum(bar.histogram()[120:]) >= bar.width*bar.height//2:
+        if ios_banner_visible(image):
             if attempt < 3:
                 print('Waiting for iOS notification to clear',index,flush=True)
                 image.close()

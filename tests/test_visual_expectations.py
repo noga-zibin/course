@@ -653,6 +653,26 @@ def test_rerun_selects_evidence_by_creation_time_not_id():
         archives.newest(reports, 'visual-tablet')
 
 
+@pytest.mark.parametrize("width", [1179, 1640, 2752])
+def test_ios_banner_detection_before_advancing_the_inventory(width):
+    module = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
+    assert module is not None and module.loader is not None
+    notice = module_from_spec(module)
+    module.loader.exec_module(notice)
+    header = Image.new("RGB", (width, 200), "#10141f")
+    header.paste("white", (20, 4, 250, 40))
+    header.paste("white", (width-200, 4, width-20, 40))
+    assert not notice.ios_banner_visible(header)
+    mid = width // 2
+    top, bottom = (165, 186) if width == 1179 else (24, 40)
+    full = header.copy()
+    full.paste("#cccccc", (mid-360, top, mid+360, bottom))
+    assert notice.ios_banner_visible(full)
+    if width != 1179:
+        header.paste("#888888", (mid-180, 4, mid+180, 16))
+        assert notice.ios_banner_visible(header)
+
+
 @pytest.mark.parametrize('key', ['platform-edge-download', 'shop-partial+More+Collections'])
 def test_ios_header_alone_cannot_confirm_loaded_cards(key):
     module = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
