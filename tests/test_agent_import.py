@@ -165,7 +165,11 @@ def test_match_display_can_be_changed_on_a_pinned_package(api):
                      {'game_version': 0, 'label_id': 'heading'}):
         rejected = api.local.patch(path, json={'match_display': {'pending_turn_label': selector}})
         assert rejected.status_code == 422
+    for drag in ({'sources': []}, {'sources': ['']}, {'sources': ['tile'], 'destinations': ['.*']}):
+        rejected = api.local.patch(path, json={'match_display': {'drag_selection': drag}})
+        assert rejected.status_code == 422
     changed_display = {'controls_below_board': True, 'menu_action': 'advance',
+                       'drag_selection': {'sources': ['pick_'], 'artwork': ['tile_'], 'destinations': ['land_']},
                        'pending_turn_label': {'game_version': game['version'] + 1, 'label_id': 'heading'}}
     updated = api.ok('PATCH', path, json={'match_display': changed_display})
     assert updated['version'] == game['version'] + 1

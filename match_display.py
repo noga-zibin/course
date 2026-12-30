@@ -29,6 +29,23 @@ class PendingTurnLabel(DisplayOptions):
     label_id: Annotated[str, StringConstraints(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_.:-]+$")]
 
 
+IdPrefix = Annotated[str, StringConstraints(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_.:-]+$")]
+
+
+class DragSelection(DisplayOptions):
+    """Let a drag perform a local selection followed by a destination action.
+
+    Use literal ID prefixes for the tappable sources and the destinations
+    offered after selection. For a target over a passive piece, specify the
+    artwork prefixes too. Omit destinations for a selection that already
+    exposes move_targets. The reducer still decides which actions exist.
+    """
+
+    sources: list[IdPrefix] = Field(min_length=1, max_length=16)
+    artwork: list[IdPrefix] = Field(default_factory=list, max_length=16)
+    destinations: list[IdPrefix] = Field(default_factory=list, max_length=16)
+
+
 class GridMoveIdentity(DisplayOptions):
     board: Key
     id_prefix: Key
@@ -128,6 +145,7 @@ class MatchDisplay(DisplayOptions):
     animate_own_paths: bool = False
     controls_below_board: bool = False
     show_destinations: bool = False
+    drag_selection: DragSelection | None = None
     destinations_from_version: int | None = Field(default=None, ge=1)
     instructions_piece: Key | None = None
     computer_setup_hint: dict[
