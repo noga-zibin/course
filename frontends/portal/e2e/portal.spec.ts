@@ -299,8 +299,11 @@ test('empty fitted board space does not scroll or pan and retains real piece tap
   await page.goto('/portal#local').then(()=>start.waitFor());
   await start.scrollIntoViewIfNeeded();
   await expect(start).toBeInViewport({ratio:1});
-  await start.click();
   const setup=page.getByRole('dialog',{name:'Pass and play',exact:true});
+  await start.click().then(async()=>{
+    await expect(setup.getByRole('textbox',{name:'Player 2',exact:true})).toBeFocused();
+    await expect(setup.getByText('Player 2',{exact:true})).toBeInViewport({ratio:1});
+  });
   for(const player of ['Player 1','Player 2']){
     const name=setup.getByRole('textbox',{name:player,exact:true});
     // Center the whole field. Centering just the input crops its caption

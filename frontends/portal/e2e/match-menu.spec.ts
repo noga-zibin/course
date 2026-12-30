@@ -488,9 +488,14 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
   await page.screenshot({path:info.outputPath('match-menu-host-leave.png')});
   const guestContext=await browser.newContext({baseURL,viewport:page.viewportSize()});
   try{
-    const guestPage=await guestContext.newPage();await loginAs(guestPage,guest);await guestPage.goto(`/portal#match=${match.id}`);
-    await expect(guestPage.getByTestId('match-menu-button')).toBeVisible();
+    const guestPage=await guestContext.newPage();await loginAs(guestPage,guest);
     const join=guestPage.getByRole('button',{name:'Join match',exact:true,disabled:false});
+    // The Matches route also has a Join button while the lobby is loading.
+    await guestPage.goto(`/portal#match=${match.id}`).then(async()=>{
+      await expect(guestPage.getByTestId('match-menu-button')).toBeVisible();
+      await expect(join).toBeEnabled();
+      await expect(guestPage.getByText(host.display_name,{exact:true})).toBeVisible();
+    });
     await showFully(guestPage.getByText('Friends who open this link join an available seat or watch the match.',{exact:true}));
     await join.scrollIntoViewIfNeeded();
     await expect(join).toBeInViewport({ratio:1});
@@ -684,9 +689,10 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
     await expect(matchDetails(page).getByRole('button',{name:'Resign',exact:true})).toBeVisible();
     await page.getByRole('button',{name:'Close dialog',exact:true}).click();
     await expect(matchDetails(page)).toHaveCount(0);
-    await page.getByTestId('match-menu-button').click();await matchMenu(page).getByTestId('header-matches').click();
-    await expect(page).toHaveURL(/#matches$/);
     const matchCard=page.getByTestId(`match-card-${match.id}`);
+    await page.getByTestId('match-menu-button').click();
+    await matchMenu(page).getByTestId('header-matches').click().then(()=>matchCard.waitFor());
+    await expect(page).toHaveURL(/#matches$/);
     await showFully(matchCard.getByRole('button',{name:'Open match',exact:true}));
     await expect(matchCard.getByRole('button',{name:'Leave',exact:true})).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath('match-menu-multiplayer-match-card.png')});

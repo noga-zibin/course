@@ -18,7 +18,14 @@ export function PassAndPlayNames({players,displayName,pending,onClose,onStart,sh
   const [names,setNames]=useState(defaults);
   const fields=useRef<(TextInputInstance|null)[]>([]);
   useLayoutEffect(()=>{
-    if(shown)fields.current[1]?.focus();
+    if(!shown)return;
+    const second=fields.current[1];
+    second?.focus();
+    // Web focus scrolls just the input into view. Include its field label
+    // when the landscape viewport is only tall enough for one player.
+    if(Platform.OS==='web'&&second instanceof HTMLElement){
+      second.parentElement?.scrollIntoView({block:'nearest'});
+    }
   },[shown]);
 
   // iOS applies selectTextOnFocus during programmatic focus. Also select when players tap into a field.
