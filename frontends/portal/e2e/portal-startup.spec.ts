@@ -150,7 +150,8 @@ test.describe('Installed Portal recovery', () => {
 
   test('a returning player can load both bundles offline without a sign-in flash',async({page,request,context},info)=>{
     const user=await createUser(request,'Cached visitor');
-    await page.goto('/portal').then(()=>expect(page.getByRole('dialog',{name:'Log in'})).toBeVisible());
+    // A distinct install URL makes /portal#games load a new document offline.
+    await page.goto('/portal?install').then(()=>expect(page.getByRole('dialog',{name:'Log in'})).toBeVisible());
     await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
     await page.evaluate(async account=>{
       const storage=(window as any).BuildPlayStorage;
