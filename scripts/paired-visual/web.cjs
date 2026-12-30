@@ -366,8 +366,9 @@ async function expectFullyVisible(locator){
             await expect(position).toHaveText(`Step ${step} of 15`);
             await expectFullyVisible(position);
             if(step===1){
-              await expectFullyVisible(page.getByText(
-                'This is a demonstration. Select Next to read the first explanation.',{exact:true}));
+              const opening=await caption.boundingBox();
+              const stage=await page.getByTestId('walkthrough-stage').boundingBox();
+              expect(opening.y+opening.height).toBeLessThanOrEqual(stage.y);
             }
           }
           if(key==='login'||key==='platform-edge-edit'){

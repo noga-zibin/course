@@ -108,6 +108,9 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
   // Seeking updates the script index before the renderer reaches that
   // position. In particular, Skip still lets a move already in motion finish.
   const positionReady = current !== null && paintedMove === current.moveCount && !animating;
+  const starting = !error && (!current || (current.isFirst && !positionReady));
+  const openingCaption = positionReady && current?.isFirst && !current.isLast && !range;
+  const showBodyCaption = !openingCaption && (starting || !range);
   const message = current
     ? walkthroughMessage(players, current,
         gameTexts(game)?.strings || game.declarative_ui?.strings || {}, getLocale(), getDirection())
@@ -116,7 +119,7 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
     ? <View testID="walkthrough-stage" style={{backgroundColor: colors.surface, width: '100%', minWidth: 0}}>
         <GameRenderer identity={game} spec={game.declarative_ui} movePulse={game.match_display?.move_pulse} message={message} showToolbar={false} suppressAutoAdvance
           frameHeight={dockNavigation && bodyHeight > 0
-            ? Math.max(96, bodyHeight - (range ? 0 : captionHeight)) : undefined}
+            ? Math.max(96, bodyHeight - (showBodyCaption ? captionHeight : 0)) : undefined}
           contextKey={`walkthrough:${game.id}:${game.version}`}
           onScene={(_scene, applied) => {
             paint.current.move = applied.move_count ?? null;
@@ -128,13 +131,11 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
           onError={(failure, stage) => { setError(failure.message); reportGameFailure(failure, stage); }}/>
       </View>
     : null;
-  const starting = !error && (!current || (current.isFirst && !positionReady));
   const caption = starting
     ? <Copy muted accessibilityLiveRegion="polite" testID="walkthrough-loading">{t('ui.state.loading', 'Loading…')}</Copy>
     : !range && current && positionReady && <Copy accessibilityLiveRegion="polite" testID="walkthrough-text">
         {finished ? t('ui.match.finished', 'Match finished') : current.text}
       </Copy>;
-  const showOpeningHint = positionReady && current?.isFirst && !current.isLast && !range;
   const navigationControls = range && current
     ? <WalkthroughRemote key={range.start} {...range} index={current.index}
         moveCount={current.moveCount} totalMoves={current.totalMoves}
@@ -177,11 +178,7 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
       <Button compact secondary testID="walkthrough-exit" onPress={onExit}>{t('ui.walkthrough.exit', 'Exit walkthrough')}</Button>
     </Row>
     {error ? <Notice error>{error}</Notice> : null}
-    {showOpeningHint && <Copy accessibilityLiveRegion="polite">
-      {current.nextPlaysMove
-        ? copyText('This is a demonstration. Select Show move to watch the first move.')
-        : copyText('This is a demonstration. Select Next to read the first explanation.')}
-    </Copy>}
+    {openingCaption && caption}
     {dockNavigation
       ? <ScrollView testID="walkthrough-body-scroll" nestedScrollEnabled
           onLayout={event => setBodyHeight(Math.floor(event.nativeEvent.layout.height))}
@@ -190,7 +187,7 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
           {/* The board shrinks when a caption replaces the playback controls.
               Paint the spacing too, so the previous SVG cannot show through above the text.
               React Native Web registers onLayout observation when the view mounts. */}
-          {(starting || !range) && <View key={caption ? 'caption' : 'caption-space'}
+          {showBodyCaption && <View key={caption ? 'caption' : 'caption-space'}
               style={{backgroundColor: colors.background, paddingTop: 16,
                 ...(caption ? {} : {height: captionHeight})}}
               onLayout={caption ? event => setCaptionHeight(Math.ceil(event.nativeEvent.layout.height)) : undefined}>
@@ -199,7 +196,7 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
         </ScrollView>
       : board}
     <Card testID="walkthrough-navigation">
-      {!dockNavigation && caption}
+      {!dockNavigation && !openingCaption && caption}
       {navigationControls}
     </Card>
   </View>;
