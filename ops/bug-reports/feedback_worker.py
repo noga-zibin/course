@@ -251,6 +251,7 @@ class ReportReadTransportError(OSError):
 CLOSURE_ASSESSMENT_ERROR = "Closure requires assessed changes"
 CLOSURE_ASSESSMENT_INSTRUCTIONS = agent.agent_text("feedback/closure")
 PUBLISHED_CLOSURE_ERROR = "A published fix requires live verification before closure"
+REPORTER_MESSAGE_ERROR = "Reporter message is required"
 BUILD_PREREQUISITE_TRACKING_INSTRUCTIONS = (
     "A source change that only restores the ability to Build or publish is a prerequisite. "
     "Record its revision and rollout check in the investigation. If no revision yet changes "
@@ -569,7 +570,7 @@ def checked_result(result, contactable, *, handled_reply=False, current_state=No
     internal_verification_update = scheduled_followup and stage == current_state == "pending" and not result["commit"]
     message_optional = stage == "acknowledged" or same_verification_phase or internal_verification_update
     if contactable and not message_optional and not result["message"].strip():
-        raise ReviewResultError("Reporter message is required")
+        raise ReviewResultError(REPORTER_MESSAGE_ERROR)
     if stage == "pending_owner" and not 5 <= len(result["next_steps"].strip()) <= 500:
         raise ReviewResultError("Approval needs a concise proposal")
     if stage == "closed" and result["commit"]:
@@ -616,6 +617,15 @@ def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, imag
             "in the result. Use verified only with live evidence covering the reported behavior "
             "on the website. Otherwise use pending_verification and record the missing "
             "evidence and the next internal check. " + CLOSURE_ASSESSMENT_INSTRUCTIONS
+        )
+    elif job["error"] == f"review: ReviewResultError: {REPORTER_MESSAGE_ERROR}":
+        prompt += (
+            " The worker rejected the previous result because it required a reporter message. "
+            "Choose the outcome state supported by the evidence and include a concise message "
+            "for the reporter when required, covering the result and any remaining work. "
+            "Keep the internal next step when verification remains pending. "
+            "The message may stay empty for a valid acknowledgment, an update staying in "
+            "pending_verification, or a scheduled follow-up staying in pending with an empty commit."
         )
     prompt += "\n\n" + RELEASE_VERIFICATION_INSTRUCTIONS
     contract = agent.PLATFORM_PROPOSAL_REPORT if security_review else agent.REPORT
