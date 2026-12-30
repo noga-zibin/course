@@ -53,11 +53,13 @@ function rewardViewport(){
       return;
     }
     // Child layout can fire before Android commits the expanded ScrollView.
-    // Use its measured range and require the native offset before capture.
-    await waitForLayout(()=>viewport>0&&content>viewport,'scrollable reward panel');
+    // The shorter missions panel can fit entirely on a tablet. Confirm the
+    // native offset at the measured bottom, including a zero scroll range.
+    await waitForLayout(()=>viewport>0&&content>0,'reward panel dimensions');
     await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
-    ref.current!.scrollTo({y:content-viewport,animated:false});
-    await waitForLayout(()=>offset>0&&Math.abs(content-viewport-offset)<=1,'bottom of reward panel');
+    const bottom=()=>Math.max(0,content-viewport);
+    ref.current!.scrollTo({y:bottom(),animated:false});
+    await waitForLayout(()=>Math.abs(bottom()-offset)<=1,'bottom of reward panel');
   }};
 }
 async function focusInviteClock(label){
