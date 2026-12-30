@@ -5,7 +5,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from visual_policy import advisory
 from PIL import Image
-from video_controls import has_video_timeline
+from video_controls import has_decoded_bars, has_video_timeline
 from audio_player import playback_finished
 
 stages = re.findall(r'^- takeScreenshot: (\S+)$',Path(__file__).with_name('flow.yaml').read_text(),re.M)
@@ -61,23 +61,17 @@ for ios,android,width,height,keyboard in [
                 if abs(w-width)>tolerance or abs(h-target)>tolerance:
                     problems.append(f'{name} {stage} · unexpected size {w} × {h}')
                     continue
-                hidden_timeline = stage == '06-video-controls' and not has_video_timeline(image)
                 if stage=='07-audio-viewer' and name==android:
                     # The Android player is a dialog over the chat. Require
                     # the completed seek bar in the actual frame.
                     if not playback_finished(image):
                         problem(f'{name} {stage} · audio playback bar missing or incomplete')
                         continue
-                if stage in ('05-photo-viewer', '06-video-viewer') or hidden_timeline:
-                    # Both synthetic files have large red and blue bars. Native
-                    # controls dim the frame while visible on Android.
-                    colors = list(image.convert('RGB').resize((64,64)).getdata())
-                    red = sum(r>75 and r>2*max(g,b) for r,g,b in colors)
-                    blue = sum(b>75 and b>2*max(r,g) for r,g,b in colors)
-                    if min(red,blue)<12:
+                if stage in ('05-photo-viewer', '06-video-viewer', '06-video-controls'):
+                    if not has_decoded_bars(image):
                         problem(f'{name} {stage} · missing decoded color bars')
                         continue
-                if hidden_timeline:
+                if stage == '06-video-controls' and not has_video_timeline(image):
                     problem(f'{name} {stage} · video timeline missing')
                     continue
                 count += 1

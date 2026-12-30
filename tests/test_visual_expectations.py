@@ -1016,7 +1016,12 @@ def test_android_audio_waits_for_real_player_and_preserves_stale_evidence(tmp_pa
             assert not calls and not previous.exists()
 
 
-def test_decoded_video_without_timeline_fails_on_every_ios_device(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("decoded", "timeline", "problem"), [
+    (True, False, "video timeline missing"),
+    (False, True, "missing decoded color bars"),
+    (True, True, None),
+])
+def test_ios_controls_require_decoded_video_and_timeline(tmp_path, monkeypatch, decoded, timeline, problem):
     import runpy
 
     chat = ROOT / "scripts/chat-visual"
@@ -1026,15 +1031,20 @@ def test_decoded_video_without_timeline_fails_on_every_ios_device(tmp_path, monk
     for device, (width, height) in devices.items():
         folder = tmp_path / "captures" / ("chat-" + device)
         folder.mkdir(parents=True)
-        frame = Image.new("RGB", (width, height), "red")
-        frame.paste("blue", (width // 2, 0, width, height))
+        frame = Image.new("RGB", (width, height), "black")
+        if decoded:
+            frame.paste("red", (0, height // 3, width // 2, height * 2 // 3))
+            frame.paste("blue", (width // 2, height // 3, width, height * 2 // 3))
+        if timeline:
+            frame.paste("white", (width // 5, height * 94 // 100, width * 4 // 5, height * 95 // 100))
         frame.save(folder / "06-video-controls.png")
-    # Other stages are absent. Require a specific hard failure for each
-    # decoded controls frame in the checker's aggregate error.
+    # The other stages are absent even when the controls frame is complete.
     with pytest.raises(SystemExit) as failure:
         runpy.run_path(str(chat / "check-matched.py"))
     for device in devices:
-        assert f"{device} 06-video-controls · video timeline missing" in str(failure.value).splitlines()
+        prefix = f"{device} 06-video-controls · "
+        errors = [line for line in str(failure.value).splitlines() if line.startswith(prefix)]
+        assert errors == ([prefix + problem] if problem else [])
 
 
 def test_report_only_exceptions_are_known_and_narrow():

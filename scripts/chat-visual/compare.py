@@ -3,7 +3,7 @@ from pathlib import Path
 from PIL import Image, ImageChops, ImageDraw
 import json
 import sys
-from video_controls import has_video_timeline
+from video_controls import has_decoded_bars, has_video_timeline
 
 inputs = Path(sys.argv[1])
 out = Path(sys.argv[2])
@@ -205,6 +205,8 @@ for device in ('iphone', 'ipad'):
             viewer_size = sizes.get(f'{device}-06-video-viewer.png')
             if viewer_size is not None and frame.size != viewer_size:
                 problems.append(f'{name}: unexpected size {frame.size}')
+            elif not has_decoded_bars(frame):
+                problems.append(f'{name}: missing decoded color bars')
             elif not has_video_timeline(frame):
                 problems.append(f'{name}: video timeline missing')
     except (OSError, Image.DecompressionBombError) as error:
