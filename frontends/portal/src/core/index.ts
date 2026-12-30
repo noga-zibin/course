@@ -2137,9 +2137,19 @@ export class PortalStore {
     const body={...options,match_kind:'multiplayer',num_computer_opponents:0,client_match_id:id};
     // Creating a lobby needs a durable intent, but its rules download is
     // replaceable. Do not reinsert a package that only fit in the RAM cache.
-    await this.repository.mutate(account.id,data=>{guard();data.creations ||= {};data.creations[id]={requestId:id,body};data.responses[`/matches/${id}`]=match;
-      const listed=savedList<Match>(data.responses['/matches']);data.responses['/matches']=[match,...listed.filter(item=>item.id!==id)];data.selectedId=id;});
-    guard();await this.reloadData();guard();this.patch({myMatches:unique([match,...this.state.myMatches])});await this.selectMatch(id,undefined,match);
+    await this.repository.mutate(account.id, data => {
+      guard();
+      data.creations ||= {};
+      data.creations[id] = {requestId:id,body};
+      data.responses[`/matches/${id}`] = match;
+      const listed = savedList<Match>(data.responses['/matches']);
+      data.responses['/matches'] = [match,...listed.filter(item=>item.id!==id)];
+      data.selectedId = id;
+    });
+    guard();
+    this.patch({myMatches:unique([match,...this.state.myMatches])});
+    // Selecting the new lobby already reloads the committed account snapshot.
+    await this.selectMatch(id,undefined,match);
     if(!this.localOnly&&isOnline())void this.sync().catch(()=>{});
     return this.decorate(match)!;
   }
