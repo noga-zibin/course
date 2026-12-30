@@ -169,7 +169,7 @@ def test_tournament_prize_thread_follows_a_verified_account_merge(monkeypatch):
     winner = linked_user("Winner")
     survivor = linked_user("Survivor")
     outsider = api.new_user("Outsider")
-    claim = "SYNTHETIC-PRIZE-CODE"
+    claim = "SYNTHETIC-PRIZE CODE"
     tournament.load_cards(store, [SecretStr(claim)])
     edition = uuid.uuid4().hex
     with store.atomic():
@@ -183,6 +183,8 @@ def test_tournament_prize_thread_follows_a_verified_account_merge(monkeypatch):
     room = tournament.prize_room_id(edition)
     path = f"/messenger/rooms/{room}"
     assert api.request("GET", path, as_user=winner.id).status_code == 200
+    inbox = api.ok("GET", "/messenger/inbox", as_user=winner.id)
+    assert inbox["items"][0]["text"] == "Your tournament prize is ready."
     merged = api.ok("POST", f"/users/{winner.id}/merge", as_user=winner.id, json={
         "into_user_id": survivor.id, "into_password": survivor.password,
     })
@@ -193,13 +195,18 @@ def test_tournament_prize_thread_follows_a_verified_account_merge(monkeypatch):
 
     notice = api.ok("GET", "/users/me/notifications", as_user=survivor.id)["items"][0]
     assert notice["url"] == f"/portal#chat={room}"
+    assert notice["body"] == "Your tournament prize is ready."
     response = api.request("GET", path, as_user=survivor.id)
     assert response.status_code == 200
     assert response.headers["cache-control"] == "private, no-store"
-    assert response.json()["items"][0]["text"] == f"You won a $20 Amazon.com Gift Card. Claim code: {claim}"
+    assert response.json()["items"][0]["text"] == (
+        f"You won a $20 Amazon.com Gift Card. Claim code: {claim}\n"
+        "Redeem on Amazon: https://www.amazon.com/g/SYNTHETICPRIZECODE?t=SvL"
+    )
     assert set(response.json()["room"]["members"]) == {survivor.id, tournament.PRIZE_SENDER}
     assert api.request("GET", path, as_user=outsider).status_code == 404
-    assert claim not in api.request("GET", "/messenger/inbox", as_user=survivor.id).text
+    merged_inbox = api.request("GET", "/messenger/inbox", as_user=survivor.id).text
+    assert claim not in merged_inbox and "SYNTHETICPRIZECODE" not in merged_inbox
 
 
 def test_latest_group_match_follows_the_viewers_thread_across_pages():

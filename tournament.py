@@ -89,7 +89,7 @@ class GiftCards(BaseModel):
     @classmethod
     def validate_codes(cls, cards):
         if any(not re.fullmatch(r"[A-Za-z0-9 -]{10,32}", card.get_secret_value().strip())
-               or len(canonical(card)) < 10 for card in cards):
+               or len(canonical_claim_code(card.get_secret_value())) < 10 for card in cards):
             raise ValueError("Invalid claim code")
         return cards
 
@@ -108,8 +108,8 @@ def signed_in(user, tier: Tier = "gift_card") -> bool:
                for account in user.linked_accounts)
 
 
-def canonical(card: SecretStr) -> str:
-    return card.get_secret_value().strip().upper().replace("-", "").replace(" ", "")
+def canonical_claim_code(code: str) -> str:
+    return code.strip().upper().replace("-", "").replace(" ", "")
 
 
 def prize_cipher() -> Fernet:
@@ -249,7 +249,7 @@ def load_cards(store, cards, amount_usd=20):
         available = list(pool["available"])
         added = 0
         for card in cards:
-            identity = hashlib.sha256(canonical(card).encode()).hexdigest()
+            identity = hashlib.sha256(canonical_claim_code(card.get_secret_value()).encode()).hexdigest()
             ref = store.ref("tournament_gift_cards", identity)
             previous = store.raw_get(ref)
             if previous is not None:

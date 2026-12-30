@@ -709,7 +709,9 @@ def install(app):
             response.headers["Cache-Control"] = "private, no-store"
             if page["items"]:
                 code, amount = tournament.reveal(platform, stored["prize"], caller_id)
-                page["items"] = [dict(item, text=f"You won a ${amount} Amazon.com Gift Card. Claim code: {code}")
+                claim_url = f"https://www.amazon.com/g/{tournament.canonical_claim_code(code)}?t=SvL"
+                message = f"You won a ${amount} Amazon.com Gift Card. Claim code: {code}\nRedeem on Amazon: {claim_url}"
+                page["items"] = [dict(item, text=message)
                                  if item["sender"] == tournament.PRIZE_SENDER else item
                                  for item in page["items"]]
         if receipts is not None:
