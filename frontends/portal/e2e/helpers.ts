@@ -63,6 +63,16 @@ export async function waitForStoreFrames(page: Page) {
   await images.evaluateAll(nodes => Promise.all(nodes.map(node => (node as HTMLImageElement).decode())));
 }
 
+// Collection portraits and borders load independently of the reward request.
+export async function waitForCollectionArt(page: Page) {
+  const artwork = page.getByTestId('store-collection-artwork');
+  await artwork.first().waitFor();
+  await Promise.all((await artwork.all()).flatMap(card => [
+    card.getByTestId('cosmetic-avatar-circle').locator('img'),
+    card.locator('[data-testid^="cosmetic-frame-art-"] img'),
+  ]).map(image => image.evaluate((node: HTMLImageElement) => node.decode())));
+}
+
 // A dialog can intersect the viewport while its wrapper is still fading in.
 // Check the action and all its ancestors before taking a screenshot.
 export async function expectDialogActionReady(action:Locator) {

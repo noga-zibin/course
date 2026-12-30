@@ -1,6 +1,6 @@
 import {challengeGame,stubDailyChallenge} from './daily-challenge';
 import {test,expect,type Page} from '@playwright/test';
-import {createUser,createUserWithFixedAvatar,loginAs,uniqueName,stubEmptyInbox,selectDrawerItem,showFully,waitForStoreAvatars} from './helpers';
+import {createUser,createUserWithFixedAvatar,loginAs,uniqueName,stubEmptyInbox,selectDrawerItem,showFully,waitForCollectionArt,waitForStoreAvatars} from './helpers';
 
 // Other shards create and withdraw games while this journey scrolls. Use
 // fixed rows with enough cards to keep horizontal paging on large screens.
@@ -873,7 +873,7 @@ test('a rejected report keeps its draft and can be resent without the image',asy
 });
 
 test('Store retries milestone and collection rewards independently',async({page,request},info)=>{
-  await loginAs(page,await createUser(request,'Reward recovery'));
+  await loginAs(page,await createUserWithFixedAvatar(request,'Reward recovery'));
   const tier={id:'three-wins',name:'Win three games',target:3,progress:3,done:true,claimed:false,
     reward_tokens:0,reward_item_id:'avatar-animal-bat',reward_name:'Bat'};
   let milestones=false,collections=false;
@@ -893,7 +893,9 @@ test('Store retries milestone and collection rewards independently',async({page,
   });
   const more=async(name:string)=>{
     await page.getByTestId('store-primary-tabs').getByRole('button',{name:'More',exact:true}).click();
-    await page.getByTestId('store-more-menu').getByRole('button',{name,exact:true}).click();
+    await page.getByTestId('store-more-menu').getByRole('button',{name,exact:true}).click().then(async()=>{
+      if(name==='Collections')await waitForCollectionArt(page);
+    });
   };
   // This journey checks the consent layer itself. Otherwise the shared
   // handler can dismiss it while Playwright is locating the avatar.
@@ -927,9 +929,11 @@ test('Store retries milestone and collection rewards independently',async({page,
   await expect(claim).toBeEnabled();
   await expect(error).toHaveCount(0);
   await page.screenshot({path:info.outputPath('milestone-claim.png')});
-  await more('Collections');
   const loading=page.getByTestId('store-collections').getByText('Loading reward…',{exact:true});
   try{
+    await more('Collections');
+    await showFully(page.getByTestId('store-collection-artwork').first());
+    await page.screenshot({path:info.outputPath('collection-artwork.png')});
     await showFully(loading.first());
     await expect(loading.first()).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath('collection-loading.png')});

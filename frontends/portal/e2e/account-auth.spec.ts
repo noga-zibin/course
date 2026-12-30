@@ -1426,10 +1426,11 @@ test('iOS webview keeps one Google row while the hosted frame replaces the inlin
     }}}};
   });
   await page.route('**/auth/config',route=>route.fulfill({json:{google_client_id:'fixture',email_login_enabled:true}}));
-  await page.goto('/portal');
   const inline=page.getByRole('button',{name:'Continue with Google',exact:true});
   const frame=page.locator('iframe[title="Hosted Google button"]');
   const email=page.getByRole('button',{name:'Continue with: Email',exact:true});
+  // The navigation checkpoint should show the inline row before the iframe takes over.
+  await page.goto('/portal').then(()=>inline.waitFor());
   await expect(inline).toBeInViewport({ratio:1});
   await expect(email).toBeVisible();
   const emailTop=()=>email.evaluate(el=>el.getBoundingClientRect().top);
