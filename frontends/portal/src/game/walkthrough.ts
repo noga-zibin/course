@@ -48,6 +48,7 @@ export interface WalkthroughCurrent {
   status: 'ongoing' | 'over';
   isFirst: boolean;
   isLast: boolean;
+  nextPlaysMove: boolean;
 }
 
 /* Catalog summaries and pre-walkthrough cached versions can omit the script. */
@@ -207,6 +208,7 @@ export class WalkthroughMachine {
       status: snapshot.turn && snapshot.turn.length ? 'ongoing' : 'over',
       isFirst: this.index === 0,
       isLast: this.index === this.total - 1,
+      nextPlaysMove: this.steps[this.index + 1]?.move != null,
     };
   }
 }

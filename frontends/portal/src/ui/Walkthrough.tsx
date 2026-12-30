@@ -166,7 +166,7 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
           </Button>
         </> : <Button compact testID="walkthrough-next" disabled={busy || !positionReady}
           onPress={() => stepBy(1)}>
-          {t('ui.walkthrough.next', 'Next →')}
+          {current?.nextPlaysMove ? copyText('Show move') : t('ui.walkthrough.next', 'Next →')}
         </Button>}
       </Row>;
 
@@ -178,7 +178,9 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
     </Row>
     {error ? <Notice error>{error}</Notice> : null}
     {showOpeningHint && <Copy accessibilityLiveRegion="polite">
-      {copyText('This is a demonstration. Select Next to follow the first move.')}
+      {current.nextPlaysMove
+        ? copyText('This is a demonstration. Select Show move to watch the first move.')
+        : copyText('This is a demonstration. Select Next to read the first explanation.')}
     </Copy>}
     {dockNavigation
       ? <ScrollView testID="walkthrough-body-scroll" nestedScrollEnabled

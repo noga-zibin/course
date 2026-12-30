@@ -795,12 +795,13 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
     .then(()=>expect(stage.locator('svg').first()).toBeVisible());
   const next=page.getByTestId('walkthrough-next'),caption=page.getByTestId('walkthrough-text');
   const body=page.getByTestId('walkthrough-body-scroll'),footer=page.getByTestId('walkthrough-navigation');
-  const openingHint=page.getByText('This is a demonstration. Select Next to follow the first move.',{exact:true});
+  const openingHint=page.getByText('This is a demonstration. Select Next to read the first explanation.',{exact:true});
   await expect(caption).toHaveText('Make a line of three.');
   await expect(openingHint).toBeInViewport({ratio:1});
   const hintBounds=await openingHint.boundingBox(),stageBounds=await stage.boundingBox();
   expect(hintBounds!.y+hintBounds!.height).toBeLessThanOrEqual(stageBounds!.y);
   await expect(page.getByTestId('walkthrough-position')).toHaveText('Step 1 of 12');
+  await expect(next).toHaveAccessibleName('Next →');
   await expect(next).toBeEnabled();
   expect((await openingStatus.jsonValue()).text).toMatch(/\S/);
   await expect(page.getByTestId('walkthrough-loading')).toHaveCount(0);
@@ -820,8 +821,9 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
   await next.click().then(()=>painted(0));
   await expect(openingHint).toHaveCount(0);
   for(const [index,text] of captions.slice(0,3).entries()){
-    // Caption first, on the pre-move position; Next plays its move.
+    // Read the caption on the pre-move position before playing its move.
     await expect(caption).toHaveText(text!);
+    await expect(next).toHaveAccessibleName('Show move');
     await expect(caption).toBeInViewport({ratio:1});
     await expect.poll(()=>body.evaluate(node=>node.scrollHeight-node.clientHeight)).toBeLessThanOrEqual(1);
     await page.screenshot({path:info.outputPath(`walkthrough-caption-${index+1}.png`)});
@@ -856,6 +858,7 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
   await expect(next).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('walkthrough-silent-end.png')});
   await next.click();await expect(caption).toHaveText(captions[6]!);
+  await expect(next).toHaveAccessibleName('Show move');
   await expect(caption).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('walkthrough-winning-caption.png')});
   await next.click().then(()=>painted(7));await expect(caption).toHaveText('Match finished');
