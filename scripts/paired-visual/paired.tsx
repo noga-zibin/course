@@ -754,6 +754,10 @@ export default function Paired(){
             await waitForLayout(()=>visible.every(label=>storeArtwork.has(label)),'visible Store artwork');
           }
         }
+        if(key==='shop+View details: Ant'){
+          await waitForLayout(()=>buttonReady('Try in my look')&&buttonReady('Save favorite')&&
+            buttonReady('Milestone rewards'),'Store item preview, favorite and reward actions');
+        }
         if(key==='shop+Manage equipped items'){
           await waitForLayout(()=>registered('Hide equipped items'),'expanded equipped items');
           if(Platform.OS==='ios'){

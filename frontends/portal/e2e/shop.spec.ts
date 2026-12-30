@@ -218,8 +218,14 @@ test('shop favorites persist, details preview safely, and collections are review
   await expect(page.getByTestId('store-item-details').getByText('Profile size',{exact:true})).toBeVisible();
   expect(applied).toEqual([]);
   const details=page.getByTestId('store-item-details');
-  await showFully(details.getByRole('button',{name:'Remove favorite',exact:true}));
-  await details.getByRole('button',{name:'Try in my look',exact:true}).click();
+  const favorite=details.getByRole('button',{name:'Remove favorite',exact:true});
+  const tryOn=details.getByRole('button',{name:'Try in my look',exact:true});
+  if(page.viewportSize()!.width<600){
+    await expect(tryOn).toBeInViewport({ratio:1});
+    await expect(favorite).toBeInViewport({ratio:1});
+  }
+  await showFully(favorite);
+  await tryOn.click();
   await checkPreview(page);
   await openMore(page,'Collections');
   await expect(page.getByRole('heading',{name:'Collections',exact:true})).toBeVisible();

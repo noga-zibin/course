@@ -291,9 +291,12 @@ export function Store() {
     </Card>;
   };
 
+  // Leave room for the profile-size sample and all three item actions on phones.
+  // The dialog still scrolls for longer labels and larger text settings.
+  const detailSize=Math.max(120,Math.min(240,width-120,small?height-690:Infinity));
   const renderLook=(size:number,item?:Cosmetic)=>{
     const avatar=item?.kind==='avatar'?absolute(item.picture,p.baseUrl):picture;
-    return <ProfileBackdrop picture={item?.kind==='background'?absolute(item.picture,p.baseUrl):background} style={{alignItems:'center',gap:12,paddingVertical:20,width:'100%'}}>
+    return <ProfileBackdrop picture={item?.kind==='background'?absolute(item.picture,p.baseUrl):background} style={{alignItems:'center',gap:12,paddingVertical:small&&item?8:20,width:'100%'}}>
       <CosmeticFrame id={item?.kind==='frame'?item.id:frame} size={size}><PreviewAvatar uri={avatar} label={item?.name||name} size={size}/></CosmeticFrame>
       <CosmeticName color={item?.kind==='name_color'?item.color:nameColor} effect={item?.kind==='name_effect'?item.id:nameEffect} style={{fontSize:23,textAlign:'center',backgroundColor:'#111725dd',borderRadius:8,padding:8}}>{name}</CosmeticName>
     </ProfileBackdrop>;
@@ -472,9 +475,9 @@ export function Store() {
         <Button label={copyText('Show items')} onPress={()=>setFiltersOpen(false)}>{visible.length===1?`${copyText('Show items')} (1)`:copyText('Show {count} items',{count:visible.length})}</Button>
       </View>
     </Dialog>
-    <Dialog visible={Boolean(detail)} title={detail?.name||copyText('Item details')} onClose={()=>setDetail(null)} wide>
-      {detail&&<View testID="store-item-details" style={{gap:14}}>
-        {renderLook(Math.max(120,Math.min(240,width-120)),detail)}
+    <Dialog visible={Boolean(detail)} title={detail?.name||copyText('Item details')} onClose={()=>setDetail(null)} wide compact={small}>
+      {detail&&<View testID="store-item-details" style={{gap:small?10:14}}>
+        {renderLook(detailSize,detail)}
         <Copy style={{textAlign:'center'}}>{copyText(detail.rarity||'Common')} · {owned.has(detail.id)?copyText('Owned'):priceLabel(detail.price)}</Copy>
         <Copy small muted style={{textAlign:'center'}}>{copyText('Shown large above. Your profile uses the same artwork at a smaller size.')}</Copy>
         <View style={{alignItems:'center'}}>{renderLook(52,detail)}<Copy small muted>{copyText('Profile size')}</Copy></View>

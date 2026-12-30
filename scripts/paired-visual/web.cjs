@@ -85,6 +85,15 @@ async function expectFullyVisible(locator){
             }
             await expectFullyVisible(page.getByTestId('daily-seed-play'));
           }
+          if(key==='shop+View details: Ant'){
+            const details=page.getByTestId('store-item-details');
+            await expectFullyVisible(details.getByText('Profile size',{exact:true}));
+            for(const name of ['Try in my look','Save favorite','Milestone rewards']){
+              const action=details.getByRole('button',{name,exact:true});
+              await expect(action).toBeEnabled();
+              await expectFullyVisible(action);
+            }
+          }
           if(key==='contacts-busy'){
             const dialog=page.getByRole('dialog',{name:'Choose contacts',exact:true});
             const save=dialog.getByRole('button',{name:'Import all (5)',exact:true});
