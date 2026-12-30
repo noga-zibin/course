@@ -230,13 +230,16 @@ test('page headings match the drawer and share one toolbar',async({page,request}
         // The paired walkthrough switches to Global before taking its screenshot.
         const overview='weekly-standings.png';
         await info.attach(overview,{body:await page.screenshot({path:info.outputPath(overview)}),contentType:'image/png'});
-        await page.getByRole('button',{name:'Leaderboard: Global',exact:true}).click();
+        const globalBoard=page.getByRole('button',{name:'Leaderboard: Global',exact:true});
         const portraits=page.locator('[data-testid^="leaderboard-entry-rank-"]').getByTestId('player-picture').locator('img');
-        await expect.poll(()=>portraits.count()).toBe(entries.length);
-        await portraits.evaluateAll(nodes=>Promise.all(nodes.map(node=>(node as HTMLImageElement).decode())));
+        await globalBoard.click().then(async()=>{
+          await expect.poll(()=>portraits.count()).toBe(entries.length);
+          await portraits.evaluateAll(nodes=>Promise.all(nodes.map(node=>(node as HTMLImageElement).decode())));
+        });
         await expect(page.getByTestId('leaderboard-entry-rank-0')).toBeInViewport({ratio:1});
         await expect(page.getByTestId('leaderboard-entry-rank-1')).toContainText('9 wins · 1 loss · 0 draws');
         await expect(page.getByTestId('page-title')).toHaveText('Leaderboard');
+        await page.screenshot({path:info.outputPath('global-standings.png')});
         const friends=page.getByRole('button',{name:'Leaderboard: Friends',exact:true});
         try{
           await friends.click();
@@ -244,9 +247,18 @@ test('page headings match the drawer and share one toolbar',async({page,request}
           await expect(page.getByText('Loading…',{exact:true})).toBeVisible();
           await expect(page.locator('[data-testid^="leaderboard-entry-"]')).toHaveCount(0);
           await expect(page.getByTestId('weekly-standings')).toHaveCount(0);
+          await page.screenshot({path:info.outputPath('friends-standings-loading.png')});
         }finally{releaseFriends();}
         await expect(page.getByTestId('leaderboard-entry-rank-0')).toHaveCount(0);
-        await expect(page.getByTestId('leaderboard-entry-rank-1')).toBeVisible();
+        const friend=page.getByTestId('leaderboard-entry-rank-1');
+        await expect(friend).toBeVisible();
+        await expect(friend).toBeInViewport({ratio:1});
+        await friend.getByTestId('player-picture').locator('img').evaluate((image:HTMLImageElement)=>image.decode());
+        await page.screenshot({path:info.outputPath('friends-standings.png')});
+      }
+      if(id==='approvals'){
+        await expect(page.getByText('No feedback awaiting approval.',{exact:true})).toBeInViewport({ratio:1});
+        await page.screenshot({path:info.outputPath('header-empty-approvals.png')});
       }
       if(id==='analytics')await expect(page.getByText('No data in this time range.',{exact:true})).toBeVisible();
     });
