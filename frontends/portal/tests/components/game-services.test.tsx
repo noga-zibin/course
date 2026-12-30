@@ -7,7 +7,7 @@ let mockLink: string | null = null;
 const mockNative = {
   isConfigured: () => true,
   playerId: jest.fn(async (_interactive: boolean): Promise<string | null> => 'player'),
-  submit: jest.fn(async () => {}),
+  submit: jest.fn(async (_player: string, _board: string, _wins: number | null, _progress: Record<string, number>) => {}),
   show: jest.fn(),
 };
 jest.mock('expo-constants', () => ({expoConfig: {extra: {playGames: {leaderboardId: 'wins', badgeIds: {}}}}}));
