@@ -83,11 +83,14 @@ def ios_picker_ready(key, image):
     # lettering in each visible row of the fixture's button column.
     scale = {1179: 3, 1640: 2, 2752: 2}.get(image.width, 1)
     width = image.width // scale
-    row_half_height = 18
+
+    def painted(left, right, y, half_height):
+        box = (left*scale, (y-half_height)*scale, right*scale, (y+half_height)*scale)
+        return sum(image.crop(box).convert('L').histogram()[165:]) >= 40*scale*scale
+
     if key == 'messages+New chat' and width == 1376:
-        left, right = 225, 305
-        rows = (619, 703, 749)  # Select, Select, Unblock
-    elif key == 'platform-edge-region+Choose phone country or region':
+        return all(painted(225, 305, y, 18) for y in (619, 703, 749))  # Select, Select, Unblock
+    if key == 'platform-edge-region+Choose phone country or region':
         if width not in (393, 820, 1376):
             return True
         # The form is centered independently of the login choices. Locate
@@ -103,21 +106,18 @@ def ios_picker_ready(key, image):
                 break
         else:
             return False
+        # Show more sits beside Aruba on iPhone and starts its own row
+        # at the left edge of the centered form on both iPads.
         if width == 393:
-            left, right = 54, 155
-            rows = range(first, first + 350, 50)
-            row_half_height = 8
-        else:
-            left, right = (150, 258) if width == 820 else (740, 925)
-            rows = range(first, first + 200, 50)
-            if width == 820:
-                row_half_height = 8
-    else:
-        return True
-    for y in rows:
-        box = (left*scale, (y-row_half_height)*scale, right*scale, (y+row_half_height)*scale)
-        if sum(image.crop(box).convert('L').histogram()[165:]) < 40*scale*scale:
-            return False
+            return (all(painted(54, 155, first + 50*i, 8) for i in range(7))
+                    and painted(180, 265, first + 300, 8))
+        left, right, half_height = (150, 258, 8) if width == 820 else (740, 925, 18)
+        # Without the fifth row, the Phone number label moves into the
+        # Show more position. Require both lines of text independently.
+        form_left = width//2 - 242
+        return (all(painted(left, right, first + 50*i, half_height) for i in range(4))
+                and painted(form_left + 12, form_left + 92, first + 200, 8)
+                and painted(form_left, form_left + 90, first + 249, 8))
     return True
 
 
