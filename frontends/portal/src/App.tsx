@@ -11,7 +11,7 @@ import {AccountScopeChangedError,hasVerifiedPlayerLogin,visibleErrorMessage} fro
 import {InviteAcceptConflict,UnrecognizedInviteAcceptConflict} from './core/api';
 import {prepareAlertSounds,playAlertSound} from './platform/alert-sound';
 import {copyText} from './platform/i18n';
-import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {ActivityIndicator, AppState, BackHandler, Linking, Platform, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {SafeAreaProvider, useSafeAreaInsets} from 'react-native-safe-area-context';
 import {MatchNoLongerExistsError,portal,usePortal} from './core';
@@ -1189,6 +1189,13 @@ export default function App() {
   const embedded=Platform.OS==='web'?document.getElementById('declarative-spec'):null;
   // Embedded previews and the offline native UI fixtures run without a player session.
   const sessionRequired=!embedded&&!localOnly&&!p.account;
+  // The public homepage is server HTML alongside #root. Keep it visible without
+  // sign-in while preserving session restoration and legacy deep links at /.
+  const home=Platform.OS==='web'?document.getElementById('buildplay-home'):null;
+  const showHome=!!home&&sessionRequired&&window.location.pathname==='/'&&!window.location.hash
+    &&playerLink(window.location.href,window.location.origin)?.kind==='screen';
+  useLayoutEffect(()=>{if(home)home.hidden=!showHome;},[home,showHome]);
+  if(showHome)return null;
   const toolbarVisible=!embedded&&!threadHeader&&!matchChatFullscreen&&!dialogCount;
   const boardPendingCueVisible=Boolean(toolbarVisible&&boardVisible&&
     (matchFocused?Platform.OS==='web'&&fullscreenInputPending:boardInputPending));

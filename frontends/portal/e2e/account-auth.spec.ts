@@ -19,7 +19,7 @@ test('login initially focuses the heading and leaves the bug icon unhighlighted'
   const login = page.getByRole('dialog', {name: 'Log in', exact: true});
   const heading = login.getByRole('heading', {name: 'Log in', exact: true});
   const bug = login.getByTestId('bug-report-button');
-  await page.goto('/').then(async () => {
+  await page.goto('/portal').then(async () => {
     await expect(heading).toBeFocused();
     await expect(login.getByRole('button', {name: 'Test Google sign-in'})).toBeInViewport({ratio: 1});
   });
@@ -44,7 +44,7 @@ test('the mobile login dialog can send a bug report while signed out', async ({p
   const login = page.getByRole('dialog', {name: 'Log in', exact: true});
   const bug = login.getByRole('button', {name: 'Report a bug or request a feature', exact: true});
   const google = login.getByRole('button', {name: 'Test Google sign-in', exact: true});
-  await page.goto('/').then(() => expect(google).toBeInViewport({ratio: 1}));
+  await page.goto('/portal').then(() => expect(google).toBeInViewport({ratio: 1}));
   await expect(bug).toBeInViewport({ratio: 1});
   await expect(page.getByTestId('bug-report-button')).toHaveCount(1);
   await bug.click();
@@ -85,7 +85,7 @@ test('Google sign-in can recover when its script initially fails to load', async
   }));
   const login = page.getByRole('dialog', {name: 'Log in', exact: true});
   const retry = login.getByRole('button', {name: 'Retry', exact: true});
-  await page.goto('/').then(() => retry.waitFor());
+  await page.goto('/portal').then(() => retry.waitFor());
   await expect(login.getByText('Could not load Google sign-in. Check your connection.')).toBeInViewport({ratio:1});
   await expect(retry).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('google-script-error-and-retry.png')});
@@ -104,7 +104,7 @@ test('login providers keep a common icon column and centered labels when resized
   const login = page.getByRole('dialog', {name: 'Log in', exact: true});
   const google = login.getByRole('button', {name: 'Test Google sign-in'});
   const apple = login.getByRole('button', {name: 'Continue with Apple'});
-  await page.goto('/').then(() => Promise.all([
+  await page.goto('/portal').then(() => Promise.all([
     expect(google).toBeInViewport({ratio: 1}),
     apple.locator('img').evaluate((image: HTMLImageElement) => image.decode()),
   ]));
@@ -160,7 +160,7 @@ test('choosing a login method on a phone brings its fields and actions into view
     await route.continue();
   });
   try {
-    await page.goto('/',{waitUntil:'commit'});
+    await page.goto('/portal',{waitUntil:'commit'});
     const login=page.getByRole('dialog',{name:'Log in',exact:true});
     await expect(login.getByRole('button',{name:'Test Google sign-in'})).toBeVisible();
     await expect(login.getByRole('button',{name:'Continue with: Email',exact:true})).toBeInViewport({ratio:1});
@@ -205,7 +205,7 @@ test('a wrong code shows the correction beside the phone-sized login form',async
   await page.route('**/auth/email/start',route=>route.fulfill({json:{verification_id:'fixture-code'}}));
   await page.route('**/auth/email/verify',route=>route.fulfill({status:400,json:{code:'wrong_code',detail:'wrong code'}}));
   const emailOption=page.getByRole('button',{name:'Continue with: Email',exact:true});
-  await page.goto('/').then(()=>expect(emailOption).toBeInViewport({ratio:1}));
+  await page.goto('/portal').then(()=>expect(emailOption).toBeInViewport({ratio:1}));
   await expect(page.getByRole('button',{name:'Test Google sign-in',exact:true})).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('wrong-code-login-options.png')});
   await emailOption.click();
@@ -244,7 +244,7 @@ test('a sign-in link confirmation belongs only to the address that requested it'
     await route.fulfill({json:{expires_in_seconds:900}});
   });
   const emailOption=page.getByRole('button',{name:'Continue with: Email',exact:true});
-  await page.goto('/').then(()=>expect(emailOption).toBeInViewport({ratio:1}));
+  await page.goto('/portal').then(()=>expect(emailOption).toBeInViewport({ratio:1}));
   await expect(page.getByRole('button',{name:'Test Google sign-in',exact:true})).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('link-login-options.png')});
   await emailOption.click();
@@ -272,14 +272,20 @@ test('a sign-in link confirmation belongs only to the address that requested it'
   await page.screenshot({path:info.outputPath('link-address-changed.png')});
 });
 
-test('the homepage puts language before providers and confirms guest signup',async({page,request},info)=>{
+test('the public homepage leads to login with language before providers and guest signup',async({page,request},info)=>{
   await verifiedSignInFixtures(page,[]);
   await page.route('**/auth/config',route=>route.fulfill({
     json:{google_client_id:'fixture-google-client',oauth_providers:['discord','github'],email_login_enabled:true,phone_login_enabled:true},
   }));
   const login=page.getByRole('dialog');
   const google=login.getByRole('button',{name:'Test Google sign-in',exact:true});
-  await page.goto('/').then(()=>expect(google).toBeInViewport({ratio:1}));
+  await page.goto('/');
+  await expect(page.getByRole('heading',{name:'BuildPlay',exact:true})).toBeVisible();
+  await expect(page.getByRole('link',{name:'Privacy Policy'})).toHaveAttribute('href','/privacy');
+  await expect(page.getByRole('link',{name:'Terms of Service'})).toHaveAttribute('href','/terms');
+  await expect(login).toHaveCount(0);
+  await page.getByRole('link',{name:'Open BuildPlay'}).click();
+  await expect(google).toBeInViewport({ratio:1});
   await expect(login).toBeVisible();
   await expect(login.getByRole('button',{name:'Continue with: Email',exact:true})).toBeInViewport({ratio:1});
   if(info.project.name!=='mobile')await expect(login.getByRole('button',{name:'Community rules',exact:true})).toBeInViewport({ratio:1});
@@ -1029,7 +1035,7 @@ test('iOS webview with Safari identification keeps one Google control alongside 
     Object.defineProperty(navigator, 'userAgent', {value:'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1'});
   });
   const google = page.getByRole('button', {name:'Test Google sign-in'});
-  await page.goto('/').then(()=>google.waitFor());
+  await page.goto('/portal').then(()=>google.waitFor());
   await expect(google).toBeInViewport({ratio:1});
   const more=page.getByRole('button', {name:'More options'});
   const phone=page.getByRole('button',{name:'Continue with: Phone number',exact:true});
@@ -1109,7 +1115,7 @@ async function missingLoginMethods(page:Page,manual:boolean) {
 test('an empty provider response allows an explicit retry without reloading the page', async ({page},info) => {
   await verifiedSignInFixtures(page, []);
   const {retry,recover} = await missingLoginMethods(page,true);
-  await page.goto('/').then(()=>retry.waitFor({state:'visible'}));
+  await page.goto('/portal').then(()=>retry.waitFor({state:'visible'}));
   await expect(retry).toBeVisible();
   await page.screenshot({path:info.outputPath('login-methods-unavailable.png')});
   await recover();
@@ -1152,7 +1158,7 @@ for (const manual of [true,false]) test(`iOS webview with Safari identification 
     Object.defineProperty(navigator, 'userAgent', {value:'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1'});
   });
   const {retry,recover} = await missingLoginMethods(page,manual);
-  await page.goto('/').then(()=>retry.waitFor({state:'visible'}));
+  await page.goto('/portal').then(()=>retry.waitFor({state:'visible'}));
   await expect(retry).toBeInViewport({ratio:1});
   await expect(page.getByRole('link',{name:/Google/})).toHaveCount(0);
   await expect(page.getByTestId('portal-dialog-scroll').getByRole('button',{name:'Retry'})).toHaveCount(0);
@@ -1595,7 +1601,7 @@ test('relay delivery guidance appears only for an active Apple relay code reques
   const login = page.getByRole('dialog', {name: 'Log in', exact: true});
   const emailOption = login.getByRole('button', {name: 'Continue with: Email', exact: true});
   const google = login.getByRole('button',{name:'Test Google sign-in',exact:true});
-  await page.goto('/').then(()=>google.waitFor());
+  await page.goto('/portal').then(()=>google.waitFor());
   await expect(emailOption).toBeInViewport({ratio:1});
   await expect(google).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('relay-login-options.png')});
@@ -1630,7 +1636,7 @@ test('a dedicated review address signs in directly without a code or personal li
   }}));
   const login=page.getByRole('dialog',{name:'Log in',exact:true});
   const email=login.getByRole('button',{name:'Continue with: Email',exact:true});
-  await page.goto('/').then(()=>expect(email).toBeInViewport({ratio:1}));
+  await page.goto('/portal').then(()=>expect(email).toBeInViewport({ratio:1}));
   await email.click();
   await login.getByRole('textbox',{name:'Email',exact:true}).fill('fixture@review.buildplay.fun');
   const direct=login.getByRole('button',{name:'Log in',exact:true});

@@ -27,12 +27,21 @@ def test_debug_pages_are_served(api: Api, path: str) -> None:
     assert api.request("GET", path).status_code == 200
 
 
-def test_root_serves_the_shared_player_application(api: Api) -> None:
+def test_root_includes_public_homepage_before_the_player_starts(api: Api) -> None:
     response = api.client.get("/", follow_redirects=False)
     assert response.status_code == 200
     assert 'id="root"' in response.text
     assert "/static/app/_expo/static/js/web/" in response.text
-    assert response.content == api.client.get("/portal").content
+    assert "<title>BuildPlay</title>" in response.text
+    assert "<h1>BuildPlay</h1>" in response.text
+    assert ("BuildPlay is an online multiplayer gaming platform that allows users to play "
+            "board games, card games and other games with friends through a browser or "
+            "mobile application.") in response.text
+    assert "How we use your data" in response.text
+    assert "Importing Google Contacts is optional" in response.text
+    for path in ("/portal", "/game-index", "/privacy", "/terms"):
+        assert f'href="{path}"' in response.text
+    assert 'id="buildplay-home"' not in api.client.get("/portal").text
 
 
 def test_debug_tools_can_be_disabled() -> None:

@@ -3271,10 +3271,15 @@ def remove_github_profile_locations(
     return {"checked": checked, "updated": updated, "next_cursor": next_cursor}
 
 
-@debug_router.get("/")
-def index() -> FileResponse:
-    """The web build of the shared React Native player application."""
-    return FileResponse(_STATIC_DIR / "app/index.html")
+@debug_router.api_route("/", methods=["GET", "HEAD"])
+def index() -> HTMLResponse:
+    """Keep public information outside the React root while the player restores its session."""
+    shell = (_STATIC_DIR / "app/index.html").read_text(encoding="utf-8")
+    home = (_STATIC_DIR / "home.html").read_text(encoding="utf-8")
+    shell = shell.replace("</head>", '<link rel="stylesheet" href="/static/home.css?v=1"></head>', 1)
+    shell = re.sub(r"<noscript>.*?</noscript>", "", shell, count=1, flags=re.S)
+    return HTMLResponse(shell.replace("<body>", "<body>" + home, 1),
+                        headers={"Cache-Control": "no-cache"})
 
 
 @debug_router.get("/portal")

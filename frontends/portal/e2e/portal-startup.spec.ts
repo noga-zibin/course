@@ -5,6 +5,18 @@ import {stubAccountCatalog, waitForAccountCatalog} from './account-catalog';
 
 test.use({serviceWorkers: 'block'});
 
+test('the homepage works without JavaScript or an account', async ({browser,baseURL})=>{
+  const page=await browser.newPage({baseURL,javaScriptEnabled:false});
+  try {
+    await page.goto('/');
+    await expect(page.getByRole('heading',{name:'BuildPlay',exact:true})).toBeVisible();
+    await expect(page.getByText(/BuildPlay is an online multiplayer gaming platform/)).toBeVisible();
+    await expect(page.getByRole('heading',{name:'How we use your data'})).toBeVisible();
+    await page.getByRole('link',{name:'Privacy Policy'}).click();
+    await expect(page).toHaveURL(/\/privacy$/);
+  } finally {await page.close();}
+});
+
 for (const scenario of ['updated', 'still stale', 'current bundle failed'] as const) {
   test(`Portal startup recovery when the document is ${scenario}`, async ({page, request}) => {
     const manifestResponse = await request.get('/portal-entry.json');
@@ -101,7 +113,7 @@ for (const scenario of ['updated', 'still stale', 'current bundle failed'] as co
   });
 }
 
-for(const route of ['/', '/match/abcdef', '/user/abcdef']){
+for(const route of ['/portal', '/match/abcdef', '/user/abcdef']){
   test('login stays interactive while the site downloads on '+route, async ({page})=>{
     let release!:()=>void;
     const paused=new Promise<void>(resolve=>{release=resolve;});
@@ -138,7 +150,7 @@ test.describe('Installed Portal recovery', () => {
 
   test('a returning player can load both bundles offline without a sign-in flash',async({page,request,context},info)=>{
     const user=await createUser(request,'Cached visitor');
-    await page.goto('/').then(()=>expect(page.getByRole('dialog',{name:'Log in'})).toBeVisible());
+    await page.goto('/portal').then(()=>expect(page.getByRole('dialog',{name:'Log in'})).toBeVisible());
     await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
     await page.evaluate(async account=>{
       const storage=(window as any).BuildPlayStorage;

@@ -28,7 +28,7 @@
     const path = location.pathname;
     const tournament = path.startsWith('/tournament/') &&
       (location.hash === '#signin=google' || new URLSearchParams(location.search).get('utm_campaign') === 'tournament_promotion');
-    if (((path === '/' || path === '/portal') && !location.hash) || tournament) {
+    if ((path === '/portal' && !location.hash) || tournament) {
       void window.buildPlayInitialAuth.then(async config => {
         if (typeof config?.google_client_id !== 'string' || !config.google_client_id) return;
         const saved = await window.BuildPlayStorage.getItem('game-platform.locale.v1').catch(() => null);
