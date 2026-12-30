@@ -4,7 +4,7 @@ import {recordDiagnosticEvent} from '../core/diagnostics';
 const publicRead=/^https:\/\/buildplay\.fun\/(?:auth\/config|storage\/capabilities|i18n\/(?:locales|bundle\/[a-z0-9-]+)|v2\/games(?:\/(?:popular|carousels(?:\/[a-z0-9-]+)?))?|games(?:\/(?:popular|ratings)|\/[a-f0-9-]{36}\/versions\/\d+\/cover)?)(?:[?#]|$)/i;
 
 function httpMetadata(method:string,status:number,url:string,responseUrl:string,readHeader:(name:string)=>string|null){
-  if(status===429)return {busy:readHeader('X-BuildPlay-Busy')==='1'};
+  if(status===429&&readHeader('X-BuildPlay-Busy')==='1')return {busy:true};
   if(status===409&&method.toUpperCase()==='GET'&&responseUrl&&
      new URL(url,'https://buildplay.invalid').origin==='https://buildplay.fun'&&
      new URL(responseUrl,'https://buildplay.invalid').origin==='https://buildplay.fun'){

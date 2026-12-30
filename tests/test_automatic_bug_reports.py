@@ -247,6 +247,7 @@ def test_get_conflict_reports_store_safe_correlation_and_deduplicate_by_operatio
         sent = api.client.post("/bug-reports", json=report)
         assert sent.status_code == 201
         stored = api.platform._store.get_bug_report(sent.json()["id"])
+        assert stored is not None
         expected = {**error, "operation": expected_operation}
         if expected_id:
             expected["requestId"] = expected_id
