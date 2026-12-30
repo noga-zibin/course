@@ -8367,6 +8367,28 @@ class GamePlatform:
         # Shares the per-game leaderboard storage; no game has such an id.
         return "weekly:" + monday
 
+    @staticmethod
+    def _visible_leaderboard_places(
+        board: list[dict], caller_id: str | None, visible_user: Callable[[str], User | None],
+    ) -> tuple[list[tuple[User, dict]], int | None]:
+        """Return the visible top places and the caller's rank on the stored board."""
+        find_caller = caller_id is not None and any(row["user_id"] == caller_id for row in board)
+        places: list[tuple[User, dict]] = []
+        rank = 0
+        caller_rank = None
+        for row in board:
+            if rank >= engagement.LEADERBOARD_SHOWN and (not find_caller or caller_rank is not None):
+                break
+            user = visible_user(row["user_id"])
+            if user is None:
+                continue
+            rank += 1
+            if user.id == caller_id:
+                caller_rank = rank
+            if rank <= engagement.LEADERBOARD_SHOWN:
+                places.append((user, row))
+        return places, caller_rank
+
     def weekly_leaderboard(self, *, caller_id: str | None, include_friends: bool = True) -> dict:
         """This week's mission points: everyone's, and the caller's among friends."""
         today = self._utc_today()
@@ -8374,38 +8396,28 @@ class GamePlatform:
         caller = self._store.get_user(caller_id) if caller_id else None
         if caller is not None:
             caller = self._resolve_replaced(caller)
+        resolved_caller_id = caller.id if caller is not None else None
         hidden = caller.blocked_user_ids if caller is not None else frozenset()
-
-        def visible(user):
-            return (user is not None and not user.is_tester and user.replaced_by_user_id is None
-                    and user.deletion_started_at is None and user.id not in hidden)
 
         def shown(rank, user, points):
             return {"rank": rank, "display_name": user.display_name, **public_appearance(user),
-                    "points": points, "you": caller is not None and user.id == caller.id}
+                    "points": points, "you": user.id == resolved_caller_id}
 
         # Both boards can include the same people. Share reads within this response.
-        profiles = {caller.id: caller} if caller is not None else {}
+        profiles: dict[str, User | None] = {caller.id: caller} if caller is not None else {}
 
-        def board_user(user_id):
+        def visible_user(user_id: str) -> User | None:
             if user_id not in profiles:
                 profiles[user_id] = self._store.get_user(user_id)
-            return profiles[user_id]
+            user = profiles[user_id]
+            if (user is None or user.is_tester or user.replaced_by_user_id is not None
+                    or user.deletion_started_at is not None or user.id in hidden):
+                return None
+            return user
 
-        everyone, rank, mine = [], 0, None
         weekly = self._store.get_leaderboard(self._week_board(monday))
-        find_caller = caller is not None and any(row["user_id"] == caller.id for row in weekly)
-        for row in weekly:
-            if len(everyone) >= engagement.LEADERBOARD_SHOWN and (not find_caller or mine is not None):
-                break
-            user = board_user(row["user_id"])
-            if not visible(user):
-                continue
-            rank += 1
-            if caller is not None and user.id == caller.id:
-                mine = rank
-            if rank <= engagement.LEADERBOARD_SHOWN:
-                everyone.append(shown(rank, user, row["points"]))
+        places, caller_rank = self._visible_leaderboard_places(weekly, resolved_caller_id, visible_user)
+        everyone = [shown(rank, user, row["points"]) for rank, (user, row) in enumerate(places, 1)]
 
         friends = None
         points = engagement.roll(caller.daily, today)["points"] if caller is not None else 0
@@ -8423,8 +8435,8 @@ class GamePlatform:
                 remaining.sort()
             rows, users = [], {}
             for user_id in ranked + remaining:
-                user = board_user(user_id)
-                if not visible(user) or user.id in users:
+                user = visible_user(user_id)
+                if user is None or user.id in users:
                     continue
                 users[user.id] = user
                 state = engagement.roll(user.daily, today)
@@ -8435,7 +8447,7 @@ class GamePlatform:
             friends = [shown(index, users[row["user_id"]], row["points"])
                        for index, row in enumerate(rows[:engagement.LEADERBOARD_SHOWN], 1)]
         return {"week_start": monday, "everyone": everyone, "friends": friends,
-                "you": None if caller is None else {"rank": mine, "points": points}}
+                "you": None if caller is None else {"rank": caller_rank, "points": points}}
 
     # ---- Popular games this week ----
 
@@ -8480,29 +8492,28 @@ class GamePlatform:
         caller = self._store.get_user(caller_id) if caller_id else None
         if caller is not None:
             caller = self._resolve_replaced(caller)
+        resolved_caller_id = caller.id if caller is not None else None
         hidden = caller.blocked_user_ids if caller is not None else frozenset()
-        entries, you_rank, rank = [], None, 0
-        board = self._store.get_leaderboard(game_id)
-        find_caller = caller is not None and any(row["user_id"] == caller.id for row in board)
-        for row in board:
-            if len(entries) >= engagement.LEADERBOARD_SHOWN and (not find_caller or you_rank is not None):
-                break
-            if row["user_id"] in hidden:
-                continue
-            user = self._store.get_user(row["user_id"])
+
+        def visible_user(user_id: str) -> User | None:
+            if user_id in hidden:
+                return None
+            user = self._store.get_user(user_id)
             if (user is None or user.is_tester or user.replaced_by_user_id is not None
                     or user.deletion_started_at is not None):
-                continue
-            rank += 1
-            you = caller is not None and user.id == caller.id
-            if you:
-                you_rank = rank
-            if rank <= engagement.LEADERBOARD_SHOWN:
-                entries.append({"rank": rank, "display_name": user.display_name, **public_appearance(user),
-                                "rating": row["rating"], "matches": row["matches"], "you": you})
+                return None
+            return user
+
+        board = self._store.get_leaderboard(game_id)
+        places, caller_rank = self._visible_leaderboard_places(board, resolved_caller_id, visible_user)
+        entries = [
+            {"rank": rank, "display_name": user.display_name, **public_appearance(user),
+             "rating": row["rating"], "matches": row["matches"], "you": user.id == resolved_caller_id}
+            for rank, (user, row) in enumerate(places, 1)
+        ]
         mine = None
         if caller is not None:
-            mine = {"rank": you_rank, "rating": caller.game_ratings.get(game_id),
+            mine = {"rank": caller_rank, "rating": caller.game_ratings.get(game_id),
                     "matches": caller.game_rated_counts.get(game_id, 0)}
         return {"game_id": game_id, "placement_matches": engagement.PLACEMENT_MATCHES,
                 "entries": entries, "you": mine}
