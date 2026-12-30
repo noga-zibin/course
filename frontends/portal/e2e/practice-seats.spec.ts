@@ -526,8 +526,8 @@ test('computer batch playback keeps the full host queue outside the twelve-entry
   await expect(advance).toBeDisabled();
   const pending=page.getByTestId('board-input-pending');
   await expect(page.getByTestId('history-status')).toHaveCount(0);
-  await expect(pending).toHaveAccessibleName('Loading game board');
-  await expect(pending).toHaveText('Loading game board');
+  await expect(pending).toHaveAccessibleName('Preparing turn…');
+  await expect(pending).toHaveText('Preparing turn…');
   await expect(pending).toBeInViewport({ratio:1});
   await expect(finalBoard).toBeInViewport({ratio:1});
   await expect(turnPrompt).toHaveCount(0);
@@ -541,8 +541,9 @@ test('computer batch playback keeps the full host queue outside the twelve-entry
   await page.keyboard.press('Enter');
   const fullscreen=page.locator('[data-match-controls="focused"]');
   const fullscreenPending=fullscreen.getByTestId('board-input-pending');
-  await expect(fullscreenPending).toHaveAccessibleName('Loading game board');
-  await expect(page.getByRole('progressbar',{name:'Loading game board'})).toHaveCount(1);
+  await expect(fullscreenPending).toHaveAccessibleName('Preparing turn…');
+  await expect(page.getByRole('progressbar',{name:'Preparing turn…'})).toHaveCount(1);
+  await expect(fullscreenPending).toHaveText('Preparing turn…');
   await expect(fullscreenPending).toBeInViewport({ratio:1});
   await expect(fullscreenPending).toHaveCSS('pointer-events','none');
   await expect(turnPrompt).toHaveCount(0);
