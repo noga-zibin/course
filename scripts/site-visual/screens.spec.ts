@@ -332,12 +332,9 @@ test('returning player checks progress, revives a streak, buys a freeze and chec
     everyone:['Ada','Sam','Leo','Bea'].map((display_name,i)=>({rank:i+1,display_name,points:8-i,you:i===1})),
     friends:[],you:{rank:2,points:7},
   }}));
-  await page.goto('/portal#streak').then(()=>page.getByTestId('welcome-back-revive').waitFor());
-  await expect(page.getByTestId('welcome-back-revive')).toBeInViewport({ratio:1});
-  await expect(page.getByTestId('welcome-back-dismiss')).toBeInViewport({ratio:1});
-  await page.screenshot({path:info.outputPath('returning-player-welcome-back.png')});
-  await page.getByTestId('welcome-back-dismiss').click();
+  await page.goto('/portal#streak');
   await expect(page.getByTestId('mission-moves')).toBeInViewport({ratio:1});
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByTestId('mission-games')).toContainText('Play 2 different games');
   await expect(page.getByTestId('mission-people_finish')).toContainText('Finish a multiplayer match');
   await page.screenshot({path:info.outputPath('returning-player-mission-progress.png')});

@@ -4,8 +4,7 @@ import {PlayerIdentity} from './PlayerIdentity';
 import React, {useEffect, useRef, useState} from 'react';
 import {AppState, Pressable, StyleSheet, View} from 'react-native';
 import {copyText, playerText} from '../platform/i18n';
-import {getItem, setItem} from '../platform/storage';
-import {type DailyStatus, type Leaderboard, type WeeklyBoard, WELCOME_BACK_SHOWN_KEY, bonusLabel, canBuyFreeze, canRevive, missionLabel, reviveLabel, shouldShowWelcomeBack, standing, streakStatusLabel} from '../core/daily';
+import {type DailyStatus, type Leaderboard, type WeeklyBoard, bonusLabel, canBuyFreeze, canRevive, missionLabel, reviveLabel, standing} from '../core/daily';
 import {Button, Card, Choices, Copy, Dialog, Row, Title, colors, usePendingAction} from './components';
 import {useApp} from './context';
 
@@ -57,22 +56,6 @@ export function DailyMissions({onBalanceChanged}: {onBalanceChanged: (balance: n
   // A read started before the final upload completes can still show the progress from before the match.
   const {value: daily, error, set} = useAnswer<DailyStatus>(p.account ? '/users/me/daily' : null, true, pendingFinishes);
   const {pending, perform} = usePendingAction();
-  const [welcomeOpen, setWelcomeOpen] = useState(false);
-  const welcomeChecked = useRef(false);
-  // The welcome-back popup shows once per server day, on the first home visit
-  // after the daily answer loads. The day it showed is stored, so later visits
-  // today — and any reload — stay quiet. Guests never see it: they have no
-  // streak, and shouldShowWelcomeBack keeps them out.
-  useEffect(() => {
-    if (!daily || welcomeChecked.current) return;
-    welcomeChecked.current = true;
-    getItem(WELCOME_BACK_SHOWN_KEY).catch(() => null).then(shownDay => {
-      if (shouldShowWelcomeBack(daily, shownDay)) {
-        setWelcomeOpen(true);
-        void setItem(WELCOME_BACK_SHOWN_KEY, daily.day).catch(() => {});
-      }
-    });
-  }, [daily]);
   if (!daily) {
     if (!p.network) return <Copy muted>{copyText('Offline')}</Copy>;
     if (error) return <Copy style={{color: colors.error}}>{error}</Copy>;
@@ -98,7 +81,6 @@ export function DailyMissions({onBalanceChanged}: {onBalanceChanged: (balance: n
     set(updated);
     onBalanceChanged(updated.token_balance);
   }));
-  const dismissWelcome = () => setWelcomeOpen(false);
   return <>
     <ActivityWeek daily={daily}/>
     <View testID="daily-missions" style={{gap: 14, marginTop: 8}}>
@@ -144,19 +126,6 @@ export function DailyMissions({onBalanceChanged}: {onBalanceChanged: (balance: n
       </Row>
       <Copy small muted>{copyText('A freeze covers one missed day, and you earn one every 7 days. Days change at midnight UTC.')}</Copy>
     </View>
-    <Dialog visible={welcomeOpen} title={copyText('Welcome back!')} onClose={dismissWelcome}>
-      {daily.streak > 0 && <>
-        <Copy testID="welcome-back-streak" style={{fontWeight: '800', fontSize: 22}}>{`🔥 ${copyText('{count}-day streak', {count: daily.streak})}`}</Copy>
-        <Copy muted small>{streakStatusLabel(daily, copyText)}</Copy>
-      </>}
-      {daily.lost_streak > 0 && <Copy testID="welcome-back-revive" style={{fontWeight: '700'}}>
-        {`${reviveLabel(daily, copyText)} ${copyText('Revive it for {price} tokens in My Streak.', {price: daily.revive_price})}`}</Copy>}
-      {daily.freezes > 0 && <Copy small>{`🧊 ${copyText('Streak freezes: {count} of {max}', {count: daily.freezes, max: daily.max_freezes})}`}</Copy>}
-      <Row>
-        <Button testID="welcome-back-record" onPress={dismissWelcome}>{copyText('My Streak')}</Button>
-        <Button secondary testID="welcome-back-dismiss" onPress={dismissWelcome}>{copyText('Not now')}</Button>
-      </Row>
-    </Dialog>
   </>;
 }
 

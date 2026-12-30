@@ -76,21 +76,6 @@ export function reviveLabel(daily: Pick<DailyStatus, 'streak' | 'lost_streak'>, 
   return format('You lost your {count}-day streak.', {count: daily.lost_streak});
 }
 
-/** Local-storage key holding the server day the welcome-back popup last showed. */
-export const WELCOME_BACK_SHOWN_KEY = 'welcome-back-shown-day';
-
-/** Whether the welcome-back popup may show for this daily answer.
- * Guests have no linked accounts, so no streak to welcome back; a signed-in
- * player with neither a streak nor a lost streak has nothing to come back to.
- * [shownDay] is the server day the popup last showed, or null. */
-export function shouldShowWelcomeBack(
-  daily: Pick<DailyStatus, 'day' | 'streak' | 'lost_streak' | 'rewards_eligible'>, shownDay: string | null,
-): boolean {
-  if (!daily.rewards_eligible) return false;
-  if (daily.streak <= 0 && daily.lost_streak <= 0) return false;
-  return shownDay !== daily.day;
-}
-
 /** The line about where the player stands, or null for visitors. */
 export function standing(board: Leaderboard, format: Format): string | null {
   if (!board.you) return null;

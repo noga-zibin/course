@@ -16,7 +16,6 @@ export function DailyPanel() {
     <Row>
       <Button secondary compact onPress={()=>navigate('leaderboard')}>{copyText('Global')} · {copyText('Leaderboard')}</Button>
       <WeeklyBadge/>
-      <Button secondary compact onPress={()=>navigate('record')}>{copyText('Achievements')}</Button>
     </Row>
     <View style={s.panel}>
       {accountId ? <DailyMissions key={accountId} onBalanceChanged={refresh}/> : <>

@@ -11,8 +11,6 @@ import {Extra} from './extra';
 import groups from './cases.json';
 import animals from './animals.json';
 import backgrounds from './visual-backgrounds.json';
-import {removeItem} from './src/platform/storage';
-import {WELCOME_BACK_SHOWN_KEY} from './src/core/daily';
 import {REACTION_EMOTES} from './src/core/reactions';
 
 const keys=Object.values(groups).flatMap(section=>Object.keys(section));
@@ -177,7 +175,6 @@ export default function Paired(){
         await present('reset-'+index,null);
         const inviteScroll=keyboardField?{current:null}:undefined;
         globalThis.reviewInviteScroll=inviteScroll;
-        if(['platform-edge-streak','platform-edge-counted'].includes(state))await removeItem(WELCOME_BACK_SHOWN_KEY);
         // Selection can leave a free match. Staked matches use the
         // individual Leave action and must always preview the payout.
         const fixture=state==='platform-saved-leave'&&commands.includes('Select')?'platform-saved-free':state;
@@ -360,11 +357,9 @@ export default function Paired(){
           await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
         }
         if(state==='platform-edge-streak'||state==='platform-edge-counted'){
-          // The missions render before the asynchronous last-visit
-          // check opens the welcome dialog. Wait for both actual actions.
-          await waitForLayout(()=>buttonReady('welcome-back-record')&&buttonReady('welcome-back-dismiss')
-            &&registered('Close dialog'),'welcome dialog and streak actions');
-          await waitForDialogs();
+          await waitForLayout(()=>!registered('Close dialog')&&buttonReady('daily-buy-freeze')&&
+            (state==='platform-edge-streak'?buttonReady('daily-mission-play'):!registered('daily-mission-play')),
+            'inline mission controls');
         }
         if(rewardScroll){
           // Inline missions can push both milestone states below the fold.
@@ -531,13 +526,6 @@ export default function Paired(){
             tour?.speed===Number(command.slice('walkthrough-speed-'.length)),'chosen walkthrough speed');
           if(command==='walkthrough-skip-explanation')await waitForStep(4);
           await delay(220);
-          if(command==='welcome-back-dismiss'){
-            await waitForLayout(()=>!registered('welcome-back-dismiss')&&!registered('Close dialog')&&
-              buttonReady('daily-buy-freeze')&&(state==='platform-edge-streak'
-                ?buttonReady('daily-mission-play'):!registered('daily-mission-play')),
-              'inline mission controls after welcome dialog dismissal');
-            if(Platform.OS==='ios')await delay(380);
-          }
           if(state==='platform-edge-stakes'&&command==='Invite your friends to play'){
             await waitForLayout(()=>registered('Match options')&&registered('Create invite'),'invite setup');
             await waitForDialogs();

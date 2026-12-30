@@ -268,11 +268,6 @@ def daily_controls_visible(key, image):
 
 
 def stale_chat_frame(key, image):
-    if key in ('platform-edge-counted', 'platform-edge-streak'):
-        # A missing welcome dialog leaves the inline streak view. Require the
-        # filled My Streak button below the midpoint.
-        w, h = image.size
-        return accent_button_top(image, (0, h//2, w, h*7//10), 50) is None
     if key in ('platform-edge-download', 'shop-partial+More+Collections'):
         # A stalled simulator can still show just a game description or
         # Store loading label after the controls have mounted in React.
