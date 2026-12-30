@@ -517,7 +517,8 @@ function EdgeState({mode,p,match}){
     async clearDownloads(){storedBytes.current=250000;return storedBytes.current;},
     refreshAttentionCounts:async()=>{},
     dailySeedToday:pending,
-    matchmakingBracket:async()=>({lower:1200,upper:1500}),
+    // New players start at 1500. Matchmaking uses inclusive 100-point bands.
+    matchmakingBracket:async()=>({lower:1500,upper:1599}),
     createMatch:async()=>{throw Error('Not enough tokens to create a match.')},
 
     resolveLink:async action=>{

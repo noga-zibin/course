@@ -74,6 +74,18 @@ async function expectFullyVisible(locator){
         const result=await page.evaluate(i=>globalThis.pairedShow(i),index);
         if(result.key!==key||result.failure)errors.push(result);
         try{
+          if(key==='platform-edge-stakes'){
+            const random=page.getByTestId('play-random');
+            const hint=random.getByText('Find opponents rated 1500–1599 in this game.',{exact:true});
+            const play=random.getByRole('button',{name:'Random opponent',exact:true});
+            await expect(hint).toBeVisible();
+            await expect(play).toBeEnabled();
+            // The phone stacks the modes. Keep the initial scroll position.
+            if(size!=='phone'){
+              await expectFullyVisible(hint);
+              await expectFullyVisible(play);
+            }
+          }
           if(key==='ready'||key==='claimed'){
             const claim=page.getByRole('button',{name:'Claim',exact:true});
             if(key==='ready'){
