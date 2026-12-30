@@ -205,6 +205,33 @@ test('automatic read throttles report only an allowlisted operation after consen
   }
 });
 
+test('standalone GET conflicts keep the correlation ID without putting the path in the error', async ({page}) => {
+  const sent:any[]=[];
+  await page.route('**/bug-reports',route=>{
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({status:201,json:{id:'conflict-report'}});
+  });
+  await page.route('**/client-errors',route=>route.fulfill({json:{}}));
+  await page.route(/\/v2\/match-rows\?/,route=>route.fulfill({
+    status:409,headers:{'X-BuildPlay-Conflict-Id':'0123456789abcdef'},body:'fixture-response-body',
+  }));
+  await page.goto('/site-bug-fixture');
+  const observed=await page.evaluate(async()=>{
+    const response=await fetch('/v2/match-rows?cursor=fixture-cursor');
+    const logs:{level:string;message:string}[]=(window as any).SiteBugReporter.snapshot().logs;
+    const errors=logs.filter(log=>log.level==='error').map(log=>log.message.trim());
+    return {status:response.status,errors};
+  });
+  expect(observed).toEqual({status:409,errors:['HTTP 409 GET']});
+  expect(sent).toHaveLength(0);
+  await page.getByRole('button',{name:'Allow automatic reports',exact:true}).click();
+  await expect.poll(()=>sent.length).toBe(1);
+  expect(sent[0].diagnostics.automatic_error).toEqual({
+    kind:'http_error',message:'HTTP 409 GET',stack:'',method:'GET',status:409,operation:'matches',requestId:'0123456789abcdef',
+  });
+  expect(JSON.stringify(sent)).not.toMatch(/match-rows|fixture-cursor|fixture-response-body/);
+});
+
 test('the early web observer distinguishes a forbidden POST from missing responses', async ({page}) => {
   const sent:any[]=[];
   await page.route('**/bug-reports',route=>{
