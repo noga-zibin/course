@@ -7,7 +7,7 @@ import {copyText} from '../platform/i18n';
 import {Button,Copy,Field,colors} from './components';
 import {text,useApp} from './context';
 
-export function GameSearch({catalogStatus}: {catalogStatus?:string}){
+export function GameSearch(){
   const {p,run,openGame}=useApp();
   const [query,setQuery]=useState(''),[expanded,setExpanded]=useState(false),[activeId,setActiveId]=useState<string|null>(null);
   const pendingSubmit=useRef<string|null>(null);
@@ -19,6 +19,7 @@ export function GameSearch({catalogStatus}: {catalogStatus?:string}){
   const suggestions=gameSuggestionMatches([...p.recentGames,...p.popularGames,...Object.values(p.categoryGames).flat(),...p.games,...p.savedGames],query,6,current?response.games:[]);
   const active=suggestions.findIndex(({game})=>game.id===activeId);
   const visible=expanded&&gameSearchWords(query).length>0;
+  const loading=!current||response.loading;
   useEffect(()=>{
     let alive=true;
     if(!visible)return;
@@ -60,7 +61,7 @@ export function GameSearch({catalogStatus}: {catalogStatus?:string}){
     setAttempt(value=>value+1);
   };
   return <View ref={root} testID="game-search" style={{gap:8}}>
-    <Field label={text(p,'ui.games.search','Search games')} labelStatus={catalogStatus} placeholder={text(p,'ui.games.search_placeholder','Find a game…')} value={query}
+    <Field label={text(p,'ui.games.search','Search games')} placeholder={text(p,'ui.games.search_placeholder','Find a game…')} value={query}
       accessibilityRole="combobox" accessibilityState={{expanded:visible}} autoCapitalize="none" autoCorrect={false} maxLength={120} returnKeyType="search" blurOnSubmit={false}
       {...(Platform.OS==='web'?{'aria-autocomplete':'list' as const,'aria-expanded':visible,'aria-controls':visible?listId:undefined,'aria-activedescendant':visible&&active>=0&&suggestions[active]?`${listId}-${suggestions[active].game.id}`:undefined}:{})}
       onFocus={()=>setExpanded(true)} onBlur={closeWhenOutside}
@@ -76,7 +77,7 @@ export function GameSearch({catalogStatus}: {catalogStatus?:string}){
       }}
       onSubmitEditing={submit}/>
     {visible&&<View style={{backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border,borderRadius:8,overflow:'hidden'}}>
-      <ScrollView nativeID={listId} accessibilityRole={Platform.OS==='web'?'listbox':'list'} accessibilityLabel={copyText('Game suggestions')} keyboardShouldPersistTaps="handled" style={{maxHeight:330}}>
+      <ScrollView nativeID={listId} accessibilityRole={Platform.OS==='web'?'listbox':'list'} accessibilityLabel={copyText('Game suggestions')} accessibilityState={{busy:loading}} keyboardShouldPersistTaps="handled" style={{maxHeight:330}}>
         {suggestions.map((match,index)=>{
           const {game,alternativeName}=match;
           const label=alternativeName?`${game.name} (${alternativeName})`:game.name;
@@ -89,7 +90,7 @@ export function GameSearch({catalogStatus}: {catalogStatus?:string}){
       </ScrollView>
       <View accessibilityLiveRegion="polite" style={{paddingHorizontal:14,paddingVertical:8,gap:8}}>
         {current&&response.error?<><Copy small muted>{response.error}</Copy><Button compact secondary onPress={retry}>{copyText('Try again')}</Button></>
-          :current&&response.loading?(!catalogStatus&&<Copy small muted>{text(p,'ui.action.loading','Loading games…')}</Copy>)
+          :loading?<Copy small muted>{text(p,'ui.state.loading','Loading…')}</Copy>
           :!suggestions.length?<Copy small muted>{text(p,'ui.games.empty','No games found. Try another search.')}</Copy>:null}
       </View>
     </View>}

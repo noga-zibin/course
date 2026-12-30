@@ -93,6 +93,46 @@ async function catalog(page:Page,searchReply?:(query:string)=>Promise<void>){
   return {queries,invalid,libraryWrites,opens};
 }
 
+test('search suggestions load independently of the public browse rows',async({page,request})=>{
+  await page.setViewportSize({width:412,height:915});
+  await loginAs(page,await createUser(request,uniqueName('Search before browsing')));
+  let releaseBrowse!:()=>void,releaseSuggestions!:()=>void;
+  const browseGate=new Promise<void>(resolve=>{releaseBrowse=resolve;});
+  const suggestionsGate=new Promise<void>(resolve=>{releaseSuggestions=resolve;});
+  const observed=await catalog(page,()=>suggestionsGate);
+  await page.route('**/storage/capabilities',route=>route.fulfill({
+    json:{pagination:true,game_carousels:true,catalog_carousels:true},
+  }));
+  await page.route('**/v2/games/carousels',async route=>{
+    await browseGate;
+    await route.fulfill({json:[{id:'board',title:'Classical Board Games',has_games:true}]});
+  });
+  await page.route('**/v2/games/carousels/board?*',route=>route.fulfill({json:{items:[games[0]],next_cursor:null}}));
+  try{
+    await page.goto('/portal#games');
+    const searchArea=page.getByTestId('game-search');
+    const search=searchArea.getByRole('combobox',{name:'Search games',exact:true});
+    const browseLoading=page.getByTestId('catalog-loading');
+    const searchLoading=searchArea.getByText('Loading…',{exact:true});
+    const browseHeading=page.getByRole('heading',{name:'Classical Board Games',exact:true});
+    await expect(browseLoading).toHaveText('Loading games…');
+    await expect(searchArea.getByText('Loading games…',{exact:true})).toHaveCount(0);
+    await expect(search).toBeEditable();
+    await expect(searchLoading).toHaveCount(0);
+    await search.fill('arctic fox');
+    await expect.poll(()=>observed.queries).toEqual(['arctic fox']);
+    await expect(searchLoading).toBeVisible();
+    releaseSuggestions();
+    await expect(searchArea.getByRole('option',{name:'Cobalt Foxtrot (Arctic Fox)',exact:true})).toBeVisible();
+    await expect(searchLoading).toHaveCount(0);
+    await expect(browseLoading).toBeVisible();
+    await expect(browseHeading).toHaveCount(0);
+    releaseBrowse();
+    await expect(browseHeading).toBeVisible();
+    await expect(browseLoading).toHaveCount(0);
+  }finally{releaseBrowse();releaseSuggestions();}
+});
+
 test('catalog keeps recent/popular discovery and offers bounded name suggestions without library or refresh controls',async({page,request},info)=>{
   await page.setViewportSize({width:info.project.name==='mobile'?390:1440,height:844});
   const user=await createUser(request,uniqueName('Catalog player'));await loginAs(page,user);
@@ -106,7 +146,7 @@ test('catalog keeps recent/popular discovery and offers bounded name suggestions
   for(const name of ['All games','Saved games','Refresh','Load more games'])await expect(page.getByRole('button',{name,exact:true})).toHaveCount(0);
   await expect(page.getByRole('heading',{name:'All games',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:/^(?:Save|Unsave) /})).toHaveCount(0);
-  const loading=page.getByTestId('game-search').getByText(/^Loading games/);
+  const loading=page.getByTestId('game-search').getByText('Loading…',{exact:true});
   // Hold the first reply so the local options and the complete list are
   // separate checkpoints even when the loopback response is immediate.
   try{
@@ -168,7 +208,7 @@ test('submitting before remote suggestions arrive opens the result once',async({
   try{
     await page.goto('/portal#games').then(()=>waitForCatalogPreview(page));
     const search=page.getByRole('combobox',{name:'Search games',exact:true});
-    const loading=page.getByTestId('game-search').getByText(/^Loading games/);
+    const loading=page.getByTestId('game-search').getByText('Loading…',{exact:true});
     await search.fill('arctic fox').then(()=>loading.waitFor());
     await expect(page.getByRole('option')).toHaveCount(0);
     await expect(loading).toBeInViewport({ratio:1});
@@ -223,7 +263,7 @@ test('late suggestions cannot replace newer typing and a real suggestion tap ope
     await page.goto('/portal#games').then(()=>waitForCatalogPreview(page));const search=page.getByRole('combobox',{name:'Search games',exact:true});
     const first=page.waitForResponse(response=>new URL(response.url()).pathname==='/games/suggestions'&&new URL(response.url()).searchParams.get('q')==='co');
     await search.fill('co').then(()=>started);
-    const loading=page.getByTestId('game-search').getByText(/^Loading games/);
+    const loading=page.getByTestId('game-search').getByText('Loading…',{exact:true});
     await expect(loading).toBeInViewport({ratio:1});
     await expect(page.getByRole('option',{name:'Cobalt Alpha',exact:true})).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath('search-first-query-pending.png')});
@@ -263,7 +303,7 @@ test('a malformed catalog search keeps local suggestions available and can be re
       await expect(page.getByRole('option',{name,exact:true})).toBeVisible();
     }
   };
-  const loading=page.getByTestId('game-search').getByText(/^Loading games/);
+  const loading=page.getByTestId('game-search').getByText('Loading…',{exact:true});
   try{
     await page.goto('/portal#games').then(()=>waitForCatalogPreview(page));
     for(const name of ['Cobalt Alpha','Cobalt Hotel']){
@@ -621,7 +661,7 @@ test('catalog shows categories before personal rows and reserves carousel height
     await (await manifest).finished();
     await expect(page.getByTestId('daily-seed-play')).toBeInViewport({ratio:1});
     const search=page.getByRole('combobox',{name:'Search games',exact:true});
-    const loading=page.getByTestId('game-search').getByText('Loading games…',{exact:true});
+    const loading=page.getByTestId('catalog-loading');
     await expect(search).toBeEditable();
     await expect(loading).toHaveCount(0);
     const favoritesHeading=page.getByRole('heading',{name:'Favorites',exact:true});
