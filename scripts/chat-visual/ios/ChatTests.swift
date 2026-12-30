@@ -98,6 +98,20 @@ final class ChatTests: XCTestCase {
             return
         }
         saveInviteCapture("submit")
+        // The error grows the pinned footer. A matching accessibility
+        // label alone can still be offscreen or under the number pad.
+        XCTAssertTrue(keyboard.exists, "Software keyboard closed after Create invite")
+        let messageFrame = notice.frame
+        let buttonFrame = create.frame
+        XCTAssertFalse(messageFrame.isEmpty)
+        XCTAssertTrue(app.frame.contains(messageFrame), "Invite error is clipped")
+        XCTAssertLessThanOrEqual(messageFrame.maxY, buttonFrame.minY, "Invite error overlaps Create invite")
+        XCTAssertTrue(app.frame.contains(buttonFrame))
+        XCTAssertLessThanOrEqual(buttonFrame.maxY, keyboard.frame.minY, "Updated footer overlaps the keyboard")
+        XCTAssertTrue(create.isEnabled && create.isHittable, "Create invite is unavailable after the error")
+        for clock in clocks {
+            XCTAssertEqual(app.textFields[clock.label].firstMatch.value as? String, clock.original + "1")
+        }
     }
 
     private func saveInviteCapture(_ stage: String) {
