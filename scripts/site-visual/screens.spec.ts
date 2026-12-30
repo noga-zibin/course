@@ -114,6 +114,9 @@ for(const member of [false,true]){
           await waitForStoreAvatars(page);
         }
         if(member&&screen==='record')await page.getByTestId('record-pass').waitFor();
+        if(member&&screen==='calls')await page.getByText('No recent calls',{exact:true}).waitFor();
+        if(member&&(screen==='build'||screen==='feedback'))await page.getByText('No conversations yet.',{exact:true}).waitFor();
+        if(member&&screen==='approvals')await page.getByText('Trusted reporter access required',{exact:true}).waitFor();
         if(member&&screen==='streak'){
           await page.getByText('Streak milestones',{exact:true}).waitFor();
           await page.getByTestId('daily-seed-play').waitFor();
@@ -136,6 +139,17 @@ for(const member of [false,true]){
       }
       if(member&&screen==='approvals'){
         await expect(page.getByText('Trusted reporter access required',{exact:true})).toBeInViewport({ratio:1});
+      }
+      // These sparse pages can otherwise collapse into the same layout on
+      // wide screens. The legacy feedback route opens the Build composer.
+      if(member&&screen==='calls'){
+        await expect(page.getByRole('button',{name:'New call',exact:true})).toBeInViewport({ratio:1});
+      }
+      if(member&&(screen==='build'||screen==='feedback')){
+        await expect(page.getByRole('button',{name:'Start conversation',exact:true})).toBeInViewport({ratio:1});
+      }
+      if(member&&['calls','build','feedback','approvals'].includes(screen)){
+        await page.screenshot({path:info.outputPath(`member-${screen}.png`)});
       }
       const panels=await page.evaluateHandle(()=>Array.from(document.querySelectorAll<HTMLElement>('#root *')).filter(el=>
         el.clientHeight>100&&el.scrollHeight>el.clientHeight+5&&/auto|scroll/.test(getComputedStyle(el).overflowY)));
