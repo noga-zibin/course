@@ -89,6 +89,7 @@ export function Leaderboard() {
   return <View style={s.page}>
     <Choices
       label={copyText('Leaderboard')}
+      hideLabel
       value={scope}
       options={[
         {value: 'weekly' as const, label: copyText('Weekly')},

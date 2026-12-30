@@ -94,8 +94,19 @@ export function Field({label, hint, ...props}: React.ComponentPropsWithRef<typeo
   </View>;
 }
 
-export function Choices<T extends string | number>({label, value, options, onChange}: {label: string; value: T; options: {value: T; label: string; accessibilityLabel?: string}[]; onChange: (value: T) => void}) {
-  return <View style={styles.fieldGroup}><Copy small style={{fontWeight: '600'}}>{label}</Copy><Row>{options.map(option => <Button key={option.value} compact secondary selected={value === option.value} onPress={() => onChange(option.value)} label={`${label}: ${option.accessibilityLabel ?? option.label}`}>{option.label}</Button>)}</Row></View>;
+export function Choices<T extends string | number>({label, hideLabel, value, options, onChange}: {
+  label: string;
+  hideLabel?: boolean;
+  value: T;
+  options: {value: T; label: string; accessibilityLabel?: string}[];
+  onChange: (value: T) => void;
+}) {
+  return <View style={styles.fieldGroup}>
+    {!hideLabel && <Copy small style={{fontWeight: '600'}}>{label}</Copy>}
+    <Row>{options.map(option => <Button key={option.value} compact secondary
+      selected={value === option.value} onPress={() => onChange(option.value)}
+      label={`${label}: ${option.accessibilityLabel ?? option.label}`}>{option.label}</Button>)}</Row>
+  </View>;
 }
 
 export function Row({children, style, testID}: {children?: ReactNode; style?: ViewStyle | ViewStyle[]; testID?:string}) {

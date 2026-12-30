@@ -187,6 +187,7 @@ test('page headings match the drawer and share one toolbar',async({page,request}
       }
       if(id==='leaderboard'){
         await expect(page.getByRole('button',{name:'Challenges',exact:true})).toHaveCount(0);
+        await expect(page.getByTestId('page-content').getByText('Leaderboard',{exact:true})).toHaveCount(1);
         await expect(page.getByRole('button',{name:'Leaderboard: Weekly'})).toHaveAttribute('aria-pressed','true');
         await expect(page.getByTestId('weekly-rank-1')).toBeInViewport({ratio:1});
         await expect(page.getByTestId('weekly-standings')).toContainText('Your points this week: 7');
