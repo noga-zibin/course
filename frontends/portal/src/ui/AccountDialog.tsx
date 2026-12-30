@@ -15,7 +15,7 @@ import * as WebBrowser from 'expo-web-browser';
 import {copyText,tokenCountLabel} from '../platform/i18n';
 import React, {useEffect, useRef, useState} from 'react';
 import {AccessibilityInfo, Animated, Image, Linking, Platform, Pressable, ScrollView, Text, View, useWindowDimensions} from 'react-native';
-import {Button, Card, Choices, Copy, Dialog, Field, LoadingSpinner, Notice, Row, Title, colors} from './components';
+import {Button, Card, Choices, Copy, Dialog, Field, LoadingSpinner, Notice, Row, Title, colors, usePendingAction} from './components';
 import {BugGlyph} from './BugGlyph';
 import {NavigationGlyph} from './NavigationGlyph';
 import {bugButtonLabel,openBugReport} from './bugControl';
@@ -92,6 +92,7 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
   const signingIn=required||!p.account;
   const [method,setMethod]=useState(''),[name,setName]=useState(''),[identifier,setIdentifier]=useState(''),[code,setCode]=useState(''),[verification,setVerification]=useState('');
   const [languagesOpen,setLanguagesOpen]=useState(false),[more,setMore]=useState(false);
+  const languageChange=usePendingAction();
   const languages=getLocales().map(item=>{
     const nativeName=item.native_name||item.name||item.code;
     const latinName=languageNamesInLatinScript[item.code];
@@ -409,11 +410,13 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
     },googleSuccess)}
   /> : null;
   const languageSelector = !enteringLogin&&<>
-    <Row><Button secondary compact testID="login-language" label={languageLabel+': '+currentLanguage}
+    <Row><Button secondary compact testID="login-language" busy={languageChange.pending} label={languageLabel+': '+currentLanguage}
       icon={<NavigationGlyph kind={languagesOpen?'chevronUp':'chevronDown'} size={16}/>} expanded={languagesOpen} onPress={()=>setLanguagesOpen(!languagesOpen)}>{languageLabel} · {currentLanguage}</Button></Row>
-    {languagesOpen&&<Choices label={languageLabel} value={p.locale} options={languages} onChange={value=>act(async()=>{
-      await p.actions.setLocale(value);setLanguagesOpen(false);
-    })}/>}
+    {languagesOpen&&<Choices label={languageLabel} value={p.locale} options={languages} onChange={value=>{
+      // A late profile save must not move the next control during a press.
+      setLanguagesOpen(false);
+      return languageChange.perform(()=>act(()=>p.actions.setLocale(value)));
+    }}/>}
   </>;
   const methodLabel=t('ui.auth.login_method','Continue with');
   const loginMethods = !enteringLogin&&<View style={providerGroup}>

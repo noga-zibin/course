@@ -157,13 +157,32 @@ test('a saved request and its confirmation remain isolated to the selected accou
 test('the translated profile confirmation can be dismissed without a deletion request',async({page,request},info)=>{
   const user=await createUserWithFixedAvatar(request,'نور أحمد');await loginAs(page,user);await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   const dialog=await openAccount(page);
-  await dialog.getByTestId('login-language').click();
-  await dialog.getByRole('button',{name:/Arabic · العربية$/}).click();
-  await expect(page.locator('html')).toHaveAttribute('dir','rtl');
+  const language=dialog.getByTestId('login-language');
+  // The translated controls are usable while the profile save is in flight.
+  let savingLocale=false;
+  let releaseSave!:()=>void;
+  const savePending=new Promise<void>(resolve=>{releaseSave=resolve;});
+  await page.route(`**/users/${user.id}`,async route=>{
+    if(route.request().method()==='PATCH'&&route.request().postDataJSON().locale==='ar'){
+      savingLocale=true;
+      await savePending;
+    }
+    await route.continue();
+  });
   const confirmation=dialog.getByTestId('account-deletion-confirmation');
   const requestDeletion=dialog.getByRole('button',{name:copy['Request account deletion'].ar,exact:true});
-  await requestDeletion.click()
-    .then(()=>showAccountAction(dialog,user.display_name,confirmation));
+  try{
+    await language.click();
+    await dialog.getByRole('button',{name:/Arabic · العربية$/}).click();
+    await expect(page.locator('html')).toHaveAttribute('dir','rtl');
+    await expect.poll(()=>savingLocale).toBe(true);
+    await expect(language).toHaveAttribute('aria-expanded','false');
+    await expect(language).toHaveAttribute('aria-busy','true');
+    await requestDeletion.click();
+    await expect(confirmation).toBeVisible();
+  }finally{releaseSave();}
+  await expect(language).toBeEnabled();
+  await showAccountAction(dialog,user.display_name,confirmation);
   await expect(confirmation).toBeInViewport({ratio:1});
   await expect(confirmation.getByRole('button',{name:copy['Confirm account deletion'].ar,exact:true})).toBeInViewport({ratio:1});
   const keepAccount=confirmation.getByRole('button',{name:copy['Keep my account'].ar,exact:true});

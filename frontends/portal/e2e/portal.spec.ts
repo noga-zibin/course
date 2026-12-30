@@ -101,6 +101,8 @@ test('host controls and the offline starter game retain all eight languages with
     const language=page.getByRole('dialog').getByRole('button',{name:endonym});
     await language.click();
     await expect(page.locator('html')).toHaveAttribute('lang',locale);await expect(page.locator('html')).toHaveAttribute('dir',locale==='ar'?'rtl':'ltr');
+    await expect(page.getByTestId('login-language')).toHaveAttribute('aria-expanded','false');
+    await expect(page.getByTestId('login-language')).toBeEnabled();
     // The menu sweep ends at 1180x820. Preserve that view and also check
     // each translation at the original phone width, including after Spanish.
     const accountViewport=page.viewportSize()!;
