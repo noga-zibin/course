@@ -87,10 +87,12 @@ def test_migration_preserves_verification_and_drops_historical_work(review):
     assert q["open"] == [review.record(run(3))]
 
 
-def pending(review, ready=True):
+def pending(review, ready=True, *, source=None):
     q = queue()
-    review.enqueue(q, run(1))
-    q.update(report={"fixes": "fixed"}, check={"token": "abc", "revision": "a"*40,
+    if source is None:
+        source = run(1)
+    review.enqueue(q, source)
+    q.update(report={"fixes": "fixed"}, check={"token": "abc", "revision": source["head_sha"],
                                                "ready": ready, "count": 1, "started": 1})
     return q
 
@@ -230,7 +232,7 @@ def test_blocked_recheck_uses_matching_benchmark_only_as_evidence(review, tmp_pa
     folder = tmp_path / "reviews/ci"
     folder.mkdir(parents=True)
     blocked = run(1, "push")
-    q = pending(review, ready=False)
+    q = pending(review, ready=False, source=blocked)
     review.save(folder, q)
     title = "Screenshot benchmark " + blocked["head_sha"]
     # A newer workflow ref can capture an older checkout specified in the title.
@@ -254,7 +256,7 @@ def test_blocked_recheck_uses_matching_benchmark_only_as_evidence(review, tmp_pa
     assert not list(review.release_runs(audits))
 
     # Neither the same diagnostic nor an older one should reopen a recheck.
-    q["check"] = pending(review, ready=False)["check"]
+    q["check"] = pending(review, ready=False, source=blocked)["check"]
     review.save(folder, q)
     assert poll()["check"] == q["check"]
     # A deployment must still reach verification even with a lower run ID.
@@ -270,7 +272,7 @@ def test_benchmark_cannot_supersede_verification_or_a_newer_push(review):
     blocked = run(1, "push")
     benchmark = run(2, "workflow_dispatch", "success",
                     display_title="Screenshot benchmark " + blocked["head_sha"])
-    q = pending(review)
+    q = pending(review, source=blocked)
     review.discover_benchmark(q, [blocked], [benchmark])
     assert q["check"]["ready"]
     q["check"]["ready"] = False
