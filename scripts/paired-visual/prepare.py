@@ -95,6 +95,10 @@ for name in ['components','Daily','Badges','ContactSelection','AccountDialog','P
     data=path.read_text()
     if name=='ContactSelection':
         data=data.replace('<Pressable key={index}', '<Pressable testID={`contact-${index}`} key={index}')
+    if name=='ProfileBackdrop':
+        backdrop='<Image testID="profile-backdrop-image"'
+        assert data.count(backdrop)==1
+        data=data.replace(backdrop,backdrop+' onLoad={globalThis.reviewBackdrop(picture)}')
     data=re.sub(r'<(/?)Pressable([\s>])',r'<\1ReviewPressable\2',data)
     if name=='screens':
         invite_dialog="{onlineSetup&&!solo&&<Dialog visible avoidKeyboard"

@@ -10,6 +10,7 @@ import {createCases} from './pairedCases';
 import {Extra} from './extra';
 import groups from './cases.json';
 import animals from './animals.json';
+import backgrounds from './visual-backgrounds.json';
 import {removeItem} from './src/platform/storage';
 import {WELCOME_BACK_SHOWN_KEY} from './src/core/daily';
 import {REACTION_EMOTES} from './src/core/reactions';
@@ -248,10 +249,19 @@ export default function Paired(){
         // The history row, details and profile load independently. The
         // avatar in the row cannot signal readiness for either later view.
         const stackedAvatars=new Set();
-        const profileImages=new Set();
+        // The avatar and backdrop load independently. The recipient list
+        // can already have painted the old backdrop behind the dialog.
+        const profileImages=new Map();
+        const backdrops=new Set<string>();
+        globalThis.reviewBackdrop=picture=>()=>{backdrops.add(picture);};
+        const refreshedProfileReady=()=>{
+          const profile=profileImages.get('72:effect-sunset');
+          return profile?.picture_url===animals.butterfly&&profile.background===backgrounds[1].uri&&
+            backdrops.has(profile.background);
+        };
         globalThis.reviewProfile=(id,profile,stacked,size)=>()=>{
           if(profile?.id==='peer'&&profile?.background&&profile?.frame==='frame-tide'){
-            profileImages.add(size+':'+profile.name_effect);
+            profileImages.set(size+':'+profile.name_effect,profile);
           }
           if(profile?.frame!=='frame-tide'||profile?.name_effect!=='effect-sunset')return;
           if(id==='peer')peerReady=true;
@@ -602,7 +612,7 @@ export default function Paired(){
               registered('Audio')&&registered('Video')&&stackedAvatars.has(96),'call details and equipped caller');
           }
           if(command==='Profile'&&state==='calls-answered'){
-            await waitForLayout(()=>stackedAvatars.has(72)&&profileImages.has('72:effect-sunset')&&
+            await waitForLayout(()=>stackedAvatars.has(72)&&refreshedProfileReady()&&
               buttonReady('Block')&&buttonReady('Close dialog'),'refreshed caller profile and actions');
           }
           if((state==='thread'&&command==='Ada')||(state==='group'&&command==='Weekend players')){
@@ -630,9 +640,9 @@ export default function Paired(){
             await waitForLayout(()=>registered('Ada')&&profileImages.has('32:effect-opal'),'equipped recipient');
           }
           if(state.startsWith('profile-')&&command==='Ada'){
-            await waitForLayout(()=>registered('Close dialog')&&(state==='profile-unavailable'
+            await waitForLayout(()=>buttonReady('Close dialog')&&(state==='profile-unavailable'
               ?globalThis.reviewNotice==='Activity unavailable'&&profileImages.has('72:effect-opal')&&!registered('Block')
-              :registered('Block')&&(state==='profile-removed'||profileImages.has('72:effect-sunset'))),
+              :buttonReady('Block')&&(state==='profile-removed'||refreshedProfileReady())),
               'recipient profile and activity result');
           }
           if(command==='game-vote-up'){
