@@ -33,11 +33,25 @@ export function matchGameName(match: Pick<Match, 'game_id'> & {game_version?: nu
   return game?.name || match.game_name || (match.game_id === 'bundled-tictactoe' ? bundledName : undefined);
 }
 
+type HandoffPlayer = {player_index: number; name: string};
+
+/** Keep repeated names unambiguous without renaming anyone in the saved match. */
+export function handoffRoster(players: readonly HandoffPlayer[], seatLabel: (index: number) => string): readonly HandoffPlayer[] {
+  const keys = players.map(({name}) => name.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase());
+  if (new Set(keys).size === players.length) return players;
+  // Prefix the whole roster so a typed name cannot collide with another
+  // player's generated label. The roster order need not be the seat order.
+  return players.map(({player_index, name}) => {
+    const label = seatLabel(player_index);
+    return {player_index, name: name === label ? label : `${label} (${name})`};
+  });
+}
+
 /** Format only the public notice explicitly provided by the pinned game. */
 export function matchHandoffNotice(
   notice: {key: string; values: Record<string, unknown>} | undefined,
   strings: Record<string, string>,
-  players: readonly {player_index: number; name: string}[],
+  players: readonly HandoffPlayer[],
 ): string | undefined {
   if (!notice || typeof notice.key !== 'string' || !Object.hasOwn(strings, notice.key)) return;
   const template = strings[notice.key];

@@ -31,7 +31,7 @@ import {GameInstructions} from './GameInstructions';
 import {isSinglePlayerMatch, isUnmatchedRandomOpening, matchKind, waitingForRandomOpponents} from './match-kind';
 import {RemoveSavedMatch} from './RemoveSavedMatch';
 import type {MatchHistoryController} from './matchHistory';
-import {matchGameName,matchHandoffNotice} from './match-game';
+import {handoffRoster,matchGameName,matchHandoffNotice} from './match-game';
 import {PreviousOpponents} from './PreviousOpponents';
 import {GameVoteCard} from './GameVote';
 import {MatchCode} from './MatchCode';
@@ -164,11 +164,13 @@ export function MatchStage({boardPendingCueVisible=false,focused=false,openChat,
   const leaveDisabled=sendingMove||!canLeave||!p.network||Boolean(match.cloud_pending||pending||match.conflict||conflict);
   const message=preview?.message??p.actions.presentationMessage();
   const feedbackText = p.actions.localTurnFeedback();
-  const handoffPlayer=match.awaitingHandoff
-    ?match.players.find(player=>player.player_index===turns[0])
-    :undefined;
+  const handoffPlayers=match.awaitingHandoff?handoffRoster(
+    match.players.map(player=>({player_index:player.player_index,name:matchPlayerLabel(player,p)})),
+    index=>copyText('Player {v0}',{v0:index+1}),
+  ):[];
+  const handoffPlayer=handoffPlayers.find(player=>player.player_index===turns[0]);
   const handoffNotice=match.awaitingHandoff&&p.replayIndex===null&&message
-    ?matchHandoffNotice(message.view?.handoff_notice,{...game?.declarative_ui?.strings,...message.strings},message.players)
+    ?matchHandoffNotice(message.view?.handoff_notice,{...game?.declarative_ui?.strings,...message.strings},handoffPlayers)
     :undefined;
   useEffect(()=>{setHelp(false);setConfirm('');setRendererError('');},[match.id,p.account?.id,p.baseUrl]);
   useEffect(()=>{
@@ -385,7 +387,7 @@ export function MatchStage({boardPendingCueVisible=false,focused=false,openChat,
         <Button onPress={p.actions.dismissLocalTurnFeedback}>{copyText("Pass the device")}</Button>
       </Card>
       :match.awaitingHandoff?<Card style={{alignItems:'center',padding:40}}>
-        <Title small>{handoffPlayer?copyText('{v0} should hold the device',{v0:matchPlayerLabel(handoffPlayer,p)}):copyText('Pass the device')}</Title>
+        <Title small>{handoffPlayer?copyText('{v0} should hold the device',{v0:handoffPlayer.name}):copyText('Pass the device')}</Title>
         {handoffNotice&&<Copy>{handoffNotice}</Copy>}
         <Copy muted>{handoffPlayer?copyText('Everyone else should look away.'):copyText('The next player’s board stays hidden until they are ready.')}</Copy>
         <Button onPress={()=>run(()=>p.actions.revealLocal())}>{copyText('I’m ready')}</Button>

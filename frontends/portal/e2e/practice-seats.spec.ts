@@ -923,3 +923,34 @@ for(const portable of [false,true])test(`Play again from a finished cloud comput
   expect(retained).toMatchObject({id:originalId,status:'over',players:original.players});
   await page.screenshot({path:info.outputPath('cloud-computer-play-again.png'),fullPage:true});
 });
+
+test('shared-device handoffs distinguish equal names without changing the saved players',async({page},info)=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.route(url=>/^\/games\/practice-seat-fixture(?:\/versions\/1)?$/.test(url.pathname),route=>route.fulfill({json:fixture}));
+  await page.goto('/portal#game=practice-seat-fixture').then(()=>page.getByTestId('play-pass').waitFor());
+  await page.getByTestId('play-pass').getByRole('button').click();
+  const names=page.getByRole('dialog',{name:'Pass and play',exact:true}).getByRole('textbox');
+  await expect(names).toHaveCount(2);
+  await expect(names.last()).toBeFocused();
+  await names.first().fill('Sam');
+  await names.last().fill('Sam');
+  await confirmPassAndPlay(page);
+  await expect(page).toHaveURL(/#match=local-/);
+  const id=new URLSearchParams(new URL(page.url()).hash.slice(1)).get('match')!;
+  const ready=page.getByRole('button',{name:'I’m ready',exact:true});
+  for(const number of [1,2]){
+    const title=page.getByRole('heading',{name:`Player ${number} (Sam) should hold the device`,exact:true});
+    await expect(title).toBeVisible();
+    if(number===2)await reloadMatch(page,id,'handoff');
+    await expect(title).toBeInViewport({ratio:1});
+    await expect(page.getByTestId('game-stage')).toHaveCount(0);
+    await expect(page.getByText(/^Hand belongs to/)).toHaveCount(0);
+    await expect(ready).toBeInViewport({ratio:1});
+    const shot=`same-name-handoff-${number}.png`;
+    await info.attach(shot,{body:await page.screenshot({path:info.outputPath(shot)}),contentType:'image/png'});
+    await ready.click();
+    await expect(page.getByText(`Your seat ${number}`,{exact:true})).toBeVisible();
+    if(number===1)await page.getByRole('button',{name:'Advance',exact:true}).click();
+  }
+  await expect.poll(()=>savedMatch(page,id)).toMatchObject({players:[{name:'Sam'},{name:'Sam'}]});
+});

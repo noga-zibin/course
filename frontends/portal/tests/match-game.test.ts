@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import type {Game} from '../src/core/types';
-import {matchGameName,matchHandoffNotice,recordGameNames} from '../src/ui/match-game';
+import {handoffRoster,matchGameName,matchHandoffNotice,recordGameNames} from '../src/ui/match-game';
 
 const game = (id: string, name: string, version = 1): Game => ({id, name, version, description: '', allowed_player_counts: [2]});
 const match = {game_id: 'fixture-match-game', game_version: 1};
@@ -58,4 +58,17 @@ test('handoff notice uses only the game-authored public outcome', () => {
   assert.equal(matchHandoffNotice(result, strings, players), 'Lee asked Robin for 4 and drew a card.');
   assert.equal(matchHandoffNotice({key: 'draw', values: {from: 0, to: 1}}, strings, players), undefined);
   assert.equal(matchHandoffNotice({...result, key: 'toString'}, strings, players), undefined);
+});
+
+test('handoff titles and public transfers distinguish matching names by seat, even in a rotated roster', () => {
+  const players = [{player_index: 1, name: 'Sam'}, {player_index: 0, name: 'SAM'},
+    {player_index: 2, name: 'Player 2 (Sam)'}, {player_index: 3, name: 'Player 4'}];
+  const label = (index: number) => `Player ${index + 1}`;
+  const roster = handoffRoster(players, label);
+  assert.deepEqual(roster.map(p => p.name), ['Player 2 (Sam)', 'Player 1 (SAM)', 'Player 3 (Player 2 (Sam))', 'Player 4']);
+  assert.equal(players[0].name, 'Sam');
+  const strings = {transfer: '{from} → {to}'};
+  assert.equal(matchHandoffNotice({key:'transfer',values:{from:0,to:1}}, strings, roster), 'Player 1 (SAM) → Player 2 (Sam)');
+  assert.equal(matchHandoffNotice({key:'transfer',values:{from:0,to:4}}, strings, roster), undefined);
+  assert.deepEqual(handoffRoster(players.slice(1), label), players.slice(1));
 });
