@@ -272,3 +272,52 @@ def test_testflight_version_uses_attempt_that_executed_job(monitor, monkeypatch,
     monkeypatch.setattr(monitor, "github", lambda path, **query: responses[path])
     run = attempts["actions/runs/42/attempts/3"]
     assert monitor.testflight_version(run) == expected
+
+
+@pytest.mark.parametrize("case", [
+    "verified", "ordinary", "wrong link", "wrong attempt", "newer push", "unrelated",
+    "missing receipt", "duplicate receipt", "failed deploy", "unavailable",
+])
+def test_tested_deployment_requires_current_attempt_and_exact_provenance(monitor, monkeypatch, tmp_path, case):
+    previous = dict(head_sha="a"*40, updated_at="2026-12-28T18:00:00Z")
+    tested = "b"*40
+    main = "c"*40
+    dispatch = dict(id=24, run_attempt=1, head_sha=main, event="workflow_dispatch", head_branch="main",
+                    conclusion="success", updated_at="2026-12-28T18:22:35Z")
+    link = tmp_path / "app"
+    directory = main if case == "ordinary" else f"tested-24-1-{tested}"
+    link.symlink_to(f"/opt/game-platform/web-builds/{directory}/app")
+    monkeypatch.setattr(monitor, "WEB_LINK", link)
+    if case == "wrong link":
+        dispatch["id"] = 25
+    if case == "wrong attempt":
+        dispatch["run_attempt"] = 2
+    if case == "newer push":
+        previous["updated_at"] = "2026-12-28T19:00:00Z"
+    deploy = dict(id=123, name="deploy", conclusion="failure" if case == "failed deploy" else "success")
+    api = Mock(side_effect=[{"workflow_runs": [dispatch]}, {"jobs": [deploy]}])
+    monkeypatch.setattr(monitor, "github", api)
+    monkeypatch.setattr(monitor.subprocess, "run", Mock(return_value=Mock(returncode=int(case == "unrelated"))))
+    line = f"2026-12-28T18:18:34.5065830Z Validated successful CI run 23 and artifact for {tested}.\n"
+    log = Mock(return_value=line)
+    if case == "missing receipt":
+        log.return_value = line.replace(tested, main)
+    if case == "duplicate receipt":
+        log.return_value = line * 2
+    if case == "unavailable":
+        log.side_effect = OSError
+    monkeypatch.setattr(monitor, "command", log)
+
+    cache = tmp_path / "receipt.txt"
+    actual = monitor.tested_dispatch(previous, main, cache)
+    if case == "verified":
+        assert actual == dict(dispatch, head_sha=tested) and dispatch["head_sha"] == main
+        api.side_effect = [{"workflow_runs": [dispatch]}]
+        assert monitor.tested_dispatch(previous, main, cache) == actual
+        log.assert_called_once()
+        api.side_effect = [{"workflow_runs": [dict(dispatch, run_attempt=2)]}]
+        assert monitor.tested_dispatch(previous, main, cache) is previous
+    else:
+        assert actual is previous and not cache.exists()
+    if case == "ordinary":
+        api.assert_not_called()

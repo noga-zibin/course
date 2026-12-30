@@ -23,6 +23,7 @@ from agent_content import prompt as agent_text, require_reference
 REPO = "yoav-zibin/course"
 ET = ZoneInfo("America/New_York")
 WEB = "https://buildplay.fun"
+WEB_LINK = Path("/opt/game-platform/game_platform/static/app")
 ASC = "https://api.appstoreconnect.apple.com/v1/"
 PLAY = "https://androidpublisher.googleapis.com/androidpublisher/v3/applications/fun.buildplay"
 PLAY_UPLOAD_JOB = "Upload BuildPlay to Play internal testing"
@@ -116,6 +117,63 @@ def tested_web_run(runs):
                           for step in deploy["steps"]):
             return run
     return None
+
+
+def tested_dispatch(previous, main, cache):
+    # Deploy-tested can publish an older tested SHA than its dispatch ref.
+    # Use the VM link only to locate evidence. Never trust the served SHA
+    # or the workflow ref as proof of the expected deployment.
+    try:
+        target = os.readlink(WEB_LINK)
+    except OSError:
+        return previous
+    match = re.fullmatch(r"/opt/game-platform/web-builds/tested-([0-9]+)-([0-9]+)-([0-9a-f]{40})/app", target)
+    if not match:
+        return previous
+    run_id, attempt, sha = match.groups()
+    try:
+        latest = github("actions/workflows/deploy-tested.yml/runs", branch="main",
+                        event="workflow_dispatch", status="success", per_page=1)["workflow_runs"]
+        if not latest:
+            return previous
+        run = latest[0]
+        if (str(run["id"]) != run_id or str(run["run_attempt"]) != attempt
+                or run["conclusion"] != "success" or run["head_branch"] != "main"
+                or run["event"] != "workflow_dispatch"
+                or (previous and previous["updated_at"] >= run["updated_at"])):
+            return previous
+        for older, newer in [(sha, main)] + ([(previous["head_sha"], sha)] if previous else []):
+            if subprocess.run(["git", "merge-base", "--is-ancestor", older, newer],
+                              capture_output=True, timeout=30).returncode:
+                return previous
+        # Re-read the latest successful run and ancestry on every poll.
+        # Only the immutable receipt lookup is shared across identical polls.
+        receipt = f"{run_id}-{attempt}-{sha}-{run['updated_at']}"
+        try:
+            if cache.read_text() == receipt:
+                return dict(run, head_sha=sha)
+        except (OSError, ValueError):
+            pass
+        jobs = github(f"actions/runs/{run_id}/attempts/{attempt}/jobs", per_page=100)
+        deploy, = [j for j in jobs["jobs"] if j["name"] == "deploy" and j["conclusion"] == "success"]
+        # The provenance step checks CI, the web artifact and the revision.
+        # Require its exact receipt from this attempt, never arbitrary log text.
+        log = command("gh", "api", "--allow-escape-sequences",
+                      f"repos/{REPO}/actions/jobs/{deploy['id']}/logs")
+        receipts = re.findall(
+            r"(?m)^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z Validated successful CI run "
+            r"[0-9]+ and artifact for ([0-9a-f]{40})\.$", log)
+        if receipts == [sha]:
+            try:
+                temp = cache.with_suffix(".tmp")
+                temp.write_text(receipt)
+                temp.replace(cache)
+            except OSError:
+                pass
+            return dict(run, head_sha=sha)
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        print("Production web: tested deployment evidence unavailable.", flush=True)
+    return previous
 
 
 def check_web(expected):
@@ -480,7 +538,8 @@ def main():
                 problems[f"{workflow}-{main_sha}"] = f"{label} has no run for current inputs on main ({main_sha})."
 
         if workflow == "ci.yml":
-            deployed = tested_web_run(runs)
+            mode = "repair" if args.repair else "verify"
+            deployed = tested_dispatch(tested_web_run(runs), main_sha, args.state / f"tested-web-{mode}.txt")
             if deployed and age(deployed) >= timedelta(minutes=3):
                 expected = deployed["head_sha"]
                 baseline = "Production web" if expected == main_sha else "Production web (last verified deployment)"
