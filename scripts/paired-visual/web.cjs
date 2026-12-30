@@ -338,6 +338,11 @@ async function expectFullyVisible(locator){
             await expectFullyVisible(retry);
           }
           const step=result.walkthroughStep;
+          if(step>0&&step<15){
+            const forward=page.getByTestId('walkthrough-next');
+            await expect(forward).toHaveAccessibleName(step%2===0?'Show move':'Next →');
+            await expectFullyVisible(forward);
+          }
           if(step>1&&step<15&&step%2===1){
             // A working callback can still belong to a clipped or split row.
             await expect(page.getByTestId('walkthrough-move-progress')).toHaveText(`Move ${(step-1)/2} of 7`);
@@ -351,13 +356,19 @@ async function expectFullyVisible(locator){
             for(const id of ['walkthrough-move-progress','walkthrough-skip-explanation']){
               await expect(page.getByTestId(id)).toBeInViewport({ratio:1});
             }
-            await expectFullyVisible(page.getByTestId('walkthrough-next'));
           }else if(step>0){
             // The navigation can become ready before the docked board shrinks
             // to make room for the caption inside the scroll view.
             const caption=page.getByTestId('walkthrough-text');
             await expect(caption).toHaveText(/\S/);
             await expectFullyVisible(caption);
+            const position=page.getByTestId('walkthrough-position');
+            await expect(position).toHaveText(`Step ${step} of 15`);
+            await expectFullyVisible(position);
+            if(step===1){
+              await expectFullyVisible(page.getByText(
+                'This is a demonstration. Select Next to read the first explanation.',{exact:true}));
+            }
           }
           if(key==='login'||key==='platform-edge-edit'){
             const language=page.getByTestId('login-language');

@@ -474,14 +474,15 @@ export default function Paired(){
           await waitForLayout(()=>boardReady('global')&&buttonReady('How the leaderboard works'),'global standings '+state);
         }
         // Both the long Next/Back keys and the compact step keys drive the
-        // same fixture. A caption and its move have different step numbers
-        // even when they expose the same Next button.
+        // same fixture. The forward control keeps its ID while alternating
+        // between explaining the next move and playing it.
         async function waitForStep(step){
           await waitForLayout(()=>{
             if(tour?.step!==step||tour.move!==Math.floor((step-1)/2))return false;
             if(step===15)return tour.finished&&buttonReady('walkthrough-replay')&&
               buttonReady('walkthrough-exit-end')&&buttonReady('walkthrough-begin-play');
-            if(!buttonReady('walkthrough-next'))return false;
+            const forward=step%2===0?'Show move':'Next →';
+            if(!buttonReady(forward,false,'walkthrough-next'))return false;
             if(step===1)return buttonReady('walkthrough-back',true);
             if(step%2===0)return buttonReady('walkthrough-back');
             return buttonReady('walkthrough-skip-explanation')&&
