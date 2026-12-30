@@ -1,7 +1,7 @@
-import {showFully,selectDrawerItem,checkDrawer,createUser,createUserWithFixedAvatar} from './helpers';
+import {expectDialogActionReady,showFully,selectDrawerItem,checkDrawer,createUser,createUserWithFixedAvatar} from './helpers';
 import {expectPickerPictures,stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {createHash, randomBytes} from 'node:crypto';
-import {test,expect,type Locator,type Page} from '@playwright/test';
+import {test,expect,type Page} from '@playwright/test';
 import {expectRestoredProfile,seedAccounts,verifiedSignInFixtures} from './auth-fixtures';
 
 test.use({locale:'en-US'});
@@ -1160,20 +1160,6 @@ test('iOS webview promoted login always has a recovery action with unavailable m
   await info.attach('Promoted login blocked script',{body:await page.screenshot(),contentType:'image/png'});
 });
 
-// The tournament dialog can already intersect the viewport while its backdrop
-// and controls are fading in. Check the actual target through the modal wrapper.
-async function expectTournamentLoginReady(action:Locator) {
-  await expect(action).toBeEnabled();
-  await expect(action).toBeInViewport({ratio:1});
-  await expect.poll(()=>action.evaluate(node=>{
-    for(let el:Element|null=node;el;el=el.parentElement){
-      if(getComputedStyle(el).opacity!=='1')return false;
-    }
-    const box=node.getBoundingClientRect();
-    return node.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));
-  }),{message:'Tournament login action should be fully opaque and receive taps'}).toBe(true);
-}
-
 for (const promoted of [false, true]) test('iOS webview tournament offers email and Safari offers one Google control on the same bracket'
   + (promoted ? ' with a Facebook promotion' : ''), async ({page,request,baseURL},info) => {
   const user = promoted ? await createUser(request, 'Promotion fixture') : null;
@@ -1200,7 +1186,7 @@ for (const promoted of [false, true]) test('iOS webview tournament offers email 
   await page.goto(path);
   if (!promoted) await signIn.click();
   const google=page.getByRole('button',{name:'Test Google sign-in'});
-  await expectTournamentLoginReady(page.getByRole('button',{name:'Continue with: Email'}));
+  await expectDialogActionReady(page.getByRole('button',{name:'Continue with: Email'}));
   await expectNoGoogleLogin(page);
   if(promoted)await expect(page.getByRole('button',{name:'Play as guest'})).toHaveCount(0);
   await info.attach('Tournament in webview',{body:await page.screenshot(),contentType:'image/png'});
@@ -1208,7 +1194,7 @@ for (const promoted of [false, true]) test('iOS webview tournament offers email 
   await page.goto('about:blank');
   await page.goto(path+'#signin=google');
   if(!promoted)await expect(page.getByText('Test tournament',{exact:true}).first()).toBeVisible();
-  await expectTournamentLoginReady(google);
+  await expectDialogActionReady(google);
   await expect(page).toHaveURL(new URL(path,baseURL).href);
   await expect(page.getByRole('link',{name:/Google|Safari/})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Copy link'})).toHaveCount(0);
@@ -1399,7 +1385,7 @@ test('iOS webview Safari arrival retries a blocked Google script without another
   await page.goto('/tournament/tic-tac-toe?tier=regular#signin=google')
     .then(()=>retry.waitFor({state:'visible'}))
     .then(()=>page.getByText('Test tournament',{exact:true}).first().waitFor({state:'visible'}));
-  await expectTournamentLoginReady(retry);
+  await expectDialogActionReady(retry);
   await expect(page.getByRole('link',{name:/Google|Safari/})).toHaveCount(0);
   await info.attach('Blocked script retry', {body:await page.screenshot(),contentType:'image/png'});
   await retry.click();

@@ -63,6 +63,20 @@ export async function waitForStoreFrames(page: Page) {
   await images.evaluateAll(nodes => Promise.all(nodes.map(node => (node as HTMLImageElement).decode())));
 }
 
+// A dialog can intersect the viewport while its wrapper is still fading in.
+// Check the action and all its ancestors before taking a screenshot.
+export async function expectDialogActionReady(action:Locator) {
+  await expect(action).toBeEnabled();
+  await expect(action).toBeInViewport({ratio:1});
+  await expect.poll(()=>action.evaluate(node=>{
+    for(let el:Element|null=node;el;el=el.parentElement){
+      if(getComputedStyle(el).opacity!=='1')return false;
+    }
+    const box=node.getBoundingClientRect();
+    return node.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));
+  }),{message:`${action} should be fully opaque and receive taps`}).toBe(true);
+}
+
 // Scrolling to the nearest edge can leave a fractional row clipped at
 // mobile device scales. Center the control and still require every pixel.
 export async function showFully(control: Locator) {

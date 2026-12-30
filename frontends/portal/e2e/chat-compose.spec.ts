@@ -1,5 +1,5 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
-import {expectTurnName,mockLiveChange,showFully,stubEmptyInbox} from './helpers';
+import {expectDialogActionReady,expectTurnName,mockLiveChange,showFully,stubEmptyInbox} from './helpers';
 import {expect,test,type Page} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 import {createGame,createUser,currentMatchId,loginAs,selectDrawerItem,uniqueName} from './helpers';
@@ -227,12 +227,13 @@ test('Google contact import retries an interrupted upload and shows matched cont
   await expect(emptySelection).toBeDisabled();
   await expect(emptySelection).toBeInViewport({ratio:1});
   await expect(second).toBeInViewport({ratio:1});
+  await expectDialogActionReady(first);
   await captureContacts('contact-selection-cleared.png');
   await first.click();
   await expect(first).toBeChecked();
   await expect(second).not.toBeChecked();
   const importSelected=page.getByRole('button',{name:'Import selected (1)',exact:true});
-  await expect(importSelected).toBeInViewport({ratio:1});
+  await expectDialogActionReady(importSelected);
   await captureContacts('contact-selected-for-upload.png');
   try{
     await importSelected.click();
