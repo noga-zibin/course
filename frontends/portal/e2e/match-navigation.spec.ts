@@ -73,7 +73,7 @@ test('fullscreen fits the board in both orientations and enables pinch zoom for 
   expect((await current.json()).move_count).toBe(0);
 });
 
-test('dragging a tap zone uses its temporary selection only on a legal release',async({page,request})=>{
+test('dragging a tap zone uses its temporary selection only on a legal release',async({page,request},info)=>{
   const gameId=await createGame(request,uniqueName('Drag selection'),{
     matchDisplay:{fit_board:true,drag_selection:{sources:['pick'],artwork:['token'],destinations:['cell_']}},
   });
@@ -105,25 +105,32 @@ test('dragging a tap zone uses its temporary selection only on a legal release',
     await route.fulfill({response,json:game});
   });
   await loginAs(page,actor.user_id===host.id?host:guest);
-  await page.goto(`/portal#match=${match.id}`);
   const source=page.getByRole('button',{name:'Pick up',exact:true});
-  await expect(source).toBeEnabled();
+  const dragged=page.getByTestId('dragged-piece');
+  const hint=page.locator('circle[stroke="#cbff80"]');
+  await page.goto(`/portal#match=${match.id}`).then(()=>expect(source).toBeEnabled());
+  await page.screenshot({path:info.outputPath('drag-selection-ready.png')});
   const square=(await source.locator('rect').first().boundingBox())!;
   const x=square.x+square.width/2,y=square.y+square.height/2;
   for(const legal of [false,true]){
     await page.mouse.move(x,y);
     await page.mouse.down();
-    await page.mouse.move(x+square.width,y+(legal?square.height:0),{steps:6});
-    await expect(page.getByTestId('dragged-piece')).toBeVisible();
-    await expect(page.locator('circle[stroke="#cbff80"]')).toHaveCount(1);
-    await page.mouse.up();
-    await expect(page.getByTestId('dragged-piece')).toHaveCount(0);
+    await page.mouse.move(x+square.width,y+(legal?square.height:0),{steps:6})
+      .then(()=>expect(dragged).toBeVisible());
+    await expect(hint).toHaveCount(1);
+    await page.screenshot({path:info.outputPath(legal?'drag-over-destination.png':'drag-outside-destination.png')});
+    // The drag overlay disappears before the server move finishes painting.
+    await page.mouse.up().then(()=>expect(dragged).toHaveCount(0));
     if(!legal){
+      await expect(hint).toHaveCount(0);
       await expect(page.getByRole('button',{name:'Cell 5',exact:true})).toHaveCount(0);
       await expect(source).toBeEnabled();
+      await page.screenshot({path:info.outputPath('drag-selection-cancelled.png')});
     }
   }
   await expectOpeningMark(page);
+  await expect(hint).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('drag-selection-played.png')});
   const saved=await (await request.get(`/matches/${match.id}`,{headers})).json();
   expect(saved.move_count).toBe(1);
 });
