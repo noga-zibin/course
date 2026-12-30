@@ -8,6 +8,11 @@ test('call history shows relative dates and opens private call details',async({p
   const owner=await createUser(request,'Call history owner with a long display name');
   const peer=await createUser(request,'Call contact with a long display name');
   await loginAs(page,owner);
+  await page.route('**/storage/capabilities',async route=>{
+    const response=await route.fetch();
+    await route.fulfill({response,json:{...await response.json(),messenger_delta:true}});
+  });
+  await page.route('**/messenger/presence',route=>route.fulfill({json:{online:[peer.id]}}));
   await page.setViewportSize({width:390,height:844});
   const now=await page.evaluate(()=>new Date(2026,11,14,16,0).getTime());
   await page.clock.setFixedTime(now);
@@ -32,6 +37,11 @@ test('call history shows relative dates and opens private call details',async({p
     picture_url:'/static/avatars/shop/ant.png',frame:'frame-tide',background:'/static/backgrounds/woodland.png',
     name_effect:'effect-aurora',name_color:'#4fd1c5',
   }]}));
+  await page.route('**/users/'+peer.id+'?activity=true',route=>route.fulfill({json:{
+    id:peer.id,display_name:peer.display_name,online:true,blocked_by_you:false,
+    email:'private@example.test',phone:'+12125550123',
+    picture_url:'/static/avatars/shop/ant.png',frame:'frame-tide',name_effect:'effect-sunset',
+  }}));
   const thread='/messenger/rooms/'+room.id;
   await page.route('**'+thread+'/info',r=>r.fulfill({json:room}));
   await page.route(new RegExp(thread+'(?:[?].*)?$'),r=>r.fulfill({json:{items:[],older:null,room}}));
@@ -50,7 +60,12 @@ test('call history shows relative dates and opens private call details',async({p
     await expect(page.getByRole('button',{name,exact:true})).toBeVisible();
   }
   await page.getByRole('button',{name:'Profile',exact:true}).click();
-  await expect(page.getByRole('dialog').getByTestId('cosmetic-frame-frame-tide')).toBeVisible();
+  const profile=page.getByRole('dialog',{name:'Profile',exact:true});
+  await expect(profile.getByText('Online',{exact:true})).toBeVisible();
+  await expect(profile.getByTestId('cosmetic-frame-frame-tide')).toBeVisible();
+  await expect(profile.locator('.bp-name.effect-sunset')).toHaveText(peer.display_name);
+  await expect(profile.getByTestId('profile-backdrop-image')).toHaveCount(0);
+  await expect(profile.getByRole('button',{name:'Block',exact:true})).toBeInViewport({ratio:1});
   await expect(page.getByText('private@example.test',{exact:true})).toHaveCount(0);
   await expect(page.getByText('+12125550123',{exact:true})).toHaveCount(0);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();

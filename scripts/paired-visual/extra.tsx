@@ -121,7 +121,7 @@ export function Extra({state}){
     },
     suggestGames:async()=>[],refresh:noop,
   };
-  const p={account,categoryGames:{},accounts:[],...(recipientProfile?{messengerAvailable:true}:{}),
+  const p={account,categoryGames:{},accounts:[],...(recipientProfile||state==='calls-answered'?{messengerAvailable:true}:{}),
     // Use a resolved, empty provider list for the guest-only login.
     authConfig:state==='login'?{oauth_providers:[]}:state==='signin'?{phone_login_enabled:true,email_login_enabled:true}:
       recipientProfile||['messages','people-failed','thread','group'].includes(state)?{google_client_id:'visual-fixture'}:{},network:true,actions,baseUrl:'http://127.0.0.1:8734',
@@ -136,7 +136,9 @@ export function Extra({state}){
     {state==='toolbar'?<GameToolbar account={account} baseUrl={p.baseUrl} viewport={viewport}/>:
      state==='audio'||state==='video'?<CallOverlay call={{room:'test',id:'connection',video:state==='video',members:{sample:'Sam',peer:'Old name'}}}
        readyToPlay onParticipants={noop} hangup={noop} play={noop} onControlsHeight={globalThis.reviewCallControls} headerClearance={54}/>:
-     state.startsWith('calls')?<Calls readable onCall={noop} onMessage={noop}/>:
+     state.startsWith('calls')?<PlayerInteractions>
+       <Calls readable onCall={noop} onMessage={noop}/>
+     </PlayerInteractions>:
      recipientProfile?<PlayerInteractions>
        <Chats fill initialRoom="" friend="" friendCode="" openInvite={noop} onCall={noop}/>
      </PlayerInteractions>:

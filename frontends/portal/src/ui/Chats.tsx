@@ -869,8 +869,15 @@ function CallInfo({item,me,record,close,message,start,pending}:{
   const {p}=useApp();
   const id=peer(item.room,me),label=name(item.room,me),outgoing=item.sender===me;
   const profileFor=usePlayerProfiles(Object.keys(item.room.members),true);
+  const interactions=usePlayerInteractions();
   const [showProfile,setShowProfile]=useState(false);
   const profile=profileFor(id),profileName=profile?.display_name||label;
+  function openProfile(){
+    // Direct callers use the same refreshed public profile as the history row.
+    // A group call has no single player, so keep its member list here.
+    if(id&&interactions)interactions.open({id,name:profileName,appearance:profile,index:0});
+    else setShowProfile(true);
+  }
   const outcome=record?.outcome;
   const status=outcome==='answered'?'Answered':outcome==='unanswered'?(outgoing?'No answer':'Missed'):
     outcome==='ringing'?'Ringing':'Outcome unavailable';
@@ -887,7 +894,7 @@ function CallInfo({item,me,record,close,message,start,pending}:{
         <Button compact secondary icon={<NavigationGlyph kind="chats" size={18}/>} onPress={message}>{copyText('Message')}</Button>
         <Button compact secondary icon={<NavigationGlyph kind="calls" size={18}/>} disabled={pending} onPress={()=>start(false)}>{copyText('Audio')}</Button>
         <Button compact secondary icon={<NavigationGlyph kind="video" size={18}/>} disabled={pending} onPress={()=>start(true)}>{copyText('Video')}</Button>
-        <Button compact secondary icon={<NavigationGlyph kind="account" size={18}/>} onPress={()=>setShowProfile(true)}>{copyText('Profile')}</Button>
+        <Button compact secondary icon={<NavigationGlyph kind="account" size={18}/>} onPress={openProfile}>{copyText('Profile')}</Button>
       </View>
       <View style={[s.callRecord,{backgroundColor:colors.surface,borderColor:colors.border}]}>
         <View style={s.callRecordHeading}>

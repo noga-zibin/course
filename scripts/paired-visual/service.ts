@@ -73,6 +73,10 @@ export function services(state){
     },
     loadSavedContacts:async()=>{if(state==='people-failed')throw Error('Unavailable');},
     async messengerRequest(method,path,body){
+      if(state==='calls-answered'&&path==='/users/peer?activity=true'){
+        // Give the caller a newer outfit than the cached call history row.
+        return {...person[0],picture_url:animals.butterfly,background:backgrounds[1].uri,online:true,blocked_by_you:false};
+      }
       if(state.startsWith('profile-')){
         if(path==='/messenger/people')return [
           {...users[0],background:backgrounds[0].uri,name_effect:'effect-opal'},...users.slice(1),

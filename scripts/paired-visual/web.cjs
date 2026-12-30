@@ -85,6 +85,12 @@ async function expectFullyVisible(locator){
             }
             await expectFullyVisible(page.getByTestId('daily-seed-play'));
           }
+          if(key==='calls-answered+Call info for Ada+Profile'){
+            const profile=page.getByRole('dialog',{name:'Profile',exact:true});
+            await expect(profile.getByRole('heading',{name:'Ada',exact:true})).toBeVisible();
+            await expect(profile.getByText('Online',{exact:true})).toBeVisible();
+            await expectFullyVisible(profile.getByRole('button',{name:'Block',exact:true}));
+          }
           if(key==='shop+More+Milestone rewards'){
             const ant=page.getByTestId('store-pass-ten-wins');
             await expect(ant).toContainText('Ant');

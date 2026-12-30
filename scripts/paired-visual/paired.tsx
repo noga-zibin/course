@@ -602,7 +602,8 @@ export default function Paired(){
               registered('Audio')&&registered('Video')&&stackedAvatars.has(96),'call details and equipped caller');
           }
           if(command==='Profile'&&state==='calls-answered'){
-            await waitForLayout(()=>stackedAvatars.has(72),'equipped caller in profile');
+            await waitForLayout(()=>stackedAvatars.has(72)&&profileImages.has('72:effect-sunset')&&
+              buttonReady('Block')&&buttonReady('Close dialog'),'refreshed caller profile and actions');
           }
           if((state==='thread'&&command==='Ada')||(state==='group'&&command==='Weekend players')){
             await waitForLayout(()=>buttonReady('Close dialog')&&buttonReady('Play')&&buttonReady('Mute chat')&&
