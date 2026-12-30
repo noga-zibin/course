@@ -110,7 +110,7 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
   const positionReady = current !== null && paintedMove === current.moveCount && !animating;
   const starting = !error && (!current || (current.isFirst && !positionReady));
   const openingCaption = positionReady && current?.isFirst && !current.isLast && !range;
-  const showBodyCaption = !openingCaption && (starting || !range);
+  const showBodyCaption = starting || !range;
   const message = current
     ? walkthroughMessage(players, current,
         gameTexts(game)?.strings || game.declarative_ui?.strings || {}, getLocale(), getDirection())
@@ -136,6 +136,16 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
     : !range && current && positionReady && <Copy accessibilityLiveRegion="polite" testID="walkthrough-text">
         {finished ? t('ui.match.finished', 'Match finished') : current.text}
       </Copy>;
+  // Keep even a long opening rule in the scrollable body so it cannot
+  // squeeze the board out of the viewport. Paint the gap as the board shrinks.
+  // React Native Web registers onLayout observation when the view mounts.
+  const bodyCaption = dockNavigation && showBodyCaption && <View testID="walkthrough-caption-panel"
+    key={caption ? 'caption' : 'caption-space'}
+    style={{backgroundColor: colors.background, ...(openingCaption ? {paddingBottom: 16} : {paddingTop: 16}),
+      ...(caption ? {} : {height: captionHeight})}}
+    onLayout={caption ? event => setCaptionHeight(Math.ceil(event.nativeEvent.layout.height)) : undefined}>
+    {caption}
+  </View>;
   const navigationControls = range && current
     ? <WalkthroughRemote key={range.start} {...range} index={current.index}
         moveCount={current.moveCount} totalMoves={current.totalMoves}
@@ -178,21 +188,14 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
       <Button compact secondary testID="walkthrough-exit" onPress={onExit}>{t('ui.walkthrough.exit', 'Exit walkthrough')}</Button>
     </Row>
     {error ? <Notice error>{error}</Notice> : null}
-    {openingCaption && caption}
+    {!dockNavigation && openingCaption && caption}
     {dockNavigation
       ? <ScrollView testID="walkthrough-body-scroll" nestedScrollEnabled
           onLayout={event => setBodyHeight(Math.floor(event.nativeEvent.layout.height))}
           style={{flex: 1,minHeight: 0}}>
+          {openingCaption && bodyCaption}
           {board}
-          {/* The board shrinks when a caption replaces the playback controls.
-              Paint the spacing too, so the previous SVG cannot show through above the text.
-              React Native Web registers onLayout observation when the view mounts. */}
-          {showBodyCaption && <View key={caption ? 'caption' : 'caption-space'}
-              style={{backgroundColor: colors.background, paddingTop: 16,
-                ...(caption ? {} : {height: captionHeight})}}
-              onLayout={caption ? event => setCaptionHeight(Math.ceil(event.nativeEvent.layout.height)) : undefined}>
-            {caption}
-          </View>}
+          {!openingCaption && bodyCaption}
         </ScrollView>
       : board}
     <Card testID="walkthrough-navigation">
