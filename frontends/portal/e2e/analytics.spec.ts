@@ -142,7 +142,10 @@ test('trusted drawer keeps Analytics visible when capabilities are stale and the
   await page.route('**/users/me/attention',route=>route.fulfill({json:{matches:0,feedback:0,approvals:0}}));
   await page.route('**/me/feedback-approvals',route=>route.fulfill({json:{items:[]}}));
   await page.setViewportSize({width:390,height:844});
-  await page.goto('/portal#approvals');
+  const empty=page.getByText('No feedback awaiting approval.',{exact:true});
+  await page.goto('/portal#approvals').then(()=>empty.waitFor());
+  await expect(empty).toBeInViewport({ratio:1});
+  await page.screenshot({path:test.info().outputPath('trusted-drawer-empty-approvals.png')});
   await checkDrawer(page,async()=>{
     const analytics=page.getByTestId('header-analytics');
     const approvals=page.getByTestId('header-approvals');
