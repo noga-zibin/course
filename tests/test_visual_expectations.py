@@ -745,10 +745,9 @@ def test_daily_reward_requires_painted_controls_after_loading():
                 top = notice.daily_claim_top(ready)
                 assert top is not None, folder
                 assert notice.action_visible("claimed", ready, claimed), folder
-                if size != "phone" or platform in ("web", "ios"):
-                    for key, image in (("ready", ready), ("claimed", claimed)):
-                        assert notice.daily_controls_visible(key, image), folder
-                        assert notice.daily_controls_visible(key, image.resize((width*scale, height*scale))), folder
+                for key, image in (("ready", ready), ("claimed", claimed)):
+                    assert notice.daily_controls_visible(key, image), folder
+                    assert notice.daily_controls_visible(key, image.resize((width*scale, height*scale))), folder
                 claimed.paste("#10141f", (width-110, top, width, top+40))
                 assert not notice.action_visible("claimed", ready, claimed), folder
             with Image.open(folder / "loading.webp") as loading:
