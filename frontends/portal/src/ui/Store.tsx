@@ -330,7 +330,14 @@ export function Store() {
     </View>
   </View>;
   const renderRewards=()=> <View testID="store-rewards" style={{gap:12}}>
-    <Row><View style={{flex:1,gap:5}}><Title small>{copyText('Milestone rewards')}</Title><Copy small muted>{copyText('Earn cosmetics through achievements and streak milestones.')}</Copy></View><Button secondary compact onPress={()=>navigate('record')}>{copyText('Achievements')}</Button></Row>
+    <Row>
+      <View style={{flex:1,gap:5}}>
+        <Title small>{copyText('Milestone rewards')}</Title>
+        {pass?.tiers.some(tier=>tier.reward_item_id && tier.id.includes('streak')) &&
+          <Copy small muted>{copyText('Earn cosmetics through achievements and streak milestones.')}</Copy>}
+      </View>
+      <Button secondary compact onPress={()=>navigate('record')}>{copyText('Achievements')}</Button>
+    </Row>
     {passError?<View style={{gap:8}}><Notice error>{passError}</Notice><Button secondary compact onPress={()=>setPassVersion(value=>value+1)}>{copyText('Try again')}</Button></View>:!pass?<Copy muted>{copyText('Loading…')}</Copy>:(['wins','games','streaks'] as const).map(group=>{
       const tiers=pass.tiers.filter(tier=>Boolean(tier.reward_item_id)).filter(tier=>(tier.id.includes('win')?'wins':tier.id.includes('streak')?'streaks':'games')===group).sort((a,b)=>a.target-b.target);
       return tiers.length?<View key={group} testID={`store-pass-group-${group}`} style={{gap:10}}><Title small>{copyText(group==='wins'?'Wins':group==='games'?'Game variety':'Streaks')}</Title>{tiers.map(tier=>{

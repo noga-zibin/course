@@ -141,6 +141,11 @@ test('the streak Play shortcut starts a real match and the next move counts', as
   await page.goto('/portal#streak').then(() => expect(milestones).toBeVisible());
   await expect(panel.getByText(/Daily grant|Win 1 game today|Play 3 different games today|Keep your streak:/)).toHaveCount(0);
   expect(rewardRequests).toEqual([]);
+  await expect(panel.getByTestId('weekly-social')).toContainText('Make a move with each friend to earn 30 tokens.');
+  for (const [days, tokens] of [[3, 20], [7, 40], [14, 80], [30, 160]]) {
+    await expect(panel.getByText(`0/${days} +${tokens} tokens`, {exact: true})).toBeVisible();
+  }
+  await expect(panel).not.toContainText('Silver frame');
   await expect(panel.getByRole('heading', {name: 'Daily missions', exact: true})).toBeVisible();
   await expect(panel.getByRole('button', {name: /Daily missions/})).toHaveCount(0);
   await expect(panel.getByRole('button', {name: 'Achievements', exact: true})).toHaveCount(0);

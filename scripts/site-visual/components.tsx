@@ -52,11 +52,13 @@ const context={
             counted_today:false,activity:['2026-12-13','2026-12-14','2026-12-15'],
             freezes:0,max_freezes:3,freeze_price:5,token_balance:42,
             missions:[{id:'moves',target:5,progress:1,done:false,reward:3}],
-            weekly_social:{target:3,progress:1,reward:5,paid:false},bonus:{done:false,paid:false,reward:4}};
+            weekly_social:{target:3,progress:1,reward:30,paid:false},bonus:{done:false,paid:false,reward:4}};
           if(path==='/users/me/daily')return daily;
           return {daily,pass:{tiers:[
             {id:'three-day-streak',target:3,done:true,claimed:state==='claimed',reward_tokens:20},
-            {id:'seven-day-streak',target:7,done:false,claimed:false,reward_name:'Silver frame'},
+            {id:'seven-day-streak',target:7,done:false,claimed:false,reward_tokens:40},
+            {id:'fourteen-day-streak',target:14,done:false,claimed:false,reward_tokens:80},
+            {id:'thirty-day-streak',target:30,done:false,claimed:false,reward_tokens:160},
           ]}};
         }
         if(path.endsWith('/leaderboard'))return {placement_matches:5,
@@ -581,7 +583,7 @@ function EdgeState({mode,p,match}){
         activity:Array.from({length:6},(_,i)=>'2026-12-'+(i+(mode==='counted'?14:13))),
         counted_today:mode==='counted',lost_streak:0,best_streak:8,freezes:1,max_freezes:2,
         missions:[{id:'moves',target:5,progress:mode==='counted'?5:2,done:mode==='counted',reward:3}],
-        weekly_social:{target:3,progress:mode==='counted'?3:1,reward:5,paid:mode==='counted'},
+        weekly_social:{target:3,progress:mode==='counted'?3:1,reward:30,paid:mode==='counted'},
         bonus:{done:mode==='counted',paid:mode==='counted',reward:4},
         token_balance:42,freeze_price:10};
       if(path.endsWith('/vote'))return {game_id:match.game_id,my_vote:body?.vote??null,ratings:10,percent_up:90};

@@ -424,7 +424,7 @@ def test_my_record_includes_daily_and_pass():
     assert record["daily"]["revive_price"] == 30
     assert {mission["id"] for mission in record["daily"]["missions"]} == {
         "moves", "games", "computer_finish", "people_finish", "challenge_finish"}
-    assert record["pass"]["total"] == 11
+    assert record["pass"]["total"] == 13
     assert record["pass"]["claimed"] == 0
     first = record["pass"]["tiers"][0]
     assert first["id"] == "first-match"
@@ -534,25 +534,28 @@ def test_pass_claim_duplicate_item_pays_its_price():
     assert user.owned_store_item_ids.count("frame-bronze") == 1
 
 
-def test_pass_streak_tier_reads_the_daily_streak():
+def test_streak_milestones_pay_once_at_each_daily_best():
     api = Api()
     alice = api.new_user("alice")
-    platform = api.platform
-    _link(platform, alice)
-    today = dt.datetime.now(dt.timezone.utc).date()
-    user = platform._store.get_user(alice)
-    # Three daily-streak days, best 3: the streak rung is done even though
-    # the player has never finished a competitive match.
-    platform._store.put_user(replace(user, daily={
-        "streak": 3, "best": 3, "last_day": today.isoformat(),
-        "freezes": 0, "lost": 0, "day": today.isoformat(),
-        "progress": {}, "done": [], "paid": [], "played": [],
-    }))
-    record = api.ok("GET", "/me/record", as_user=alice)
-    tier = next(t for t in record["pass"]["tiers"] if t["id"] == "three-day-streak")
-    assert tier["done"] is True and tier["progress"] == 3
-    record = api.ok("POST", "/me/pass/claim", as_user=alice, json={"tier_id": "three-day-streak"})
-    assert platform._store.get_user(alice).token_balance == 20
+    store = api.platform._store
+    _link(api.platform, alice)
+    balance = 0
+    for days, tokens in ((3, 20), (7, 40), (14, 80), (30, 160)):
+        # A previous best qualifies even after the daily streak has ended.
+        store.put_user(replace(api.platform.get_user(alice), daily={"best": days}))
+        record = api.ok("GET", "/me/record", as_user=alice)
+        streaks = [tier for tier in record["pass"]["tiers"] if "streak" in tier["id"]]
+        assert [tier["target"] for tier in streaks] == [3, 7, 14, 30]
+        assert all(tier["done"] == (tier["target"] <= days) for tier in streaks)
+        tier = next(t for t in streaks if t["target"] == days)
+        assert tier["progress"] == days and not tier["claimed"]
+        assert tier["reward_tokens"] == tokens and not tier["reward_item_id"]
+        assert tier["reward_name"] == f"+{tokens} tokens"
+        balance += tokens
+        for _ in range(2):
+            record = api.ok("POST", "/me/pass/claim", as_user=alice, json={"tier_id": tier["id"]})
+            assert api.platform.get_user(alice).token_balance == record["tokens_earned"] == balance
+            assert next(t for t in record["pass"]["tiers"] if t["id"] == tier["id"])["claimed"]
 
 
 def test_winner_derivation_matches_result_out_logic():

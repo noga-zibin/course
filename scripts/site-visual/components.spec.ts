@@ -377,7 +377,7 @@ for(const [mode,text] of Object.entries({
       await expect(page.getByTestId('daily-streak')).toContainText('My Streak · 6');
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await expect(page.getByTestId('mission-moves')).toContainText(mode==='counted'?'5/5':'2/5');
-      await expect(page.getByTestId('weekly-social')).toContainText(mode==='counted'?'You earned 5 tokens':'1/3');
+      await expect(page.getByTestId('weekly-social')).toContainText(mode==='counted'?'You earned 30 tokens':'1/3');
       await expect(page.getByTestId('daily-bonus')).toContainText(mode==='counted'?'Bonus +4':'Finish every mission');
       const weekly=page.getByTestId('weekly-social');
       await weekly.scrollIntoViewIfNeeded();

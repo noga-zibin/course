@@ -258,8 +258,11 @@ def test_different_games_and_friends_count_once_each(api: Api):
     status = daily(api, ann)
     assert status["played_game_ids"] == [first, second]
     assert status["missions"][1]["done"] and status["weekly_social"]["progress"] == 2
+    balance = status["token_balance"]
     play(api, first, ann, dan, winner=dan)
-    assert daily(api, ann)["weekly_social"] == {"progress": 3, "target": 3, "reward": 5, "paid": True}
+    status = daily(api, ann)
+    assert status["token_balance"] == balance + 30
+    assert status["weekly_social"] == {"progress": 3, "target": 3, "reward": 30, "paid": True}
 
 
 def test_weekly_social_requires_verified_moves_and_resets_on_monday():
@@ -272,12 +275,21 @@ def test_weekly_social_requires_verified_moves_and_resets_on_monday():
     state, earned = engagement.record(state, later(1), move, friend_ids=friends)
     assert earned == 0 and len(state["weekly_friends"]) == 2
     state, earned = engagement.record(state, later(6), move, friend_ids=frozenset({"b", "c"}))
-    assert earned == 5 and state["social_paid"]
+    assert earned == 30 and state["social_paid"]
     assert state["points"] == state["streak"] == 0 and not state["bonus"]
     assert engagement.record(state, later(6), move, friend_ids=frozenset({"d"}))[1] == 0
     assert engagement.view(state, later(7))["weekly_social"] == {
-        "progress": 0, "target": 3, "reward": 5, "paid": False}
-    assert engagement.record(state, later(7), move, friend_ids=frozenset("abc"))[1] == 5
+        "progress": 0, "target": 3, "reward": 30, "paid": False}
+    assert engagement.record(state, later(7), move, friend_ids=frozenset("abc"))[1] == 30
+
+
+def test_previous_weekly_payout_keeps_its_amount_until_reset():
+    state = engagement.roll(None, DAY)
+    state.pop("social_reward")
+    state.update(weekly_friends=["a", "b", "c"], social_paid=True)
+    assert engagement.view(state, later(1))["weekly_social"]["reward"] == 5
+    assert engagement.record(state, later(1), {"moves": 1}, friend_ids=frozenset("abc"))[1] == 0
+    assert engagement.view(state, later(7))["weekly_social"]["reward"] == 30
 
 
 def test_synced_computer_matches_count_but_never_pay(api: Api):

@@ -25,7 +25,7 @@ MISSIONS = (
 # people were paid.
 ALL_MISSIONS_BONUS = 2
 WEEKLY_FRIEND_TARGET = 3
-WEEKLY_FRIEND_REWARD = 5
+WEEKLY_FRIEND_REWARD = 30
 FREEZE_PRICE = 10          # one day's login reward
 REVIVE_PRICE = 30          # three days' worth
 MAX_FREEZES = 2
@@ -63,7 +63,10 @@ def roll(state: dict | None, today: dt.date) -> dict:
         state.setdefault(key, default)
     monday = week_of(today)
     if state.get("week") != monday:
-        state.update(week=monday, points=0, seconds=0, weekly_friends=[], social_paid=False)
+        state.update(week=monday, points=0, seconds=0, weekly_friends=[], social_paid=False, social_reward=0)
+    elif state.get("social_paid") and "social_reward" not in state:
+        # Older records only saved the paid flag. Show the amount actually earned.
+        state["social_reward"] = 5
     if state.get("day") != today.isoformat():
         state.update(day=today.isoformat(), progress={}, eligible_progress={}, done=[], paid=[], bonus=False, played=[])
     elif "computer_win" in state["progress"] or "people_win" in state["progress"]:
@@ -120,7 +123,7 @@ def record(state: dict | None, today: dt.date, events: dict[str, int],
         friends = sorted(friend_ids.union(state.get("weekly_friends", [])))[:WEEKLY_FRIEND_TARGET]
         state["weekly_friends"] = friends
         if len(friends) == WEEKLY_FRIEND_TARGET:
-            state["social_paid"] = True
+            state.update(social_paid=True, social_reward=WEEKLY_FRIEND_REWARD)
             earned += WEEKLY_FRIEND_REWARD
     for mission, target, reward in MISSIONS:
         amount = events.get(mission, 0)
@@ -201,7 +204,7 @@ def view(state: dict | None, today: dt.date) -> dict:
         "revive_until": until,
         "revive_price": REVIVE_PRICE,
         "weekly_social": {
-            "target": WEEKLY_FRIEND_TARGET, "reward": WEEKLY_FRIEND_REWARD,
+            "target": WEEKLY_FRIEND_TARGET, "reward": state.get("social_reward") or WEEKLY_FRIEND_REWARD,
             "progress": len(state.get("weekly_friends", [])), "paid": bool(state.get("social_paid")),
         },
         "bonus": {"reward": ALL_MISSIONS_BONUS, "done": len(state["done"]) == len(MISSIONS),
@@ -227,6 +230,7 @@ def merge(first: dict | None, second: dict | None, today: dt.date) -> dict:
     merged["bonus"] = bool(a.get("bonus") or b.get("bonus"))
     merged["played"] = sorted(set(a.get("played", ())) | set(b.get("played", ())))
     merged["social_paid"] = bool(a.get("social_paid") or b.get("social_paid"))
+    merged["social_reward"] = max(a.get("social_reward", 0), b.get("social_reward", 0))
     merged["weekly_friends"] = sorted(set(a.get("weekly_friends", ())) |
                                       set(b.get("weekly_friends", ())))[:WEEKLY_FRIEND_TARGET]
     for key in ("progress", "eligible_progress"):

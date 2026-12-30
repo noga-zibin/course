@@ -162,8 +162,7 @@ class PassTier:
     Goals are lifetime, never seasonal, because every progress source here is
     already accrued: PlayerStats totals and the daily streak's best. A season
     with a reset would need weekly win accrual, which does not exist yet.
-    Rewards are tokens at the low rungs and store cosmetics higher up; a skin
-    rung would need a skin system first (none exists in this checkout).
+    Streaks pay tokens. Other goals can award tokens or store cosmetics.
     """
 
     id: str
@@ -182,7 +181,9 @@ PASS_TIERS: tuple[PassTier, ...] = (
     PassTier(id="three-day-streak", name="Reach a 3-day streak", goal="streak", target=3, reward_tokens=20),
     PassTier(id="ten-wins", name="Win 10 multiplayer matches", goal="wins", target=10, reward_item_id="frame-bronze"),
     PassTier(id="five-games", name="Finish multiplayer matches in 5 different games", goal="games", target=5, reward_tokens=25),
-    PassTier(id="seven-day-streak", name="Reach a 7-day streak", goal="streak", target=7, reward_item_id="frame-silver"),
+    PassTier(id="seven-day-streak", name="Reach a 7-day streak", goal="streak", target=7, reward_tokens=40),
+    PassTier(id="fourteen-day-streak", name="Reach a 14-day streak", goal="streak", target=14, reward_tokens=80),
+    PassTier(id="thirty-day-streak", name="Reach a 30-day streak", goal="streak", target=30, reward_tokens=160),
     PassTier(id="twenty-five-wins", name="Win 25 multiplayer matches", goal="wins", target=25, reward_item_id="frame-gold"),
     PassTier(id="ten-games", name="Finish multiplayer matches in 10 different games", goal="games", target=10, reward_item_id=_CAPYBARA.id),
     PassTier(id="fifty-wins", name="Win 50 multiplayer matches", goal="wins", target=50, reward_item_id="frame-platinum"),
