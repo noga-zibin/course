@@ -1,6 +1,7 @@
 """Exercise the RAM-first Firestore pilot through the real query store."""
 
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from threading import Event
 from unittest.mock import patch
 
@@ -49,6 +50,61 @@ def ram_store():
         client.allow_commit.set()
         store.close()
         cache.close()
+
+
+def test_warm_public_refreshes_skip_full_game_scans_and_apply_committed_edits(ram_store):
+    from game_platform.tests.helpers import Api
+
+    store, _, remote = ram_store
+    remote.allow_commit.set()
+    api = Api(store=store)
+    try:
+        owner = api.new_user("Catalog reader")
+        game = store.get_game(api.new_game(owner=owner))
+        spanish = {"display_name": "Ámbar", "short_description": "Juega", "client_strings": {}}
+        package = {**game.import_package, "translations": {"es": spanish}}
+        game = replace(game, import_package=package)
+        store.put_game_version(game)
+        store.clear_cache()
+        platform = api.platform
+        platform._bundle_tables[(game.id, game.version)] = ({},)
+        baseline = platform.translation_bundle("es", request_translation=False)
+        assert baseline.games[game.id].name == "Ámbar"
+        clock, jobs = [0], []
+        store._game_catalog_cache._clock = lambda: clock[0]
+        store._game_catalog_cache._submit = jobs.append
+        original = store.game_catalog()
+        store._game_metadata_cache.clear()
+        with (patch.object(store, "_list_all", side_effect=AssertionError("full scan")),
+              patch.object(store, "_decode_game_metadata", side_effect=AssertionError("decoded unchanged game"))):
+            assert platform.translation_bundle("es", request_translation=False) == baseline
+            clock[0] += 181
+            assert store.game_catalog() is original
+            jobs.pop()()
+            assert store.game_catalog() is not original
+            assert store.game_catalog().games == original.games
+
+        edited = {**package, "translations": {"es": {**spanish, "display_name": "Nuevo"}}}
+        store.put_game_version(replace(game, name="Updated", import_package=edited))
+        days = {"2026-12-30": [owner]}
+        store.put_weekly_players(game.id, days)
+        with patch.object(store, "_list_all", side_effect=AssertionError("full scan")):
+            assert platform.translation_bundle("es", request_translation=False).games[game.id].name == "Nuevo"
+            clock[0] += 181
+            assert store.game_catalog().games[game.id].name == game.name
+            jobs.pop()()
+            updated = store.game_catalog()
+            assert updated.games[game.id].name == "Updated"
+            assert "translations" not in updated.games[game.id].import_package
+            assert updated.weekly_players[game.id] == days
+            ref = store.ref("games", game.id)
+            previous = store.raw_get(ref)
+            store.set_game_published(game.id, False)
+            store._cache_committed(ref.path, previous)  # An earlier callback finishes late.
+            assert game.id not in store.game_catalog().games
+            assert game.id not in platform.translation_bundle("es", request_translation=False).games
+    finally:
+        api.client.close()
 
 
 def test_cover_reads_resident_version_and_visibility_together(ram_store):

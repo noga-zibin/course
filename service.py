@@ -2742,6 +2742,11 @@ class GamePlatform:
         return TranslationBundle(locale=code, status=self._translation_status([entry.status for entry in entries.values()]), games=entries)
 
     def _bundle_published_games(self) -> list[Game]:
+        # The single-writer store already holds the published text and
+        # translations. Avoid decoding every game's UI and tests on refresh.
+        resident = getattr(self._store, "resident_public_games", None)
+        if resident is not None and (games := resident()) is not None:
+            return games
         # QueryStore already refreshes the public catalog queries in the
         # background and invalidates them on a local visibility change.
         if getattr(self._store, "public_game_payload", None) is not None:

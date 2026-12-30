@@ -498,6 +498,11 @@ class QueryStore:
         game_header = kind == "games" and path.split("/")[-2] == self.namespace + "_games"
         if game_header:
             with self._game_catalog_lock:
+                # After-commit callbacks can arrive out of order. In RAM
+                # mode take the current local header, so a late callback
+                # cannot restore an older publication in the snapshot.
+                if getattr(self.client, "ram_first", False):
+                    data = self._read_doc(self.collection("games").document(path.rsplit("/", 1)[-1]))
                 self._builder_revision += 1
                 if self._builder_games is not None:
                     self._builder_changes[path.rsplit("/", 1)[-1]] = data
@@ -566,6 +571,21 @@ class QueryStore:
                 self._builder_games = games
                 self._builder_changes.clear()
             return self._builder_games
+
+    def resident_public_games(self) -> list[Game] | None:
+        """Read-only public headers for carousel and language refreshes.
+
+        The RAM-first writer owns the entire games collection. Its prepared
+        snapshot includes authored translations and builder_games applies
+        committed edits, including removals, by replacing the snapshot.
+        Other clients still need to discover writes from other processes.
+        """
+        if not getattr(self.client, "ram_first", False) or getattr(self._local, "uow", None) is not None:
+            return None
+        with self._game_catalog_lock:
+            if self._builder_games is None:
+                return None
+            return list(self.builder_games().values())
 
     def seed_legacy_catalog(self, payload):
         self._public_game_payloads.put(("catalog-list", ()), payload)
@@ -2278,6 +2298,14 @@ class QueryStore:
 
         def build():
             from game_platform.agent_reference import project_games
+
+            resident = self.resident_public_games()
+            if resident is not None:
+                # Keep the carousel lightweight and refresh activity even
+                # when no games have changed since the last snapshot.
+                catalog = GameCatalog.build(resident)
+                catalog.weekly_players.update(self.list_weekly_players())
+                return catalog
 
             with self._game_catalog_lock:
                 revision = self._builder_revision
