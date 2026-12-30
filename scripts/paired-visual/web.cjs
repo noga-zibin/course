@@ -85,6 +85,18 @@ async function expectFullyVisible(locator){
             }
             await expectFullyVisible(page.getByTestId('daily-seed-play'));
           }
+          if(key==='shop+More+Milestone rewards'){
+            const ant=page.getByTestId('store-pass-ten-wins');
+            await expect(ant).toContainText('Ant');
+            const claim=ant.getByRole('button',{name:'Claim reward',exact:true});
+            await expect(claim).toBeEnabled();
+            await expectFullyVisible(claim);
+            const bat=page.getByTestId('store-pass-three-day-streak');
+            await expect(bat).toContainText('Bat');
+            await expect(bat.getByText('Claimed',{exact:true})).toBeVisible();
+            const bee=page.getByTestId('store-pass-seven-day-streak');
+            await expect(bee.getByRole('button',{name:'Keep playing',exact:true})).toBeDisabled();
+          }
           if(key==='shop+View details: Ant'){
             const details=page.getByTestId('store-item-details');
             await expectFullyVisible(details.getByText('Profile size',{exact:true}));

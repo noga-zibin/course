@@ -15,11 +15,12 @@ const person=users.map(user=>({...user,display_name:user.name}));
 const activity=(room,minutes,text,sender='peer',kind='text')=>({
   id:'message'+minutes,room,sender,text,kind,stamp:now.getTime()-minutes*60000,status:'read',
 });
-// Keep cosmetic rewards separate from token awards. These three catalog
-// items exercise the store's claimed, ready and in-progress sections.
-const pass={claimed:1,total:3,tiers:[
-  {id:'ten-wins',name:'Win 10 games',target:10,progress:10,done:true,claimed:true,reward_tokens:0,reward_item_id:'avatar-ant',reward_name:'Ant'},
+// The fixture owns and wears Bat. Ant is still available both as a
+// milestone and for purchase in the preview and checkout scenarios.
+const pass={claimed:1,total:4,tiers:[
+  {id:'ten-wins',name:'Win 10 games',target:10,progress:10,done:true,claimed:false,reward_tokens:0,reward_item_id:'avatar-ant',reward_name:'Ant'},
   {id:'ten-games',name:'Play 10 different games',target:10,progress:10,done:true,claimed:false,reward_tokens:0,reward_item_id:'frame-tide',reward_name:'Tide'},
+  {id:'three-day-streak',name:'Reach a 3-day streak',target:3,progress:3,done:true,claimed:true,reward_tokens:0,reward_item_id:'avatar-bat',reward_name:'Bat'},
   {id:'seven-day-streak',name:'Reach a 7-day streak',target:7,progress:6,done:false,claimed:false,reward_tokens:0,reward_item_id:'avatar-bee',reward_name:'Bee'},
 ]};
 const badges=[

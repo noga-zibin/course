@@ -263,6 +263,9 @@ export function Store() {
 
   const renderItem = (item: Cosmetic,index:number) => {
     const isOwned = owned.has(item.id), isWorn = worn.has(item.id), isPreview = tryOn[item.kind]?.id === item.id;
+    // A purchased item can still earn its token value. Only claiming the
+    // milestone ends the offer. Item details still link to reward history.
+    const rewardAvailable = pass?.tiers.some(tier=>tier.reward_item_id===item.id && !tier.claimed);
     const canAfford = balance !== undefined && balance >= item.price;
     const tint = TINTS[item.rarity || ''] || colors.muted;
     return <Card key={item.id} testID={`store-item-${item.id}`} style={[s.item, {width: cardWidth}, isWorn ? s.worn : isPreview ? s.trying : {}]}>
@@ -281,7 +284,7 @@ export function Store() {
       <Text style={[s.itemName,small&&{fontSize:14,minHeight:34}]} numberOfLines={2}>{item.name}</Text>
       <View style={s.itemFoot}>
         <Copy small muted style={{textAlign:'center'}}>{isWorn?copyText('Wearing'):isOwned ? copyText('Owned') : priceLabel(item.price)}</Copy>
-        {passTier(item)&&<Pressable accessibilityRole="button" onPress={()=>setCategory('rewards')}><Copy small style={{fontSize:10,textAlign:'center',color:colors.blue}}>{copyText('Also available as a reward')}</Copy></Pressable>}
+        {rewardAvailable&&<Pressable accessibilityRole="button" onPress={()=>setCategory('rewards')}><Copy small style={{fontSize:10,textAlign:'center',color:colors.blue}}>{copyText('Also available as a reward')}</Copy></Pressable>}
         <Button compact secondary disabled={pending} selected={isPreview} label={`${copyText('Preview')}: ${item.name}`} onPress={() => previewItem(item)}>{copyText('Preview')}</Button>
         {!isOwned ? <Button compact disabled={!canAfford || pending} onPress={() => change('POST', item)}>{copyText('Buy')}</Button>
           : isWorn ? <Button compact secondary disabled={pending} onPress={() => change('DELETE', item)}>{t('ui.store.take_off', {}, 'Take off')}</Button>

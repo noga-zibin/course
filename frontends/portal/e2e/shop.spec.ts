@@ -276,7 +276,12 @@ test('shop claims existing pass goals and refreshes ownership',async({page,reque
   await page.route('**/me/record',route=>route.fulfill({json:{pass:{tiers:[coinTier,tier()],claimed:claimed?1:0,total:2}}}));
   await page.route('**/me/pass/claim',route=>{expect(route.request().postDataJSON()).toEqual({tier_id:'ten-wins'});claimed=true;return route.fulfill({json:{pass:{tiers:[tier()],claimed:1,total:1}}});});
   await page.route('**/users/me/store',route=>route.fulfill({json:{token_balance:0,owned_cosmetic_ids:claimed?['frame-bronze']:[],equipped_cosmetic_ids:[]}}));
-  await page.goto('/portal#store').then(()=>waitForStoreArt(page));await openMore(page,'Milestone rewards');
+  await page.goto('/portal#store').then(()=>waitForStoreArt(page));
+  await page.getByRole('button',{name:'Frames',exact:true}).click().then(()=>waitForStoreFrames(page));
+  const bronze=page.getByTestId('store-item-frame-bronze');
+  const offer=bronze.getByRole('button',{name:'Also available as a reward',exact:true});
+  await expect(offer).toBeVisible();
+  await openMore(page,'Milestone rewards');
   await expect(page.getByTestId('store-pass-first-match')).toHaveCount(0);
   await expect(page.getByTestId('store-pass-ten-wins')).toContainText('Bronze frame');
   const reward=page.getByTestId('store-pass-ten-wins');
@@ -284,9 +289,12 @@ test('shop claims existing pass goals and refreshes ownership',async({page,reque
   await reward.getByRole('button',{name:'Claim reward',exact:true}).click();
   await expect(page.getByTestId('store-pass-ten-wins').getByText('Claimed',{exact:true})).toBeVisible();
   await openMore(page,'Owned');
-  await expect(page.getByTestId('store-item-frame-bronze')).toBeVisible();
-  const ownedFrame=page.getByTestId('store-item-frame-bronze');
-  await showFully(ownedFrame);
+  await expect(bronze).toBeVisible();
+  await showFully(bronze);
+  await expect(offer).toHaveCount(0);
+  await bronze.getByRole('button',{name:'View details: Bronze frame',exact:true}).click();
+  await page.getByTestId('store-item-details').getByRole('button',{name:'Milestone rewards',exact:true}).click();
+  await expect(reward.getByText('Claimed',{exact:true})).toBeVisible();
 });
 
 test('shop backgrounds preview safely and saved looks survive reload before explicit application',async({page,request,baseURL})=>{
