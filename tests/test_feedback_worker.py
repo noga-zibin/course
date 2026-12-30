@@ -93,9 +93,48 @@ def test_audit_can_revisit_a_review_that_finishes_after_packet_snapshot(
         assert json.loads(correction["input"]) == {"findings": "Carry forward the missing check."}
 
 
+def test_audit_batches_repeated_activity_without_skipping_interleaved_runs(worker, tmp_path, monkeypatch):
+    monkeypatch.setattr(worker, "AUDIT_EVENT_LIMIT", 8)
+    with worker.queue.database(tmp_path) as db:
+        for i in range(5):
+            worker.queue.enqueue(db, f"{i:032x}", f"event-{i}", "submission")
+        worker.queue.log_event(db, 1, "review: URLError")
+        worker.queue.log_event(db, 1, "worker attempt started", eligible_at=12, scheduled_by="retry")
+        worker.queue.enqueue(db, "f" * 32, "sixth", "submission")
+        for _ in range(9):
+            worker.queue.log_event(db, 1, "worker attempt started", eligible_at=23, scheduled_by="build_running")
+
+    repo = tmp_path / "course"
+    repo.mkdir()
+    monkeypatch.setattr(worker.agent, "checkout", lambda *_: nullcontext(repo))
+    monkeypatch.setattr(worker, "attach_audit_evidence", Mock())
+    monkeypatch.setattr(worker.review, "BugAPI", Mock())
+    monkeypatch.setattr(worker.agent, "agent_text", Mock(return_value="Audit activity"))
+    packets = []
+
+    def audit(*_):
+        packet = json.loads((tmp_path / "activity.json").read_text())
+        packets.append(packet)
+        return {"findings": "Checked.", "changes": "", "reviews": [
+            {"run": run, "finding": "Checked.", "revisit": False}
+            for run in dict.fromkeys(item["run"] for item in packet)
+        ]}
+
+    monkeypatch.setattr(worker.agent, "invoke", audit)
+    worker.evaluate(tmp_path, {})
+
+    assert [len(p) for p in packets] == [7, 8, 2]
+    assert [item["event_id"] for p in packets for item in p] == list(range(1, 18))
+    assert packets[0][5]["kind"] == "review: URLError"
+    assert packets[0][6]["scheduled_by"] == "retry" and packets[0][6]["eligible_at"] == 12
+    assert packets[1][1]["scheduled_by"] == "build_running"
+    with worker.queue.database(tmp_path) as db:
+        assert worker.queue.cursor(db, "audit") == 17
+
+
 def test_audit_retries_a_lost_session_with_smaller_batches(worker, tmp_path, monkeypatch):
     with worker.queue.database(tmp_path) as db:
-        for i in range(6):
+        for i in range(11):
             worker.queue.enqueue(db, f"{i:032x}", f"event-{i}", "submission")
 
     repo = tmp_path / "course"
@@ -110,7 +149,7 @@ def test_audit_retries_a_lost_session_with_smaller_batches(worker, tmp_path, mon
         packet = json.loads((tmp_path / "activity.json").read_text())
         with worker.queue.database(tmp_path) as db:
             attempts.append(([row["event_id"] for row in packet], worker.queue.cursor(db, "audit")))
-        if len(packet) > 2:
+        if len(packet) > 2 and packet[0]["event_id"] <= 5:
             raise worker.CodexSessionLost("Session ended without a result")
         return {"findings": "Audited feedback.", "changes": "", "reviews": [
             {"run": row["run"], "finding": "Checked.", "revisit": False} for row in packet
@@ -119,10 +158,12 @@ def test_audit_retries_a_lost_session_with_smaller_batches(worker, tmp_path, mon
     monkeypatch.setattr(worker.agent, "invoke", audit)
     worker.evaluate(tmp_path, {})
 
-    assert attempts == [([1, 2, 3, 4, 5], None), ([1, 2], None), ([3, 4], 2), ([5, 6], 4)]
+    # Recover the full batch size after passing the problematic events.
+    assert attempts == [([1, 2, 3, 4, 5], None), ([1, 2], None), ([3, 4], 2), ([5, 6], 4),
+                        ([7, 8, 9, 10, 11], 6)]
     with worker.queue.database(tmp_path) as db:
-        assert worker.queue.cursor(db, "audit") == 6
-        assert db.execute("SELECT count(*) FROM audits").fetchone()[0] == 3
+        assert worker.queue.cursor(db, "audit") == 11
+        assert db.execute("SELECT count(*) FROM audits").fetchone()[0] == 4
 
 
 def test_restart_after_report_write_finishes_outbox_without_another_agent(worker, tmp_path, monkeypatch):

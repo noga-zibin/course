@@ -30,6 +30,8 @@ from game_builder_codex import CodexSessionLost
 NEW_YORK = ZoneInfo("America/New_York")
 FEEDBACK_MESSAGE_LIMIT = 4000
 BUILD_POLL_ACTIVITY_INTERVAL = 60
+AUDIT_RUN_LIMIT = 5
+AUDIT_EVENT_LIMIT = 64
 
 
 def approval_requested_at(row):
@@ -351,6 +353,9 @@ RELEASE_VERIFICATION_INSTRUCTIONS = (
 )
 AUDIT_EVIDENCE_INSTRUCTIONS = (
     "Use created for event chronology and use packet order for the distinct run IDs. "
+    "For repeated starts on the same run, summarize the count, time span and range of "
+    "observed dispatch delays. Identify gaps, outliers, missing timings, changes of "
+    "scheduling reason, individual failures and retries separately. "
     "attempts, due, priority, finished and delivered are job values as of snapshot_at. "
     "A snapshot due later than a recorded start does not establish early dispatch. "
     "Use event-time eligibility evidence to assess ordering or calculate a dispatch delay. "
@@ -1261,17 +1266,31 @@ def evaluate(state, config):
         end = db.execute("SELECT coalesce(max(id), 0) FROM activity").fetchone()[0]
     if end <= after:
         print("No new feedback activity", flush=True)
-    # Keep the initial audit within the feedback agent's memory budget.
-    batch_size = 5
+    # Bound the expensive part (distinct reviews and trusted snapshots) separately
+    # from repeated activity on the same jobs. Never filter events out of a batch.
+    batch_size = AUDIT_EVENT_LIMIT
+    retry_through = after
     while after < end:
+        if after >= retry_through:
+            batch_size = AUDIT_EVENT_LIMIT
         with queue.database(state) as db:
             snapshot_at = time.time()
-            packet = [dict(r) for r in db.execute("""SELECT a.id AS event_id,a.kind,a.created,a.eligible_at,
+            rows = db.execute("""SELECT a.id AS event_id,a.kind,a.created,a.eligible_at,
                 a.scheduled_by,j.run,j.report,
                 j.source,j.attempts,j.finished,j.delivered,j.due,j.priority,? AS snapshot_at
                 FROM activity a JOIN jobs j ON j.seq=a.job WHERE a.id>? AND a.id<=? ORDER BY a.id LIMIT ?""",
-                (snapshot_at, after, end, batch_size))]
-        known = {item["run"]: item for item in packet}
+                (snapshot_at, after, end, batch_size))
+            packet = []
+            known = {}
+            for row in rows:
+                # Stop at the first unseen run past the limit. The cursor can
+                # advance only through a contiguous prefix of the ledger.
+                if row["run"] not in known and len(known) >= AUDIT_RUN_LIMIT:
+                    break
+                item = dict(row)
+                packet.append(item)
+                known[item["run"]] = item
+            rows.close()
         with agent.checkout(config, state) as repo:
             path = repo.parent / "activity.json"
             attach_audit_evidence(review.BugAPI(config), packet, path.parent)
@@ -1286,6 +1305,7 @@ def evaluate(state, config):
                     raise
                 # A killed session leaves the audit cursor unchanged. Reduce
                 # the evidence per session and checkpoint only validated results.
+                retry_through = max(retry_through, packet[-1]["event_id"])
                 batch_size = len(packet) // 2
                 print(f"Audit session lost; retrying with up to {batch_size} events", flush=True)
                 continue
