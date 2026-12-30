@@ -1899,6 +1899,22 @@ def test_rejected_presentation_resumes_with_a_checked_reducer_edit(monkeypatch, 
     }
 
 
+@pytest.mark.parametrize("read_only", [False, True])
+def test_review_knows_if_a_reporter_can_reply_without_diagnostics(monkeypatch, read_only):
+    report = dict(text="Something broke.", status="open", updated_at="v1")
+    jobs = ReportBuild(SimpleNamespace(get_bug_report=lambda _: report))
+    messages = jobs.messages(dict(id="report", report_version="v1", read_only=read_only))
+    agent = BuildAgent("fixture", "http://127.0.0.1:8003")
+
+    def respond(instructions, prompt, **options):
+        assert ("There is no reporter reply channel." in instructions) == read_only
+        assert json.loads(prompt)["report"] == ({"reporter_can_reply": False} if read_only else {})
+        return json.dumps(dict(name="", outcome="answered", matches=[], message="Insufficient evidence."))
+
+    monkeypatch.setattr(agent, "respond", respond)
+    assert agent.review(game_builder.conversation(messages), {}, lambda: None)["outcome"] == "answered"
+
+
 def test_report_build_pins_evidence_and_keeps_proposals_private(monkeypatch):
     from game_platform.tests.test_bug_reports import payload
     store = query_store("report_build")

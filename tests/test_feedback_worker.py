@@ -762,7 +762,10 @@ def test_private_review_uses_run_and_verification_instructions(worker, tmp_path,
                                       api, False, images=images)
 
     assert result == {"state": "pending"}
-    invoke.assert_called_once_with(repo, "prompt\n\n" + worker.RELEASE_VERIFICATION_INSTRUCTIONS,
+    prompt = invoke.call_args.args[1]
+    assert prompt.startswith("prompt\n\n" + worker.RELEASE_VERIFICATION_INSTRUCTIONS)
+    assert "There is no reporter reply channel. Do not use pending_user." in prompt
+    invoke.assert_called_once_with(repo, prompt,
                                    worker.agent.REPORT, thread_file=thread, run=run, images=images,
                                    security_review=False)
     api.request.assert_not_called()
