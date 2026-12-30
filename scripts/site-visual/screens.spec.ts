@@ -428,11 +428,14 @@ test('My record recovers from a failed read, shows past games and claims an earn
   const claim=page.getByRole('dialog').getByRole('button',{name:'Claim',exact:true});
   await claim.scrollIntoViewIfNeeded();
   await expect(claim).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('record-claim.png')});
   await claim.click();
   await expect(page.getByRole('dialog').getByText(/Claimed/)).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('record-claimed.png')});
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(tier.getByText(/Earned/)).toBeInViewport({ratio:1});
   await expect(tier.getByText(/Claim/)).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('record-earned.png')});
   await page.getByText('Finished matches',{exact:true}).scrollIntoViewIfNeeded();
   await expect(page.getByText('Finished matches',{exact:true})).toBeInViewport();
   const finished=page.getByTestId('record-match-'+match.id);
