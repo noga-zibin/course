@@ -423,6 +423,19 @@ def accept_result(queue, result, checkout):
     queue["due"] = time.time() + 240
 
 
+def review_scratch_parent():
+    # The operations account's runtime mount has a size limit independent of root.
+    runtime = Path("/run/user") / str(os.getuid())
+    try:
+        info = runtime.lstat()
+        if (runtime.is_dir() and not runtime.is_symlink() and info.st_uid == os.getuid()
+                and info.st_dev != Path("/").stat().st_dev):
+            return runtime
+    except FileNotFoundError:
+        pass
+    return None
+
+
 def reviewer(folder, queue, workflow, workspace):
     checkout = folder / "course"
     if not checkout.exists():
@@ -487,12 +500,23 @@ def reviewer(folder, queue, workflow, workspace):
     args = ["codex", "-a", "never", "exec", "-s", "danger-full-access"]
     if queue.get("session"):
         args += ["resume", queue["session"]]
-    args += ["--output-schema", str(schema), "-o", str(output), prompt]
     queue["worker_log"] = log.name
     save(folder, queue)
-    with log.open("w") as stream:
+    with (
+        tempfile.TemporaryDirectory(prefix="buildplay-visual-", dir=review_scratch_parent()) as scratch,
+        log.open("w") as stream,
+    ):
+        prompt += (
+            f"\nUse {scratch} for disposable artifact downloads, extracted captures and comparison renders. "
+            "Use one large archive at a time and extract only the files needed for this batch. "
+            "If scratch fills, release finished downloads and process a smaller batch. "
+            "Scratch is cleared after each turn. Keep progress, artifact IDs and any unique evidence "
+            "needed to resume alongside the existing progress journal."
+        )
+        args += ["--output-schema", str(schema), "-o", str(output), prompt]
+        env = {**os.environ, "TMPDIR": scratch}
         with subprocess.Popen(args, cwd=checkout, stdin=subprocess.DEVNULL, stdout=stream,
-                              stderr=subprocess.STDOUT, start_new_session=True) as proc:
+                              stderr=subprocess.STDOUT, start_new_session=True, env=env) as proc:
             try:
                 status = proc.wait(timeout=25 * 60)
             except subprocess.TimeoutExpired:

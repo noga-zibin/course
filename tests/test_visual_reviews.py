@@ -40,6 +40,48 @@ def queue() -> dict[str, Any]:
     return {"seen": [], "open": [], "history": []}
 
 
+@pytest.mark.parametrize("status", [0, 1])
+def test_review_worker_cleans_artifact_scratch_on_exit(review, tmp_path, monkeypatch, status):
+    folder = tmp_path / "review"
+    checkout = folder / "course"
+    checkout.mkdir(parents=True)
+    journal = folder / "progress.md"
+    journal.write_text("earlier findings")
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    monkeypatch.setattr(review, "review_scratch_parent", lambda: runtime)
+    monkeypatch.setattr(review, "require_reference", Mock())
+    monkeypatch.setattr(review, "agent_text", Mock(return_value="Review evidence."))
+    accepted = Mock()
+    monkeypatch.setattr(review, "accept_result", accepted)
+    worker = Mock()
+    worker.__enter__ = Mock(return_value=worker)
+    worker.__exit__ = Mock(return_value=False)
+    worker.wait.return_value = status
+
+    def launch(args, *, env, **kwargs):
+        scratch = Path(env["TMPDIR"])
+        assert scratch.parent == runtime
+        assert str(scratch) in args[-1]
+        assert "resume" in args
+        (scratch / "captures.zip").touch()
+        if status == 0:
+            (folder / "result.json").write_text("{}")
+        return worker
+
+    monkeypatch.setattr(review.subprocess, "Popen", launch)
+    q = queue() | {"open": [{"id": 10, "attempt": 1, "sha": "a" * 40}], "session": "prior-session"}
+    if status == 0:
+        review.reviewer(folder, q, review.SITE, checkout)
+        accepted.assert_called_once_with(q, {}, checkout)
+    else:
+        with pytest.raises(subprocess.CalledProcessError):
+            review.reviewer(folder, q, review.SITE, checkout)
+        accepted.assert_not_called()
+    assert list(runtime.iterdir()) == []
+    assert journal.read_text() == "earlier findings"
+
+
 @pytest.mark.parametrize("workflow", ["site-visual.yml", "chat-visual.yml"])
 def test_latest_scheduled_audit_replaces_older_work(review, workflow):
     q = queue()
