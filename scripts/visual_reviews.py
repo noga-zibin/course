@@ -661,16 +661,20 @@ def intervening_pushes(queue, workflow, runs, api):
     # intervening pushes in order before normal discovery handles the latest.
     finished = [r for r in runs if r["event"] == "push" and r["status"] == "completed"
                 and r["conclusion"] != "cancelled"]
-    if not finished:
-        return queue.get("last_web_push", 0)
-    latest = finished[0]["id"]
     # On first use, leave historical runs alone but retain the latest for
     # retry if its jobs cannot be read before the next push completes.
-    previous = queue.setdefault("last_web_push", finished[1]["id"] if len(finished) > 1 else 0)
+    if "last_web_push" not in queue:
+        queue["last_web_push"], queue["last_web_attempt"] = (
+            run_order(record(finished[1])) if len(finished) > 1 else (0, 0))
+    # A rerun keeps the push ID. Its job lookup can fail even if the
+    # preceding attempt was already discovered successfully.
+    previous = queue["last_web_push"], queue.get("last_web_attempt", 1)
+    if not finished:
+        return previous
     for run in reversed(finished[1:]):
-        if run["id"] > previous:
+        if run_order(record(run)) > previous:
             discover(queue, workflow, [run], api)
-    return max(latest, previous)
+    return max(run_order(record(finished[0])), previous)
 
 
 def gate_verification(queue, pushes, devices):
@@ -713,7 +717,7 @@ def tick(workspace, state, api, *, poll_only=False):
                 runs = gate_evidence(q, pushes, list(release_runs(audits)), workspace, api)
             discover(q, workflow, runs, api)
             if latest_push is not None:
-                q["last_web_push"] = latest_push
+                q["last_web_push"], q["last_web_attempt"] = latest_push
             verifying = q.get("check")
             evidence = gate_verification(q, pushes, runs) if workflow == GATE else runs
             verify(q, workflow, evidence, workspace, api)
