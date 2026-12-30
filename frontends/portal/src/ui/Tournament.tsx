@@ -1,6 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Platform, ScrollView, useWindowDimensions, View, type ViewStyle} from 'react-native';
-import {copyText, t} from '../platform/i18n';
+import {copyText, getLocale, t} from '../platform/i18n';
 import {shareInvite} from '../platform/share';
 import {ApiError} from '../core/api';
 import {tournamentPath, type TournamentLink, type TournamentTier} from '../core/links';
@@ -22,7 +22,7 @@ const finishedEdition=(status:string)=>status==='awarded'||status==='cancelled';
 type HistoryEntry = {id:string;start:string|null;status:'awarded'|'cancelled';champion:string|null; champion_is_computer?:boolean};
 type HistoryPage = {items:HistoryEntry[];next_cursor:string|null};
 export type PersonalTournamentResult = {
-  name:string; eliminated_round?:number|null; personal_runner_up_tokens?:number|null;
+  name:string; eliminated_round?:number|null; personal_winner_tokens?:number|null; personal_runner_up_tokens?:number|null;
 };
 type Tournament = PersonalTournamentResult & {
   id?:string; status:string; capacity:number; minimum:number; entry_tokens:number;
@@ -311,6 +311,9 @@ export function FirstRoundNotice({finalized,bye,scheduled,start,mediumBots}:{
 }
 
 export function TournamentResult({row}:{row:PersonalTournamentResult}) {
+  if(row.personal_winner_tokens!=null)return <Copy>{t('notify.tournament_winner_tokens',
+    {game:row.name,amount:new Intl.NumberFormat(getLocale()).format(row.personal_winner_tokens)},
+    'You won the {game} tournament and received {amount} tokens.')}</Copy>;
   if(row.personal_runner_up_tokens!=null)return <Copy>{t('notify.tournament_runner_tokens',
     {game:row.name,amount:row.personal_runner_up_tokens},
     'You placed second in the {game} tournament and received {amount} tokens.')}</Copy>;
@@ -530,7 +533,7 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
       {row?.runner_up_is_computer&&tier==='regular'&&<Copy>{copyText('Second prize was unawarded.')}</Copy>}
       {row?.champion&&<Copy>{copyText('Winner: {v0}',{v0:row.champion})}</Copy>}
       {row?.runner_up&&<Copy>{copyText('Second place: {v0}',{v0:row.runner_up})}</Copy>}
-      {!checkInGame&&row?.entered&&!row.eliminated_round&&row.personal_runner_up_tokens==null&&
+      {!checkInGame&&row?.entered&&!row.eliminated_round&&row.personal_winner_tokens==null&&row.personal_runner_up_tokens==null&&
         <Copy>{copyText(archived?'You entered.':'You’re entered.')}</Copy>}
       {row&&<Row>{row.withdrawal_entry_id&&<Button compact secondary disabled={leaving||!p.network}
         onPress={()=>setWithdrawalEntry(row.withdrawal_entry_id??undefined)}>{copyText('Leave tournament')}</Button>}

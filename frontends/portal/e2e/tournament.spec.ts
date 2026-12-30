@@ -469,12 +469,17 @@ test('five entrants play a three-day Tic-tac-toe tournament and receive prizes',
     await capture(pageFor(winner),'prize-notification',prize);
     await showNotification(loser,/placed second .* tournament and received 150 tokens/);
     const standings=await showBracket(winner);
+    const winnerSummary=standings.getByTestId('tournament-summary');
+    const winnerResult='You won the Tic-tac-toe tournament and received 1,500 tokens.';
     await expect(standings.getByText(/Tournament complete/)).toBeVisible();
+    await expect(winnerSummary.getByText(winnerResult,{exact:true})).toBeVisible();
+    await expect(winnerSummary.getByText('You entered.',{exact:true})).toHaveCount(0);
 
     const runnerUpStandings=await showBracket(loser);
     const runnerUpSummary=runnerUpStandings.getByTestId('tournament-summary');
     const runnerUpResult='You placed second in the Tic-tac-toe tournament and received 150 tokens.';
     await expect(runnerUpSummary.getByText(runnerUpResult,{exact:true})).toBeVisible();
+    await expect(runnerUpSummary.getByText(winnerResult,{exact:true})).toHaveCount(0);
     await expect(runnerUpSummary.getByText(/^You were eliminated/)).toHaveCount(0);
     await expect(standings.getByText(runnerUpResult,{exact:true})).toHaveCount(0);
     const runnerUpPage=pageFor(loser);
@@ -487,6 +492,7 @@ test('five entrants play a three-day Tic-tac-toe tournament and receive prizes',
     await selectDrawerItem(pageFor(winner),'matches');
     const past=pageFor(winner).getByTestId('past-tournaments');
     await expect(past.getByText('Tournament complete · 5 entered',{exact:true})).toBeVisible();
+    await expect(past.getByTestId(`my-tournament-${edition}`).getByText(winnerResult,{exact:true})).toBeVisible();
     await expect(past.getByText('First matches: Tuesday',{exact:true})).toBeVisible();
     const finalResult=past.getByText(/Round 3 · 12:00 PM · Winner:/);
     await expect(finalResult).toBeVisible();
@@ -508,6 +514,7 @@ test('five entrants play a three-day Tic-tac-toe tournament and receive prizes',
     await expect(history.getByRole('button',{name:'Show previous tournaments',exact:true})).toHaveCount(0);
     await expect(tree.getByTestId('tournament-round-1').getByText('Tuesday',{exact:true})).toBeVisible();
     await expect(spectator.getByTestId('tournament-summary').getByText('First matches: Tuesday',{exact:true})).toBeVisible();
+    await expect(spectator.getByTestId('tournament-summary').getByText(winnerResult,{exact:true})).toHaveCount(0);
     const archivedFinal=tree.getByTestId('tournament-round-3');
     await expect(archivedFinal.getByText('12:00 PM',{exact:true})).toBeVisible();
     await expect(archivedFinal.getByText(final[0].players.join(' vs. '),{exact:true})).toBeVisible();
