@@ -268,6 +268,16 @@ def save(folder, queue):
     atomic(folder / "queue.json", json.dumps(queue, indent=2) + "\n")
 
 
+def new_web_evidence(queue, run_id, attempt=1):
+    if run_id <= queue["open"][0]["id"]:
+        return False
+    # A passed recheck leaves the original failure open. Don't wake the
+    # reviewer again for the same evidence, or fall back to an older push.
+    last = queue.get("last_check", {}).get("run")
+    return (queue["check"]["ready"] or not last or last.get("event") != "push"
+            or (run_id, attempt) > run_order(last))
+
+
 def verify(queue, workflow, runs, workspace, api):
     check = queue.get("check")
     if not check:
@@ -322,7 +332,7 @@ def verify(queue, workflow, runs, workspace, api):
                     if candidate["event"] == "push":
                         # The fixing push usually predates the worker's report.
                         # Never let a stream of pending pushes hide completed evidence.
-                        if (candidate["status"] != "completed" or candidate["id"] <= queue["open"][0]["id"]
+                        if (candidate["status"] != "completed" or not new_web_evidence(queue, candidate["id"])
                                 or candidate["conclusion"] == "cancelled"
                                 or not includes(workspace, target, candidate["head_sha"])):
                             continue
@@ -628,13 +638,15 @@ def intervening_pushes(queue, workflow, runs, api):
     finished = [r for r in runs if r["event"] == "push" and r["status"] == "completed"
                 and r["conclusion"] != "cancelled"]
     if not finished:
-        return
+        return queue.get("last_web_push", 0)
     latest = finished[0]["id"]
-    previous = queue.get("last_web_push", latest)
+    # On first use, leave historical runs alone but retain the latest for
+    # retry if its jobs cannot be read before the next push completes.
+    previous = queue.setdefault("last_web_push", finished[1]["id"] if len(finished) > 1 else 0)
     for run in reversed(finished[1:]):
         if run["id"] > previous:
             discover(queue, workflow, [run], api)
-    queue["last_web_push"] = max(latest, previous)
+    return max(latest, previous)
 
 
 def gate_verification(queue, pushes, devices):
@@ -646,8 +658,11 @@ def gate_verification(queue, pushes, devices):
     current = queue["open"][0]
     if current.get("event") != "push" or queue.get("late_release"):
         return devices
-    completed = [r for r in pushes if r["event"] == "push" and r["id"] > current["id"]
-                 and r["status"] == "completed" and r["conclusion"] != "cancelled"]
+    completed = [r for r in pushes if r["event"] == "push" and r["status"] == "completed"
+                 and r["conclusion"] != "cancelled" and new_web_evidence(queue, r["id"], r["run_attempt"])]
+    if completed and check["ready"] and completed[0]["run_attempt"] > 1:
+        # A partial web rerun cannot certify the repair or hide a full capture.
+        return devices
     return completed + devices
 
 
@@ -668,12 +683,13 @@ def tick(workspace, state, api, *, poll_only=False):
             runs = sorted((audit_run(workflow, r) for r in recent(api, workflow, 1)),
                           key=lambda r: r["id"], reverse=True)
             audits, pushes = [], runs
-            if workflow in (SITE, GATE):
-                intervening_pushes(q, workflow, pushes, api)
+            latest_push = intervening_pushes(q, workflow, pushes, api) if workflow in (SITE, GATE) else None
             if workflow == GATE:
                 audits = sorted(recent(api, RELEASE, 2), key=lambda r: r["id"], reverse=True)
                 runs = gate_evidence(q, pushes, list(release_runs(audits)), workspace, api)
             discover(q, workflow, runs, api)
+            if latest_push is not None:
+                q["last_web_push"] = latest_push
             verifying = q.get("check")
             evidence = gate_verification(q, pushes, runs) if workflow == GATE else runs
             verify(q, workflow, evidence, workspace, api)

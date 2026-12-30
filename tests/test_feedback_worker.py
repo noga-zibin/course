@@ -319,6 +319,44 @@ def test_deployed_fix_gets_two_hour_polls_and_bounded_full_reviews(worker, tmp_p
             assert event["kind"] == "fix still live" and event["eligible_at"] == now + 7200
 
 
+@pytest.mark.parametrize("hours_offline", [7, 9])
+def test_recovered_live_review_keeps_its_original_deadline(worker, tmp_path, monkeypatch, hours_offline):
+    identifier, commit = "a" * 32, "b" * 40
+    now = 1000
+    monkeypatch.setattr(worker.time, "time", lambda: now)
+    api = Mock()
+    row = dict(id=identifier, updated_at="v1", status="handling", feedback_state="pending_verification", commit=commit)
+    api.get.return_value = row
+    monkeypatch.setattr(worker.review, "BugAPI", lambda *_: api)
+    monkeypatch.setattr(worker.review, "live_web_revision", lambda _: commit)
+    monkeypatch.setattr(worker.review, "includes_revision", lambda *_: True)
+    result = worker.disposition("Live checks incomplete.", state="pending_verification", next_steps="Replay.")
+    result.update(commit=commit)
+    investigate = Mock(return_value={"result": result, "expected": "v1", "status": "handling"})
+    monkeypatch.setattr(worker, "investigate", investigate)
+    with worker.queue.database(tmp_path) as db:
+        worker.queue.enqueue(db, identifier, "initial", "followup", {
+            "version": "v1", "verification_commit": commit, "verification_delay": 7200})
+        job = db.execute("SELECT * FROM jobs").fetchone()
+
+    # The status write succeeded but the worker lost its response and restarted later.
+    api.request.side_effect = TimeoutError()
+    with pytest.raises(TimeoutError):
+        worker.process(tmp_path, {}, job)
+    deadline = now + 8 * 3600
+    now += hours_offline * 3600
+    api.get.return_value = {**row, "updated_at": "v2", "feedback_run": job["run"]}
+    with worker.queue.database(tmp_path) as db:
+        recovered = db.execute("SELECT * FROM jobs WHERE finished IS NULL").fetchone()
+    worker.process(tmp_path, {}, recovered)
+    investigate.assert_called_once()
+    api.request.assert_called_once()
+    with worker.queue.database(tmp_path) as db:
+        followup, = db.execute("SELECT * FROM jobs WHERE finished IS NULL").fetchall()
+    assert followup["due"] == max(now, deadline)
+    assert json.loads(followup["input"])["full_review_due"] == deadline
+
+
 def test_stale_followup_is_superseded_without_starting_review(worker, tmp_path, monkeypatch):
     identifier = "a" * 32
     with worker.queue.database(tmp_path) as db:

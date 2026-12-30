@@ -682,3 +682,91 @@ def test_only_a_web_review_can_be_verified_by_the_next_web_gate(review, tmp_path
         assert state["check"] and state["open"] and not state["history"]
     else:
         assert not state["open"] and state["history"][0]["check"]["run"]["id"] == 2
+
+
+@pytest.mark.parametrize("prior_poll", [True, False])
+def test_failed_job_lookup_retries_the_push_even_after_a_clean_push(review, tmp_path, monkeypatch, prior_poll):
+    monkeypatch.setattr(review, "fetch_objects", Mock())
+    pushes = [run(1, "push", "success")]
+    failed = run(2, "push")
+    lookup = Mock(side_effect=[OSError(), {"jobs": [{"name": "Visual expectations", "conclusion": "failure"}]}])
+
+    def api(path, **kwargs):
+        if path == "actions/runs/2/attempts/1/jobs":
+            return lookup()
+        if path.endswith("/jobs"):
+            return {"jobs": [{"name": "Visual expectations", "conclusion": "success"}]}
+        return {"workflow_runs": pushes if review.GATE in path else []}
+
+    def poll():
+        review.tick(tmp_path, tmp_path, api, poll_only=True)
+        return json.loads((tmp_path / "reviews/ci/queue.json").read_text())
+
+    if prior_poll:
+        assert not poll()["open"]
+    pushes.insert(0, failed)
+    assert poll()["error"] == "OSError"
+    pushes.insert(0, run(3, "push", "success"))
+    retried = poll()
+    assert retried["open"] == [review.record(failed)]
+    assert retried["last_web_push"] == 3 and "error" not in retried
+    assert poll()["open"] == retried["open"] and lookup.call_count == 2
+
+
+@pytest.mark.parametrize("workflow, fresh_id, attempt", [
+    ("site-visual.yml", 4, 1), ("ci.yml", 4, 1), ("ci.yml", 3, 2),
+])
+def test_web_recheck_waits_for_new_evidence_after_a_pass(review, tmp_path, monkeypatch, workflow, fresh_id, attempt):
+    monkeypatch.setattr(review, "fetch_objects", Mock())
+    monkeypatch.setattr(review, "includes", lambda *args: True)
+    revision = "a" * 40
+    monkeypatch.setattr(review, "git", Mock(side_effect=["", revision, ""]))
+    folder = tmp_path / "reviews" / workflow.removesuffix(".yml")
+    folder.mkdir(parents=True)
+    failed = run(1, "push")
+    review.save(folder, pending(review, ready=False, source=failed))
+    pushes = [run(3, "push", "success"), run(2, "push", "success"), failed]
+
+    def api(path, **kwargs):
+        if path.endswith("/jobs"):
+            return {"jobs": [{"name": "Visual expectations", "conclusion": "success"}]}
+        return {"workflow_runs": pushes if workflow in path else []}
+
+    def poll():
+        review.tick(tmp_path, tmp_path, api, poll_only=True)
+        return json.loads((folder / "queue.json").read_text())
+
+    state = poll()
+    assert state["last_check"]["run"]["id"] == 3 and "check" not in state
+    review.accept_result(state, dict(status="recheck", bugs="", fixes="", open="Need fresh captures",
+                                     revision=revision), tmp_path)
+    review.save(folder, state)
+    waiting = poll()
+    assert waiting["check"] == state["check"] and not waiting["history"]
+    if attempt > 1:
+        pushes.pop(0)
+    pushes.insert(0, run(fresh_id, "push", "success", run_attempt=attempt))
+    fresh = poll()
+    assert fresh["last_check"]["run"] == review.record(pushes[0]) and "check" not in fresh
+    assert fresh["open"] == [review.record(failed)] and not fresh["history"]
+
+
+def test_partial_web_rerun_cannot_hide_new_full_device_verification(review, tmp_path, monkeypatch):
+    monkeypatch.setattr(review, "fetch_objects", Mock())
+    monkeypatch.setattr(review, "includes", lambda *args: True)
+    folder = tmp_path / "reviews/ci"
+    folder.mkdir(parents=True)
+    failed = run(1, "push")
+    review.save(folder, pending(review, source=failed))
+    rerun = run(2, "push", "success", run_attempt=2)
+    daily = run(3, "workflow_dispatch", "success", display_title="Daily screenshots " + failed["head_sha"])
+    runs = {review.GATE: [rerun, failed], review.RELEASE: [daily]}
+
+    def api(path, **kwargs):
+        if path.endswith("/jobs"):
+            return {"jobs": [{"name": "Visual expectations", "conclusion": "success"}]}
+        return {"workflow_runs": runs.get(path.split("/")[2], [])}
+
+    review.tick(tmp_path, tmp_path, api, poll_only=True)
+    state = json.loads((folder / "queue.json").read_text())
+    assert not state["open"] and state["history"][0]["check"]["run"] == review.record(daily)

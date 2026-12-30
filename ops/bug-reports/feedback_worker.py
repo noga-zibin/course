@@ -1244,6 +1244,10 @@ def process(state, config, job):
                             followup["build_publication"] = scheduled_publication
                     delay = min(queue.FOLLOWUP_SECONDS, max(0, scheduled["due"] - time.time()))
                     priority = scheduled["priority"]
+            # Recovery of a prepared review can take most of the eight-hour
+            # window. Keep the normal poll interval but honor its original deadline.
+            if "full_review_due" in followup:
+                delay = min(delay, max(0, followup["full_review_due"] - time.time()))
             queue.enqueue(db, row["id"], "follow:" + job["run"], "followup", followup,
                           delay=delay, priority=priority)
             if scheduled and not scheduled["prepared"] and saved["expected"] != followup["version"]:
