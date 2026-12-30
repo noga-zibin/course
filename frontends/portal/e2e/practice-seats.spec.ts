@@ -271,7 +271,7 @@ test('a rejected local move shows feedback without filing a game report',async({
   await expect.poll(()=>reports).toBe(0);
 });
 
-test('game details show a shared player count and align play actions',async({page},info)=>{
+test('game details show a shared player count and align play actions',async({page,request:api},info)=>{
   await page.setViewportSize({width:1440,height:900});
   await page.route(url=>/^\/games\/practice-seat-fixture(?:\/versions\/1)?$/.test(url.pathname),route=>route.fulfill({json:{...fixture,allowed_player_counts:[4,2]}}));
   await page.goto('/portal#game=practice-seat-fixture').then(()=>page.getByTestId('play-computer').waitFor());
@@ -326,6 +326,30 @@ test('game details show a shared player count and align play actions',async({pag
   await expect(seats).toBeInViewport({ratio:1});
   await expect(page.getByRole('button',{name:'Share link',exact:true})).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('shared-count-four-seat-lobby.png')});
+
+  // Reopen the same invite after seats have been assigned. The host occupies
+  // seat three while the first player opens the game.
+  const id=(await request).postDataJSON().client_match_id;
+  const table=cloudByPage.get(page)!.get(id);
+  const host={...table.players[0],player_index:2};
+  const players=[];
+  for(let index=0;index<4;index++){
+    if(index===2){players.push(host);continue;}
+    const name=`Player ${index+1}`;
+    const user=await createUser(api,name);
+    players.push({id:user.id,user_id:user.id,name,player_index:index,kind:'human',active:true});
+  }
+  Object.assign(table,{status:'ongoing',players,turn_of_player_indices:[0],
+    state:{turn:0,winner:-1,done:false,private_for:host.id}});
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(`/portal#match=${id}`);
+  await expect(page.getByText('Your seat 3',{exact:true})).toBeVisible();
+  const status=page.getByTestId('history-status');
+  await expect(status).toHaveText('Waiting for Player 1 · You (Player 3)');
+  await expect(status).toBeInViewport({ratio:1});
+  await expect.poll(()=>status.evaluate(node=>node.scrollHeight<=node.clientHeight+1&&node.scrollWidth<=node.clientWidth+1)).toBe(true);
+  const waiting='shared-count-waiting-seat.png';
+  await info.attach(waiting,{body:await page.screenshot({path:info.outputPath(waiting)}),contentType:'image/png'});
 });
 
 test('phone game details keep the rules and all play modes reachable',async({page},info)=>{

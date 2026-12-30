@@ -6,7 +6,7 @@ import {live} from './core/live';
 import {foreground, useLiveUpdates} from './ui/useLiveUpdates';
 import {PageLayout} from './ui/PageLayout';
 import {randomUUID} from 'expo-crypto';
-import {matchPlayerLabel} from './core/player-label';
+import {matchPlayerLabel,onlinePlayerIndex} from './core/player-label';
 import {AccountScopeChangedError,hasVerifiedPlayerLogin,visibleErrorMessage} from './core/account-scope';
 import {InviteAcceptConflict,UnrecognizedInviteAcceptConflict} from './core/api';
 import {prepareAlertSounds,playAlertSound} from './platform/alert-sound';
@@ -1166,11 +1166,19 @@ export default function App() {
   const fullscreenInputPending=Boolean(match&&boardInputPending&&!history.hint.state&&
     (isSinglePlayerMatch(match)||!p.sendingMoveIds.includes(match.id)));
   const waitingForOpponents=Boolean(match&&waitingForRandomOpponents(match,turnSeats));
+  // At a larger table the active player's name doesn't identify the viewer.
+  // Use the board's own seat lookup, independent of rotation or display names.
+  const waitingSeat=waitingForPlayer&&match&&match.players.length>2&&!match.community_match&&!match.turn_deadline
+    ?onlinePlayerIndex(match,p.account?.id):null;
+  // Older offline dictionaries only translate the current-turn heading.
+  const waitingLabel=waitingForPlayer&&turnNames?copyText('Waiting for {v0}',{v0:turnNames},
+    p.locale==='en'?undefined:`${copyText('Current turn')} · {v0}`):undefined;
   const matchStatus=p.replayIndex!==null?copyText('Move {v0} of {v1}',{v0:history.controls.position,v1:history.controls.total}):
     match?.status==='over'?(match.end_reason==='timed_out'?copyText('Time expired'):undefined):
     !showTurn?copyText('Saved locally · waiting to sync'):
     waitingForOpponents?copyText('Waiting for opponents'):
-    turnNames?(waitingForPlayer?copyText('Waiting for {v0}',{v0:turnNames}):`${copyText('Current turn')} · ${turnNames}`):copyText('Waiting for a move');
+    waitingLabel&&waitingSeat!==null?`${waitingLabel} · ${copyText('You')} (${copyText('Player {v0}',{v0:waitingSeat+1})})`:
+    waitingLabel??(turnNames?`${copyText('Current turn')} · ${turnNames}`:copyText('Waiting for a move'));
   const centerToolbar=boardVisible&&width>=1160&&!matchMenuOpen;
   const turnClock=p.replayIndex===null&&match?.status==='ongoing'&&match.turn_deadline?
           <TurnClock deadline={match.turn_deadline} serverTime={match.server_time} compact/>:undefined;
