@@ -505,7 +505,10 @@ def test_daily_dispatch_of_older_source_cannot_replace_newer_web_failure(
         pending_run.update(status="in_progress", conclusion=None)
         review.tick(tmp_path, tmp_path, api, poll_only=True)
         pending_run.update(status="completed", conclusion="failure" if first == "devices" else device_result)
-    for _ in range(2):
+    for poll in range(3):
+        if poll == 2:
+            # The push query covers one day less than the device query.
+            runs[review.GATE].clear()
         review.tick(tmp_path, tmp_path, api, poll_only=True)
         state = json.loads((tmp_path / "reviews/ci/queue.json").read_text())
         assert state["open"] == [review.record(push)]
@@ -522,6 +525,48 @@ def test_daily_dispatch_of_older_source_cannot_replace_newer_web_failure(
     review.tick(tmp_path, tmp_path, api, poll_only=True)
     state = json.loads((tmp_path / "reviews/ci/queue.json").read_text())
     assert state["open"] == [review.record(fresh)]
+
+
+@pytest.mark.parametrize("ready", [True, False])
+def test_older_daily_capture_does_not_hide_running_verification(review, tmp_path, monkeypatch, ready):
+    monkeypatch.setattr(review, "fetch_objects", Mock())
+    monkeypatch.setattr(review, "includes", lambda *args: True)
+    revision = "c" * 40
+    push = run(5, "push", head_sha=revision)
+    stale = run(6, "workflow_dispatch", "success", display_title="Daily screenshots " + "b" * 40)
+    fresh = run(7, "workflow_dispatch", None, head_sha=revision, display_title="Daily screenshots " + revision)
+    benchmark = run(8, "workflow_dispatch", "success", display_title="Screenshot benchmark " + revision)
+    runs = {review.GATE: [push], review.RELEASE: [stale]}
+    folder = tmp_path / "reviews/ci"
+
+    def api(path, **kwargs):
+        if path.endswith("/jobs"):
+            result = "failure" if path.startswith("actions/runs/5/") else "success"
+            return {"jobs": [{"name": "Visual expectations", "conclusion": result}]}
+        return {"workflow_runs": runs.get(path.split("/")[2], [])}
+
+    def poll():
+        review.tick(tmp_path, tmp_path, api, poll_only=True)
+        return json.loads((folder / "queue.json").read_text())
+
+    state = poll()
+    monkeypatch.setattr(review, "git", Mock(side_effect=["", revision, ""]))
+    review.accept_result(state, dict(status="verify" if ready else "recheck", bugs="WebKit",
+                                     fixes="", open="", revision=revision), tmp_path)
+    review.save(folder, state)
+    started = state["check"]["started"]
+    monkeypatch.setattr(review.time, "time", lambda: started + (31 * 3600 if ready else 60))
+    runs[review.RELEASE].extend([fresh, benchmark])
+    waiting = poll()
+    assert waiting["open"] == [review.record(push)]
+    assert waiting["check"]["run"] == review.record(fresh)
+    assert not waiting["history"]
+
+    fresh.update(status="completed", conclusion="success")
+    finished = poll()
+    assert finished["last_check"]["run"] == review.record(fresh)
+    assert finished["last_check"]["result"] == "success"
+    assert bool(finished["history"]) == ready
 
 
 def test_visual_test_import_pre_push_check_ignores_existing_debt_and_guards(monkeypatch):

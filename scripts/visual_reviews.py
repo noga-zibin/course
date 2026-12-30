@@ -39,7 +39,7 @@ def key(run):
 
 def record(run):
     return {"id": run["id"], "attempt": run["run_attempt"], "sha": run["head_sha"],
-            "result": run["conclusion"] or run["status"]}
+            "event": run["event"], "result": run["conclusion"] or run["status"]}
 
 
 def url(run):
@@ -169,14 +169,13 @@ def gate_evidence(queue, pushes, deployments, workspace, api):
     # push during compilation can already be testing a newer revision.
     release = latest_finished(queue, GATE, deployments, api)
 
-    def behind(push):
-        if not release or release["id"] < push["id"]:
+    def behind(push_id, push_sha):
+        if not release or release["id"] < push_id:
             return True
-        return (release["head_sha"] != push["head_sha"] and
-                includes(workspace, release["head_sha"], push["head_sha"]))
+        return release["head_sha"] != push_sha and includes(workspace, release["head_sha"], push_sha)
 
     push = latest_finished(queue, GATE, pushes, api)
-    if push and behind(push):
+    if push and behind(push["id"], push["head_sha"]):
         # The device run may already be the watermark if it finished first.
         # Override only that specific attempt, never a later verified review.
         if release and release["id"] > push["id"]:
@@ -188,10 +187,15 @@ def gate_evidence(queue, pushes, deployments, workspace, api):
             # The interrupted device review still needs inspection below.
             queue["seen"] = [item for item in queue["seen"] if item != key(release)]
     if release and queue["open"]:
-        current = next((r for r in pushes if r["event"] == "push" and r["id"] == queue["open"][0]["id"]), None)
-        if current and behind(current):
+        # Open reviews can outlive the push listing. Fall back to the listing
+        # for records saved before the queue retained the event.
+        current = queue["open"][0]
+        if "event" not in current and any(r["event"] == "push" and r["id"] == current["id"] for r in pushes):
+            current["event"] = "push"
+        if current.get("event") == "push" and behind(current["id"], current["sha"]):
             discover_late_release(queue, release, api)
-            return []
+            # A newer capture may already be verifying the reviewed revision.
+            return [r for r in deployments if r["status"] != "completed"]
     return deployments
 
 
