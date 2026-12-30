@@ -3272,14 +3272,44 @@ def remove_github_profile_locations(
 
 
 @debug_router.api_route("/", methods=["GET", "HEAD"])
-def index() -> HTMLResponse:
+def index(request: Request) -> HTMLResponse:
     """Keep public information outside the React root while the player restores its session."""
+    locale = _page_locale(request)
+    direction = i18n.get_locale(locale).direction
+
+    def text(key: str) -> str:
+        return html.escape(i18n.translate(key, locale))
+
+    home = f"""<main id="buildplay-home" lang="{locale}" dir="{direction}">
+  <div class="home-content">
+    <header>
+      <img src="/static/portal-icon-192.png" alt="" width="76" height="76">
+      <h1>BuildPlay</h1>
+    </header>
+    <p class="purpose">{text("ui.home.purpose")}</p>
+    <nav aria-label="{text("ui.portal.nav_games")}">
+      <a class="play" href="/portal">{text("ui.home.play")}</a>
+      <a href="/game-index">{text("ui.home.browse")}</a>
+    </nav>
+    <section>
+      <h2>{text("ui.home.data")}</h2>
+      <p>{text("ui.home.identity")}</p>
+      <p>{text("ui.home.activity")}</p>
+      <p>{text("ui.home.contacts")}</p>
+    </section>
+    <footer>
+      <a href="/privacy">{text("ui.home.privacy")}</a>
+      <a href="/terms">{text("ui.home.terms")}</a>
+      <a href="/support">{text("ui.public.support")}</a>
+    </footer>
+  </div>
+</main>"""
     shell = (_STATIC_DIR / "app/index.html").read_text(encoding="utf-8")
-    home = (_STATIC_DIR / "home.html").read_text(encoding="utf-8")
     shell = shell.replace("</head>", '<link rel="stylesheet" href="/static/home.css?v=1"></head>', 1)
     shell = re.sub(r"<noscript>.*?</noscript>", "", shell, count=1, flags=re.S)
-    return HTMLResponse(shell.replace("<body>", "<body>" + home, 1),
-                        headers={"Cache-Control": "no-cache"})
+    return HTMLResponse(shell.replace("<body>", "<body>" + home, 1), headers={
+        "Content-Language": locale, "Vary": "Accept-Language, X-User-Id", "Cache-Control": "no-cache",
+    })
 
 
 @debug_router.get("/portal")

@@ -1,4 +1,13 @@
 {
+  "ui.home.purpose": "BuildPlay is an online multiplayer gaming platform that allows users to play board games, card games and other games with friends through a browser or mobile application.",
+  "ui.home.play": "Open BuildPlay",
+  "ui.home.browse": "Browse games",
+  "ui.home.data": "How we use your data",
+  "ui.home.identity": "We use sign-in details to identify your account. If you sign in with Google, we save your account ID and the profile details Google shares, such as your name, email address and photo link. You can change your public display name.",
+  "ui.home.activity": "We save your matches and moves so you can resume play. We store chats to deliver messages and count activity such as match starts to understand how people use BuildPlay.",
+  "ui.home.contacts": "Importing Google Contacts is optional. We save imported contacts only to help you find people you know on BuildPlay. You decide whom to invite and can delete imported contacts at any time. We do not sell personal information or use imported contacts for advertising or AI training.",
+  "ui.home.privacy": "Privacy Policy",
+  "ui.home.terms": "Terms of Service",
   "ui.public.support": "Support",
   "ui.public.terms": "Community rules",
   "ui.public.safety": "Child safety",

@@ -42,6 +42,9 @@ def test_root_includes_public_homepage_before_the_player_starts(api: Api) -> Non
     for path in ("/portal", "/game-index", "/privacy", "/terms"):
         assert f'href="{path}"' in response.text
     assert 'id="buildplay-home"' not in api.client.get("/portal").text
+    arabic = api.client.get("/?lang=ar")
+    assert 'lang="ar" dir="rtl"' in arabic.text
+    assert "كيف نستخدم بياناتك" in arabic.text
 
 
 def test_debug_tools_can_be_disabled() -> None:
