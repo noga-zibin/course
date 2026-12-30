@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test';
-for(const route of ['/','/support','/terms','/child-safety','/game-index','/privacy','/delete-account','/missing-page-for-audit']){
+for(const route of ['/','/portal','/support','/terms','/child-safety','/game-index','/privacy','/delete-account','/missing-page-for-audit']){
   test('public page '+route,async({page})=>{
     if(route==='/game-index'){
       await page.goto('http://127.0.0.1:8129/game-index');
@@ -13,6 +13,14 @@ for(const route of ['/','/support','/terms','/child-safety','/game-index','/priv
         Array.from({length:72},(_,i)=>'https://buildplay.fun/game/directory-example-'+String(i).padStart(2,'0')));
       expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     }else if(route==='/'){
+      await page.goto(route);
+      await expect(page.getByRole('heading',{name:'BuildPlay',exact:true})).toBeInViewport({ratio:1});
+      await expect(page.getByRole('link',{name:'Open BuildPlay'})).toBeInViewport({ratio:1});
+      const privacy=page.getByRole('link',{name:'Privacy Policy'});
+      await privacy.scrollIntoViewIfNeeded();
+      await expect(privacy).toBeInViewport({ratio:1});
+      await expect(page.getByRole('link',{name:'Terms of Service'})).toBeInViewport({ratio:1});
+    }else if(route==='/portal'){
       await page.goto(route).then(()=>expect(page.getByRole('button',{name:'Play as guest',exact:true})).toBeInViewport({ratio:1}));
     }else{
       await page.goto(route);

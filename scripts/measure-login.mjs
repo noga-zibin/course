@@ -15,7 +15,7 @@ try {
     await session.send('Network.emulateNetworkConditions', {
       offline: false, latency: 100, downloadThroughput: 10e6 / 8, uploadThroughput: 2e6 / 8,
     });
-    await page.goto('https://buildplay.fun/', {waitUntil: 'commit'});
+    await page.goto('https://buildplay.fun/portal', {waitUntil: 'commit'});
     // Trial click includes stability and hit testing, including overlays.
     await page.getByRole('button', {name: 'Play as guest', exact: true}).click({trial: true});
     const timing = await page.evaluate(() => ({
