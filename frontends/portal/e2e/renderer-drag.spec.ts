@@ -26,6 +26,28 @@ async function mount(page:Page,request:APIRequestContext,pkg:object=spec(`const 
   await page.evaluate(message=>window.postMessage(message,'*'),initial);
 }
 
+test('group artwork shares one keyboard action and reports authored selection',async({page,request})=>{
+  await mount(page,request,spec(`const gameUI={reduce(m,previous){
+    const selected=m.type==='ui_event'&&m.event.id==='root'?!previous?.selected:!!previous?.selected;
+    return {local_state:{selected},scene:{pieces:[
+      {id:'root',type:'cover',board:'board',position:{cell:'5'},actions:['tap'],aria_label:'Blue token',selected},
+      {id:'badge',type:'token',board:'board',parent:'root',position:{x:0,y:0},actions:[],text:'5',z:2},
+      {id:'marker',type:'token',board:'board',position:{cell:'6'},actions:[],aria_label:'Start'}
+    ]}};
+  }};`));
+  const root=page.getByRole('button',{name:/Blue token/});
+  await expect(root).toHaveAttribute('aria-pressed','false');
+  await expect(page.getByRole('img',{name:'Start'})).not.toHaveAttribute('tabindex','0');
+  await expect(page.locator('svg g[role="button"][tabindex="0"]')).toHaveCount(1);
+  await root.press('Enter');
+  await expect(root).toHaveAttribute('aria-pressed','true');
+  await expect(root).toBeFocused();
+  const box=(await root.locator('rect').first().boundingBox())!;
+  await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
+  await expect(root).toHaveAttribute('aria-pressed','false');
+  await expect(root).toHaveAttribute('aria-selected','false');
+});
+
 test('pointer taps activate an explicit target over a legacy tappable piece',async({page,request},info)=>{
   await mount(page,request,spec(`const gameUI={reduce(m){return {scene:{
     pieces:[{id:'token',type:'token',board:'board',position:{cell:'0'},aria_label:'Existing token'}],

@@ -209,6 +209,83 @@ def test_rejects_an_operation_that_read_an_older_local_revision(ram_store):
     assert ref.get().to_dict() == {"turn": 1}
 
 
+def test_concurrent_daily_challenge_reads_return_the_same_committed_seed(ram_store, monkeypatch):
+    from itertools import count
+    from threading import Barrier
+
+    from game_platform.scaling_service import ScalablePlatform
+    from game_platform.tests.helpers import Api
+    from game_platform.tests.test_daily_seed import START
+
+    store, _, remote = ram_store
+    remote.allow_commit.set()
+    api = Api(store=store)
+    platform = ScalablePlatform(store=store, clock=lambda: START, new_seed=count(1).__next__)
+    api.platform = api.client.app.state.platform = platform
+    try:
+        users = [api.new_user(f"Player {i}") for i in range(4)]
+        game = api.new_game(owner=users[0])
+        staged = Barrier(len(users))
+        put_day = store.put_daily_seed_day
+
+        def stage_together(day):
+            put_day(day)
+            # All four first reads must observe a missing day before any commits.
+            staged.wait(timeout=10)
+
+        monkeypatch.setattr(store, "put_daily_seed_day", stage_together)
+        with ThreadPoolExecutor(max_workers=len(users)) as pool:
+            replies = list(pool.map(lambda user: api.ok("GET", "/daily-seed/today", as_user=user), users))
+        day, = store.list_daily_seed_days()
+        assert day.game_id == game
+        assert {(r["date"], r["game_id"], r["seed"], r["status"]) for r in replies} == {
+            ("2026-06-15", game, day.seed, "not_played"),
+        }
+    finally:
+        platform.close_workers()
+        api.client.close()
+
+
+def test_sync_retries_storage_aborts_but_preserves_revision_conflicts(ram_store, monkeypatch):
+    from google.api_core.exceptions import Aborted
+
+    from game_platform.scaling_service import ScalablePlatform
+    from game_platform.tests.helpers import Api
+    from game_platform.tests.test_single_player_cloud import snapshot, sync
+
+    store, _, remote = ram_store
+    remote.allow_commit.set()
+    api = Api(store=store)
+    platform = ScalablePlatform(store=store)
+    api.platform = api.client.app.state.platform = platform
+    try:
+        owner = api.new_user("Owner")
+        game = api.new_game(owner=owner)
+        put_match = store.put_match
+        attempts = 0
+
+        def abort_save(match):
+            nonlocal attempts
+            put_match(match)
+            attempts += 1
+            if attempts != 2:
+                raise ConflictError("contention") from Aborted("concurrent writer")
+
+        monkeypatch.setattr(store, "put_match", abort_save)
+        first = snapshot(owner, game, turns=1)
+        saved = sync(api, owner, first)
+        assert saved.status_code == 200 and saved.json()["cloud_revision"] == 1
+        assert attempts == 2
+        more = snapshot(owner, game, turns=2)
+        assert sync(api, owner, more, revision=0).status_code == 409
+        assert attempts == 2
+        assert sync(api, owner, more, revision=1).status_code == 503
+        assert store.get_match(first["id"]).cloud_revision == 1
+    finally:
+        platform.close_workers()
+        api.client.close()
+
+
 def test_clear_notifications_retries_when_opening_a_notification_wins(ram_store, monkeypatch):
     from dataclasses import replace
 

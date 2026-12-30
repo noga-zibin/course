@@ -1198,9 +1198,16 @@ const PieceGraphic=memo(function PieceGraphic({piece,previous,spec,animate,feedb
   const roll=!sceneTrack&&needsAnimation&&newEffect&&piece.animation?.kind==='roll'?(1-p)*360:0;
   const notice=!sceneTrack&&piece.animation?.kind==='notice'?(animate&&newEffect&&p>.02&&p<.96?1:0):1;
   const fade=sceneTrack?1:effect==='enter'?p:effect==='change'?.25+.75*p:effect==='exit'?(p<.65?1-p/.65*.2:.8*(1-(p-.65)/.35)):1;
-  const accessibleName=`${playerText(pieceName(piece))}${enabled&&actions.length?`: ${actions.map(pieceActionLabel).join(', ')}`:''}`;
-  const accessibility:Record<string,unknown>=effect==='exit'||concealed||dragged?{accessible:false,accessibilityElementsHidden:true,importantForAccessibility:'no-hide-descendants','aria-hidden':true,testID:effect==='exit'?'history-ghost':dragged?'dragged-piece':'held-piece-origin',pointerEvents:'none'}:{accessible:true,accessibilityLabel:accessibleName,accessibilityRole:actions.length?'button':'image',
-    accessibilityState:{disabled:!enabled,selected:!!selected},onPress:enabled&&actions.length&&onPress?()=>onPress(piece):undefined};
+  // Group members inherit hit testing and drag feedback from their root.
+  // Only the root owns the action, including keyboard and assistive clicks.
+  const interactive=!piece.parent&&actions.length>0;
+  const accessibleName=`${playerText(pieceName(piece))}${enabled&&interactive?`: ${actions.map(pieceActionLabel).join(', ')}`:''}`;
+  const toggle=interactive&&actions.length===1&&actions[0]==='tap' ? piece.selected : undefined;
+  const accessibility:Record<string,unknown>=effect==='exit'||concealed||dragged?{accessible:false,accessibilityElementsHidden:true,importantForAccessibility:'no-hide-descendants','aria-hidden':true,testID:effect==='exit'?'history-ghost':dragged?'dragged-piece':'held-piece-origin',pointerEvents:'none'}:
+    piece.parent&&!piece.aria_label?{accessible:false,accessibilityElementsHidden:true,importantForAccessibility:'no-hide-descendants'}:
+    {accessible:true,accessibilityLabel:accessibleName,accessibilityRole:interactive?'button':'image',
+      ...(Platform.OS==='web'&&toggle!==undefined?{'aria-pressed':toggle}:{}),
+      accessibilityState:{disabled:!enabled,selected:toggle??!!selected},onPress:enabled&&interactive&&onPress?()=>onPress(piece):undefined};
   // Keep the original SVG subtree mounted while dragging. Browser touch
   // sequences retain their initial target; removing it severs subsequent
   // touchMove/touchEnd delivery even though mouse dragging still appears fine.

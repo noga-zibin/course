@@ -756,6 +756,31 @@ class ScalablePlatform(GamePlatform):
             lambda: authenticate(user_id=user_id, password=password)
         )
 
+    def _retry_storage_contention(self, operation):
+        from google.api_core.exceptions import Aborted
+        from game_platform.service import StorageUnavailableError
+
+        try:
+            return self._retry_transaction(operation)
+        except ConflictError as error:
+            # Exhausted transaction retries are temporary. A 409 on sync tells
+            # clients to stop uploading and preserve a divergent device branch.
+            if not isinstance(error.__cause__, Aborted):
+                raise
+            raise StorageUnavailableError("Storage temporarily busy. Try again shortly.") from error
+
+    def daily_seed_today(self, *, caller_id: str):
+        # The first read of a day also finalizes prizes and creates the seed.
+        # On contention, discard the candidate and read the winner's commit.
+        today = super().daily_seed_today
+        return self._retry_storage_contention(lambda: today(caller_id=caller_id))
+
+    def sync_single_player(self, *, caller_id: str, snapshot: dict, expected_revision: int = 0) -> Match:
+        sync = super().sync_single_player
+        return self._retry_storage_contention(lambda: sync(
+            caller_id=caller_id, snapshot=snapshot, expected_revision=expected_revision,
+        ))
+
     def make_move(self, *, request_id=None, **kwargs):
         return self._retry_transaction(lambda: self._make_move_once(request_id=request_id, **kwargs))
 
