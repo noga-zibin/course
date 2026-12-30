@@ -24,11 +24,9 @@ function WeeklyStandings({board}: {board: WeeklyBoard}) {
   </Card>;
 }
 
-export function Leaderboard() {
+function Standings({scope}: {scope: Scope}) {
   const {p, openAccount} = useApp();
-  const [scope, setScope] = useState<Scope>('weekly');
   const [data, setData] = useState<LeaderboardData | WeeklyBoard | null>(null);
-  const [showDetails, setShowDetails] = useState(false);
   const [error, setError] = useState('');
   const [version, setVersion] = useState(0);
 
@@ -65,6 +63,29 @@ export function Leaderboard() {
     </Card>;
   };
 
+  if (needsSignIn) return <Card style={s.note}>
+    <Copy muted>{copyText('Sign in to see the friends leaderboard.')}</Copy>
+    <Button secondary onPress={openAccount}>{copyText('Log in')}</Button>
+  </Card>;
+  if (error) return <Card style={s.note}>
+    {p.error !== error && <Notice error>{error}</Notice>}
+    <Button compact secondary onPress={() => setVersion(current => current + 1)}>{copyText('Try again')}</Button>
+  </Card>;
+  if (!data) return <Copy muted>{copyText('Loading…')}</Copy>;
+  if ('everyone' in data) return <WeeklyStandings board={data}/>;
+  if (data.entries.length === 0) return <Copy muted>{copyText(scope === 'friends'
+    ? 'No friends appear in the global top 20 yet.' : 'No players yet. Finish a multiplayer match to qualify.')}</Copy>;
+  return <Progressive items={data.entries.slice(0, 20)} render={renderEntry}/>;
+}
+
+export function Leaderboard() {
+  const {p} = useApp();
+  const [scope, setScope] = useState<Scope>('weekly');
+  const [showDetails, setShowDetails] = useState(false);
+  // A tab or account change must discard the old rows in the same render.
+  // Clearing them in an effect can label global players as friends for a frame.
+  const boardKey = JSON.stringify([scope, p.baseUrl, p.account?.id, p.accountGeneration]);
+
   return <View style={s.page}>
     <Choices
       label={copyText('Leaderboard')}
@@ -88,22 +109,7 @@ export function Leaderboard() {
         <Copy>{copyText('Global shows up to 20 players. Friends filters that list to you, your friends, past opponents and players connected by an invitation.')}</Copy>
       </Card>}
     </>}
-    {needsSignIn
-      ? <Card style={s.note}>
-          <Copy muted>{copyText('Sign in to see the friends leaderboard.')}</Copy>
-          <Button secondary onPress={openAccount}>{copyText('Log in')}</Button>
-        </Card>
-      : error
-        ? <Card style={s.note}>
-            {p.error !== error && <Notice error>{error}</Notice>}
-            <Button compact secondary onPress={() => setVersion(current => current + 1)}>{copyText('Try again')}</Button>
-          </Card>
-        : !data
-          ? <Copy muted>{copyText('Loading…')}</Copy>
-          : 'everyone' in data ? <WeeklyStandings board={data}/>
-          : data.entries.length === 0
-            ? <Copy muted>{copyText(scope === 'friends' ? 'No friends appear in the global top 20 yet.' : 'No players yet. Finish a multiplayer match to qualify.')}</Copy>
-            : <Progressive items={data.entries.slice(0, 20)} render={renderEntry}/>}
+    <Standings key={boardKey} scope={scope}/>
   </View>;
 }
 

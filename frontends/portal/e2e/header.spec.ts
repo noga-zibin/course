@@ -153,7 +153,12 @@ test('page headings match the drawer and share one toolbar',async({page,request}
     everyone:entries.map((entry,i)=>({...entry,rank:i+1,points:8-i,you:i===1})),you:{rank:2,points:7},
   }}));
   await page.route('**/leaderboard?scope=global',route=>route.fulfill({json:{entries}}));
-  await page.route('**/leaderboard?scope=friends',route=>route.fulfill({json:{entries:entries.slice(1,2)}}));
+  let releaseFriends!:()=>void;
+  const waitingForFriends=new Promise<void>(resolve=>{releaseFriends=resolve;});
+  await page.route('**/leaderboard?scope=friends',async route=>{
+    await waitingForFriends;
+    await route.fulfill({json:{entries:entries.slice(1,2)}});
+  });
   await stubAccountCatalog(page.context());
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   let reference:{x:number;y:number;gap:number}|undefined;
@@ -193,7 +198,14 @@ test('page headings match the drawer and share one toolbar',async({page,request}
         await expect(page.getByTestId('leaderboard-entry-rank-0')).toBeInViewport({ratio:1});
         await expect(page.getByTestId('leaderboard-entry-rank-1')).toContainText('9 wins · 1 loss · 0 draws');
         await expect(page.getByTestId('page-title')).toHaveText('Leaderboard');
-        await page.getByRole('button',{name:'Leaderboard: Friends',exact:true}).click();
+        const friends=page.getByRole('button',{name:'Leaderboard: Friends',exact:true});
+        try{
+          await friends.click();
+          await expect(friends).toHaveAttribute('aria-pressed','true');
+          await expect(page.getByText('Loading…',{exact:true})).toBeVisible();
+          await expect(page.locator('[data-testid^="leaderboard-entry-"]')).toHaveCount(0);
+          await expect(page.getByTestId('weekly-standings')).toHaveCount(0);
+        }finally{releaseFriends();}
         await expect(page.getByTestId('leaderboard-entry-rank-0')).toHaveCount(0);
         await expect(page.getByTestId('leaderboard-entry-rank-1')).toBeVisible();
       }
