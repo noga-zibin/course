@@ -88,6 +88,8 @@ def backfill(matches: Iterable[Match], movements: Iterable[TokenMovement]) -> di
                     add(seat.user_id, match.updated_at, wins=int(won), draws=int(not winners),
                         losses=int(bool(winners) and not won))
     for movement in movements:
-        if movement.reason in ("match_win", "challenge_reward", "pass_reward"):
+        if movement.reason in ("match_win", "pass_reward") or (
+            movement.reason == "challenge_reward" and movement.source.startswith("challenge:")
+        ):
             add(movement.user_id, movement.created_at, tokens=movement.amount)
     return players

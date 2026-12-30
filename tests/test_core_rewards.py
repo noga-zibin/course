@@ -21,7 +21,7 @@ def _verified(platform: GamePlatform, name: str):
     user = platform.create_user(display_name=name)
     linked = LinkedAccount(kind="email", identifier=f"{name}@example.com", linked_at=user.created_at)
     platform._store.put_user(replace(user, linked_accounts=(linked,)))
-    return platform._store.get_user(user.id)
+    return platform.get_user(user.id)
 
 
 def _finish(platform: GamePlatform, *, match_id: str, game_id: str, winner, loser,
@@ -207,7 +207,7 @@ def test_query_leaderboard_orders_before_limiting_and_includes_old_scores():
         caller = api.new_user("Leader")
         with store.atomic():
             for index in range(115):
-                store.put_user(replace(store.get_user(caller), id=f"p{index:03}", user_code=""))
+                store.put_user(replace(api.platform.get_user(caller), id=f"p{index:03}", user_code=""))
                 store.put_player_stats(PlayerStats(user_id=f"p{index:03}", wins=index // 3,
                                                    draws=index % 3, losses=index % 2, tokens_earned=115-index))
             # Original documents contained the score only inside the JSON payload.
@@ -223,7 +223,7 @@ def test_query_leaderboard_orders_before_limiting_and_includes_old_scores():
         assert [row["user_id"] for row in api.ok("GET", "/leaderboard")["entries"]] == ids
         friends = api.ok("GET", "/leaderboard", as_user=caller, params={"scope": "friends"})
         assert [row["user_id"] for row in friends["entries"]] == [caller]
-        store.put_user(replace(store.get_user(caller), friend_ids=frozenset({"p000"})))
+        store.put_user(replace(api.platform.get_user(caller), friend_ids=frozenset({"p000"})))
         friends = api.ok("GET", "/leaderboard", as_user=caller, params={"scope": "friends"})
         assert [row["user_id"] for row in friends["entries"]] == [caller, "p000"]
         tokens = api.ok("GET", "/leaderboard", params={"metric": "tokens"})
@@ -274,7 +274,9 @@ def test_calendar_boards_roll_independently_and_count_multiplayer_ties():
     tied = replace(mon, id="tie", state={"winner": -1}, outcome={"kind": "draw"}, invite_code=None)
     store.put_match(replace(tied, status="ongoing", end_reason=None))
     platform._save(tied)
-    platform._save(store.get_match(tied.id))
+    finished = store.get_match(tied.id)
+    assert finished is not None
+    platform._save(finished)
     rows = platform.leaderboard(period="weekly")["entries"]
     assert [(r["user_id"], r["wins"], r["draws"], r["losses"]) for r in rows] == [
         (bob.id, 1, 1, 0), (alice.id, 0, 1, 1)]
@@ -290,13 +292,14 @@ def test_calendar_boards_roll_independently_and_count_multiplayer_ties():
 def test_query_backfill_uses_finished_matches_and_pending_or_flushed_rewards_once():
     store = query_store("period_backfill")
     now = dt.datetime(2026, 12, 9, 15, tzinfo=UTC)
-    platform = GamePlatform(store=store, clock=lambda: now)
+    platform = GamePlatform(store=cast(Store, store), clock=lambda: now)
     try:
         alice, bob = _verified(platform, "one"), _verified(platform, "two")
         _finish(platform, match_id="played", game_id="g", winner=alice, loser=bob, day=now)
         store.flush_token_movements(limit=1)
         for player in (alice, bob):
             stats = store.get_player_stats(player.id)
+            assert stats is not None
             store._put("player_stats", player.id, replace(stats, weekly=None, monthly=None),
                        leaderboard_order="legacy")
         store.ensure_player_ranks(now.date())

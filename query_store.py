@@ -1940,7 +1940,7 @@ class QueryStore:
         with self.atomic():
             self._put("player_stats", stats.user_id, stats, **self._player_rank_fields(stats))
 
-    def _recent_rank_events(self, kind, field, since):
+    def _recent_rank_documents(self, kind, field, since):
         # Use the existing single-field indexes. Include document ID in the
         # cursor because many ledger movements can have the same timestamp.
         query = self.collection(kind).where(filter=FieldFilter(field, ">=", since))
@@ -1950,13 +1950,8 @@ class QueryStore:
                 docs = list(query.stream())
             for doc in docs:
                 data = doc.to_dict()
-                if data.get("tombstone"):
-                    continue
-                if kind == "matches":
-                    if data.get("status") == "over":
-                        yield self._decode(kind, data, doc.reference, summary=True)
-                elif data.get("schema_version") == 2:
-                    yield TOKEN_MOVEMENT_ADAPTER.validate_python(data)
+                if not data.get("tombstone"):
+                    yield data
             if len(docs) < 100:
                 return
             query = query.start_after({field: docs[-1].to_dict()[field], "__name__": docs[-1].reference})
@@ -1970,9 +1965,13 @@ class QueryStore:
         start = min(today.replace(day=1), today - dt.timedelta(days=today.weekday()))
         since = dt.datetime.combine(start, dt.time.min, tzinfo=dt.timezone.utc)
         history = leaderboards.backfill(
-            self._recent_rank_events("matches", "list_date", start.isoformat()),
-            (event for kind in ("token_ledger", "token_ledger_pending")
-             for event in self._recent_rank_events(kind, "created_at", since)),
+            (ADAPTERS["matches"].validate_json(data["json"])
+             for data in self._recent_rank_documents("matches", "list_date", start.isoformat())
+             if data.get("status") == "over" and len(data.get("participants", ())) >= 2),
+            (TOKEN_MOVEMENT_ADAPTER.validate_python(data)
+             for kind in ("token_ledger", "token_ledger_pending")
+             for data in self._recent_rank_documents(kind, "created_at", since)
+             if data.get("schema_version") == 2),
         )
         after = None
         while True:
@@ -1982,7 +1981,7 @@ class QueryStore:
                     data = self.raw_get(doc.reference)
                     if not data or data.get("tombstone"):
                         continue
-                    stats = self._decode("player_stats", data, doc.reference)
+                    stats: PlayerStats = ADAPTERS["player_stats"].validate_json(data["json"])
                     if stats.weekly is None and stats.monthly is None and stats.user_id in history:
                         recent = history[stats.user_id]
                         stats = replace(stats, weekly=recent.weekly, monthly=recent.monthly)

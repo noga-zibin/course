@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState} from 'react';
 import {AppState, Platform} from 'react-native';
 import {portal, type usePortal} from '../core';
-import {gameServices} from '../platform/game-services';
+import {gameServices, type GameServicesView} from '../platform/game-services';
 import {copyText} from '../platform/i18n';
 import {Button, Copy, Row} from './components';
 import {useApp} from './context';
