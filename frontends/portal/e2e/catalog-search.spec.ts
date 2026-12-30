@@ -93,7 +93,7 @@ async function catalog(page:Page,searchReply?:(query:string)=>Promise<void>){
   return {queries,invalid,libraryWrites,opens};
 }
 
-test('search suggestions load independently of the public browse rows',async({page,request})=>{
+test('search suggestions load independently of the public browse rows',async({page,request},info)=>{
   await page.setViewportSize({width:412,height:915});
   await loginAs(page,await createUser(request,uniqueName('Search before browsing')));
   let releaseBrowse!:()=>void,releaseSuggestions!:()=>void;
@@ -109,7 +109,7 @@ test('search suggestions load independently of the public browse rows',async({pa
   });
   await page.route('**/v2/games/carousels/board?*',route=>route.fulfill({json:{items:[games[0]],next_cursor:null}}));
   try{
-    await page.goto('/portal#games');
+    await page.goto('/portal#games').then(()=>waitForCatalogPreview(page));
     const searchArea=page.getByTestId('game-search');
     const search=searchArea.getByRole('combobox',{name:'Search games',exact:true});
     const browseLoading=page.getByTestId('catalog-loading');
@@ -122,14 +122,24 @@ test('search suggestions load independently of the public browse rows',async({pa
     await search.fill('arctic fox');
     await expect.poll(()=>observed.queries).toEqual(['arctic fox']);
     await expect(searchLoading).toBeVisible();
+    await expect(searchLoading).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('search-suggestions-pending.png')});
     releaseSuggestions();
     await expect(searchArea.getByRole('option',{name:'Cobalt Foxtrot (Arctic Fox)',exact:true})).toBeVisible();
     await expect(searchLoading).toHaveCount(0);
     await expect(browseLoading).toBeVisible();
     await expect(browseHeading).toHaveCount(0);
+    await expect(searchArea.getByRole('option',{name:'Cobalt Foxtrot (Arctic Fox)',exact:true})).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('search-before-browse.png')});
+    await showFully(browseLoading);
+    await page.screenshot({path:info.outputPath('browse-rows-pending.png')});
     releaseBrowse();
     await expect(browseHeading).toBeVisible();
     await expect(browseLoading).toHaveCount(0);
+    const card=page.getByTestId('category-board').getByRole('link',{name:'Cobalt Alpha',exact:true});
+    await showFully(card);
+    await expect(browseHeading).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('browse-rows-loaded.png')});
   }finally{releaseBrowse();releaseSuggestions();}
 });
 

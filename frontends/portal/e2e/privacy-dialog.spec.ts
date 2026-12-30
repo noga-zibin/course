@@ -1,5 +1,5 @@
 import {expectPickerPictures,stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
-import {showFully,selectDrawerItem,createUser,createUserWithFixedAvatar,loginAs} from './helpers';
+import {showFully,selectDrawerItem,createUserWithFixedAvatar,loginAs} from './helpers';
 import {test,expect} from '@playwright/test';
 import copy from '../src/platform/ui-copy.json';
 import policy from '../src/platform/privacy-policy.json';
@@ -12,7 +12,7 @@ test.beforeEach(async({baseURL})=>{
 
 test('Privacy opens from the bottom of the profile and preserves the profile draft and page underneath',async({page,context,request},info)=>{
   const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
-  await loginAs(page,await createUser(request,'Privacy player'));
+  await loginAs(page,await createUserWithFixedAvatar(request,'Privacy player'));
   await page.goto('/portal#local');
   await expect(page.getByRole('button',{name:'Privacy',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Preferences',exact:true})).toHaveCount(0);
@@ -22,7 +22,8 @@ test('Privacy opens from the bottom of the profile and preserves the profile dra
   await selectDrawerItem(page,'account');
   await page.getByRole('button',{name:'Edit profile',exact:true}).click();
   const draft=page.getByRole('textbox',{name:'Display name',exact:true});
-  await draft.fill('Unsubmitted privacy profile draft').then(()=>showFully(draft));
+  const profile=page.getByTestId('account-profile-card');
+  await draft.fill('Unsubmitted privacy profile draft').then(()=>showFully(profile));
   await expect(draft).toBeInViewport({ratio:1});
   await page.getByRole('button',{name:'Privacy',exact:true}).click();
   const content=page.getByTestId('privacy-policy-content');
@@ -50,8 +51,11 @@ test('Privacy opens from the bottom of the profile and preserves the profile dra
   await page.getByRole('button',{name:'Close dialog',exact:true}).last().click();
   await expect(content).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Privacy',exact:true})).toBeVisible();
-  await showFully(draft);
+  await showFully(profile);
+  await expect(draft).toBeInViewport({ratio:1});
+  await expect(profile.getByRole('button',{name:'Save',exact:true})).toBeInViewport({ratio:1});
   await expect(draft).toHaveValue('Unsubmitted privacy profile draft');
+  await page.screenshot({path:info.outputPath('privacy-restored-draft.png')});
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Single-player matches',exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Privacy',exact:true})).toHaveCount(0);
