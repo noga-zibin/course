@@ -375,6 +375,17 @@ def test_reference_inventory_covers_every_target():
             assert {p.stem for p in (approved / size / platform).glob("*.webp")} == expected
 
 
+def test_unrelated_additions_cannot_replace_a_missing_daily_capture(tmp_path):
+    groups = json.loads((ROOT / "scripts/paired-visual/cases.json").read_text())
+    while len(groups["Daily play"]) >= screens.MINIMUM_CASES["Daily play"]:
+        key, title = groups["Daily play"].popitem()
+        groups["Matches"][key] = title
+    path = tmp_path / "cases.json"
+    path.write_text(json.dumps(groups))
+    with pytest.raises(ValueError, match="Daily play"):
+        screens.cases(path, check_coverage=True)
+
+
 def test_ipad_date_descenders_do_not_hide_client_changes():
     before = Image.new("RGB", (820, 1180), "navy")
     after = before.copy()
@@ -816,24 +827,24 @@ def test_android_reward_ticket_needs_the_painted_controls(tmp_path, monkeypatch)
     assert "challenge" in errors[0]["failure"] and "same row" in errors[1]["failure"]
 
 
-def test_welcome_dialog_has_visible_actions():
+def test_inline_missions_show_the_correct_daily_and_weekly_progress():
     module = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
     notice = module_from_spec(module)
     module.loader.exec_module(notice)
     for size, (_, _, width, height, scale, _) in screens.LAYOUTS.items():
         for platform in screens.PLATFORMS:
-            for key in ("platform-edge-counted", "platform-edge-streak"):
+            keys = ("platform-edge-counted", "platform-edge-streak")
+            for key, other in (keys, keys[::-1]):
                 path = screens.ROOT / "approved" / size / platform / (key + ".webp")
                 with Image.open(path) as image:
                     assert not notice.stale_chat_frame(key, image), path
+                    assert notice.stale_chat_frame(other, image), path
                     frame = image.resize((width*scale, height*scale))
                     assert not notice.stale_chat_frame(key, frame), path
-                    frame.paste("#10141f", (0, frame.height//2, frame.width, frame.height))
-                    assert notice.stale_chat_frame(key, frame), path
-                    # The weekly progress track alone used to pass the fill count.
-                    y = frame.height//2 + 30*scale
-                    frame.paste("#c6f432", (40*scale, y, frame.width-40*scale, y+8*scale))
-                    assert notice.stale_chat_frame(key, frame), path
+                    for top, bottom in ((190, 355), (390, 600)):
+                        partial = frame.copy()
+                        partial.paste("#10141f", (0, top*scale, frame.width, bottom*scale))
+                        assert notice.stale_chat_frame(key, partial), path
 
 
 def test_reactions_require_three_painted_chips():

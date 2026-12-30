@@ -6,7 +6,7 @@ import sys
 from PIL import Image, ImageDraw, ImageFont
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from visual_policy import action_advisory, advisory, slug
-from notice import PRE_ACTION, action_visible, daily_controls_visible, has_contrast, ios_rating_ready, ios_store_ready, picker_error, reactions_visible, reader_body_visible, tablet_navigation_visible, toolbar_board_visible
+from notice import PRE_ACTION, action_visible, daily_controls_visible, has_contrast, ios_rating_ready, ios_store_ready, mission_progress_visible, picker_error, reactions_visible, reader_body_visible, tablet_navigation_visible, toolbar_board_visible
 
 cases = json.loads(Path(__file__).with_name('cases.json').read_text())
 keys = [key for group in cases.values() for key in group]
@@ -64,6 +64,8 @@ def check_target(size, platform, pool):
                 failures.append(f'{folder.name}/{path.name}: toolbar board not painted')
             if key in ('ready', 'claimed') and not daily_controls_visible(key, image):
                 failures.append(f'{folder.name}/{path.name}: incorrect milestone or missing challenge control')
+            if key in ('platform-edge-counted', 'platform-edge-streak') and not mission_progress_visible(key, image):
+                failures.append(f'{folder.name}/{path.name}: incorrect daily or weekly mission progress')
             if key=='platform-reactions' and not reactions_visible(image):
                 failures.append(f'{folder.name}/{path.name}: expected three visible reactions')
             if key=='platform-chat-games' and not picker_error(image):

@@ -15,19 +15,32 @@ LAYOUTS = {
     "laptop": ("wide", "pixel-wide", 1376, 1032, 2, 0),
 }
 PLATFORMS = ("web", "ios", "android")
+# Check coverage by section so adding unrelated cases cannot hide a loss.
+# Daily play now opens both streak states inline, with no dismissal steps.
+MINIMUM_CASES = {
+    "Chats and calls": 43, "Appearance": 5, "Navigation and games": 37,
+    "Matches": 37, "Daily play": 20, "Rankings and record": 14,
+    "Store": 17, "Account and privacy": 35, "Build and analytics": 24,
+    "Public information": 6, "Settings and recovery": 26,
+    "Recipient profiles": 3, "Walkthrough controls": 10,
+}
 
 
-def cases(path):
+def cases(path, *, check_coverage=False):
     groups = json.loads(path.read_text())
+    if check_coverage:
+        for section, minimum in MINIMUM_CASES.items():
+            if len(groups.get(section, {})) < minimum:
+                raise ValueError(f'Missing visual states in {section}, expected at least {minimum}')
     return [key for group in groups.values() for key in group]
 
 
 def inventory():
-    keys = cases(ROOT.parent / 'paired-visual/cases.json')
+    keys = cases(ROOT.parent / 'paired-visual/cases.json', check_coverage=True)
     flow = (ROOT.parent / 'chat-visual/flow.yaml').read_text()
     stages = re.findall(r'^- takeScreenshot: (\S+)$', flow, re.M)
     names = [slug(key) for key in keys] + ['chat-' + stage for stage in stages]
-    if len(set(name.lower() for name in names)) != len(names) or len(keys) < 279 or len(stages) < 13:
+    if len(set(name.lower() for name in names)) != len(names) or len(stages) < 13:
         raise ValueError('Missing or colliding visual states')
     return keys, stages
 

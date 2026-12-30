@@ -267,7 +267,31 @@ def daily_controls_visible(key, image):
     return play is not None and (daily_claim_top(image) is not None) == (key == 'ready')
 
 
+def mission_progress_visible(key, image):
+    # React can register the inline controls while the previous mission is
+    # still visible. Both 8dp tracks must be painted, with the right fills.
+    scale = {1179: 3, 1640: 2, 2752: 2}.get(image.width, 1)
+
+    def track(top, bottom, low, high):
+        strip = image.crop((0, top*scale, image.width, bottom*scale)).convert('RGB')
+        strip = strip.resize((100, bottom-top), Image.Resampling.BOX)
+        height = 0
+        for row in rgb_rows(strip):
+            filled = sum(g > 175 and g > r and g > 2*b for r, g, b in row)
+            height = height+1 if low <= filled <= high else 0
+            if height >= 6:
+                return True
+        return False
+
+    if key == 'platform-edge-counted':
+        return track(190, 355, 85, 100) and track(390, 600, 80, 100)
+    # The unfinished fixture has made 2/5 moves and played 1/3 friends.
+    return track(190, 355, 34, 42) and track(390, 600, 26, 35)
+
+
 def stale_chat_frame(key, image):
+    if key in ('platform-edge-counted', 'platform-edge-streak'):
+        return not mission_progress_visible(key, image)
     if key in ('platform-edge-download', 'shop-partial+More+Collections'):
         # A stalled simulator can still show just a game description or
         # Store loading label after the controls have mounted in React.
