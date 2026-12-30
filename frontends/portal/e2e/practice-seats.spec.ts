@@ -175,6 +175,8 @@ test('a fixed focus board keeps its exact fit when a match menu action becomes a
   const setup=page.getByRole('dialog',{name:'Pass and play',exact:true});
   await expect(setup.getByRole('textbox',{name:'Player 1',exact:true})).toBeInViewport({ratio:1});
   await expect(setup.getByRole('textbox',{name:'Player 2',exact:true})).toBeFocused();
+  await expect(setup.getByRole('button',{name:'Start match',exact:true})).toBeInViewport({ratio:1});
+  await expect(setup.getByRole('button',{name:'Cancel',exact:true})).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('landscape-pass-and-play-players.png')});
   await capturePassAndPlaySetup(page,info.outputPath('landscape-pass-and-play-setup.png'));
   await confirmPassAndPlay(page);

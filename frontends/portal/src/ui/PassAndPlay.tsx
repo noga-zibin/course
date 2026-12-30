@@ -47,7 +47,7 @@ export function PassAndPlayDialog(props: Omit<NameFormProps,'pending'>) {
     catch(error) {setError(visibleErrorMessage(error)??'');}
   });
   return <Dialog visible title={copyText('Pass and play')} onClose={pending?undefined:props.onClose}
-    onShow={()=>setShown(true)} avoidKeyboard compact={Platform.OS==='web'&&height<240}>
+    onShow={()=>setShown(true)} avoidKeyboard compact={Platform.OS==='web'&&height<440}>
     <PassAndPlayNames {...props} pending={pending} onStart={start} shown={shown}/>
     {error&&<Notice error>{error}</Notice>}
   </Dialog>;
