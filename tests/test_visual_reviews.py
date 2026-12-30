@@ -478,8 +478,50 @@ def test_late_device_warning_survives_newer_web_pushes_until_inspected(review, t
     review.accept_result(state, report, tmp_path)
     assert state["open"][0]["id"] == 6 and state["seen"].count("4-1") == 1
     assert not state["check"]["ready"] and not state["history"]
-    review.discover_late_release(state, [run(6, "push")], list(review.release_runs([deployed])), None)
+    review.gate_evidence(state, [run(6, "push")], list(review.release_runs([deployed])), tmp_path, None)
     assert "late_release" not in state and "check" in state
+
+
+@pytest.mark.parametrize("device_result", ["success", "failure"])
+@pytest.mark.parametrize("first", ["web", "devices", "together"])
+def test_daily_dispatch_of_older_source_cannot_replace_newer_web_failure(
+        review, tmp_path, monkeypatch, device_result, first):
+    monkeypatch.setattr(review, "fetch_objects", Mock())
+    built, pushed = "b" * 40, "c" * 40
+    monkeypatch.setattr(review, "includes", lambda _, older, newer: (older, newer) == (built, pushed))
+    push = run(5, "push", head_sha=pushed)
+    daily = run(6, "workflow_dispatch", device_result, head_sha=pushed,
+                display_title="Daily screenshots " + built)
+    runs = {review.GATE: [push], review.RELEASE: [daily]}
+
+    def api(path, **kwargs):
+        if path.endswith("/jobs"):
+            result = "failure" if path.startswith("actions/runs/5/") else "success"
+            return {"jobs": [{"name": "Visual expectations", "conclusion": result}]}
+        return {"workflow_runs": runs.get(path.split("/")[2], [])}
+
+    if first != "together":
+        pending_run = push if first == "devices" else daily
+        pending_run.update(status="in_progress", conclusion=None)
+        review.tick(tmp_path, tmp_path, api, poll_only=True)
+        pending_run.update(status="completed", conclusion="failure" if first == "devices" else device_result)
+    for _ in range(2):
+        review.tick(tmp_path, tmp_path, api, poll_only=True)
+        state = json.loads((tmp_path / "reviews/ci/queue.json").read_text())
+        assert state["open"] == [review.record(push)]
+        assert state["latest_review"] == review.record(push) and not state["history"]
+        if device_result == "failure":
+            assert state["late_release"] == review.record(dict(daily, head_sha=built))
+            assert "6-1" not in state["seen"]
+        else:
+            assert "late_release" not in state and state["seen"].count("6-1") == 1
+
+    # A subsequent full capture of the push itself can replace the pending review.
+    fresh = dict(daily, id=7, display_title="Daily screenshots " + pushed)
+    runs[review.RELEASE].insert(0, fresh)
+    review.tick(tmp_path, tmp_path, api, poll_only=True)
+    state = json.loads((tmp_path / "reviews/ci/queue.json").read_text())
+    assert state["open"] == [review.record(fresh)]
 
 
 def test_visual_test_import_pre_push_check_ignores_existing_debt_and_guards(monkeypatch):

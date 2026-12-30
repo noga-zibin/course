@@ -13,6 +13,7 @@ import pytest
 def monitor(monkeypatch):
     path = Path(__file__).resolve().parents[1] / "scripts/check-ci-health.py"
     spec = importlib.util.spec_from_file_location("ci_health", path)
+    assert spec is not None and spec.loader is not None
     monitor = importlib.util.module_from_spec(spec)
     # The VM uses PyJWT for store authentication, which this check never needs.
     monkeypatch.setitem(sys.modules, "jwt", Mock())
@@ -267,6 +268,7 @@ def test_testflight_version_uses_attempt_that_executed_job(monitor, monkeypatch,
         for n in (1, 2, 3)
     }
     jobs = [{"name": "BuildPlay iOS (TestFlight upload)", "conclusion": "success",
+             "steps": [{"name": "Upload to TestFlight", "conclusion": "success"}],
              "run_attempt": 3, "started_at": timestamp(upload_hour)}]
     responses = {**attempts, "actions/runs/42/jobs": {"jobs": jobs}}
     monkeypatch.setattr(monitor, "github", lambda path, **query: responses[path])
@@ -332,13 +334,13 @@ def test_daily_apk_uses_scheduled_revision_even_after_newer_push_and_manual_buil
     monkeypatch.setattr(monitor, "age", lambda *_: monitor.timedelta(hours=1))
     problems = {}
     uploaded = Mock(return_value=(True, "available"))
-    monkeypatch.setattr(monitor, "job", Mock(return_value={"conclusion": "success"}))
+    monkeypatch.setattr(monitor, "testflight_version", Mock(return_value="426.1"))
     monkeypatch.setattr(monitor, "check_testflight", uploaded)
     monitor.check_daily_native(newer, problems, "credentials")
     check.assert_not_called()
     uploaded.assert_not_called()
     monitor.check_daily_native([*newer, daily], problems, "credentials")
-    uploaded.assert_called_once_with(daily, "credentials")
+    uploaded.assert_called_once_with("426.1", "credentials")
     check.assert_called_once_with(daily["head_sha"])
     assert not problems
 
@@ -359,8 +361,10 @@ def test_failed_overdue_or_stalled_daily_build_is_actionable(monitor, monkeypatc
     ("workflow_dispatch", "skipped"), ("workflow_dispatch", "success"),
 ])
 def test_manual_release_monitor_ignores_daily_runs_and_private_exports(monitor, monkeypatch, event, upload):
-    run = dict(event=event, head_sha="a" * 40, html_url="build", status="completed", conclusion="success")
-    job = Mock(return_value={"conclusion": upload} if upload else None)
+    run = dict(event=event, head_sha="a" * 40, html_url="build", status="completed", conclusion="success",
+               run_attempt=1, run_number=426, run_started_at="2026-12-24T10:00:00Z")
+    job = Mock(return_value={"conclusion": upload, "started_at": "2026-12-24T10:15:00Z",
+                             "steps": [{"name": "Upload to TestFlight", "conclusion": upload}]} if upload else None)
     check = Mock(return_value=(True, "uploaded"))
     monkeypatch.setattr(monitor, "age", lambda *_: monitor.timedelta(hours=1))
     monkeypatch.setattr(monitor, "job", job)
@@ -370,9 +374,71 @@ def test_manual_release_monitor_ignores_daily_runs_and_private_exports(monitor, 
     if event != "workflow_dispatch":
         job.assert_not_called()
     if upload == "success":
-        check.assert_called_once_with(run, args.credentials)
+        check.assert_called_once_with("426.1", args.credentials)
     else:
         check.assert_not_called()
+
+
+@pytest.mark.parametrize("event", ["schedule", "workflow_dispatch"])
+@pytest.mark.parametrize("case", ["skipped upload", "failed cleanup", "failed rerun"])
+def test_testflight_verifies_only_the_attempt_that_uploaded(monitor, monkeypatch, capsys, event, case):
+    run = dict(event=event, head_sha="a" * 40, html_url="build", id=42, run_number=426,
+               run_attempt=2 if case == "failed rerun" else 1, status="completed",
+               conclusion="success" if case == "skipped upload" else "failure",
+               run_started_at="2026-12-24T11:00:00Z" if case == "failed rerun" else "2026-12-24T10:00:00Z")
+    published = dict(name=monitor.TESTFLIGHT_JOB, started_at="2026-12-24T10:15:00Z",
+                     conclusion="failure" if case == "failed cleanup" else "success",
+                     steps=[dict(name="Upload to TestFlight", conclusion="success")])
+    latest = published if case == "failed cleanup" else dict(
+        published, conclusion=run["conclusion"], steps=[dict(name="Upload to TestFlight", conclusion="skipped")])
+    responses = {
+        "actions/runs/42/jobs": {"jobs": [latest]},
+        "actions/runs/42/attempts/1": dict(run, run_attempt=1, run_started_at="2026-12-24T10:00:00Z"),
+        "actions/runs/42/attempts/1/jobs": {"jobs": [published]},
+    }
+    monkeypatch.setattr(monitor, "github", lambda path, **query: responses[path])
+    monkeypatch.setattr(monitor, "age", lambda *_: monitor.timedelta(hours=1))
+    monkeypatch.setattr(monitor, "check_apk", Mock(return_value=(True, "published")))
+    check = Mock(return_value=(True, "available"))
+    monkeypatch.setattr(monitor, "check_testflight", check)
+    args = Mock()
+    if event == "schedule":
+        monitor.check_daily_native([run], {}, args.credentials)
+    else:
+        monitor.report_manual_release("portal-apps.yml", [run], run["head_sha"], args)
+    assert "upload evidence unavailable" not in capsys.readouterr().out
+    if case == "skipped upload":
+        check.assert_not_called()
+    else:
+        check.assert_called_once_with("426.1", args.credentials)
+
+
+def test_manual_play_verification_survives_changed_inputs_and_private_export(monitor, tmp_path, monkeypatch):
+    published = dict(id=42, event="workflow_dispatch", head_sha="a" * 40, status="completed",
+                     conclusion="failure", run_attempt=2, html_url="release")
+    private = dict(published, id=43, head_sha="b" * 40, conclusion="success", run_attempt=1)
+    upload = dict(id=100, name=monitor.PLAY_UPLOAD_JOB, run_attempt=1, conclusion="success",
+                  completed_at="2026-12-24T11:16:00Z",
+                  steps=[dict(name=monitor.PLAY_PUBLISH_STEP, conclusion="success")])
+    responses = {
+        "actions/runs/43/jobs": {"jobs": [dict(upload, steps=[])]},
+        "actions/runs/42/jobs": {"total_count": 2, "jobs": [
+            dict(upload, id=101, run_attempt=2, conclusion="failure", steps=[]), upload]},
+    }
+    monkeypatch.setattr(monitor, "github", lambda path, **query: responses[path])
+    monkeypatch.setattr(monitor, "equivalent", lambda *_: False)
+    monkeypatch.setattr(monitor, "age", lambda *_: monitor.timedelta(hours=1))
+    receipt = json.dumps(dict(status="committed", source=published["head_sha"], versionCode=42601))
+    log = Mock(return_value=f"2026-12-24T11:15:25Z {receipt}\n")
+    monkeypatch.setattr(monitor, "command", log)
+    check = Mock(return_value=(True, "published"))
+    monkeypatch.setattr(monitor, "check_play", check)
+    args = Mock(state=tmp_path, repair=False)
+    monitor.report_manual_release("play-aab.yml", [private, published], "c" * 40, args)
+    check.assert_called_once_with(dict(published, run_attempt=1, version_code=42601, conclusion="success",
+                                       updated_at=upload["completed_at"]), args.credentials)
+    log.assert_called_once_with("gh", "api", "--allow-escape-sequences",
+                                f"repos/{monitor.REPO}/actions/jobs/100/logs")
 
 
 def test_testflight_and_ota_follow_the_daily_build_while_play_remains_manual():

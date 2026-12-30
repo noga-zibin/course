@@ -290,24 +290,29 @@ def play_upload_evidence(runs, cache):
     return delivery
 
 
-def delivery_job(run, name):
-    result = job(run, name)
-    if not result or result["conclusion"] != "success":
-        raise RuntimeError(f"{name} did not succeed")
-    return result
-
-
-def delivery_attempt(run, name):
-    delivered = delivery_job(run, name)
-    started = datetime.fromisoformat(delivered["started_at"])
+def testflight_version(run):
+    # Upload precedes runtime recording and artifact cleanup. Those steps
+    # and subsequent reruns can fail without undoing the upload.
     attempt = run["run_attempt"]
+    upload = job(run, TESTFLIGHT_JOB)
+    while not upload or not any(step["name"] == "Upload to TestFlight" and step["conclusion"] == "success"
+                               for step in upload.get("steps") or ()):
+        if attempt == 1:
+            return None
+        attempt -= 1
+        path = f"actions/runs/{run['id']}/attempts/{attempt}"
+        run = github(path)
+        jobs = github(f"{path}/jobs", per_page=100)["jobs"]
+        upload = next((item for item in jobs if item["name"] == TESTFLIGHT_JOB), None)
+
+    started = datetime.fromisoformat(upload["started_at"])
     # A partial rerun relabels carried-over jobs but preserves their execution times.
     while started < datetime.fromisoformat(run["run_started_at"]):
         if attempt == 1:
-            raise RuntimeError(f"{name} predates the first workflow attempt")
+            raise RuntimeError(f"{TESTFLIGHT_JOB} predates the first workflow attempt")
         attempt -= 1
         run = github(f"actions/runs/{run['id']}/attempts/{attempt}")
-    return attempt
+    return f"{run['run_number']}.{attempt}"
 
 
 def check_play(run, credentials):
@@ -335,13 +340,7 @@ def check_play(run, credentials):
     return current, f"published {names}, expected {expected_name}"
 
 
-def testflight_version(run):
-    attempt = delivery_attempt(run, TESTFLIGHT_JOB)
-    return f"{run['run_number']}.{attempt}"
-
-
-def check_testflight(run, credentials):
-    version = testflight_version(run)
+def check_testflight(version, credentials):
     account = json.loads((credentials / "credentials.json").read_text())
     now = int(datetime.now(ET).timestamp())
     token = jwt.encode({
@@ -474,6 +473,17 @@ def repair(problems, workspace, state):
         print(f"Repair exited with status {status}. See {logfile}", flush=True)
 
 
+def report_testflight(label, run, credentials):
+    try:
+        version = testflight_version(run)
+    except (OSError, subprocess.SubprocessError, ValueError, RuntimeError, KeyError, TypeError) as error:
+        print(f"{label}: upload evidence unavailable ({type(error).__name__}).", flush=True)
+        return None
+    if version:
+        return report(label, lambda: check_testflight(version, credentials))
+    return None
+
+
 def check_daily_native(runs, problems, credentials):
     # Pushes and manual releases can both be newer than the scheduled build.
     daily = next((run for run in runs if run["event"] == "schedule"), None)
@@ -496,10 +506,8 @@ def check_daily_native(runs, problems, credentials):
         if daily["conclusion"] == "success" and not report("Standalone Android", lambda: check_apk(daily["head_sha"])):
             problems[key] = f"The rolling standalone APK is stale after {daily['html_url']}."
         # A successful upload can outlive a failed Android or OTA job.
-        upload = job(daily, TESTFLIGHT_JOB)
-        if upload and upload["conclusion"] == "success":
-            if not report("Daily TestFlight", lambda: check_testflight(daily, credentials)):
-                problems[f"delivery-{key}"] = f"TestFlight failed verification after {daily['html_url']}."
+        if report_testflight("Daily TestFlight", daily, credentials) is False:
+            problems[f"delivery-{key}"] = f"TestFlight failed verification after {daily['html_url']}."
 
 
 def report_manual_release(workflow, runs, main_sha, args):
@@ -507,20 +515,20 @@ def report_manual_release(workflow, runs, main_sha, args):
     runs = [run for run in runs if run["event"] == "workflow_dispatch"]
     ios = workflow == "portal-apps.yml"
     current = latest_run(runs, main_sha, PORTAL_INPUTS if ios else PLAY_INPUTS)
-    if not current:
+    if not runs:
         return
     destination = "TestFlight" if ios else "Google Play internal"
-    print(f"Manual {workflow}: {current['conclusion'] or current['status']} {current['html_url']}", flush=True)
-    if current["status"] != "completed" or age(current) < timedelta(minutes=3):
-        return
+    if current:
+        print(f"Manual {workflow}: {current['conclusion'] or current['status']} {current['html_url']}", flush=True)
+        if current["status"] != "completed" or age(current) < timedelta(minutes=3):
+            return
+        if ios:
+            report_testflight(destination, current, args.credentials)
     if ios:
-        upload = job(current, TESTFLIGHT_JOB)
-        if upload and upload["conclusion"] == "success":
-            report(destination, lambda: check_testflight(current, args.credentials))
         return
-    if current["conclusion"] == "failure" and play_production_blocked(current):
+    if current and current["conclusion"] == "failure" and play_production_blocked(current):
         print(f"Play internal publication blocked by pending production changes: {current['html_url']}", flush=True)
-    # A private AAB export does not replace the last published internal release.
+    # Neither a private export nor changed inputs on main replace the last release.
     try:
         mode = "repair" if args.repair else "verify"
         delivery = play_upload_evidence(runs, args.state / f"play-no-upload-{mode}.json")

@@ -164,17 +164,42 @@ def discover(queue, workflow, runs, api):
     queue["seen"].append(k)
 
 
-def discover_late_release(queue, pushes, deployments, api):
+def gate_evidence(queue, pushes, deployments, workspace, api):
+    # The daily dispatch gets a fresh run ID after the native build. A
+    # push during compilation can already be testing a newer revision.
+    release = latest_finished(queue, GATE, deployments, api)
+
+    def behind(push):
+        if not release or release["id"] < push["id"]:
+            return True
+        return (release["head_sha"] != push["head_sha"] and
+                includes(workspace, release["head_sha"], push["head_sha"]))
+
+    push = latest_finished(queue, GATE, pushes, api)
+    if push and behind(push):
+        # The device run may already be the watermark if it finished first.
+        # Override only that specific attempt, never a later verified review.
+        if release and release["id"] > push["id"]:
+            push = dict(push, newer_than=run_order(record(release)))
+        previous = queue["open"][0] if queue["open"] and not queue.get("check") else None
+        discover(queue, GATE, [push], api)
+        if (release and previous and push.get("newer_than") == run_order(previous)
+                and queue["open"][0]["id"] == push["id"] and not queue.get("late_release")):
+            # The interrupted device review still needs inspection below.
+            queue["seen"] = [item for item in queue["seen"] if item != key(release)]
+    if release and queue["open"]:
+        current = next((r for r in pushes if r["event"] == "push" and r["id"] == queue["open"][0]["id"]), None)
+        if current and behind(current):
+            discover_late_release(queue, release, api)
+            return []
+    return deployments
+
+
+def discover_late_release(queue, release, api):
     # A WebKit failure can arrive before an older deployment finishes on
     # devices. Preserve the push watermark and inspect the latest device
     # evidence independently. It cannot verify the newer push.
-    if not queue["open"] or queue.get("late_release"):
-        return
-    current = queue["open"][0]
-    if not any(r["event"] == "push" and r["id"] == current["id"] for r in pushes):
-        return
-    release = latest_finished(queue, GATE, deployments, api)
-    if not release or release["id"] >= current["id"] or key(release) in queue["seen"]:
+    if queue.get("late_release") or key(release) in queue["seen"]:
         return
     if gate_result(api, release, include_advisories=True) == "success":
         queue["seen"].append(key(release))
@@ -190,7 +215,8 @@ def is_newer(queue, run):
     # Keep the watermark after verification, so an older run from a second
     # source cannot reopen work when the current slot has been cleared.
     previous = queue.get("latest_review", next(iter(queue["open"]), None))
-    return previous is None or run_order(record(run)) > run_order(previous)
+    return (previous is None or run_order(record(run)) > run_order(previous)
+            or run.get("newer_than") == run_order(previous))
 
 
 def enqueue(queue, run):
@@ -577,25 +603,17 @@ def tick(workspace, state, api, *, poll_only=False):
         try:
             runs = sorted((audit_run(workflow, r) for r in recent(api, workflow, 1)),
                           key=lambda r: r["id"], reverse=True)
-            audits = []
+            audits, pushes = [], runs
             if workflow == GATE:
                 audits = sorted(recent(api, RELEASE, 2), key=lambda r: r["id"], reverse=True)
-                deployments = list(release_runs(audits))
-                candidates = sorted(runs + deployments, key=lambda run: run["id"], reverse=True)
-                runs = deployments
-            else:
-                candidates = runs
-            discover(q, workflow, candidates, api)
-            if workflow == GATE:
-                # A green push may have no deployed screenshots yet.
-                discover(q, workflow, runs, api)
+                runs = gate_evidence(q, pushes, list(release_runs(audits)), workspace, api)
+            discover(q, workflow, runs, api)
             verifying = q.get("check")
             verify(q, workflow, runs, workspace, api)
             if verifying and not q.get("check"):
                 discover(q, workflow, runs, api)
             if workflow == GATE:
-                discover_late_release(q, candidates, runs, api)
-                discover_benchmark(q, candidates, audits)
+                discover_benchmark(q, pushes, audits)
             q.pop("error", None)
             if q["open"] and not q.get("check") and q.get("due", 0) <= time.time():
                 ready.append(workflow)
