@@ -1766,11 +1766,11 @@ test('Daily Challenge lets players learn and practice before reserving the ranke
   const stage=page.getByTestId('walkthrough-stage');
   await button('Walkthrough').click().then(()=>stage.locator('svg').first().waitFor());
   await expect(stage).toBeVisible();
-  // Wide boards extend below the dialog fold. Visit the caption and
-  // navigation before exiting so a clipped footer cannot go unnoticed.
+  await expect(page.getByTestId('walkthrough-text')).toBeInViewport({ratio:1});
+  // The opening rule is above the board. Wide boards extend below the
+  // dialog fold, so scroll down to the navigation after checking the rule.
   const next=page.getByTestId('walkthrough-next');
   await showFully(next);
-  await expect(page.getByTestId('walkthrough-text')).toBeInViewport({ratio:1});
   await expect(next).toBeEnabled();
   await next.click().then(()=>expectPaintedMarks(page,0,stage));
   // Caption first: the explanation is read on the pre-move position.
