@@ -74,6 +74,39 @@ async function expectFullyVisible(locator){
         const result=await page.evaluate(i=>globalThis.pairedShow(i),index);
         if(result.key!==key||result.failure)errors.push(result);
         try{
+          if(key==='platform-edge-download'||key==='platform-edge-stakes'){
+            const solo=page.getByTestId('game-detail-solo-computer');
+            await expect(solo).toHaveText('Single player · Play against the computer');
+            await expectFullyVisible(solo);
+            const invite=page.getByTestId('play-online').getByRole('button',{name:'Invite your friends to play',exact:true});
+            await expect(invite).toBeEnabled();
+            await expectFullyVisible(invite);
+          }
+          if(key.startsWith('platform-edge-stakes+Invite your friends to play')){
+            const dialog=page.getByRole('dialog',{name:'Multiplayer',exact:true});
+            const button=name=>dialog.getByRole('button',{name,exact:true});
+            for(const name of ['Close dialog','Match options','Create invite']){
+              await expect(button(name)).toBeEnabled();
+              await expectFullyVisible(button(name));
+            }
+            const paid=key.includes('+5 ✦');
+            const timed=key.endsWith('+3 min');
+            await expect(button('Match options')).toHaveAttribute('aria-expanded',String(key.includes('+Match options')));
+            const entry=paid?'5 tokens per person':'Free match';
+            const clock=timed?'180 seconds per turn':'No clock';
+            await expectFullyVisible(dialog.getByText(entry+' · '+clock,{exact:true}));
+            if(timed){
+              // The bank scrolls below the phone overview. The browser journey
+              // scrolls it into view separately, leaving this capture at the top.
+              const bank=dialog.getByRole('textbox',{name:'Time bank per player in seconds',exact:true});
+              await expect(bank).toBeEditable();
+              await expectFullyVisible(dialog.getByRole('textbox',{name:'Ready window in seconds',exact:true}));
+              if(size!=='phone')await expectFullyVisible(bank);
+            }
+            if(key.endsWith('+Create invite')){
+              await expectFullyVisible(dialog.getByText('Not enough tokens to create a match.',{exact:true}));
+            }
+          }
           if(key==='platform-edge-stakes'){
             const random=page.getByTestId('play-random');
             const hint=random.getByText('Find opponents rated 1500–1599 in this game.',{exact:true});

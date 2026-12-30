@@ -3,7 +3,7 @@ import React,{useEffect,useState} from 'react';
 import {Dimensions,Keyboard,Platform,ScrollView,View,StatusBar} from 'react-native';
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
 import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context';
-import {activate,activateMatchCheckboxes,buttonBusy,buttonReady,delay,dismissReviewDialogs,nativeInput,registered,waitForDialogs} from './controls';
+import {activate,activateMatchCheckboxes,buttonBusy,buttonReady,buttonSelected,delay,dismissReviewDialogs,nativeInput,registered,waitForDialogs} from './controls';
 import {colors} from './src/ui/components';
 import {CHAT_SPLIT_WIDTH} from './src/ui/ChatViewport';
 import {createCases} from './pairedCases';
@@ -554,15 +554,26 @@ export default function Paired(){
           if(command==='walkthrough-skip-explanation')await waitForStep(4);
           await delay(220);
           if(state==='platform-edge-stakes'&&command==='Invite your friends to play'){
-            await waitForLayout(()=>registered('Match options')&&registered('Create invite'),'invite setup');
+            await waitForLayout(()=>buttonReady('Match options')&&buttonReady('Create invite'),'invite setup');
             await waitForDialogs();
           }
           if(command==='Match options'){
-            await waitForLayout(()=>registered('5 ✦')&&registered('3 min'),'entry and clock choices');
+            await waitForLayout(()=>buttonReady('5 ✦')&&buttonReady('3 min')&&buttonSelected('No clock'),
+              'entry and clock choices');
+          }
+          if(state==='platform-edge-stakes'&&command==='5 ✦'){
+            await waitForLayout(()=>buttonSelected('5 ✦')&&buttonSelected('No clock')&&buttonReady('Create invite'),
+              'five-token invite without a clock');
+          }
+          if(state==='platform-edge-stakes'&&command==='3 min'){
+            await waitForLayout(()=>buttonSelected('5 ✦')&&buttonSelected('3 min')&&!buttonSelected('No clock')&&
+              registered(inviteReady.label,'300')&&registered(inviteBank.label,'600')&&buttonReady('Create invite'),
+              'three-minute invite with the starting ready window and time bank');
           }
           if(command==='Create invite'){
-            await waitForLayout(()=>globalThis.reviewNotice==='Not enough tokens to create a match.',
-              'insufficient tokens notice');
+            await waitForLayout(()=>globalThis.reviewNotice==='Not enough tokens to create a match.'&&
+              buttonSelected('5 ✦')&&buttonSelected('No clock')&&buttonReady('Create invite'),
+              'insufficient tokens notice with the original options and enabled invite action');
           }
           if(state==='platform-edge-analytics'&&command==='Break down by*'){
             // UIKit can present the menu after its choices have registered.
