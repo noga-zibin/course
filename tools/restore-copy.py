@@ -44,7 +44,7 @@ def restore():
     # making every visitor download the entire game and site vocabulary.
     ui = ROOT / "frontends/portal/src/ui"
     login = "\n".join((ui / name).read_text() for name in (
-        "AccountDialog.tsx", "GoogleLogin.web.tsx", "PrivacyDialog.tsx",
+        "AccountDialog.tsx", "GoogleLogin.web.tsx", "SafariLogin.tsx", "PrivacyDialog.tsx",
         "pageLabels.ts", "components.tsx", "bugControl.ts",
     ))
     copy = {text: value for text, value in snapshot["copy"].items() if text in login}

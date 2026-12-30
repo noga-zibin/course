@@ -23,7 +23,8 @@ import {THEME_OPTIONS} from './theme';
 import Svg,{Path} from 'react-native-svg';
 import {text,useApp} from './context';
 import GoogleLogin from './GoogleLogin';
-import {checkLoginBuild} from '../platform/google-browser';
+import {checkLoginBuild, safariLoginDestination} from '../platform/google-browser';
+import SafariLogin from './SafariLogin';
 import {isIOSBrowser, unsupportedGoogleBrowser} from '../platform/google-identity';
 import {NotificationPreferences} from './Notifications';
 import {PrivacyDialog} from './PrivacyDialog';
@@ -419,6 +420,10 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
     }}/>}
   </>;
   const methodLabel=t('ui.auth.login_method','Continue with');
+  // Some embedded browsers identify as Safari. Keep the escape available
+  // independently of the provider list and Google's browser detection.
+  const safariDestination=Platform.OS==='web' && visible && !p.account && !enteringLogin && isIOSBrowser()
+    ? safariLoginDestination(new URL(window.location.href)) : undefined;
   const loginMethods = !enteringLogin&&<View style={providerGroup}>
     {googleButton || recovery || (awaitingConfig&&<LoadingSpinner color={colors.accent}/>)}
     {apple&&providerButton(apple)}
@@ -433,6 +438,7 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
       <Button compact secondary icon={<NavigationGlyph kind={more?'chevronUp':'chevronDown'} size={16}/>} expanded={more} label={copyText('More options')} onPress={()=>setMore(!more)}>{copyText('More options')}</Button>}
     {more&&secondaryProviders.map(providerButton)}
     {more&&phoneEnabled&&<Choices label={methodLabel} value="" options={[{value:'phone',label:t('ui.auth.phone','Phone number')}]} onChange={chooseMethod}/>}
+    {safariDestination&&<SafariLogin key={safariDestination} destination={safariDestination}/>}
   </View>;
   const loginsLabel=t('ui.auth.linked_logins','Linked logins');
   const accountStatus=linked.length?copyText('Verified account'):copyText('Guest account');
