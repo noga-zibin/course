@@ -204,6 +204,10 @@ def ios_frame(index, result):
     path=shots/f'{index:03}.png'
     for attempt in range(4):
         if attempt:
+            # Preserve the rejected framebuffer before simctl overwrites it.
+            # Only probe the same mounted screen, never replay its actions.
+            (shots/'diagnostics').mkdir(exist_ok=True)
+            path.replace(shots/'diagnostics'/f'prepaint-{index:03}-{attempt}.png')
             time.sleep(3)
             screenshot(f'{index:03}')
         image=Image.open(path)
@@ -224,7 +228,8 @@ def ios_frame(index, result):
         elif image.width in (1640,2752):
             top,bottom=24,40
         else:
-            return image
+            image.close()
+            raise MissingComparisonFrame(f'Unexpected iOS framebuffer width {image.width}')
         bar=image.crop((center-360,top,center+360,bottom)).convert('L')
         if sum(bar.histogram()[120:]) >= bar.width*bar.height//2:
             if attempt < 3:
@@ -310,11 +315,23 @@ def ios_frame(index, result):
                         image.close()
                         continue
                     result['failure']='iOS still showing previous frame'
+        # Checking after prefetch would unmount the screen before the
+        # compositor could present the action or replace the blank reset.
+        if not result.get('failure'):
+            try:
+                pending = ios_paint_error(keys[index], image)
+            except MissingComparisonFrame as exc:
+                result['failure'] = str(exc)
+            else:
+                if pending:
+                    if attempt < 3:
+                        print('Waiting for iOS paint', index, pending, flush=True)
+                        image.close()
+                        continue
+                    result['failure'] = pending
         if not result.get('failure'):
             last_preview = (index, preview)
-        # On shared simulators, once the frame is frozen and any
-        # banner has cleared, overlap ONLY the next render with PNG encoding
-        # and checks on this in-memory image. A restart clears both tickets.
+        # Overlap the next render only with encoding the verified image.
         if (os.getenv('SIMULATOR') and index+1 < len(keys) and
                 not result.get('failure') and result['key'] == keys[index]):
             request_ios(index+1)
@@ -348,28 +365,26 @@ def android_reward_failure(key):
                     return 'Claimed did not replace Claim in the same row'
 
 
-def incomplete_ios(index, result):
-    with ios_frame(index, result) as image:
-        from notice import PRE_ACTION, action_visible, stale_chat_frame
-        key = keys[index]
-        if key in PRE_ACTION:
-            with comparison_frame(PRE_ACTION[key]) as previous:
-                if not action_visible(key, previous, image):
-                    return True
-        if stale_chat_frame(keys[index], image):
-            return True
-        # Exclude the system clock, status bar and home indicator.
-        w,h = image.size
-        top = 185 if w == 1179 else 60
-        if keys[index].startswith('reader-'):
-            top = max(top,round(h*.16))
-        box = (0,top,w,h-70)
-        if keys[index].startswith(('build+What','build-failed+','build-queued+')):
-            # All three results must replace the initial loading view.
-            with comparison_frame('build-loading') as previous:
-                if image.crop(box).convert('RGB').tobytes()==previous.crop(box).convert('RGB').tobytes():
-                    return True
-        return not has_contrast(image, box)
+def ios_paint_error(key, image):
+    from notice import PRE_ACTION, action_visible, stale_chat_frame
+    if key in PRE_ACTION:
+        with comparison_frame(PRE_ACTION[key]) as previous:
+            if not action_visible(key, previous, image):
+                return 'Action has not replaced the initial view'
+    if stale_chat_frame(key, image):
+        return 'Expected screen content not painted'
+    # Exclude the system clock, status bar and home indicator.
+    w,h = image.size
+    top = 185 if w == 1179 else 60
+    if key.startswith('reader-'):
+        top = max(top,round(h*.16))
+    box = (0,top,w,h-70)
+    if key.startswith(('build+What','build-failed+','build-queued+')):
+        with comparison_frame('build-loading') as previous:
+            if image.crop(box).convert('RGB').tobytes()==previous.crop(box).convert('RGB').tobytes():
+                return 'Build still showing loading view'
+    if not has_contrast(image, box):
+        return 'Empty iOS client area'
 
 
 errors = []
@@ -380,65 +395,53 @@ try:
     for index,key in enumerate(keys):
         started = time.monotonic()
         waiting = capturing = 0
-        for attempt in range(3):
-            requested = time.monotonic()
-            if android:
-                subprocess.run(['adb','shell',f'echo -n {index} > {folder}/request.txt; chmod 644 {folder}/request.txt'],check=True)
-            else:
-                request_ios(index)
-            try:
-                result = wait_for('ticket',str(index),45 if android else 90)
-            except TimeoutError as exc:
-                waiting += time.monotonic() - requested
-                if android or recovered_timeout:
-                    raise
-                # Preserve the failure. Never label a stale screen with the
-                # requested name or lose every following independent case.
-                recovered_timeout = True
-                print(f'::error::{key}: {exc}', flush=True)
-                errors.append(dict(ticket=str(index),key=key,failure=str(exc)))
-                result = None
-                (shots/f'{index:03}.png').unlink(missing_ok=True)
-                (shots/'diagnostics').mkdir(exist_ok=True)
-                screenshot(f'diagnostics/timeout-{index:03}')
-                if index+1 < len(keys):
-                    restart_ios()
-                break
+        requested = time.monotonic()
+        if android:
+            subprocess.run(['adb','shell',f'echo -n {index} > {folder}/request.txt; chmod 644 {folder}/request.txt'],check=True)
+        else:
+            request_ios(index)
+        try:
+            result = wait_for('ticket',str(index),45 if android else 90)
+        except TimeoutError as exc:
             waiting += time.monotonic() - requested
-            if android:
-                check_android_focus()
-            ready = time.monotonic()
-            screenshot(f'{index:03}')
-            capturing += time.monotonic() - ready
-            if android:
-                if key in ('boards','platform-reactions'):
-                    result['failure']=result.get('failure') or wait_for_android_paint(index,key)
-                # A launcher dialog can arrive between focus and screencap.
-                # Keep the same checkpoint mounted until it has cleared.
+            if android or recovered_timeout:
+                raise
+            # Preserve the failure. Never label a stale screen with the
+            # requested name or lose every following independent case.
+            recovered_timeout = True
+            print(f'::error::{key}: {exc}', flush=True)
+            errors.append(dict(ticket=str(index),key=key,failure=str(exc)))
+            (shots/f'{index:03}.png').unlink(missing_ok=True)
+            (shots/'diagnostics').mkdir(exist_ok=True)
+            screenshot(f'diagnostics/timeout-{index:03}')
+            if index+1 < len(keys):
+                restart_ios()
+            timings.append((time.monotonic() - started, waiting, capturing, index))
+            continue
+        waiting += time.monotonic() - requested
+        if android:
+            check_android_focus()
+        ready = time.monotonic()
+        screenshot(f'{index:03}')
+        capturing += time.monotonic() - ready
+        if android:
+            if key in ('boards','platform-reactions'):
+                result['failure']=result.get('failure') or wait_for_android_paint(index,key)
+            # A launcher dialog can arrive between focus and screencap.
+            # Keep the same checkpoint mounted until it has cleared.
+            if check_android_focus():
+                screenshot(f'{index:03}')
                 if check_android_focus():
-                    screenshot(f'{index:03}')
-                    if check_android_focus():
-                        raise RuntimeError('Launcher repeatedly interrupted the same capture')
-                if key in ('ready','claimed'):
-                    result['failure']=result.get('failure') or android_reward_failure(key)
-                break
+                    raise RuntimeError('Launcher repeatedly interrupted the same capture')
+            if key in ('ready','claimed'):
+                result['failure']=result.get('failure') or android_reward_failure(key)
+        else:
             try:
-                if incomplete_ios(index,result):
-                    result['failure']=result.get('failure') or 'Empty or stale client area'
+                ios_frame(index, result).close()
             except MissingComparisonFrame as exc:
                 # Keep the failure and continue with independent checkpoints.
                 result['failure']='. '.join(filter(None, [result.get('failure'), str(exc)]))
-                break
-            # A React exception is evidence of a broken screen. Keep the
-            # original stack and image. A fresh app can only help a stale
-            # capture or readiness failure, not a rendering exception.
-            if result.get('renderFailed') or not result.get('failure') or attempt==2:
-                break
-            print('Retry in fresh app',index,result['failure'],flush=True)
-            restart_ios()
         timings.append((time.monotonic() - started, waiting, capturing, index))
-        if result is None:
-            continue
         print(index,key,result.get('failure') or 'OK',flush=True)
         if result['key']!=key:
             raise RuntimeError('Unexpected checkpoint for '+key)

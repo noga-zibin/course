@@ -1389,8 +1389,8 @@ def test_consecutive_ios_reference_frames_are_distinct():
             previous = current
 
 
-@pytest.mark.parametrize("case", ["banner", "render_error", "timeout", "inbox_timeout", "build_timeout",
-                                  "delayed_paint", "stuck_paint"])
+@pytest.mark.parametrize("case", ["banner", "render_error", "action_error", "timeout", "inbox_timeout", "build_timeout",
+                                  "delayed_paint", "stuck_paint", "blank", "delayed_filter", "stuck_filter"])
 def test_shared_ios_tickets_survive_banner_and_app_restart(tmp_path, monkeypatch, case):
     import runpy
     import subprocess
@@ -1407,12 +1407,14 @@ def test_shared_ios_tickets_survive_banner_and_app_restart(tmp_path, monkeypatch
         "inbox_timeout": ["alpha", "platform-chat-inbox", "platform-chat-roster", "beta"],
         "build_timeout": ["alpha", "build-loading", "build+What game do you want to make?=Draft", "beta"],
     }.get(case, ["alpha", "beta"])
+    if case.endswith("_filter"):
+        keys = ["contacts", "contacts+Clear selection", "contacts+Search contacts=Ada", "following"]
     (tmp_path / "cases.json").write_text(json.dumps({"sample": keys}))
     monkeypatch.chdir(tmp_path)
     monkeypatch.syspath_prepend(str(source))
     monkeypatch.setattr(sys, "argv", [str(script), "device", str(tmp_path)])
     monkeypatch.setenv("SIMULATOR", "device")
-    monkeypatch.setenv("SIZE", "phone")
+    monkeypatch.setenv("SIZE", "tablet" if case == "blank" else "phone")
     request = tmp_path / "request.txt"
     reply = tmp_path / "result.json"
     reply.write_text('{"ready":true}')
@@ -1433,6 +1435,8 @@ def test_shared_ios_tickets_survive_banner_and_app_restart(tmp_path, monkeypatch
                 return replaced
             if case == "render_error" and ticket == "0":
                 result.update(renderFailed=True, failure="React exception")
+            if case == "action_error" and ticket == "0":
+                result.update(failure="Missing control")
             reply.write_text(json.dumps(result))
         return replaced
 
@@ -1446,17 +1450,27 @@ def test_shared_ios_tickets_survive_banner_and_app_restart(tmp_path, monkeypatch
                 Image.new("RGB", (1179, 420)).save(command[-1])
                 return
             shots.append(ticket)
-            # The first frame is obstructed. Its replacement is stale and
-            # causes a restart after the next ticket has already been issued.
-            image = Image.new("RGB", (1179, 420), "white" if not timeout and not paint and len(shots) == 1 else "black")
-            if paint:
+            # A banner clears to a blank reset before the client paints.
+            banner = case in ("banner", "render_error") and len(shots) == 1
+            width = 1640 if case == "blank" else 1179
+            image = Image.new("RGB", (width, 420), "white" if banner else "black")
+            if case == "blank":
+                # The iPad status bar alone cannot prove that the client painted.
+                image.putpixel((20, 20), (255, 255, 255))
+            if case.endswith("_filter"):
+                # The first search frame shows the unfiltered list. It is
+                # different from the immediately preceding cleared selection.
+                stale = ticket == "2" and (case == "stuck_filter" or shots.count("2") == 1)
+                x = 0 if stale else 150 * int(ticket)
+                image.paste("white", (x, 220, x+100, 300))
+            elif paint:
                 # The status bar changes before the app. A one-pixel
                 # difference in the app must still count as a new frame.
                 image.putpixel((20, 20), (len(shots), 0, 0))
                 image.putpixel((200, 220), (255, 255, 255))
                 if case == "delayed_paint" and len(shots) >= 3:
                     image.putpixel((201, 220), (1, 0, 0))
-            elif timeout or len(shots) > 2:
+            elif timeout or ticket != "0" or case == "action_error" or (case == "banner" and len(shots) > 2):
                 image.putpixel((200+int(shots[-1]), 220), (255, 255, 255))
             image.save(command[-1])
         else:
@@ -1472,6 +1486,31 @@ def test_shared_ios_tickets_survive_banner_and_app_restart(tmp_path, monkeypatch
 
     monkeypatch.setattr(time, "monotonic", lambda: now)
     monkeypatch.setattr(time, "sleep", advance)
+    diagnostics = tmp_path / "shots/diagnostics"
+    if case.endswith("_filter"):
+        if case == "stuck_filter":
+            with pytest.raises(SystemExit, match="1 failed checkpoints"):
+                runpy.run_path(str(script), run_name="__main__")
+            errors = json.loads((tmp_path / "shots/errors.json").read_text())
+            assert [(e["key"], e["failure"]) for e in errors] == [
+                (keys[2], "Action has not replaced the initial view")]
+            assert shots.count("2") == 4
+        else:
+            runpy.run_path(str(script), run_name="__main__")
+            assert shots.count("2") == 2
+        assert tickets == ["0", "1", "2", "3"]
+        assert shots[-1] == "3"
+        assert (diagnostics / "prepaint-002-1.png").read_bytes() == (tmp_path / "shots/000.png").read_bytes()
+        return
+    if case in ("blank", "action_error"):
+        with pytest.raises(SystemExit, match="1 failed checkpoints"):
+            runpy.run_path(str(script), run_name="__main__")
+        assert tickets == ["0", "1"]
+        assert shots == ["0"] * (4 if case == "blank" else 1) + ["1"]
+        errors = json.loads((tmp_path / "shots/errors.json").read_text())
+        reason = "Empty iOS client area" if case == "blank" else "Missing control"
+        assert [(e["key"], e["failure"]) for e in errors] == [("alpha", reason)]
+        return
     if case == "delayed_paint":
         runpy.run_path(str(script), run_name="__main__")
         assert tickets == ["0", "1"] and shots == ["0", "1", "1"]
@@ -1479,6 +1518,7 @@ def test_shared_ios_tickets_survive_banner_and_app_restart(tmp_path, monkeypatch
     if case == "stuck_paint":
         with pytest.raises(SystemExit, match="1 failed checkpoints"):
             runpy.run_path(str(script), run_name="__main__")
+        assert tickets == ["0", "1"] and shots == ["0"] + ["1"] * 4
         errors = json.loads((tmp_path / "shots/errors.json").read_text())
         assert [(e["key"], e["failure"]) for e in errors] == [("beta", "iOS still showing previous frame")]
         return
@@ -1505,9 +1545,11 @@ def test_shared_ios_tickets_survive_banner_and_app_restart(tmp_path, monkeypatch
         return
     runpy.run_path(str(script), run_name="__main__")
     assert shots == ["0", "0", "0", "1"]
-    assert tickets == ["0", "1", "0", "1"]
+    assert tickets == ["0", "1"]
+    for attempt, shade in [(1, 255), (2, 0)]:
+        with Image.open(diagnostics / f"prepaint-000-{attempt}.png") as rejected:
+            assert rejected.getextrema() == ((shade, shade),) * 3
     assert json.loads((tmp_path / "shots/errors.json").read_text()) == []
-    diagnostics = tmp_path / "shots/diagnostics"
     keyboard_receipts = json.loads((diagnostics / "invite-keyboard.json").read_text())
     assert keyboard_receipts == {ticket: {"ticket": ticket, "keyboard": {"height": 300}}
                                  for ticket in keyboard_tickets}
