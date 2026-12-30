@@ -240,3 +240,15 @@ test('selection drags use the selected scene and preserve ordinary move targets'
   assert.equal(selectionPickup(selectionSources(spec,scene,config),'token'),undefined);
   assert.deepEqual(events(),[{type:'drop',id:'token',piece_id:'token',target_id:'land'}]);
 });
+
+test('shared square IDs distinguish captures from other origins and lift the top of a stack',()=>{
+  const config={sources:['sq-'],artwork:['disc-'],destinations:['sq-']};
+  const square=(id:string,x:number,aria_label:string)=>({id,board:'board',position:{x,y:45},aria_label});
+  const scene:Scene={pieces:[45,35].map((y,index)=>({
+    id:'disc-'+index,type:'token',board:'board',position:{x:30,y},actions:[],
+  })),targets:[square('sq-a',30,'Pick'),square('sq-b',90,'Pick'),square('sq-c',150,'Inspect')]};
+  const source=selectionPickup(selectionSources(spec,scene,config),undefined,'sq-a')!;
+  assert.deepEqual(source,{tap:'sq-a',artwork:'disc-1'});
+  const selected={targets:[...scene.targets!.slice(0,2),square('sq-c',150,'Capture')]};
+  assert.deepEqual(selectionDestinations(spec,selected,config,source,scene).map(t=>t.id),['sq-c']);
+});

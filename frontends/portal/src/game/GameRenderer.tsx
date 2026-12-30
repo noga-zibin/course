@@ -149,6 +149,7 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
   const sceneRef = useRef<Scene>({}), queue = useRef(Promise.resolve());
   const pendingSubmission = useRef<number | null>(null);
   const movePulses = useRef<{moveCount:number;pieces:Map<string,string>}|null>(null);
+  const turnScene=useRef<Scene>({});
   const lastTap=useRef<string|undefined>(undefined);
   const lastResponse = useRef<PresentationResult | null>(null);
   const lastTimelineKey = useRef<string | undefined>(undefined);
@@ -276,7 +277,7 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
     return()=>window.removeEventListener('keydown',cancel,true);
   },[]);
 
-  const apply = useCallback(async (input: StateMessage | {type:'ui_event';event:UIEvent;state_changed:StateMessage|null}, atRevision: number, stateChange: boolean, queuedAt?:number, localOnly = false, initialLocal=local.current) => {
+  const apply = useCallback(async (input: StateMessage | {type:'ui_event';event:UIEvent;state_changed:StateMessage|null}, atRevision: number, stateChange: boolean, queuedAt?:number, localOnly = false, initialLocal:Json=local.current) => {
     const started=performance.now();
     const prepared = await runPreparedPresentation(spec,input,initialLocal,()=>
       alive.current && atRevision === revision.current,report);
@@ -371,6 +372,7 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
     local.current = result.local_state === undefined ? null : copy(result.local_state);
     const revisionChanged=renderedRevision.current!==atRevision;
     renderedRevision.current=atRevision;
+    if(stateChange&&boardPresentation?.dragSelection)turnScene.current=next;
     lastTap.current=input.type==='ui_event'&&input.event.type==='tap'?input.event.id:undefined;
     lastResponse.current=result;
     const inferGroups=Boolean(animate && !explicit && animations===null && groupScene && previous);
@@ -635,12 +637,13 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
       eventAllowed(sceneRef.current,event,message,sent.current);
     if(!dragSelection||!message||!current())return;
     const options=(scene:Scene,initialLocal:Json)=>({
-      current,scene,initialLocal,targets:selectionDestinations(spec,scene,dragSelection,source),
+      current,scene,initialLocal,targets:selectionDestinations(spec,scene,dragSelection,source,turnScene.current),
     });
     if(lastTap.current===source.tap){
       const selected=options(sceneRef.current,local.current);
       if(selected.targets.length)return selected;
     }
+    // Failed speculative evaluation leaves the ordinary actions available.
     const prepared=await runPreparedPresentation(spec,{type:'ui_event',event,state_changed:message},
       local.current,current,()=>{});
     if(!prepared||!current()||prepared.result.make_move!==undefined)return;
@@ -1026,7 +1029,7 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
   };
   const webProps: Record<string, unknown>=Platform.OS==='web'?{onKeyDown:keyboard}:{};
 
-  const canvasWebStyle=Platform.OS==='web'&&(sources?.length||fullscreen||framed||camera.zoom>1)?{...styles.canvas,touchAction:'none'}:undefined;
+  const canvasWebStyle=Platform.OS==='web'&&(fullscreen||framed||camera.zoom>1)?{...styles.canvas,touchAction:'none'}:undefined;
   const svgFrame={width:'100%' as const,height:'100%' as const,preserveAspectRatio:fill?'none':undefined,
     viewBox:`${view.x} ${view.y} ${view.width} ${view.height}`};
   const nativeLayers=Platform.OS==='ios'||Platform.OS==='android';
@@ -1044,6 +1047,7 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
     ...(previewTarget&&!boardInput.heldId?renderPreview(previewTarget):[]),
     boardInput.destinationHints,
     ...visibleTargets.map(target=><TargetGraphic key={`target:${target.id}`} target={target} spec={spec}
+      dragSource={sources?.some(source=>source.tap===target.id)}
       enabled={active&&(!targetSource?.move_targets?.length||targetSource.move_targets.includes(target.id))}
       selected={preview===target.id||drag?.target===target.id} onPress={pressTarget}/>),
     ...(display.scene.labels||[]).map(label=>{
@@ -1218,7 +1222,7 @@ const PieceGraphic=memo(function PieceGraphic({piece,previous,spec,animate,feedb
   </G>;
 });
 
-const TargetGraphic=memo(function TargetGraphic({target,spec,enabled,selected,onPress}:{target:Target;spec:GameSpec;enabled:boolean;selected:boolean;onPress?:(target:Target)=>void}) {
+const TargetGraphic=memo(function TargetGraphic({target,spec,enabled,selected,onPress,dragSource}:{dragSource?:boolean;target:Target;spec:GameSpec;enabled:boolean;selected:boolean;onPress?:(target:Target)=>void}) {
   const point=position(spec,target),box=targetBox(spec,target),art=!!target.asset,board=point.board,shape=targetShape(spec,target);
   const label=target.label&&!art?playerText(target.label):'';
   // Grid labels are centered in their cells. Split at the nearest word
@@ -1240,7 +1244,7 @@ const TargetGraphic=memo(function TargetGraphic({target,spec,enabled,selected,on
   // virtual-node bounds misplace a translated group under a scaled viewBox;
   // its reported Cell 1 rectangle can otherwise physically hit Cell 4.
   // Keep the browser focus outline inside cells at the clipped SVG edge.
-  const focusStyle:Record<string,unknown>=Platform.OS==='web'?{style:{outlineOffset:-3}}:{};
+  const focusStyle:Record<string,unknown>=Platform.OS==='web'?{style:{outlineOffset:-3,...(dragSource?{touchAction:'none'}:{})}}:{};
   return <G opacity={enabled?selected?1:.72:.18} {...focusStyle}
     accessible={!!onPress} accessibilityRole={onPress?'button':undefined} pointerEvents={onPress?undefined:'none'}
     accessibilityLabel={onPress?playerText(target.aria_label||target.label||copyText("Destination {v0}",{v0:target.id})):undefined}

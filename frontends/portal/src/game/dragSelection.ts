@@ -1,6 +1,6 @@
 import {pieceActions, position} from './validation';
 import {pieceGeometry, targetContains, targetGeometry, validEvent} from './interactions';
-import type {GameSpec, Piece, Scene, UIEvent} from './types';
+import type {GameSpec, Scene, UIEvent} from './types';
 
 /** Match display opt-in. Prefixes refer to authored IDs, never to move fields. */
 export type DragSelection = {sources:string[]; artwork?:string[]; destinations?:string[]};
@@ -17,18 +17,14 @@ export function selectionSources(spec:GameSpec,scene:Scene,config?:DragSelection
     if(matches(p.id,config.sources)&&pieceActions(p).includes('tap'))
       sources.push({tap:p.id,artwork:p.id});
   }
-  const artwork=pieces.filter(p=>matches(p.id,config.artwork));
+  // A single zone can span a stack. Lift the top painted piece in that
+  // zone, including when its center is offset from the stack's midpoint.
+  const artwork=pieces.filter(p=>matches(p.id,config.artwork))
+    .sort((a,b)=>(a.z??0)-(b.z??0)).reverse().map(piece=>({piece,at:position(spec,piece)}));
   if(artwork.length)for(const target of scene.targets??[]){
     if(!matches(target.id,config.sources))continue;
-    const center=position(spec,target);
-    let best:Piece|undefined,distance=Infinity;
-    for(const piece of artwork){
-      if(piece.board!==target.board)continue;
-      const point=position(spec,piece);
-      const gap=Math.hypot(point.x-center.x,point.y-center.y);
-      if(gap<distance&&targetContains(spec,target,point)){best=piece;distance=gap;}
-    }
-    if(best)sources.push({tap:target.id,artwork:best.id});
+    const top=artwork.find(({piece,at})=>piece.board===target.board&&targetContains(spec,target,at));
+    if(top)sources.push({tap:target.id,artwork:top.piece.id});
   }
   return sources;
 }
@@ -40,13 +36,22 @@ export function selectionPickup(sources:SelectionSource[]|undefined,piece?:strin
 
 /** Read only the selected scene's actions. A selection that enables a real
  * drop uses its own target list, even if other tap zones are also present. */
-export function selectionDestinations(spec:GameSpec,scene:Scene,config:DragSelection,source:SelectionSource){
+export function selectionDestinations(spec:GameSpec,scene:Scene,config:DragSelection,source:SelectionSource,unselected?:Scene){
   const moving=scene.pieces?.find(p=>p.id===source.artwork&&p.move_targets?.length);
   const targets=(scene.targets??[]).flatMap(target=>{
     const event:UIEvent=moving
       ? {type:'drop',id:moving.id,piece_id:moving.id,target_id:target.id}
       : {type:'tap',id:target.id};
-    if(moving?!moving.move_targets!.includes(target.id):!matches(target.id,config.destinations))return [];
+    if(!moving){
+      if(target.id===source.tap||!matches(target.id,config.destinations))return [];
+      // Some boards reuse one tap zone per square for both actions. Other
+      // unchanged origins aren't landings. A capture changes the action on
+      // an occupied square, which keeps its ID but gets a new label.
+      if(matches(target.id,config.sources)){
+        const old=unselected?.targets?.find(item=>item.id===target.id);
+        if(!unselected||old&&old.aria_label===target.aria_label&&old.label===target.label)return [];
+      }
+    }
     if(!validEvent(scene,event))return [];
     return [{...targetGeometry(spec,target),event}];
   });
