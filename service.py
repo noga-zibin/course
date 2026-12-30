@@ -250,6 +250,14 @@ class StorageUnavailableError(PlatformError):
     """A storage dependency needs recovery before this operation can proceed."""
 
 
+# Match String.trim() in Portal's playerLink. Python's default strip keeps
+# U+FEFF and removes extra controls such as U+0085.
+_PORTAL_TRIM_CHARS: Final = (
+    " \t\n\v\f\r\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007"
+    "\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+)
+
+
 # In-match reactions: the character emote a player may send during a match,
 # the cooldown between one player's sends in the same match, and how long a
 # reaction stays visible to the other players' match poll. Reactions are
@@ -7237,7 +7245,7 @@ class GamePlatform:
         edition = query.get("edition", [""])[0]
         if custom and re.fullmatch(r"[a-f0-9]{32}", edition) and getattr(self._store, "scalable", False):
             # Portal resolves promotion links to the promoted prize edition first.
-            group = query.get("facebook_group", [""])[0].strip()
+            group = query.get("facebook_group", [""])[0].strip(_PORTAL_TRIM_CHARS)
             if (not regular and query.get("utm_source", [""])[0] == "facebook"
                     and query.get("utm_campaign", [""])[0] == "tournament_promotion"
                     and 0 < len(group) <= 120 and not any(unicodedata.category(c) in {"Cc", "Cf"} for c in group)):

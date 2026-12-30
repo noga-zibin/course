@@ -430,8 +430,13 @@ def test_custom_tournament_notices_follow_the_linked_edition_when_tier_is_missin
 
         prize_link = edition_link("gift_card", "&tier=regular", 404)
         regular_link = edition_link("regular", "", 200)
-        promotion = regular_link + "&utm_source=facebook&utm_campaign=tournament_promotion&facebook_group=Players"
+        campaign = regular_link + "&utm_source=facebook&utm_campaign=tournament_promotion&facebook_group="
+        promotion = campaign + "Players"
+        # Portal trims a leading BOM, but rejects a group containing U+0085.
+        copied_promotion = campaign + "%EF%BB%BFPlayers"
+        invalid_group = campaign + "%C2%85Players"
         for url, channels in ((prize_link, ["webpush"]), (promotion, ["webpush"]),
+                              (copied_promotion, ["webpush"]), (invalid_group, ["expo", "webpush"]),
                               (regular_link, ["expo", "webpush"])):
             response = api.local.post("/admin/push/send", json={
                 "user_id": user, "title": "Tournament", "body": "Check in.", "url": url,
@@ -440,13 +445,14 @@ def test_custom_tournament_notices_follow_the_linked_edition_when_tier_is_missin
             assert sorted(message.subscription.delivery for message in notifier.messages) == channels
             notifier.messages.clear()
 
-        regular, promoted, prize = _feed(api, user)["items"]
-        assert [regular["url"], promoted["url"], prize["url"]] == [regular_link, promotion, prize_link]
+        items = _feed(api, user)["items"]
+        assert [item["url"] for item in items] == [regular_link, invalid_group, copied_promotion, promotion, prize_link]
+        regular, invalid, copied, promoted, prize = items
         inbox = "/users/me/notifications"
-        assert api.request("GET", inbox, as_user=user, headers=headers).json()["items"] == [regular]
+        assert api.request("GET", inbox, as_user=user, headers=headers).json()["items"] == [regular, invalid]
         cleared = api.request("POST", f"{inbox}/{regular['id']}/clear", as_user=user, headers=headers)
-        assert cleared.json() == [regular["id"]]
-        assert _feed(api, user)["items"] == [promoted, prize]
+        assert cleared.json() == [regular["id"], invalid["id"]]
+        assert _feed(api, user)["items"] == [copied, promoted, prize]
     finally:
         store.close()
 
