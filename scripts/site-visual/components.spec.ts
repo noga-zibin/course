@@ -27,8 +27,10 @@ for(const [state,text] of Object.entries({
       await reward.scrollIntoViewIfNeeded();
       await expect(reward).toBeInViewport({ratio:1});
       const play=page.getByTestId('daily-seed-play');
-      await play.scrollIntoViewIfNeeded();
+      // The tablet can fit the button exactly while cropping the card border.
+      await showFully(page.getByTestId('daily-seed-card'));
       await expect(play).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath('challenge-card-'+state+'.png')});
     }
     if(state==='error'){
       await expect(page.getByText('Streak milestones unavailable',{exact:true})).toBeVisible();

@@ -245,12 +245,17 @@ test('Build remembers approval across devices until withdrawn, separately for ea
   await expect(page.getByText(/this and future Build conversations/)).toBeVisible();
   await page.screenshot({path:info.outputPath('build-initial-consent.png')});
   await allow.click().then(()=>page.getByTestId('conversation-history').getByText('Show shorter move descriptions.',{exact:true}).waitFor());
+  await expect(page.getByTestId('conversation-history').getByText('Show shorter move descriptions.',{exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('build-approved-on-first-device.png')});
   const back=page.getByRole('button',{name:'Back to Build',exact:true});
   await back.click();
   const second=await browser.newContext({baseURL,viewport:page.viewportSize()!});
   const fresh=await second.newPage();
   await loginAs(fresh,alice);
-  await fresh.goto('/portal#build');
+  const previousRequest=fresh.getByText('Show shorter move descriptions.',{exact:true});
+  await fresh.goto('/portal#build').then(()=>previousRequest.waitFor());
+  await expect(previousRequest).toBeInViewport({ratio:1});
+  await fresh.screenshot({path:info.outputPath('build-history-on-second-device.png')});
   await fresh.getByRole('textbox',{name:'What game do you want to make?'}).fill('Use larger text on the board.');
   const history=fresh.getByTestId('conversation-history');
   await fresh.getByRole('button',{name:'Start conversation',exact:true}).click()
