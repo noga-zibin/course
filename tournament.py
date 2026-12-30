@@ -1358,7 +1358,7 @@ def personal_result(row, known_ids, winner_tokens, runner_up_tokens):
     return {
         "eliminated_round": eliminated_round(row["rounds"], known_ids),
         "personal_winner_tokens": (
-            winner_tokens if awarded and row.get("winner") in known_ids else None
+            winner_tokens if awarded and winner_tokens and row.get("winner") in known_ids else None
         ),
         "personal_runner_up_tokens": (
             runner_up_tokens if awarded and row.get("runner_up") in known_ids else None
