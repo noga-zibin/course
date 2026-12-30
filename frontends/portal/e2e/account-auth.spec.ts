@@ -1077,17 +1077,45 @@ test('iOS webview keeps Google hidden when login methods recover on refresh', as
   await info.attach('Recovered login',{body:await page.screenshot(),contentType:'image/png'});
 });
 
-test('an empty provider response allows an explicit retry without reloading the page', async ({page}) => {
-  await verifiedSignInFixtures(page, []);
-  let recovered = false;
-  await page.route('**/auth/config', route => recovered ? route.fallback() : route.fulfill({status:204}));
+async function missingLoginMethods(page:Page,manual:boolean) {
+  if (manual) await page.clock.install();
+  let recovering = false;
+  await page.route('**/auth/config', async route => {
+    // A refresh can already be in flight when the clock stops. It must
+    // still see the empty response until the actual Retry click.
+    const ready = recovering && (!manual || await page.evaluate(()=>Boolean((window as any).__loginRetryClicked)));
+    return ready ? route.fallback() : route.fulfill({status:204});
+  });
   const retry = page.getByRole('button',{name:'Retry',exact:true});
+  async function recover() {
+    if (!manual) {
+      recovering = true;
+      return;
+    }
+    await page.clock.pauseAt(new Date(Date.now()+1000));
+    await retry.evaluate(button=>button.addEventListener('click',()=>{
+      (window as any).__loginRetryClicked = true;
+    },{capture:true,once:true}));
+    recovering = true;
+    // Require a successful request before the next poll can run.
+    await Promise.all([
+      page.waitForResponse(response=>new URL(response.url()).pathname==='/auth/config' && response.status()===200),
+      retry.click(),
+    ]).finally(()=>page.clock.resume());
+  }
+  return {retry,recover};
+}
+
+test('an empty provider response allows an explicit retry without reloading the page', async ({page},info) => {
+  await verifiedSignInFixtures(page, []);
+  const {retry,recover} = await missingLoginMethods(page,true);
   await page.goto('/').then(()=>retry.waitFor({state:'visible'}));
   await expect(retry).toBeVisible();
-  recovered = true;
-  await retry.click();
+  await page.screenshot({path:info.outputPath('login-methods-unavailable.png')});
+  await recover();
   await expect(page.getByRole('button',{name:'Test Google sign-in'})).toBeVisible();
   await expect(retry).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('login-methods-recovered.png')});
 });
 
 test('iOS webview can copy a safe destination when Safari and clipboard access are blocked', async ({page},info) => {
@@ -1123,9 +1151,7 @@ for (const manual of [true,false]) test(`iOS webview with Safari identification 
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'userAgent', {value:'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1'});
   });
-  let recovered = false;
-  await page.route('**/auth/config', route => recovered ? route.fallback() : route.fulfill({status:204}));
-  const retry = page.getByRole('button',{name:'Retry',exact:true});
+  const {retry,recover} = await missingLoginMethods(page,manual);
   await page.goto('/').then(()=>retry.waitFor({state:'visible'}));
   await expect(retry).toBeInViewport({ratio:1});
   await expect(page.getByRole('link',{name:/Google/})).toHaveCount(0);
@@ -1133,10 +1159,10 @@ for (const manual of [true,false]) test(`iOS webview with Safari identification 
   await expect(page.getByRole('link',{name:'Open in Safari'})).toBeInViewport({ratio:1});
   await expect(page.getByRole('button',{name:'Copy link'})).toBeInViewport({ratio:1});
   await info.attach('Missing methods retry', {body:await page.screenshot(),contentType:'image/png'});
-  recovered = true;
-  if (manual) await retry.click();
+  await recover();
   await expect(page.getByRole('button',{name:'Test Google sign-in'})).toBeVisible({timeout:12000});
   await expect(retry).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('login-methods-recovered.png')});
 });
 
 const promotionPath = '/tournament/tic-tac-toe?utm_source=facebook&utm_medium=social&utm_campaign=tournament_promotion&facebook_group=Board+Games';
