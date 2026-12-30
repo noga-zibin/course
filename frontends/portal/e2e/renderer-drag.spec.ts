@@ -32,12 +32,14 @@ test('group artwork shares one keyboard action and reports authored selection',a
     return {local_state:{selected},scene:{pieces:[
       {id:'root',type:'cover',board:'board',position:{cell:'5'},actions:['tap'],aria_label:'Blue token',selected},
       {id:'badge',type:'token',board:'board',parent:'root',position:{x:0,y:0},actions:[],text:'5',z:2},
-      {id:'marker',type:'token',board:'board',position:{cell:'6'},actions:[],aria_label:'Start'}
+      {id:'marker',type:'token',board:'board',position:{cell:'6'},actions:[],aria_label:'Start'},
+      {id:'score',type:'token',board:'board',parent:'marker',position:{x:0,y:40},actions:[],text:'12 points'}
     ]}};
   }};`));
   const root=page.getByRole('button',{name:/Blue token/});
   await expect(root).toHaveAttribute('aria-pressed','false');
   await expect(page.getByRole('img',{name:'Start'})).not.toHaveAttribute('tabindex','0');
+  await expect(page.getByRole('img',{name:'12 points'})).toBeVisible();
   await expect(page.locator('svg g[role="button"][tabindex="0"]')).toHaveCount(1);
   await root.press('Enter');
   await expect(root).toHaveAttribute('aria-pressed','true');

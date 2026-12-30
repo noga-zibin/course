@@ -1204,7 +1204,7 @@ const PieceGraphic=memo(function PieceGraphic({piece,previous,spec,animate,feedb
   const accessibleName=`${playerText(pieceName(piece))}${enabled&&interactive?`: ${actions.map(pieceActionLabel).join(', ')}`:''}`;
   const toggle=interactive&&actions.length===1&&actions[0]==='tap' ? piece.selected : undefined;
   const accessibility:Record<string,unknown>=effect==='exit'||concealed||dragged?{accessible:false,accessibilityElementsHidden:true,importantForAccessibility:'no-hide-descendants','aria-hidden':true,testID:effect==='exit'?'history-ghost':dragged?'dragged-piece':'held-piece-origin',pointerEvents:'none'}:
-    piece.parent&&!piece.aria_label?{accessible:false,accessibilityElementsHidden:true,importantForAccessibility:'no-hide-descendants'}:
+    piece.parent&&actions.length>0&&!piece.aria_label?{accessible:false,accessibilityElementsHidden:true,importantForAccessibility:'no-hide-descendants'}:
     {accessible:true,accessibilityLabel:accessibleName,accessibilityRole:interactive?'button':'image',
       ...(Platform.OS==='web'&&toggle!==undefined?{'aria-pressed':toggle}:{}),
       accessibilityState:{disabled:!enabled,selected:toggle??!!selected},onPress:enabled&&interactive&&onPress?()=>onPress(piece):undefined};
