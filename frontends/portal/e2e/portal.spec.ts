@@ -1641,7 +1641,9 @@ test('two browser players share turns, a lost reply cannot duplicate a move, and
   const a=await account(request,'Shared Alice'),b=await account(request,'Shared Bob');
   const created=await game(request,`Shared cross-device ${Date.now()}`),headers={'X-User-Id':b.id,'X-User-Password':b.password};
   const response=await request.post('/matches',{headers,data:{game_id:created.id}});expect(response.ok()).toBeTruthy();const match=await response.json();
-  await loginAs(page,a);await page.goto('/portal#matches');
+  await loginAs(page,a);
+  const empty=page.getByText('Choose a game to start your first match, or enter an invite code above.',{exact:true});
+  await page.goto('/portal#matches').then(()=>expect(empty).toBeInViewport({ratio:1}));
   const partner=await browser.newContext({baseURL,viewport:page.viewportSize(),isMobile,hasTouch:isMobile});
   const bob=await partner.newPage();await loginAs(bob,b);await bob.goto(`/portal#match=${match.id}`)
     .then(()=>expect(bob.getByTestId('match-code')).toHaveText(match.invite_code));
@@ -1681,6 +1683,10 @@ test('two browser players share turns, a lost reply cannot duplicate a move, and
       expect(warning).toBeInViewport({ratio:1}),expect(reply).toBeEnabled({timeout:20000}),expectPaintedMarks(bob,1),
     ]));
     await expect(reply).toBeVisible();
+    // A single new mark can fall within the gallery's layout similarity limit.
+    // Keep the notice and each player's next playable turn as explicit checkpoints.
+    await page.screenshot({path:info.outputPath('shared-match-lost-reply.png')});
+    await bob.screenshot({path:info.outputPath('shared-match-one-mark.png')});
   }finally{release();}
   const second=page.getByRole('button',{name:'Cell 2',exact:true});
   await reply.click().then(async()=>{
@@ -1690,6 +1696,7 @@ test('two browser players share turns, a lost reply cannot duplicate a move, and
   await expect(second).toBeVisible({timeout:20000});
   expect(lost).toBe(true);
   await expect(warning).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('shared-match-two-marks.png')});
   const state=await request.get(`/matches/${match.id}`,{headers});expect((await state.json()).move_count).toBe(2);
   await page.context().setOffline(true);
   await second.click().then(()=>expect(page.getByTestId('history-status')).toHaveText('Saved locally · waiting to sync'));
@@ -1706,11 +1713,13 @@ test('two browser players share turns, a lost reply cannot duplicate a move, and
   await expect(fourth).toBeEnabled({timeout:20000}).then(()=>
     Promise.all([page,bob].map(player=>expectPaintedMarks(player,3))));
   await expect(fourth).toBeVisible();
+  await bob.screenshot({path:info.outputPath('shared-match-three-marks.png')});
   await fourth.click().then(async()=>{
     await expect(winning).toBeEnabled({timeout:20000});
     await Promise.all([page,bob].map(player=>expectPaintedMarks(player,4)));
   });
   await expect(winning).toBeVisible();
+  await page.screenshot({path:info.outputPath('shared-match-four-marks.png')});
   await winning.click().then(()=>Promise.all([page,bob].map(player=>
     expect(player.getByTestId('game-vote-card')).toBeInViewport({ratio:1,timeout:20000})
       .then(()=>expectPaintedMarks(player,5))

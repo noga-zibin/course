@@ -101,15 +101,18 @@ test('login providers keep a common icon column and centered labels when resized
   await page.route('**/auth/config', route => route.fulfill({json: {
     google_client_id: 'fixture-google-client', oauth_providers: ['discord', 'apple', 'github'],
   }}));
-  await page.goto('/');
   const login = page.getByRole('dialog', {name: 'Log in', exact: true});
   const google = login.getByRole('button', {name: 'Test Google sign-in'});
+  const apple = login.getByRole('button', {name: 'Continue with Apple'});
+  await page.goto('/').then(() => Promise.all([
+    expect(google).toBeInViewport({ratio: 1}),
+    apple.locator('img').evaluate((image: HTMLImageElement) => image.decode()),
+  ]));
   await expect(google).toHaveAttribute('data-text', 'continue_with');
   await expect(google).toHaveAttribute('data-logo-alignment', 'left');
   await page.getByRole('button',{name:'More options',exact:true}).click();
   for (const width of [390, 820]) {
     await page.setViewportSize({width, height: 800});
-    const apple = login.getByRole('button', {name: 'Continue with Apple'});
     await expect(apple).toBeVisible();
     const row = (await apple.boundingBox())!;
     expect(row.width).toBeLessThanOrEqual(Math.min(width, 400));
