@@ -86,6 +86,35 @@ async function expectFullyVisible(locator){
               await expectFullyVisible(play);
             }
           }
+          if(key==='menu'||key==='trusted'){
+            for(const [id,label] of [['streak','Challenges'],['leaderboard','Leaderboard'],['record','Achievements']]){
+              const row=page.getByTestId('header-'+id);
+              await expect(row).toHaveAccessibleName(label);
+              await expect(row).toBeEnabled();
+              await expectFullyVisible(row);
+            }
+          }
+          if(['guest','loading','offline','error','ready','claimed'].includes(key)){
+            const panel=page.getByTestId('daily-panel');
+            // These destinations moved to the drawer. The daily challenge
+            // still has its own Leaderboard action below the milestones.
+            await expect(panel).toBeVisible();
+            await expect(panel.getByRole('button',{name:/^(Achievements|Weekly leaderboard|Global · Leaderboard)$/})).toHaveCount(0);
+            const messages={
+              guest:['Log in to see your streak.'],
+              loading:['Loading…','Loading today’s challenge…'],
+              offline:['Offline'],
+              error:['Daily progress unavailable','Streak milestones unavailable','Challenge unavailable'],
+            };
+            for(const message of messages[key]||[]){
+              await expectFullyVisible(panel.getByText(message,{exact:true}));
+            }
+            if(key==='guest'||key==='error'){
+              const action=panel.getByRole('button',{name:key==='guest'?'Log in':'Try again',exact:true});
+              await expect(action).toBeEnabled();
+              await expectFullyVisible(action);
+            }
+          }
           if(key==='ready'||key==='claimed'){
             const claim=page.getByRole('button',{name:'Claim',exact:true});
             if(key==='ready'){
@@ -96,6 +125,30 @@ async function expectFullyVisible(locator){
               await expectFullyVisible(page.getByText('Claimed',{exact:true}));
             }
             await expectFullyVisible(page.getByTestId('daily-seed-play'));
+            await expectFullyVisible(page.getByTestId('daily-seed-card').getByRole('button',{name:'Leaderboard',exact:true}));
+          }
+          if(key==='record'||key==='record-failed'){
+            await expect(page.getByTestId('page-title')).toHaveText('Achievements');
+            const action=key==='record'?page.getByTestId('achievement-play'):page.getByRole('button',{name:'Try again',exact:true});
+            await expect(action).toHaveAccessibleName(key==='record'?'Play':'Try again');
+            await expect(action).toBeEnabled();
+            await expectFullyVisible(action);
+            if(key==='record-failed')await expectFullyVisible(page.getByText('Record unavailable',{exact:true}));
+          }
+          if(key==='platform-edge-visitor'||key==='platform-edge-records'){
+            const sections=page.getByTestId('page-content');
+            await expect(sections.getByTestId('page-title')).toHaveText(['Achievements','Leaderboard']);
+            const weekly=sections.last().getByRole('button',{name:'Leaderboard: Weekly',exact:true});
+            await expect(weekly).toHaveAttribute('aria-pressed','true');
+            await expectFullyVisible(weekly);
+            if(key==='platform-edge-visitor'){
+              await expectFullyVisible(sections.first().getByRole('button',{name:'Log in',exact:true}));
+              await expectFullyVisible(sections.last().getByText('No points yet this week.',{exact:true}));
+            }else{
+              for(const section of [sections.first(),sections.last()]){
+                await expectFullyVisible(section.getByText('Loading…',{exact:true}));
+              }
+            }
           }
           if(key.startsWith('leaders')){
             const selected=key==='leaders+Friends'?'Friends':'Global';

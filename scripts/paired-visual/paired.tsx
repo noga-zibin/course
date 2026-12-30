@@ -354,7 +354,11 @@ export default function Paired(){
           await activate('Phone number');
           await waitForLayout(()=>buttonReady('Choose phone country or region'),'phone login form');
         }
-        if(state==='guest')await waitForLayout(()=>registered('Log in'),'guest daily panel');
+        if(state==='guest')await waitForLayout(()=>buttonReady('Log in'),'guest daily panel');
+        if(key==='menu'||key==='trusted'){
+          await waitForLayout(()=>['streak','leaderboard','record'].every(id=>drawerRows.has(id)),
+            'separate Challenges, Leaderboard and Achievements rows');
+        }
         if(key==='trusted'&&Platform.OS==='ios'){
           await waitForLayout(()=>drawerRows.has('approvals')&&drawerRows.has('analytics'),
             'trusted drawer actions');
@@ -368,12 +372,12 @@ export default function Paired(){
         if(rewardScroll){
           // Inline missions can push both milestone states below the fold.
           // Wait for the final challenge row to lay out before scrolling.
-          await waitForLayout(()=>rewardScroll.ref.current&&dailyChallengeLayout&&buttonReady('daily-seed-play')&&
+          await waitForLayout(()=>rewardScroll.ref.current&&dailyChallengeLayout&&buttonReady('daily-seed-play')&&buttonReady('Leaderboard')&&
             buttonReady('daily-mission-play')&&(state==='ready'?buttonReady('Claim'):!registered('Claim'))&&
             claimed===(state==='claimed'),'daily missions, milestone and challenge controls');
           await rewardScroll.reveal();
         }
-        if(state==='error')await waitForLayout(()=>registered('Try again'),'unavailable challenge');
+        if(state==='error')await waitForLayout(()=>buttonReady('Try again'),'unavailable challenge');
         if(state==='build-error')await waitForLayout(
           ()=>globalThis.reviewNotice==='History unavailable'&&buttonReady('Try again'),
           'Build history error and enabled retry');
@@ -383,10 +387,14 @@ export default function Paired(){
           ()=>globalThis.reviewNotice==='Could not load analytics.'&&registered('Try again'),'analytics failure and retry');
         if(state==='platform-edge-download')await waitForLayout(
           ()=>registered('game-detail-walkthrough')&&registered('Play against the computer'),'offline game controls');
+        if(state==='platform-edge-visitor')await waitForLayout(
+          ()=>buttonReady('Log in')&&emptyBoards.has('weekly'),'guest achievements and empty weekly standings');
         if(state==='record'){
-          await waitForLayout(()=>['first-match','first-win','five-wins'].every(id=>
-            badges.has(id)&&registered('pass-tier-'+id)),'earned, claimable and locked badges');
+          await waitForLayout(()=>buttonReady('achievement-play')&&['first-match','first-win','five-wins'].every(id=>
+            badges.has(id)&&buttonReady('pass-tier-'+id)),'achievement Play and earned, claimable and locked badges');
         }
+        if(state==='record-failed')await waitForLayout(
+          ()=>globalThis.reviewNotice==='Record unavailable'&&buttonReady('Try again'),'record error and retry');
         if(state==='platform-saved-record'){
           await waitForLayout(()=>history&&globalThis.visualRecordPending&&registered('Load more matches'),
             'pending finished match page and Load more action');
