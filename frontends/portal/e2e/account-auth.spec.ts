@@ -1312,7 +1312,10 @@ test('iOS webview Safari starts Google before the login bundle and uses one down
   const button=page.getByRole('button',{name:'Test Google sign-in',exact:true});
   try{
     await page.goto('/portal',{waitUntil:'commit'});
-    await page.waitForFunction(()=>performance.getEntriesByName('fixture-google-loaded').length===1,undefined,{timeout:5000});
+    // WebKit can pause animation frames while the entry bundle is held.
+    // Check script execution independently of the first paint.
+    await page.waitForFunction(()=>performance.getEntriesByName('fixture-google-loaded').length===1,
+      undefined,{polling:50,timeout:5000});
     await expect.poll(()=>fontDownloads).toBe(1);
     expect(await page.getByRole('dialog').count()).toBe(0);
     release();
