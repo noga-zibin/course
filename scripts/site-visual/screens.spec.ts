@@ -693,7 +693,7 @@ test('avatar picker loads distinct artwork, saves a choice and shows it after re
   }
 });
 
-test('store details, favorites and the pass fallback for an equipped reward',async({page,request})=>{
+test('store details, favorites and the pass fallback for an equipped reward',async({page,request},info)=>{
   await loginAs(page,await createUser(request,uniqueName('Pass owner')));
   const id='avatar-animal-bat';
   const tier={id:'three-wins',name:'Win three games',target:3,progress:3,done:true,claimed:false,
@@ -723,9 +723,12 @@ test('store details, favorites and the pass fallback for an equipped reward',asy
   }
   await earn.scrollIntoViewIfNeeded();
   await expect(save).toBeInViewport({ratio:1});
+  // The two favorite labels can otherwise collapse into one gallery layout.
+  await page.screenshot({path:info.outputPath('store-favorite-ready.png')});
   await save.click();
   await expect(dialog.getByRole('button',{name:'Remove favorite',exact:true})).toBeInViewport({ratio:1});
   await expect(earn).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('store-favorite-saved.png')});
   await earn.click();
   const pass=page.getByTestId('store-pass-three-wins');
   await pass.scrollIntoViewIfNeeded();
@@ -733,6 +736,7 @@ test('store details, favorites and the pass fallback for an equipped reward',asy
   await expect(reward).toBeEnabled();
   await expect(reward).toBeInViewport({ratio:1});
   await expect(pass.getByText(/Already owned. Collect its token value/)).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('store-owned-reward-fallback.png')});
 });
 
 test('analytics recovers from service failure and shows empty and warming states',async({page,request},info)=>{
