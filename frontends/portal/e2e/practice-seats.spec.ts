@@ -102,8 +102,11 @@ test('an authored live match action fits in the menu without resizing the board'
       "controls:[{id:'advance',kind:'button',label:'Advance'}]",
     )}};
   await page.route(url=>/^\/games\/practice-seat-fixture(?:\/versions\/1)?$/.test(url.pathname),route=>route.fulfill({json:game}));
-  await page.goto('/portal#game=practice-seat-fixture');
+  const heading=page.getByRole('heading',{name:game.name,exact:true});
+  await page.goto('/portal#game=practice-seat-fixture').then(()=>expect(heading).toBeInViewport({ratio:1}));
   const start=page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true});
+  await expect(start).toBeEnabled();
+  await page.screenshot({path:info.outputPath('live-match-action-details.png')});
   await showFully(start);
   await start.click();
   await capturePassAndPlaySetup(page,info.outputPath('live-match-action-setup.png'));
