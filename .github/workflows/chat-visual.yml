@@ -8,7 +8,7 @@ on:
         type: boolean
         default: true
       web_only:
-        description: Check all three WebKit sizes before deployment
+        description: Capture browser screenshots without native devices
         type: boolean
         default: false
       bundle_only:
@@ -341,7 +341,7 @@ jobs:
         run: echo "::warning::Visual check failed in $GITHUB_JOB. Inspect the logs and capture artifacts."
 
   review:
-    if: always() && !inputs.web_only && !inputs.bundle_only && !inputs.matched_sizes && (needs.bundle.result == 'success' || inputs.review_run != '')
+    if: always() && !inputs.bundle_only && !inputs.matched_sizes && (needs.bundle.result == 'success' || inputs.review_run != '')
     name: Compare chat screenshots from run ${{ inputs.review_run || github.run_id }}
     needs: [bundle, device, web]
     runs-on: ubuntu-latest
@@ -381,7 +381,7 @@ jobs:
       - name: Install Pillow
         run: python3 -m pip install 'Pillow>=12,<13'
       - name: Compare chat captures
-        run: python3 scripts/chat-visual/compare.py captures review | tee -a "$GITHUB_STEP_SUMMARY"
+        run: python3 scripts/chat-visual/compare.py captures review ${{ inputs.web_only && '--web-only' || '' }} | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
       - uses: actions/upload-artifact@v4
         if: always()

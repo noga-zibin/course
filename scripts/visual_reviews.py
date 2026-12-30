@@ -95,8 +95,10 @@ def audit_run(workflow, run):
     return run
 
 
-def scheduled_audit(run):
-    return run["event"] == "schedule" or run.get("daily_chat", False)
+def full_audit(workflow, run):
+    # Old scheduled website audits may still be under review during rollout.
+    return (run["event"] == "schedule" or run.get("daily_chat", False)
+            or (workflow == SITE and run["event"] == "push"))
 
 
 def latest_finished(queue, workflow, runs, api):
@@ -108,7 +110,7 @@ def latest_finished(queue, workflow, runs, api):
         if workflow == GATE:
             if not run.get("post_release") and run["event"] != "push":
                 continue
-        elif not scheduled_audit(run):
+        elif not full_audit(workflow, run):
             continue
         if run["conclusion"] == "cancelled":
             if not run.get("post_release"):
@@ -151,6 +153,11 @@ def discover(queue, workflow, runs, api):
             queue["latest_review"] = record(run)
     elif run["conclusion"] == "success":
         queue["latest_success"] = record(run)
+        if workflow == SITE and run["event"] == "push" and queue["open"]:
+            # A later clean run can verify a fix, but don't replace the
+            # failed gallery before the reviewer has seen it.
+            queue["seen"].append(k)
+            return
         if queue["open"]:
             if not queue.get("check"):
                 enqueue(queue, run)
@@ -226,6 +233,12 @@ def is_newer(queue, run):
 def enqueue(queue, run):
     k = key(run)
     if k not in queue["seen"] and is_newer(queue, run):
+        if queue["open"]:
+            previous = queue["open"][0]
+            if previous.get("event") == "push" and not queue.get("check"):
+                queue.setdefault("earlier_web", []).append(previous)
+            if previous.get("event") == "workflow_dispatch" and run["event"] == "push":
+                queue["requires_devices"] = True
         item = record(run)
         queue["seen"].append(k)
         queue["latest_review"] = item
@@ -285,9 +298,8 @@ def verify(queue, workflow, runs, workspace, api):
                    for item in queue["open"]):
                 run = None
     else:
-        # Let the next complete daily audit verify the fix. Manual smoke
-        # runs cannot certify full coverage. Honor legacy dispatches that
-        # were already submitted before the monitor switched to schedules.
+        # Only full audits can verify a fix. Keep legacy verification
+        # dispatches separate from manual diagnostics.
         token = check.get("token")
         tracked = check.get("run")
         if tracked:
@@ -296,7 +308,7 @@ def verify(queue, workflow, runs, workspace, api):
             if run is None:
                 run = api(f"actions/runs/{tracked['id']}/attempts/{tracked['attempt']}")
             run = audit_run(workflow, run)
-            if scheduled_audit(run) and run["conclusion"] == "cancelled":
+            if full_audit(workflow, run) and run["conclusion"] == "cancelled":
                 # A cancelled audit has no replacement evidence for the open review.
                 check.pop("run")
                 return
@@ -305,10 +317,18 @@ def verify(queue, workflow, runs, workspace, api):
                         and r["display_title"] == "Visual verification " + token), None)
             if run is None:
                 for candidate in runs:
-                    if (not scheduled_audit(candidate)
-                            or datetime.fromisoformat(candidate["created_at"]).timestamp() < check["started"]):
+                    if not full_audit(workflow, candidate):
                         continue
-                    # Only the first attempt ran the entire scheduled audit together.
+                    if candidate["event"] == "push":
+                        # The fixing push usually predates the worker's report.
+                        # Never let a stream of pending pushes hide completed evidence.
+                        if (candidate["status"] != "completed" or candidate["id"] <= queue["open"][0]["id"]
+                                or candidate["conclusion"] == "cancelled"
+                                or not includes(workspace, target, candidate["head_sha"])):
+                            continue
+                    elif datetime.fromisoformat(candidate["created_at"]).timestamp() < check["started"]:
+                        continue
+                    # Only the first attempt ran the entire audit together.
                     if candidate["run_attempt"] > 1:
                         candidate = audit_run(workflow, api(f"actions/runs/{candidate['id']}/attempts/1"))
                     if candidate["conclusion"] != "cancelled":
@@ -347,7 +367,7 @@ def verify(queue, workflow, runs, workspace, api):
     if key(run) not in queue["seen"]:
         queue["seen"].append(key(run))
     queue["open"] = []
-    for field in ("notice", "session", "report", "failures", "due"):
+    for field in ("notice", "session", "report", "failures", "due", "requires_devices"):
         queue.pop(field, None)
 
 
@@ -382,6 +402,10 @@ def accept_result(queue, result, checkout):
             queue["last_device_review"] = late
         queue["check"] = {"revision": revision, "count": len(queue["open"]),
                           "ready": status == "verify", "started": time.time()}
+        if late:
+            queue["requires_devices"] = True
+        if queue.get("earlier_web"):
+            queue["last_web_review"] = queue.pop("earlier_web")
     queue["report"] = result
     queue.pop("session", None)
     queue.pop("notice", None)
@@ -421,6 +445,9 @@ def reviewer(folder, queue, workflow, workspace):
                  notice=queue.get('notice', ''),
                  last_check=json.dumps(queue.get('last_check')),
                  journal=folder / 'progress.md')
+    if queue.get("earlier_web"):
+        prompt += "\nAlso investigate differences in these earlier web runs, oldest first. Record each in the journal:\n"
+        prompt += "\n".join(url(item) + " " + item["sha"] for item in queue["earlier_web"])
     if "benchmark" in current:
         prompt += (
             f"\nThe current run is a diagnostic benchmark for blocked CI run {current['id']} "
@@ -443,7 +470,8 @@ def reviewer(folder, queue, workflow, workspace):
         "the current approved references. Use the last verified review as historical "
         "context when useful: " + (url(baseline) if baseline else "none recorded") + ". "
         "Carry forward unresolved findings only if relevant to the current captures. "
-        "Skip other superseded attempts, and do not infer a pass for any missing captures."
+        "Investigate every listed web difference even if a newer run passed. "
+        "Skip unlisted attempts, and do not infer a pass for any missing captures."
     )
     log = folder / f"worker-{int(time.time())}.log"
     args = ["codex", "-a", "never", "exec", "-s", "danger-full-access"]
@@ -495,11 +523,13 @@ def summary(root, queues):
         if q.get("error"):
             lines.append("Monitor error — " + q["error"])
         if q.get("latest_success"):
-            lines.append("Latest successful scheduled audit " + url(q["latest_success"]))
+            lines.append("Latest successful full audit " + url(q["latest_success"]))
         if q["open"]:
             status = "Verifying" if q.get("check") else "Reviewing" if q.get("working") else "Pending"
             lines.append(f"{status} · latest screenshot review")
             lines.append(url(q["open"][0]))
+            for item in q.get("earlier_web", []):
+                lines.append("Additional web review " + url(item))
             if "benchmark" in q["open"][0]:
                 lines.append("Diagnostic screenshots " + url(q["open"][0]["benchmark"]))
             if q.get("late_release"):
@@ -510,7 +540,8 @@ def summary(root, queues):
             if check and check.get("run"):
                 lines.append("Verification " + url(check["run"]) + " " + str(check.get("result") or check["run"]["result"]))
             elif q.get("check") and workflow != GATE:
-                lines.append("Waiting for the next scheduled full audit.")
+                lines.append("Waiting for a complete website check on main." if workflow == SITE
+                             else "Waiting for the next scheduled full audit.")
         else:
             lines.append("No open reviews.")
         reports = [entry for entry in q["history"] if entry["time"] > time.time() - 86400]
@@ -591,6 +622,35 @@ def discover_benchmark(queue, candidates, audits):
         return
 
 
+def intervening_pushes(queue, workflow, runs, api):
+    # During long reviews multiple runs can finish between polls. Inspect
+    # intervening pushes in order before normal discovery handles the latest.
+    finished = [r for r in runs if r["event"] == "push" and r["status"] == "completed"
+                and r["conclusion"] != "cancelled"]
+    if not finished:
+        return
+    latest = finished[0]["id"]
+    previous = queue.get("last_web_push", latest)
+    for run in reversed(finished[1:]):
+        if run["id"] > previous:
+            discover(queue, workflow, [run], api)
+    queue["last_web_push"] = max(latest, previous)
+
+
+def gate_verification(queue, pushes, devices):
+    # A clean web gate can verify a web-only repair immediately. Native
+    # findings still require the full device matrix.
+    check = queue.get("check")
+    if not check or queue.get("requires_devices") or not queue["open"]:
+        return devices
+    current = queue["open"][0]
+    if current.get("event") != "push" or queue.get("late_release"):
+        return devices
+    completed = [r for r in pushes if r["event"] == "push" and r["id"] > current["id"]
+                 and r["status"] == "completed" and r["conclusion"] != "cancelled"]
+    return completed + devices
+
+
 def tick(workspace, state, api, *, poll_only=False):
     root = state / "reviews"
     queues, ready = {}, []
@@ -608,12 +668,15 @@ def tick(workspace, state, api, *, poll_only=False):
             runs = sorted((audit_run(workflow, r) for r in recent(api, workflow, 1)),
                           key=lambda r: r["id"], reverse=True)
             audits, pushes = [], runs
+            if workflow in (SITE, GATE):
+                intervening_pushes(q, workflow, pushes, api)
             if workflow == GATE:
                 audits = sorted(recent(api, RELEASE, 2), key=lambda r: r["id"], reverse=True)
                 runs = gate_evidence(q, pushes, list(release_runs(audits)), workspace, api)
             discover(q, workflow, runs, api)
             verifying = q.get("check")
-            verify(q, workflow, runs, workspace, api)
+            evidence = gate_verification(q, pushes, runs) if workflow == GATE else runs
+            verify(q, workflow, evidence, workspace, api)
             if verifying and not q.get("check"):
                 discover(q, workflow, runs, api)
             if workflow == GATE:

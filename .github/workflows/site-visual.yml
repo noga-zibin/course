@@ -1,8 +1,8 @@
 name: Website screenshot coverage
 run-name: ${{ inputs.verification_id && format('Visual verification {0}', inputs.verification_id) || 'Website screenshot coverage' }}
 on:
-  schedule:
-    - cron: '23 11 * * *'
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       verification_id:
@@ -22,6 +22,15 @@ concurrency:
   group: website-visual-${{ github.ref }}-${{ inputs.focus || 'all' }}
   cancel-in-progress: false
 jobs:
+  # The standalone chat references include Chromium phone and laptop views
+  # outside the required three-size WebKit deployment checks.
+  chat-web:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/chat-visual.yml
+    with:
+      web_only: true
+      matched_sizes: false
+
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -7,6 +7,7 @@ from video_controls import has_decoded_bars, has_video_timeline
 
 inputs = Path(sys.argv[1])
 out = Path(sys.argv[2])
+web_only = '--web-only' in sys.argv[3:]
 approved = Path(__file__).parent / 'approved'
 stages = ['01-history','02-keyboard','03-sent','04-preview','05-photo','06-video',
           '07-audio','08-long','09-scroll','10-emoji']
@@ -175,13 +176,13 @@ for device in devices:
         row_width = 720 if device=='laptop' else 440 if device=='ipad' else 360
         images=[]
         for stage in labels:
-            for web in ([True] if device=='laptop' else [False,True]):
+            for web in ([True] if web_only or device=='laptop' else [False,True]):
                 image=capture(device,stage,web)
                 if image:
                     images.append((stage+(' web' if web else ' native'),image))
         if not images:
             continue
-        cols=2 if device=='laptop' else 4
+        cols=2 if web_only or device=='laptop' else 4
         height=max(im.height for _,im in images)+32
         sheet=Image.new('RGB',(cols*(row_width+5),height*((len(images)+cols-1)//cols)), '#dee4ef')
         draw=ImageDraw.Draw(sheet)
@@ -191,10 +192,10 @@ for device in devices:
             sheet.paste(im,(x,y+26))
         sheet.save(out/(device+'-'+group+'.jpg'),quality=92)
 
-for old in approved.glob('*.png'):
+for old in approved.glob('web-*.png' if web_only else '*.png'):
     if old.name not in sizes and old.name not in missing:
         missing.append(old.name)
-for device in ('iphone', 'ipad'):
+for device in (() if web_only else ('iphone', 'ipad')):
     name = f'{device}-06-video-controls.png'
     frames = list((inputs / f'chat-{device}').rglob('06-video-controls.png'))
     if len(frames) != 1:

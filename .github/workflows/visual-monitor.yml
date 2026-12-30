@@ -16,6 +16,8 @@ on:
       - .github/workflows/post-release-visuals.yml
       - .github/workflows/paired-visual.yml
       - .github/workflows/chat-visual.yml
+      - .github/workflows/site-visual.yml
+      - scripts/chat-visual/compare.py
 permissions:
   contents: read
 jobs:
@@ -29,7 +31,7 @@ jobs:
       - run: pip install pytest requests PyJWT Pillow
       - run: python scripts/check-ci-health.py --help
       - run: python -m pytest --noconftest tests/test_visual_reviews.py tests/test_ci_health_testflight.py -q
-      - name: Verify daily screenshot scheduling and build selection
+      - name: Verify continuous web and daily native screenshot checks
         run: |
           python -m pytest --noconftest tests/test_visual_expectations.py -q \
-            -k 'web_comparisons_gate or visual_build_prefers or daily_native_pin or native_input_mismatch'
+            -k 'web_comparisons_gate or standalone_browser_chat or visual_build_prefers or daily_native_pin or native_input_mismatch'

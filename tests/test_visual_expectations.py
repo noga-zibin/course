@@ -1683,3 +1683,23 @@ fi
                             cwd=tmp_path, env=env, capture_output=True, text=True)
     assert (result.returncode == 0) == accepted, result.stderr
     assert result.stdout.strip() == ("123" if accepted else "")
+
+
+def test_standalone_browser_chat_checks_all_browser_references_without_native_inputs(tmp_path):
+    import subprocess
+    import sys
+
+    website = (ROOT / ".github/workflows/site-visual.yml").read_text()
+    assert "  push:\n    branches: [main]" in website and "  schedule:" not in website
+    chat = website.split("\n  chat-web:\n")[1].split("\n  build:\n")[0]
+    assert "web_only: true" in chat and "matched_sizes: false" in chat
+    assert "uses: ./.github/workflows/chat-visual.yml" in chat
+    source = ROOT / "scripts/chat-visual"
+    # Empty evidence should report every browser frame and no simulator-only requirements.
+    result = subprocess.run([sys.executable, source / "compare.py", tmp_path, tmp_path / "report", "--web-only"],
+                            text=True, capture_output=True)
+    assert result.returncode == 1
+    report = json.loads((tmp_path / "report/review.json").read_text())
+    expected = {path.name for path in (source / "approved").glob("web-*.png")}
+    assert len(expected) >= 52 and set(report["missing"]) == expected
+    assert not report["problems"]

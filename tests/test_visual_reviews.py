@@ -622,3 +622,63 @@ def test_device_verification_can_wait_for_tomorrows_build(review, tmp_path, monk
     monkeypatch.setattr(review.time, "time", lambda: 31 * 3600)
     review.verify(q, review.GATE, [], tmp_path, None)
     assert "check" not in q and "No eligible CI run" in q["notice"]
+
+
+def test_continuous_site_review_retains_uninspected_failures_across_clean_pushes(review, tmp_path, monkeypatch):
+    monkeypatch.setattr(review, "fetch_objects", Mock())
+    monkeypatch.setattr(review, "includes", lambda _, source, head: source == head)
+    runs = [run(1, "push", "success")]
+
+    def api(path, **kwargs):
+        return {"workflow_runs": runs if review.SITE in path else []}
+
+    def poll():
+        review.tick(tmp_path, tmp_path, api, poll_only=True)
+        return json.loads((tmp_path / "reviews/site-visual/queue.json").read_text())
+
+    assert not poll()["open"]
+    runs[:0] = [run(5, "workflow_dispatch", "success"), run(4, "push", "success"),
+                run(3, "push"), run(2, "push")]
+    q = poll()
+    assert [item["id"] for item in q["earlier_web"]] == [2]
+    assert [item["id"] for item in q["open"]] == [3]
+    assert q["latest_success"]["id"] == 4
+    assert poll()["earlier_web"] == q["earlier_web"]
+
+    fixed = "b" * 40
+    monkeypatch.setattr(review, "git", Mock(side_effect=["", fixed, ""]))
+    monkeypatch.setattr(review, "includes", lambda *args: True)
+    review.accept_result(q, dict(status="verify", bugs="two changed galleries", fixes="fixed",
+                                 open="", revision=fixed), tmp_path)
+    review.save(tmp_path / "reviews/site-visual", q)
+    monkeypatch.setattr(review, "includes", lambda _, source, head: source == head)
+    assert poll()["check"]["revision"] == fixed
+    runs[:0] = [run(8, "push", None), run(7, "push", "cancelled"),
+                run(6, "push", "success", head_sha=fixed, created_at="1970-01-01T00:00:00Z")]
+    verified = poll()
+    assert not verified["open"] and verified["history"][0]["check"]["run"]["id"] == 6
+
+
+@pytest.mark.parametrize("native", [True, False])
+def test_only_a_web_review_can_be_verified_by_the_next_web_gate(review, tmp_path, monkeypatch, native):
+    monkeypatch.setattr(review, "fetch_objects", Mock())
+    monkeypatch.setattr(review, "includes", lambda *args: True)
+    folder = tmp_path / "reviews/ci"
+    folder.mkdir(parents=True)
+    source = run(1, "workflow_dispatch" if native else "push")
+    review.save(folder, pending(review, source=source))
+    # A newer push still in progress must not hide an already completed gate.
+    runs = [run(3, "push", None), run(2, "push", "success")]
+
+    def api(path, **kwargs):
+        if path.endswith("/jobs"):
+            return {"jobs": [{"name": "Visual expectations", "conclusion": "success"}]}
+        return {"workflow_runs": runs if review.GATE in path else []}
+
+    monkeypatch.setattr(review.time, "time", lambda: 60)
+    review.tick(tmp_path, tmp_path, api, poll_only=True)
+    state = json.loads((folder / "queue.json").read_text())
+    if native:
+        assert state["check"] and state["open"] and not state["history"]
+    else:
+        assert not state["open"] and state["history"][0]["check"]["run"]["id"] == 2
