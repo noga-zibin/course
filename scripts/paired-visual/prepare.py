@@ -411,7 +411,9 @@ data=path.read_text()
 rank='<Copy style={s.rank}>{index + 1}'
 empty='if (data.entries.length === 0) return <Copy muted'
 assert data.count(rank)==data.count(empty)==1
-data=data.replace(empty,empty+' onLayout={globalThis.reviewEmptyBoard(scope)}')
+# Loading and empty have the same dimensions. Mount a new Text to observe
+# the empty result even when no resize would trigger the layout callback.
+data=data.replace(empty,empty+' key={scope} onLayout={globalThis.reviewEmptyBoard(scope)}')
 path.write_text(data.replace(rank, '''<Copy style={s.rank}
   onLayout={globalThis.reviewRank(scope+'-'+metric,index,entry.user_id)}>{index + 1}'''))
 

@@ -223,9 +223,9 @@ def test_query_leaderboard_orders_before_limiting_and_includes_old_scores():
         assert [row["user_id"] for row in api.ok("GET", "/leaderboard")["entries"]] == ids
         friends = api.ok("GET", "/leaderboard", as_user=caller, params={"scope": "friends"})
         assert [row["user_id"] for row in friends["entries"]] == [caller]
-        store.put_user(replace(api.platform.get_user(caller), friend_ids=frozenset({"p000"})))
+        store.put_user(replace(api.platform.get_user(caller), friend_ids=frozenset({"p001", "p000"})))
         friends = api.ok("GET", "/leaderboard", as_user=caller, params={"scope": "friends"})
-        assert [row["user_id"] for row in friends["entries"]] == [caller, "p000"]
+        assert [row["user_id"] for row in friends["entries"]] == [caller, "p001"]  # p000 has no results
         tokens = api.ok("GET", "/leaderboard", params={"metric": "tokens"})
         assert [row["user_id"] for row in tokens["entries"]] == [f"p{i:03}" for i in range(20)]
         store.put_player_stats(PlayerStats(user_id="p000", wins=101))
