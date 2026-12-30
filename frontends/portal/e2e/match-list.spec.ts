@@ -27,7 +27,8 @@ test('the phone tournament reminder confirms check-in before the list refreshes'
   let checkedIn=false;
   let releaseRefresh!:()=>void;
   const refreshGate=new Promise<void>(resolve=>{releaseRefresh=resolve;});
-  await page.route('**/storage/capabilities',route=>route.fulfill({json:{personal_tournaments:true}}));
+  // Use the account catalog fixture instead of games created by other tests.
+  await page.route('**/storage/capabilities',route=>route.fulfill({json:{personal_tournaments:true,catalog_carousels:true,game_carousels:true}}));
   await page.route(url=>url.pathname==='/v2/users/me/tournaments',async route=>{
     if(checkedIn)await refreshGate;
     return route.fulfill({json:{active:[{...tournament,current_match:{...match,checked_in:checkedIn}}],
@@ -40,9 +41,12 @@ test('the phone tournament reminder confirms check-in before the list refreshes'
   });
   try{
     // The reminder can arrive while the Games catalog is still loading.
-    await page.goto('/portal').then(()=>page.getByTestId('daily-seed-play').waitFor());
     const reminder=page.getByTestId('tournament-reminder');
     const checkIn=reminder.getByRole('button',{name:'I’m ready',exact:true});
+    await page.goto('/portal')
+      .then(()=>page.getByTestId('daily-seed-play').waitFor())
+      .then(()=>waitForAccountCatalog(page))
+      .then(()=>checkIn.waitFor());
     await expect(checkIn).toBeInViewport({ratio:1});
     const deadline=reminder.getByText(/^Check in by /);
     await expect(deadline).toBeInViewport({ratio:1});
@@ -140,6 +144,9 @@ test('list Leave previews settlement before confirmation and finished Delete pre
   await page.goto('/portal#matches').then(()=>
     expect(row.getByRole('heading',{name:`${name} against ${beforeHost.display_name}`,exact:true})).toBeVisible());
   await frameCard(row);
+  // This account's only match requires an individual payout preview until it ends.
+  const select=page.getByRole('button',{name:'Select',exact:true});
+  await expect(select).toHaveCount(0);
   await page.screenshot({path:info.outputPath('opponent-names.png')});
   await expect(row.getByRole('button',{name:'Hide from list',exact:true})).toHaveCount(0);await expect(row.getByRole('button',{name:'Delete',exact:true})).toHaveCount(0);
   const mutations:string[]=[];page.on('request',request=>{if(new URL(request.url()).pathname.startsWith(`/matches/${match.id}`)&&!['GET','HEAD'].includes(request.method()))mutations.push(`${request.method()} ${new URL(request.url()).pathname}`);});
@@ -158,6 +165,7 @@ test('list Leave previews settlement before confirmation and finished Delete pre
   await page.getByRole('button',{name:'Preview leaving',exact:true}).click();const previewResponse=await secondPreview;expect(previewResponse.ok()).toBeTruthy();const preview=await previewResponse.json();
   await page.getByRole('button',{name:'Confirm leaving',exact:true}).click();await expect(row.getByRole('button',{name:'Delete',exact:true})).toBeVisible();await expect(row.getByRole('button',{name:'Leave',exact:true})).toHaveCount(0);
   await frameCard(row);
+  await expect(select).toBeEnabled();
   await page.screenshot({path:info.outputPath('left-match.png')});
   const finished=await matchDetail(request,match.id,guest);expect(finished.status).toBe('over');expect(finished.players.find((player:any)=>player.user_id===guest.id).active).toBe(false);
   const afterHost=await profile(request,host),afterGuest=await profile(request,guest);

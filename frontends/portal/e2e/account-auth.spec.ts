@@ -1090,7 +1090,7 @@ test('an empty provider response allows an explicit retry without reloading the 
   await expect(retry).toHaveCount(0);
 });
 
-test('iOS webview can copy a safe destination when Safari and clipboard access are blocked', async ({page}) => {
+test('iOS webview can copy a safe destination when Safari and clipboard access are blocked', async ({page},info) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator,'userAgent',{value:'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1 Dot/1.0'});
     Object.defineProperty(navigator,'clipboard',{value:{writeText:async()=>{throw new Error('Clipboard blocked');}}});
@@ -1099,15 +1099,22 @@ test('iOS webview can copy a safe destination when Safari and clipboard access a
     });
   });
   await page.route('**/auth/config',route=>route.fulfill({status:204}));
-  await page.goto('/portal?return_to=https%3A%2F%2Fexample.test&account_token=fixture');
   const login=page.getByRole('dialog',{name:'Log in',exact:true});
-  await expect(login.getByRole('button',{name:'Retry',exact:true})).toBeVisible();
+  const retry=login.getByRole('button',{name:'Retry',exact:true});
+  await page.goto('/portal?return_to=https%3A%2F%2Fexample.test&account_token=fixture')
+    .then(()=>expect(retry).toBeVisible());
   const destination=new URL('/portal',page.url()).href;
   const launch=login.getByRole('link',{name:'Open in Safari'});
   await expect(launch).toHaveAttribute('href',destination.startsWith('https:')?'x-safari-'+destination:destination);
+  const copy=login.getByRole('button',{name:'Copy link'});
+  await expect(launch).toBeInViewport({ratio:1});
+  await expect(copy).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('safari-recovery-options.png')});
   await launch.click();
-  await login.getByRole('button',{name:'Copy link'}).click();
-  await expect(login.getByRole('textbox',{name:'Page link'})).toHaveValue(destination);
+  const link=login.getByRole('textbox',{name:'Page link'});
+  await copy.click().then(()=>expect(link).toHaveValue(destination));
+  await expect(link).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('safari-manual-copy.png')});
 });
 
 for (const manual of [true,false]) test(`iOS webview with Safari identification recovers in place on ${manual?'retry':'background refresh'}`, async ({page},info) => {
@@ -1558,11 +1565,12 @@ test('iPhone Google sign-in returns to the same Portal URL and exchanges the tab
 test('relay delivery guidance appears only for an active Apple relay code request', async ({page}, info) => {
   await verifiedSignInFixtures(page, []);
   await page.route('**/auth/email/start', route => route.fulfill({json: {verification_id: 'fixture-verification'}}));
-  await page.goto('/');
   const login = page.getByRole('dialog', {name: 'Log in', exact: true});
   const emailOption = login.getByRole('button', {name: 'Continue with: Email', exact: true});
+  const google = login.getByRole('button',{name:'Test Google sign-in',exact:true});
+  await page.goto('/').then(()=>google.waitFor());
   await expect(emailOption).toBeInViewport({ratio:1});
-  await expect(login.getByRole('button',{name:'Test Google sign-in',exact:true})).toBeInViewport({ratio:1});
+  await expect(google).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('relay-login-options.png')});
   await emailOption.click();
   const email = login.getByRole('textbox', {name: 'Email', exact: true});
