@@ -1,5 +1,7 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {test,expect,type Locator,type Page} from '@playwright/test';
+import {readFileSync} from 'node:fs';
+import path from 'node:path';
 import copy from '../src/platform/ui-copy.json';
 import {capturePassAndPlaySetup,confirmPassAndPlay,expectPaintedMarks,createGame,createUser,createUserWithFixedAvatar,loginAs,selectDrawerItem,showFully,waitForStoreAvatars,waitForStoreFrames,stubEmptyInbox,uniqueName} from './helpers';
 
@@ -149,6 +151,19 @@ test('page headings match the drawer and share one toolbar',async({page,request}
     picture_url:'/static/avatars/shop/'+animal+'.png',
     user_id:'rank-'+i,display_name:'Player '+(i+1),wins:10-i,losses:i,draws:0,tokens_earned:50-i*5,
   }));
+  // The disposable server serves one portal icon for every known avatar.
+  // Replace only that exact placeholder with the portrait from df0eea396.
+  // Preserve HTTP failures and the website audit's own archived artwork.
+  const placeholder=readFileSync(path.resolve(__dirname,'../../../static/portal-icon-192.png'));
+  for(const {picture_url} of entries){
+    await page.route(picture_url,async route=>{
+      const response=await route.fetch();
+      if(response.ok()&&(await response.body()).equals(placeholder)){
+        return route.fulfill({path:path.join(__dirname,'fixtures/leaderboard',path.basename(picture_url))});
+      }
+      return route.fulfill({response});
+    });
+  }
   const weeklyEntries=entries.map((entry,i)=>({...entry,rank:i+1,points:8-i,you:i===1}));
   await page.route('**/leaderboards/weekly?*',route=>route.fulfill({json:{
     everyone:weeklyEntries,you:{rank:2,points:7},
@@ -195,6 +210,7 @@ test('page headings match the drawer and share one toolbar',async({page,request}
         await expect(weekly).toContainText('Your points this week: 7');
         const rows=weekly.getByTestId(/^weekly-rank-\d+$/);
         await expect(rows).toHaveCount(weeklyEntries.length);
+        const portraitsShown=new Set<string>();
         for(const [i,entry] of weeklyEntries.entries()){
           const row=rows.nth(i);
           await expect(row).toHaveAttribute('data-testid','weekly-rank-'+entry.rank);
@@ -202,8 +218,15 @@ test('page headings match the drawer and share one toolbar',async({page,request}
           await expect(row.getByText(String(entry.points),{exact:true})).toBeVisible();
           const picture=row.getByTestId('player-picture').locator('img');
           await expect(picture).toHaveAttribute('src',new URL(entry.picture_url,page.url()).href);
-          await picture.evaluate((image:HTMLImageElement)=>image.decode());
+          portraitsShown.add(await picture.evaluate(async(image:HTMLImageElement)=>{
+            await image.decode();
+            const canvas=document.createElement('canvas');
+            canvas.width=canvas.height=32;
+            canvas.getContext('2d')!.drawImage(image,0,0,32,32);
+            return canvas.toDataURL();
+          }));
         }
+        expect(portraitsShown.size).toBe(weeklyEntries.length);
         // The paired walkthrough switches to Global before taking its screenshot.
         const overview='weekly-standings.png';
         await info.attach(overview,{body:await page.screenshot({path:info.outputPath(overview)}),contentType:'image/png'});
