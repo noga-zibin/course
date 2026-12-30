@@ -252,6 +252,7 @@ CLOSURE_ASSESSMENT_ERROR = "Closure requires assessed changes"
 CLOSURE_ASSESSMENT_INSTRUCTIONS = agent.agent_text("feedback/closure")
 PUBLISHED_CLOSURE_ERROR = "A published fix requires live verification before closure"
 REPORTER_MESSAGE_ERROR = "Reporter message is required"
+IMPLEMENTATION_COMMIT_ERROR = "Unexpected implementation commit"
 BUILD_PREREQUISITE_TRACKING_INSTRUCTIONS = (
     "A source change that only restores the ability to Build or publish is a prerequisite. "
     "Record its revision and rollout check in the investigation. If no revision yet changes "
@@ -597,7 +598,7 @@ def verify_authority(result, policy):
     if result["scope"] not in ("routine", "game_change", "substantial", "player_experience_concern", "no_change"):
         raise ReviewResultError("Unknown change scope")
     if result["scope"] == "no_change" and result["commit"] and result["state"] != "verified":
-        raise ReviewResultError("Unexpected implementation commit")
+        raise ReviewResultError(IMPLEMENTATION_COMMIT_ERROR)
     approval_needed = (policy["authorization_declined"] or policy["authorization_pending"]
                        or (result["scope"] in ("player_experience_concern", "substantial")
                            and not (policy["explicitly_authorized"] or policy.get("preauthorized"))))
@@ -638,6 +639,16 @@ def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, imag
             "Keep the internal next step when verification remains pending. "
             "The message may stay empty for a valid acknowledgment, an update staying in "
             "pending_verification, or a scheduled follow-up staying in pending with an empty commit."
+        )
+    elif job["error"] == f"review: ReviewResultError: {IMPLEMENTATION_COMMIT_ERROR}":
+        prompt += (
+            " The worker rejected a no_change result carrying a commit outside the verified state. "
+            "Inspect the revision against the reported behavior. Record verification tooling in "
+            "the investigation. If there is no Git-backed behavior fix to track and checks remain, "
+            "use pending with an empty commit and an internal next check. If there is a published "
+            "behavior fix with checks remaining, use pending_verification with that fix revision "
+            "and the existing authorized implementation "
+            "scope. Do not change scope to bypass approval or claim verification to pass validation."
         )
     prompt += "\n\n" + RELEASE_VERIFICATION_INSTRUCTIONS
     contract = agent.PLATFORM_PROPOSAL_REPORT if security_review else agent.REPORT
