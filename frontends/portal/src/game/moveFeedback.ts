@@ -30,8 +30,12 @@ export function animateMoveScene(spec: GameSpec, before: Scene, after: Scene, mo
       if (piece.animation || piece.hidden || shape === 'group') return piece;
       if (shape === 'dice' && (!prior || prior.die_value !== piece.die_value || prior.rotation !== piece.rotation)) kind = 'roll';
       else if (shape === 'card' && prior && piece.face !== 'back' &&
-        (prior.face !== piece.face || prior.type !== piece.type)) kind = 'flip';
-      else if (!prior) kind = 'pulse';
+        (prior.face !== piece.face || prior.type !== piece.type)) {
+        // A slot can be reassigned while taps already target its new card.
+        // Show the replacement immediately, without a flip or fallback pulse.
+        if (prior.face !== 'back' && pieceShape(spec, prior) === 'card') return piece;
+        kind = 'flip';
+      } else if (!prior) kind = 'pulse';
       else if (!samePosition(prior, piece) || prior.rotation !== piece.rotation || prior.scale !== piece.scale || prior.type !== piece.type) kind = 'pulse';
       // Destination-based IDs can make a moving piece look newly placed.
       // Its authored travel already provides feedback for the accepted move.
