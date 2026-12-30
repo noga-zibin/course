@@ -99,7 +99,6 @@ export function DailyMissions({onBalanceChanged}: {onBalanceChanged: (balance: n
       <View testID="daily-bonus" style={[styles.bonus, daily.bonus.done && styles.bonusDone]}>
         <Copy style={{fontWeight: '700'}}>{`🎁 ${finished}/${daily.missions.length} · ${bonusLabel(daily, copyText)}`}</Copy>
       </View>
-      <Copy small muted>{copyText('Multiplayer finishes count after 4 total moves. Stay until the end to earn credit.')}</Copy>
       {social && <View testID="weekly-social" style={[styles.bonus, {gap: 6}, social.paid && styles.bonusDone]}>
         <Copy style={{fontWeight: '700'}}>{`🤝 ${copyText('Weekly social challenge')}`}</Copy>
         <Row style={{justifyContent: 'space-between', flexWrap: 'nowrap'}}>
@@ -110,10 +109,7 @@ export function DailyMissions({onBalanceChanged}: {onBalanceChanged: (balance: n
         <Copy small>{social.paid
           ? copyText('✅ You earned {count} tokens this week.', {count: social.reward})
           : copyText('Make a move with each friend to earn {count} tokens.', {count: social.reward})}</Copy>
-        <Copy small muted>{copyText('Resets Mondays at midnight UTC.')}</Copy>
       </View>}
-      <Copy small muted>{daily.rewards_eligible ? copyText('For tokens and weekly progress, everyone in the match must be signed in with Google, email or phone.')
-        : copyText('Log in with Google, email or phone to earn tokens and weekly progress.')}</Copy>
       {daily.lost_streak > 0 && <View testID="daily-revive" style={styles.lost}>
         <Copy style={{fontWeight: '700'}}>{reviveLabel(daily, copyText)}</Copy>
         <Row><Button compact disabled={!canRevive(daily) || pending || !p.network} onPress={() => buy('revive')}>
@@ -124,7 +120,6 @@ export function DailyMissions({onBalanceChanged}: {onBalanceChanged: (balance: n
         <Button compact secondary testID="daily-buy-freeze" disabled={!canBuyFreeze(daily) || pending || !p.network} onPress={() => buy('freeze')}>
           {copyText('Buy a freeze · {price} tokens', {price: daily.freeze_price})}</Button>
       </Row>
-      <Copy small muted>{copyText('A freeze covers one missed day, and you earn one every 7 days. Days change at midnight UTC.')}</Copy>
     </View>
   </>;
 }

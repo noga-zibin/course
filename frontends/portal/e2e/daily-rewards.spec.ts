@@ -146,6 +146,8 @@ test('the streak Play shortcut starts a real match and the next move counts', as
     await expect(panel.getByText(`0/${days} +${tokens} tokens`, {exact: true})).toBeVisible();
   }
   await expect(panel).not.toContainText('Silver frame');
+  await expect(panel.getByText(/Multiplayer finishes count|Resets Mondays|tokens and weekly progress|A freeze covers/i)).toHaveCount(0);
+  await expect(panel.getByTestId('daily-buy-freeze')).toBeVisible();
   await expect(panel.getByRole('heading', {name: 'Daily missions', exact: true})).toBeVisible();
   await expect(panel.getByRole('button', {name: /Daily missions/})).toHaveCount(0);
   await expect(panel.getByRole('button', {name: 'Achievements', exact: true})).toHaveCount(0);
