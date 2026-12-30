@@ -28,8 +28,8 @@ async function startBundledPassAndPlay(page:Page,setupPath?:string){
 test('Pass and play names can be edited before starting and survive a reload',async({page,request},info)=>{
   const owner=await account(request,'Alex');
   await loginAs(page,owner);
-  await page.goto('/portal#local');
   const pass=page.getByTestId('start-bundled-pass-and-play');
+  await page.goto('/portal#local').then(()=>expect(pass).toBeInViewport({ratio:1}));
   const setup=page.getByRole('dialog',{name:'Pass and play',exact:true});
   const first=setup.getByRole('textbox',{name:'Player 1',exact:true});
   const second=setup.getByRole('textbox',{name:'Player 2',exact:true});

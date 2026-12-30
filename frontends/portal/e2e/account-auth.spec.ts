@@ -37,9 +37,11 @@ test('the mobile login dialog can send a bug report while signed out', async ({p
   await verifiedSignInFixtures(page, []);
   await page.setViewportSize({width: 390, height: 700});
   await page.route('**/bug-reports', route => route.fulfill({status: 201, json: {id: 'login-report', status: 'open'}}));
-  await page.goto('/');
   const login = page.getByRole('dialog', {name: 'Log in', exact: true});
   const bug = login.getByRole('button', {name: 'Report a bug or request a feature', exact: true});
+  const google = login.getByRole('button', {name: 'Test Google sign-in', exact: true});
+  await page.goto('/').then(() => expect(google).toBeInViewport({ratio: 1}));
+  await expect(bug).toBeInViewport({ratio: 1});
   await expect(page.getByTestId('bug-report-button')).toHaveCount(1);
   await bug.click();
   const report = page.getByRole('dialog', {name: 'Report a bug or feature request', exact: true});
