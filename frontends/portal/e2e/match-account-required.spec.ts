@@ -98,10 +98,11 @@ test('a permanent community link resumes at the active match after guest login',
   const first=await (await joined).json();
   expect(first.target_player_count).toBe(2);
   expect(first.community_player_index).toEqual(expect.any(Number));
-  const yourTurn=first.turn_of_player_indices.includes(first.community_player_index);
+  expect([0,1]).toContain(first.community_player_index);
   const cell=page.getByRole('button',{name:'Cell 1',exact:true});
-  async function captureBoard(checkpoint:string){
-    await expect(turn.getByText(`Community match · You play as Player ${first.community_player_index+1}`,{exact:true})).toBeInViewport({ratio:1});
+  async function captureBoard(checkpoint:string,seat:number=first.community_player_index){
+    const yourTurn=first.turn_of_player_indices.includes(seat);
+    await expect(turn.getByText(`Community match · You play as Player ${seat+1}`,{exact:true})).toBeInViewport({ratio:1});
     await expect(turn.getByText(yourTurn?'Your turn':'Waiting for another player',{exact:true})).toBeInViewport({ratio:1});
     await expect(board).toBeInViewport({ratio:1});
     const cells=page.getByTestId('game-stage').getByRole('button',{name:/^Cell [1-9]$/});
@@ -121,6 +122,15 @@ test('a permanent community link resumes at the active match after guest login',
     turn_of_player_indices:first.turn_of_player_indices,
   });
   await captureBoard('after-reload');
+
+  // The real guest's seat varies with the account and game IDs. After checking
+  // both live joins, show the other side of the same public opening too.
+  const otherSeat=1-first.community_player_index;
+  const opposite={...first,community_player_index:otherSeat};
+  await page.route(url=>url.pathname==='/matches'+path||url.pathname==='/matches/'+first.id,
+    route=>route.fulfill({json:opposite}));
+  await page.reload().then(ready);
+  await captureBoard('opposite-seat-preview',otherSeat);
 });
 
 test('the legacy single-player route stays locked while signed out',async({page,baseURL})=>{
