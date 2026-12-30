@@ -263,9 +263,10 @@ function TournamentCard({row,past,onOpenMatch,onLeave,leaving,data}:{row:Persona
   </Card>;
 }
 
-function tournamentPriority(row:PersonalTournament) {
-  return row.current_match?.status==='waiting_for_players'&&!row.current_match.checked_in?0:
-    row.current_match?1:row.next_start?2:row.withdrawal_entry_id?3:4;
+function tournamentPriority(row:PersonalTournament,now:number) {
+  if(row.current_match)return row.current_match.status==='waiting_for_players'&&!row.current_match.checked_in?0:1;
+  if(timestamp(row.next_start)-now<=startsSoonMs)return 2;
+  return row.status==='playing'?3:4;
 }
 
 export function ActiveTournaments({data,onOpenMatch}:{data:PersonalTournaments;onOpenMatch:(code:string)=>void}) {
@@ -297,23 +298,24 @@ export function ActiveTournaments({data,onOpenMatch}:{data:PersonalTournaments;o
       data.refresh();
     }
   };
+  const now=Date.now();
   const rows=data.active.filter(row=>!left||row.id!==left.id||row.withdrawal_entry_id!==left.entry).sort((a,b)=>
-    tournamentPriority(a)-tournamentPriority(b)||(timestamp(a.next_start)-timestamp(b.next_start))||a.name.localeCompare(b.name));
-  // Keep check-ins and scheduled games visible. Long registration lists
-  // shouldn't push the match code field and every other match out of reach.
-  const preview=Math.max(3,rows.filter(row=>row.current_match||row.next_start).length);
+    tournamentPriority(a,now)-tournamentPriority(b,now)||b.entrant_count-a.entrant_count||
+    timestamp(a.next_start)-timestamp(b.next_start)||a.name.localeCompare(b.name));
+  const preview=3;
   const collapsible=rows.length>preview;
   const term=expanded&&collapsible?query.trim().toLowerCase():'';
   const shown=term?rows.filter(row=>row.name.toLowerCase().includes(term)||row.code.includes(term)):
     expanded?rows:rows.slice(0,preview);
   const confirmed=withdrawal&&rows.find(row=>row.id===withdrawal.id&&row.withdrawal_entry_id===withdrawal.entry);
   if(!rows.length&&!error&&!data.error)return null;
+  const toggle=collapsible&&<Row><Button secondary compact expanded={expanded} onPress={()=>{setExpanded(!expanded);setQuery('');}}>
+    {expanded?copyText('Show less'):copyText('Show more')} · {rows.length}
+  </Button></Row>;
   return <View testID="active-tournaments" style={{gap:12}}>
     {!!rows.length&&<Title small>{copyText('Your tournaments')}</Title>}
     {(error||data.error)&&<Notice error>{error||data.error}</Notice>}
-    {collapsible&&<Row><Button secondary compact onPress={()=>{setExpanded(!expanded);setQuery('');}}>
-      {expanded?copyText('Show less'):copyText('Show more')} · {rows.length}
-    </Button></Row>}
+    {expanded&&toggle}
     {collapsible&&expanded&&<Field label={text(p,'ui.games.search','Search games')} value={query}
       autoCorrect={false} onChangeText={setQuery}/>}
     {!shown.length&&!!term&&<Copy muted>{copyText('No items found.')}</Copy>}
@@ -322,6 +324,7 @@ export function ActiveTournaments({data,onOpenMatch}:{data:PersonalTournaments;o
       return <TournamentCard key={row.id} row={row} data={data} onOpenMatch={onOpenMatch}
         leaving={leaving!==null} onLeave={entry?()=>setWithdrawal({id:row.id,entry}):undefined}/>;
     }}/>
+    {!expanded&&toggle}
     <TournamentWithdrawalDialog tournament={confirmed} online={p.network} onStay={()=>setWithdrawal(undefined)}
       onLeave={()=>{setWithdrawal(undefined);if(confirmed)void leave(confirmed);}}/>
   </View>;

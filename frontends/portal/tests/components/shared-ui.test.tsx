@@ -84,6 +84,33 @@ test('Almost there stops offering a match when the next badge requires creating 
   expect(screen.queryByTestId('achievement-play')).toBeNull();
 });
 
+test('Your tournaments previews three cards by urgency then entrants, with Show more below them', async () => {
+  const context = {p: {locale: 'en', network: true}} as unknown as AppContext;
+  const entry = (name: string, entrants: number, minutes?: number): PersonalTournaments['active'][number] => {
+    const start = minutes == null ? null : new Date(Date.now() + minutes * 60_000).toISOString();
+    return {id: name, code: name, name, tier: 'regular', status: start ? 'scheduled' : 'registration',
+      entrant_count: entrants, minimum: start ? 2 : 8, entry_tokens: 0, start, next_start: start, current_match: null, matches: []};
+  };
+  const active: PersonalTournaments['active'] = [
+    entry('Alpha', 1), entry('Later', 4, 10), entry('Soon', 2, 1), entry('Popular', 5),
+    {...entry('Live', 2, -1), status: 'playing', current_match: {id: 'match', code: 'pair', round: 1,
+      start: new Date().toISOString(), players: ['A', 'B'], status: 'ongoing', result: null}},
+    entry('Tomorrow', 3, 1440),
+  ];
+  await render(<Context.Provider value={context}>
+    <ActiveTournaments data={{active} as PersonalTournaments} onOpenMatch={jest.fn()}/>
+  </Context.Provider>);
+  const cards = () => screen.getAllByTestId(/^my-tournament-/).map(card => card.props.testID);
+  expect(cards()).toEqual(['my-tournament-Live', 'my-tournament-Soon', 'my-tournament-Popular']);
+  const more = screen.getAllByRole('button').at(-1)!;
+  expect(more).toHaveTextContent('Show more');
+  await fireEvent.press(more);
+  expect(cards()).toEqual(['my-tournament-Live', 'my-tournament-Soon', 'my-tournament-Popular',
+    'my-tournament-Later', 'my-tournament-Tomorrow', 'my-tournament-Alpha']);
+  await fireEvent.press(screen.getByRole('button', {name: /Show less/}));
+  expect(cards()).toHaveLength(3);
+});
+
 test.each([
   {surface:'details', refund:0}, {surface:'matches', refund:0},
   {surface:'details', refund:400}, {surface:'matches', refund:400},
