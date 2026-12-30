@@ -97,7 +97,7 @@ if ! xcrun simctl launch "$sim" edu.columbia.gameportal.starter; then
   xcrun simctl io "$sim" screenshot "$shots/failure.png" || true
   exit 1
 fi
-if [[ ( $DEVICE == iphone || $DEVICE == ipad ) && ${MATCHED_SIZES:-false} == true ]]; then
+if [[ ${MATCHED_SIZES:-false} == true ]]; then
   # Hold the verified screen in the same live session for each host capture.
   runner_info="$products/Release-iphonesimulator/ChatTests-Runner.app/Info.plist"
   python3 scripts/chat-visual/ios/capture-checkpoints.py "$sim" "$runner_info" "$DEVICE" &

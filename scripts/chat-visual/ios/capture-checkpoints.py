@@ -6,6 +6,12 @@ import subprocess
 import sys
 import time
 
+HELD_STAGES = {
+    "iphone": ("05-photo", "06-video-viewer", "08-long"),
+    "ipad": ("06-video-viewer",),
+    "wide": ("07-audio",),
+}
+
 
 def runner_temp(simulator: str, bundle_id: str) -> pathlib.Path:
     while True:
@@ -59,10 +65,7 @@ def capture_if_requested(simulator: str, folder: pathlib.Path, stage: str) -> No
 
 if __name__ == "__main__":
     simulator, runner_info, device = sys.argv[1:]
-    stages = {
-        "iphone": ("05-photo", "06-video-viewer", "08-long"),
-        "ipad": ("06-video-viewer",),
-    }[device]
+    stages = HELD_STAGES[device]
     with open(runner_info, "rb") as info:
         bundle_id = plistlib.load(info)["CFBundleIdentifier"]
     folder = runner_temp(simulator, bundle_id)

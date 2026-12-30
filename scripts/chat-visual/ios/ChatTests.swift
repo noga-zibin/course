@@ -247,7 +247,10 @@ final class ChatTests: XCTestCase {
         Thread.sleep(forTimeInterval: settle)
         let heldVideo = (profile == "iphone" || profile == "ipad") && name == "06-video-viewer"
         let heldPhone = profile == "iphone" && (name == "05-photo" || name == "08-long")
-        if !standalone && (heldVideo || heldPhone) {
+        // In 52759493454 the landscape iPad verified the sent tone.wav
+        // but XCTest timed out taking the screenshot before history grew.
+        let heldAudio = profile == "wide" && name == "07-audio"
+        if !standalone && (heldVideo || heldPhone || heldAudio) {
             captureOnSimulatorHost(name)
             return
         }

@@ -237,14 +237,15 @@ def test_xctest_preserves_the_complete_chat_journey():
     assert "XCUIScreen.main.screenshot()" in swift
 
 
-def test_held_chat_frame_requires_an_explicit_request_for_each_sample(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("device", "stage"), [("ipad", "06-video-viewer"), ("wide", "07-audio")])
+def test_held_chat_frame_requires_an_explicit_request_for_each_sample(tmp_path, monkeypatch, device, stage):
     import subprocess
 
     spec = spec_from_file_location("checkpoints", ROOT / "scripts/chat-visual/ios/capture-checkpoints.py")
     assert spec is not None and spec.loader is not None
     host = module_from_spec(spec)
     spec.loader.exec_module(host)
-    stage = "06-video-viewer"
+    assert stage in host.HELD_STAGES[device]
     ready = tmp_path / f"chat-host-{stage}.ready"
     frame = ready.with_suffix(".png")
     samples = []
@@ -264,6 +265,17 @@ def test_held_chat_frame_requires_an_explicit_request_for_each_sample(tmp_path, 
         assert frame.read_bytes() == expected
         frame.unlink()
     assert len(samples) == 2
+
+    def timeout(command, **kwargs):
+        Path(command[-1]).write_bytes(b"partial")
+        raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+
+    monkeypatch.setattr(subprocess, "run", timeout)
+    ready.touch()
+    host.capture_if_requested("device", tmp_path, stage)
+    assert not ready.exists() and not frame.exists()
+    assert not (tmp_path / f"chat-host-{stage}-pending.png").exists()
+    assert ready.with_suffix(".error").read_text() == f"CoreSimulator failed to capture {stage} (timed out after 90s)"
 
 
 def test_ipad_host_capture_requires_a_complete_successful_journey(tmp_path, monkeypatch):
