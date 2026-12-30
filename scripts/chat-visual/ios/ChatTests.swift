@@ -137,15 +137,22 @@ final class ChatTests: XCTestCase {
             if brightBanner(in: frame, strip: strip.offsetBy(dx: 0, dy: 27)) { return true }
         case 1639...1641, 2751...2753:
             strip = CGRect(x: mid - 360, y: 24, width: 720, height: 16)
+            // In 52720840429 the last blurred edge of a notification
+            // reached the emoji capture. Its center was still visible
+            // above the normal strip, well away from the status icons.
+            let edge = CGRect(x: mid - 180, y: 4, width: 360, height: 12)
+            if brightBanner(in: frame, strip: edge, minimum: 70) { return true }
         case 2063...2065 where abs(frame.height - 2752) <= 1:
             strip = CGRect(x: frame.width - 40, y: frame.height / 2 - 360, width: 16, height: 720)
+            let edge = CGRect(x: frame.width - 16, y: frame.height / 2 - 180, width: 12, height: 360)
+            if brightBanner(in: frame, strip: edge, minimum: 70) { return true }
         default:
             return false
         }
         return brightBanner(in: frame, strip: strip)
     }
 
-    private func brightBanner(in frame: CGImage, strip: CGRect) -> Bool {
+    private func brightBanner(in frame: CGImage, strip: CGRect, minimum: UInt8 = 120) -> Bool {
         let vertical = strip.height > strip.width
         let width = vertical ? 1 : 32
         let height = vertical ? 32 : 1
@@ -155,7 +162,7 @@ final class ChatTests: XCTestCase {
                                    bitmapInfo: CGImageAlphaInfo.none.rawValue),
               let bytes = gray.data?.assumingMemoryBound(to: UInt8.self) else { return false }
         gray.draw(band, in: CGRect(x: 0, y: 0, width: width, height: height))
-        return (0..<32).filter { bytes[$0] >= 120 }.count >= 16
+        return (0..<32).filter { bytes[$0] >= minimum }.count >= 16
     }
 
     func testHeaderBannerAtRetinaWidths() throws {
@@ -193,6 +200,16 @@ final class ChatTests: XCTestCase {
                 frame.fill(CGRect(x: 0, y: 0, width: width, height: height))
                 frame.setFillColor(gray: 0.7, alpha: 1)
                 frame.fill(CGRect(x: width / 2 - 360, y: height - 213, width: 720, height: 21))
+                XCTAssertTrue(bannerInHeader(try XCTUnwrap(frame.makeImage())))
+            } else {
+                frame.setFillColor(gray: 0.07, alpha: 1)
+                frame.fill(CGRect(x: 0, y: 0, width: width, height: height))
+                XCTAssertFalse(bannerInHeader(try XCTUnwrap(frame.makeImage())))
+                frame.setFillColor(gray: 0.4, alpha: 1)
+                let edge = sideways
+                    ? CGRect(x: width - 16, y: height / 2 - 180, width: 12, height: 360)
+                    : CGRect(x: width / 2 - 180, y: height - 16, width: 360, height: 12)
+                frame.fill(edge)
                 XCTAssertTrue(bannerInHeader(try XCTUnwrap(frame.makeImage())))
             }
         }
