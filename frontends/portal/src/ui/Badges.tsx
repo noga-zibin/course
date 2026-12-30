@@ -46,6 +46,9 @@ export function Badges({data, update}:{data:RecordData; update:(data:RecordData)
   const earned = badges.filter(b=>b.done).length;
   const active = badges.find(b=>b.id===selected);
   const closest = badges.filter(b=>!b.done).sort((a,b)=>tierProgressPercent(b)-tierProgressPercent(a))[0];
+  // Legacy pass tiers are all match goals once streaks have been filtered out.
+  const canPlay = closest && (!data.badges || ['matches','wins','games'].includes(closest.category ?? '') ||
+    ['play-friend','invite','collector'].includes(closest.id));
   const pins = data.showcased_badges ?? [];
   const pinned = pins.includes(selected);
   const save = (path:string, body:object) => run(async()=>{
@@ -65,11 +68,11 @@ export function Badges({data, update}:{data:RecordData; update:(data:RecordData)
           <Copy small style={{fontWeight:'800',color:colors.accent}}>{copyText('Almost there')}</Copy>
           <Copy>{icon(closest.id)} {name(closest)} · {closest.progress}/{closest.target}</Copy>
         </Pressable>
-        <Button compact testID="achievement-play" disabled={!p.network} onPress={()=>run(async()=>{
+        {canPlay && <Button compact testID="achievement-play" disabled={!p.network} onPress={()=>run(async()=>{
           const match = await p.actions.playAchievement(closest,data);
           if (match) showSelectedMatch(match.id,match.invite_code);
           else navigate('games');
-        })}>{copyText('Play')}</Button>
+        })}>{copyText('Play')}</Button>}
       </Row>
       <Copy small muted>{requirement(closest)} {reward(closest)}</Copy>
       <Meter percent={tierProgressPercent(closest)}/>

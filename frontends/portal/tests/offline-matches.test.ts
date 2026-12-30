@@ -121,6 +121,26 @@ test('Almost there starts free matchmaking for the most played eligible game', a
   } finally { f.restore(); }
 });
 
+test('Almost there skips withdrawn and solo-only recent games and uses the current seat count', async () => {
+  const f = fixture({matches: {alice: []}, respond: ({url}) => {
+    if (url.pathname === '/users/me/recent-games') return [game('gone'), game('solo'), game('available')];
+    if (url.pathname === '/games/gone') return new Response('{}', {status: 404});
+    if (url.pathname === '/games/solo') return {...game('solo', 8), supported_match_kinds: ['computer']};
+    if (url.pathname === '/games/available') return {...game('available', 8), allowed_player_counts: [3]};
+  }});
+  try {
+    await f.store.bootstrap(base);
+    const started = {...match('new'), game_id: 'available', game_version: 8};
+    f.store.matchRandomOpponent = async (id, players) => {
+      assert.deepEqual([id, players], ['available', 3]);
+      return started;
+    };
+    const selected = await f.store.actions.playAchievement({id:'first-match', category:'matches'},
+      {user_id:'alice', played_games:[]});
+    assert.equal(selected?.id, started.id);
+  } finally { f.restore(); }
+});
+
 test('the different-games mission finds a playable match beyond the initial rows before starting practice', async () => {
   const today = match('today'), other = match('their-turn', 'ongoing', false), ready = match('ready');
   const f = fixture({matches: {alice: [today, other, ready]}, respond: ({url}) => {

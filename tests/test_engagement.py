@@ -216,6 +216,33 @@ def test_friends_leaderboard_includes_opponents_from_before_groups_were_recorded
     assert [row["user_id"] for row in board["entries"]] == [ann, bob]
 
 
+@pytest.mark.parametrize("size", [2, 4])
+def test_friends_leaderboard_recovers_tournament_opponents_without_befriending_them(api: Api, size: int):
+    from game_platform import tournament
+    from game_platform.app_content import TournamentSettings
+    from game_platform.match_timing import MatchTiming
+
+    ann, bob, cam = [api.new_user(name) for name in ("Ann", "Bob", "Cam")]
+    play(api, api.new_game(owner=bob, allowed_player_counts=(2,)), bob, cam, winner=bob)
+    game_id = api.new_game(owner=ann, allowed_player_counts=(size,))
+    platform = api.platform
+    game = platform.get_game(game_id)
+    row = tournament.new_edition(game, game.game_code, "regular", TournamentSettings(), MatchTiming(ready_seconds=0))
+    pair = tournament.pairing(ann, bob)
+    row["rounds"].append({"start": platform.now(), "pairs": [pair]})
+    with platform._lock:
+        tournament.start_match(platform, row, pair, 0)
+    # The larger table fills its two spare seats with bots.
+    user = platform.get_user(ann)
+    assert user.previous_opponent_ids == {bob} and not user.friend_ids
+    platform._store.put_user(replace(user, previous_opponent_ids=frozenset(), opponent_groups_backfilled=False))
+
+    board = api.ok("GET", "/leaderboard", as_user=ann, params={"scope": "friends"})
+    assert [entry["user_id"] for entry in board["entries"]] == [bob]
+    restored = platform.get_user(ann)
+    assert restored.previous_opponent_ids == {bob} and not restored.friend_ids
+
+
 def test_different_games_and_friends_count_once_each(api: Api):
     ann, bob, cam, dan = [api.new_user(name) for name in ("ann", "bob", "cam", "dan")]
     for user in (ann, bob, cam, dan):

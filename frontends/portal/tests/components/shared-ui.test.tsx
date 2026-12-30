@@ -3,9 +3,11 @@ import {Text} from 'react-native';
 import {expect, jest, test} from '@jest/globals';
 import {act, cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react-native';
 import {ApiError} from '../../src/core/api';
+import type {PassTierState, RecordData} from '../../src/core/feature-bundle';
 import {playerLink, tournamentPath} from '../../src/core/links';
 import type {InAppNotification} from '../../src/core/types';
 import {Button, Choices, Field} from '../../src/ui/components';
+import {Badges} from '../../src/ui/Badges';
 import {useDialogCount} from '../../src/ui/bugModal';
 import {CosmeticName} from '../../src/ui/CosmeticName';
 import {LoadingSpinner} from '../../src/ui/LoadingSpinner';
@@ -60,6 +62,26 @@ test('Choices exposes the current selection and reports the selected value', asy
   expect(screen.getByRole('button', {name: 'Sound: Off', selected: true})).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', {name: 'Sound: On', selected: false}));
   expect(choose).toHaveBeenCalledWith(1);
+});
+
+test('Almost there stops offering a match when the next badge requires creating a game', async () => {
+  const context = {p: {network: true}} as unknown as AppContext;
+  const panel = (finished: boolean) => {
+    const badges: PassTierState[] = [
+      {id:'first-match', category:'matches', name:'First match', target:1, progress:finished ? 1 : 0,
+        done:finished, claimed:finished, reward_tokens:5, reward_item_id:'', reward_name:'+5 tokens'},
+      {id:'design', category:'creating', name:'Designer', target:1, progress:0,
+        done:false, claimed:false, reward_tokens:0, reward_item_id:'', reward_name:''},
+    ];
+    return <Context.Provider value={context}>
+      <Badges data={{badges} as RecordData} update={jest.fn()}/>
+    </Context.Provider>;
+  };
+  await render(panel(false));
+  expect(screen.getByTestId('achievement-play')).toBeEnabled();
+  await screen.rerender(panel(true));
+  expect(screen.getByText(/Start a new game design in Build/)).toBeVisible();
+  expect(screen.queryByTestId('achievement-play')).toBeNull();
 });
 
 test.each([

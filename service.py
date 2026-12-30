@@ -6888,12 +6888,15 @@ class GamePlatform:
                 if getattr(store, "scalable", False):
                     for row in store.iter_started_match_headers(user_id):
                         seats = row["seats"]
-                        if (row.get("match_kind") not in (None, "multiplayer")
-                                or any(seat["kind"] == "computer" for seat in seats)):
+                        tournament = row.get("tournament_id")
+                        if not (tournament and row.get("tournament_bots")) and (
+                            row.get("match_kind") not in (None, "multiplayer")
+                            or any(seat["kind"] == "computer" for seat in seats)
+                        ):
                             continue
-                        players = {seat["user_id"] for seat in seats if seat.get("user_id")}
+                        players = {seat["user_id"] for seat in seats if seat["kind"] == "human" and seat.get("user_id")}
                         if user_id in players:
-                            group = friends if row.get("matchmaking_elo_floor") is None else opponents
+                            group = friends if row.get("matchmaking_elo_floor") is None and not tournament else opponents
                             group.update(players)
                 else:
                     for match in store.list_matches_involving(user_id):

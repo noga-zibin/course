@@ -2891,22 +2891,29 @@ export class PortalStore {
       ...[...record.played_games].sort((a,b) => b.matches - a.matches).map(row => row.game_id),
       ...[...counts.keys()].sort((a,b) => counts.get(b)! - counts.get(a)!),
     ];
-    for (const id of preferred) {
-      if (excluded.has(id) || id === bundled.id) continue;
-      excluded.add(id);
-      const game = await this.latestGame(id).catch(error => {
-        if (!(error instanceof ApiError && (error.status === 404 || error.status === 403))) throw error;
-      });
-      guard();
-      if (game && Number.isFinite(players(game))) return start(game);
-    }
+    // Carousel summaries can outlive a withdrawal or a change in supported seats.
+    const eligibleGame = async (ids: string[]) => {
+      for (const id of ids) {
+        if (excluded.has(id) || id === bundled.id) continue;
+        excluded.add(id);
+        const game = await this.latestGame(id).catch(error => {
+          if (!(error instanceof ApiError && (error.status === 404 || error.status === 403))) throw error;
+        });
+        guard();
+        if (game && Number.isFinite(players(game))) return game;
+      }
+    };
+    const favorite = await eligibleGame(preferred);
+    guard();
+    if (favorite) return start(favorite);
 
     for (const kind of ['recentGames','popularGames'] as const) {
       const visited = new Set<string>();
       if (!this.state[kind].length) await this.loadCarousel(kind);
       guard();
       for (;;) {
-        const game = this.state[kind].find(game => !excluded.has(game.id) && game.id !== bundled.id && Number.isFinite(players(game)));
+        const game = await eligibleGame(this.state[kind].filter(game => Number.isFinite(players(game))).map(game => game.id));
+        guard();
         if (game) return start(game);
         const cursor = this.state.cursors[kind];
         if (!cursor || visited.has(cursor)) break;
