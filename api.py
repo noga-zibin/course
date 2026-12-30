@@ -2547,7 +2547,8 @@ def tournament_complimentary_entry(
     if not row or row.get("tier", "gift_card") != "gift_card":
         raise HTTPException(404, "Tournament not found")
     game = platform.get_game_by_code(row["code"], backfill=True)
-    entry = tournament.EntryRequest(tournament_id=tournament_id, entry_tokens=0, accept_rules=body.accept_rules)
+    entry = tournament.EntryRequest(tournament_id=tournament_id, entry_tokens=0, accept_rules=body.accept_rules,
+                                    rules_revision=body.rules_revision)
     return tournament.registration(platform, row["code"], body.user_id, entry, game, complimentary=True)
 
 

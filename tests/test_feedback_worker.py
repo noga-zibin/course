@@ -1253,7 +1253,14 @@ def test_delegated_build_schedules_trusted_followup_without_repolling(
     worker.process(tmp_path, {}, get_job())
     poll = get_job()
     assert json.loads(poll["input"])["build_verification"] == plan
-    worker.process(tmp_path, {}, poll)
+    # A restart during the two-hour migration must preserve the running Build's
+    # ten-second poll and its dispatch evidence even though attempts is zero.
+    with worker.queue.database(tmp_path) as db:
+        worker.queue.checkpoint(db, "immediate-feedback-v1", True)
+    worker.queue.release_daily_jobs(tmp_path)
+    resumed = get_job()
+    assert resumed["due"] == resumed["build_poll_due"] == poll["due"]
+    worker.process(tmp_path, {}, resumed)
     unsampled_poll = get_job()
     pending = {**row, "updated_at": "v2", "status": "handling", "feedback_state": "pending",
                "feedback_run": poll["run"]}

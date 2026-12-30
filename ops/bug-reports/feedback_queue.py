@@ -80,6 +80,7 @@ def release_daily_jobs(state):
             return
         db.execute("""UPDATE jobs SET due=min(due, ?), priority=0
                       WHERE finished IS NULL AND attempts=0
+                        AND prepared IS NULL AND build_poll_due IS NULL AND retry_due IS NULL
                         AND source IN ('submission', 'reply', 'recovery')""", (time.time(),))
         # Normalize legacy backoff once. Preserve Build polling, failed
         # attempts, prepared results and immediate resumes after approval.

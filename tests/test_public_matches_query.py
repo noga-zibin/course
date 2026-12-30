@@ -479,6 +479,65 @@ def test_complimentary_gift_entry_is_private_web_only_and_cannot_pay_a_refund(mo
         store.close()
 
 
+@pytest.mark.parametrize("complimentary", [False, True])
+def test_gift_entry_requires_current_rules_and_withdrawal_keeps_them_locked(monkeypatch, complimentary):
+    from dataclasses import replace
+    from cryptography.fernet import Fernet
+    from game_platform import app_content
+    from game_platform.models import LinkedAccount
+    from game_platform.tests.helpers import local_client
+
+    store = query_store()
+    api = _api_for(store)
+    platform = api.platform
+    assert isinstance(platform, ScalablePlatform)
+    try:
+        monkeypatch.setenv("BUILDPLAY_TOURNAMENT_PRIZE_KEY", Fernet.generate_key().decode())
+        monkeypatch.setattr(app_content, "tournaments", app_content.TournamentSettings())
+        game = platform.get_game(api.new_game(owner=api.new_user("Host"), allowed_player_counts=(2,)))
+        assert game.game_code
+        player = platform.create_user(display_name="Player", linked_accounts=(
+            LinkedAccount(kind="email", identifier="entrant@example.test", linked_at=platform.now()),
+        ))
+        store.put_user(replace(player, token_balance=300))
+        api.passwords_by_user_id[player.id] = player.password
+        path = f"/tournaments/{game.game_code}"
+        with local_client(api.client.app) as admin:
+            initial = "The human champion wins a gift card."
+            edition = admin.post("/admin/tournaments/games/" + game.game_code, json={
+                "rules": initial, "allow_pending_prize": True,
+            }).json()["id"]
+            rules_path = f"/admin/tournaments/{edition}/rules"
+            updated = initial + " Prize delivery may follow the final."
+            original = api.ok("GET", path, as_user=player.id)
+            assert admin.patch(rules_path, json={"previous": initial, "rules": updated}).json() == {"updated": True}
+
+            def enter(**quote):
+                body = {"accept_rules": True, **quote}
+                if complimentary:
+                    return admin.post(f"/admin/tournaments/{edition}/complimentary-entry",
+                                      json={**body, "user_id": player.id})
+                return api.request("POST", path + "/enter", as_user=player.id, json={
+                    **body, "tournament_id": edition, "entry_tokens": original["entry_tokens"],
+                })
+
+            assert enter().status_code == 409
+            assert enter(rules_revision=original["rules_revision"]).status_code == 409
+            assert platform.get_user(player.id).token_balance == 300
+            current = api.ok("GET", path, as_user=player.id)
+            assert current["rules"] == updated and not current["entered"]
+            assert enter(rules_revision=current["rules_revision"]).json() == {"entered": True}
+            entered = api.ok("GET", path, as_user=player.id)
+            left = api.ok("POST", path + "/leave", as_user=player.id, json={
+                "tournament_id": edition, "entry_id": entered["withdrawal_entry_id"],
+            })
+            assert left["entrant_count"] == 0 and left["status"] == "registration"
+            assert admin.patch(rules_path, json={"previous": updated, "rules": initial}).status_code == 409
+    finally:
+        platform.close_workers()
+        api.client.close()
+
+
 def test_missing_card_does_not_cancel_play_or_erase_a_human_win(monkeypatch):
     from dataclasses import replace
     from cryptography.fernet import Fernet
@@ -509,13 +568,14 @@ def test_missing_card_does_not_cancel_play_or_erase_a_human_win(monkeypatch):
             change = {"previous": initial, "rules": updated}
             assert admin.patch(path, json=change).json() == {"updated": True}
             assert admin.patch(path, json=change).json() == {"updated": False}
+            revision = api.ok("GET", f"/tournaments/{code}")["rules_revision"]
             for index in range(2):
                 player = platform.create_user(display_name=f"Player {index}", linked_accounts=(
                     LinkedAccount(kind="email", identifier=f"final{index}@example.test", linked_at=platform.now()),
                 ))
                 store.put_user(replace(player, token_balance=300))
                 tournament.registration(platform, code, player.id, tournament.EntryRequest(
-                    tournament_id=edition, entry_tokens=300, accept_rules=True,
+                    tournament_id=edition, entry_tokens=300, accept_rules=True, rules_revision=revision,
                 ), game)
                 assert admin.patch(path, json={"previous": updated, "rules": initial}).status_code == 409
         ref = store.ref("tournaments", edition)

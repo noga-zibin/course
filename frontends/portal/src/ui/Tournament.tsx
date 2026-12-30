@@ -31,7 +31,7 @@ type Tournament = PersonalTournamentResult & {
   table_size?:number; medium_bots?:boolean; single_winner?:boolean; champion_is_computer?:boolean; runner_up_is_computer?:boolean;
   tier?:TournamentTier; tier_name?:string|null; can_enter?:boolean; gift_card_usd?:number|null;
   winner_tokens?:number|null; runner_up_tokens?:number|null; runner_up?:string|null;
-  entrant_count?:number; rules?:string; registered_account?:boolean; entered?:boolean; withdrawal_entry_id?:string|null; withdrawal_tokens?:number;
+  entrant_count?:number; rules?:string; rules_revision?:number; registered_account?:boolean; entered?:boolean; withdrawal_entry_id?:string|null; withdrawal_tokens?:number;
   start?:string; champion?:string|null; rounds?:Day[]; timing?:Timing|null;
 };
 
@@ -326,7 +326,8 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
   const [row,setRow]=useState<Tournament>();
   useEffect(()=>{onEdition?.({target,id:row?.id});},[target,row?.id,onEdition]);
   const [error,setError]=useState('');
-  const [confirm,setConfirm]=useState(false);
+  const [quote,setQuote]=useState<Tournament>();
+  const confirm=quote&&row&&quote.id===row.id&&quote.rules_revision===row.rules_revision&&quote.entry_tokens===row.entry_tokens;
   const [joining,setJoining]=useState(false);
   const [leaving,setLeaving]=useState(false);
   const [withdrawalEntry,setWithdrawalEntry]=useState<string>();
@@ -398,11 +399,11 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
     setJoining(true);
     try{
       await p.actions.request('POST',tournamentEndpoint(target.id)+'/enter',{
-        tournament_id:row.id??null,tier,entry_tokens:row.entry_tokens,accept_rules:true,
+        tournament_id:row.id??null,tier,entry_tokens:row.entry_tokens,accept_rules:true,rules_revision:row.rules_revision,
       },'inline');
       setRow(await p.actions.request('GET',path,undefined,'inline'));
       void p.actions.refreshProfile().catch(()=>{});
-      setConfirm(false);
+      setQuote(undefined);
       onChange();
     }catch(reason){
       setError(reason instanceof Error?reason.message:String(reason));
@@ -418,7 +419,7 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
       },'inline');
       setRow({...updated,cover_url:row.cover_url});
       setError('');
-      setConfirm(false);
+      setQuote(undefined);
       onChange();
       void p.actions.refreshProfile().catch(()=>{});
       notifyStatus(withdrawalMessage(withdrawalAmount(row)));
@@ -544,8 +545,8 @@ export function TournamentPage({target,watch,onChange,onEdition}:{target:Tournam
             <Row><Button disabled={joining||!p.network} onPress={()=>void enter()}>{copyText('Register for free')}</Button></Row></>:
           confirm?<><Copy>{copyText('By entering, you agree to the tournament rules and spend {v0} tokens.',{v0:row.entry_tokens})}</Copy>
             <Row><Button disabled={joining||!p.network} onPress={()=>void enter()}>{copyText('Confirm entry')}</Button>
-              <Button secondary disabled={joining} onPress={()=>setConfirm(false)}>{copyText('Cancel')}</Button></Row></>:
-            <Row><Button onPress={()=>setConfirm(true)}>{copyText('Enter for {v0} tokens',{v0:row.entry_tokens})}</Button></Row>)}
+              <Button secondary disabled={joining} onPress={()=>setQuote(undefined)}>{copyText('Cancel')}</Button></Row></>:
+            <Row><Button onPress={()=>setQuote(row)}>{copyText('Enter for {v0} tokens',{v0:row.entry_tokens})}</Button></Row>)}
     </Card>
     <TournamentWithdrawalDialog tournament={withdrawalEntry&&row?.withdrawal_entry_id===withdrawalEntry?row:undefined}
       online={p.network} onStay={()=>setWithdrawalEntry(undefined)}

@@ -95,6 +95,37 @@ test.each([
     {tournament_id: row.id, entry_id: row.withdrawal_entry_id}, 'inline');
 });
 
+test('a tournament rules edit invalidates the open confirmation and entry quotes the new revision', async () => {
+  const code = 'tic-tac-toe';
+  const row = {id: 'a'.repeat(32), name: 'Tic-tac-toe', tier: 'gift_card', status: 'registration',
+    minimum: 64, capacity: 64, entry_tokens: 300, registered_account: true};
+  const enter = jest.fn();
+  const page = (revision: number) => {
+    const request = async (method: string, path: string, body: unknown) => {
+      if (method === 'POST') return enter(path, body);
+      return {...row, rules_revision: revision, rules: 'Tournament rules ' + revision};
+    };
+    const context = {p: {baseUrl: 'https://portal.test', locale: 'en', network: true,
+      actions: {request, refreshProfile: async () => {}}}} as unknown as AppContext;
+    return <Context.Provider value={context}>
+      <TournamentPage target={{kind:'tournament', id:code}} watch={jest.fn()} onChange={jest.fn()}/>
+    </Context.Provider>;
+  };
+  await render(page(0));
+  const start = {name: 'Enter for 300 tokens'};
+  await fireEvent.press(await screen.findByRole('button', start));
+  expect(screen.getByRole('button', {name: 'Confirm entry'})).toBeVisible();
+  await screen.rerender(page(1));
+  expect(await screen.findByText('Tournament rules 1')).toBeVisible();
+  expect(screen.queryByRole('button', {name: 'Confirm entry'})).toBeNull();
+  expect(enter).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole('button', start));
+  await fireEvent.press(screen.getByRole('button', {name: 'Confirm entry'}));
+  expect(enter).toHaveBeenCalledWith('/tournaments/tic-tac-toe/enter', {
+    tournament_id: row.id, tier: 'gift_card', entry_tokens: 300, accept_rules: true, rules_revision: 1,
+  });
+});
+
 test.each(['regular', 'unavailable'] as const)('native check-in link waits for a %s edition before showing rules', async outcome => {
   const baseUrl = 'https://portal.test';
   const edition = 'a'.repeat(32);

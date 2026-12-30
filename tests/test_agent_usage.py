@@ -353,6 +353,42 @@ def test_block_alerts_include_holds_below_spend_threshold_and_skip_optional_sear
     assert "$38.36" in first.args[2] and "$0.00" in first.args[2] and "ref" in first.args[2]
 
 
+@pytest.mark.parametrize("retry", [False, True])
+def test_first_block_after_merge_is_visible_at_the_alert_link_and_survives_released_holds(retry):
+    platform, source, ledger = account()
+    store = platform._store
+    assert isinstance(store, QueryStore)
+    store.raw_put(store.collection("meta").document("account_lookups"), {"ready": True})
+    context = ledger.context(source, "feedback", "report", "trusted review")
+    holds = [ledger.reserve(context, MODEL, 0, 24000, web_search=True) for _ in range(4)]
+    survivor = platform.create_user(display_name="Survivor")
+    platform.merge_users(caller_id=source, from_user_id=source, into_user_id=survivor.id,
+                         into_password=survivor.password)
+    merged = ledger.context(survivor.id, "feedback", "new-report", "trusted review")
+    with pytest.raises(agent_usage.BudgetExceeded):
+        ledger.reserve(merged, MODEL, 0, 24000, web_search=True)
+    month = agent_usage.month_at(time.time())
+    blocked, = ledger.inspect(survivor.id, month, 50, None)["items"]
+    assert blocked["state"] == "blocked" and blocked["alert_pending"]
+    mail = Mock()
+    if retry:
+        mail.send_message.side_effect = [RuntimeError("outbox offline"), None]
+        with pytest.raises(RuntimeError):
+            ledger.send_alerts(mail, "owner@example.test")
+        for hold in holds:
+            ledger.settle(hold, rejected=True)
+        ledger.settle(ledger.reserve(merged, MODEL, 0, 24000, web_search=True), rejected=True)
+    ledger.send_alerts(mail, "owner@example.test")
+    ledger.send_alerts(mail, "owner@example.test")
+    attempts = mail.send_message.call_args_list
+    assert len(attempts) == (2 if retry else 1) and attempts[0] == attempts[-1]
+    blocked_ref = store.ref(agent_usage.CALLS, blocked["id"])
+    assert attempts[0].kwargs["dedupe"] == f"agent-block/{blocked_ref.id}"
+    assert f"/admin/agent-usage/{survivor.id}?month={month}" in attempts[0].args[2]
+    assert "$38.36" in attempts[0].args[2] and "new-report" in attempts[0].args[2]
+    assert store.raw_get(blocked_ref)["alert_pending"] is False
+
+
 def test_background_checks_never_consume_reporter_budget_even_when_unconfirmed():
     platform, user, ledger = account()
     store = platform._store

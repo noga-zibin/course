@@ -149,9 +149,14 @@ class AgentUsage:
         # Commit a separate outbox event for each denied request. Raising inside
         # the transaction would roll back the notification along with admission.
         call_id = uuid.uuid4().hex
+        # A merged account can exhaust the budget before its first reservation.
+        # The admin view linked from the alert requires a month record.
+        month_ref = self.store.ref(MONTHS, f"{user.id}/{months[0]['month']}")
+        if not self.store.raw_get(month_ref):
+            self.store.raw_put(month_ref, months[0])
         self.store.raw_put(self.store.ref(CALLS, call_id), {
             "id": call_id, "user_id": user.id, "month": months[0]["month"],
-            "account_month": self.store.ref(MONTHS, f"{user.id}/{months[0]['month']}").id,
+            "account_month": month_ref.id,
             "started_at": now, "finished_at": now, "state": "blocked", "reserved_nanodollars": 0,
             "feature": context.feature, "activity": context.activity, "reference": context.reference,
             "alert_pending": True, "alert": {

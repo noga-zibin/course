@@ -57,6 +57,7 @@ class EntryRequest(BaseModel):
     tier: Tier = "gift_card"
     entry_tokens: int | None = Field(default=None, ge=0, le=1_000_000, strict=True)
     accept_rules: StrictBool
+    rules_revision: int = Field(default=0, ge=0, strict=True)
 
 
 class RuleUpdate(BaseModel):
@@ -67,6 +68,7 @@ class RuleUpdate(BaseModel):
 class ComplimentaryEntry(BaseModel):
     user_id: str = Field(min_length=1, max_length=128)
     accept_rules: StrictBool
+    rules_revision: int = Field(default=0, ge=0, strict=True)
 
 
 class ReadyRequest(BaseModel):
@@ -229,9 +231,10 @@ def update_rules(store, tournament_id, body):
             raise HTTPException(404, "Tournament not found")
         if row.get("rules") == body.rules:
             return {"updated": False}
-        if row["status"] != "registration" or row["entrants"] or row.get("rules", "") != body.previous:
+        if (row["status"] != "registration" or row["entrants"] or row.get("rules_locked")
+                or row.get("rules", "") != body.previous):
             raise HTTPException(409, "Tournament terms are locked or have changed")
-        store.raw_put(ref, {**row, "rules": body.rules})
+        store.raw_put(ref, {**row, "rules": body.rules, "rules_revision": row.get("rules_revision", 0) + 1})
         return {"updated": True}
 
     return retry_transaction(store, operation)
@@ -299,6 +302,9 @@ def registration(platform, code, caller, body, game=None, *, complimentary=False
         now = platform.now()
         if not registration_open(row, now):
             raise HTTPException(409, "Registration is closed")
+        # A player may still be viewing the original terms when an edit commits.
+        if body.rules_revision != row.get("rules_revision", 0):
+            raise HTTPException(409, "The rules changed. Reload the tournament before entering.")
         waived = not complimentary and row.get("entry_tokens", ENTRY) > 0 and tournament_campaign.free_entry(user, row)
         fee = 0 if complimentary or waived else row.get("entry_tokens", ENTRY)
         # Older clients displayed the original fee and did not send a quote.
@@ -407,6 +413,9 @@ def leave(platform, code, caller, body):
         if user is not before:
             store.put_user(user)
         row = {**row, "entrants": [entry for entry in row["entrants"] if entry["id"] not in known_ids]}
+        if row.get("tier", "gift_card") == "gift_card":
+            # Withdrawing the last entry must not unlock previously accepted terms.
+            row["rules_locked"] = True
         store.raw_put(ref, row)
         return view(store, row, caller, platform.now())
 
@@ -1500,7 +1509,7 @@ def view(store, row, caller, now=None):
         "facebook_waiver_used": bool(user and any(
             visit.waiver_used_at for visit in user.tournament_campaign_visits.values())),
         "standard_entry_tokens": published_terms["entry_tokens"],
-        "rules": row.get("rules"), "entered": bool(entries),
+        "rules": row.get("rules"), "rules_revision": row.get("rules_revision", 0), "entered": bool(entries),
         **personal_result(row, known_ids, published_terms["runner_up_tokens"]),
         **withdrawal_terms(row, now, entries),
         "can_enter": can_enter,
