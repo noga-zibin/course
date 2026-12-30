@@ -525,7 +525,7 @@ test('phone login uses the selected country without looking up the network count
   expect(regionRequests).toEqual([]);
 });
 
-test('verified-account Google linking requires confirmation, ignores closed callbacks, and links the current account',async({page,request})=>{
+test('verified-account Google linking requires confirmation, ignores closed callbacks, and links the current account',async({page,request},info)=>{
   const user=await createUser(request,'Verified auth fixture');user.linked=[{kind:'email'}];await seedAccounts(page,[user]);await verifiedSignInFixtures(page,[user]);
   await page.route('**/auth/config',route=>route.fulfill({json:{
     google_client_id:'fixture-google-client',oauth_providers:['discord','apple','github'],email_login_enabled:true,phone_login_enabled:true,
@@ -576,6 +576,8 @@ test('verified-account Google linking requires confirmation, ignores closed call
   await expect(page.getByText('Google (1)',{exact:true})).toBeVisible();
   await expect(page.getByText('Email (1)',{exact:true})).toBeVisible();
   await showFully(page.getByText('player@google.example',{exact:true}));
+  await expect(page.getByText('Google login verified and linked.',{exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('google-login-linked.png')});
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveAccessibleDescription(user.display_name));
   await selectDrawerItem(page,'account');
