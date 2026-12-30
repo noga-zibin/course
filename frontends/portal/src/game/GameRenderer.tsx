@@ -271,6 +271,14 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
 
   const apply = useCallback(async (input: StateMessage | {type:'ui_event';event:UIEvent;state_changed:StateMessage|null}, atRevision: number, stateChange: boolean, queuedAt?:number, localOnly = false) => {
     const started=performance.now();
+    // Local practice freezes the rules clock at match creation for cloud replay.
+    // Give the active player a presentation clock without changing saved moves,
+    // recorded views, or the deterministic rules VM. The game owns its deadline.
+    const viewMessage = input.type === 'ui_event' ? input.state_changed : input;
+    if (viewMessage?.local_play_mode && canMove(viewMessage) && spec.ui_code.includes('local_time_ms')) {
+      const timed = {...viewMessage, local_time_ms: Date.now()};
+      input = input.type === 'ui_event' ? {...input, state_changed: timed} : timed;
+    }
     const prepared = await runPreparedPresentation(spec,input,local.current,()=>
       alive.current && atRevision === revision.current,report);
     if (!prepared || !alive.current || atRevision !== revision.current) return;
