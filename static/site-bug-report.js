@@ -201,8 +201,10 @@
     const readConflict = method === "GET" && status === 409;
     const safePath = readConflict ? "/" : path(url);
     if (claimed) portalHttpError?.(method, safePath, status, undefined, httpFailure?.operation, httpFailure);
-    else reportIssue("http_error", {message: readConflict ? "HTTP 409 GET" : `HTTP ${status} ${method} ${safePath}`, url: safePath,
-      httpFailure});
+    else {
+      const message = `HTTP ${status} ${method}` + (readConflict ? "" : " " + safePath);
+      reportIssue("http_error", {message, url: safePath, httpFailure});
+    }
   }
   let serviceWorker;
   try {serviceWorker = navigator.serviceWorker;} catch { /* Unavailable in restricted frames. */ }
