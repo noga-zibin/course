@@ -37,7 +37,7 @@ from collections.abc import Callable, Iterable, Sequence
 from typing import Any, Final, Protocol
 
 from game_platform.models import Translation
-from game_platform.read_cache import refresh_window
+from game_platform.read_cache import cold_load, refresh_window
 
 logger = logging.getLogger(__name__)
 
@@ -310,7 +310,10 @@ class TranslationMemory:
         try:
             if self._loaded and self._clock() < self._refresh_after:
                 return
-            self._load()
+            # The first locale refresh may also be the translation memory's
+            # first read. Other callers have no previous snapshot to use.
+            with cold_load():
+                self._load()
         finally:
             self._load_lock.release()
 

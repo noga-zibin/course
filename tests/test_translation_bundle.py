@@ -529,3 +529,23 @@ def test_background_translation_pages_keep_old_snapshot_on_mid_scan_failure(monk
         assert client.queries == 3
         assert len(memory.list("fr")) == 9
     store.close()
+
+
+def test_first_translation_read_during_a_language_refresh_does_not_pause(monkeypatch):
+    from game_platform.read_cache import refresh_window, refreshing
+
+    client = FakeClient()
+    store = query_store(client=client)
+    client.docs["test_meta/translations"] = {"bundled": True}
+    for index in range(5):
+        client.docs[f"test_translation_bundles/es-{index:03d}"] = {
+            **pack([row(str(index))])["es-000"], "chunk": index,
+        }
+    stop = threading.Event()
+    monkeypatch.setattr(stop, "wait", lambda _: pytest.fail("paused a cold read"))
+    client.queries = 0
+    with refresh_window(stop):
+        assert len(store.list_translations("es")) == 5
+        assert refreshing()
+    assert client.queries == 1
+    store.close()

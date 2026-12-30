@@ -50,6 +50,16 @@ def refreshing() -> bool:
     return _window.get() is not None
 
 
+@contextmanager
+def cold_load():
+    """A nested miss may hold a lock that foreground readers need."""
+    token = _window.set(None)
+    try:
+        yield
+    finally:
+        _window.reset(token)
+
+
 def pause_refresh(seconds: float) -> None:
     """Never delay a caller filling a cold cache or hold a lock across a pause."""
     window = _window.get()
@@ -187,7 +197,11 @@ class ReadCache:
         if value is not _MISSING:
             return self._copy_value(value)
         try:
-            fresh = fetch()
+            if refreshing():
+                with cold_load():
+                    fresh = fetch()
+            else:
+                fresh = fetch()
             self._cache_loaded(key, fresh, loading)
             return fresh
         finally:
