@@ -440,8 +440,10 @@ export default function Paired(){
           ()=>REACTION_EMOTES.every(emote=>buttonReady('reaction-pick-'+emote)),'enabled reaction picker');
         if(state==='platform-reactions')await waitForLayout(
           ()=>globalThis.reviewReactions.size===3,'all three reaction chips');
-        if(state==='leaders')await waitForLayout(
-          ()=>ranks.global.join(',')==='0,sample,2,3,4','global leaderboard rows');
+        if(state==='leaders'){
+          await activate('Global');
+          await waitForLayout(()=>ranks.global.join(',')==='0,sample,2,3,4','global leaderboard rows');
+        }
         // Both the long Next/Back keys and the compact step keys drive the
         // same fixture. A caption and its move have different step numbers
         // even when they expose the same Next button.

@@ -195,6 +195,8 @@ def test_a_match_against_people_fills_missions_boards_and_popularity(monkeypatch
     for rows in (weekly["everyone"], weekly["friends"]):
         assert {row["display_name"]: row["points"] for row in rows} == {"ann": 1, "bob": 1}
     assert weekly["you"]["points"] == 1
+    public = api.ok("GET", "/leaderboards/weekly", as_user=bob, params={"include_friends": "false"})
+    assert public == {**weekly, "friends": None}
     assert api.ok("GET", "/leaderboards/weekly")["friends"] is None
     platform = api.client.app.state.platform
     if hasattr(platform._store, "clear_cache"):

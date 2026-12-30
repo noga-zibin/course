@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import {AppState} from 'react-native';
+import {AppState, Platform} from 'react-native';
 import {portal, type usePortal} from '../core';
 import {gameServices} from '../platform/game-services';
 import {copyText} from '../platform/i18n';
@@ -36,6 +36,10 @@ export function useGameProgressSync(p: Portal, localOnly: boolean) {
 }
 
 export function GameServices({view}: {view: 'leaderboard' | 'achievements'}) {
+  return Platform.OS === 'android' && gameServices ? <PlayGamesControls view={view}/> : null;
+}
+
+function PlayGamesControls({view}: {view: 'leaderboard' | 'achievements'}) {
   const {p} = useApp();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);

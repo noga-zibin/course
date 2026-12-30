@@ -8367,7 +8367,7 @@ class GamePlatform:
         # Shares the per-game leaderboard storage; no game has such an id.
         return "weekly:" + monday
 
-    def weekly_leaderboard(self, *, caller_id: str | None) -> dict:
+    def weekly_leaderboard(self, *, caller_id: str | None, include_friends: bool = True) -> dict:
         """This week's mission points: everyone's, and the caller's among friends."""
         today = self._utc_today()
         monday = engagement.week_of(today)
@@ -8393,22 +8393,25 @@ class GamePlatform:
             return profiles[user_id]
 
         everyone, rank, mine = [], 0, None
-        for row in self._store.get_leaderboard(self._week_board(monday)):
-            if len(everyone) >= engagement.WEEKLY_SHOWN and (caller is None or mine is not None):
-                break
+        weekly = self._store.get_leaderboard(self._week_board(monday))
+        for row in weekly[:engagement.LEADERBOARD_SHOWN]:
             user = board_user(row["user_id"])
             if not visible(user):
                 continue
             rank += 1
             if caller is not None and user.id == caller.id:
                 mine = rank
-            if len(everyone) < engagement.WEEKLY_SHOWN:
-                everyone.append(shown(rank, user, row["points"]))
+            everyone.append(shown(rank, user, row["points"]))
 
-        friends, points = None, 0
-        if caller is not None:
+        friends = None
+        points = engagement.roll(caller.daily, today)["points"] if caller is not None else 0
+        if caller is not None and include_friends:
+            # Older clients also show a weekly friends board. Read ranked
+            # friends first, then fill any remaining places with inactive ones.
+            candidates = caller.friend_ids | {caller.id}
+            ranked = [row["user_id"] for row in weekly if row["user_id"] in candidates]
             rows, users = [], {}
-            for user_id in [caller.id, *sorted(caller.friend_ids)[:200]]:
+            for user_id in (ranked + sorted(candidates.difference(ranked)))[:engagement.LEADERBOARD_SHOWN]:
                 user = board_user(user_id)
                 if not visible(user) or user.id in users:
                     continue
@@ -8418,7 +8421,6 @@ class GamePlatform:
             rows.sort(key=engagement.weekly_order)
             friends = [shown(index, users[row["user_id"]], row["points"])
                        for index, row in enumerate(rows, 1)]
-            points = engagement.roll(caller.daily, today)["points"]
         return {"week_start": monday, "everyone": everyone, "friends": friends,
                 "you": None if caller is None else {"rank": mine, "points": points}}
 
@@ -8467,9 +8469,7 @@ class GamePlatform:
             caller = self._resolve_replaced(caller)
         hidden = caller.blocked_user_ids if caller is not None else frozenset()
         entries, you_rank, rank = [], None, 0
-        for row in self._store.get_leaderboard(game_id):
-            if len(entries) >= engagement.LEADERBOARD_SHOWN and (caller is None or you_rank is not None):
-                break
+        for row in self._store.get_leaderboard(game_id)[:engagement.LEADERBOARD_SHOWN]:
             if row["user_id"] in hidden:
                 continue
             user = self._store.get_user(row["user_id"])
@@ -8480,9 +8480,8 @@ class GamePlatform:
             you = caller is not None and user.id == caller.id
             if you:
                 you_rank = rank
-            if len(entries) < engagement.LEADERBOARD_SHOWN:
-                entries.append({"rank": rank, "display_name": user.display_name, **public_appearance(user),
-                                "rating": row["rating"], "matches": row["matches"], "you": you})
+            entries.append({"rank": rank, "display_name": user.display_name, **public_appearance(user),
+                            "rating": row["rating"], "matches": row["matches"], "you": you})
         mine = None
         if caller is not None:
             mine = {"rank": you_rank, "rating": caller.game_ratings.get(game_id),
@@ -8669,24 +8668,21 @@ class GamePlatform:
 
     def leaderboard(self, *, scope: str = "global", caller_id: str | None = None) -> dict[str, Any]:
         """Rank from player statistics and filter friends by the caller's relationships."""
-        from game_platform.review_accounts import STARTING_TOKENS
-
         with self._lock:
-            # Existing tester stats may sort ahead of public players.
-            stats = self._store.list_player_stats(limit=100 + len(STARTING_TOKENS))
             caller = None
             friend_ids: set[str] = set()
             if scope == "friends":
                 if caller_id is None:
                     raise UnauthorizedError("sign in to see the friends leaderboard")
                 caller = self._resolve_replaced(self._require_user(caller_id))
-                friend_ids = set(caller.friend_ids) | {caller.id}
+                friend_ids = set(caller.friend_ids | caller.previous_opponent_ids) | {caller.id}
                 if caller.invited_by_user_id:
                     friend_ids.add(caller.invited_by_user_id)
-                for match in self._store.list_matches_involving(caller.id):
-                    friend_ids.update(match.human_user_ids)
+                if not getattr(self._store, "scalable", False) and not caller.opponent_groups_backfilled:
+                    for match in self._store.list_matches_involving(caller.id):
+                        friend_ids.update(match.human_user_ids)
             rows = []
-            for row in stats:
+            for row in self._store.list_player_stats(limit=engagement.LEADERBOARD_SHOWN):
                 user = self._store.get_user(row.user_id)
                 if user is not None and user.is_tester:
                     continue
@@ -8702,10 +8698,7 @@ class GamePlatform:
                     "matches_played": row.matches_played,
                     "tokens_earned": row.tokens_earned,
                 })
-                if len(rows) == 100:
-                    break
-            rows.sort(key=lambda r: (-r["wins"], r["losses"], r["user_id"]))
-            return {"scope": scope, "entries": rows[:100]}
+            return {"scope": scope, "entries": rows}
 
     def my_record(self, *, caller_id: str) -> dict[str, Any]:
         """The caller's competitive record: accrued totals, streak and per-game breakdown.

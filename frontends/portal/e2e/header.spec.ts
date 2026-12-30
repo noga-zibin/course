@@ -129,7 +129,7 @@ test('the Store reconciles purchase conflicts with the server wallet and disable
 async function closeTopDialog(page:Page,label='Close dialog'){await page.getByRole('dialog').last().getByRole('button',{name:label,exact:true}).click();}
 async function openMatchMenu(page:Page){const menu=page.getByTestId('match-menu-button');if(!await page.getByTestId('portal-drawer').isVisible())await menu.click();await expect(page.getByTestId('drawer-items')).toBeVisible();}
 
-test('page headings match the drawer and share one toolbar',async({page,request})=>{
+test('page headings match the drawer and share one toolbar',async({page,request},info)=>{
   await loginAs(page,await createUser(request,'Page headings'));
   await stubEmptyInbox(page);
   await page.route('**/users/me/attention',route=>route.fulfill({json:{matches:0,feedback:0,approvals:0}}));
@@ -149,12 +149,16 @@ test('page headings match the drawer and share one toolbar',async({page,request}
     picture_url:'/static/avatars/shop/'+animal+'.png',
     user_id:'rank-'+i,display_name:'Player '+(i+1),wins:10-i,losses:i,draws:0,tokens_earned:50-i*5,
   }));
+  await page.route('**/leaderboards/weekly?*',route=>route.fulfill({json:{
+    everyone:entries.map((entry,i)=>({...entry,rank:i+1,points:8-i,you:i===1})),you:{rank:2,points:7},
+  }}));
   await page.route('**/leaderboard?scope=global',route=>route.fulfill({json:{entries}}));
+  await page.route('**/leaderboard?scope=friends',route=>route.fulfill({json:{entries:entries.slice(1,2)}}));
   await stubAccountCatalog(page.context());
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   let reference:{x:number;y:number;gap:number}|undefined;
   let current='games';
-  for(const id of ['matches','chats','games','store','build','streak','record','approvals','analytics']){
+  for(const id of ['matches','chats','games','store','build','streak','leaderboard','record','approvals','analytics']){
     await openMatchMenu(page);
     await expect(page.getByTestId('header-'+current)).toHaveAttribute('aria-current','page');
     const item=page.getByTestId('header-'+id);
@@ -171,16 +175,27 @@ test('page headings match the drawer and share one toolbar',async({page,request}
         await expect(page.getByTestId('daily-seed-play')).toBeInViewport({ratio:1});
       }
       if(id==='streak'){
-        await page.getByRole('button',{name:'Global · Leaderboard',exact:true}).click();
+        expect(name).toBe('Challenges');
+        await page.getByText('Streak milestones',{exact:true}).waitFor();
+        await expect(page.getByText('12h 0m left',{exact:true}).first()).toBeInViewport({ratio:1});
+        await expect(page.getByTestId('daily-panel').getByRole('button',{name:/Global · Leaderboard|Weekly leaderboard/i})).toHaveCount(0);
+      }
+      if(id==='leaderboard'){
+        await expect(page.getByRole('button',{name:'Challenges',exact:true})).toHaveCount(0);
+        await expect(page.getByRole('button',{name:'Leaderboard: Weekly'})).toHaveAttribute('aria-pressed','true');
+        await expect(page.getByTestId('weekly-rank-1')).toBeInViewport({ratio:1});
+        await expect(page.getByTestId('weekly-standings')).toContainText('Your points this week: 7');
+        await page.screenshot({path:info.outputPath('weekly-standings.png')});
+        await page.getByRole('button',{name:'Leaderboard: Global',exact:true}).click();
         const portraits=page.locator('[data-testid^="leaderboard-entry-rank-"]').getByTestId('player-picture').locator('img');
         await expect.poll(()=>portraits.count()).toBe(entries.length);
         await portraits.evaluateAll(nodes=>Promise.all(nodes.map(node=>(node as HTMLImageElement).decode())));
         await expect(page.getByTestId('leaderboard-entry-rank-0')).toBeInViewport({ratio:1});
         await expect(page.getByTestId('leaderboard-entry-rank-1')).toContainText('9 wins · 1 loss · 0 draws');
         await expect(page.getByTestId('page-title')).toHaveText('Leaderboard');
-        await page.getByRole('button',{name:'Challenges & Rankings',exact:true}).click();
-        await page.getByText('Streak milestones',{exact:true}).waitFor();
-        await expect(page.getByText('12h 0m left',{exact:true}).first()).toBeInViewport({ratio:1});
+        await page.getByRole('button',{name:'Leaderboard: Friends',exact:true}).click();
+        await expect(page.getByTestId('leaderboard-entry-rank-0')).toHaveCount(0);
+        await expect(page.getByTestId('leaderboard-entry-rank-1')).toBeVisible();
       }
       if(id==='analytics')await expect(page.getByText('No data in this time range.',{exact:true})).toBeVisible();
     });

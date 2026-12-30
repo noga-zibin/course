@@ -1884,8 +1884,39 @@ class QueryStore:
         return [TOKEN_MOVEMENT_ADAPTER.validate_python(doc.to_dict()) for doc in
                 self._query("token_ledger", [("schema_version", "==", 2)], limit=limit)]
 
+    def _player_rank_fields(self, stats):
+        # A single indexed field orders by wins descending, then losses and
+        # user ID ascending. Firestore document names are hashed IDs.
+        user = self.get_user(stats.user_id)
+        if user and user.is_tester:
+            return {}
+        return {"leaderboard_order": f"{10**20 - 1 - stats.wins:020d}:{stats.losses:020d}:{stats.user_id}"}
+
     def put_player_stats(self, stats):
-        self._put("player_stats", stats.user_id, stats)
+        with self.atomic():
+            self._put("player_stats", stats.user_id, stats, **self._player_rank_fields(stats))
+
+    def ensure_player_ranks(self):
+        """Index pre-existing stats once after writer handoff, outside request handling."""
+        marker = self.ref("migration", "player-ranks-v1")
+        if self.raw_get(marker):
+            return
+        after = None
+        while True:
+            docs = self._run_query("player_stats", (), limit=20, after=after, transaction=None)
+            with self.atomic():
+                for doc in docs:
+                    data = self.raw_get(doc.reference)
+                    if not data or data.get("tombstone") or "leaderboard_order" in data:
+                        continue
+                    stats = self._decode("player_stats", data, doc.reference)
+                    fields = self._player_rank_fields(stats)
+                    if fields:
+                        self.raw_put(doc.reference, {**data, **fields})
+                if len(docs) < 20:
+                    self.raw_put(marker, {"complete": True})
+                    return
+            after = docs[-1].id
 
     def get_player_stats(self, user_id):
         return self._get("player_stats", user_id)
@@ -1893,7 +1924,11 @@ class QueryStore:
     def list_player_stats(self, *, limit=100):
         if limit < 1:
             raise ValueError("player stats limit must be positive")
-        rows = self._list("player_stats")
+        query = self.collection("player_stats").order_by("leaderboard_order").limit(limit)
+        uow = getattr(self._local, "uow", None)
+        with self._time_firestore():
+            docs = list(query.stream(transaction=uow["tx"] if uow else None))
+        rows = self._collect("player_stats", (), docs)
         return sorted(rows, key=lambda s: (-s.wins, s.losses, s.user_id))[:limit]
 
     def put_daily_challenge_progress(self, progress):

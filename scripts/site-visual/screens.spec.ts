@@ -118,7 +118,10 @@ for(const member of [false,true]){
           await page.getByText('Streak milestones',{exact:true}).waitFor();
           await page.getByTestId('daily-seed-play').waitFor();
         }
-        if(member&&screen==='leaderboard')await expect(page.getByTestId('leaderboard-entry-rank-1')).toBeVisible();
+        if(member&&screen==='leaderboard'){
+          await page.getByRole('button',{name:'Leaderboard: Global'}).click();
+          await expect(page.getByTestId('leaderboard-entry-rank-1')).toBeVisible();
+        }
       });
       await page.waitForTimeout(750);
       await expect(page.locator('body')).toBeVisible();
@@ -225,14 +228,15 @@ test('leaderboard details, failure, retry, rankings and friends',async({page,req
     ]}});
   });
   const consent=await manualDiagnostics(page);
-  await page.goto('/portal#leaderboard').then(()=>consent.dialog.waitFor());
+  await page.goto('/portal#leaderboard');
+  await page.getByRole('button',{name:'Leaderboard: Global'}).click().then(()=>consent.dialog.waitFor());
   await declineDiagnostics(page,consent);
   const retry=page.getByRole('button',{name:'Try again',exact:true});
   await expect(retry).toBeInViewport({ratio:1});
   await expect(page.getByText('Rankings unavailable',{exact:true})).toHaveCount(1);
   await expect(page.getByText('Rankings unavailable',{exact:true})).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('rankings-retry.png')});
-  await expect(page.getByRole('button',{name:'Challenges & Rankings',exact:true})).toBeInViewport({ratio:1});
+  await expect(page.getByRole('button',{name:'Challenges',exact:true})).toHaveCount(0);
   await retry.click();
   const firstRow=page.getByTestId('leaderboard-entry-ada');
   await expect(firstRow).toBeInViewport({ratio:1});
@@ -328,7 +332,7 @@ test('returning player checks progress, revives a streak, buys a freeze and chec
     status={...status,freezes:status.freezes+1,token_balance:status.token_balance-status.freeze_price};
     return route.fulfill({json:status});
   });
-  await page.route('**/leaderboards/weekly',route=>route.fulfill({json:{
+  await page.route('**/leaderboards/weekly?*',route=>route.fulfill({json:{
     everyone:['Ada','Sam','Leo','Bea'].map((display_name,i)=>({rank:i+1,display_name,points:8-i,you:i===1})),
     friends:[],you:{rank:2,points:7},
   }}));
@@ -358,13 +362,10 @@ test('returning player checks progress, revives a streak, buys a freeze and chec
   await expect(freeze).toBeDisabled();
   await expect(freeze).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('returning-player-freeze-limit.png')});
-  await page.getByTestId('weekly-badge').click();
+  await selectDrawerItem(page,'leaderboard');
   await expect(page.getByText('Your points this week: 7')).toBeInViewport({ratio:1});
+  await expect(page.getByTestId('weekly-rank-2')).toContainText('Sam');
   await page.screenshot({path:info.outputPath('returning-player-weekly-everyone.png')});
-  await page.getByRole('button',{name:'Show: Friends',exact:true}).click();
-  await expect(page.getByText('No points yet this week.')).toBeInViewport({ratio:1});
-  await expect(page.getByText('Your points this week: 7')).toBeInViewport({ratio:1});
-  await page.screenshot({path:info.outputPath('returning-player-weekly-friends.png')});
 });
 
 test('My record recovers from a failed read, shows past games and claims an earned pass tier',async({page,request},info)=>{

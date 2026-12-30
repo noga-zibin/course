@@ -756,7 +756,8 @@ class InMemoryStore:
         if limit < 1:
             raise ValueError("player stats limit must be positive")
         return sorted(
-            self._player_stats.values(),
+            (row for row in self._player_stats.values()
+             if not ((user := self.get_user(row.user_id)) and user.is_tester)),
             key=lambda stats: (-stats.wins, stats.losses, stats.user_id),
         )[:limit]
 

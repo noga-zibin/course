@@ -199,6 +199,34 @@ def test_leaderboard_global_and_friends_via_api():
     assert [row["user_id"] for row in friends["entries"]] == [bob, alice]
 
 
+def test_query_leaderboard_orders_before_limiting_and_includes_old_scores():
+    store = query_store("ranked_players")
+    api = Api(store=store)
+    try:
+        caller = api.new_user("Leader")
+        with store.atomic():
+            for index in range(115):
+                store.put_player_stats(PlayerStats(user_id=f"p{index:03}", wins=index // 3, losses=index % 2))
+            # Original documents contained the score only inside the JSON payload.
+            store._put("player_stats", caller, PlayerStats(user_id=caller, wins=100))
+        store.ensure_player_ranks()
+        store.ensure_player_ranks()
+        before = store.client.reads
+        ranked = store.list_player_stats(limit=20)
+        assert store.client.reads - before == 20
+        expected = sorted(range(115), key=lambda i: (-(i // 3), i % 2, i))
+        ids = [caller, *(f"p{i:03}" for i in expected[:19])]
+        assert [row.user_id for row in ranked] == ids
+        assert [row["user_id"] for row in api.ok("GET", "/leaderboard")["entries"]] == ids
+        friends = api.ok("GET", "/leaderboard", as_user=caller, params={"scope": "friends"})
+        assert [row["user_id"] for row in friends["entries"]] == [caller]
+        store.put_player_stats(PlayerStats(user_id="p000", wins=101))
+        assert store.list_player_stats(limit=1)[0].user_id == "p000"
+    finally:
+        api.client.close()
+        store.close()
+
+
 def test_friends_leaderboard_checks_ranked_referrals_in_a_large_user_directory():
     store = query_store("friends_leaderboard")
     api = Api(store=store)

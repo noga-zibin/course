@@ -378,6 +378,10 @@ def main() -> None:
             from game_platform.tournament_migration import normalize_review_editions
 
             try:
+                store.ensure_player_ranks()
+            except Exception:
+                logger.exception("Could not index existing leaderboard scores")
+            try:
                 normalize_review_editions(store)
             except Exception:
                 logger.exception("Could not normalize previous tournament editions")

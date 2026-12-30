@@ -1049,10 +1049,10 @@ def revive_streak(platform: Platform, caller_id: CallerId) -> dict[str, JsonValu
 
 
 @router.get("/leaderboards/weekly")
-def weekly_leaderboard(platform: Platform, caller_id: OptionalCallerId) -> dict[str, JsonValue]:
+def weekly_leaderboard(platform: Platform, caller_id: OptionalCallerId, include_friends: bool = True) -> dict[str, JsonValue]:
     """Mission points since Monday (UTC): the site's ranking and, when signed in,
     the caller's ranking among friends."""
-    return platform.weekly_leaderboard(caller_id=caller_id)
+    return platform.weekly_leaderboard(caller_id=caller_id, include_friends=include_friends)
 
 
 @router.get("/users/me/referrals")

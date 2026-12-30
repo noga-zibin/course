@@ -43,12 +43,16 @@ export const gameServices: GameServices | undefined = native?.isConfigured() && 
 
   async sync(account: GameProgressAccount, view) {
     if (!account.accountId || account.baseUrl.replace(/\/$/, '') !== 'https://buildplay.fun') return;
+    if (apple) view = undefined;
     if (!view && pending) return;
     while (pending) await pending.catch(() => {});
     const operation = async () => {
       const accountId = account.accountId!;
       const link = await readLink();
-      if (!view && link?.accountId !== accountId) return;
+      // Game Center can link silently on first use. Never reassign an
+      // existing device link when the account or Game Center player changes.
+      const autoLink = apple && !link;
+      if (!view && !autoLink && link?.accountId !== accountId) return;
       if (!account.isCurrent()) return;
       const playerId = await native.playerId(Boolean(view));
       if (!account.isCurrent()) return;
@@ -56,7 +60,7 @@ export const gameServices: GameServices | undefined = native?.isConfigured() && 
         if (view) throw new Error('Could not connect this game profile.');
         return;
       }
-      if (!view && link?.playerId !== playerId) return;
+      if (!view && !autoLink && link?.playerId !== playerId) return;
 
       const record = await account.load();
       if (!account.isCurrent()) return;
@@ -72,12 +76,18 @@ export const gameServices: GameServices | undefined = native?.isConfigured() && 
           : badge.target === 1 ? 0 : badge.done ? badge.target : Math.min(badge.progress, badge.target);
       }
       const wins = record.matches_played ? record.wins : null;
+      if (autoLink && wins === null && !Object.keys(progress).length) return;
       const snapshot = JSON.stringify([accountId, playerId, wins, progress]);
       if (!view) {
         const activeLink = await readLink();
-        if (activeLink?.playerId !== playerId || activeLink.accountId !== accountId) return;
+        if (activeLink?.accountId !== link?.accountId || activeLink?.playerId !== link?.playerId) return;
       }
       if (!account.isCurrent()) return;
+      if (autoLink) {
+        // Reserve the pair before submitting, even if the account changes in flight.
+        await setItem(storageKey, JSON.stringify({accountId, playerId}));
+        if (!account.isCurrent()) return;
+      }
       if (snapshot !== submitted) {
         await native.submit(playerId, leaderboardId, wins, progress);
         submitted = snapshot;

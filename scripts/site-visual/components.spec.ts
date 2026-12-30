@@ -316,7 +316,7 @@ for(const [mode,text] of Object.entries({
         await page.goto('/portal?visual-case=platform-edge-'+mode);
         await expect(page.getByText('Loading…',{exact:true})).toBeInViewport({ratio:1});
       }finally{release();}
-      await expect(page.getByText('No players yet. Finish a multiplayer match to qualify.')).toBeInViewport({ratio:1});
+      await expect(page.getByText('No points yet this week.')).toBeInViewport({ratio:1});
     }else if(mode.startsWith('sharing')){
       await page.goto('/portal?visual-case=platform-edge-'+mode).then(()=>page.getByText(text).waitFor());
     }else if(mode==='unlink'){

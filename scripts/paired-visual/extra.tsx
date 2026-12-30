@@ -109,6 +109,10 @@ export function Extra({state}){
     async request(method,path){
       if(path.startsWith('/leaderboard')){
         if(state==='leaders-error')throw Error('Rankings unavailable');
+        if(path.startsWith('/leaderboards/weekly'))return {
+          everyone:state==='leaders-empty'?[]:entries.map((entry,i)=>({...entry,points:8-i,you:i===1})),
+          you:state==='leaders-empty'?{rank:null,points:0}:{rank:2,points:7},
+        };
         // Sam's past opponent Ada and friend Bea remain in the filtered list.
         const scope=path==='/leaderboard?scope=friends'?'friends':'global';
         const rows=scope==='friends'?entries.filter(row=>['Ada','Sam','Bea'].includes(row.display_name)):entries;

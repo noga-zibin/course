@@ -37,10 +37,7 @@ MIN_MOVES_FOR_WIN = 4
 # Leaderboards: a player appears once their placement matches are done.
 PLACEMENT_MATCHES = 5
 LEADERBOARD_STORED = 200
-LEADERBOARD_SHOWN = 50
-
-# The site-wide weekly ranking shows this many; weeks start on Monday (UTC).
-WEEKLY_SHOWN = 50
+LEADERBOARD_SHOWN = 20
 
 # Popular games: ranked by how many different accounts played in the last week.
 POPULAR_DAYS = 7

@@ -4,19 +4,15 @@ import React from 'react';
 import {StyleSheet, View} from 'react-native';
 import {Button, Copy, Row, colors} from './components';
 import {useApp} from './context';
-import {DailyMissions, WeeklyBadge} from './Daily';
+import {DailyMissions} from './Daily';
 import {copyText} from '../platform/i18n';
 
 export function DailyPanel() {
-  const {p, openAccount, navigate} = useApp();
+  const {p, openAccount} = useApp();
   const accountId = p.account?.id;
   const [revision, refresh] = React.useReducer((n: number) => n + 1, 0);
 
   return <View testID="daily-panel" style={{gap:12}}>
-    <Row>
-      <Button secondary compact onPress={()=>navigate('leaderboard')}>{copyText('Global')} · {copyText('Leaderboard')}</Button>
-      <WeeklyBadge/>
-    </Row>
     <View style={s.panel}>
       {accountId ? <DailyMissions key={accountId} onBalanceChanged={refresh}/> : <>
         <Copy muted>{copyText('Log in to see your streak.')}</Copy>

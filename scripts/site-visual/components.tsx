@@ -548,9 +548,9 @@ function EdgeState({mode,p,match}){
         {picture_url:'/static/avatars/shop/ant.png',owned:true,selected:true},
         {picture_url:'/static/avatars/shop/bat.png',owned:true,selected:false},
       ]};
-      if(mode==='visitor'&&path==='/leaderboard?scope=global'){
+      if(mode==='visitor'&&path.startsWith('/leaderboards/weekly')){
         await window.releaseVisualRankings?.();
-        return {entries:[]};
+        return {everyone:[],you:null};
       }
       if(mode==='unavailable'&&!window.visualShopRecovered)throw Error('Shop temporarily unavailable.');
       if(mode==='store-rewards-unavailable'||mode==='unavailable'){
