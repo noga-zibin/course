@@ -1396,7 +1396,7 @@ test('iOS webview Safari arrival retries a blocked Google script without another
   expect(loads).toBe(2);
 });
 
-test('iPhone Google sign-in returns to the same Portal URL and exchanges the tab proof', async ({page, request, baseURL}) => {
+test('iPhone Google sign-in returns to the same Portal URL and exchanges the tab proof', async ({page, request, baseURL}, info) => {
   const user = await createUser(request, 'iPhone Google fixture');
   const origin = new URL(baseURL!).origin;
   const ticket = 't'.repeat(43);
@@ -1462,6 +1462,9 @@ test('iPhone Google sign-in returns to the same Portal URL and exchanges the tab
   await button.click().then(()=>failed.waitFor({state:'visible'})).then(ready);
   await expect(failed).toBeVisible();
   await expect(page).toHaveURL(origin + '/portal?fixture=redirect');
+  // The inline failure can otherwise be grouped with the initial login panel.
+  await expect(failed).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('google-redirect-failed.png')});
   await button.click().then(()=>waitForAccountCatalog(page));
   await expect(page).toHaveURL(origin + '/portal?fixture=redirect');
   await checkDrawer(page, async () => {
