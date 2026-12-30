@@ -1,6 +1,6 @@
 import {expect,test} from '@playwright/test';
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
-import {createUser,loginAs,selectDrawerItem,showFully,uniqueName} from './helpers';
+import {createUserWithFixedAvatar,loginAs,selectDrawerItem,showFully} from './helpers';
 import {fakeWebPush} from './web-push-fixture';
 
 // Headless Shell has no platform notification service, so its getter always reports denied.
@@ -10,7 +10,7 @@ test('Account offers device enrollment after a browser notification block is cle
   if (!baseURL || !['127.0.0.1','localhost'].includes(new URL(baseURL).hostname)) throw new Error('Notification acceptance uses only a disposable loopback server.');
   await stubAccountCatalog(page.context());
   await fakeWebPush(page,{stubPermission:false});
-  const user=await createUser(request,uniqueName('Blocked notifications'));
+  const user=await createUserWithFixedAvatar(request,'Blocked notifications');
   const session=await page.context().newCDPSession(page);
   const {targetInfo:{browserContextId}}=await session.send('Target.getTargetInfo');
   expect(browserContextId).toBeTruthy();
