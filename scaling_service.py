@@ -9,7 +9,7 @@ import secrets
 import threading
 import time
 from dataclasses import replace
-from typing import cast
+from typing import Any, cast
 from pydantic import TypeAdapter
 from game_platform import tournament
 from game_platform.models import Match, User, UserNotification
@@ -769,17 +769,21 @@ class ScalablePlatform(GamePlatform):
                 raise
             raise StorageUnavailableError("Storage temporarily busy. Try again shortly.") from error
 
-    def daily_seed_today(self, *, caller_id: str):
+    def daily_seed_today(self, *, caller_id: str) -> dict[str, Any]:
         # The first read of a day also finalizes prizes and creates the seed.
         # On contention, discard the candidate and read the winner's commit.
         today = super().daily_seed_today
-        return self._retry_storage_contention(lambda: today(caller_id=caller_id))
+        result = self._retry_storage_contention(lambda: today(caller_id=caller_id))
+        assert result is not None
+        return result
 
     def sync_single_player(self, *, caller_id: str, snapshot: dict, expected_revision: int = 0) -> Match:
         sync = super().sync_single_player
-        return self._retry_storage_contention(lambda: sync(
+        saved = self._retry_storage_contention(lambda: sync(
             caller_id=caller_id, snapshot=snapshot, expected_revision=expected_revision,
         ))
+        assert saved is not None
+        return saved
 
     def make_move(self, *, request_id=None, **kwargs):
         return self._retry_transaction(lambda: self._make_move_once(request_id=request_id, **kwargs))

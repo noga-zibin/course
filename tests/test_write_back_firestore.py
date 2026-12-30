@@ -3,9 +3,11 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from threading import Event
+from typing import cast
 from unittest.mock import patch
 
 import pytest
+from fastapi import FastAPI
 from google.api_core.exceptions import DeadlineExceeded
 from google.auth.credentials import AnonymousCredentials
 from google.cloud import firestore
@@ -221,7 +223,7 @@ def test_concurrent_daily_challenge_reads_return_the_same_committed_seed(ram_sto
     remote.allow_commit.set()
     api = Api(store=store)
     platform = ScalablePlatform(store=store, clock=lambda: START, new_seed=count(1).__next__)
-    api.platform = api.client.app.state.platform = platform
+    api.platform = cast(FastAPI, api.client.app).state.platform = platform
     try:
         users = [api.new_user(f"Player {i}") for i in range(4)]
         game = api.new_game(owner=users[0])
@@ -257,7 +259,7 @@ def test_sync_retries_storage_aborts_but_preserves_revision_conflicts(ram_store,
     remote.allow_commit.set()
     api = Api(store=store)
     platform = ScalablePlatform(store=store)
-    api.platform = api.client.app.state.platform = platform
+    api.platform = cast(FastAPI, api.client.app).state.platform = platform
     try:
         owner = api.new_user("Owner")
         game = api.new_game(owner=owner)
@@ -297,7 +299,7 @@ def test_clear_notifications_retries_when_opening_a_notification_wins(ram_store,
     client.allow_commit.set()
     api = Api(store=store)
     platform = ScalablePlatform(store=store)
-    api.platform = api.client.app.state.platform = platform
+    api.platform = cast(FastAPI, api.client.app).state.platform = platform
     inbox = "/users/me/notifications"
     try:
         user_id = api.new_user("Player")
