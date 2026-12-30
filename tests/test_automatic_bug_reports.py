@@ -4,6 +4,8 @@ import pytest
 
 from game_platform.bug_reports import REPORTS_PER_DAY
 from game_platform.json_file_store import JsonFileStore
+from game_platform.store import InMemoryStore
+from game_platform.tests.helpers import Api
 from game_platform.tests.test_bug_reports import SCREENSHOT, api, store, payload, row
 
 
@@ -212,6 +214,45 @@ def test_forbidden_write_operations_survive_review_and_deduplicate_per_operation
                                headers={"X-Automation-Name": "codex-reviewer"}).json()
         assert detail["diagnostics"]["automatic_error"] == {**error, "operation": expected}
         assert api.client.post("/bug-reports", json=body).json() == {"status": "duplicate"}
+
+
+def test_get_conflict_reports_store_safe_correlation_and_deduplicate_by_operation():
+    api = Api(store=InMemoryStore())
+    user = api.new_user("Reporter")
+    caller_id = "fedcba9876543210"
+    header = "X-BuildPlay-Conflict-Id"
+    caller_response = api.client.get("/v2/games", headers={"X-Request-Id": caller_id})
+    assert caller_response.status_code == 409
+    assert caller_response.headers["X-Request-Id"] == caller_id
+    assert header not in caller_response.headers
+
+    catalog = api.client.get("/v2/builder/games")
+    matches = api.request("GET", "/v2/match-rows", as_user=user)
+    assert catalog.status_code == matches.status_code == 409
+    assert catalog.headers[header] == catalog.headers["X-Request-Id"]
+    assert matches.headers[header] == matches.headers["X-Request-Id"]
+    message = "HTTP 409 GET"
+    error = {"kind": "http_error", "message": message, "stack": "", "method": "GET", "status": 409}
+    for operation, request_id, expected_operation, expected_id in (
+        ("game_catalog", catalog.headers[header], "game_catalog", catalog.headers[header]),
+        ("matches", matches.headers[header], "matches", matches.headers[header]),
+        ("account", "private-header", "account", None),
+        ("/private-route", catalog.headers[header], "unknown", None),
+    ):
+        report = payload(automatic=True, text=f"Automatic client error (http_error): {message}",
+                         diagnostics={"automatic_error": {
+                             **error, "operation": operation, "requestId": request_id,
+                             "url": "/private-path?q=private-query", "detail": "private-body",
+                         }})
+        sent = api.client.post("/bug-reports", json=report)
+        assert sent.status_code == 201
+        stored = api.platform._store.get_bug_report(sent.json()["id"])
+        expected = {**error, "operation": expected_operation}
+        if expected_id:
+            expected["requestId"] = expected_id
+        assert stored["diagnostics"]["automatic_error"] == expected
+        report["diagnostics"]["automatic_error"]["requestId"] = caller_id
+        assert api.client.post("/bug-reports", json=report).json() == {"status": "duplicate"}
 
 
 def test_sign_in_failures_keep_only_allowed_steps_and_request_ids(api):

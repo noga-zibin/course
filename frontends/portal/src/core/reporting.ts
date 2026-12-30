@@ -110,7 +110,7 @@ export function expectedActionRejection(method:string,path:string,status:number)
   }
 }
 
-export function reportHttpError(method:string,url:string,status:number,response?:{detail?:unknown;code?:unknown;busy?:boolean},operation?:string,observedFailure?:HttpFailure) {
+export function reportHttpError(method:string,url:string,status:number,response?:{detail?:unknown;code?:unknown;busy?:boolean;conflictId?:string},operation?:string,observedFailure?:HttpFailure) {
   if(!Number.isInteger(status)||status<400||status===404||status>=600)return;
   const path=diagnosticPath(url);
   if(/^\/(?:bug-reports|client-errors|me\/consents)\/?$/.test(path))return;
@@ -122,7 +122,8 @@ export function reportHttpError(method:string,url:string,status:number,response?
   // PortalApi owns these conflicts, including status-only events from a
   // service worker that redacted the old invitation route.
   if(invitationConflictAction(verb,pathname,status)||(verb==='POST'&&status===409&&path==='/invites/[redacted]'))return;
-  const message=`HTTP ${status} ${verb} ${path}`;
+  const readConflict=status===409&&verb==='GET';
+  const message=readConflict?'HTTP 409 GET':`HTTP ${status} ${verb} ${path}`;
   if(transientStatus(status)||(status===429&&response?.busy)){
     recordDiagnosticLog('warn',message);
     return;
@@ -172,7 +173,7 @@ export function reportHttpError(method:string,url:string,status:number,response?
     return;
   }
   const failure:HttpFailure=operation===undefined
-    ? classifyHttpFailure(verb,pathname,status)
+    ? classifyHttpFailure(verb,pathname,status,readConflict?{requestId:response?.conflictId}:undefined)
     : safeHttpFailure({method:verb,status,operation,signInStep:observedFailure?.signInStep,requestId:observedFailure?.requestId});
   recordHttpFailure(message,failure);
 }

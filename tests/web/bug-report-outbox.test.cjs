@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const {test} = require('node:test');
-const {createOutbox} = require('../../static/shared/bug-report-outbox.js');
+const {classifyHttpFailure, createOutbox} = require('../../static/shared/bug-report-outbox.js');
 
 const body = {text: 'The report must reach the server', screenshot: null};
 const quotaError = () => new DOMException('Storage is full', 'QuotaExceededError');
@@ -71,6 +71,31 @@ test('automatic invite acceptance evidence keeps only an allowlisted response cl
     assert.equal(sent.diagnostics.automatic_error.inviteAcceptResponseClass, expected);
     assert.equal(sent.diagnostics.automatic_error.requestId, status === 409 ? '0123456789abcdef' : undefined);
     assert.doesNotMatch(JSON.stringify(sent), /example\.test|private-code|private-body/);
+  }
+});
+
+test('GET conflict reports keep only an allowlisted operation and safe correlation ID', async () => {
+  const {outbox} = fixture();
+  const id = '0123456789abcdef';
+  for (const [path, requestId, operation, expectedId] of [
+    ['/v2/builder/games', id, 'game_catalog', id],
+    ['/v2/match-rows', id, 'matches', id],
+    ['/v2/matches/private-match/history', id, 'matches', id],
+    ['/v2/users/me/invites', id, 'invites', id],
+    ['/v2/users/me/referred-users', 'private-header', 'account', undefined],
+    ['/v2/matches/private-match/private-route', id, 'unknown', undefined],
+  ]) {
+    const sent = await outbox.submit('account', {automatic: true, diagnostics: {
+      automatic_error: {
+        kind: 'http_error', message: `HTTP 409 GET ${path}?q=private-query`,
+        httpFailure: {...classifyHttpFailure('GET', path, 409, {requestId}), detail: 'private-body'},
+      },
+    }}, async report => report, {ask: async () => true, current: () => true});
+    assert.deepEqual(sent.diagnostics.automatic_error, {
+      kind: 'http_error', message: 'HTTP 409 GET', stack: '', method: 'GET', status: 409, operation,
+      ...(expectedId ? {requestId: expectedId} : {}),
+    });
+    assert.doesNotMatch(JSON.stringify(sent), /private-|\/v2\//);
   }
 });
 

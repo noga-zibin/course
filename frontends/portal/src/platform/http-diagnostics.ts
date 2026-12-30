@@ -1,7 +1,16 @@
-import {reportHttpError} from '../core/reporting';
+import {reportHttpError,safeRequestId} from '../core/reporting';
 import {recordDiagnosticEvent} from '../core/diagnostics';
 
 const publicRead=/^https:\/\/buildplay\.fun\/(?:auth\/config|storage\/capabilities|i18n\/(?:locales|bundle\/[a-z0-9-]+)|v2\/games(?:\/(?:popular|carousels(?:\/[a-z0-9-]+)?))?|games(?:\/(?:popular|ratings)|\/[a-f0-9-]{36}\/versions\/\d+\/cover)?)(?:[?#]|$)/i;
+
+function httpMetadata(method:string,status:number,url:string,responseUrl:string,readHeader:(name:string)=>string|null){
+  if(status===429)return {busy:readHeader('X-BuildPlay-Busy')==='1'};
+  if(status===409&&method.toUpperCase()==='GET'&&responseUrl&&
+     new URL(url,'https://buildplay.invalid').origin==='https://buildplay.fun'&&
+     new URL(responseUrl,'https://buildplay.invalid').origin==='https://buildplay.fun'){
+    return {conflictId:safeRequestId(readHeader('X-BuildPlay-Conflict-Id'))};
+  }
+}
 
 function gatewayResponse(response:Response){
   const requestId=response.headers.get('x-request-id');
@@ -64,7 +73,7 @@ export function observeHttpResponses(transport:typeof fetch,retryGatewayTimeout=
           }
         }
         if(response.status>=400&&response.status<600)reportHttpError(method,url,response.status,
-          response.status===429&&response.headers.get('X-BuildPlay-Busy')==='1'?{busy:true}:undefined);
+          httpMetadata(method,response.status,url,response.url,name=>response.headers.get(name)));
       }
     }catch{/* Diagnostics must not change the outcome of the request. */}
     return response;
@@ -94,7 +103,7 @@ export function installNativeHttpDiagnostics(retryGatewayTimeout=false) {
     if(!request||startingFetch)return send.apply(this,args);
     const completed=()=>{
       try {reportHttpError(request.method,request.url,this.status,
-        this.status===429&&this.getResponseHeader('X-BuildPlay-Busy')==='1'?{busy:true}:undefined);}
+        httpMetadata(request.method,this.status,request.url,this.responseURL,name=>this.getResponseHeader(name)));}
       catch {/* Diagnostics must not interrupt app callbacks. */}
     };
     this.addEventListener('loadend',completed,{once:true});

@@ -154,8 +154,9 @@ self.addEventListener('fetch',event=>{
     if(invitationConflictAction(request.method,url.pathname,result.status))return;
     if(result.status===429&&result.headers.get('X-BuildPlay-Busy')==='1')return;
     const client=await self.clients.get(event.clientId);
-    const requestId=result.status===403&&request.method==='POST'&&result.url&&new URL(result.url).origin===url.origin
-      ?result.headers.get('X-Request-Id'):undefined;
+    const readConflict=result.status===409&&request.method==='GET';
+    const idHeader=readConflict?'X-BuildPlay-Conflict-Id':result.status===403&&request.method==='POST'?'X-Request-Id':undefined;
+    const requestId=idHeader&&result.url&&new URL(result.url).origin===url.origin?result.headers.get(idHeader):undefined;
     const failure=classifyHttpFailure(request.method,url.pathname,result.status,{requestId});
     const path=url.pathname.replace(/(\\/(?:invites|match|app-sessions)\\/)\\S+/g,'$1[redacted]');
     client?.postMessage({type:'buildplay-http-error',path,...failure});

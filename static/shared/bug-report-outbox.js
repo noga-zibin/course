@@ -32,17 +32,21 @@
     [/^\/(?:auth\/config|storage\/capabilities)$/, "platform_startup"],
     [/^\/i18n\/(?:locales|(?:bundle|games)\/[a-zA-Z0-9-]+)$/, "localization"],
     [/^\/(?:games(?:\/(?:popular|ratings|versions))?|v2\/games(?:\/(?:popular|carousels(?:\/[a-zA-Z0-9_-]+)?))?)$/, "game_catalog"],
+    [/^\/v2\/builder\/games$/, "game_catalog"],
     [/^\/games\/[a-zA-Z0-9_-]+\/versions\/\d+\/cover$/, "game_cover"],
     [/^\/users\/me\/(?:attention|notifications(?:\/[a-zA-Z0-9_-]+\/(?:clear|read|dismiss))?)$/, "notifications"],
     [/^\/push\/(?:config|native-subscriptions|subscriptions(?:\/[a-zA-Z0-9_-]+)?)$/, "notifications"],
     [/^\/v2\/live-ticket$/, "live_updates"],
     [/^\/matches(?:\/[a-zA-Z0-9_-]+(?:\/(?:game|history|moves|previous-opponents|join|start|leave|rematch|share|invites|reactions))?)?$/, "matches"],
+    [/^\/v2\/(?:match-rows|matches(?:\/[a-zA-Z0-9_-]+\/history)?)$/, "matches"],
     [/^\/(?:daily-seed\/start|matches\/[a-zA-Z0-9_-]+\/(?:invite-opponent|decline-rematch|maybeLeave|playerLeft|players\/[a-zA-Z0-9_-]+))$/, "matches"],
     [/^\/invites\/(?:[a-zA-Z0-9_-]+(?:\/(?:accept|revoke))?|\[redacted\])$/, "invites"],
+    [/^\/v2\/users\/me\/invites$/, "invites"],
     [/^\/messenger\/rooms(?:\/[a-zA-Z0-9_-]+(?:\/(?:info|consent|mute|messages(?:\/[a-zA-Z0-9_-]+)?|calls(?:\/[a-zA-Z0-9_-]+(?:\/(?:join|matches|decline))?)?|attachments\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)?))?)?$/, "messaging"],
     [/^\/messenger\/(?:presence|push-delivered|acknowledge|call-history|guest-block|blocks\/[a-zA-Z0-9_-]+|contacts(?:\/refresh)?|match-changes)$/, "messaging"],
     [/^\/(?:store\/(?:catalog|purchase)|users\/me\/(?:(?:cosmetics|equipped)\/[a-zA-Z0-9_-]+|store\/(?:look|collections\/[a-zA-Z0-9_-]+\/claim)))$/, "store"],
     [/^\/(?:users(?:\/[a-zA-Z0-9_-]+(?:\/merge)?)?|users\/me\/(?:deletion-request|analytics\/page\/[a-zA-Z0-9_-]+)|me\/avatar)$/, "account"],
+    [/^\/v2\/users\/me\/referred-users$/, "account"],
     [/^\/(?:users\/me\/daily\/(?:freeze|revive)|me\/(?:achievements\/showcase|pass\/claim))$/, "rewards"],
     [/^\/(?:users\/me\/(?:recent|saved)-games\/[a-zA-Z0-9_-]+|games\/[a-zA-Z0-9_-]+\/vote)$/, "game_library"],
     [/^\/v2\/users\/me\/saved-games\/[a-zA-Z0-9_-]+$/, "game_library"],
@@ -100,7 +104,9 @@
     const signInStep = failure.status === 403 && failure.method === "POST" &&
       failure.operation === "sign_in" && signInStepLabels.has(failure.signInStep) ? failure.signInStep : undefined;
     const invitation = failure.status === 409 && failure.method === "POST" && invitationLabels.has(failure.operation);
-    const requestId = (signInStep || invitation) && safeRequestId(failure.requestId);
+    const readConflict = failure.status === 409 && failure.method === "GET" &&
+      operationLabels.has(failure.operation) && !invitationLabels.has(failure.operation);
+    const requestId = (signInStep || invitation || readConflict) && safeRequestId(failure.requestId);
     const inviteAcceptResponseClass = invitation && failure.operation === "invite_accept" &&
       inviteAcceptResponseClasses.has(failure.inviteAcceptResponseClass) ? failure.inviteAcceptResponseClass : undefined;
     return {
@@ -113,12 +119,12 @@
       ...(inviteAcceptResponseClass ? {inviteAcceptResponseClass} : {}),
     };
   }
-  function classifyHttpFailure(method, path, status, signInMetadata) {
+  function classifyHttpFailure(method, path, status, metadata) {
     const pathname = path.replace(/\/$/, "");
     const signInStep = signInSteps.find(([route]) => route.test(pathname))?.[1];
     const operation = signInStep ? "sign_in" : operations.find(([route]) => route.test(pathname))?.[1];
     return safeHttpFailure({method, status, operation,
-      signInStep: signInMetadata && signInStep, requestId: signInMetadata?.requestId});
+      signInStep: metadata && signInStep, requestId: metadata?.requestId});
   }
 
   // Do not persist console text, arbitrary error messages, URLs, UI labels,
@@ -131,7 +137,8 @@
     const failure = kind === "http_error" ? safeHttpFailure(error.httpFailure) ??
       (http ? classifyHttpFailure(http[2], http[3] || "", Number(http[1])) : undefined) : undefined;
     const message = failure ? `HTTP ${failure.status} ${failure.method}` +
-      (failure.operation === "service_health" && failure.status !== 429 ? " /health" : "")
+      (failure.operation === "service_health" && failure.status !== 429 &&
+        !(failure.method === "GET" && failure.status === 409) ? " /health" : "")
       : (String(error.stack || "").match(/^(TypeError|RangeError|ReferenceError|SyntaxError|URIError)\b/)?.[1] || kind);
     // Preserve source offsets for debugging without including filenames or thrown values.
     const locations = failure ? [] : sourceOffsets(error.stack);

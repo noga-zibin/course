@@ -126,6 +126,35 @@ test('native fetch reports only its final response and direct XHR is still repor
   }
 });
 
+test('native fetch keeps correlation for known GET conflicts from BuildPlay',async()=>{
+  const id='0123456789abcdef';
+  const reports:unknown[]=[];
+  configureReporter(()=>{});
+  configureReporter((kind,message,failure)=>reports.push({kind,message,failure}));
+  try {
+    for(const [path,responseOrigin,header,value,operation,expectedId] of [
+      ['/v2/match-rows','https://buildplay.fun','X-BuildPlay-Conflict-Id',id,'matches',id],
+      ['/v2/users/me/invites','https://buildplay.fun','X-BuildPlay-Conflict-Id','private-header','invites',undefined],
+      ['/v2/matches','https://buildplay.fun','X-Request-Id',id,'matches',undefined],
+      ['/v2/matches','https://example.test','X-BuildPlay-Conflict-Id',id,'matches',undefined],
+      ['/unmatched/private-route','https://buildplay.fun','X-BuildPlay-Conflict-Id',id,'unknown',undefined],
+    ] as const){
+      const url='https://buildplay.fun'+path+'?q=private-query';
+      const response=new Response('private-body',{status:409,headers:{[header]:value}});
+      Object.defineProperty(response,'url',{value:new URL(path,responseOrigin).href});
+      const fetcher=observeHttpResponses(async()=>response);
+      assert.equal(await fetcher(url),response);
+      assert.deepEqual(reports.pop(),{
+        kind:'http_error',message:'HTTP 409 GET',
+        failure:{method:'GET',status:409,operation,...(expectedId?{requestId:expectedId}:{})},
+      });
+      assert.equal(await response.text(),'private-body');
+    }
+  } finally {
+    configureReporter(()=>{});
+  }
+});
+
 test('persistent Android public timeouts stay bounded and local even with concurrent reads',async()=>{
   const attempts=new Map<string,RequestInit[]>();
   const reports:unknown[]=[];

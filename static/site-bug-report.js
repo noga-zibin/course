@@ -198,9 +198,10 @@
     const httpFailure = observedFailure?.operation === undefined
       ? reporting.classifyHttpFailure?.(method, pathname(url), status, {requestId})
       : reporting.safeHttpFailure?.(observedFailure);
-    const safePath = path(url);
+    const readConflict = method === "GET" && status === 409;
+    const safePath = readConflict ? "/" : path(url);
     if (claimed) portalHttpError?.(method, safePath, status, undefined, httpFailure?.operation, httpFailure);
-    else reportIssue("http_error", {message: `HTTP ${status} ${method} ${safePath}`, url: safePath,
+    else reportIssue("http_error", {message: readConflict ? "HTTP 409 GET" : `HTTP ${status} ${method} ${safePath}`, url: safePath,
       httpFailure});
   }
   let serviceWorker;
@@ -217,10 +218,12 @@
     reportHttpError(data.method, data.path, data.status, false, data);
   });
   function responseRequestId(method, status, url, responseUrl, readHeader) {
-    if (method !== "POST" || status !== 403 || !responseUrl) return;
+    const header = method === "GET" && status === 409 ? "X-BuildPlay-Conflict-Id" :
+      method === "POST" && status === 403 ? "X-Request-Id" : undefined;
+    if (!header || !responseUrl) return;
     try {
       if (new URL(String(url), location.href).origin === location.origin &&
-          new URL(responseUrl).origin === location.origin) return readHeader("X-Request-Id");
+          new URL(responseUrl).origin === location.origin) return readHeader(header);
     } catch { /* Header access is optional for diagnostics. */ }
   }
   function telemetry(kind, message, source) {

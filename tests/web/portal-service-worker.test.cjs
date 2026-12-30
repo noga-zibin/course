@@ -196,6 +196,12 @@ test('the worker forwards HTTP errors for script requests to the initiating clie
   assert.equal((await dispatch('/auth/browser-session/forget',403,{method:'POST'}, {'X-Request-Id':'private-value'})).status,403);
   assert.equal((await dispatch('/v2/live-ticket?token=private-token',403,{method:'POST'})).status,403);
   assert.equal((await dispatch('/personal-agent/decision',403,{method:'POST'})).status,403);
+  assert.equal((await dispatch('/v2/match-rows?cursor=private-cursor',409,{},
+    {'X-BuildPlay-Conflict-Id':'0123456789abcdef'})).status,409);
+  assert.equal((await dispatch('/v2/users/me/invites',409,{},
+    {'X-BuildPlay-Conflict-Id':'private-header'})).status,409);
+  assert.equal((await dispatch('/unmatched',409,{},
+    {'X-BuildPlay-Conflict-Id':'0123456789abcdef'})).status,409);
   assert.equal((await dispatch('/busy',429,{}, {'X-BuildPlay-Busy':'1'})).status,429);
   assert.equal((await dispatch('/unexpected-limit',429)).status,429);
   assert.equal((await dispatch('/ok',204)).status,204);
@@ -215,6 +221,10 @@ test('the worker forwards HTTP errors for script requests to the initiating clie
       signInStep:'browser_session_forget'},
     {type:'buildplay-http-error',method:'POST',path:'/v2/live-ticket',status:403,operation:'live_updates'},
     {type:'buildplay-http-error',method:'POST',path:'/personal-agent/decision',status:403,operation:'personal_agent'},
+    {type:'buildplay-http-error',method:'GET',path:'/v2/match-rows',status:409,operation:'matches',
+      requestId:'0123456789abcdef'},
+    {type:'buildplay-http-error',method:'GET',path:'/v2/users/me/invites',status:409,operation:'invites'},
+    {type:'buildplay-http-error',method:'GET',path:'/unmatched',status:409,operation:'unknown'},
     {type:'buildplay-http-error',method:'GET',path:'/unexpected-limit',status:429,operation:'unknown'},
   ]);
 });

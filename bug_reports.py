@@ -302,6 +302,11 @@ def prepare_report_limits(previous_by_key, row):
         if error.get("gameFailureStage"):
             stable.append(error["gameFailureStage"])
         message, operation = error.get("message"), error.get("operation")
+        if (error.get("kind") == "http_error" and message == "HTTP 409 GET"
+                and error.get("status") == 409 and error.get("method") == "GET"
+                and isinstance(operation, str) and operation in _HTTP_OPERATIONS
+                and operation != "unknown" and operation not in _INVITATION_OPERATIONS):
+            stable.append(operation)
         if error.get("kind") == "http_error" and message == "HTTP 409 POST" and isinstance(operation, str):
             if operation in _INVITATION_OPERATIONS:
                 stable.append(operation)
@@ -781,7 +786,13 @@ def report_diagnostics(report):
                        and isinstance(step, str) and step in _SIGN_IN_STEPS)
             if sign_in:
                 error["signInStep"] = step
-            if (sign_in or invitation) and isinstance(request_id, str) and _REQUEST_ID.fullmatch(request_id):
+            read_conflict = error.get("status") == 409 and error.get("method") == "GET"
+            if read_conflict:
+                # Keep the automatic conflict evidence in a fixed format.
+                error = {"kind": "http_error", "message": "HTTP 409 GET", "stack": "",
+                         "status": 409, "method": "GET", "operation": error.get("operation", "unknown")}
+            if ((sign_in or invitation or (read_conflict and error["operation"] != "unknown"))
+                    and isinstance(request_id, str) and _REQUEST_ID.fullmatch(request_id)):
                 error["requestId"] = request_id
             if (invitation and operation == "invite_accept" and isinstance(response_class, str)
                     and response_class in _INVITE_ACCEPT_RESPONSE_CLASSES):

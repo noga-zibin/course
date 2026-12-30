@@ -1374,8 +1374,9 @@ class RequestLogMiddleware:
             key.decode("latin-1").lower(): value.decode("latin-1")
             for key, value in scope.get("headers", [])
         }
-        request_id = (scope.get("buildplay.admission_request_id")
-                      or headers.get("x-request-id", "")[:64] or uuid.uuid4().hex[:16])
+        admission_id = scope.get("buildplay.admission_request_id")
+        caller_request_id = headers.get("x-request-id", "")[:64]
+        request_id = admission_id or caller_request_id or uuid.uuid4().hex[:16]
         client = _client_of(scope, headers)
         method, path = scope["method"], _redact_capability_paths(scope["path"])
         keep_bodies = not _omit_request_bodies(scope)
@@ -1405,6 +1406,10 @@ class RequestLogMiddleware:
                 status = message["status"]
                 message.setdefault("headers", [])
                 message["headers"] = [*message["headers"], (b"x-request-id", request_id.encode())]
+                # Automatic GET conflict reports may use this server-generated
+                # log correlation ID. X-Request-Id can echo caller input.
+                if method == "GET" and status == 409 and (admission_id or not caller_request_id):
+                    message["headers"].append((b"x-buildplay-conflict-id", request_id.encode("ascii")))
                 elapsed_ms = (time.perf_counter() - started) * 1000
                 message["headers"].append((b"server-timing", f"app;dur={elapsed_ms:.1f}".encode("ascii")))
                 response_headers.update(
