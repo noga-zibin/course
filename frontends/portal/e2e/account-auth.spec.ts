@@ -1023,8 +1023,8 @@ test('iOS webview with Safari identification keeps the Google control exclusive 
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'userAgent', {value:'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1'});
   });
-  await page.goto('/');
   const google = page.getByRole('button', {name:'Test Google sign-in'});
+  await page.goto('/').then(()=>google.waitFor());
   await expect(google).toBeInViewport({ratio:1});
   const more=page.getByRole('button', {name:'More options'});
   const phone=page.getByRole('button',{name:'Continue with: Phone number',exact:true});
@@ -1730,8 +1730,12 @@ test('browser recovery failure stays silent after a successful guest sign-in', a
   await expect(submit).toBeEnabled();
   await page.screenshot({path:info.outputPath('guest-browser-recovery-setup.png')});
   const backup = page.waitForResponse('**/auth/browser-session/save');
-  await submit.click();
-  expect((await backup).status()).toBe(403);
+  // The failed backup can finish before either catalog cover is ready.
+  await submit.click().then(async()=>{
+    expect((await backup).status()).toBe(403);
+    await page.getByTestId('daily-seed-card').waitFor({state:'visible'});
+    await waitForAccountCatalog(page);
+  });
   await expect(login).toHaveCount(0);
   const notice = page.getByText('You’re signed in. Browser recovery could not be saved.');
   await checkDrawer(page, () => expect(page.getByRole('button', {name:'Account menu', exact:true})).toHaveAccessibleDescription('Recovery notice fixture'));
