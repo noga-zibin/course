@@ -48,6 +48,7 @@ from game_platform.game_input_metrics import game_input_metrics
 from game_platform.public_payload import PublicPayload, cached_public_payload
 from game_platform.models import Match, MatchStatus, User
 from game_platform.game_catalog import public_game_text
+from game_platform.read_cache import paced_rows
 from game_platform.schemas import (
     BatchSubRequest,
     BatchSubResponse,
@@ -2064,7 +2065,7 @@ _GAME_VERSION_LIST = TypeAdapter(list[GameOut])
 
 
 def _render_legacy_catalog(games) -> PublicPayload:
-    return PublicPayload.build(_GAME_SUMMARY_LIST.dump_json([GameSummaryOut.of(game) for game in games]))
+    return PublicPayload.build(_GAME_SUMMARY_LIST.dump_json([GameSummaryOut.of(game) for game in paced_rows(games)]))
 
 
 def preload_legacy_catalog(platform: GamePlatform, catalog) -> None:

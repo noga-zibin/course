@@ -29,6 +29,7 @@ from urllib.parse import parse_qs, urlsplit
 from pydantic import JsonValue
 
 from game_platform.game_catalog import GameCatalog, public_game_text
+from game_platform.read_cache import paced_rows, pause_refresh
 from game_platform.paging import Page, decode_cursor, encode_cursor, page_size
 
 import logging
@@ -2686,21 +2687,26 @@ class GamePlatform:
         return render
 
     def _bundle_sources(self) -> tuple[list[Game], dict[str, dict[str, str] | None]]:
-        with self._bundle_source_lock:
-            games = self._bundle_published_games()
-            prefetch = getattr(self._store, 'prefetch_game_versions', None)
-            # A single prefetch would retain all code bodies in its result
-            # even when the deployment read cache is smaller than the catalog.
-            # Extract the small string tables while each batch is still hot.
-            tables = {}
-            for offset in range(0, len(games), 32):
-                batch = games[offset:offset + 32]
+        # Never hold the table lock between pages or while pacing a refresh.
+        games = self._bundle_published_games()
+        prefetch = getattr(self._store, 'prefetch_game_versions', None)
+        tables = {}
+        prefetched = False
+        for offset in range(0, len(games), 32):
+            batch = games[offset:offset + 32]
+            if prefetched and any(not game.code and (game.id, game.version) not in self._bundle_tables
+                                  for game in batch):
+                pause_refresh(1)
+            # Coalesce concurrent locales and extract each batch while its
+            # code is still hot in the bounded deployment read cache.
+            with self._bundle_source_lock:
                 missing = [(game.id, game.version) for game in batch
                            if not game.code and (game.id, game.version) not in self._bundle_tables]
                 if prefetch is not None and missing:
                     self._plain_read(lambda: prefetch(missing))
+                    prefetched = True
                 tables.update((game.id, self._bundle_table(game)) for game in batch)
-            return games, tables
+        return games, tables
 
     def _render_translation_bundle(
         self, code: str, games: list[Game], tables: dict[str, dict[str, str] | None],
@@ -2726,7 +2732,7 @@ class GamePlatform:
             return "partial" if known else "unavailable"
 
         entries = {}
-        for game in games:
+        for game in paced_rows(games):
             table = tables[game.id]
             texts = [game.name, game.description, *(table or {}).values()]
             own = prepared[game.id]

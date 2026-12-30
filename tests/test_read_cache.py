@@ -375,3 +375,50 @@ def test_stale_backlog_has_a_shared_bound_and_recovers(monkeypatch):
     drain(jobs)
     cache.get_or_fetch("c", lambda: "new")
     assert len(jobs) == 1
+
+
+def test_background_batches_keep_serving_the_complete_snapshot(monkeypatch):
+    from game_platform.read_cache import paced_rows, refreshing
+
+    cache, clock, jobs = make_cache(refresh_seconds=180)
+    waits = []
+
+    def wait(delay):
+        waits.append(delay)
+        assert cache.get_or_fetch("catalog", lambda: []) == ["old"]
+        return False
+
+    monkeypatch.setattr(cache._stop, "wait", wait)
+    assert cache.get_or_fetch("cold", lambda: list(paced_rows(range(822)))) == list(range(822))
+    assert not waits
+    cache.put("catalog", ["old"])
+    clock.now = 181
+    assert cache.get_or_fetch("catalog", lambda: list(paced_rows(range(822)))) == ["old"]
+    drain(jobs)
+    assert not refreshing()
+    assert len(waits) == 12 and sum(waits) == pytest.approx(45)
+    assert cache.get_or_fetch("catalog", lambda: []) == list(range(822))
+
+
+def test_many_refresh_skips_replaced_keys_between_bounded_batches(monkeypatch):
+    cache, clock, jobs = make_cache()
+    batches, waits = [], []
+    for key in range(75):
+        cache.put(key, "old")
+    clock.now = 2
+
+    def pause(delay):
+        waits.append(delay)
+        cache.put(33, "newer")
+        return False
+
+    def refresh(keys):
+        batches.append(keys)
+        return dict.fromkeys(keys, "fresh")
+
+    monkeypatch.setattr(cache._stop, "wait", pause)
+    assert cache.get_or_fetch_many(range(75), refresh) == dict.fromkeys(range(75), "old")
+    drain(jobs)
+    assert list(map(len, batches)) == [32, 31, 11]
+    assert waits == [0.02, 0.02]
+    assert cache.get_or_fetch_many(range(75), refresh) == {**dict.fromkeys(range(75), "fresh"), 33: "newer"}

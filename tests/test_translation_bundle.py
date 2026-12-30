@@ -498,3 +498,34 @@ def test_the_existing_endpoints_still_answer_as_before() -> None:
     assert api.ok("GET", "/i18n/games/es")["status"] == "translated"
     assert api.ok("GET", f"/games/{game_id}/versions/1/strings", params={"lang": "es"})["status"] == "translated"
     assert GAME  # the sample game is the one these tests publish
+
+
+def test_background_translation_pages_keep_old_snapshot_on_mid_scan_failure(monkeypatch):
+    from game_platform.read_cache import refresh_window
+
+    client = FakeClient()
+    store = query_store(client=client)
+    memory = store.translation_memory
+    store.put_translations([row("old")])
+    for index in range(9):
+        client.docs[f"test_translation_bundles/fr-{index:03d}"] = {
+            **pack([row(str(index), locale="fr")])["fr-000"], "chunk": index,
+        }
+    waits = []
+
+    def interrupt(delay):
+        waits.append(delay)
+        if len(waits) == 2:
+            raise RuntimeError("later page unavailable")
+        return False
+
+    monkeypatch.setattr(memory._stop, "wait", interrupt)
+    with refresh_window(memory._stop):
+        memory._load()
+        assert waits == [3, 3]
+        assert not memory.list("fr")
+        client.queries = 0
+        memory._load()
+        assert client.queries == 3
+        assert len(memory.list("fr")) == 9
+    store.close()

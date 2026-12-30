@@ -58,7 +58,7 @@ from game_platform.store import ANALYTICS_KINDS, analytics_query, analytics_row,
 from game_platform.observability import timed_external
 from game_platform.scaling_library import LibraryEntry
 from game_platform.paging import Page, decode_cursor, encode_cursor, page_size
-from game_platform.read_cache import REFRESH_SECONDS, ReadCache
+from game_platform.read_cache import REFRESH_SECONDS, ReadCache, paced_rows, pause_refresh, refreshing
 from game_platform.translation_bundle import TranslationMemory
 from game_platform import user_entity_index
 
@@ -247,8 +247,24 @@ class _BundleBackend:
         return self._store.collection("translation_bundles")
 
     def read_bundles(self):
-        # One query for every chunk of every language; never inside a transaction.
+        if refreshing():
+            return self._bundle_pages()
         return [doc.to_dict() for doc in self._bundles.stream()]
+
+    def _bundle_pages(self):
+        # Finish the RPC before yielding or pausing. A chunk can be 600 KB.
+        after = None
+        while True:
+            query = self._bundles.order_by("__name__").limit(4)
+            if after is not None:
+                pause_refresh(3)
+                query = query.start_after({"__name__": after})
+            page = list(query.stream())
+            for doc in page:
+                yield doc.to_dict()
+            if len(page) < 4:
+                return
+            after = page[-1].reference
 
     def write_entries(self, locale, chunk, puts, deletes):
         from game_platform.translation_bundle import doc_id
@@ -535,6 +551,7 @@ class QueryStore:
         return None
 
     def close(self):
+        self.translation_memory.close()
         self._cache.close()
         self._game_metadata_cache.close()
         self._public_game_payloads.close()
@@ -846,6 +863,8 @@ class QueryStore:
     def list_weekly_players(self):
         games, after = {}, None
         while True:
+            if after:
+                pause_refresh(1)
             docs = self._query("weekly_players", limit=LEGACY_LIMIT, after=after)
             for doc in docs:
                 if data := doc.to_dict():
@@ -1137,6 +1156,8 @@ class QueryStore:
         seen: set[str] = set()
         after = None
         while True:
+            if after and kind == "games" and getattr(self._local, "uow", None) is None:
+                pause_refresh(4)
             if fresh:
                 docs = self._run_query(
                     kind, filters, limit=LEGACY_LIMIT, after=after, transaction=None
@@ -2303,7 +2324,7 @@ class QueryStore:
             if resident is not None:
                 # Keep the carousel lightweight and refresh activity even
                 # when no games have changed since the last snapshot.
-                catalog = GameCatalog.build(resident)
+                catalog = GameCatalog.build(paced_rows(resident))
                 catalog.weekly_players.update(self.list_weekly_players())
                 return catalog
 

@@ -13,8 +13,8 @@ Lookups then never touch the database.
 
 An entry also keeps the source text, the provider and the review flag, so the backoffice can
 list and correct translations. A document holds at most 1 MiB, so a language that grows past
-[MAX_CHUNK_BYTES] spills into `es-001`, `es-002`, ...; the server reads every chunk of every
-language with one query of the collection.
+[MAX_CHUNK_BYTES] spills into `es-001`, `es-002`, ...; cold starts read the collection once,
+and background refreshes read bounded pages between pauses.
 
 Writes change only the entries they touch (one merge-set that adds entries and removes the
 deleted ones with DELETE_FIELD), so concurrent requests never overwrite each other's entries and no
@@ -37,6 +37,7 @@ from collections.abc import Callable, Iterable, Sequence
 from typing import Any, Final, Protocol
 
 from game_platform.models import Translation
+from game_platform.read_cache import refresh_window
 
 logger = logging.getLogger(__name__)
 
@@ -125,8 +126,8 @@ def unpack(documents: Iterable[dict[str, Any]]) -> list[Translation]:
 class BundleBackend(Protocol):
     """Where the bundles are saved."""
 
-    def read_bundles(self) -> list[dict[str, Any]]:
-        """Every bundle document, in one query."""
+    def read_bundles(self) -> Iterable[dict[str, Any]]:
+        """Every bundle document, optionally streamed in pages."""
         ...
 
     def write_entries(
@@ -166,6 +167,7 @@ class TranslationMemory:
         self._clock = clock
         self._lock = threading.RLock()
         self._load_lock = threading.Lock()
+        self._stop = threading.Event()
         self._rows: dict[str, dict[str, Translation]] = {}
         self._chunk_of: dict[tuple[str, str], int] = {}
         self._chunk_bytes: dict[tuple[str, int], int] = {}
@@ -276,8 +278,11 @@ class TranslationMemory:
 
     # Loading
 
+    def close(self) -> None:
+        self._stop.set()
+
     def _ensure_fresh(self) -> None:
-        if self._loaded and self._clock() < self._refresh_after:
+        if self._stop.is_set() or (self._loaded and self._clock() < self._refresh_after):
             return
         # One thread loads; the others serve the old copy (or wait for the very first one).
         if not self._load_lock.acquire(blocking=not self._loaded):
@@ -291,7 +296,8 @@ class TranslationMemory:
             # while one background loader refreshes it for subsequent requests.
             def refresh() -> None:
                 try:
-                    self._load()
+                    with refresh_window(self._stop, min(45, self._ttl * 0.75)):
+                        self._load()
                 finally:
                     self._load_lock.release()
 
@@ -309,30 +315,37 @@ class TranslationMemory:
             self._load_lock.release()
 
     def _load(self) -> None:
+        started = self._clock()
         with self._lock:
             writes_before = self._writes
         try:
             documents = self._backend.read_bundles()
             legacy = None if self._loaded else self._backend.read_legacy()
+            chunk_of: dict[tuple[str, str], int] = {}
+            chunk_bytes: dict[tuple[str, int], int] = {}
+            bundled: dict[str, dict[str, Translation]] = {}
+            for document in documents:
+                locale, chunk = document.get("locale"), int(document.get("chunk", 0))
+                if not locale:
+                    continue
+                entries = document.get("entries") or {}
+                chunk_bytes[(locale, chunk)] = sum(entry_size(h, e) for h, e in entries.items())
+                for translation in unpack([document]):
+                    known = bundled.get(locale, {}).get(translation.source_hash)
+                    if known is None or translation.created_at >= known.created_at:
+                        bundled.setdefault(locale, {})[translation.source_hash] = translation
+                        chunk_of[(locale, translation.source_hash)] = chunk
+        except InterruptedError:
+            if self._stop.is_set():
+                return
+            logger.exception("translation bundle refresh interrupted")
+            self._refresh_after = self._clock() + RETRY_SECONDS
+            return
         except Exception:
             logger.exception("could not read the translation bundles; using the copy in memory")
             self._refresh_after = self._clock() + RETRY_SECONDS
             return
         self.loads += 1
-        chunk_of: dict[tuple[str, str], int] = {}
-        chunk_bytes: dict[tuple[str, int], int] = {}
-        bundled: dict[str, dict[str, Translation]] = {}
-        for document in documents:
-            locale, chunk = document.get("locale"), int(document.get("chunk", 0))
-            if not locale:
-                continue
-            entries = document.get("entries") or {}
-            chunk_bytes[(locale, chunk)] = sum(entry_size(h, e) for h, e in entries.items())
-            for translation in unpack([document]):
-                known = bundled.get(locale, {}).get(translation.source_hash)
-                if known is None or translation.created_at >= known.created_at:
-                    bundled.setdefault(locale, {})[translation.source_hash] = translation
-                    chunk_of[(locale, translation.source_hash)] = chunk
         with self._lock:
             if self._writes != writes_before:
                 # A write finished while reading: the read may predate it. Keep the memory
@@ -351,4 +364,4 @@ class TranslationMemory:
                 self.revision += 1
             self._rows, self._chunk_of, self._chunk_bytes = rows, chunk_of, chunk_bytes
             self._loaded = True
-            self._refresh_after = self._clock() + self._ttl
+            self._refresh_after = max(started + self._ttl, self._clock() + self._ttl / 4)

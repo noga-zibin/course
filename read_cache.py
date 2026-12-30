@@ -19,6 +19,8 @@ serves the store's non-transactional reads.
 """
 
 import copy
+from contextlib import contextmanager
+from contextvars import ContextVar
 import os
 import queue
 from game_platform.resource_events import limit_hit
@@ -30,6 +32,44 @@ from dataclasses import fields, is_dataclass
 REFRESH_SECONDS = 1.0
 _WORKERS = 4
 _MAX_REFRESH_KEYS = 256
+_REFRESH_BATCH = 32
+_window: ContextVar[tuple[float, threading.Event] | None] = ContextVar("cache_refresh", default=None)
+
+
+@contextmanager
+def refresh_window(stop: threading.Event, seconds: float = 60):
+    """Share one pacing budget across all stages of a background rebuild."""
+    token = _window.set((time.monotonic() + seconds, stop))
+    try:
+        yield
+    finally:
+        _window.reset(token)
+
+
+def refreshing() -> bool:
+    return _window.get() is not None
+
+
+def pause_refresh(seconds: float) -> None:
+    """Never delay a caller filling a cold cache or hold a lock across a pause."""
+    window = _window.get()
+    if window is None:
+        return
+    deadline, stop = window
+    if stop.wait(max(0, min(seconds, deadline - time.monotonic()))):
+        raise InterruptedError("Cache closed during refresh")
+
+
+def paced_rows(rows):
+    """Spread large in-memory rebuilds over about 45 seconds, in groups of 64."""
+    if not refreshing() or len(rows) <= 64:
+        yield from rows
+        return
+    delay = min(4, 45 / ((len(rows) - 1) // 64))
+    for index, row in enumerate(rows):
+        if index and index % 64 == 0:
+            pause_refresh(delay)
+        yield row
 
 
 def default_max_bytes() -> int:
@@ -121,6 +161,7 @@ class ReadCache:
         self._jobs: queue.Queue | None = None
         self._workers_started = False
         self._closed = False
+        self._stop = threading.Event()
         self._submit = submit if submit is not None else self._enqueue
         self._copy_value = copy_value
 
@@ -238,7 +279,7 @@ class ReadCache:
                     patched.refresh_after = entry.refresh_after
                 return True
 
-    def _put_locked(self, key, value, size):
+    def _put_locked(self, key, value, size, *, refresh_started=None):
         """Store a value while holding _lock, including conditional refreshes."""
         old = self._entries.pop(key, None)
         if old is not None:
@@ -252,11 +293,16 @@ class ReadCache:
             self._total_bytes -= evicted.size
         now = self._clock()
         interval = self._interval(key)
+        due = now + interval
+        if refresh_started is not None and interval >= 60:
+            # Count batch time toward the normal refresh period. Leave a
+            # cooldown even if a slow source took longer than its interval.
+            due = max(refresh_started + interval, now + interval / 4)
         self._entries[key] = _Entry(
             self._copy_value(value),
             size,
-            now + interval,
-            now + interval,
+            due,
+            due,
         )
         self._total_bytes += size
 
@@ -322,14 +368,19 @@ class ReadCache:
 
     def _refresh(self, key, fetch, entry):
         try:
-            value = fetch()
+            with self._lock:
+                if self._closed or self._entries.get(key) is not entry:
+                    return
+            started = self._clock()
+            with refresh_window(self._stop, min(60, self._interval(key) / 2)):
+                value = fetch()
             size = estimate_size(value)
             with self._lock:
                 # Writes may replace or invalidate an entry mid-fetch. Check
                 # identity and store under the same lock so an older snapshot
                 # cannot undo either operation, including drop_where/clear.
-                if self._entries.get(key) is entry:
-                    self._put_locked(key, value, size)
+                if not self._closed and self._entries.get(key) is entry:
+                    self._put_locked(key, value, size, refresh_started=started)
         except Exception:
             pass  # Keep serving the stale value; the next window retries.
         finally:
@@ -338,13 +389,23 @@ class ReadCache:
 
     def _refresh_many(self, keys, fetch_many, seen):
         try:
-            fetched = fetch_many(list(keys))
-            for key in keys:
-                value = fetched[key]
-                size = estimate_size(value)
+            # Short-lived document reads share this pool. Bound their total
+            # pacing delay to 140 ms even at the 256-key backlog limit.
+            for offset in range(0, len(keys), _REFRESH_BATCH):
+                if offset and self._stop.wait(0.02):
+                    return
                 with self._lock:
-                    if self._entries.get(key) is seen[key]:
-                        self._put_locked(key, value, size)
+                    batch = [k for k in keys[offset:offset + _REFRESH_BATCH]
+                             if self._entries.get(k) is seen[k]]
+                if not batch or self._closed:
+                    continue
+                fetched = fetch_many(batch)
+                for key in batch:
+                    value = fetched[key]
+                    size = estimate_size(value)
+                    with self._lock:
+                        if self._entries.get(key) is seen[key]:
+                            self._put_locked(key, value, size)
         except Exception:
             pass
         finally:
@@ -377,6 +438,7 @@ class ReadCache:
             job()
 
     def close(self):
+        self._stop.set()
         with self._lock:
             self._closed = True
             jobs = self._jobs if self._workers_started else None
