@@ -20,6 +20,7 @@ import {Copy,Row,colors} from './src/ui/components';
 
 const state=new URLSearchParams(location.search).get('visual-case');
 const context={
+  expectedInviteClock:null as Record<string,number>|null,
   p:{account:state==='guest'?null:{id:'sample'},baseUrl:location.origin,network:state!=='offline',locale:'en-US',
     actions:{
       async dailySeedToday(){
@@ -519,7 +520,21 @@ function EdgeState({mode,p,match}){
     dailySeedToday:pending,
     // New players start at 1500. Matchmaking uses inclusive 100-point bands.
     matchmakingBracket:async()=>({lower:1500,upper:1599}),
-    createMatch:async()=>{throw Error('Not enough tokens to create a match.')},
+    async createMatch(request){
+      // Only the paid invitation should produce the expected balance error.
+      // The native keyboard journey submits both edited fields in one request.
+      if(mode!=='stakes'||request.game_id!==match.game_id||request.match_kind!=='multiplayer'||request.target_player_count!==2||
+          request.bet_per_player!==5)throw Error('Expected a two-player invitation at five tokens per player.');
+      const clock=context.expectedInviteClock;
+      if(clock){
+        if(request.turn_seconds!==undefined||Object.entries(clock).some(([key,value])=>request.timing?.[key]!==value)){
+          throw Error('The invitation did not submit the edited clock settings.');
+        }
+      }else if(request.timing!==undefined||request.turn_seconds!==null){
+        throw Error('Expected an invitation without a clock.');
+      }
+      throw Error('Not enough tokens to create a match.');
+    },
 
     resolveLink:async action=>{
       if(action!=='switch')throw Error('Unexpected account decision');

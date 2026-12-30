@@ -178,8 +178,12 @@ export default function Paired(){
         // Selection can leave a free match. Staked matches use the
         // individual Leave action and must always preview the payout.
         const fixture=state==='platform-saved-leave'&&commands.includes('Select')?'platform-saved-free':state;
+        const expectedInviteClock=keyboardField?{
+          ready_seconds:Number(inviteReady.edited),bank_seconds:Number(inviteBank.edited),
+          turn_seconds:180,increment_seconds:0,delay_seconds:0,
+        }:null;
         const Page=special.includes(state)||state.startsWith('platform-')||state.startsWith('seed-')?
-          createCases(fixture):Extra;
+          createCases(fixture,expectedInviteClock):Extra;
         // Bind each callback to its own capture so a late event cannot
         // satisfy the next screen's readiness check.
         const avatars=new Set();

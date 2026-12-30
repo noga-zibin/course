@@ -78,8 +78,9 @@ for animal in ('ant','bat'):
 (portal/'animals.json').write_text(json.dumps(animals))
 (portal/'pairedCases.tsx').write_text('\n'.join(imports)+"""
 import {Dimensions,Platform} from 'react-native';
-export function createCases(state){
+export function createCases(state,expectedInviteClock:Record<string,number>|null=null){
 """+cases+"""
+  context.expectedInviteClock=expectedInviteClock;
   // Configure this instance before rendering. ChatState inherits context.p
   // through PlatformState, independently of how it builds the room roster.
   if(state.startsWith('platform-chat-')){
