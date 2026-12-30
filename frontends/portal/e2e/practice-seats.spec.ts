@@ -146,8 +146,13 @@ test('an authored live match action fits in the menu without resizing the board'
   await ensureMatchMenuClosed(page);
   await ready.click();
   await expect(stage.getByText('Painted move 1',{exact:true})).toBeVisible();
+  await expect(stage.getByText('Your seat 2',{exact:true})).toBeVisible();
+  await page.screenshot({path:info.outputPath('live-match-second-seat.png')});
   await page.getByRole('button',{name:'Previous move',exact:true}).click();
   await expect(page.getByTestId('history-status')).toHaveText('Move 0 of 1');
+  await expect(stage.getByText('Painted move 0',{exact:true})).toBeVisible();
+  await expect(stage.getByText('Your seat 1',{exact:true})).toBeVisible();
+  await page.screenshot({path:info.outputPath('replay-match-first-seat.png')});
   await ensureMatchMenuOpen(page);
   await expect(action).toHaveCount(0);
   await expect(boardAction).toHaveCount(0);

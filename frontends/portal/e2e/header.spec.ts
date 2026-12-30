@@ -641,11 +641,14 @@ test('match menu opens inbox and account while the bug form opens from the heade
   const labels = await choices.evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label')));
   expect(new Set(labels).size).toBe(9);
   expect(labels[1]).toMatch(/^Avatar \d+$/);
+  await page.screenshot({path:info.outputPath('match-avatar-initial.png')});
   await choices.nth(1).click();
   await expect(choices.nth(1)).toHaveAccessibleName(labels[1]!);
   await expect(choices.nth(1)).toHaveAttribute('aria-pressed','true');
   expect(await choiceIds()).toEqual(initialChoices);
   await expect(portrait.locator('img')).toHaveAttribute('src',initialChoices[1]!.replace('avatar-choice-',''));
+  await expect(choices.nth(1)).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('match-avatar-selected.png')});
   await expect(page.getByTestId('bug-report-button')).toHaveCount(0);
   await closeTopDialog(page);
   await openMatchMenu(page);

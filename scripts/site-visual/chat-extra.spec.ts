@@ -179,7 +179,12 @@ test('group options, participant controls and report outcomes',async({page,reque
   await openRoom(page,await createUser(request,uniqueName('Group member')),true);
   await page.getByTestId('chat-bar').getByRole('button',{name:'Weekend friends'}).click();
   await expect(page.getByText('Participants',{exact:true})).toBeVisible();
+  const saveName=page.getByRole('button',{name:'Save group name',exact:true});
+  await expect(saveName).toBeDisabled();
   await page.getByRole('textbox',{name:'Group name'}).fill('Weekend chat');
+  await expect(saveName).toBeEnabled();
+  await expect(saveName).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('group-name-draft.png')});
   await page.getByRole('button',{name:'Report abuse'}).first().click();
   await page.getByRole('button',{name:'Harassment',exact:true}).click()
     .then(()=>page.getByRole('dialog',{name:'Send automatic error reports?',exact:true}).waitFor());
