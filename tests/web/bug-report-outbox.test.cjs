@@ -82,6 +82,7 @@ test('GET conflict reports keep only an allowlisted operation and safe correlati
     ['/v2/match-rows', id, 'matches', id],
     ['/v2/matches/private-match/history', id, 'matches', id],
     ['/v2/users/me/invites', id, 'invites', id],
+    ['/v2/users/me/saved-games', id, 'game_library', id],
     ['/v2/users/me/referred-users', 'private-header', 'account', undefined],
     ['/v2/matches/private-match/private-route', id, 'unknown', undefined],
   ]) {
