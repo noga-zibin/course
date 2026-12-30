@@ -181,6 +181,7 @@ def main() -> None:
     )
     monitor = observability.Monitor(config.monitoring)
     store: SavingStore
+    query_store = None
     snapshot_watch = None
     analytics = None
     content = None
@@ -222,7 +223,8 @@ def main() -> None:
             elif args.slot_port:
                 ram_client.track_handoffs()
         try:
-            store = QueryStore(ram_client or client, namespace=config.firestore.namespace)
+            query_store = QueryStore(ram_client or client, namespace=config.firestore.namespace)
+            store = query_store
         except BaseException:
             if prepared is not None:
                 prepared.close()
@@ -374,11 +376,11 @@ def main() -> None:
             store.ensure_game_codes()
         except Exception:
             logger.exception("Could not backfill game codes")
-        if config.firestore.enabled:
+        if query_store is not None:
             from game_platform.tournament_migration import normalize_review_editions
 
             try:
-                store.ensure_player_ranks()
+                query_store.ensure_player_ranks()
             except Exception:
                 logger.exception("Could not index existing leaderboard scores")
             try:

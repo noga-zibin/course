@@ -4,12 +4,13 @@ the avatar picker and store v1."""
 
 import datetime as dt
 from dataclasses import replace
+from typing import cast
 
 from game_platform import core_rewards
 from game_platform.avatars import STORE_AVATARS, USER_AVATARS
 from game_platform.models import LinkedAccount, Match, PlayerStats, Seat, User
 from game_platform.service import GamePlatform
-from game_platform.store import InMemoryStore
+from game_platform.store import InMemoryStore, Store
 from game_platform.tests.fake_firestore import query_store
 from game_platform.tests.helpers import Api, error
 
@@ -201,7 +202,7 @@ def test_leaderboard_global_and_friends_via_api():
 
 def test_query_leaderboard_orders_before_limiting_and_includes_old_scores():
     store = query_store("ranked_players")
-    api = Api(store=store)
+    api = Api(store=cast(Store, store))
     try:
         caller = api.new_user("Leader")
         with store.atomic():
