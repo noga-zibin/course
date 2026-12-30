@@ -1311,13 +1311,14 @@ test('iOS webview offers recovery when the only configured provider is unsupport
   });
   let email=false;
   await page.route('**/auth/config',route=>route.fulfill({json:{google_client_id:'fixture',email_login_enabled:email}}));
-  await page.goto(promotionPath+'#signin=google');
   const retry=page.getByRole('button',{name:'Retry',exact:true});
+  await page.goto(promotionPath+'#signin=google').then(()=>retry.waitFor());
   await expect(retry).toBeInViewport({ratio:1});
   await expectNoGoogleLogin(page);
   email=true;
-  await retry.click();
-  await expect(page.getByRole('button',{name:'Continue with: Email'})).toBeInViewport({ratio:1});
+  const emailButton=page.getByRole('button',{name:'Continue with: Email'});
+  await retry.click().then(()=>emailButton.waitFor());
+  await expect(emailButton).toBeInViewport({ratio:1});
   await expect(retry).toHaveCount(0);
   await expectNoGoogleLogin(page);
 });

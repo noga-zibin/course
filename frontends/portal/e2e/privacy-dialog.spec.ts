@@ -13,10 +13,11 @@ test.beforeEach(async({baseURL})=>{
 test('Privacy opens from the bottom of the profile and preserves the profile draft and page underneath',async({page,context,request},info)=>{
   const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
   await loginAs(page,await createUserWithFixedAvatar(request,'Privacy player'));
-  await page.goto('/portal#local');
+  const heading=page.getByRole('heading',{name:'Single-player matches',exact:true});
+  await page.goto('/portal#local').then(()=>heading.waitFor());
   await expect(page.getByRole('button',{name:'Privacy',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Preferences',exact:true})).toHaveCount(0);
-  await expect(page.getByRole('heading',{name:'Single-player matches',exact:true})).toBeInViewport({ratio:1});
+  await expect(heading).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('privacy-local-page.png')});
   const before=page.url(),pages=context.pages().length;
   await selectDrawerItem(page,'account');
