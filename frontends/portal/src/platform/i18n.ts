@@ -48,15 +48,13 @@ export function tokenCountLabel(count: number): string {
   return count === 1 ? copyText('1 token') : `${count} ${copyText('tokens')}`;
 }
 
-export function leaderboardRecordLabel(wins: number, losses: number, draws: number): string {
-  // Keep authored translations and live phrase overrides intact. The default
-  // English summary needs independent number agreement for all three counts.
-  const summary = copyText('{wins} wins · {losses} losses · {draws} draws', {wins, losses, draws});
-  if (locale !== 'en' || summary !== `${wins} wins · ${losses} losses · ${draws} draws`) return summary;
+export function leaderboardRecordLabel(wins: number, ties: number, losses: number): string {
+  const summary = copyText('{wins} wins · {ties} ties · {losses} losses', {wins, ties, losses});
+  if (locale !== 'en' || summary !== `${wins} wins · ${ties} ties · ${losses} losses`) return summary;
   return [
-    `${wins} ${(wins === 1 ? copyText('Win') : copyText('Wins')).toLowerCase()}`,
-    `${losses} ${(losses === 1 ? copyText('Loss') : copyText('Losses')).toLowerCase()}`,
-    `${draws} ${(draws === 1 ? copyText('Draw') : copyText('Draws')).toLowerCase()}`,
+    `${wins} ${wins === 1 ? 'win' : 'wins'}`,
+    `${ties} ${ties === 1 ? 'tie' : 'ties'}`,
+    `${losses} ${losses === 1 ? 'loss' : 'losses'}`,
   ].join(' · ');
 }
 

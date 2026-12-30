@@ -37,7 +37,7 @@ import logging
 from game_platform import daily_seed, game_messages, game_text, i18n, observability
 from game_platform import avatars, live_updates, portal_analytics, user_entity_index
 from game_platform.avatars import user_avatar, STORE_AVATARS, computer_avatar
-from game_platform import core_rewards
+from game_platform import core_rewards, leaderboards
 from game_platform.game_codes import GameCodeTaken, InvalidGameCode, is_valid_game_code
 from game_platform.cosmetics import Cosmetic, display_picture, find_cosmetic, merged_cosmetics, public_appearance
 from game_platform.match_timing import MatchTiming
@@ -2245,7 +2245,7 @@ class GamePlatform:
             updated_at=self._clock(),
         )
         self._store.put_user(into)
-        engagement.reindex_merged_player(self._store, source, into, today)
+        engagement.reindex_merged_player(self._store, source, into)
         recruitment_history.mark_merged(self._store, source.id, into.id, at=self._clock())
         # The durable graph also collapses ancestry inside a merged account.
         # Keep the live pointer aligned, including an inviter deleted earlier.
@@ -8274,12 +8274,7 @@ class GamePlatform:
             events = {**events, "games": 1}
         state, earned = engagement.record(
             user.daily, today, events, pays=pays and bool(user.linked_accounts),
-            seconds=now.hour * 3600 + now.minute * 60 + now.second,
             friend_ids=user.friend_ids.intersection(opponents) - {user_id})
-        if not user.is_tester and state["points"] != before["points"]:
-            board = self._week_board(state["week"])
-            self._store.put_leaderboard(board, engagement.ranked_week(
-                self._store.get_leaderboard(board), user.id, state["points"], state["seconds"]))
         # The account remembers today's games, so each counts the player once a
         # day without reading the game's document on every move.
         if new_game:
@@ -8374,12 +8369,7 @@ class GamePlatform:
         if events:
             self._record_daily(caller_id, events, match_id=match.id, pays=False, game_id=match.game_id)
 
-    # ---- Weekly mission points ----
-
-    @staticmethod
-    def _week_board(monday: str) -> str:
-        # Shares the per-game leaderboard storage; no game has such an id.
-        return "weekly:" + monday
+    # ---- Game rankings ----
 
     @staticmethod
     def _visible_leaderboard_places(
@@ -8402,66 +8392,6 @@ class GamePlatform:
             if rank <= engagement.LEADERBOARD_SHOWN:
                 places.append((user, row))
         return places, caller_rank
-
-    def weekly_leaderboard(self, *, caller_id: str | None, include_friends: bool = True) -> dict:
-        """This week's mission points: everyone's, and the caller's among friends."""
-        today = self._utc_today()
-        monday = engagement.week_of(today)
-        caller = self._store.get_user(caller_id) if caller_id else None
-        if caller is not None:
-            caller = self._resolve_replaced(caller)
-        resolved_caller_id = caller.id if caller is not None else None
-        hidden = caller.blocked_user_ids if caller is not None else frozenset()
-
-        def shown(rank, user, points):
-            return {"rank": rank, "display_name": user.display_name, **public_appearance(user),
-                    "points": points, "you": user.id == resolved_caller_id}
-
-        # Both boards can include the same people. Share reads within this response.
-        profiles: dict[str, User | None] = {caller.id: caller} if caller is not None else {}
-
-        def visible_user(user_id: str) -> User | None:
-            if user_id not in profiles:
-                profiles[user_id] = self._store.get_user(user_id)
-            user = profiles[user_id]
-            if (user is None or user.is_tester or user.replaced_by_user_id is not None
-                    or user.deletion_started_at is not None or user.id in hidden):
-                return None
-            return user
-
-        weekly = self._store.get_leaderboard(self._week_board(monday))
-        places, caller_rank = self._visible_leaderboard_places(weekly, resolved_caller_id, visible_user)
-        everyone = [shown(rank, user, row["points"]) for rank, (user, row) in enumerate(places, 1)]
-
-        friends = None
-        points = engagement.roll(caller.daily, today)["points"] if caller is not None else 0
-        if caller is not None and include_friends:
-            # A full site board can omit friends who earned points. In that
-            # case compare their scores before filling places with inactive friends.
-            candidates = caller.friend_ids | {caller.id}
-            ranked = [row["user_id"] for row in weekly if row["user_id"] in candidates]
-            full_board = len(weekly) >= engagement.LEADERBOARD_STORED
-            # Keep the legacy lookup bound of the caller plus 200 friends.
-            remaining_limit = engagement.LEADERBOARD_STORED - len(set(ranked) - {caller.id})
-            remaining = sorted(caller.friend_ids.difference(ranked))[:remaining_limit]
-            if caller.id not in ranked:
-                remaining.append(caller.id)
-                remaining.sort()
-            rows, users = [], {}
-            for user_id in ranked + remaining:
-                user = visible_user(user_id)
-                if user is None or user.id in users:
-                    continue
-                users[user.id] = user
-                state = engagement.roll(user.daily, today)
-                rows.append({"user_id": user.id, "points": state["points"], "seconds": state["seconds"]})
-                if len(rows) == engagement.LEADERBOARD_SHOWN and (not full_board or user_id in ranked):
-                    break
-            rows.sort(key=engagement.weekly_order)
-            friends = [shown(index, users[row["user_id"]], row["points"])
-                       for index, row in enumerate(rows[:engagement.LEADERBOARD_SHOWN], 1)]
-        return {"week_start": monday, "everyone": everyone, "friends": friends,
-                "you": None if caller is None else {"rank": caller_rank, "points": points}}
 
     # ---- Popular games this week ----
 
@@ -8595,11 +8525,9 @@ class GamePlatform:
         matches never mint: their rewards accrue as unminted balance and
         are paid when the account verifies (see _grant_verified_login_bonus).
         """
-        if match.end_reason != "finished" or match.vacant_random_seats:
+        if not leaderboards.competitive(match):
             return
         humans = [seat for seat in match.seats if seat.kind == "human" and seat.user_id]
-        if len({seat.user_id for seat in humans}) < 2:
-            return
         winners = set(core_rewards.winner_seat_indices(match))
         now = self._clock()
         today = core_rewards.day_ny(now)
@@ -8654,8 +8582,11 @@ class GamePlatform:
                 user = self._store.get_user(user.id) or user
             self._advance_challenges(user, match=match, won=won, today=today, staked=bool(match.bet_per_player))
             user = self._store.get_user(user.id) or user
-            stats = replace(stats, tokens_earned=stats.tokens_earned + earned + self._last_challenge_earnings)
-            self._store.put_player_stats(stats)
+            earned += self._last_challenge_earnings
+            stats = replace(stats, tokens_earned=stats.tokens_earned + earned)
+            self._store.put_player_stats(leaderboards.accrue(
+                stats, now, wins=int(won), draws=int(not winners),
+                losses=int(bool(winners) and not won), tokens=earned))
 
     _last_challenge_earnings: int = 0
 
@@ -8709,42 +8640,59 @@ class GamePlatform:
                 progress, progress=value, games_seen=games_seen,
                 completed=completed, rewarded=rewarded))
 
-    def leaderboard(self, *, scope: str = "global", caller_id: str | None = None) -> dict[str, Any]:
-        """Rank from player statistics and filter friends by the caller's relationships."""
-        if scope == "friends" and caller_id is not None and getattr(self._store, "scalable", False):
-            # Migrate legacy match headers once, outside the leaderboard transaction.
-            self._backfill_previous_opponents(caller_id)
+    def _global_standings(self, period: str, start: str, metric: str):
+        # Continue past blocked or retired profiles until 20 visible places are filled.
+        after = ""
+        while True:
+            page = self._store.list_player_stats(period=period, start=start, metric=metric,
+                                                 after=after, limit=engagement.LEADERBOARD_SHOWN)
+            yield from page
+            if len(page) < engagement.LEADERBOARD_SHOWN:
+                return
+            after = leaderboards.order(page[-1], period, metric)
+
+    def leaderboard(self, *, scope: str = "global", period: str = "all", metric: str = "wins",
+                    caller_id: str | None = None) -> dict[str, Any]:
+        if scope == "friends":
+            if caller_id is None:
+                raise UnauthorizedError("sign in to see the friends leaderboard")
+            if getattr(self._store, "scalable", False):
+                self._backfill_previous_opponents(caller_id)
         with self._lock:
-            caller = None
-            friend_ids: set[str] = set()
-            if scope == "friends":
-                if caller_id is None:
-                    raise UnauthorizedError("sign in to see the friends leaderboard")
-                caller = self._resolve_replaced(self._require_user(caller_id))
+            caller = self._resolve_replaced(self._require_user(caller_id)) if caller_id else None
+            start = leaderboards.period_start(period, self._utc_today())
+            if scope == "friends" and caller:
                 friend_ids = set(caller.friend_ids | caller.previous_opponent_ids) | {caller.id}
+                friend_ids.update(self._store.referred_user_ids(caller.id))
                 if caller.invited_by_user_id:
                     friend_ids.add(caller.invited_by_user_id)
                 if not getattr(self._store, "scalable", False) and not caller.opponent_groups_backfilled:
                     for match in self._store.list_matches_involving(caller.id):
                         friend_ids.update(match.human_user_ids)
+                players = (stats for uid in friend_ids if (stats := self._store.get_player_stats(uid)))
+                standings = leaderboards.ranked(players, period, start, metric)
+            else:
+                standings = self._global_standings(period, start, metric)
+
             rows = []
-            for row in self._store.list_player_stats(limit=engagement.LEADERBOARD_SHOWN):
-                user = self._store.get_user(row.user_id)
-                if user is not None and user.is_tester:
+            for player in standings:
+                if caller and player.user_id in caller.blocked_user_ids:
                     continue
-                if caller is not None and row.user_id not in friend_ids and (
-                    user is None or user.invited_by_user_id != caller.id
-                ):
+                user = self._store.get_user(player.user_id)
+                if not user or user.is_tester or user.replaced_by_user_id or user.deletion_started_at:
+                    continue
+                row = leaderboards.score(player, period)
+                if row is None or row.start != start:
                     continue
                 rows.append({
-                    "user_id": row.user_id,
-                    "display_name": user.display_name if user else "",
-                    **(public_appearance(user) if user else {"picture_url": ""}),
+                    "user_id": user.id, "display_name": user.display_name, **public_appearance(user),
                     "wins": row.wins, "losses": row.losses, "draws": row.draws,
-                    "matches_played": row.matches_played,
+                    "matches_played": row.wins + row.losses + row.draws,
                     "tokens_earned": row.tokens_earned,
                 })
-            return {"scope": scope, "entries": rows}
+                if len(rows) == engagement.LEADERBOARD_SHOWN:
+                    break
+            return {"scope": scope, "period": period, "metric": metric, "entries": rows}
 
     def my_record(self, *, caller_id: str) -> dict[str, Any]:
         """The caller's competitive record: accrued totals, streak and per-game breakdown.
@@ -8886,6 +8834,8 @@ class GamePlatform:
                     claimed_pass_tiers=(*stats.claimed_pass_tiers, tier.id),
                     tokens_earned=stats.tokens_earned + minted,
                 )
+                if minted:
+                    stats = leaderboards.accrue(stats, self._clock(), tokens=minted)
                 self._store.put_player_stats(stats)
         # A replayed claim changes nothing; the record below is current either way.
         return self.my_record(caller_id=caller_id)

@@ -10,7 +10,7 @@ from dataclasses import replace
 import pytest
 
 from game_platform import engagement
-from game_platform.models import LinkedAccount
+from game_platform.models import LinkedAccount, PlayerStats
 from game_platform.scaling_service import ScalablePlatform
 from game_platform.tests import helpers
 from game_platform.tests.fake_firestore import query_store
@@ -74,23 +74,15 @@ def test_previous_missions_keep_earned_rewards_and_computer_completion():
     old, _ = engagement.record(None, DAY, {"moves": 5, "people_finish": 1})
     old["progress"].update(computer_win=1, people_win=1)
     old["paid"].append("people_win")
-    old["points"] += 2
+    old.update(points=5, seconds=20)
     old["bonus"] = True
     state, earned = engagement.record(old, DAY, {"challenge_finish": 1}, pays=False)
     assert set(state["done"]) == {"moves", "computer_finish", "people_finish", "challenge_finish"}
-    assert state["points"] == 5 and state["streak"] == 1
+    assert "points" not in state and "seconds" not in state and state["streak"] == 1
     assert state["bonus"] and earned == 0
 
 
-def test_weekly_points_ties_and_popularity():
-    state, _ = engagement.record(None, DAY, {"moves": 5}, seconds=100)
-    state, _ = engagement.record(state, later(1), {"moves": 5, "computer_finish": 1}, seconds=50)
-    assert (state["points"], state["seconds"]) == (3, 200)
-    assert engagement.roll(state, later(7))["points"] == 0  # a new week
-    rows = engagement.ranked_week([], "slow", 3, 900)
-    rows = engagement.ranked_week(rows, "fast", 3, 200)
-    rows = engagement.ranked_week(rows, "more", 4, 9000)
-    assert [row["user_id"] for row in rows] == ["more", "fast", "slow"]
+def test_weekly_popularity():
     days = engagement.add_player(None, DAY, "ann")
     assert engagement.add_player(days, DAY, "ann") is None
     games = {"one": days, "two": {DAY.isoformat(): ["bob", "cat"]}}
@@ -191,13 +183,14 @@ def test_a_match_against_people_fills_missions_boards_and_popularity(monkeypatch
     loser = daily(api, bob)
     assert [m["progress"] for m in loser["missions"]] == [3, 1, 0, 1, 0]
     assert loser["streak"] == 1 and loser["weekly_social"]["progress"] == 1
-    weekly = api.ok("GET", "/leaderboards/weekly", as_user=bob)
-    for rows in (weekly["everyone"], weekly["friends"]):
-        assert {row["display_name"]: row["points"] for row in rows} == {"ann": 1, "bob": 1}
-    assert weekly["you"]["points"] == 1
-    public = api.ok("GET", "/leaderboards/weekly", as_user=bob, params={"include_friends": "false"})
-    assert public == {**weekly, "friends": None}
-    assert api.ok("GET", "/leaderboards/weekly")["friends"] is None
+    for scope in ("global", "friends"):
+        for period in ("all", "weekly", "monthly"):
+            params = {"period": period, "scope": scope}
+            wins = api.ok("GET", "/leaderboard", as_user=bob, params={**params, "metric": "wins"})
+            assert [(row["user_id"], row["wins"], row["losses"]) for row in wins["entries"]] == [
+                (ann, 1, 0), (bob, 0, 1)]
+            tokens = api.ok("GET", "/leaderboard", as_user=bob, params={**params, "metric": "tokens"})
+            assert [(row["user_id"], row["tokens_earned"]) for row in tokens["entries"]] == [(ann, 10)]
     platform = api.client.app.state.platform
     if hasattr(platform._store, "clear_cache"):
         platform._store.clear_cache()  # the server refreshes its catalog every few minutes
@@ -276,7 +269,7 @@ def test_weekly_social_requires_verified_moves_and_resets_on_monday():
     assert earned == 0 and len(state["weekly_friends"]) == 2
     state, earned = engagement.record(state, later(6), move, friend_ids=frozenset({"b", "c"}))
     assert earned == 30 and state["social_paid"]
-    assert state["points"] == state["streak"] == 0 and not state["bonus"]
+    assert state["streak"] == 0 and not state["bonus"]
     assert engagement.record(state, later(6), move, friend_ids=frozenset({"d"}))[1] == 0
     assert engagement.view(state, later(7))["weekly_social"] == {
         "progress": 0, "target": 3, "reward": 30, "paid": False}
@@ -343,47 +336,23 @@ def test_top_twenty_counts_visible_players_and_preserves_personal_standing():
     platform = api.platform
     store = platform._store
     players = [platform.create_user(display_name=f"Player {i}") for i in range(21)]
-    today = platform._utc_today()
-    rated, weekly = [], []
+    rated = []
     for i, user in enumerate([*players, platform.get_user(caller)]):
-        state, _ = engagement.record(None, today, {"moves": 5}, seconds=i)
-        store.put_user(replace(user, daily=state, game_ratings={game: 1600 - i}, game_rated_counts={game: 5}))
+        store.put_player_stats(PlayerStats(user_id=user.id, wins=30 - i))
+        store.put_user(replace(user, game_ratings={game: 1600 - i}, game_rated_counts={game: 5}))
         rated = engagement.ranked(rated, user.id, 1600 - i, 5)
-        weekly = engagement.ranked_week(weekly, user.id, state["points"], state["seconds"])
     store.put_leaderboard(game, rated)
-    store.put_leaderboard("weekly:" + engagement.week_of(today), weekly)
     store.put_user(replace(platform.get_user(caller), blocked_user_ids=frozenset({players[0].id}),
                            friend_ids=frozenset(user.id for user in players)))
 
     board = api.ok("GET", f"/games/{game}/leaderboard", as_user=caller)
-    week = api.ok("GET", "/leaderboards/weekly", as_user=caller)
-    for rows in (board["entries"], week["everyone"], week["friends"]):
-        assert [row["display_name"] for row in rows] == [user.display_name for user in players[1:]]
-        assert [row["rank"] for row in rows] == list(range(1, 21))
-    assert board["you"]["rank"] == week["you"]["rank"] == 21
-
-
-def test_weekly_friend_outside_full_site_board_outranks_inactive_friends():
-    api = Api()
-    caller = api.new_user("Caller")
-    platform = api.platform
-    store = platform._store
-    peers = [platform.create_user(display_name=f"Friend {i}") for i in range(21)]
-    store.put_user(replace(platform.get_user(caller), friend_ids=frozenset(user.id for user in peers)))
-    # Put the only active friend last in ID order and below the storage cutoff.
-    active = max(peers, key=lambda user: user.id)
-    today = platform._utc_today()
-    weekly = []
-    for i in range(engagement.LEADERBOARD_STORED):
-        other = platform.create_user(display_name=f"Other {i}")
-        weekly = engagement.ranked_week(weekly, other.id, 2, i)
-    store.put_leaderboard("weekly:" + engagement.week_of(today), weekly)
-    platform._record_daily(active.id, {"moves": 5}, match_id="match", pays=False, game_id=api.new_game(owner=caller))
-
-    board = api.ok("GET", "/leaderboards/weekly", as_user=caller)
-    assert len(board["friends"]) == 20
-    assert board["friends"][0]["display_name"] == active.display_name
-    assert board["friends"][0]["points"] == 1
+    expected = [user.display_name for user in players[1:]]
+    assert [row["display_name"] for row in board["entries"]] == expected
+    assert [row["rank"] for row in board["entries"]] == list(range(1, 21))
+    assert board["you"]["rank"] == 21
+    for scope in ("global", "friends"):
+        rows = api.ok("GET", "/leaderboard", as_user=caller, params={"scope": scope})["entries"]
+        assert [row["display_name"] for row in rows] == expected
 
 
 def test_still_revivable_longer_streak_survives_second_lapse():
@@ -405,12 +374,12 @@ def test_eligible_play_can_pay_missions_already_completed_against_guests():
     assert earned == 0
     state, earned = engagement.record(state, DAY, {"people_finish": 1})
     assert earned == 1 + engagement.ALL_MISSIONS_BONUS
-    assert state["points"] == 5
+    assert len(state["done"]) == 5
     assert engagement.record(state, DAY, {"people_finish": 1})[1] == 0
 
 
 @pytest.mark.parametrize("storage", ["memory", "firestore"])
-def test_merge_reindexes_game_and_week_and_combines_daily_progress(monkeypatch, storage):
+def test_merge_reindexes_game_and_combines_daily_progress(monkeypatch, storage):
     api = make_api(monkeypatch, storage)
     platform = api.client.app.state.platform
     store = platform._store
@@ -426,8 +395,6 @@ def test_merge_reindexes_game_and_week_and_combines_daily_progress(monkeypatch, 
     api.ok("POST", f"/users/{source}/merge", as_user=source,
            json={"into_user_id": survivor, "into_password": api.passwords_by_user_id[survivor]})
     user = store.get_user(survivor)
-    assert user.daily["points"] == 3 and user.daily["streak"] == 1
+    assert user.daily["streak"] == 1
     assert set(user.daily["done"]) == {"moves", "computer_finish", "people_finish"}
     assert store.get_leaderboard("rated") == [{"user_id": survivor, "rating": 1550, "matches": 5}]
-    board = store.get_leaderboard("weekly:" + engagement.week_of(today))
-    assert [(row["user_id"], row["points"]) for row in board] == [(survivor, 3)]

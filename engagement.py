@@ -61,9 +61,11 @@ def roll(state: dict | None, today: dt.date) -> dict:
     for key, default in (("streak", 0), ("best", 0), ("freezes", 0), ("lost", 0),
                          ("last_day", None), ("lost_day", None)):
         state.setdefault(key, default)
+    state.pop("points", None)
+    state.pop("seconds", None)
     monday = week_of(today)
     if state.get("week") != monday:
-        state.update(week=monday, points=0, seconds=0, weekly_friends=[], social_paid=False, social_reward=0)
+        state.update(week=monday, weekly_friends=[], social_paid=False, social_reward=0)
     elif state.get("social_paid") and "social_reward" not in state:
         # Older records only saved the paid flag. Show the amount actually earned.
         state["social_reward"] = 5
@@ -71,7 +73,7 @@ def roll(state: dict | None, today: dt.date) -> dict:
         state.update(day=today.isoformat(), progress={}, eligible_progress={}, done=[], paid=[], bonus=False, played=[])
     elif "computer_win" in state["progress"] or "people_win" in state["progress"]:
         # A recorded computer win also completed the match. A multiplayer win
-        # earned its historical weekly point and tokens, but is no longer a mission.
+        # earned tokens, but is no longer a mission.
         progress = dict(state["progress"])
         if progress.pop("computer_win", 0):
             progress["computer_finish"] = 1
@@ -104,11 +106,9 @@ def roll(state: dict | None, today: dt.date) -> dict:
 
 
 def record(state: dict | None, today: dt.date, events: dict[str, int],
-           pays: bool = True, seconds: int = 0, *, friend_ids: frozenset[str] = frozenset()) -> tuple[dict, int]:
+           pays: bool = True, *, friend_ids: frozenset[str] = frozenset()) -> tuple[dict, int]:
     """Add mission progress. Returns the new state and the tokens newly earned.
-    [pays] says whether this activity may earn tokens. Each mission finished is one
-    weekly point, remembered with [seconds], the time since midnight, so that
-    equal points rank the player who finishes earlier in the day first.
+    [pays] says whether this activity may earn tokens.
 
     A day joins the streak once any mission is complete and the player has made a
     move that day: a win that lands while they are away does not count by itself.
@@ -139,8 +139,6 @@ def record(state: dict | None, today: dt.date, events: dict[str, int],
         progress[mission] = min(target, progress.get(mission, 0) + amount)
         if progress[mission] >= target:
             done.append(mission)
-            state["points"] += 1
-            state["seconds"] += seconds
     state.update(progress=progress, eligible_progress=eligible, done=done, paid=paid)
     # The last mission to finish may be one that never pays, so the bonus looks at
     # how the paying ones were earned, not at this activity.
@@ -239,8 +237,6 @@ def merge(first: dict | None, second: dict | None, today: dt.date) -> dict:
     # The same game played on both accounts counts once.
     merged["progress"]["games"] = min(DAILY_GAME_TARGET, len(merged["played"]))
     merged["done"] = [name for name, target, _ in MISSIONS if merged["progress"][name] >= target]
-    merged["points"] = a["points"] + b["points"] - len(a["done"]) - len(b["done"]) + len(merged["done"])
-    merged["seconds"] = a["seconds"] + b["seconds"]
     losses = {}
     for state in (a, b):
         for day, size in {**state.get("other_losses", {}), state.get("lost_day"): state["lost"]}.items():
@@ -257,17 +253,12 @@ def merge(first: dict | None, second: dict | None, today: dt.date) -> dict:
     return roll(merged, today)
 
 
-def reindex_merged_player(store, source, survivor, today: dt.date) -> None:
+def reindex_merged_player(store, source, survivor) -> None:
     """Replace the absorbed player's board rows in the same operation as the merge."""
     for game in source.game_rated_counts:
         board = [row for row in store.get_leaderboard(game) if row["user_id"] != source.id]
         store.put_leaderboard(game, ranked(board, survivor.id, survivor.game_ratings.get(game, 1500),
                                            survivor.game_rated_counts[game]))
-    weekly = roll(survivor.daily, today)
-    if weekly["points"]:
-        key = "weekly:" + weekly["week"]
-        board = [row for row in store.get_leaderboard(key) if row["user_id"] != source.id]
-        store.put_leaderboard(key, ranked_week(board, survivor.id, weekly["points"], weekly["seconds"]))
 
 
 def ranked(entries: list[dict], user_id: str, rating: int, matches: int) -> list[dict]:
@@ -301,15 +292,3 @@ def popular_ranking(games: dict[str, dict], today: dt.date) -> list[str]:
         if players:
             counts[game_id] = len(players)
     return sorted(counts, key=lambda game_id: (-counts[game_id], game_id))
-
-
-def weekly_order(row: dict) -> tuple:
-    """Most points first, then the smaller total of completion times."""
-    return (-row["points"], row["seconds"], row["user_id"])
-
-
-def ranked_week(entries: list[dict], user_id: str, points: int, seconds: int) -> list[dict]:
-    rows = [row for row in entries if row["user_id"] != user_id]
-    rows.append({"user_id": user_id, "points": points, "seconds": seconds})
-    rows.sort(key=weekly_order)
-    return rows[:LEADERBOARD_STORED]

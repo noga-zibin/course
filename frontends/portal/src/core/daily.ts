@@ -22,13 +22,6 @@ export interface Leaderboard {
   you: { rank: number | null; rating: number | null; matches: number } | null;
 }
 
-/** GET /leaderboards/weekly. [friends] and [you] are null for visitors. */
-export interface WeeklyRow extends PublicAppearance { rank: number; display_name: string; picture_url: string; points: number; you: boolean }
-export interface WeeklyBoard {
-  week_start: string; everyone: WeeklyRow[]; friends: WeeklyRow[] | null;
-  you: { rank: number | null; points: number } | null;
-}
-
 type Format = (source: string, params?: Record<string, any>) => string;
 
 export function missionLabel(mission: Pick<Mission, 'id' | 'target'>, format: Format): string {

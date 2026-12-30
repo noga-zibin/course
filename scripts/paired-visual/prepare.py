@@ -409,18 +409,11 @@ path.write_text(data)
 path=portal/'src/ui/Leaderboard.tsx'
 data=path.read_text()
 rank='<Copy style={s.rank}>{index + 1}'
-weekly='<Copy style={s.rank}>{row.rank'
-weekly_empty="""<Copy muted>{copyText('No points yet this week.')}"""
 empty='if (data.entries.length === 0) return <Copy muted'
-rules="""<Copy>{copyText('Global shows up to 20 players."""
-assert data.count(rank)==data.count(weekly)==data.count(weekly_empty)==data.count(empty)==data.count(rules)==1
-data=data.replace(rules,rules.replace('<Copy>', '<Copy onLayout={globalThis.reviewRankingRules}>'))
-data=data.replace(weekly, """<Copy style={s.rank}
-  onLayout={globalThis.reviewRank('weekly',row.rank-1,row.display_name)}>{row.rank""")
-data=data.replace(weekly_empty,weekly_empty.replace('<Copy ', """<Copy onLayout={globalThis.reviewEmptyBoard('weekly')} """))
-data=data.replace(empty,empty+' key={scope} onLayout={globalThis.reviewEmptyBoard(scope)}')
-path.write_text(data.replace(rank, '''<Copy style={s.rank} key={scope}
-  onLayout={globalThis.reviewRank(scope,index,entry.user_id)}>{index + 1}'''))
+assert data.count(rank)==data.count(empty)==1
+data=data.replace(empty,empty+' onLayout={globalThis.reviewEmptyBoard(scope)}')
+path.write_text(data.replace(rank, '''<Copy style={s.rank}
+  onLayout={globalThis.reviewRank(scope+'-'+metric,index,entry.user_id)}>{index + 1}'''))
 
 # A disabled or absent Claim action alone does not prove that the claimed
 # milestone has appeared. Require its actual label to lay out.

@@ -17,8 +17,13 @@ export interface LeaderboardEntry extends PublicAppearance {
   tokens_earned: number;
 }
 
-export interface LeaderboardData {
-  scope: string;
+export interface LeaderboardFilters {
+  period: 'all' | 'monthly' | 'weekly';
+  scope: 'friends' | 'global';
+  metric: 'tokens' | 'wins';
+}
+
+export interface LeaderboardData extends LeaderboardFilters {
   entries: LeaderboardEntry[];
 }
 

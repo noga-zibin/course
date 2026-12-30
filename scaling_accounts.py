@@ -531,7 +531,7 @@ def _merge_finalize(store, job, *, today=None):
     for game_id in source.created_game_ids:
         store.set_game_creator(game_id, into.id, previous=source.id)
     store.put_user(into)
-    engagement.reindex_merged_player(store, source, into, today)
+    engagement.reindex_merged_player(store, source, into)
     from game_platform.recruitment_history import mark_merged
     for uid in absorbed:
         old = store.get_user(uid)

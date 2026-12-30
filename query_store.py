@@ -25,7 +25,7 @@ from google.cloud.firestore_v1.base_query import FieldFilter
 from pydantic import TypeAdapter
 from pydantic_core import to_jsonable_python
 
-from game_platform import live_updates
+from game_platform import leaderboards, live_updates
 from game_platform.game_codes import choose_game_code
 from game_platform.models import (
     Experiment,
@@ -1925,35 +1925,68 @@ class QueryStore:
         return [TOKEN_MOVEMENT_ADAPTER.validate_python(doc.to_dict()) for doc in
                 self._query("token_ledger", [("schema_version", "==", 2)], limit=limit)]
 
+    def referred_user_ids(self, user_id):
+        return {user.id for user in self._list_all("users", [("invited_by_user_id", "==", user_id)])}
+
     def _player_rank_fields(self, stats):
-        # A single indexed field orders by wins descending, then losses and
-        # user ID ascending. Firestore document names are hashed IDs.
         user = self.get_user(stats.user_id)
         if user and user.is_tester:
             return {}
-        return {"leaderboard_order": f"{10**20 - 1 - stats.wins:020d}:{stats.losses:020d}:{stats.user_id}"}
+        return {f"{period}_{metric}_order": key
+                for period in ("all", "weekly", "monthly") for metric in ("wins", "tokens")
+                if (key := leaderboards.order(stats, period, metric))}
 
     def put_player_stats(self, stats):
         with self.atomic():
             self._put("player_stats", stats.user_id, stats, **self._player_rank_fields(stats))
 
-    def ensure_player_ranks(self):
-        """Index pre-existing stats once after writer handoff, outside request handling."""
-        marker = self.ref("migration", "player-ranks-v1")
+    def _recent_rank_events(self, kind, field, since):
+        # Use the existing single-field indexes. Include document ID in the
+        # cursor because many ledger movements can have the same timestamp.
+        query = self.collection(kind).where(filter=FieldFilter(field, ">=", since))
+        query = query.order_by(field).order_by("__name__").limit(100)
+        while True:
+            with self._time_firestore():
+                docs = list(query.stream())
+            for doc in docs:
+                data = doc.to_dict()
+                if data.get("tombstone"):
+                    continue
+                if kind == "matches":
+                    if data.get("status") == "over":
+                        yield self._decode(kind, data, doc.reference, summary=True)
+                elif data.get("schema_version") == 2:
+                    yield TOKEN_MOVEMENT_ADAPTER.validate_python(data)
+            if len(docs) < 100:
+                return
+            query = query.start_after({field: docs[-1].to_dict()[field], "__name__": docs[-1].reference})
+
+    def ensure_player_ranks(self, today=None):
+        """Index previous scores once after writer handoff, outside request handling."""
+        marker = self.ref("migration", "player-ranks-v2")
         if self.raw_get(marker):
             return
+        today = today or dt.datetime.now(dt.timezone.utc).date()
+        start = min(today.replace(day=1), today - dt.timedelta(days=today.weekday()))
+        since = dt.datetime.combine(start, dt.time.min, tzinfo=dt.timezone.utc)
+        history = leaderboards.backfill(
+            self._recent_rank_events("matches", "list_date", start.isoformat()),
+            (event for kind in ("token_ledger", "token_ledger_pending")
+             for event in self._recent_rank_events(kind, "created_at", since)),
+        )
         after = None
         while True:
             docs = self._run_query("player_stats", (), limit=20, after=after, transaction=None)
             with self.atomic():
                 for doc in docs:
                     data = self.raw_get(doc.reference)
-                    if not data or data.get("tombstone") or "leaderboard_order" in data:
+                    if not data or data.get("tombstone"):
                         continue
                     stats = self._decode("player_stats", data, doc.reference)
-                    fields = self._player_rank_fields(stats)
-                    if fields:
-                        self.raw_put(doc.reference, {**data, **fields})
+                    if stats.weekly is None and stats.monthly is None and stats.user_id in history:
+                        recent = history[stats.user_id]
+                        stats = replace(stats, weekly=recent.weekly, monthly=recent.monthly)
+                    self.put_player_stats(stats)
                 if len(docs) < 20:
                     self.raw_put(marker, {"complete": True})
                     return
@@ -1962,15 +1995,20 @@ class QueryStore:
     def get_player_stats(self, user_id):
         return self._get("player_stats", user_id)
 
-    def list_player_stats(self, *, limit=100):
+    def list_player_stats(self, *, limit=100, period="all", start="", metric="wins", after=""):
         if limit < 1:
             raise ValueError("player stats limit must be positive")
-        query = self.collection("player_stats").order_by("leaderboard_order").limit(limit)
+        field = f"{period}_{metric}_order"
+        query = self.collection("player_stats").order_by(field)
+        if start:
+            query = query.where(filter=FieldFilter(field, ">=", start + ":"))
+            query = query.where(filter=FieldFilter(field, "<", start + ";"))
+        if after:
+            query = query.start_after({field: after})
         uow = getattr(self._local, "uow", None)
         with self._time_firestore():
-            docs = list(query.stream(transaction=uow["tx"] if uow else None))
-        rows = self._collect("player_stats", (), docs)
-        return sorted(rows, key=lambda s: (-s.wins, s.losses, s.user_id))[:limit]
+            docs = list(query.limit(limit).stream(transaction=uow["tx"] if uow else None))
+        return self._collect("player_stats", (), docs)
 
     def put_daily_challenge_progress(self, progress):
         self._put("daily_challenge_progress", progress.id, progress,

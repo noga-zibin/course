@@ -216,9 +216,14 @@ class SavingStore:
         with self._lock:
             return self._inner.get_player_stats(user_id)
 
-    def list_player_stats(self, *, limit: int = 100):
+    def referred_user_ids(self, user_id: str) -> set[str]:
         with self._lock:
-            return self._inner.list_player_stats(limit=limit)
+            return self._inner.referred_user_ids(user_id)
+
+    def list_player_stats(self, *, limit: int = 100, period: str = "all", start: str = "",
+                          metric: str = "wins", after: str = ""):
+        with self._lock:
+            return self._inner.list_player_stats(limit=limit, period=period, start=start, metric=metric, after=after)
 
     def put_daily_challenge_progress(self, progress: DailyChallengeProgress) -> None:
         with self._lock:

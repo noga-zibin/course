@@ -178,6 +178,15 @@ class PerGameStats:
 
 
 @dataclass(frozen=True, kw_only=True)
+class PeriodStats:
+    start: str
+    wins: int = 0
+    draws: int = 0
+    losses: int = 0
+    tokens_earned: int = 0
+
+
+@dataclass(frozen=True, kw_only=True)
 class PlayerStats:
     """One player's incremental competitive record.
 
@@ -191,6 +200,8 @@ class PlayerStats:
     draws: int = 0
     matches_played: int = 0
     tokens_earned: int = 0
+    weekly: PeriodStats | None = None
+    monthly: PeriodStats | None = None
     played_game_ids: tuple[str, ...] = ()
     per_game: tuple[PerGameStats, ...] = ()
     last_played_at: dt.datetime | None = None

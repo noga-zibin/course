@@ -323,10 +323,10 @@ for(const [mode,text] of Object.entries({
       try{
         await page.goto('/portal?visual-case=platform-edge-'+mode);
         await expect(page.getByText('Loading…',{exact:true})).toBeInViewport({ratio:1});
-        await page.screenshot({path:info.outputPath('visitor-weekly-loading.png')});
+        await page.screenshot({path:info.outputPath('visitor-tokens-loading.png')});
       }finally{release();}
-      await expect(page.getByText('No points yet this week.')).toBeInViewport({ratio:1});
-      await page.screenshot({path:info.outputPath('visitor-weekly-empty.png')});
+      await expect(page.getByText('No tokens earned yet.')).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath('visitor-tokens-empty.png')});
     }else if(mode.startsWith('sharing')){
       await page.goto('/portal?visual-case=platform-edge-'+mode).then(()=>page.getByText(text).waitFor());
     }else if(mode==='unlink'){

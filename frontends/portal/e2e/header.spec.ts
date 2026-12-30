@@ -164,15 +164,11 @@ test('page headings match the drawer and share one toolbar',async({page,request}
       return route.fulfill({response});
     });
   }
-  const weeklyEntries=entries.map((entry,i)=>({...entry,rank:i+1,points:8-i,you:i===1}));
-  await page.route('**/leaderboards/weekly?*',route=>route.fulfill({json:{
-    everyone:weeklyEntries,you:{rank:2,points:7},
-  }}));
-  await page.route('**/leaderboard?scope=global',route=>route.fulfill({json:{entries}}));
+  await page.route('**/leaderboard?scope=global&*',route=>route.fulfill({json:{entries}}));
   let releaseFriends!:()=>void;
   const waitingForFriends=new Promise<void>(resolve=>{releaseFriends=resolve;});
-  await page.route('**/leaderboard?scope=friends',async route=>{
-    await waitingForFriends;
+  await page.route('**/leaderboard?scope=friends&*',async route=>{
+    if(route.request().url().endsWith('metric=wins'))await waitingForFriends;
     await route.fulfill({json:{entries:entries.slice(1,2)}});
   });
   await stubAccountCatalog(page.context());
@@ -204,18 +200,21 @@ test('page headings match the drawer and share one toolbar',async({page,request}
       if(id==='leaderboard'){
         await expect(page.getByRole('button',{name:'Challenges',exact:true})).toHaveCount(0);
         await expect(page.getByTestId('page-content').getByText('Leaderboard',{exact:true})).toHaveCount(1);
-        await expect(page.getByRole('button',{name:'Leaderboard: Weekly'})).toHaveAttribute('aria-pressed','true');
-        await expect(page.getByTestId('weekly-rank-1')).toBeInViewport({ratio:1});
-        const weekly=page.getByTestId('weekly-standings');
-        await expect(weekly).toContainText('Your points this week: 7');
-        const rows=weekly.getByTestId(/^weekly-rank-\d+$/);
-        await expect(rows).toHaveCount(weeklyEntries.length);
+        const choice=(name:string)=>page.getByRole('button',{name:'Leaderboard: '+name,exact:true});
+        for(const name of ['All time','Friends','Tokens'])await expect(choice(name)).toHaveAttribute('aria-pressed','true');
+        await expect(page.getByRole('button',{name:'How the leaderboard works'})).toHaveCount(0);
+        await expect(page.getByTestId('leaderboard-entry-rank-1')).toContainText('45 tokens');
+        await choice('Global').click();
+        await choice('Weekly').click();
+        const rows=page.getByTestId(/^leaderboard-entry-rank-/);
+        await expect(rows).toHaveCount(entries.length);
         const portraitsShown=new Set<string>();
-        for(const [i,entry] of weeklyEntries.entries()){
+        for(const [i,entry] of entries.entries()){
           const row=rows.nth(i);
-          await expect(row).toHaveAttribute('data-testid','weekly-rank-'+entry.rank);
+          await expect(row).toHaveAttribute('data-testid','leaderboard-entry-'+entry.user_id);
           await expect(row.getByText(entry.display_name,{exact:true})).toBeVisible();
-          await expect(row.getByText(String(entry.points),{exact:true})).toBeVisible();
+          await expect(row).toContainText(entry.tokens_earned+' tokens');
+          await expect(row).not.toContainText('wins');
           const picture=row.getByTestId('player-picture').locator('img');
           await expect(picture).toHaveAttribute('src',new URL(entry.picture_url,page.url()).href);
           portraitsShown.add(await picture.evaluate(async(image:HTMLImageElement)=>{
@@ -226,18 +225,18 @@ test('page headings match the drawer and share one toolbar',async({page,request}
             return canvas.toDataURL();
           }));
         }
-        expect(portraitsShown.size).toBe(weeklyEntries.length);
-        // The paired walkthrough switches to Global before taking its screenshot.
+        expect(portraitsShown.size).toBe(entries.length);
         const overview='weekly-standings.png';
         await info.attach(overview,{body:await page.screenshot({path:info.outputPath(overview)}),contentType:'image/png'});
-        const globalBoard=page.getByRole('button',{name:'Leaderboard: Global',exact:true});
         const portraits=page.locator('[data-testid^="leaderboard-entry-rank-"]').getByTestId('player-picture').locator('img');
-        await globalBoard.click().then(async()=>{
+        await choice('Wins').click().then(async()=>{
           await expect.poll(()=>portraits.count()).toBe(entries.length);
           await portraits.evaluateAll(nodes=>Promise.all(nodes.map(node=>(node as HTMLImageElement).decode())));
         });
         await expect(page.getByTestId('leaderboard-entry-rank-0')).toBeInViewport({ratio:1});
-        await expect(page.getByTestId('leaderboard-entry-rank-1')).toContainText('9 wins · 1 loss · 0 draws');
+        await expect(rows.nth(1)).toContainText('9 wins · 0 ties · 1 loss');
+        await expect(rows.nth(1)).not.toContainText('tokens');
+        await expect(choice('Weekly')).toHaveAttribute('aria-pressed','true');
         await expect(page.getByTestId('page-title')).toHaveText('Leaderboard');
         await page.screenshot({path:info.outputPath('global-standings.png')});
         const friends=page.getByRole('button',{name:'Leaderboard: Friends',exact:true});
@@ -246,7 +245,6 @@ test('page headings match the drawer and share one toolbar',async({page,request}
           await expect(friends).toHaveAttribute('aria-pressed','true');
           await expect(page.getByText('Loading…',{exact:true})).toBeVisible();
           await expect(page.locator('[data-testid^="leaderboard-entry-"]')).toHaveCount(0);
-          await expect(page.getByTestId('weekly-standings')).toHaveCount(0);
           await page.screenshot({path:info.outputPath('friends-standings-loading.png')});
         }finally{releaseFriends();}
         await expect(page.getByTestId('leaderboard-entry-rank-0')).toHaveCount(0);
@@ -255,6 +253,10 @@ test('page headings match the drawer and share one toolbar',async({page,request}
         await expect(friend).toBeInViewport({ratio:1});
         await friend.getByTestId('player-picture').locator('img').evaluate((image:HTMLImageElement)=>image.decode());
         await page.screenshot({path:info.outputPath('friends-standings.png')});
+        const monthly=page.waitForRequest('**/leaderboard?scope=friends&period=monthly&metric=wins');
+        await choice('Monthly').click();
+        await monthly;
+        await expect(friend).toContainText('9 wins · 0 ties · 1 loss');
       }
       if(id==='approvals'){
         await expect(page.getByText('No feedback awaiting approval.',{exact:true})).toBeInViewport({ratio:1});

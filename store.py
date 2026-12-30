@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
-from game_platform import live_updates
+from game_platform import leaderboards, live_updates
 from game_platform.game_codes import choose_game_code
 from game_platform.models import (
     Experiment,
@@ -354,7 +354,10 @@ class Store(Protocol):
 
     def get_player_stats(self, user_id: str) -> PlayerStats | None: ...
 
-    def list_player_stats(self, *, limit: int = 100) -> list[PlayerStats]: ...
+    def list_player_stats(self, *, limit: int = 100, period: str = "all", start: str = "",
+                          metric: str = "wins", after: str = "") -> list[PlayerStats]: ...
+
+    def referred_user_ids(self, user_id: str) -> set[str]: ...
 
     def put_daily_challenge_progress(self, progress: DailyChallengeProgress) -> None: ...
 
@@ -563,7 +566,12 @@ class InMemoryStore:
         store._game_vote_totals = store._count_game_votes()
         store._leaderboards = {game: list(rows) for game, rows in snapshot.leaderboards.items()}
         store._weekly_players = dict(snapshot.weekly_players)
+        legacy = any(row.weekly is None and row.monthly is None for row in snapshot.player_stats)
+        history = leaderboards.backfill(snapshot.matches, snapshot.token_movements) if legacy else {}
         for stats in snapshot.player_stats:
+            if stats.weekly is None and stats.monthly is None and stats.user_id in history:
+                recent = history[stats.user_id]
+                stats = replace(stats, weekly=recent.weekly, monthly=recent.monthly)
             store.put_player_stats(stats)
         for progress in snapshot.daily_challenge_progress:
             store.put_daily_challenge_progress(progress)
@@ -752,14 +760,16 @@ class InMemoryStore:
     def get_player_stats(self, user_id: str) -> PlayerStats | None:
         return self._player_stats.get(user_id)
 
-    def list_player_stats(self, *, limit: int = 100) -> list[PlayerStats]:
+    def referred_user_ids(self, user_id: str) -> set[str]:
+        return {user.id for user in self._users.values() if user.invited_by_user_id == user_id}
+
+    def list_player_stats(self, *, limit: int = 100, period: str = "all", start: str = "",
+                          metric: str = "wins", after: str = "") -> list[PlayerStats]:
         if limit < 1:
             raise ValueError("player stats limit must be positive")
-        return sorted(
-            (row for row in self._player_stats.values()
-             if not ((user := self.get_user(row.user_id)) and user.is_tester)),
-            key=lambda stats: (-stats.wins, stats.losses, stats.user_id),
-        )[:limit]
+        players = (row for row in self._player_stats.values()
+                   if not ((user := self.get_user(row.user_id)) and user.is_tester))
+        return leaderboards.ranked(players, period, start, metric, after)[:limit]
 
     def put_daily_challenge_progress(self, progress: DailyChallengeProgress) -> None:
         self._daily_challenge_progress[progress.id] = progress

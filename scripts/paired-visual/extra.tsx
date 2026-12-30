@@ -60,7 +60,7 @@ function SavingContacts(){
   }}/>;
 }
 const entries=players.map((display_name,i)=>({user_id:i===1?'sample':String(i),display_name,rank:i+1,
-  picture_url:Object.values(animals)[i],wins:10-i,draws:1,losses:i,tokens_earned:[22,11,7,1,0][i]}));
+  picture_url:Object.values(animals)[i],wins:10-i,draws:1,losses:i,tokens_earned:[22,11,7,2,1][i]}));
 const shop=Object.entries(animals).slice(0,5).map(([name,picture],i)=>({
   id:'avatar-'+name,name:name[0].toUpperCase()+name.slice(1),price:[1,4,10,20,30][i],
   picture,kind:'avatar',rarity:i<2?'Common':'Rare',
@@ -109,12 +109,8 @@ export function Extra({state}){
     async request(method,path){
       if(path.startsWith('/leaderboard')){
         if(state==='leaders-error')throw Error('Rankings unavailable');
-        if(path.startsWith('/leaderboards/weekly'))return {
-          everyone:state==='leaders-empty'?[]:entries.map((entry,i)=>({...entry,points:8-i,you:i===1})),
-          you:state==='leaders-empty'?{rank:null,points:0}:{rank:2,points:7},
-        };
         // Sam's past opponent Ada and friend Bea remain in the filtered list.
-        const scope=path==='/leaderboard?scope=friends'?'friends':'global';
+        const scope=path.includes('scope=friends')?'friends':'global';
         const rows=scope==='friends'?entries.filter(row=>['Ada','Sam','Bea'].includes(row.display_name)):entries;
         return {scope,entries:state==='leaders-empty'?[]:rows};
       }

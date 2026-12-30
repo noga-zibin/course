@@ -176,12 +176,12 @@ async function expectFullyVisible(locator){
           if(key==='platform-edge-visitor'||key==='platform-edge-records'){
             const sections=page.getByTestId('page-content');
             await expect(sections.getByTestId('page-title')).toHaveText(['Achievements','Leaderboard']);
-            const weekly=sections.last().getByRole('button',{name:'Leaderboard: Weekly',exact:true});
-            await expect(weekly).toHaveAttribute('aria-pressed','true');
-            await expectFullyVisible(weekly);
+            const tokens=sections.last().getByRole('button',{name:'Leaderboard: Tokens',exact:true});
+            await expect(tokens).toHaveAttribute('aria-pressed','true');
+            await expectFullyVisible(tokens);
             if(key==='platform-edge-visitor'){
               await expectFullyVisible(sections.first().getByRole('button',{name:'Log in',exact:true}));
-              await expectFullyVisible(sections.last().getByText('No points yet this week.',{exact:true}));
+              await expectFullyVisible(sections.last().getByText('No tokens earned yet.',{exact:true}));
             }else{
               for(const section of [sections.first(),sections.last()]){
                 await expectFullyVisible(section.getByText('Loading…',{exact:true}));
@@ -190,22 +190,19 @@ async function expectFullyVisible(locator){
           }
           if(key.startsWith('leaders')){
             const selected=key==='leaders+Friends'?'Friends':'Global';
-            for(const scope of ['Weekly','Global','Friends']){
-              const tab=page.getByRole('button',{name:'Leaderboard: '+scope,exact:true});
-              await expect(tab).toHaveAttribute('aria-pressed',String(scope===selected));
+            const metric=key==='leaders+Wins'?'Wins':'Tokens';
+            for(const value of ['All time','Monthly','Weekly','Friends','Global','Tokens','Wins']){
+              const tab=page.getByRole('button',{name:'Leaderboard: '+value,exact:true});
+              await expect(tab).toHaveAttribute('aria-pressed',String(['All time',selected,metric].includes(value)));
               await expectFullyVisible(tab);
             }
-            await expect(page.getByTestId('weekly-standings')).toHaveCount(0);
-            const expanded=key==='leaders+How the leaderboard works';
-            const details=page.getByRole('button',{name:'How the leaderboard works',exact:true});
-            await expect(details).toBeEnabled();
-            await expect(details).toHaveAttribute('aria-expanded',String(expanded));
-            await expectFullyVisible(details);
-            const rules=page.getByText(/^Global shows up to 20 players\. Friends filters that list/);
-            if(expanded)await expectFullyVisible(rules);
-            else await expect(rules).toHaveCount(0);
+            await expect(page.getByRole('button',{name:'How the leaderboard works',exact:true})).toHaveCount(0);
             if(key==='leaders-empty'){
-              await expectFullyVisible(page.getByText('No players yet. Finish a multiplayer match to qualify.',{exact:true}));
+              await expectFullyVisible(page.getByText('No tokens earned yet.',{exact:true}));
+            }else if(key!=='leaders-error'){
+              const first=page.getByTestId('leaderboard-entry-0');
+              await expect(first).toContainText(metric==='Wins'?'10 wins · 1 tie · 0 losses':'22 tokens');
+              await expectFullyVisible(first);
             }
             if(key==='leaders-error'){
               await expectFullyVisible(page.getByText('Rankings unavailable',{exact:true}));

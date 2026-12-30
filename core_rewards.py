@@ -68,6 +68,8 @@ def winner_seat_indices(match: Match) -> tuple[int, ...]:
     whose seat wins. The recorded outcome (built from the same logic result)
     is the fallback when the state names no winner.
     """
+    if (match.outcome or {}).get("kind") == "draw":
+        return ()
     state = match.state
     if isinstance(state, dict):
         winner = state.get("winner")
@@ -75,7 +77,7 @@ def winner_seat_indices(match: Match) -> tuple[int, ...]:
             seat = match.seat_of_player_id(winner)
             if seat is not None:
                 return (seat.player_index,)
-        elif isinstance(winner, int) and not isinstance(winner, bool):
+        elif isinstance(winner, int) and not isinstance(winner, bool) and 0 <= winner < len(match.seats):
             return (winner,)
     outcome = match.outcome or {}
     indices = outcome.get("winner_indices")
@@ -159,9 +161,7 @@ PASS_ITEM_BY_ID = {**STORE_ITEM_BY_ID, _CAPYBARA.id: StoreItem(
 class PassTier:
     """One rung of the pass: a lifetime goal and what claiming it pays.
 
-    Goals are lifetime, never seasonal, because every progress source here is
-    already accrued: PlayerStats totals and the daily streak's best. A season
-    with a reset would need weekly win accrual, which does not exist yet.
+    Goals use lifetime PlayerStats totals and the daily streak’s best.
     Streaks pay tokens. Other goals can award tokens or store cosmetics.
     """
 

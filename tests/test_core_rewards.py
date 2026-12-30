@@ -207,7 +207,9 @@ def test_query_leaderboard_orders_before_limiting_and_includes_old_scores():
         caller = api.new_user("Leader")
         with store.atomic():
             for index in range(115):
-                store.put_player_stats(PlayerStats(user_id=f"p{index:03}", wins=index // 3, losses=index % 2))
+                store.put_user(replace(store.get_user(caller), id=f"p{index:03}", user_code=""))
+                store.put_player_stats(PlayerStats(user_id=f"p{index:03}", wins=index // 3,
+                                                   draws=index % 3, losses=index % 2, tokens_earned=115-index))
             # Original documents contained the score only inside the JSON payload.
             store._put("player_stats", caller, PlayerStats(user_id=caller, wins=100))
         store.ensure_player_ranks()
@@ -215,12 +217,17 @@ def test_query_leaderboard_orders_before_limiting_and_includes_old_scores():
         before = store.client.reads
         ranked = store.list_player_stats(limit=20)
         assert store.client.reads - before == 20
-        expected = sorted(range(115), key=lambda i: (-(i // 3), i % 2, i))
+        expected = sorted(range(115), key=lambda i: (-(i // 3), -(i % 3), i))
         ids = [caller, *(f"p{i:03}" for i in expected[:19])]
         assert [row.user_id for row in ranked] == ids
         assert [row["user_id"] for row in api.ok("GET", "/leaderboard")["entries"]] == ids
         friends = api.ok("GET", "/leaderboard", as_user=caller, params={"scope": "friends"})
         assert [row["user_id"] for row in friends["entries"]] == [caller]
+        store.put_user(replace(store.get_user(caller), friend_ids=frozenset({"p000"})))
+        friends = api.ok("GET", "/leaderboard", as_user=caller, params={"scope": "friends"})
+        assert [row["user_id"] for row in friends["entries"]] == [caller, "p000"]
+        tokens = api.ok("GET", "/leaderboard", params={"metric": "tokens"})
+        assert [row["user_id"] for row in tokens["entries"]] == [f"p{i:03}" for i in range(20)]
         store.put_player_stats(PlayerStats(user_id="p000", wins=101))
         assert store.list_player_stats(limit=1)[0].user_id == "p000"
     finally:
@@ -249,6 +256,55 @@ def test_friends_leaderboard_checks_ranked_referrals_in_a_large_user_directory()
         assert [row["user_id"] for row in board["entries"]] == [referral, caller]
     finally:
         api.client.close()
+        store.close()
+
+
+def test_calendar_boards_roll_independently_and_count_multiplayer_ties():
+    store = InMemoryStore()
+    now = dt.datetime(2026, 12, 27, 23, 59, tzinfo=UTC)
+    platform = GamePlatform(store=store, clock=lambda: now)
+    alice, bob = _verified(platform, "first"), _verified(platform, "second")
+    _finish(platform, match_id="sun", game_id="g", winner=alice, loser=bob, day=now)
+    now += dt.timedelta(minutes=1)
+    assert not platform.leaderboard(period="weekly")["entries"]
+    assert not platform.leaderboard(period="weekly", metric="tokens")["entries"]
+    mon = _finish(platform, match_id="mon", game_id="g", winner=bob, loser=alice, day=now)
+    tied = replace(mon, id="tie", state={"winner": -1}, outcome={"kind": "draw"}, invite_code=None)
+    store.put_match(replace(tied, status="ongoing", end_reason=None))
+    platform._save(tied)
+    platform._save(store.get_match(tied.id))
+    rows = platform.leaderboard(period="weekly")["entries"]
+    assert [(r["user_id"], r["wins"], r["draws"], r["losses"]) for r in rows] == [
+        (bob.id, 1, 1, 0), (alice.id, 0, 1, 1)]
+    assert all(row["matches_played"] == 3 for row in platform.leaderboard(period="monthly")["entries"])
+    now = dt.datetime(2027, 1, 1, tzinfo=UTC)
+    assert not platform.leaderboard(period="monthly")["entries"]
+    assert not platform.leaderboard(period="monthly", metric="tokens")["entries"]
+    assert platform.leaderboard(period="weekly")["entries"] == rows
+    assert platform.leaderboard(period="weekly", metric="tokens")["entries"][0]["user_id"] == bob.id
+    assert all(row["matches_played"] == 3 for row in platform.leaderboard()["entries"])
+
+
+def test_query_backfill_uses_finished_matches_and_pending_or_flushed_rewards_once():
+    store = query_store("period_backfill")
+    now = dt.datetime(2026, 12, 9, 15, tzinfo=UTC)
+    platform = GamePlatform(store=store, clock=lambda: now)
+    try:
+        alice, bob = _verified(platform, "one"), _verified(platform, "two")
+        _finish(platform, match_id="played", game_id="g", winner=alice, loser=bob, day=now)
+        store.flush_token_movements(limit=1)
+        for player in (alice, bob):
+            stats = store.get_player_stats(player.id)
+            store._put("player_stats", player.id, replace(stats, weekly=None, monthly=None),
+                       leaderboard_order="legacy")
+        store.ensure_player_ranks(now.date())
+        store.ensure_player_ranks(now.date())
+        for period in ("all", "monthly", "weekly"):
+            rows = platform.leaderboard(period=period, metric="tokens")["entries"]
+            assert [(row["user_id"], row["tokens_earned"]) for row in rows] == [(alice.id, 10)]
+            rows = platform.leaderboard(period=period)["entries"]
+            assert [(row["wins"], row["losses"]) for row in rows] == [(1, 0), (0, 1)]
+    finally:
         store.close()
 
 
@@ -591,8 +647,6 @@ def test_ten_games_pass_grants_capybara_once_and_can_be_worn():
 
 
 def test_rankings_use_the_visible_avatar_and_do_not_expose_the_original_picture():
-    from game_platform import engagement
-
     api = Api()
     player = api.new_user("Collector")
     store = api.platform._store
@@ -602,9 +656,7 @@ def test_rankings_use_the_visible_avatar_and_do_not_expose_the_original_picture(
     game = api.new_game(owner=player)
     store.put_player_stats(PlayerStats(user_id=player, wins=1, matches_played=1))
     store.put_leaderboard(game, [{"user_id": player, "rating": 1350, "matches": 5}])
-    week = engagement.week_of(api.platform._utc_today())
-    store.put_leaderboard("weekly:" + week, [{"user_id": player, "points": 5}])
-    for path, key in (("/leaderboard", "entries"), ("/leaderboards/weekly", "everyone"),
+    for path, key in (("/leaderboard", "entries"),
                       (f"/games/{game}/leaderboard", "entries")):
         entry, = api.ok("GET", path)[key]
         assert entry["picture_url"] == "/static/avatars/shop/capybara.png"
@@ -613,8 +665,6 @@ def test_rankings_use_the_visible_avatar_and_do_not_expose_the_original_picture(
 
 
 def test_legacy_tester_rows_do_not_take_public_leaderboard_places():
-    from game_platform import engagement
-
     api = Api()
     player = api.new_user("Player")
     tester = api.platform.review_player("codex40")
@@ -628,10 +678,6 @@ def test_legacy_tester_rows_do_not_take_public_leaderboard_places():
         {"user_id": tester.id, "rating": 1700, "matches": 10},
         {"user_id": player, "rating": 1400, "matches": 5},
     ])
-    week = engagement.week_of(api.platform._utc_today())
-    store.put_leaderboard("weekly:" + week, [
-        {"user_id": tester.id, "points": 50}, {"user_id": player, "points": 5},
-    ])
 
     for scope in ("global", "friends"):
         board = api.ok("GET", "/leaderboard", as_user=player, params={"scope": scope})
@@ -639,9 +685,6 @@ def test_legacy_tester_rows_do_not_take_public_leaderboard_places():
     board = api.ok("GET", f"/games/{game}/leaderboard", as_user=player)
     assert board["you"]["rank"] == 1
     assert [row["display_name"] for row in board["entries"]] == ["Player"]
-    week_board = api.ok("GET", "/leaderboards/weekly", as_user=player)
-    for scope in ("everyone", "friends"):
-        assert [(row["display_name"], row["rank"]) for row in week_board[scope]] == [("Player", 1)]
 
 
 def test_test_creators_earn_audience_without_public_rankings():

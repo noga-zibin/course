@@ -908,11 +908,13 @@ def unsave_game(platform: Platform, caller_id: CallerId, game_id: str) -> list[G
 
 
 @router.get("/leaderboard")
-def leaderboard(platform: Platform, caller_id: OptionalCallerId, scope: str = "global") -> dict:
+def leaderboard(platform: Platform, caller_id: OptionalCallerId, scope: str = "global",
+                period: Literal["all", "monthly", "weekly"] = "all",
+                metric: Literal["tokens", "wins"] = "wins") -> dict:
     """Player leaderboards: global, or friends (co-participants and the invite graph)."""
     if scope not in ("global", "friends"):
         raise InvalidRequestError("scope must be global or friends")
-    return platform.leaderboard(scope=scope, caller_id=caller_id)
+    return platform.leaderboard(scope=scope, period=period, metric=metric, caller_id=caller_id)
 
 
 class SharingChoice(BaseModel):
@@ -1047,13 +1049,6 @@ def buy_streak_freeze(platform: Platform, caller_id: CallerId) -> dict[str, Json
 def revive_streak(platform: Platform, caller_id: CallerId) -> dict[str, JsonValue]:
     """Buys back a streak lost in the last few days."""
     return platform.revive_streak(caller_id=caller_id)
-
-
-@router.get("/leaderboards/weekly")
-def weekly_leaderboard(platform: Platform, caller_id: OptionalCallerId, include_friends: bool = True) -> dict[str, JsonValue]:
-    """Mission points since Monday (UTC): the site's ranking and, when signed in,
-    the caller's ranking among friends."""
-    return platform.weekly_leaderboard(caller_id=caller_id, include_friends=include_friends)
 
 
 @router.get("/users/me/referrals")

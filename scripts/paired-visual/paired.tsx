@@ -223,11 +223,7 @@ export default function Paired(){
         globalThis.reviewBadge=id=>({nativeEvent:{layout}})=>{
           if(layout.width>0&&layout.height>0)badges.add(id);
         };
-        const ranks={weekly:[],global:[],friends:[]};
-        let rankingRulesVisible=false;
-        globalThis.reviewRankingRules=({nativeEvent:{layout}})=>{
-          rankingRulesVisible=layout.width>0&&layout.height>0;
-        };
+        const ranks={'friends-tokens':[],'global-tokens':[],'global-wins':[]};
         globalThis.reviewRank=(scope,index,id)=>({nativeEvent:{layout}})=>{
           if(ranks[scope]&&layout.height>0)ranks[scope][index]=id;
         };
@@ -398,7 +394,7 @@ export default function Paired(){
         if(state==='platform-edge-download')await waitForLayout(
           ()=>registered('game-detail-walkthrough')&&registered('Play against the computer'),'offline game controls');
         if(state==='platform-edge-visitor')await waitForLayout(
-          ()=>buttonReady('Log in')&&emptyBoards.has('weekly'),'guest achievements and empty weekly standings');
+          ()=>buttonReady('Log in')&&emptyBoards.has('global'),'guest achievements and empty token standings');
         if(state==='record'){
           await waitForLayout(()=>buttonReady('achievement-play')&&['first-match','first-win','five-wins'].every(id=>
             badges.has(id)&&buttonReady('pass-tier-'+id)),'achievement Play and earned, claimable and locked badges');
@@ -463,17 +459,16 @@ export default function Paired(){
         if(state==='platform-reactions')await waitForLayout(
           ()=>globalThis.reviewReactions.size===3,'all three reaction chips');
         if(state.startsWith('leaders')){
-          // Weekly opens first. Keep the original Global empty and error
-          // captures as well as checking the corresponding default state.
           const boardReady=scope=>{
             if(state==='leaders-empty')return emptyBoards.has(scope);
             if(state==='leaders-error')return globalThis.reviewNotice==='Rankings unavailable'&&buttonReady('Try again');
-            return ranks[scope].join(',')===(scope==='weekly'?'Ada,Sam,Alex,Bea,Noah':'0,sample,2,3,4');
+            return ranks[scope+'-tokens'].join(',')===(scope==='friends'?'0,sample,3':'0,sample,2,3,4');
           };
-          await waitForLayout(()=>boardReady('weekly')&&buttonReady('Leaderboard: Global'),'weekly standings '+state);
+          await waitForLayout(()=>boardReady('friends')&&buttonReady('Leaderboard: Global'),'friends standings '+state);
           globalThis.reviewNotice=null;
+          ranks['friends-tokens']=[];
           await activate('Global');
-          await waitForLayout(()=>boardReady('global')&&buttonReady('How the leaderboard works'),'global standings '+state);
+          await waitForLayout(()=>boardReady('global')&&buttonReady('Leaderboard: Wins'),'global standings '+state);
         }
         // Both the long Next/Back keys and the compact step keys drive the
         // same fixture. The forward control keeps its ID while alternating
@@ -595,10 +590,10 @@ export default function Paired(){
               'country graph with the menu closed');
             if(Platform.OS==='ios')await delay(380);
           }
-          if(state==='leaders'&&command==='How the leaderboard works')await waitForLayout(
-            ()=>rankingRulesVisible,'expanded Global ranking rules');
+          if(state==='leaders'&&command==='Wins')await waitForLayout(
+            ()=>ranks['global-wins'].join(',')==='0,sample,2,3,4','global wins');
           if(state==='leaders'&&command==='Friends')await waitForLayout(
-            ()=>ranks.friends.join(',')==='0,sample,3','filtered friends in ranking order');
+            ()=>ranks['friends-tokens'].join(',')==='0,sample,3','filtered friends in ranking order');
           if(state.startsWith('shop')&&commands[0]==='More'){
             // UIKit may expose the choices before presenting the dialog.
             // Tapping during presentation can strand the menu over the form.
