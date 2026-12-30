@@ -181,6 +181,8 @@ class ReportBuild:
         first["report"]["user"] = {key: user[key] for key in ("locale", "is_guest") if key in user}
         if not report.get("diagnostics") and not report.get("screenshot"):
             first["report"] = {}
+        if row.get("read_only"):
+            first["report"]["reporter_can_reply"] = False
         if row.get("approved_game_change"):
             first["approved_game_change"] = report["approval_question"]
         if row.get("draft_name"):

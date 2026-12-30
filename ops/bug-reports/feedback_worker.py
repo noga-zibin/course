@@ -353,6 +353,9 @@ RELEASE_VERIFICATION_INSTRUCTIONS = (
     "and the evidence needed to confirm it succeeded."
 )
 AUDIT_EVIDENCE_INSTRUCTIONS = (
+    "A 'fix still live' event records a two-hour website release check. Its eligible_at "
+    "schedules the next check. Only a full review can verify behavior. When the same "
+    "fix remains deployed, a full review is due within eight hours of the previous review. "
     "Use created for event chronology and use packet order for the distinct run IDs. "
     "For repeated starts on the same run, summarize the count, time span and range of "
     "observed dispatch delays. Identify gaps, outliers, missing timings, changes of "
@@ -633,6 +636,8 @@ def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, imag
     prompt += "\n\n" + RELEASE_VERIFICATION_INSTRUCTIONS
     contract = agent.PLATFORM_PROPOSAL_REPORT if security_review else agent.REPORT
     if row.get("automatic") or not row.get("reporter_user_id"):
+        prompt += (" There is no reporter reply channel. Do not use pending_user. "
+                   "Use internal checks for outstanding work and record what remains unverified.")
         return agent.invoke(repo, prompt, contract, thread_file=thread, run=job["run"], images=images,
                             security_review=security_review)
     if allow_delegation and not security_review:
@@ -786,7 +791,8 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
             prompt += (" Standing approval covers this exact validated proposal. If more work is needed outside"
                        " this scope, explain the remaining work without requesting approval. Keep any published"
                        " fix pending verification until its live checks pass.")
-        result = checked_result(conversation_turn(repo, prompt, None, row, job, api, False, security_review=True), True,
+        contactable = bool(row.get("reporter_user_id") and not row.get("automatic"))
+        result = checked_result(conversation_turn(repo, prompt, None, row, job, api, False, security_review=True), contactable,
                                 current_state=row.get("feedback_state"), scheduled_followup=job["source"] == "followup")
         if result.get("game_id") or result["scope"] == "game_change":
             raise ReviewResultError("Platform review cannot change a game")
@@ -1053,6 +1059,24 @@ def read_report_for_review(api, identifier):
         raise ReportReadTransportError(timed_out=isinstance(exc.reason, TimeoutError)) from None
 
 
+FULL_REVIEW_SECONDS = 8 * 60 * 60
+
+
+def deployed_followup(config, api, job, row, evidence):
+    # Only a scheduled, version-matched check of the same fix can use the
+    # lightweight path. New input, retries and ongoing Build work take precedence.
+    commit = evidence.get("verification_commit")
+    if (job["source"] != "followup" or not evidence.get("verification_delay")
+            or evidence.get("version") != row["updated_at"] or row.get("status") != "handling"
+            or row.get("feedback_state") != "pending_verification"
+            or not commit or commit != row.get("commit") or job["attempts"]
+            or job["build_poll_due"] is not None or job["retry_due"] is not None
+            or evidence.get("delegated_by") or evidence.get("build_publication")):
+        return False
+    live = review.live_web_revision(api)
+    return bool(live and review.includes_revision(config, commit, live))
+
+
 def process(state, config, job):
     with queue.database(state) as db:
         # Time each worker attempt, including failures before review preparation.
@@ -1081,6 +1105,17 @@ def process(state, config, job):
     if not saved and evidence.get("version", row["updated_at"]) != row["updated_at"]:
         finish(state, job, event="review superseded")
         return
+    deployed = not saved and deployed_followup(config, api, job, row, evidence)
+    now = time.time()
+    deadline = evidence.get("full_review_due", 0)
+    if deployed and now < deadline <= now + FULL_REVIEW_SECONDS:
+        due = min(now + queue.FOLLOWUP_SECONDS, deadline)
+        with queue.database(state) as db:
+            changed = db.execute("""UPDATE jobs SET due=? WHERE seq=? AND due=?
+                                    AND finished IS NULL AND prepared IS NULL""", (due, job["seq"], job["due"]))
+            if changed.rowcount:
+                queue.log_event(db, job["seq"], "fix still live", eligible_at=due)
+        return
     with queue.database(state) as db:
         if not db.execute("SELECT 1 FROM activity WHERE job=? AND kind='review started'", (job["seq"],)).fetchone():
             queue.log_event(db, job["seq"], "review started")
@@ -1097,9 +1132,27 @@ def process(state, config, job):
                      "expected": row["updated_at"], "status": row["status"]}
         if saved is None:
             return
+        # Anchor only after a full review that started with this fix live.
+        # A later unrelated deployment does not invalidate its ancestry.
+        if (deployed and saved["result"]["state"] == "pending_verification"
+                and saved["result"]["commit"] == evidence["verification_commit"]):
+            saved["full_review_due"] = time.time() + FULL_REVIEW_SECONDS
+    result = saved["result"]
+    unreachable = (result["state"] == "pending_user" and row.get("feedback_run") != job["run"]
+                   and (row.get("automatic") or not row.get("reporter_user_id"))
+                   and saved["expected"] == row["updated_at"])
+    if unreachable:
+        # Also repair a prepared result recovered after a worker restart.
+        fix = result.get("commit") or row.get("commit")
+        result.update(state="pending_verification" if fix else "pending", commit=fix or "",
+                      message="", score=None,
+                      next_steps=("No reporter reply channel. Verify the published fix on the live website."
+                                  if fix else "Review the available evidence internally without asking for a reply."))
+        if fix and not result.get("changes_summary"):
+            result["changes_summary"] = row.get("changes_summary") or ""
+    if not job["prepared"] or unreachable:
         with queue.database(state) as db:
             db.execute("UPDATE jobs SET prepared=? WHERE seq=?", (json.dumps(saved), job["seq"]))
-    result = saved["result"]
     stage = result["state"]
     if row.get("feedback_run") != job["run"]:
         current = read_report_for_review(api, job["report"])
@@ -1163,6 +1216,8 @@ def process(state, config, job):
             scheduled = None
             if stage == "pending_verification":
                 followup["verification_commit"] = result["commit"]
+                if saved.get("full_review_due"):
+                    followup["full_review_due"] = saved["full_review_due"]
             if (job["source"] == "followup" and delay_key in evidence
                     and evidence.get("verification_commit") == followup.get("verification_commit")):
                 priority = 10

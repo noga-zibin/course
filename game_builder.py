@@ -914,6 +914,12 @@ class BuildAgent:
         instructions = "\n".join([ISOLATION, LEAD_CAPABILITIES, REPORT_INSTRUCTIONS, agent_text("shared/platform"), REVIEW,
                                   DELEGATED_REVIEW if delegated else EDIT_REVIEW + REPORT_REVIEW,
                                   CATALOG_GUIDANCE])
+        if context.get("report", {}).get("reporter_can_reply") is False:
+            instructions += (
+                "\nThere is no reporter reply channel. Use the available evidence without asking for clarification. "
+                "Do not request a game edit or approval. For an actionable shared platform defect use "
+                "propose_platform_change. Otherwise use answered and explain the finding or what evidence "
+                "is missing. Do not claim a fix without verification.")
         if inputs:
             instructions += "\n\n" + ATTACHMENT_GUIDANCE
         review_tools = [CATALOG_TOOL, REFERENCE_TOOL, PROPOSE]

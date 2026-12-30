@@ -241,6 +241,84 @@ def test_resumed_result_only_posts_reply_text_for_contactable_reports(
     assert result["next_steps"] in saved["resolution"]
 
 
+@pytest.mark.parametrize("automatic,reporter,commit,stage", [
+    (True, "player", "", "pending"),
+    (False, None, "b" * 40, "pending_verification"),
+    (False, "player", "", "pending_user"),
+])
+def test_recovered_clarification_needs_a_reply_channel(
+        worker, tmp_path, monkeypatch, automatic, reporter, commit, stage):
+    identifier = "d" * 32
+    result = worker.disposition("Please confirm.", state="pending_user", next_steps="Confirm.")
+    result.update(commit=commit, changes_summary="Published change." if commit else "")
+    with worker.queue.database(tmp_path) as db:
+        worker.queue.enqueue(db, identifier, "one", "submission")
+        db.execute("UPDATE jobs SET prepared=?", (json.dumps({"result": result, "expected": "v1", "status": "open"}),))
+        job = db.execute("SELECT * FROM jobs").fetchone()
+    api = Mock()
+    api.get.return_value = dict(id=identifier, automatic=automatic, reporter_user_id=reporter,
+                                updated_at="v1", status="open")
+    api.request.return_value = dict(id=identifier, updated_at="v2", feedback_run=job["run"])
+    monkeypatch.setattr(worker.review, "BugAPI", lambda *_: api)
+    worker.process(tmp_path, {}, job)
+    body = api.request.call_args.kwargs["body"]
+    assert body["feedback"]["state"] == stage
+    assert body["commit"] == (commit or None) and not body["rollout_verified"]
+    assert bool(body["feedback"]["message"]) == (stage == "pending_user")
+    with worker.queue.database(tmp_path) as db:
+        pending = db.execute("SELECT input FROM jobs WHERE finished IS NULL").fetchall()
+    assert len(pending) == (0 if stage == "pending_user" else 1)
+    if commit:
+        assert json.loads(pending[0]["input"])["verification_commit"] == commit
+
+
+@pytest.mark.parametrize("still_live", [True, False])
+def test_deployed_fix_gets_two_hour_polls_and_bounded_full_reviews(worker, tmp_path, monkeypatch, still_live):
+    identifier, commit = "a" * 32, "b" * 40
+    now = 1000
+    monkeypatch.setattr(worker.time, "time", lambda: now)
+    api = Mock()
+    row = dict(id=identifier, updated_at="v1", status="handling", feedback_state="pending_verification", commit=commit)
+    api.get.return_value = row
+    monkeypatch.setattr(worker.review, "BugAPI", lambda *_: api)
+    live = Mock(return_value="c" * 40)
+    includes = Mock(return_value=True)
+    monkeypatch.setattr(worker.review, "live_web_revision", live)
+    monkeypatch.setattr(worker.review, "includes_revision", includes)
+    result = worker.disposition("Check access.", state="pending_verification", next_steps="Replay.")
+    result.update(commit=commit)
+    investigate = Mock(return_value={"result": result, "expected": "v1", "status": "handling"})
+    monkeypatch.setattr(worker, "investigate", investigate)
+    with worker.queue.database(tmp_path) as db:
+        worker.queue.enqueue(db, identifier, "one", "followup", {
+            "version": "v1", "verification_commit": commit, "verification_delay": 7200})
+        job = db.execute("SELECT * FROM jobs").fetchone()
+    api.request.return_value = {**row, "updated_at": "v2", "feedback_run": job["run"]}
+    worker.process(tmp_path, {}, job)
+    investigate.assert_called_once()
+    api.get.return_value = api.request.return_value
+    api.request.reset_mock()
+    investigate.reset_mock()
+    includes.return_value = still_live
+    for n in range(1, 5):
+        now += 7200
+        with worker.queue.database(tmp_path) as db:
+            job, = db.execute("SELECT * FROM jobs WHERE finished IS NULL").fetchall()
+            assert job["due"] == now
+        if n == 4 or not still_live:
+            investigate.return_value = None
+        worker.process(tmp_path, {}, job)
+        assert live.call_count == n + 1
+        api.request.assert_not_called()
+        if n == 4 or not still_live:
+            investigate.assert_called_once()
+            break
+        investigate.assert_not_called()
+        with worker.queue.database(tmp_path) as db:
+            event = db.execute("SELECT * FROM activity ORDER BY id DESC LIMIT 1").fetchone()
+            assert event["kind"] == "fix still live" and event["eligible_at"] == now + 7200
+
+
 def test_stale_followup_is_superseded_without_starting_review(worker, tmp_path, monkeypatch):
     identifier = "a" * 32
     with worker.queue.database(tmp_path) as db:
