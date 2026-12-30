@@ -284,14 +284,7 @@ LIVE_RELEASE_EVIDENCE_INSTRUCTIONS = (
     "the internal follow-up and describe the two results accurately in the reply. "
     "A merge, passing build, or check on another surface does not establish live behavior. "
 )
-RELEASE_VERIFICATION_INSTRUCTIONS = (
-    "Use the original request and the reporter's later corrections to identify the affected "
-    "surfaces and acceptance criteria. At each follow-up, compare the saved diagnosis and "
-    "check plan against the requested behavior before reusing them. If earlier work addressed "
-    "a different symptom, record that work separately and keep an internal next step for the "
-    "original behavior. If the affected element is unclear, use the available report evidence "
-    "to identify it and ask a specific clarification only if that evidence is insufficient. "
-    f"{LIVE_RELEASE_EVIDENCE_INSTRUCTIONS}"
+FIX_REVISION_TRACKING_INSTRUCTIONS = (
     "For a Git-backed fix, use pending_verification while the worker is checking for a release "
     "that contains the fix or verifying the behavior after rollout. Record the next check. "
     "Use the commit field for the revision that changes the shipped behavior. When a later "
@@ -307,6 +300,16 @@ RELEASE_VERIFICATION_INSTRUCTIONS = (
     "leave the commit field empty even if verification tooling was committed. Record which "
     "live release was checked if known, and use no_change scope and pending while required "
     "checks remain. Record the next internal check. "
+)
+RELEASE_VERIFICATION_INSTRUCTIONS = (
+    "Use the original request and the reporter's later corrections to identify the affected "
+    "surfaces and acceptance criteria. At each follow-up, compare the saved diagnosis and "
+    "check plan against the requested behavior before reusing them. If earlier work addressed "
+    "a different symptom, record that work separately and keep an internal next step for the "
+    "original behavior. If the affected element is unclear, use the available report evidence "
+    "to identify it and ask a specific clarification only if that evidence is insufficient. "
+    f"{LIVE_RELEASE_EVIDENCE_INSTRUCTIONS}"
+    f"{FIX_REVISION_TRACKING_INSTRUCTIONS}"
     "For a live content or configuration change made outside Git, leave the commit field "
     "empty, including on follow-up, and verify the published content version directly. "
     "Use pending while internal verification remains, and record the live readback, the remaining "
@@ -815,14 +818,11 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
                    "platform work. The worker handles any applicable return to isolated Build.")
         prompt += "\n\n" + BUILD_PREREQUISITE_TRACKING_INSTRUCTIONS
         prompt += "\n\n" + LIVE_RELEASE_EVIDENCE_INSTRUCTIONS
+        prompt += "\n\n" + FIX_REVISION_TRACKING_INSTRUCTIONS
         if delegated:
             prompt += agent.agent_text("feedback/delegated")
         if verifying_approved_proposal or verifying_with_standing_approval:
-            prompt += (" Approval covers this proposal. Check whether the saved revision shipped a change "
-                       "to the reported behavior before carrying it forward. If a behavior fix shipped in Git, "
-                       "use pending_verification with that fix revision and an internal next check while live "
-                       "checks remain blocked. If the proposal only enabled verification and there is no "
-                       "Git-backed behavior fix, use pending with an empty commit and an internal next check.")
+            prompt += " Approval covers this proposal."
         if automatic_approval:
             prompt += (" Standing approval covers this exact validated proposal. If more work is needed outside"
                        " this scope, explain the remaining work without requesting approval. Keep any published"

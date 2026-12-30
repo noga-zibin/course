@@ -929,6 +929,7 @@ def test_platform_reviewer_gets_only_bounded_file_and_no_session(worker, tmp_pat
     assert "private trace" not in call.call_args.args[1]
     assert worker.BUILD_PREREQUISITE_TRACKING_INSTRUCTIONS in call.call_args.args[1]
     assert worker.LIVE_RELEASE_EVIDENCE_INSTRUCTIONS in call.call_args.args[1]
+    assert worker.FIX_REVISION_TRACKING_INSTRUCTIONS in call.call_args.args[1]
 
 
 @pytest.mark.parametrize(("trusted", "snapshot_id", "expected"), [
