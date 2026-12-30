@@ -49,11 +49,16 @@ name: Play one offline Tic-tac-toe turn
     timeout: 30000
 - tapOn:
     id: '^(.*:id/)?start-bundled-pass-and-play$'
-# Autofocus animates the iOS keyboard and moves the dialog's buttons.
+# On the iOS simulator autofocus can begin after the first idle frame.
+# Wait for the keyboard before resolving Start match at its new position.
 - runFlow:
     when:
       platform: iOS
     commands:
+      - extendedWaitUntil:
+          visible:
+            id: '^Return$'
+          timeout: 60000
       - waitForAnimationToEnd:
           timeout: 10000
 - tapOn:
