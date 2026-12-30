@@ -1,5 +1,5 @@
 import {capturePassAndPlaySetup,confirmPassAndPlay,expectTurnName,expectPaintedMarks,showFully,stubEmptyInbox} from './helpers';
-import {currentMatchId,createGame,createUser,loginAs,submitGameFixture,uniqueName} from './helpers';
+import {currentMatchId,createGame,createUser,createUserWithFixedAvatar,loginAs,submitGameFixture,uniqueName} from './helpers';
 import fs from 'node:fs';
 import path from 'node:path';
 import {test,expect,type Page,type APIRequestContext} from '@playwright/test';
@@ -40,7 +40,8 @@ async function rememberBoard(page:Page){
 
 for(const width of [390,1440])test(`match keeps its fitted board unchanged beneath a closable menu and floating remote at ${width}px`,async({page,request},info)=>{
   await stubEmptyInbox(page);
-  const owner=await createUser(request,uniqueName('Menu owner'));
+  // Keep a long unbroken identifier without changing the narrow roster wrap on each run.
+  const owner=await createUserWithFixedAvatar(request,'Menu owner 1798652759543-7293857130220');
   // Keep the long, wrapping title stable on the narrow game details screen.
   const gameId=await createGame(request,`Match menu game for ${info.project.name} at ${width}px · ${info.repeatEachIndex}-${info.retry}`);
   const response=await request.get(`/games/${gameId}`);expect(response.ok(),await response.text()).toBeTruthy();
