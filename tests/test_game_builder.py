@@ -303,6 +303,26 @@ def queued_build():
     return platform, jobs, identifier, version
 
 
+def test_catalog_failure_traces_operation_without_private_exception_text(monkeypatch):
+    platform, jobs, identifier, version = queued_build()
+    events = []
+
+    def review(*args):
+        raise game_builder.TransientBuildError("private catalog input")
+
+    monkeypatch.setattr(game_builder, "trace_build", lambda row, event, **meta: events.append((event, meta)))
+    run_turn(SimpleNamespace(review=review), platform, jobs, jobs.claim(identifier))
+
+    assert jobs.poll(identifier, version)["stage"] == "failed"
+    [failure] = [meta for event, meta in events if event == "failed"]
+    assert failure["stage"] == "checking_catalog"
+    assert failure["phase"] == "review_catalog"
+    assert failure["error_type"] == "TransientBuildError"
+    assert failure["error_module"] == game_builder.__name__
+    assert failure["error_line"] > 0
+    assert "private catalog input" not in json.dumps(events)
+
+
 def test_catalog_lease_refresh_retries_a_firestore_abort(monkeypatch):
     platform, jobs, identifier, version = queued_build()
     row = jobs.claim(identifier)

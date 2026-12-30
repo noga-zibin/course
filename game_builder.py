@@ -9,6 +9,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 from contextlib import asynccontextmanager
 from copy import copy
 from dataclasses import replace
@@ -2359,9 +2360,18 @@ def run_turn(agent, platform, store, row, *, usage=None):
     def published(game_id, name):
         stage("ready", game_id=game_id, title=name, draft_name=None)
 
-    def failed(message):
+    def failed(message, error=None):
         previous_stage = store.update(row, stage="failed", message=message)
-        trace_build(row, "failed", stage=previous_stage, **diagnostic_fields(message))
+        fields = diagnostic_fields(message)
+        if error is not None:
+            fields["error_type"] = type(error).__name__
+            # Locate the failing operation in the deployed revision without
+            # logging exception text, local variables, file paths or a stack.
+            for frame, line in traceback.walk_tb(error.__traceback__):
+                module = frame.f_globals.get("__name__")
+                if module in (__name__, "game_platform.game_builder_responses", "game_platform.agent_usage"):
+                    fields.update(error_module=module, error_line=line)
+        trace_build(row, "failed", stage=previous_stage, phase=phase, **fields)
 
     try:
         if row["stage"] == "ready":
@@ -2462,7 +2472,7 @@ def run_turn(agent, platform, store, row, *, usage=None):
     except BuildDeleted:
         return
     except BuildError as exc:
-        failed(str(exc))
+        failed(str(exc), exc)
     except Exception as exc:
         # Exception payloads can contain candidate content or credentials.
         trace_build(row, "unexpected_error", level=logging.WARNING, phase=phase, error_type=type(exc).__name__,
