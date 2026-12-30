@@ -97,6 +97,22 @@ async function expectFullyVisible(locator){
             }
             await expectFullyVisible(page.getByTestId('daily-seed-play'));
           }
+          if(key.startsWith('leaders')){
+            const selected=key==='leaders+Friends'?'Friends':'Global';
+            for(const scope of ['Weekly','Global','Friends']){
+              const tab=page.getByRole('button',{name:'Leaderboard: '+scope,exact:true});
+              await expect(tab).toHaveAttribute('aria-pressed',String(scope===selected));
+              await expectFullyVisible(tab);
+            }
+            await expect(page.getByTestId('weekly-standings')).toHaveCount(0);
+            if(key==='leaders-empty'){
+              await expectFullyVisible(page.getByText('No players yet. Finish a multiplayer match to qualify.',{exact:true}));
+            }
+            if(key==='leaders-error'){
+              await expectFullyVisible(page.getByText('Rankings unavailable',{exact:true}));
+              await expectFullyVisible(page.getByRole('button',{name:'Try again',exact:true}));
+            }
+          }
           if(key==='calls-answered+Call info for Ada+Profile'||key==='profile-updated+New chat+Ada'){
             const profile=page.getByRole('dialog',{name:'Profile',exact:true});
             await expect(profile.getByRole('heading',{name:'Ada',exact:true})).toBeVisible();

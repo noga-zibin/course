@@ -217,9 +217,13 @@ export default function Paired(){
         globalThis.reviewBadge=id=>({nativeEvent:{layout}})=>{
           if(layout.width>0&&layout.height>0)badges.add(id);
         };
-        const ranks={global:[],friends:[]};
+        const ranks={weekly:[],global:[],friends:[]};
         globalThis.reviewRank=(scope,index,id)=>({nativeEvent:{layout}})=>{
           if(ranks[scope]&&layout.height>0)ranks[scope][index]=id;
+        };
+        const emptyBoards=new Set();
+        globalThis.reviewEmptyBoard=scope=>({nativeEvent:{layout}})=>{
+          if(layout.width>0&&layout.height>0)emptyBoards.add(scope);
         };
         let claimed=false;
         globalThis.reviewClaimed=({nativeEvent:{layout}})=>{claimed=layout.height>0;};
@@ -440,9 +444,18 @@ export default function Paired(){
           ()=>REACTION_EMOTES.every(emote=>buttonReady('reaction-pick-'+emote)),'enabled reaction picker');
         if(state==='platform-reactions')await waitForLayout(
           ()=>globalThis.reviewReactions.size===3,'all three reaction chips');
-        if(state==='leaders'){
+        if(state.startsWith('leaders')){
+          // Weekly opens first. Keep the original Global empty and error
+          // captures as well as checking the corresponding default state.
+          const boardReady=scope=>{
+            if(state==='leaders-empty')return emptyBoards.has(scope);
+            if(state==='leaders-error')return globalThis.reviewNotice==='Rankings unavailable'&&buttonReady('Try again');
+            return ranks[scope].join(',')===(scope==='weekly'?'Ada,Sam,Alex,Bea,Noah':'0,sample,2,3,4');
+          };
+          await waitForLayout(()=>boardReady('weekly')&&buttonReady('Leaderboard: Global'),'weekly standings '+state);
+          globalThis.reviewNotice=null;
           await activate('Global');
-          await waitForLayout(()=>ranks.global.join(',')==='0,sample,2,3,4','global leaderboard rows');
+          await waitForLayout(()=>boardReady('global')&&buttonReady('How the leaderboard works'),'global standings '+state);
         }
         // Both the long Next/Back keys and the compact step keys drive the
         // same fixture. A caption and its move have different step numbers

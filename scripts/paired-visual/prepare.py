@@ -404,11 +404,18 @@ for marker, stage in [
     data=data.replace(marker, marker+' onLayout={globalThis.reviewRating.'+stage+'}')
 path.write_text(data)
 
-# Require the filtered rows themselves, not just the selected Friends tab.
+# Observe each board's own rows or empty message before changing tabs.
 path=portal/'src/ui/Leaderboard.tsx'
 data=path.read_text()
 rank='<Copy style={s.rank}>{index + 1}'
-assert data.count(rank)==1
+weekly='<Copy style={s.rank}>{row.rank'
+weekly_empty="""<Copy muted>{copyText('No points yet this week.')}"""
+empty='if (data.entries.length === 0) return <Copy muted'
+assert data.count(rank)==data.count(weekly)==data.count(weekly_empty)==data.count(empty)==1
+data=data.replace(weekly, """<Copy style={s.rank}
+  onLayout={globalThis.reviewRank('weekly',row.rank-1,row.display_name)}>{row.rank""")
+data=data.replace(weekly_empty,weekly_empty.replace('<Copy ', """<Copy onLayout={globalThis.reviewEmptyBoard('weekly')} """))
+data=data.replace(empty,empty+' key={scope} onLayout={globalThis.reviewEmptyBoard(scope)}')
 path.write_text(data.replace(rank, '''<Copy style={s.rank} key={scope}
   onLayout={globalThis.reviewRank(scope,index,entry.user_id)}>{index + 1}'''))
 
