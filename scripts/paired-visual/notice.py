@@ -58,10 +58,7 @@ def picker_error(image, split=True):
     logical = image.convert('RGB').resize((w, h), Image.Resampling.BOX)
     left = 335 if split and w >= 820 else 0
     area = logical.crop((left, 60, w, 420))
-    rows = []
-    for y in range(area.height):
-        rows.append(sum(r>124 and r-g>27 and r-b>23
-                        for r,g,b in area.crop((0,y,area.width,y+1)).getdata()))
+    rows = [sum(r>124 and r-g>27 and r-b>23 for r,g,b in row) for row in rgb_rows(area)]
     return any(n>120 and sum(count>12 for count in rows[y+5:y+46])>=3
                for y,n in enumerate(rows))
 
@@ -78,13 +75,9 @@ def invite_error_visible(image, keyboard_top, logical_width):
         red, green, blue = pixel
         return red > 145 and red - green > 40 and red - blue > 40
 
-    border_rows = []
-    text_rows = []
-    for y in range(logical.height):
-        row = logical.crop((0, y, logical.width, y + 1))
-        border_rows.append(sum(map(error_color, row.getdata())) > logical.width / 3)
-        text = row.crop((round(logical_width / 6), 0, round(logical_width * 5 / 6), 1))
-        text_rows.append(sum(map(error_color, text.getdata())) >= 8)
+    text = logical.crop((round(logical_width / 6), 0, round(logical_width * 5 / 6), logical.height))
+    border_rows = [sum(map(error_color, row)) > logical.width / 3 for row in rgb_rows(logical)]
+    text_rows = [sum(map(error_color, row)) >= 8 for row in rgb_rows(text)]
     return any(border and sum(text_rows[y+8:y+42]) >= 3 for y, border in enumerate(border_rows))
 
 
@@ -162,9 +155,8 @@ def daily_standings_visible(image, yesterday):
     strip = image.crop((max(0, mid-240*scale), 190*scale, mid, image.height))
     strip = strip.convert('RGB').resize((strip.width//scale, strip.height//scale), Image.Resampling.BOX)
     bands = height = 0
-    for y in range(strip.height):
-        row = strip.crop((0, y, strip.width, y+1))
-        if sum(r > 160 and g > 185 and b-r > 35 for r,g,b in row.getdata()) >= 10:
+    for row in rgb_rows(strip):
+        if sum(r > 160 and g > 185 and b-r > 35 for r,g,b in row) >= 10:
             height += 1
             if height == 12:
                 bands += 1
@@ -195,9 +187,8 @@ def catalog_challenge_visible(image):
     area = image.crop((0, top*scale, 340*scale, bottom*scale)).convert('RGB')
     area = area.resize((340, bottom-top), Image.Resampling.NEAREST)
     rows = 0
-    for y in range(area.height):
-        row = area.crop((0, y, area.width, y+1))
-        filled = sum(g > 180 and g > r and g > 2*b for r,g,b in row.getdata())
+    for row in rgb_rows(area):
+        filled = sum(g > 180 and g > r and g > 2*b for r,g,b in row)
         rows = rows + 1 if filled >= 80 else 0
         if rows >= 8:
             return True
@@ -310,9 +301,8 @@ def stale_chat_frame(key, image):
         area = image.crop((0, top*scale, 210*scale, bottom*scale)).convert('RGB')
         area = area.resize((210, bottom-top), Image.Resampling.BOX)
         consecutive = 0
-        for y in range(area.height):
-            row = area.crop((0, y, area.width, y+1))
-            filled = sum(g>90 and g>r and g>2*b for r,g,b in row.getdata())
+        for row in rgb_rows(area):
+            filled = sum(g>90 and g>r and g>2*b for r,g,b in row)
             consecutive = consecutive+1 if filled >= 14 else 0
             if consecutive >= 14:
                 return False
@@ -327,14 +317,13 @@ def stale_chat_frame(key, image):
                            center-80*scale, image.height-30*scale)).convert('RGB')
         area = area.resize((110, 120), Image.Resampling.BOX)
         edges = []
-        for y in range(area.height):
-            row = area.crop((0, y, area.width, y+1))
-            if sum(r>60 and r-g>20 and r-b>12 for r,g,b in row.getdata()) > 55:
+        for y, row in enumerate(rgb_rows(area)):
+            if sum(r>60 and r-g>20 and r-b>12 for r,g,b in row) > 55:
                 edges.append(y)
         for top in edges:
             if any(37 <= bottom-top <= 41 for bottom in edges):
                 text = area.crop((0, top+8, area.width, top+32))
-                if sum(r>150 and r-g>28 and r-b>28 for r,g,b in text.getdata()) >= 40:
+                if sum(r>150 and r-g>28 and r-b>28 for r,g,b in iter_unpack('BBB', text.tobytes())) >= 40:
                     return False
         return True
     if key == 'platform-chat-games':
@@ -347,7 +336,7 @@ def stale_chat_frame(key, image):
         # A painted conversation has a Send control in the lower right.
         w, h = image.size
         area = image.crop((w-275, h-430, w, h)).convert('RGB')
-        return sum(g>90 and g>r and g>2*b for r,g,b in area.getdata()) < 400
+        return sum(g>90 and g>r and g>2*b for r,g,b in iter_unpack('BBB', area.tobytes())) < 400
     if key in ('platform-saved-welcome','catalog'):
         # The horizontal list can mount after its heading. Require the
         # blue diamond in the first game cover. The Play button can be
@@ -366,7 +355,7 @@ def stale_chat_frame(key, image):
         area = area.convert('RGB').resize((140, bottom-top), Image.Resampling.BOX)
         # Require the four tips of the 40dp outline. A blue link or a
         # player count alone must never stand in for the cover.
-        blue = {(i % area.width, i // area.width) for i, (r, g, b) in enumerate(area.getdata())
+        blue = {(x, y) for y, row in enumerate(rgb_rows(area)) for x, (r, g, b) in enumerate(row)
                 if b > 125 and b-r > 42 and g-r > 26}
         if len(blue) < 15:
             return True
@@ -384,15 +373,14 @@ def stale_chat_frame(key, image):
         top, bottom = (70, 340) if key == 'record' else (350, 550)
         area = image.crop((0, top*scale, image.width, bottom*scale)).convert('RGB')
         area = area.resize((image.width // scale, bottom-top), Image.Resampling.BOX)
-        return not any(sum(g>140 and g>r and r>2*b for r,g,b in
-                           area.crop((0,y,area.width,y+1)).getdata()) >= area.width//3
-                       for y in range(area.height))
+        return not any(sum(g>140 and g>r and r>2*b for r,g,b in row) >= area.width//3
+                       for row in rgb_rows(area))
     if key == 'messages':
         # Each populated inbox row has a light avatar on the left.
         scale = 3 if image.width == 1179 else 2
         area = image.crop((0, 0, 100*scale, 650*scale)).convert('RGB').resize((100,650))
-        rows = [sum(min(pixel)>130 for pixel in area.crop((0,y,100,y+1)).getdata())>=15
-                for y in range(160,650)]
+        rows = [sum(min(pixel)>130 for pixel in row)>=15
+                for row in rgb_rows(area.crop((0,160,100,650)))]
         return sum(all(rows[y:y+12]) and not rows[y-1] for y in range(1,len(rows)-11)) < 2
     return False
 
