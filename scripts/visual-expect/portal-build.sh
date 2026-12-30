@@ -2,6 +2,13 @@
 set -euo pipefail
 
 requested=${1:-}
+if [[ -n "${DAILY_REVISION:-}" ]]; then
+  # Dispatch resolves main again. Never substitute another day's binaries.
+  [[ "$requested" =~ ^[0-9]+$ && "$DAILY_REVISION" =~ ^[0-9a-f]{40}$ ]]
+  gh api "repos/$GITHUB_REPOSITORY/actions/runs/$requested" |
+    jq -e --arg sha "$DAILY_REVISION" '.event == "schedule" and .head_branch == "main" and
+      .path == ".github/workflows/portal-apps.yml" and .head_sha == $sha' >/dev/null
+fi
 if [[ -n "$requested" ]]; then
   [[ "$requested" =~ ^[0-9]+$ ]]
   candidates=$requested

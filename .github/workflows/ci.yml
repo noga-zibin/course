@@ -1,4 +1,4 @@
-# Check WebKit alongside the browser suite. Full device comparisons follow deployment.
+# Check WebKit alongside the browser suite. Full device comparisons follow the daily native builds.
 name: CI/CD
 
 on:
@@ -304,8 +304,6 @@ jobs:
 
   deploy:
     needs: [unit-tests, ui-tests, python-types, production-runtime, web-visuals]
-    outputs:
-      released: ${{ steps.revision.outputs.current }}
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     concurrency: deploy
@@ -486,22 +484,3 @@ jobs:
           done
           echo "OAuth providers did not appear in /auth/config in time."
           exit 1
-
-  queue-visuals:
-    needs: deploy
-    if: needs.deploy.outputs.released == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    continue-on-error: true
-    permissions:
-      actions: write
-      contents: read
-    steps:
-      - name: Queue independent post-release checks
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REVISION: ${{ github.sha }}
-        run: |
-          gh workflow run post-release-visuals.yml -R "$GITHUB_REPOSITORY" --ref main \
-            -f revision="$REVISION" ||
-            echo "::warning::Could not queue screenshot review for $REVISION."

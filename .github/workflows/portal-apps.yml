@@ -431,8 +431,9 @@ jobs:
   ios-testflight:
     name: BuildPlay iOS (${{ inputs.public_candidate && 'public IPA' || 'TestFlight upload' }})
     if: >-
-      !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
-      (inputs.public_candidate || inputs.upload_testflight) &&
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' ||
+       (github.event_name == 'workflow_dispatch' && (inputs.public_candidate || inputs.upload_testflight))) &&
       vars.TESTFLIGHT_ENABLED == 'true' && vars.IOS_PORTAL_BUNDLE_ID != '' &&
       (inputs.frozen_dec23 != true || inputs.public_candidate) &&
       ((inputs.frozen_public_archive_only != true && needs.ios-smoke.result == 'success') ||
@@ -483,7 +484,7 @@ jobs:
         run: test -n "$IOS_GOOGLE_CLIENT_ID"
       - run: npm ci --prefer-offline --fetch-retries=4 --fetch-retry-maxtimeout=20000 --no-audit
       - name: Set the TestFlight update runtime
-        if: inputs.upload_testflight && !inputs.public_candidate
+        if: ${{ !inputs.public_candidate }}
         run: |
           runtime=$(python3 scripts/testflight-runtime.py)
           printf 'BUILDPLAY_TESTFLIGHT_RUNTIME=%s\n' "$runtime" >> "$GITHUB_ENV"
@@ -630,7 +631,7 @@ jobs:
           retention-days: 7
           if-no-files-found: error
       - name: Upload to TestFlight
-        if: inputs.upload_testflight && !inputs.public_candidate
+        if: ${{ !inputs.public_candidate }}
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -640,12 +641,47 @@ jobs:
           xcrun altool --upload-app --type ios --file "$ipa" \
             --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
       - name: Record the uploaded TestFlight runtime
-        if: inputs.upload_testflight && !inputs.public_candidate
+        if: ${{ !inputs.public_candidate }}
         run: printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/testflight-source.txt"
       - uses: actions/upload-artifact@v4
-        if: inputs.upload_testflight && !inputs.public_candidate
+        if: ${{ !inputs.public_candidate }}
         with:
           name: ${{ env.BUILDPLAY_TESTFLIGHT_RUNTIME }}
           path: ${{ runner.temp }}/testflight-source.txt
           retention-days: 90
           if-no-files-found: error
+
+  testflight-update:
+    # A compatible installed runtime can still receive updates if Apple is unavailable.
+    needs: [ios-smoke, ios-testflight]
+    if: >-
+      !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' &&
+      needs.ios-smoke.result == 'success' && vars.TESTFLIGHT_ENABLED == 'true'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/portal-testflight-update.yml
+    secrets:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+
+  queue-visuals:
+    # The device suites need the tested binaries, independent of Apple processing.
+    needs: [android-portal, ios-smoke]
+    if: github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Queue matched web, iOS and Android comparisons
+        run: |
+          gh workflow run post-release-visuals.yml -R "$GITHUB_REPOSITORY" --ref main \
+            -f revision="$GITHUB_SHA" -f daily_build="$GITHUB_RUN_ID"
+      - name: Queue the standalone chat audit
+        if: ${{ !cancelled() }}
+        run: |
+          gh workflow run chat-visual.yml -R "$GITHUB_REPOSITORY" --ref main \
+            -f daily_revision="$GITHUB_SHA" -f build_run="$GITHUB_RUN_ID"

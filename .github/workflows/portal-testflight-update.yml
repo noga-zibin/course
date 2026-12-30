@@ -1,6 +1,10 @@
 name: BuildPlay TestFlight update
 on:
   workflow_dispatch:
+  workflow_call:
+    secrets:
+      EXPO_TOKEN:
+        required: true
 
 concurrency:
   group: buildplay-testflight-update
@@ -13,7 +17,7 @@ permissions:
 jobs:
   publish:
     name: Publish an iOS bundle to TestFlight testers
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.TESTFLIGHT_ENABLED == 'true'
+    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && vars.TESTFLIGHT_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -27,6 +31,10 @@ jobs:
       BUILDPLAY_IOS_PUSH_ENABLED: ${{ vars.IOS_PUSH_ENABLED == 'true' && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Native compilation can take hours. Check the latest bundle against
+          # the uploaded runtime before publishing it to existing testers.
+          ref: ${{ github.event_name == 'schedule' && 'refs/heads/main' || github.sha }}
       - name: Check for a compatible TestFlight build
         env:
           GH_TOKEN: ${{ github.token }}
@@ -101,8 +109,9 @@ jobs:
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
+          source=$(git rev-parse HEAD)
           git fetch --no-tags --depth=1 origin refs/heads/main
-          if ! git diff --quiet "$GITHUB_SHA" FETCH_HEAD -- index.ts src assets ../../static/shared; then
+          if ! git diff --quiet "$source" FETCH_HEAD -- index.ts src assets ../../static/shared; then
             echo "A newer app bundle is on main. Skipping this update." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
@@ -111,9 +120,9 @@ jobs:
             exit 1
           fi
           npx --yes eas-cli@27.11.0 update --channel testflight --platform ios \
-            --environment preview --non-interactive --message "BuildPlay TestFlight ${GITHUB_SHA}"
+            --environment preview --non-interactive --message "BuildPlay TestFlight ${source}"
           {
-            printf 'Published `%s` to the iOS `testflight` channel.\n' "$GITHUB_SHA"
+            printf 'Published `%s` to the iOS `testflight` channel.\n' "$source"
             printf 'Compatible TestFlight runtime: %s\n' "$BUILDPLAY_TESTFLIGHT_RUNTIME"
             echo "Launch BuildPlay to download the update, then fully close and reopen it to apply the update."
           } >> "$GITHUB_STEP_SUMMARY"

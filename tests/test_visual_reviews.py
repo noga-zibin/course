@@ -500,3 +500,36 @@ def test_visual_test_import_pre_push_check_ignores_existing_debt_and_guards(monk
     validate("base", path, old + new.replace("    module =", "    assert spec and spec.loader\n    module ="))
     with pytest.raises(ValueError, match="test_capture.*spec.loader"):
         validate("base", path, old + new)
+
+
+def test_daily_visual_dispatches_review_the_build_sha_and_ignore_diagnostics(review, tmp_path, monkeypatch):
+    monkeypatch.setattr(review, "fetch_objects", Mock())
+    captured = "b" * 40
+    runs = {
+        review.RELEASE: [
+            run(6, "workflow_dispatch", "success", display_title="Screenshot benchmark " + captured),
+            run(4, "workflow_dispatch", display_title="Daily screenshots " + captured),
+        ],
+        review.CHAT: [
+            run(7, "workflow_dispatch", "success", display_title="Chat visual checks"),
+            run(5, "workflow_dispatch", display_title="Daily chat screenshots " + captured),
+        ],
+    }
+
+    def api(path, **kwargs):
+        return {"workflow_runs": runs.get(path.split("/")[2], [])}
+
+    review.tick(tmp_path, tmp_path, api, poll_only=True)
+    for folder, expected in [("ci", 4), ("chat-visual", 5)]:
+        state = json.loads((tmp_path / "reviews" / folder / "queue.json").read_text())
+        assert [(item["id"], item["sha"]) for item in state["open"]] == [(expected, captured)]
+
+
+def test_device_verification_can_wait_for_tomorrows_build(review, tmp_path, monkeypatch):
+    q = pending(review)
+    monkeypatch.setattr(review.time, "time", lambda: 26 * 3600)
+    review.verify(q, review.GATE, [], tmp_path, None)
+    assert "check" in q
+    monkeypatch.setattr(review.time, "time", lambda: 31 * 3600)
+    review.verify(q, review.GATE, [], tmp_path, None)
+    assert "check" not in q and "No eligible CI run" in q["notice"]

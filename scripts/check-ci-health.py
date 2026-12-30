@@ -474,7 +474,7 @@ def repair(problems, workspace, state):
         print(f"Repair exited with status {status}. See {logfile}", flush=True)
 
 
-def check_daily_native(runs, problems):
+def check_daily_native(runs, problems, credentials):
     # Pushes and manual releases can both be newer than the scheduled build.
     daily = next((run for run in runs if run["event"] == "schedule"), None)
     if not daily:
@@ -486,14 +486,20 @@ def check_daily_native(runs, problems):
     elapsed = age(daily, "created_at")
     if elapsed > timedelta(hours=30):
         problems[key] = f"No daily native checks in over 30 hours. Last run: {daily['html_url']}."
-    elif daily["status"] != "completed":
-        if elapsed > timedelta(hours=3):
+        return
+    if daily["status"] != "completed":
+        if elapsed > timedelta(hours=5):
             problems[key] = f"Daily native checks stalled: {daily['html_url']}."
     elif status != "success":
         problems[key] = f"Daily native checks ended with {status}: {daily['html_url']}."
-    elif age(daily) > timedelta(minutes=20):
-        if not report("Standalone Android", lambda: check_apk(daily["head_sha"])):
+    if daily["status"] == "completed" and age(daily) > timedelta(minutes=20):
+        if daily["conclusion"] == "success" and not report("Standalone Android", lambda: check_apk(daily["head_sha"])):
             problems[key] = f"The rolling standalone APK is stale after {daily['html_url']}."
+        # A successful upload can outlive a failed Android or OTA job.
+        upload = job(daily, TESTFLIGHT_JOB)
+        if upload and upload["conclusion"] == "success":
+            if not report("Daily TestFlight", lambda: check_testflight(daily, credentials)):
+                problems[f"delivery-{key}"] = f"TestFlight failed verification after {daily['html_url']}."
 
 
 def report_manual_release(workflow, runs, main_sha, args):
@@ -591,7 +597,7 @@ def main():
                 print("Production web: awaiting a verified deployment and the three-minute grace period.", flush=True)
 
     portal_runs = workflow_runs("portal-apps.yml")
-    check_daily_native(portal_runs, problems)
+    check_daily_native(portal_runs, problems, args.credentials)
     report_manual_release("portal-apps.yml", portal_runs, main_sha, args)
     report_manual_release("play-aab.yml", workflow_runs("play-aab.yml"), main_sha, args)
 

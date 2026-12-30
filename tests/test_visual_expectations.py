@@ -14,13 +14,11 @@ screens = module_from_spec(spec)
 spec.loader.exec_module(screens)
 
 
-def test_web_comparisons_gate_both_deployments_before_nonblocking_device_checks():
+def test_web_comparisons_gate_both_deployments_independently_of_daily_device_checks():
     workflows = ROOT / ".github/workflows"
     main = (workflows / "ci.yml").read_text()
     manual = (workflows / "deploy-tested.yml").read_text()
     assert "needs: [unit-tests, ui-tests, python-types, production-runtime, web-visuals]" in main.split("\n  deploy:\n")[1]
-    assert "needs.deploy.outputs.released == 'true'" in main
-    assert "needs.deploy.outputs.revision" in manual
     for child in ("paired-visual", "chat-visual", "visual-expect"):
         block = re.split(r"\n  [a-z]", main.split(f"uses: ./.github/workflows/{child}.yml", 1)[1], maxsplit=1)[0]
         assert "web_only: true" in block and "revision:" not in block
@@ -30,10 +28,16 @@ def test_web_comparisons_gate_both_deployments_before_nonblocking_device_checks(
     assert "'Visual expectations', 'chat / web'" in manual
     assert "paired / capture (web, {size})" in manual and "compare / compare ({size})" in manual
     for workflow in (main, manual):
-        dispatch = workflow.split("\n  queue-visuals:\n")[1]
-        assert "needs: deploy" in dispatch
-        assert "continue-on-error: true" in dispatch
-        assert "gh workflow run post-release-visuals.yml" in dispatch
+        assert "post-release-visuals.yml" not in workflow
+    native = (workflows / "portal-apps.yml").read_text()
+    dispatch = native.split("\n  queue-visuals:\n")[1]
+    assert "needs: [android-portal, ios-smoke]" in dispatch
+    assert "github.event_name == 'schedule'" in dispatch
+    assert "gh workflow run post-release-visuals.yml" in dispatch
+    assert '-f revision="$GITHUB_SHA" -f daily_build="$GITHUB_RUN_ID"' in dispatch
+    assert "gh workflow run chat-visual.yml" in dispatch
+    assert '-f daily_revision="$GITHUB_SHA" -f build_run="$GITHUB_RUN_ID"' in dispatch
+    assert "  schedule:" not in (workflows / "chat-visual.yml").read_text()
     review = (workflows / "post-release-visuals.yml").read_text()
     concurrency = review.split("\nconcurrency:\n", 1)[1].split("\npermissions:", 1)[0]
     assert "group: post-release-visuals-${{ github.ref }}-${{ inputs.benchmark && 'benchmark' || 'release' }}" in concurrency
@@ -48,6 +52,7 @@ def test_web_comparisons_gate_both_deployments_before_nonblocking_device_checks(
     assert "xctest: ${{ inputs.xctest }}" in review
     assert "benchmark_build: ${{ inputs.benchmark && inputs.benchmark_build || '' }}" in review
     assert review.count("inputs.benchmark_build") == 1
+    assert "daily_build: ${{ !inputs.benchmark && inputs.daily_build || '' }}" in review
     assert "needs: [paired, chat]" in review.split("\n  sheets:\n")[1].split("\n  compare:\n")[0]
     assert "needs: [paired, chat]" in review.split("\n  compare:\n")[1]
     for name in ("paired-visual", "chat-visual", "paired-sheets", "visual-expect"):
@@ -1648,3 +1653,33 @@ def test_shared_ios_tickets_survive_banner_and_app_restart(tmp_path, monkeypatch
     assert keyboard_receipts == {ticket: {"ticket": ticket, "keyboard": {"height": 300}}
                                  for ticket in keyboard_tickets}
     assert all((diagnostics / f"{ticket}.png").is_file() for ticket in keyboard_tickets)
+
+
+@pytest.mark.parametrize("event,same_commit,accepted", [
+    ("schedule", True, True), ("schedule", False, False), ("workflow_dispatch", True, False),
+])
+def test_daily_native_pin_requires_the_scheduled_revision(tmp_path, event, same_commit, accepted):
+    import os
+    import subprocess
+
+    gh = tmp_path / "gh"
+    gh.write_text("""#!/bin/bash
+set -eu
+if [[ "$2" == repos/example/repo/actions/runs/123 ]]; then
+  echo "$RUN_JSON"
+elif [[ "$2" == --paginate && "$3" == */runs/123/artifacts* ]]; then
+  echo BuildPlay-android-apk
+  echo BuildPlay-ios-simulator
+else
+  exit 1
+fi
+""")
+    gh.chmod(0o755)
+    info = dict(head_branch="main", event=event, path=".github/workflows/portal-apps.yml",
+                head_sha=("a" if same_commit else "b") * 40)
+    env = dict(os.environ, GITHUB_REPOSITORY="example/repo", RUN_JSON=json.dumps(info),
+               DAILY_REVISION="a" * 40, PATH=f"{tmp_path}:{os.environ['PATH']}")
+    result = subprocess.run(["bash", ROOT / "scripts/visual-expect/portal-build.sh", "123"],
+                            cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert (result.returncode == 0) == accepted, result.stderr
+    assert result.stdout.strip() == ("123" if accepted else "")

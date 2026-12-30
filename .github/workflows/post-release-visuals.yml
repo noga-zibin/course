@@ -1,5 +1,5 @@
 name: Post-release visual checks
-run-name: ${{ inputs.benchmark && 'Screenshot benchmark' || 'VM screenshots' }} ${{ inputs.revision }}
+run-name: ${{ inputs.benchmark && 'Screenshot benchmark' || inputs.daily_build && 'Daily screenshots' || 'VM screenshots' }} ${{ inputs.revision }}
 on:
   workflow_dispatch:
     inputs:
@@ -19,8 +19,12 @@ on:
         description: Optional Portal apps ID for a benchmark with successful native builds
         type: string
         default: ''
+      daily_build:
+        description: Scheduled Portal apps run for this exact revision
+        type: string
+        default: ''
       revision:
-        description: Full commit deployed on the VM or selected for benchmarking
+        description: Full commit selected for device checks
         required: true
         type: string
 
@@ -44,6 +48,7 @@ jobs:
       bundle_only: true
       share_simulators: ${{ inputs.share_simulators }}
       benchmark_build: ${{ inputs.benchmark && inputs.benchmark_build || '' }}
+      daily_build: ${{ !inputs.benchmark && inputs.daily_build || '' }}
 
   chat-fixtures:
     # Building the chat JS and media does not need the native app. Its

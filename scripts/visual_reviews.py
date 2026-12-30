@@ -85,13 +85,30 @@ def coalesce(queue):
     queue["due"] = 0
 
 
+def audit_run(workflow, run):
+    # A daily chat dispatch checks out the native revision, which can predate
+    # the dispatch ref. Keep diagnostics and legacy verification runs separate.
+    if workflow == CHAT and run["event"] == "workflow_dispatch":
+        match = re.fullmatch(r"Daily chat screenshots ([0-9a-f]{40})", run.get("display_title", ""))
+        if match:
+            return dict(run, head_sha=match[1], daily_chat=True)
+    return run
+
+
+def scheduled_audit(run):
+    return run["event"] == "schedule" or run.get("daily_chat", False)
+
+
 def latest_finished(queue, workflow, runs, api):
     # Capture availability lags main. Use the newest finished run for this
     # source, skipping unstarted cancellations and unrelated dispatches.
     for run in runs:
         if run["status"] != "completed":
             continue
-        if not run.get("post_release") and run["event"] != ("push" if workflow == GATE else "schedule"):
+        if workflow == GATE:
+            if not run.get("post_release") and run["event"] != "push":
+                continue
+        elif not scheduled_audit(run):
             continue
         if run["conclusion"] == "cancelled":
             if not run.get("post_release"):
@@ -248,7 +265,8 @@ def verify(queue, workflow, runs, workspace, api):
                         and r["run_attempt"] == tracked["attempt"]), None)
             if run is None:
                 run = api(f"actions/runs/{tracked['id']}/attempts/{tracked['attempt']}")
-            if run["event"] == "schedule" and run["conclusion"] == "cancelled":
+            run = audit_run(workflow, run)
+            if scheduled_audit(run) and run["conclusion"] == "cancelled":
                 # A cancelled audit has no replacement evidence for the open review.
                 check.pop("run")
                 return
@@ -257,17 +275,19 @@ def verify(queue, workflow, runs, workspace, api):
                         and r["display_title"] == "Visual verification " + token), None)
             if run is None:
                 for candidate in runs:
-                    if (candidate["event"] != "schedule"
+                    if (not scheduled_audit(candidate)
                             or datetime.fromisoformat(candidate["created_at"]).timestamp() < check["started"]):
                         continue
                     # Only the first attempt ran the entire scheduled audit together.
                     if candidate["run_attempt"] > 1:
-                        candidate = api(f"actions/runs/{candidate['id']}/attempts/1")
+                        candidate = audit_run(workflow, api(f"actions/runs/{candidate['id']}/attempts/1"))
                     if candidate["conclusion"] != "cancelled":
                         run = candidate
                         break
     if not run:
-        if workflow == GATE and time.time() - check["started"] > 3 * 3600:
+        # Verification needs a new full device run. Allow for the next
+        # daily build, the DST change, simulator queues and capture time.
+        if workflow == GATE and time.time() - check["started"] > 30 * 3600:
             queue.pop("check")
             queue["notice"] = "No eligible CI run. Investigate the missing verification."
         return
@@ -505,9 +525,9 @@ def window(api, workflow, since, until=None):
 
 
 def release_runs(runs):
-    # Dispatch resolves main again. The workflow title carries the deployed checkout.
+    # Dispatch resolves main again. The workflow title carries the captured revision.
     for run in runs:
-        match = re.fullmatch(r"VM screenshots ([0-9a-f]{40})", run["display_title"])
+        match = re.fullmatch(r"(?:VM|Daily) screenshots ([0-9a-f]{40})", run["display_title"])
         if run["event"] == "workflow_dispatch" and match:
             yield dict(run, head_sha=match[1], post_release=True)
 
@@ -555,10 +575,11 @@ def tick(workspace, state, api, *, poll_only=False):
         if q.pop("working", False):
             interrupted(folder, q, "interrupted")
         try:
-            runs = sorted(recent(api, workflow, 1), key=lambda r: r["id"], reverse=True)
+            runs = sorted((audit_run(workflow, r) for r in recent(api, workflow, 1)),
+                          key=lambda r: r["id"], reverse=True)
             audits = []
             if workflow == GATE:
-                audits = sorted(recent(api, RELEASE, 1), key=lambda r: r["id"], reverse=True)
+                audits = sorted(recent(api, RELEASE, 2), key=lambda r: r["id"], reverse=True)
                 deployments = list(release_runs(audits))
                 candidates = sorted(runs + deployments, key=lambda run: run["id"], reverse=True)
                 runs = deployments

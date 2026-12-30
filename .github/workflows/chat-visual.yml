@@ -1,8 +1,6 @@
 name: Chat visual checks
-run-name: ${{ inputs.verification_id && format('Visual verification {0}', inputs.verification_id) || 'Chat visual checks' }}
+run-name: ${{ inputs.daily_revision && format('Daily chat screenshots {0}', inputs.daily_revision) || inputs.verification_id && format('Visual verification {0}', inputs.verification_id) || 'Chat visual checks' }}
 on:
-  schedule:
-    - cron: '43 11 * * *'
   workflow_call:
     inputs:
       share_simulators:
@@ -41,6 +39,10 @@ on:
       verification_id:
         description: Tracking ID supplied by the screenshot reviewer
         type: string
+      daily_revision:
+        description: Full commit from the scheduled Portal apps run
+        type: string
+        default: ''
       build_run:
         description: Compatible Portal apps run (leave blank for latest available)
         type: string
@@ -70,7 +72,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.revision || github.sha }}
+          ref: ${{ inputs.revision || inputs.daily_revision || github.sha }}
           fetch-depth: ${{ (inputs.bundle_only || inputs.web_only) && 1 || 0 }}
       - name: Fetch the pinned avatar for historical chat fixtures
         if: inputs.bundle_only || inputs.web_only
@@ -89,6 +91,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ inputs.paired_source || inputs.build_run }}
+          DAILY_REVISION: ${{ inputs.daily_revision }}
         run: |
           # Use the resolver from the workflow revision when reviewing an older deployment.
           RUN=$(git show "$GITHUB_SHA:scripts/visual-expect/portal-build.sh" | bash -s -- "$RUN")
@@ -140,7 +143,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.revision || github.sha }}
+          ref: ${{ inputs.revision || inputs.daily_revision || github.sha }}
           # Run the exported app with the same static files and WebKit setup.
           sparse-checkout: |
             scripts/chat-visual
@@ -194,7 +197,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.revision || github.sha }}
+          ref: ${{ inputs.revision || inputs.daily_revision || github.sha }}
           # The app and both JS bundles arrive as artifacts. Keep the native drivers together.
           sparse-checkout: |
             scripts/chat-visual
@@ -346,7 +349,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.revision || github.sha }}
+          ref: ${{ inputs.revision || inputs.daily_revision || github.sha }}
       - name: Verify original captures before comparing against updated references
         if: ${{ inputs.review_run != '' && inputs.review_run != null }}
         env:
@@ -395,7 +398,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.revision || github.sha }}
+          ref: ${{ inputs.revision || inputs.daily_revision || github.sha }}
           # Cone checkout also includes the shared policy in scripts/.
           sparse-checkout: |
             scripts/chat-visual

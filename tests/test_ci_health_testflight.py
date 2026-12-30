@@ -331,20 +331,26 @@ def test_daily_apk_uses_scheduled_revision_even_after_newer_push_and_manual_buil
     monkeypatch.setattr(monitor, "check_apk", check)
     monkeypatch.setattr(monitor, "age", lambda *_: monitor.timedelta(hours=1))
     problems = {}
-    monitor.check_daily_native(newer, problems)
+    uploaded = Mock(return_value=(True, "available"))
+    monkeypatch.setattr(monitor, "job", Mock(return_value={"conclusion": "success"}))
+    monkeypatch.setattr(monitor, "check_testflight", uploaded)
+    monitor.check_daily_native(newer, problems, "credentials")
     check.assert_not_called()
-    monitor.check_daily_native([*newer, daily], problems)
+    uploaded.assert_not_called()
+    monitor.check_daily_native([*newer, daily], problems, "credentials")
+    uploaded.assert_called_once_with(daily, "credentials")
     check.assert_called_once_with(daily["head_sha"])
     assert not problems
 
 
-@pytest.mark.parametrize("conclusion,hours", [("failure", 2), ("success", 31), (None, 4)])
+@pytest.mark.parametrize("conclusion,hours", [("failure", 2), ("success", 31), (None, 6)])
 def test_failed_overdue_or_stalled_daily_build_is_actionable(monitor, monkeypatch, conclusion, hours):
     daily = dict(event="schedule", id=10, run_attempt=1, html_url="daily", conclusion=conclusion,
                  status="completed" if conclusion else "in_progress")
     monkeypatch.setattr(monitor, "age", lambda *_: monitor.timedelta(hours=hours))
     problems = {}
-    monitor.check_daily_native([daily], problems)
+    monkeypatch.setattr(monitor, "job", Mock(return_value=None))
+    monitor.check_daily_native([daily], problems, "credentials")
     assert list(problems) == ["daily-10-1"]
 
 
@@ -352,7 +358,7 @@ def test_failed_overdue_or_stalled_daily_build_is_actionable(monitor, monkeypatc
     ("push", None), ("schedule", None), ("workflow_dispatch", None),
     ("workflow_dispatch", "skipped"), ("workflow_dispatch", "success"),
 ])
-def test_only_manual_testflight_uploads_need_delivery_checks(monitor, monkeypatch, event, upload):
+def test_manual_release_monitor_ignores_daily_runs_and_private_exports(monitor, monkeypatch, event, upload):
     run = dict(event=event, head_sha="a" * 40, html_url="build", status="completed", conclusion="success")
     job = Mock(return_value={"conclusion": upload} if upload else None)
     check = Mock(return_value=(True, "uploaded"))
@@ -367,3 +373,21 @@ def test_only_manual_testflight_uploads_need_delivery_checks(monitor, monkeypatc
         check.assert_called_once_with(run, args.credentials)
     else:
         check.assert_not_called()
+
+
+def test_testflight_and_ota_follow_the_daily_build_while_play_remains_manual():
+    workflows = Path(__file__).resolve().parents[1] / ".github/workflows"
+    portal = (workflows / "portal-apps.yml").read_text()
+    ota = (workflows / "portal-testflight-update.yml").read_text()
+    play = (workflows / "play-aab.yml").read_text()
+    for workflow in (portal, ota, play):
+        assert "\n  push:" not in workflow and "\n  workflow_dispatch:" in workflow
+    assert portal.count("cron:") == 1 and "timezone: America/New_York" in portal
+    assert "\n  schedule:" not in play and "\n  schedule:" not in ota
+    signing, update = portal.split("\n  ios-testflight:\n")[1].split("\n  testflight-update:\n")
+    assert "github.event_name == 'schedule'" in signing
+    assert "inputs.public_candidate || inputs.upload_testflight" in signing
+    assert "if: ${{ !inputs.public_candidate }}" in signing.split("- name: Upload to TestFlight")[1]
+    assert "needs: [ios-smoke, ios-testflight]" in update
+    assert "uses: ./.github/workflows/portal-testflight-update.yml" in update
+    assert "  workflow_call:" in ota and "github.event_name == 'schedule'" in ota

@@ -13,6 +13,9 @@ on:
         description: Check all three WebKit sizes before deployment
         type: boolean
         default: false
+      daily_build:
+        type: string
+        default: ''
       benchmark_build:
         type: string
         default: ''
@@ -85,8 +88,9 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN: ${{ inputs.benchmark_build || inputs.build_run }}
-          CHECK_BUILDS: ${{ inputs.bundle_only && inputs.benchmark_build != '' }}
+          RUN: ${{ inputs.daily_build || inputs.benchmark_build || inputs.build_run }}
+          DAILY_REVISION: ${{ inputs.daily_build && inputs.revision || '' }}
+          CHECK_BUILDS: ${{ inputs.bundle_only && (inputs.benchmark_build != '' || inputs.daily_build != '') }}
         run: |
           # Use the resolver from the workflow revision when reviewing an older deployment.
           RUN=$(git show "$GITHUB_SHA:scripts/visual-expect/portal-build.sh" | bash -s -- "$RUN")
@@ -95,8 +99,7 @@ jobs:
           echo "Checking Portal apps $RUN at $base against $target"
           git merge-base --is-ancestor "$base" HEAD
           if [[ "$CHECK_BUILDS" == true ]]; then
-            # This diagnostic does not certify startup performance, distribution
-            # or release. Require unambiguous build and simulator results.
+            # Only the build and simulator jobs certify a pinned screenshot source.
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs?per_page=100" |
               jq -e '(["Shared portal checks", "BuildPlay Android (standalone APK)",
                        "BuildPlay iOS (simulator build)", "BuildPlay iOS (simulator launch)"] -
