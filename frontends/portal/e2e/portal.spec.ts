@@ -684,12 +684,12 @@ test('Read rules opens from a catalog summary while the game package is download
     await page.goto('/portal').then(()=>showFully(play));
     await play.click();
     const detailRules=page.getByTestId('game-detail-rules');
-    const playerCount=page.getByTestId('game-detail-player-count');
+    const soloComputer=page.getByTestId('game-detail-solo-computer');
     await expect(page.getByTestId('game-detail-walkthrough')).toHaveAccessibleName('Start tutorial');
     await expect(detailRules).toHaveAccessibleName('Read rules');
     await expect(detailRules).toHaveAttribute('aria-expanded','false');
-    await expect(playerCount).toHaveText('2 players Single player · Play against the computer');
-    await expect(playerCount).toBeInViewport({ratio:1});
+    await expect(soloComputer).toHaveText('Single player · Play against the computer');
+    await expect(soloComputer).toBeInViewport({ratio:1});
     await detailRules.click();
     await expect(detailRules).toHaveAccessibleName('Hide rules');
     await expect(detailRules).toHaveAttribute('aria-expanded','true');
@@ -704,8 +704,8 @@ test('Read rules opens from a catalog summary while the game package is download
     await expect(page.getByText(card.description,{exact:true}).filter({visible:true})).toHaveCount(1);
     await expect(instructions).toBeInViewport({ratio:1});
     await expect(detailRules).toHaveAttribute('aria-expanded','true');
-    await expect(playerCount).toHaveText('2 players Single player · Play against the computer');
-    await expect(playerCount).toBeInViewport({ratio:1});
+    await expect(soloComputer).toHaveText('Single player · Play against the computer');
+    await expect(soloComputer).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath('how-to-play-loaded.png')});
     await detailRules.click();
     await expect(detailRules).toHaveAccessibleName('Read rules');
