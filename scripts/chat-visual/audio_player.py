@@ -1,6 +1,7 @@
 """Wait for the one-second tone to finish in the Android player."""
 from io import BytesIO
 from pathlib import Path
+from struct import iter_unpack
 import subprocess
 import sys
 import time
@@ -17,7 +18,7 @@ def playback_finished(image):
     w, h = image.size
     center = image.crop((w//3, h*2//5, 2*w//3, h*3//5)).convert('RGB')
     center.thumbnail((320, 320), Image.Resampling.BOX)
-    if sum(map(green, center.getdata())) < 150:
+    if sum(map(green, iter_unpack('BBB', center.tobytes()))) < 150:
         return False
 
     # The player is centered. Its filled track spans 953 raw pixels on

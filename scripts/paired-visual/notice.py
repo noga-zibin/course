@@ -1,5 +1,15 @@
 """Verify the expected state on the actual framebuffer, even after JS layout."""
+from struct import iter_unpack
+
 from PIL import Image, ImageChops
+
+
+def rgb_rows(image):
+    # Scan the packed RGB data once, without cropping a Pillow image per row.
+    data = memoryview(image.tobytes())
+    stride = image.width * 3
+    for start in range(0, len(data), stride):
+        yield iter_unpack('BBB', data[start:start+stride])
 
 
 def has_contrast(image, box=None):
@@ -132,7 +142,7 @@ def ios_rating_ready(key, image):
         box = tuple(v*scale for v in (x-16, y-16, x+16, y+16))
         area = image.crop(box).convert('RGB')
         return sum(r > 190 and r > g > 105 and g > 1.6*b
-                   for r, g, b in area.getdata()) >= 40*scale*scale
+                   for r, g, b in iter_unpack('BBB', area.tobytes())) >= 40*scale*scale
 
     if key == 'platform-edge-stakes':
         return thumb(78, 229 if phone else 156)
@@ -170,8 +180,8 @@ def ranked_result_visible(image):
     area = image.crop((0, 290*scale, 340*scale, 370*scale)).convert('RGB')
     area = area.resize((340, 80), Image.Resampling.NEAREST)
     row_widths = [
-        sum(g > 180 and g > r and g > 2*b for r,g,b in area.crop((0, y, area.width, y+1)).getdata())
-        for y in range(area.height)
+        sum(g > 180 and g > r and g > 2*b for r,g,b in row)
+        for row in rgb_rows(area)
     ]
     return 95 <= max(row_widths) <= 125 and sum(row_widths) > 1500
 
@@ -235,9 +245,8 @@ def accent_button_top(image, box, min_width):
     left, top, right, bottom = box
     area = image.crop(box).convert('RGB').resize(((right-left)//scale, (bottom-top)//scale), Image.Resampling.BOX)
     height = 0
-    for y in range(area.height):
-        row = area.crop((0, y, area.width, y+1))
-        filled = sum(g > 130 and g > r and g > 2*b for r,g,b in row.getdata())
+    for y, row in enumerate(rgb_rows(area)):
+        filled = sum(g > 130 and g > r and g > 2*b for r,g,b in row)
         height = height+1 if filled >= min_width else 0
         if height == 32:
             return top + (y+1-height)*scale
