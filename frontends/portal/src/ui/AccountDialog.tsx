@@ -503,7 +503,7 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
   </>;
   // Keep the same native modal open when logout switches it to required login.
   return <Dialog key={Platform.OS==='web'&&required?'required-login':'account'} visible={visible} instant={required} onShow={()=>setShown(true)} scrollRef={loginScroll}
-    webPage={loginPage}
+    webPage={loginPage} persistentWebScroll={!!p.account}
     beforeBody={loginPage ? <div data-testid="login-actions" style={{width:'100%',maxWidth:400,margin:'0 auto',display:'grid',gap:10,gridTemplateColumns:'minmax(0,1fr)'}}>
       {languageSelector}
       {loginMethods}

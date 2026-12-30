@@ -117,6 +117,17 @@ export function Notice({children, error, onDismiss, busy, role='alert'}: {childr
   return <View role={role} style={[styles.notice, error && {borderColor: colors.error}]}>{busy&&<LoadingSpinner decorative color={colors.accent}/>}<Copy style={[{flex: 1}, error && {color: colors.error}]}>{children}</Copy>{onDismiss && <Button secondary compact label={copyText("Dismiss message")} onPress={onDismiss}>×</Button>}</View>;
 }
 
+function ScrollPosition({height,content,offset,testID}:{height:number;content:number;offset:number;testID:string}) {
+  const overflow=content-height;
+  if(height<=0||overflow<=1)return null;
+  const thumb=Math.min(height,Math.max(24,height*height/content));
+  return <View pointerEvents="none" aria-hidden
+    style={{position:'absolute',top:0,bottom:0,end:0,width:4,borderRadius:2,backgroundColor:colors.border}}>
+    <View testID={testID} style={{height:thumb,borderRadius:2,backgroundColor:colors.muted,
+      top:(height-thumb)*Math.max(0,Math.min(1,offset/overflow))}}/>
+  </View>;
+}
+
 // Touch browsers hide their scrollbars until the first swipe. Keep a position
 // indicator visible whenever the drawer has more rows than fit on screen.
 function DrawerBody({children,footer}:{children:ReactNode;footer?:ReactNode}) {
@@ -138,8 +149,6 @@ function DrawerBody({children,footer}:{children:ReactNode;footer?:ReactNode}) {
     setContent(node.scrollHeight);
     setOffset(node.scrollTop);
   }
-  const overflow=content-height;
-  const thumb=Math.min(height,Math.max(24,height*height/Math.max(content,1)));
   // Reserve space for the trusted actions and let the regular menu scroll above them.
   return <View style={{flex:1,minHeight:0,gap:8}}>
     <View style={{flex:1,minHeight:0}} onLayout={web?measureWeb:event=>setHeight(event.nativeEvent.layout.height)}>
@@ -150,17 +159,43 @@ function DrawerBody({children,footer}:{children:ReactNode;footer?:ReactNode}) {
         onScroll={overlay?event=>setOffset(event.nativeEvent.contentOffset.y):undefined}>
         {children}
       </ScrollView>
-      {overlay&&height>0&&overflow>1&&<View pointerEvents="none"
-        style={{position:'absolute',top:0,bottom:0,end:0,width:4,borderRadius:2,backgroundColor:colors.border}}>
-        <View testID="drawer-scroll-position" style={{height:thumb,borderRadius:2,backgroundColor:colors.muted,
-          top:(height-thumb)*Math.max(0,Math.min(1,offset/overflow))}}/>
-      </View>}
+      {overlay&&<ScrollPosition height={height} content={content} offset={offset} testID="drawer-scroll-position"/>}
     </View>
     {footer&&<View style={{borderTopWidth:1,borderColor:colors.border,paddingTop:8,paddingEnd:8+gutter}}>{footer}</View>}
   </View>;
 }
 
-export function DialogContent({title,children,onClose,wide,compact,avoidKeyboard,bottomClearance,drawer,scrollBody=true,fullScreen,hideHeader,headerAction,beforeBody,webPage,drawerFooter,footer,scrollRef}: {title:string;children:ReactNode;onClose?:()=>void;wide?:boolean;compact?:boolean;avoidKeyboard?:boolean;bottomClearance?:number;drawer?:boolean;scrollBody?:boolean;fullScreen?:boolean;hideHeader?:boolean;headerAction?:ReactNode;beforeBody?:ReactNode;webPage?:boolean;drawerFooter?:ReactNode;footer?:ReactNode;scrollRef?:React.Ref<React.ComponentRef<typeof ScrollView>>}) {
+function WebDialogScrollPosition({children}:{children:ReactNode}) {
+  const wrapper=useRef<HTMLDivElement>(null);
+  const [position,setPosition]=useState<{height:number;content:number;offset:number}>();
+  useLayoutEffect(()=>{
+    const scroll=wrapper.current?.firstElementChild;
+    if(!(scroll instanceof HTMLElement))return;
+    const measure=()=>{
+      const height=scroll.clientHeight,content=scroll.scrollHeight,offset=scroll.scrollTop;
+      // A browser that reserves space already provides a visible scrollbar.
+      const show=scroll.offsetWidth===scroll.clientWidth&&content-height>1;
+      setPosition(previous=>!show?undefined:
+        previous?.height===height&&previous.content===content&&previous.offset===offset
+          ?previous:{height,content,offset});
+    };
+    const observer=new ResizeObserver(measure);
+    observer.observe(scroll);
+    if(scroll.firstElementChild)observer.observe(scroll.firstElementChild);
+    scroll.addEventListener('scroll',measure,{passive:true});
+    measure();
+    return ()=>{
+      observer.disconnect();
+      scroll.removeEventListener('scroll',measure);
+    };
+  },[]);
+  return <div ref={wrapper} style={{display:'flex',flexDirection:'column',position:'relative',flex:'1 1 auto',minHeight:0}}>
+    {children}
+    {position&&<ScrollPosition {...position} testID="dialog-scroll-position"/>}
+  </div>;
+}
+
+export function DialogContent({title,children,onClose,wide,compact,avoidKeyboard,bottomClearance,drawer,scrollBody=true,fullScreen,hideHeader,headerAction,beforeBody,webPage,drawerFooter,footer,scrollRef,persistentWebScroll}: {title:string;children:ReactNode;onClose?:()=>void;wide?:boolean;compact?:boolean;avoidKeyboard?:boolean;bottomClearance?:number;drawer?:boolean;scrollBody?:boolean;fullScreen?:boolean;hideHeader?:boolean;headerAction?:ReactNode;beforeBody?:ReactNode;webPage?:boolean;drawerFooter?:ReactNode;footer?:ReactNode;scrollRef?:React.Ref<React.ComponentRef<typeof ScrollView>>;persistentWebScroll?:boolean}) {
   const web=Platform.OS==='web';
   const insets=useSafeAreaInsets();
   const fullScreenStyle:ViewStyle|false|undefined=fullScreen&&{
@@ -184,6 +219,12 @@ export function DialogContent({title,children,onClose,wide,compact,avoidKeyboard
       {children}
     </div>
   </div>;
+  // Extend the web scroll viewport around focus outlines without moving the controls.
+  const scroller=scrollBody&&!drawer&&<PagedScrollView ref={scrollRef} testID={web?'portal-dialog-scroll':undefined} keyboardShouldPersistTaps="handled"
+    style={[web&&{marginStart:-4},web&&!!beforeBody&&{flexBasis:'auto',minHeight:64},footer?{minHeight:0,flexShrink:1}:undefined]}
+    contentContainerStyle={{gap:18,paddingBottom:10,paddingStart:web?4:undefined,paddingEnd:web?8:undefined}}>
+    {children}
+  </PagedScrollView>;
   const content=<>
     {onClose&&(web
       ? <div aria-hidden="true" onClick={onClose} style={{position:'absolute',inset:0}}/>
@@ -193,13 +234,8 @@ export function DialogContent({title,children,onClose,wide,compact,avoidKeyboard
       drawer&&{direction:getDirection(),gap:12,width:'90%',maxWidth:360,maxHeight:'100%',height:'100%',borderRadius:0,paddingTop:Math.max(insets.top+6,16),paddingBottom:insets.bottom+12}]}>
       {header}
       {beforeBody}
-      {scrollBody&&drawer?<DrawerBody footer={drawerFooter}>{children}</DrawerBody>:scrollBody
-        // Extend the web scroll viewport around focus outlines without moving the controls.
-        ? <PagedScrollView ref={scrollRef} testID={web?'portal-dialog-scroll':undefined} keyboardShouldPersistTaps="handled"
-            style={[web&&{marginStart:-4},web&&!!beforeBody&&{flexBasis:'auto',minHeight:64},footer?{minHeight:0,flexShrink:1}:undefined]}
-            contentContainerStyle={{gap:18,paddingBottom:10,paddingStart:web?4:undefined,paddingEnd:web?8:undefined}}>
-            {children}
-          </PagedScrollView>
+      {scrollBody&&drawer?<DrawerBody footer={drawerFooter}>{children}</DrawerBody>:scroller
+        ? web&&persistentWebScroll ? <WebDialogScrollPosition>{scroller}</WebDialogScrollPosition> : scroller
         : <View style={fullScreen?{flex:1,minHeight:0}:{flexShrink:1}}>{children}</View>}
       {!drawer&&footer}
     </View>
@@ -207,7 +243,7 @@ export function DialogContent({title,children,onClose,wide,compact,avoidKeyboard
   const shade=[styles.modalShade,compact&&{paddingHorizontal:10,paddingTop:Math.max(10,insets.top),paddingBottom:Math.max(10,insets.bottom)},drawer&&{direction:'ltr' as const,alignItems:'flex-start' as const,padding:0},fullScreen&&{padding:0},fullScreen&&hideHeader&&{backgroundColor:colors.background},!drawer&&bottomClearance?{paddingBottom:bottomClearance}:undefined];
   return avoidKeyboard&&Platform.OS!=='web'?<KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':'height'} style={shade}>{content}</KeyboardAvoidingView>:<View style={shade}>{content}</View>;
 }
-export function Dialog({visible,fixedBody,avoidKeyboard,title,children,onClose,onShow,onDismiss,wide,compact,reporting,instant,bottomClearance,drawer,fullScreen,hideHeader,headerAction,beforeBody,webPage,drawerFooter,footer,scrollRef}: {visible:boolean;fixedBody?:boolean;avoidKeyboard?:boolean;title:string;children:ReactNode;onClose?:()=>void;onShow?:()=>void;onDismiss?:()=>void;wide?:boolean;compact?:boolean;reporting?:boolean;instant?:boolean;bottomClearance?:number;drawer?:boolean;fullScreen?:boolean;hideHeader?:boolean;headerAction?:ReactNode;beforeBody?:ReactNode;webPage?:boolean;drawerFooter?:ReactNode;footer?:ReactNode;scrollRef?:React.Ref<React.ComponentRef<typeof ScrollView>>}) {
+export function Dialog({visible,fixedBody,avoidKeyboard,title,children,onClose,onShow,onDismiss,wide,compact,reporting,instant,bottomClearance,drawer,fullScreen,hideHeader,headerAction,beforeBody,webPage,drawerFooter,footer,scrollRef,persistentWebScroll}: {visible:boolean;fixedBody?:boolean;avoidKeyboard?:boolean;title:string;children:ReactNode;onClose?:()=>void;onShow?:()=>void;onDismiss?:()=>void;wide?:boolean;compact?:boolean;reporting?:boolean;instant?:boolean;bottomClearance?:number;drawer?:boolean;fullScreen?:boolean;hideHeader?:boolean;headerAction?:ReactNode;beforeBody?:ReactNode;webPage?:boolean;drawerFooter?:ReactNode;footer?:ReactNode;scrollRef?:React.Ref<React.ComponentRef<typeof ScrollView>>;persistentWebScroll?:boolean}) {
   const id=useRef(Symbol('dialog')).current,captureView=useRef<React.ComponentRef<typeof View>>(null),report=useNativeBugReport();
   useLayoutEffect(()=>{if(visible&&!reporting)return registerDialog(id,captureView);},[visible,reporting,id]);
   // Web fade-out keeps focusable controls mounted after close, including when
@@ -217,7 +253,7 @@ export function Dialog({visible,fixedBody,avoidKeyboard,title,children,onClose,o
     <NativeGestureRoot>
       <View ref={captureView} collapsable={false} style={{flex:1}}>
         <View style={{flex:1}} accessibilityElementsHidden={Boolean(report&&!reporting)} importantForAccessibility={report&&!reporting?'no-hide-descendants':'auto'}>
-          <DialogContent scrollRef={scrollRef} drawerFooter={drawerFooter} footer={footer} title={title} onClose={onClose} wide={wide} compact={compact} drawer={drawer} headerAction={headerAction} beforeBody={beforeBody} webPage={webPage}
+          <DialogContent scrollRef={scrollRef} persistentWebScroll={persistentWebScroll} drawerFooter={drawerFooter} footer={footer} title={title} onClose={onClose} wide={wide} compact={compact} drawer={drawer} headerAction={headerAction} beforeBody={beforeBody} webPage={webPage}
             avoidKeyboard={avoidKeyboard||fixedBody||reporting||(fullScreen&&hideHeader&&Platform.OS==='ios')} scrollBody={!fixedBody&&!reporting&&!fullScreen}
             fullScreen={fullScreen} hideHeader={hideHeader} bottomClearance={bottomClearance}>{children}</DialogContent>
         </View>

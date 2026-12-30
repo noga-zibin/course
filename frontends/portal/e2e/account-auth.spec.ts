@@ -1702,6 +1702,33 @@ test('browser recovery failure stays silent after a successful guest sign-in', a
   await page.screenshot({path:info.outputPath('guest-logout-after-recovery-failure.png')});
 });
 
+test('Account menu shows a scroll cue to download cleanup when browser scrollbars are hidden',async({page,request})=>{
+  const user=await createUser(request,'Account overflow player');
+  await seedAccounts(page,[user]);
+  await page.setViewportSize({width:820,height:1024});
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
+  await page.addStyleTag({content:`
+    [data-testid="portal-dialog-scroll"] { scrollbar-width: none; }
+    [data-testid="portal-dialog-scroll"]::-webkit-scrollbar { display: none; }
+  `});
+  await selectDrawerItem(page,'account');
+  const dialog=page.getByRole('dialog',{name:'Account menu',exact:true});
+  const scroll=dialog.getByTestId('portal-dialog-scroll');
+  const indicator=dialog.getByTestId('dialog-scroll-position');
+  const clear=dialog.getByRole('button',{name:'Clear downloads',exact:true});
+  await expect(clear).toBeEnabled();
+  await expect(clear).not.toBeInViewport();
+  await expect(indicator).toBeVisible();
+  expect(await scroll.evaluate(node=>node.scrollTop)).toBe(0);
+  const start=(await indicator.boundingBox())!.y;
+  await scroll.evaluate(node=>{node.scrollTop=node.scrollHeight;});
+  await expect(clear).toBeInViewport({ratio:1});
+  await expect.poll(async()=>(await indicator.boundingBox())!.y).toBeGreaterThan(start);
+  await page.setViewportSize({width:820,height:2000});
+  await expect(indicator).toHaveCount(0);
+  await expect(clear).toBeInViewport({ratio:1});
+});
+
 test('profile storage cleanup keeps login and cookie recovery survives local storage loss until logout',async({page,request,context},info)=>{
   const user=await createUser(request,'Storage recovery player');
   await seedAccounts(page,[user]);
