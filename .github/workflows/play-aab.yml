@@ -10,17 +10,7 @@ on:
       artifact_only:
         description: Build and verify the signed AAB without uploading to Play
         type: boolean
-        default: false
-  push:
-    branches: [main]
-    paths:
-      - 'frontends/portal/**'
-      - '.github/workflows/play-aab.yml'
-      - 'scripts/publish-play-aab.py'
-      - 'scripts/play_bundle.py'
-      - 'tests/test_play_aab_workflow.py'
-      - 'tests/test_play_publication.py'
-      - 'tests/test_play_bundle.py'
+        default: true
 
 env:
   BUILDPLAY_PLAY_GAMES_CONFIG: ${{ vars.BUILDPLAY_PLAY_GAMES_CONFIG }}
@@ -36,7 +26,7 @@ permissions:
 jobs:
   shared-client:
     name: Shared portal checks for Play
-    if: (github.event_name != 'push' || !contains(github.event.head_commit.message, '[dispatch native]')) && github.ref == 'refs/heads/main' && github.repository == 'yoav-zibin/course'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'yoav-zibin/course'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -260,7 +250,7 @@ jobs:
   play-publish:
     name: Upload BuildPlay to Play internal testing
     needs: android-play
-    if: inputs.frozen_dec23 != true && inputs.artifact_only != true && (github.event_name != 'push' || !contains(github.event.head_commit.message, '[no mobile upload]')) && github.ref == 'refs/heads/main' && github.repository == 'yoav-zibin/course'
+    if: github.event_name == 'workflow_dispatch' && !inputs.frozen_dec23 && !inputs.artifact_only && github.ref == 'refs/heads/main' && github.repository == 'yoav-zibin/course'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     concurrency:

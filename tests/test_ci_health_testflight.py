@@ -321,3 +321,49 @@ def test_tested_deployment_requires_current_attempt_and_exact_provenance(monitor
         assert actual is previous and not cache.exists()
     if case == "ordinary":
         api.assert_not_called()
+
+
+def test_daily_apk_uses_scheduled_revision_even_after_newer_push_and_manual_build(monitor, monkeypatch):
+    daily = dict(event="schedule", head_sha="a" * 40, id=10, run_attempt=1,
+                 html_url="daily", status="completed", conclusion="success")
+    newer = [dict(event=event, head_sha="b" * 40) for event in ("push", "workflow_dispatch")]
+    check = Mock(return_value=(True, "published"))
+    monkeypatch.setattr(monitor, "check_apk", check)
+    monkeypatch.setattr(monitor, "age", lambda *_: monitor.timedelta(hours=1))
+    problems = {}
+    monitor.check_daily_native(newer, problems)
+    check.assert_not_called()
+    monitor.check_daily_native([*newer, daily], problems)
+    check.assert_called_once_with(daily["head_sha"])
+    assert not problems
+
+
+@pytest.mark.parametrize("conclusion,hours", [("failure", 2), ("success", 31), (None, 4)])
+def test_failed_overdue_or_stalled_daily_build_is_actionable(monitor, monkeypatch, conclusion, hours):
+    daily = dict(event="schedule", id=10, run_attempt=1, html_url="daily", conclusion=conclusion,
+                 status="completed" if conclusion else "in_progress")
+    monkeypatch.setattr(monitor, "age", lambda *_: monitor.timedelta(hours=hours))
+    problems = {}
+    monitor.check_daily_native([daily], problems)
+    assert list(problems) == ["daily-10-1"]
+
+
+@pytest.mark.parametrize("event,upload", [
+    ("push", None), ("schedule", None), ("workflow_dispatch", None),
+    ("workflow_dispatch", "skipped"), ("workflow_dispatch", "success"),
+])
+def test_only_manual_testflight_uploads_need_delivery_checks(monitor, monkeypatch, event, upload):
+    run = dict(event=event, head_sha="a" * 40, html_url="build", status="completed", conclusion="success")
+    job = Mock(return_value={"conclusion": upload} if upload else None)
+    check = Mock(return_value=(True, "uploaded"))
+    monkeypatch.setattr(monitor, "age", lambda *_: monitor.timedelta(hours=1))
+    monkeypatch.setattr(monitor, "job", job)
+    monkeypatch.setattr(monitor, "check_testflight", check)
+    args = Mock()
+    monitor.report_manual_release("portal-apps.yml", [run], run["head_sha"], args)
+    if event != "workflow_dispatch":
+        job.assert_not_called()
+    if upload == "success":
+        check.assert_called_once_with(run, args.credentials)
+    else:
+        check.assert_not_called()

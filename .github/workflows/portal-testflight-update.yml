@@ -1,14 +1,6 @@
 name: BuildPlay TestFlight update
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - 'frontends/portal/index.ts'
-      - 'frontends/portal/src/**'
-      - 'frontends/portal/assets/**'
-      - 'static/shared/**'
-      - '.github/workflows/portal-testflight-update.yml'
 
 concurrency:
   group: buildplay-testflight-update
@@ -21,7 +13,7 @@ permissions:
 jobs:
   publish:
     name: Publish an iOS bundle to TestFlight testers
-    if: (github.event_name != 'push' || !contains(github.event.head_commit.message, '[no mobile upload]')) && github.ref == 'refs/heads/main' && vars.TESTFLIGHT_ENABLED == 'true'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.TESTFLIGHT_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -36,7 +28,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Check for a compatible TestFlight build
-        id: runtime
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -92,27 +83,21 @@ jobs:
           if [ "$uploaded" -eq 0 ]; then
             message="This runtime needs a successful Portal apps TestFlight upload before it can receive updates."
             echo "$message" >> "$GITHUB_STEP_SUMMARY"
-            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-              echo "::error::$message"
-              exit 1
-            fi
-            exit 0
+            echo "::error::$message"
+            exit 1
           fi
           printf 'BUILDPLAY_TESTFLIGHT_RUNTIME=%s\n' "$runtime" >> "$GITHUB_ENV"
-          echo "compatible=true" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
-        if: steps.runtime.outputs.compatible == 'true'
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: frontends/portal/package-lock.json
-      - if: steps.runtime.outputs.compatible == 'true'
+      - name: Check shared client
         run: |
           npm ci
           npm run typecheck
           npm test
       - name: Publish the compatible iOS update
-        if: steps.runtime.outputs.compatible == 'true'
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |

@@ -26,6 +26,7 @@ WEB = "https://buildplay.fun"
 WEB_LINK = Path("/opt/game-platform/game_platform/static/app")
 ASC = "https://api.appstoreconnect.apple.com/v1/"
 PLAY = "https://androidpublisher.googleapis.com/androidpublisher/v3/applications/fun.buildplay"
+TESTFLIGHT_JOB = "BuildPlay iOS (TestFlight upload)"
 PLAY_UPLOAD_JOB = "Upload BuildPlay to Play internal testing"
 PLAY_PUBLISH_STEP = "Publish internal testing release"
 PLAY_PRODUCTION_BLOCK = (
@@ -39,7 +40,7 @@ PLAY_IN_REVIEW = (
 PORTAL_INPUTS = (
     "frontends/portal", ".github/workflows/portal-apps.yml",
     "tests/fixtures/declarative/svg-grid.json", "tests/performance",
-    # Match the browser-only exclusions in portal-apps.yml for both CI and the rolling APK.
+    # Browser-only changes do not affect the standalone APK.
     ":(exclude,glob)frontends/portal/e2e/**",
     ":(exclude,glob)frontends/portal/playwright*.ts",
 )
@@ -335,7 +336,7 @@ def check_play(run, credentials):
 
 
 def testflight_version(run):
-    attempt = delivery_attempt(run, "BuildPlay iOS (TestFlight upload)")
+    attempt = delivery_attempt(run, TESTFLIGHT_JOB)
     return f"{run['run_number']}.{attempt}"
 
 
@@ -473,6 +474,57 @@ def repair(problems, workspace, state):
         print(f"Repair exited with status {status}. See {logfile}", flush=True)
 
 
+def check_daily_native(runs, problems):
+    # Pushes and manual releases can both be newer than the scheduled build.
+    daily = next((run for run in runs if run["event"] == "schedule"), None)
+    if not daily:
+        print("Daily native checks: awaiting first scheduled run.", flush=True)
+        return
+    key = f"daily-{daily['id']}-{daily['run_attempt']}"
+    status = daily["conclusion"] or daily["status"]
+    print(f"Daily native checks: {status} {daily['html_url']}", flush=True)
+    elapsed = age(daily, "created_at")
+    if elapsed > timedelta(hours=30):
+        problems[key] = f"No daily native checks in over 30 hours. Last run: {daily['html_url']}."
+    elif daily["status"] != "completed":
+        if elapsed > timedelta(hours=3):
+            problems[key] = f"Daily native checks stalled: {daily['html_url']}."
+    elif status != "success":
+        problems[key] = f"Daily native checks ended with {status}: {daily['html_url']}."
+    elif age(daily) > timedelta(minutes=20):
+        if not report("Standalone Android", lambda: check_apk(daily["head_sha"])):
+            problems[key] = f"The rolling standalone APK is stale after {daily['html_url']}."
+
+
+def report_manual_release(workflow, runs, main_sha, args):
+    # Report only. The automatic repair worker must never retry a store upload.
+    runs = [run for run in runs if run["event"] == "workflow_dispatch"]
+    ios = workflow == "portal-apps.yml"
+    current = latest_run(runs, main_sha, PORTAL_INPUTS if ios else PLAY_INPUTS)
+    if not current:
+        return
+    destination = "TestFlight" if ios else "Google Play internal"
+    print(f"Manual {workflow}: {current['conclusion'] or current['status']} {current['html_url']}", flush=True)
+    if current["status"] != "completed" or age(current) < timedelta(minutes=3):
+        return
+    if ios:
+        upload = job(current, TESTFLIGHT_JOB)
+        if upload and upload["conclusion"] == "success":
+            report(destination, lambda: check_testflight(current, args.credentials))
+        return
+    if current["conclusion"] == "failure" and play_production_blocked(current):
+        print(f"Play internal publication blocked by pending production changes: {current['html_url']}", flush=True)
+    # A private AAB export does not replace the last published internal release.
+    try:
+        mode = "repair" if args.repair else "verify"
+        delivery = play_upload_evidence(runs, args.state / f"play-no-upload-{mode}.json")
+    except (OSError, subprocess.SubprocessError, ValueError, RuntimeError) as error:
+        print(f"{destination}: upload evidence unavailable ({type(error).__name__}).", flush=True)
+        return
+    if delivery and age(delivery) >= timedelta(minutes=3):
+        report(destination + " (last successful upload)", lambda: check_play(delivery, args.credentials))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workspace", type=Path, required=True, help="dedicated Git checkout")
@@ -493,15 +545,9 @@ def main():
         return
     main_sha, main_time = current_main()
     problems = {}
-    workflows = (
-        ("ci.yml", (), "CI/CD"),
-        ("scaling.yml", (), "Firestore CI"),
-        ("portal-apps.yml", PORTAL_INPUTS, "Portal apps CI"),
-        ("play-aab.yml", PLAY_INPUTS, "Play CI"),
-    )
-    for workflow, inputs, label in workflows:
+    for workflow, label in (("ci.yml", "CI/CD"), ("scaling.yml", "Firestore CI")):
         runs = workflow_runs(workflow)
-        current = latest_run(runs, main_sha, inputs)
+        current = latest_run(runs, main_sha, ())
         if current:
             key = f"{current['id']}-{current['run_attempt']}"
             status = current["conclusion"] or current["status"]
@@ -511,12 +557,6 @@ def main():
                 # Screenshot failures belong to the persistent queue. Keep
                 # ordinary CI failures eligible for the general repair worker.
                 problems[key] = f"{label} is {status}: {current['html_url']}."
-                if (workflow == "play-aab.yml" and args.repair and status == "failure"
-                        and not (args.state / "attempted" / key).exists()
-                        and play_production_blocked(current)):
-                    print(f"Play internal publication blocked by pending production changes: {current['html_url']}",
-                          flush=True)
-                    del problems[key]
                 if workflow == "ci.yml" and args.repair and current["status"] == "completed":
                     listing = github(f"actions/runs/{current['id']}/jobs", per_page=100)
                     if pending_replacement(current, listing, runs):
@@ -550,35 +590,10 @@ def main():
             else:
                 print("Production web: awaiting a verified deployment and the three-minute grace period.", flush=True)
 
-        if workflow == "portal-apps.yml":
-            apk_current = report("Standalone Android", lambda: check_apk(main_sha))
-            if not apk_current and current and current["conclusion"] == "success" and age(current) > timedelta(minutes=20):
-                problems[f"apk-{key}"] = f"The rolling standalone APK is stale after {current['html_url']}."
-        if workflow not in ("portal-apps.yml", "play-aab.yml"):
-            continue
-        destination = "TestFlight" if workflow == "portal-apps.yml" else "Google Play internal"
-        verifier = check_testflight if workflow == "portal-apps.yml" else check_play
-        delivery = current
-        if workflow == "play-aab.yml" and (not current or current["status"] == "completed"):
-            # Artifact-only runs provide native CI coverage but do not replace the internal release.
-            try:
-                mode = "repair" if args.repair else "verify"
-                delivery = play_upload_evidence(runs, args.state / f"play-no-upload-{mode}.json")
-            except (OSError, subprocess.SubprocessError, ValueError, RuntimeError) as error:
-                print(f"{destination}: upload evidence unavailable ({type(error).__name__}).", flush=True)
-                continue
-            if not delivery:
-                print(f"{destination}: no successful upload in recent runs.", flush=True)
-                continue
-            if not current or (delivery["id"], delivery["run_attempt"]) != (current["id"], current["run_attempt"]):
-                destination += " (last successful upload)"
-        if not delivery or delivery["status"] != "completed" or age(delivery) < timedelta(minutes=3):
-            print(f"{destination}: awaiting native CI completion and the three-minute grace period.", flush=True)
-            continue
-        if not report(destination, lambda: verifier(delivery, args.credentials)):
-            if delivery["conclusion"] == "success" and age(delivery) > timedelta(minutes=20):
-                delivery_key = f"{delivery['id']}-{delivery['run_attempt']}"
-                problems[f"delivery-{delivery_key}"] = f"{destination} failed live verification after {delivery['html_url']}."
+    portal_runs = workflow_runs("portal-apps.yml")
+    check_daily_native(portal_runs, problems)
+    report_manual_release("portal-apps.yml", portal_runs, main_sha, args)
+    report_manual_release("play-aab.yml", workflow_runs("play-aab.yml"), main_sha, args)
 
     if args.repair:
         repair(problems, args.workspace, args.state)

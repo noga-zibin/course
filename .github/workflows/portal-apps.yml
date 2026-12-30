@@ -1,7 +1,14 @@
 name: Portal apps
 on:
+  schedule:
+    - cron: '17 3 * * *'
+      timezone: America/New_York
   workflow_dispatch:
     inputs:
+      upload_testflight:
+        description: Sign and upload to TestFlight after simulator checks (ignored for public candidates)
+        type: boolean
+        default: false
       public_candidate:
         description: Export signed public IPA without tester updates or store upload
         type: boolean
@@ -20,31 +27,19 @@ on:
         required: true
         default: macos-26-intel
         options: [macos-26-intel]
-  push:
-    branches: [main]
-    paths:
-      - 'frontends/portal/**'
-      # Browser-only fixtures run in web CI and have no native build inputs.
-      - '!frontends/portal/e2e/**'
-      - '!frontends/portal/playwright*.ts'
-      - '.github/workflows/portal-apps.yml'
-      - 'tests/fixtures/declarative/svg-grid.json'
-      - 'tests/performance/**'
 
 # Only a reviewed immutable commit may receive the distribution signing context.
 env:
   PORTAL_SOURCE: ${{ inputs.frozen_dec23 && 'ee125daf65e632d4abc1f22855ebe3eb769e1593' || github.sha }}
 
 concurrency:
-  # Keep the active tester build and replace its pending successor on each push.
-  # An approved public IPA is tied to a specific run and must survive later pushes.
-  group: workflow-portal-apps:${{ inputs.public_candidate && github.run_id || github.ref }}
+  # A daily build must never displace a pending manual release.
+  group: workflow-portal-apps:${{ inputs.public_candidate && github.run_id || github.event_name }}:${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   shared-client:
     name: Shared portal checks
-    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[dispatch native]')
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -241,7 +236,7 @@ jobs:
   android-publish:
     name: Update rolling APK download
     needs: [android-portal, android-first-draw]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'schedule' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -435,7 +430,14 @@ jobs:
 
   ios-testflight:
     name: BuildPlay iOS (${{ inputs.public_candidate && 'public IPA' || 'TestFlight upload' }})
-    if: always() && ((inputs.frozen_public_archive_only != true && needs.ios-smoke.result == 'success') || (inputs.frozen_public_archive_only && inputs.frozen_dec23 && inputs.public_candidate && needs.shared-client.result == 'success' && !cancelled())) && (inputs.frozen_dec23 != true || inputs.public_candidate) && (github.event_name != 'push' || !contains(github.event.head_commit.message, '[no mobile upload]')) && vars.TESTFLIGHT_ENABLED == 'true' && vars.IOS_PORTAL_BUNDLE_ID != '' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: >-
+      !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      (inputs.public_candidate || inputs.upload_testflight) &&
+      vars.TESTFLIGHT_ENABLED == 'true' && vars.IOS_PORTAL_BUNDLE_ID != '' &&
+      (inputs.frozen_dec23 != true || inputs.public_candidate) &&
+      ((inputs.frozen_public_archive_only != true && needs.ios-smoke.result == 'success') ||
+       (inputs.frozen_public_archive_only && inputs.frozen_dec23 && inputs.public_candidate &&
+        needs.shared-client.result == 'success'))
     needs: [shared-client, ios-smoke]
     # Expo SDK 58's recommended Xcode 27.1 toolchain satisfies Apple's
     # iOS 27 SDK requirement for App Store Connect uploads from April 2027.
@@ -481,7 +483,7 @@ jobs:
         run: test -n "$IOS_GOOGLE_CLIENT_ID"
       - run: npm ci --prefer-offline --fetch-retries=4 --fetch-retry-maxtimeout=20000 --no-audit
       - name: Set the TestFlight update runtime
-        if: ${{ !inputs.public_candidate }}
+        if: inputs.upload_testflight && !inputs.public_candidate
         run: |
           runtime=$(python3 scripts/testflight-runtime.py)
           printf 'BUILDPLAY_TESTFLIGHT_RUNTIME=%s\n' "$runtime" >> "$GITHUB_ENV"
@@ -628,7 +630,7 @@ jobs:
           retention-days: 7
           if-no-files-found: error
       - name: Upload to TestFlight
-        if: ${{ !inputs.public_candidate }}
+        if: inputs.upload_testflight && !inputs.public_candidate
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -638,10 +640,10 @@ jobs:
           xcrun altool --upload-app --type ios --file "$ipa" \
             --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
       - name: Record the uploaded TestFlight runtime
-        if: ${{ !inputs.public_candidate }}
+        if: inputs.upload_testflight && !inputs.public_candidate
         run: printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/testflight-source.txt"
       - uses: actions/upload-artifact@v4
-        if: ${{ !inputs.public_candidate }}
+        if: inputs.upload_testflight && !inputs.public_candidate
         with:
           name: ${{ env.BUILDPLAY_TESTFLIGHT_RUNTIME }}
           path: ${{ runner.temp }}/testflight-source.txt
