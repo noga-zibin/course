@@ -914,6 +914,19 @@ class BuildAgent:
         instructions = "\n".join([ISOLATION, LEAD_CAPABILITIES, REPORT_INSTRUCTIONS, agent_text("shared/platform"), REVIEW,
                                   DELEGATED_REVIEW if delegated else EDIT_REVIEW + REPORT_REVIEW,
                                   CATALOG_GUIDANCE])
+        if "report" in context:
+            instructions += (
+                "\nFor feedback release checks, use the live BuildPlay website. Skip TestFlight, "
+                "native releases, device checks and CI polling. Do not direct the reporter to "
+                "perform those checks. Claim physical-device testing only with evidence that it "
+                "occurred. Compare the latest request with the scope and results of any earlier "
+                "verification. Treat a website revision readback and an interactive website "
+                "behavior check as separate evidence. If an actionable platform issue still "
+                "requires investigation or an applicable live behavior check, use the platform "
+                "proposal handoff and describe the outstanding check. If a specific answer "
+                "from the reporter is necessary to identify the issue, ask for it in this "
+                "conversation and explain why."
+            )
         if context.get("report", {}).get("reporter_can_reply") is False:
             instructions += (
                 "\nThere is no reporter reply channel. Use the available evidence without asking for clarification. "

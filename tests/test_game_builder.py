@@ -1908,6 +1908,8 @@ def test_review_knows_if_a_reporter_can_reply_without_diagnostics(monkeypatch, r
 
     def respond(instructions, prompt, **options):
         assert ("There is no reporter reply channel." in instructions) == read_only
+        assert "For feedback release checks, use the live BuildPlay website." in instructions
+        assert "Do not direct the reporter to perform those checks." in instructions
         assert json.loads(prompt)["report"] == ({"reporter_can_reply": False} if read_only else {})
         return json.dumps(dict(name="", outcome="answered", matches=[], message="Insufficient evidence."))
 
