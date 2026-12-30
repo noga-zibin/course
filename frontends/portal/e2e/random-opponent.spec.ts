@@ -19,6 +19,28 @@ async function captureRankedGameDetails(page:Page,info:TestInfo) {
   await page.screenshot({path:info.outputPath('random-opponent-community-and-leaderboard.png')});
 }
 
+async function startRandomOpponent(page:Page,info:TestInfo) {
+  const card=page.getByTestId('play-random');
+  const random=card.getByRole('button',{name:'Random opponent',exact:true});
+  await showFully(random);
+  // Keep the pending action visible until it has its own capture, even
+  // when the loopback server would return the opening board immediately.
+  let release!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  await page.route(url=>url.pathname==='/matches/random-opponent',async route=>{
+    await gate;
+    await route.continue();
+  },{times:1});
+  try {
+    const pending=card.getByRole('button',{name:'Finding a match…',exact:true});
+    await random.click().then(()=>expect(pending).toBeDisabled());
+    await expect(pending).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('random-opponent-finding.png')});
+  } finally {
+    release();
+  }
+}
+
 test('Random opponent plays and rematches in viewable matches', async ({page, request}, info) => {
   const first = await createUser(request, uniqueName('First player'));
   const second = await createUser(request, uniqueName('Second player'));
@@ -30,9 +52,7 @@ test('Random opponent plays and rematches in viewable matches', async ({page, re
   await captureRankedGameDetails(page,info);
   const waiting = page.waitForResponse(response =>
     response.request().method() === 'POST' && new URL(response.url()).pathname === '/matches/random-opponent');
-  const random=page.getByTestId('play-random').getByRole('button', {name:'Random opponent',exact:true});
-  await showFully(random);
-  await random.click();
+  await startRandomOpponent(page,info);
   const queued = await waiting;
   expect(queued.ok(), await queued.text()).toBeTruthy();
   const lobby = await queued.json();
@@ -125,9 +145,7 @@ test('practice leaves an existing random-opponent request waiting', async ({page
   await captureRankedGameDetails(page,info);
   const queued = page.waitForResponse(response =>
     response.request().method() === 'POST' && new URL(response.url()).pathname === '/matches/random-opponent');
-  const random = page.getByTestId('play-random').getByRole('button', {name: 'Random opponent', exact: true});
-  await showFully(random);
-  await random.click();
+  await startRandomOpponent(page,info);
   const response = await queued;
   expect(response.ok(), await response.text()).toBeTruthy();
   const lobby = await response.json();
@@ -185,9 +203,7 @@ test('multiplayer-only games omit private starts on the game page and on the ope
   await expect(page.getByTestId('play-computer')).toHaveCount(0);
   await expect(page.getByTestId('play-pass')).toHaveCount(0);
   await captureRankedGameDetails(page,info);
-  const random=page.getByTestId('play-random').getByRole('button', {name:'Random opponent',exact:true});
-  await showFully(random);
-  await random.click();
+  await startRandomOpponent(page,info);
   await expectTurnName(page,player.display_name);
   const stage=page.getByTestId('game-stage');
   const firstCell=stage.getByRole('button',{name:'Cell 1',exact:true});
