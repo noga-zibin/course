@@ -47,6 +47,16 @@ def url(run):
     return f"https://github.com/{REPO}/actions/runs/{run['id']}/attempts/{run['attempt']}"
 
 
+def earlier_web_evidence(queue):
+    # A blocked push can move to earlier_web after its native screenshots
+    # arrive but before the reviewer sees them. Keep both attempts listed.
+    for item in queue.get("earlier_web", []):
+        yield f"Additional web review {url(item)} {item['sha']}"
+        if diagnostic := item.get("benchmark"):
+            yield (f"Diagnostic screenshots for {item['id']}/{item['attempt']} "
+                   f"{url(diagnostic)} {diagnostic['sha']} (benchmark only, cannot verify deployment)")
+
+
 def gate_result(api, run, *, include_advisories=False):
     # A failed release can stop before creating the visual gate job.
     if run.get("post_release") and run["conclusion"] != "success":
@@ -480,7 +490,7 @@ def reviewer(folder, queue, workflow, workspace):
                  journal=folder / 'progress.md')
     if queue.get("earlier_web"):
         prompt += "\nAlso investigate differences in these earlier web runs, oldest first. Record each in the journal:\n"
-        prompt += "\n".join(url(item) + " " + item["sha"] for item in queue["earlier_web"])
+        prompt += "\n".join(earlier_web_evidence(queue))
     if "benchmark" in current:
         prompt += (
             f"\nThe current run is a diagnostic benchmark for blocked CI run {current['id']} "
@@ -572,8 +582,7 @@ def summary(root, queues):
             status = "Verifying" if q.get("check") else "Reviewing" if q.get("working") else "Pending"
             lines.append(f"{status} · latest screenshot review")
             lines.append(url(q["open"][0]))
-            for item in q.get("earlier_web", []):
-                lines.append("Additional web review " + url(item))
+            lines.extend(earlier_web_evidence(q))
             if "benchmark" in q["open"][0]:
                 lines.append("Diagnostic screenshots " + url(q["open"][0]["benchmark"]))
             if q.get("late_release"):

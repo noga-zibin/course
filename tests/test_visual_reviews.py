@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import subprocess
 from typing import Any, cast
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import pytest
 
@@ -308,6 +308,42 @@ def test_blocked_recheck_uses_matching_benchmark_only_as_evidence(review, tmp_pa
     assert q["last_check"]["run"] == review.record(deployment)
     assert q["last_check"]["result"] == "success"
     assert q["open"] and not q["history"]
+
+
+def test_superseded_push_keeps_its_diagnostic_in_the_review_list(review, tmp_path, monkeypatch):
+    blocked = run(1, "push", run_attempt=2)
+    q = pending(review, ready=False, source=blocked)
+    benchmark = run(2, "workflow_dispatch", "success", head_sha="b"*40,
+                    display_title="Screenshot benchmark " + blocked["head_sha"])
+    review.discover_benchmark(q, [blocked], [benchmark])
+    review.enqueue(q, run(3, "push", head_sha="c"*40))
+    latest = run(4, "push", head_sha="d"*40)
+    review.enqueue(q, latest)
+
+    checkout = tmp_path / "course"
+    checkout.mkdir()
+    monkeypatch.setattr(review, "require_reference", Mock())
+    monkeypatch.setattr(review, "agent_text", Mock(return_value=""))
+
+    def finish_batch(*, timeout):
+        result = dict(status="continue", bugs="", fixes="", open="inspect devices", revision=latest["head_sha"])
+        (tmp_path / "result.json").write_text(json.dumps(result))
+        return 0
+
+    worker = MagicMock()
+    worker.return_value.__enter__.return_value.wait.side_effect = finish_batch
+    monkeypatch.setattr(review.subprocess, "Popen", worker)
+    review.reviewer(tmp_path, q, review.GATE, checkout)
+    review.summary(tmp_path, {review.GATE: q})
+
+    original, following = q["earlier_web"]
+    diagnostic = original["benchmark"]
+    for text in (worker.call_args.args[0][-1], (tmp_path / "summary.md").read_text()):
+        assert text.index(review.url(original)) < text.index(review.url(diagnostic)) < text.index(review.url(following))
+        assert review.url(diagnostic) + " " + blocked["head_sha"] in text
+        assert benchmark["head_sha"] not in text
+    assert q["open"] == [review.record(latest)]
+    assert "check" not in q and not q["history"]
 
 
 def test_benchmark_cannot_supersede_verification_or_a_newer_push(review):
