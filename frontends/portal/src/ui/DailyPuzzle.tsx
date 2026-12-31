@@ -94,8 +94,13 @@ export function DailyPuzzleCard({gameId, height}: {gameId?:string; height?:numbe
   </Card>;
 }
 
+function PuzzleGamesButton() {
+  const {navigate} = useApp();
+  return <Button compact secondary testID="puzzle-games" onPress={() => navigate('games')}>{copyText('Games')}</Button>;
+}
+
 export function PuzzlePage({path}: {path: string}) {
-  const {p, navigate} = useApp();
+  const {p} = useApp();
   const [attempt, restart] = React.useReducer((n: number) => n+1, 0);
   const [data, setData] = useState<{puzzle: Puzzle; game: Game}>();
   const [error, setError] = useState('');
@@ -112,11 +117,12 @@ export function PuzzlePage({path}: {path: string}) {
     })().catch(reason => {if (live) setError(reason.message || String(reason));});
     return () => {live = false;};
   }, [p.baseUrl, p.accountGeneration, path, revision]);
+  if (data) return <PuzzleBoard key={attempt} {...data} restart={restart}/>;
   return <>
-    {data ? <PuzzleBoard key={attempt} {...data} restart={restart}/> : error
+    {error
       ? <Card><Notice error>{error}</Notice><Button onPress={refresh}>{copyText('Retry')}</Button></Card>
       : <Copy muted>{copyText('Loading puzzle…')}</Copy>}
-    <Row><Button compact secondary onPress={() => navigate('games')}>{copyText('Games')}</Button></Row>
+    <Row><PuzzleGamesButton/></Row>
   </>;
 }
 
@@ -156,6 +162,7 @@ function PuzzleBoard({puzzle, game, restart}: {puzzle:Puzzle; game:Game; restart
       <Row>
         <Button compact secondary={!current.result} onPress={restart}>{copyText('Try again')}</Button>
         <SharePuzzle card={puzzle} solved={solved ? current.moves : undefined}/>
+        <PuzzleGamesButton/>
       </Row>
     </Card>
     {error ? <Notice error>{error}</Notice> : null}

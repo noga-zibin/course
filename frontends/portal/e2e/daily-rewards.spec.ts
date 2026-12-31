@@ -247,6 +247,8 @@ test('a dated puzzle opens on the real board without a login and can be retried'
   await teaser.click().then(()=>expect(cells.first()).toBeEnabled());
   await expect(page).toHaveURL(new RegExp(card.path+'$'));
   await expect(page.getByTestId('share-puzzle')).toBeVisible();
+  const games=page.getByTestId('puzzle-games');
+  await expect(games).toBeInViewport({ratio:1});
   await expect(cells.first()).toBeEnabled();
   const count=await cells.count();
   const board=page.locator('body');
@@ -275,5 +277,6 @@ test('a dated puzzle opens on the real board without a login and can be retried'
   await page.getByRole('button',{name:'Try again',exact:true}).click().then(restored);
   await page.screenshot({path:info.outputPath('puzzle-restarted.png')});
   await page.reload().then(restored);
+  await expect(games).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('puzzle-reloaded.png')});
 });
