@@ -8581,6 +8581,7 @@ class GamePlatform:
             return
         humans = [seat for seat in match.seats if seat.kind == "human" and seat.user_id]
         winners = set(core_rewards.winner_seat_indices(match))
+        staked = bool(match.bet_per_player)
         now = self._clock()
         today = core_rewards.day_ny(now)
         for seat in humans:
@@ -8630,17 +8631,13 @@ class GamePlatform:
             if won:
                 earned += self._reward_or_defer(
                     user, core_rewards.WIN_REWARD_TOKENS, reason="match_win",
-                    source=f"match:{match.id}", match_id=match.id, staked=bool(match.bet_per_player))
+                    source=f"match:{match.id}", match_id=match.id, staked=staked)
                 user = self._store.get_user(user.id) or user
-            self._advance_challenges(user, match=match, won=won, today=today, staked=bool(match.bet_per_player))
-            user = self._store.get_user(user.id) or user
-            earned += self._last_challenge_earnings
+            earned += self._advance_challenges(user, match=match, won=won, today=today, staked=staked)
             stats = replace(stats, tokens_earned=stats.tokens_earned + earned)
             self._store.put_player_stats(leaderboards.accrue(
                 stats, now, wins=int(won), draws=int(not winners),
                 losses=int(bool(winners) and not won), tokens=earned))
-
-    _last_challenge_earnings: int = 0
 
     def _reward_or_defer(
         self, user: User, amount: int, *, reason: TokenMovementReason,
@@ -8663,8 +8660,9 @@ class GamePlatform:
 
     def _advance_challenges(
         self, user: User, *, match: Match, won: bool, today: str, staked: bool,
-    ) -> None:
-        self._last_challenge_earnings = 0
+    ) -> int:
+        """Update this player's progress and return only newly minted challenge tokens."""
+        minted = 0
         for definition in core_rewards.CHALLENGES:
             progress_id = f"{user.id}|{today}|{definition.id}"
             progress = self._store.get_daily_challenge_progress(progress_id) or DailyChallengeProgress(
@@ -8683,7 +8681,7 @@ class GamePlatform:
             rewarded = progress.rewarded
             if completed and not rewarded:
                 current = self._store.get_user(user.id) or user
-                self._last_challenge_earnings += self._reward_or_defer(
+                minted += self._reward_or_defer(
                     current, definition.reward, reason="challenge_reward",
                     source=f"challenge:{today}:{definition.id}:{user.id}",
                     match_id=match.id, staked=staked)
@@ -8691,6 +8689,7 @@ class GamePlatform:
             self._store.put_daily_challenge_progress(replace(
                 progress, progress=value, games_seen=games_seen,
                 completed=completed, rewarded=rewarded))
+        return minted
 
     def _global_standings(self, period: str, start: str, metric: str):
         # Continue past blocked or retired profiles until 20 visible places are filled.

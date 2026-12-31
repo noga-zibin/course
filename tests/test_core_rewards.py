@@ -105,6 +105,7 @@ def test_staked_match_accrues_stats_but_mints_nothing():
     assert store.get_user(alice.id).token_balance == 0
     # Win 5 plus challenge 5 are deferred, not minted.
     assert store.get_user(alice.id).unminted_reward_tokens == 10
+    assert not platform.leaderboard(metric="tokens")["entries"]
 
 
 def test_guest_rewards_backfill_on_verification():
@@ -154,6 +155,10 @@ def test_streak_spans_new_york_days_and_completes_keep_streak():
     assert panel["streak"]["count"] == 2
     keep = next(c for c in panel["challenges"] if c["id"] == "keep-streak")
     assert keep["completed"] is True
+    # Both players earn the streak reward. Only Alice earns the two wins and daily win challenges.
+    for period in ("all", "monthly", "weekly"):
+        entries = platform.leaderboard(period=period, metric="tokens")["entries"]
+        assert [(row["user_id"], row["tokens_earned"]) for row in entries] == [(alice.id, 25), (bob.id, 5)]
 
 
 def test_single_human_match_is_not_competitive():
