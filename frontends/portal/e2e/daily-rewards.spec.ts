@@ -248,9 +248,8 @@ test('a dated puzzle opens on the real board without a login and can be retried'
   await expect(page).toHaveURL(new RegExp(card.path+'$'));
   const details=page.getByTestId('match-details-button');
   await details.click();
-  await expect(page.getByTestId('share-puzzle')).toBeVisible();
-  const games=page.getByTestId('puzzle-games');
-  await expect(games).toBeInViewport({ratio:1});
+  await expect(page.getByTestId('share-puzzle')).toBeInViewport({ratio:1});
+  await expect(page.getByRole('button',{name:'Games',exact:true})).toHaveCount(0);
   await page.getByRole('button',{name:'Close dialog'}).click();
   await expect(page.getByTestId('history-previous')).toBeDisabled();
   await expect(cells.first()).toBeEnabled();
@@ -321,7 +320,7 @@ test('puzzle archive and bulb advance a verified line one decision at a time',as
   });
   try{
     await page.goto(card.path).then(()=>expect(page.getByText('Loading puzzle…',{exact:true})).toBeVisible());
-    await expect(page.getByTestId('puzzle-games')).toBeInViewport({ratio:1});
+    await expect(page.getByRole('button',{name:'Games',exact:true})).toHaveCount(0);
     await page.screenshot({path:info.outputPath('puzzle-loading.png')});
   }finally{release();}
 

@@ -152,11 +152,6 @@ function PuzzleArchive({puzzle, close}: {puzzle:Puzzle; close:()=>void}) {
   </Card>;
 }
 
-function PuzzleGamesButton() {
-  const {navigate} = useApp();
-  return <Button compact secondary testID="puzzle-games" onPress={() => navigate('games')}>{copyText('Games')}</Button>;
-}
-
 type PuzzleChrome = {setDock:(dock:PuzzleDock|undefined)=>void; menuOpen:boolean};
 
 export function PuzzlePage({path, ...chrome}: {path: string} & PuzzleChrome) {
@@ -178,11 +173,10 @@ export function PuzzlePage({path, ...chrome}: {path: string} & PuzzleChrome) {
     return () => {live = false;};
   }, [p.baseUrl, p.accountGeneration, path, revision]);
   if (data) return <PuzzleBoard key={attempt} {...data} restart={restart} {...chrome}/>;
-  return <View style={{padding:14, gap:10}}>
+  return <View style={{padding:14}}>
     {error
       ? <Card><Notice error>{error}</Notice><Button onPress={refresh}>{copyText('Retry')}</Button></Card>
       : <Copy muted>{copyText('Loading puzzle…')}</Copy>}
-    <Row><PuzzleGamesButton/></Row>
   </View>;
 }
 
@@ -312,7 +306,6 @@ function PuzzleBoard({puzzle, game, restart, setDock, menuOpen}: {puzzle:Puzzle;
           <Button compact secondary testID="previous-puzzles" onPress={()=>setPanel('archive')}>{copyText('Previous puzzles')}</Button>
           <Button compact secondary onPress={restart}>{copyText('Try again')}</Button>
           <SharePuzzle card={puzzle} solved={solved ? current.moves : undefined}/>
-          <PuzzleGamesButton/>
         </Row>
       </View>}
     </Dialog>
