@@ -176,6 +176,9 @@ class AllData:
     game_test_seeds: list[GameTestSeeds] = ()
 
 
+BUNDLED_GAME_ID = "bundled-tictactoe"
+
+
 class PlatformError(Exception):
     pass
 
@@ -4135,7 +4138,7 @@ class GamePlatform:
             version = snapshot.get("game_version")
             if not isinstance(game_id, str) or type(version) is not int:
                 raise InvalidRequestError("game_id and game_version are required")
-            bundled = game_id == "bundled-tictactoe" and version in (1, 2, 3, 4)
+            bundled = game_id == BUNDLED_GAME_ID and version in (1, 2, 3, 4)
             if bundled:
                 self._ensure_bundled_game(version)
             game = self._store.get_game_version(game_id, version)
@@ -4243,7 +4246,7 @@ class GamePlatform:
 
     def _ensure_bundled_game(self, version: int) -> None:
         """Retain the exact trusted rules shipped in every app, once per store."""
-        game_id = "bundled-tictactoe"
+        game_id = BUNDLED_GAME_ID
         if self._store.get_game_version(game_id, version) is not None:
             return
         current = self._store.get_game(game_id)

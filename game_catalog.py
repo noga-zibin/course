@@ -113,6 +113,10 @@ class GameCatalog:
         )
 
     @cached_property
+    def games_by_code(self) -> dict[str, Game]:
+        return {game.game_code: game for game in self.games.values() if game.game_code}
+
+    @cached_property
     def _ids_by_creation(self) -> tuple[str, ...]:
         return tuple(sorted(
             self.games,

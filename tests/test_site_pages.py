@@ -103,3 +103,70 @@ def test_game_directory_keeps_hidden_search_terms_out_of_display_copy():
                 hidden_alternative_names=("Former Name", "Earlier (X)"),
                 description="Former Name and Earlier (X). Former Names stay unchanged.")
     assert public_game_text(game, game.description) == "Current title and Current title. Former Names stay unchanged."
+
+
+def test_sitemap_tracks_public_games_and_canonical_links(api):
+    from xml.etree import ElementTree
+
+    base = "https://play.example.org"
+    api.client.app.state.public_base_url = base + "/"
+    owner = api.new_user("Player")
+    game = api.new_game(owner=owner)
+    path = "/game/amber"
+    robots = api.client.get("/robots.txt")
+    assert robots.headers["content-type"].startswith("text/plain")
+    assert "Allow: /" in robots.text and f"Sitemap: {base}/sitemap.xml" in robots.text
+
+    def urls():
+        response = api.client.get("/sitemap.xml", headers={"Accept": "text/html"})
+        assert response.headers["content-type"].startswith("application/xml")
+        root = ElementTree.fromstring(response.content)
+        return [node.text for node in root.findall(".//{http://www.sitemaps.org/schemas/sitemap/0.9}loc")]
+
+    assert sorted(urls()) == sorted(base + page for page in (
+        "/", "/game-index", "/terms", "/privacy", "/child-safety", "/support", "/delete-account", path))
+    assert f'href="{base}{path}"' in api.client.get("/game-index").text
+    redirect = api.client.get(f"/game/{game}?campaign=visit", follow_redirects=False)
+    assert redirect.status_code == 308 and redirect.headers["location"] == path + "?campaign=visit"
+    for url in ["/robots.txt", "/sitemap.xml", path]:
+        assert api.client.head(url).status_code == 200
+    for url in ["/portal", "/user/abcd", "/invite/example", "/match/abcd", f"/games/{game}"]:
+        assert api.client.get(url).headers["x-robots-tag"] == "noindex"
+    assert api.client.get("/game/does-not-exist").status_code == 404
+    api.platform.unpublish_game(game_id=game)
+    assert base + path not in urls()
+    for url in [path, "/game/" + game]:
+        assert api.client.get(url).status_code == 404
+
+
+def test_game_page_includes_safe_visible_content_and_translated_alternates(api):
+    import json
+    import re
+    from dataclasses import replace
+    from unittest.mock import patch
+
+    game_id = api.new_game(owner=api.new_user("Player"), allowed_player_counts=(2, 4))
+    original = api.platform.get_game(game_id)
+    game = replace(original, description='Former Name & </script><script>alert(1)</script>',
+                   hidden_alternative_names=("Former Name",), import_package={
+                       "declarative_ui": {}, "rules_text": "Capture the <flag> in Former Name.",
+                       "translations": {"es": {"display_name": "Ejemplo", "short_description": "Dos equipos.",
+                                               "game_logic_rules": "Captura la bandera."}},
+                       "private": "must-never-be-output",
+                   })
+    with patch.object(api.platform, "get_game", return_value=game):
+        page = api.client.get("/game/amber?utm_source=example")
+        spanish = api.client.get("/game/amber?lang=es-MX")
+    assert page.status_code == 200 and "x-robots-tag" not in page.headers
+    assert page.text.count("<title>") == 1 and "<title>Play Amber Online | BuildPlay</title>" in page.text
+    assert '<link rel="canonical" href="https://buildplay.fun/game/amber">' in page.text
+    assert '<h1>Amber</h1>' in page.text and 'id="root"' in page.text
+    assert "Players · 2, 4" in page.text and "Capture the &lt;flag&gt; in Amber." in page.text
+    for private in ["Former Name", "must-never-be-output", "<script>alert(1)", "utm_source"]:
+        assert private not in page.text
+    data = re.search(r'<script type="application/ld\+json">(.*?)</script>', page.text)
+    assert data and json.loads(data.group(1))["description"].startswith("Amber & </script>")
+    assert 'hreflang="es" href="https://buildplay.fun/game/amber?lang=es"' in page.text
+    assert '<link rel="canonical" href="https://buildplay.fun/game/amber?lang=es">' in spanish.text
+    assert spanish.headers["content-language"] == "es" and "<h1>Ejemplo</h1>" in spanish.text
+    assert "Captura la bandera." in spanish.text

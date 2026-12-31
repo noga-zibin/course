@@ -1091,26 +1091,35 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
     </PlayerInteractions>
   </Context.Provider>;
 }
-// The public homepage is server HTML alongside #root. PortalApp normally
-// restores the login and handles legacy links, but isn't mounted here.
+// The public homepage and game pages are server HTML alongside #root.
+// Keep them readable until a saved session is restored or the visitor chooses Play.
 export function usePublicHome(browser:Window|null,sessionRequired:boolean,p:ReturnType<typeof usePortal>){
   const home=browser?.document.getElementById('buildplay-home');
   const [,refreshLocation]=useState(0);
-  const showHome=!!home&&!!browser&&sessionRequired&&browser.location.pathname==='/'&&!browser.location.hash
-    &&playerLink(browser.location.href,browser.location.origin)?.kind==='screen';
+  const gamePath=home?.dataset?.gamePath;
+  // The player replaces #play with the canonical game URL as it loads. Keep
+  // the login dialog mounted through that change and until login completes.
+  const [started,setStarted]=useState(()=>!!gamePath&&!!browser?.location.hash);
+  const showHome=!!home&&!!browser&&sessionRequired&&!browser.location.hash&&(
+    gamePath ? !started&&browser.location.pathname===gamePath :
+    browser.location.pathname==='/'&&playerLink(browser.location.href,browser.location.origin)?.kind==='screen'
+  );
   useLayoutEffect(()=>{if(home)home.hidden=!showHome;},[home,showHome]);
   useEffect(()=>{
     if(!browser||!showHome)return;
     // The store shares this bootstrap with PortalApp when a saved login is found.
     if(!p.ready)void p.actions.bootstrap(undefined,false,browser.location.href).catch(()=>{});
-    const navigate=()=>refreshLocation(value=>value+1);
+    const navigate=()=>{
+      if(gamePath&&browser.location.hash)setStarted(true);
+      refreshLocation(value=>value+1);
+    };
     browser.addEventListener('hashchange',navigate);
     browser.addEventListener('popstate',navigate);
     return()=>{
       browser.removeEventListener('hashchange',navigate);
       browser.removeEventListener('popstate',navigate);
     };
-  },[browser,showHome,p.ready,p.actions]);
+  },[browser,gamePath,showHome,p.ready,p.actions]);
   return showHome;
 }
 

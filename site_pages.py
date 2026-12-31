@@ -60,6 +60,13 @@ class SitePagesMiddleware:
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
                 status = message["status"]
+                # Let crawlers see the directive, including on shared chat,
+                # match, sign-in and invitation links. Covers remain crawlable.
+                if (headers.get("content-type", "").startswith("application/json")
+                        or scope["path"].startswith(("/auth/", "/user/", "/match/", "/invite/", "/i/", "/admin/"))
+                        or scope["path"] in {"/portal", "/static/app/", "/static/app/index.html",
+                                             "/static/portal.html", "/static/welcome.html"}):
+                    headers["X-Robots-Tag"] = "noindex"
                 inject = (headers.get("content-type", "").lower().startswith("text/html")
                           and (status == 200 or status >= 400)
                           and not headers.get("content-encoding"))

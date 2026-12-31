@@ -32,7 +32,9 @@ def test_root_includes_public_homepage_before_the_player_starts(api: Api) -> Non
     assert response.status_code == 200
     assert 'id="root"' in response.text
     assert "/static/app/_expo/static/js/web/" in response.text
-    assert "<title>BuildPlay</title>" in response.text
+    assert "<title>BuildPlay – Play Board and Card Games Online with Friends</title>" in response.text
+    assert '<link rel="canonical" href="https://buildplay.fun/">' in response.text
+    assert '"@type": "WebSite"' in response.text
     assert "<h1>BuildPlay</h1>" in response.text
     assert ("BuildPlay is an online multiplayer gaming platform that allows users to play "
             "board games, card games and other games with friends through a browser or "

@@ -39,7 +39,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, StrictBool, TypeAd
 from game_platform.invariants import InvariantRequest, InvariantReport, check_invariants
 from game_platform.game_codes import is_valid_game_code
 from game_platform import i18n, match_board_preview, observability, portal_analytics, ratings, refresh_versions
-from game_platform import web_funnel
+from game_platform import public_pages, web_funnel
 from game_platform.resource_events import limit_hit
 from game_platform.request_limits import GameValidationRate, RequestLimits
 from game_platform.cosmetics import public_appearance
@@ -138,6 +138,7 @@ from game_platform.schemas import (
     GameRatingsOut,
 )
 from game_platform.service import (
+    BUNDLED_GAME_ID,
     CAMPAIGN_EXPERIMENT_ID,
     VERIFICATION_MAX_STARTS_PER_HOUR_TOTAL,
     VERIFICATION_TTL_SECONDS,
@@ -3281,8 +3282,36 @@ def remove_github_profile_locations(
     return {"checked": checked, "updated": updated, "next_cursor": next_cursor}
 
 
+def _site_origin(request: Request) -> str:
+    # Keep canonical URLs independent of incoming Host and proxy headers.
+    return request.app.state.public_base_url.rstrip("/") or "https://buildplay.fun"
+
+
+@debug_router.api_route("/robots.txt", methods=["GET", "HEAD"], include_in_schema=False)
+def robots(request: Request) -> Response:
+    return Response(f"User-agent: *\nAllow: /\nSitemap: {_site_origin(request)}/sitemap.xml\n",
+                    media_type="text/plain")
+
+
+@debug_router.api_route("/sitemap.xml", methods=["GET", "HEAD"], include_in_schema=False)
+def sitemap(request: Request, platform: Platform) -> Response:
+    return Response(public_pages.sitemap(_site_origin(request), platform.game_catalog()),
+                    media_type="application/xml", headers={"Cache-Control": "no-cache"})
+
+
+def _public_player_page(locale: str, head: str, content: str) -> HTMLResponse:
+    shell = (_STATIC_DIR / "app/index.html").read_text(encoding="utf-8")
+    shell = shell.replace('<html lang="en">', f'<html lang="{locale}">', 1)
+    shell = shell.replace("<title>BuildPlay</title>", head, 1)
+    shell = shell.replace("</head>", '<link rel="stylesheet" href="/static/home.css?v=2"></head>', 1)
+    shell = re.sub(r"<noscript>.*?</noscript>", "", shell, count=1, flags=re.S)
+    return HTMLResponse(shell.replace("<body>", "<body>" + content, 1), headers={
+        "Content-Language": locale, "Vary": "Accept-Language, X-User-Id", "Cache-Control": "no-cache",
+    })
+
+
 @debug_router.api_route("/", methods=["GET", "HEAD"])
-def index(request: Request) -> HTMLResponse:
+def index(request: Request, platform: Platform) -> HTMLResponse:
     """Keep public information outside the React root while the player restores its session."""
     locale = _page_locale(request)
     direction = i18n.get_locale(locale).direction
@@ -3291,6 +3320,13 @@ def index(request: Request) -> HTMLResponse:
 
     def text(key: str) -> str:
         return html.escape(i18n.translate(key, locale))
+
+    catalog = platform.game_catalog()
+    popular = catalog.popular_ids(now=platform.now())[:6]
+    featured = ""
+    if popular:
+        featured = (f'<section><h2>{text("ui.games.category.popular")}</h2>'
+                    f'<nav>{public_pages.game_links(catalog, popular)}</nav></section>')
 
     home = f"""<main id="buildplay-home" lang="{locale}" dir="{direction}">
   <div class="home-content">
@@ -3303,6 +3339,7 @@ def index(request: Request) -> HTMLResponse:
       <a class="play" href="/portal">{text("ui.home.play")}</a>
       <a href="/game-index{language}">{text("ui.home.browse")}</a>
     </nav>
+    {featured}
     <section>
       <h2>{text("ui.home.data")}</h2>
       <p>{text("ui.home.identity")}</p>
@@ -3316,12 +3353,12 @@ def index(request: Request) -> HTMLResponse:
     </footer>
   </div>
 </main>"""
-    shell = (_STATIC_DIR / "app/index.html").read_text(encoding="utf-8")
-    shell = shell.replace("</head>", '<link rel="stylesheet" href="/static/home.css?v=1"></head>', 1)
-    shell = re.sub(r"<noscript>.*?</noscript>", "", shell, count=1, flags=re.S)
-    return HTMLResponse(shell.replace("<body>", "<body>" + home, 1), headers={
-        "Content-Language": locale, "Vary": "Accept-Language, X-User-Id", "Cache-Control": "no-cache",
-    })
+    base = _site_origin(request)
+    title = ("BuildPlay – Play Board and Card Games Online with Friends" if locale == "en"
+             else "BuildPlay · " + i18n.translate("ui.home.browse", locale))
+    head = public_pages.metadata(base + "/", title, i18n.translate("ui.home.purpose", locale),
+                                 image=base + _PORTAL_LINK_ICON, schema={"@type": "WebSite", "name": "BuildPlay"})
+    return _public_player_page(locale, head, home)
 
 
 @debug_router.get("/portal")
@@ -3359,17 +3396,28 @@ def current_portal_entry() -> FileResponse:
 def game_page(game_id: str, request: Request, platform: Platform) -> Response:
     if re.fullmatch(r"[A-Za-z0-9_-]{1,128}", game_id) is None:
         raise HTTPException(404, "game not found")
-    if re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", game_id):
-        try:
-            game = platform.get_game(game_id, include_code=False)
-        except NotFoundError:
-            game = None
-        if game and not game.deleted and game.game_code and game.game_code != game_id:
-            path = "/game/" + quote(game.game_code, safe="")
-            if request.url.query:
-                path += "?" + request.url.query
-            return RedirectResponse(path, status_code=308)
-    return FileResponse(_STATIC_DIR / "app/index.html", headers={"Cache-Control": "no-store"})
+    catalog = platform.game_catalog()
+    entry = catalog.games_by_code.get(game_id) or catalog.games.get(game_id)
+    if entry is None:
+        # The offline starter works before the first match has placed it in storage.
+        if game_id == BUNDLED_GAME_ID:
+            return FileResponse(_STATIC_DIR / "app/index.html",
+                                headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"})
+        raise HTTPException(404, "game not found")
+    if entry.game_code and entry.game_code != game_id:
+        path = public_pages.game_path(entry)
+        if request.url.query:
+            path += "?" + request.url.query
+        return RedirectResponse(path, status_code=308)
+
+    # The small catalog omits translations and rules. Read only this game's header.
+    game = platform.get_game(entry.id, include_code=False)
+    if game.deleted:
+        raise HTTPException(404, "game not found")
+    locale, head, content = public_pages.game_document(
+        _site_origin(request), game, catalog, i18n.normalize_locale(request.query_params.get("lang")),
+    )
+    return _public_player_page(locale, head, content)
 
 
 _PORTAL_LINK_ICON = "/static/portal-icon-512.png"
@@ -3543,14 +3591,23 @@ def player_information(request: Request, platform: Platform) -> HTMLResponse:
         return html.escape(i18n.translate("ui.public." + key, locale))
 
     title = text(heading)
+    base = _site_origin(request)
+    page_title = "BuildPlay · " + i18n.translate("ui.public." + heading, locale)
     body = "".join(f"<p>{text(key)}</p>" for key in paragraphs)
     if page == "game-index":
         catalog = platform.game_catalog()
+        description = i18n.translate("ui.home.purpose", locale)
+        if locale == "en":
+            page_title = "Online Board and Card Games – Game Directory | BuildPlay"
+            description = (f"Browse {len(catalog.games)} games on BuildPlay. Find a game, read the rules, "
+                           "and play online in your browser.")
+        language = "" if locale == "en" else "?lang=" + locale
         for game in sorted(catalog.games.values(), key=lambda item: item.name.casefold()):
-            link = "https://buildplay.fun/game/" + quote(game.game_code or game.id, safe="")
+            link = html.escape(base + public_pages.game_path(game) + language)
             body += (f'<article dir="auto"><h2><a href="{link}">{html.escape(game.name)}</a></h2>'
                      f'<p>{html.escape(public_game_text(game, game.description))}</p><small>v{game.version}</small></article>')
     else:
+        description = i18n.translate("ui.public." + paragraphs[0], locale)
         body += (f'<h2>{text("report")}</h2><p>{text("instructions")}</p>'
                  '<a dir="ltr" href="mailto:admin@buildplay.fun">admin@buildplay.fun</a>')
     links = {path: values[0] for path, values in _PUBLIC_PAGES.items()}
@@ -3560,7 +3617,7 @@ def player_information(request: Request, platform: Platform) -> HTMLResponse:
     return HTMLResponse(f"""<!doctype html>
 <html lang="{locale}" dir="{direction}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>BuildPlay · {title}</title>
+{public_pages.metadata(base + "/" + page, page_title, description)}
 <style>
 body{{margin:3rem auto;padding:0 1.2rem;max-width:42rem;font:18px/1.6 system-ui;
 background:#10141f;color:#eef0f5;overflow-wrap:anywhere}}

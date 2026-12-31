@@ -38,3 +38,23 @@
 #buildplay-home .play:hover { background: #dbff73; }
 #buildplay-home a:focus-visible { outline: 3px solid white; outline-offset: 4px; }
 #buildplay-home section { margin: 2rem 0 1rem; border-block: 1px solid #3b495e; padding: 1.5rem 0 .5rem; }
+
+#buildplay-home[data-game-path] { overflow-wrap: anywhere; }
+#buildplay-home[data-game-path] header {
+  margin: clamp(1.5rem, 5vw, 3rem) 0;
+  gap: 1.5rem;
+}
+#buildplay-home[data-game-path] header div { flex: 1 1 15rem; }
+#buildplay-home .game-cover {
+  width: clamp(7rem, 26vw, 12rem);
+  aspect-ratio: 1;
+  object-fit: contain;
+  border-radius: 12%;
+}
+#buildplay-home[data-game-path] .play {
+  display: inline-block;
+  text-align: center;
+  min-width: 6rem;
+}
+#buildplay-home .rules { white-space: pre-line; }
+#buildplay-home[data-game-path] footer { margin-top: 2rem; border-top: 1px solid #3b495e; }
