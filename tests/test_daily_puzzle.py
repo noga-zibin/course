@@ -222,7 +222,7 @@ def test_editorial_archive_rotation_and_one_hint_per_decision(api: Api):
     jobs = api.ok("GET", requests)["items"]
     assert len(jobs) == 1 and jobs[0]["id"] == game and jobs[0]["batch"] == 1
     publish = f"/admin/puzzles/{game}/{start['version']}/"
-    entries = [
+    entries: list[dict] = [
         dict(title=f"Position {i}", solution=[move] * (start["limit"] * 2 - 1),
              puzzle=dict(start, state={**start["state"], "marker": i}, view={**start["view"], "marker": i}))
         for i in range(30)]
@@ -247,6 +247,7 @@ def test_editorial_archive_rotation_and_one_hint_per_decision(api: Api):
         api.ok("POST", path + "/play", json={"moves":[move]})
     assert api.ok("GET", requests)["items"][0]["batch"] == 2
     assert api.ok("GET", today, params=params) == position
+    assert api.request("POST", publish+"2", json=entries).status_code == 409
     for entry in entries:
         entry["puzzle"]["view"]["marker"] += 30
         entry["puzzle"]["state"]["marker"] += 30

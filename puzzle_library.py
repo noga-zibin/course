@@ -20,7 +20,7 @@ FIRST = 3
 Row = dict[str, Any]
 
 
-def _transaction(platform: GamePlatform, fn: Callable):
+def _transaction(platform: GamePlatform, fn: Callable) -> Any:
     if getattr(platform._store, "scalable", False):
         from game_platform.query_store import retry_transaction
         return retry_transaction(platform._store, fn)
@@ -51,6 +51,7 @@ def promotion(platform: GamePlatform, game_id: str, day: str) -> Row | None:
 
 def archive(platform: GamePlatform, game_id: str, batch: int | None) -> Row:
     platform.get_game(game_id, include_code=False)
+
     def read():
         book = _book(platform, game_id)
         number = book["batch"] if batch is None else batch
@@ -129,9 +130,18 @@ def requests(platform: GamePlatform, cursor: str | None) -> Row:
     def read():
         page = platform._store.page_analytics("puzzle_books", filters=(("requested", "==", True),),
                                               limit=50, cursor=cursor)
-        return {"items": [{"id": row["id"], "batch": row["batch"] + 1, "at": row["requested_at"]}
+        return {"items": [{"id": row["id"], "batch": row["batch"] + 1, "at": row["requested_at"],
+                           "exclude": row.get("fingerprints", [])}
                           for row in page.items], "next_cursor": page.next_cursor}
     return platform._plain_read(read)
+
+
+def fingerprint(view: Any) -> str:
+    if isinstance(view, dict):
+        view = {key: value for key, value in view.items()
+                if not any(word in key.lower() for word in ("history", "last", "log", "seed", "prompt",
+                                                              "message", "random", "timestamp", "move_count"))}
+    return hashlib.sha256(json.dumps(view, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 def publish(platform: GamePlatform, game: Game, batch: int, entries: list[Row]) -> Row:
@@ -164,7 +174,7 @@ def publish(platform: GamePlatform, game: Game, batch: int, entries: list[Row]) 
                         not 0 <= int(k) - p["index"] < len(line) or line[int(k)-p["index"]] != r["move"]
                         for k, r in replies.items())):
                 raise ValueError
-            key = hashlib.sha256(json.dumps(p["view"], sort_keys=True).encode()).hexdigest()
+            key = fingerprint(p["view"])
             if key in fingerprints:
                 raise ValueError
             fingerprints.add(key)
@@ -192,12 +202,14 @@ def publish(platform: GamePlatform, game: Game, batch: int, entries: list[Row]) 
             return {"batch": batch, "count": SIZE}
         if book["batch"] + 1 != batch or (book["batch"] and not book["requested"]):
             raise ConflictError("Puzzle edition is stale or still in use")
+        if fingerprints.intersection(book.get("fingerprints", [])):
+            raise ConflictError("Previous edition contains one of these boards")
         store = platform._store
         for identity, row in records:
             store.put_analytics("puzzle_positions", identity, row)
         store.put_analytics("puzzle_positions", f"{game.id}/archive/{batch}", {"cards": cards})
         store.put_analytics("puzzle_books", game.id, dict(batch=batch, released=today.isoformat(),
-                            cards=cards, used=[], requested=False, digest=digest))
+                            cards=cards, used=[], requested=False, digest=digest, fingerprints=sorted(fingerprints)))
         return {"batch": batch, "count": SIZE}
 
     return _transaction(platform, commit)
