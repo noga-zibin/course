@@ -567,7 +567,10 @@ class InMemoryStore:
         store._leaderboards = {game: list(rows) for game, rows in snapshot.leaderboards.items()}
         store._weekly_players = dict(snapshot.weekly_players)
         legacy = any(row.weekly is None and row.monthly is None for row in snapshot.player_stats)
-        history = leaderboards.backfill(snapshot.matches, snapshot.token_movements) if legacy else {}
+        history = leaderboards.backfill(
+            ((match, store.get_analytics("funnel_events", "completed:" + match.id)) for match in snapshot.matches),
+            snapshot.token_movements,
+        ) if legacy else {}
         for stats in snapshot.player_stats:
             if stats.weekly is None and stats.monthly is None and stats.user_id in history:
                 recent = history[stats.user_id]

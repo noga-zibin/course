@@ -72,24 +72,29 @@ def competitive(match: Match) -> bool:
             and len(set(core_rewards.human_seat_users(match))) >= 2)
 
 
-def backfill(matches: Iterable[Match], movements: Iterable[TokenMovement]) -> dict[str, PlayerStats]:
+def backfill(matches: Iterable[tuple[Match, dict | None]], movements: Iterable[TokenMovement]) -> dict[str, PlayerStats]:
     """Rebuild current periods from retained finishes and the rewards counted by PlayerStats."""
     players: dict[str, PlayerStats] = {}
 
     def add(user_id, when, **amounts):
         players[user_id] = accrue(players.get(user_id) or PlayerStats(user_id=user_id), when, **amounts)
 
-    for match in matches:
+    for match, completion in matches:
         if competitive(match):
+            # Hiding a result or starting a rematch changes updated_at. Prefer
+            # the original completion event when the match has one.
+            finished = dt.datetime.fromisoformat(completion["occurred_at"]) if completion else match.updated_at
             winners = core_rewards.winner_seat_indices(match)
             for seat in match.seats:
                 if seat.kind == "human" and seat.user_id:
                     won = seat.player_index in winners
-                    add(seat.user_id, match.updated_at, wins=int(won), draws=int(not winners),
+                    add(seat.user_id, finished, wins=int(won), draws=int(not winners),
                         losses=int(bool(winners) and not won))
     for movement in movements:
-        if movement.reason in ("match_win", "pass_reward") or (
-            movement.reason == "challenge_reward" and movement.source.startswith("challenge:")
-        ):
+        # A deferred wallet payout at verification also uses match_win,
+        # but only a direct match award increments PlayerStats.
+        if (movement.reason == "pass_reward"
+                or movement.reason == "match_win" and movement.source.startswith("match:")
+                or movement.reason == "challenge_reward" and movement.source.startswith("challenge:")):
             add(movement.user_id, movement.created_at, tokens=movement.amount)
     return players

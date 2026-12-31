@@ -100,6 +100,12 @@ export const gameServices: GameServices | undefined = native?.isConfigured() && 
           if (active?.accountId !== accountId || active.playerId !== playerId) return;
         }
         if (!account.isCurrent()) return;
+        if (period) {
+          // The device can resume in a new week during the link read above.
+          const start = Date.parse(period + 'T00:00:00Z');
+          const now = Date.now();
+          if (!(now >= start && now < start + 7 * 86400000)) return;
+        }
         await native.submit(playerId, id, score, badges);
         submitted.set(id, snapshot);
       };
@@ -118,11 +124,9 @@ export const gameServices: GameServices | undefined = native?.isConfigured() && 
       // uses a different reset and retains high scores on its own schedule.
       const week = record.weekly;
       if (apple && week && week.start >= '2027-01-04') {
-        const start = Date.parse(week.start + 'T00:00:00Z');
-        const end = start + 7 * 86400000;
         for (const [id, value] of [['buildplay.weekly_wins', week.wins],
                                    ['buildplay.weekly_tokens', week.tokens_earned]] as const) {
-          if (value > 0 && Date.now() >= start && Date.now() < end) {
+          if (value > 0) {
             await submit(id, value, {}, week.start).catch(() => {});
           }
         }

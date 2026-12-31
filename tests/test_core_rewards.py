@@ -289,6 +289,53 @@ def test_calendar_boards_roll_independently_and_count_multiplayer_ties():
     assert all(row["matches_played"] == 3 for row in platform.leaderboard()["entries"])
 
 
+def test_snapshot_rank_backfill_excludes_deferred_wallet_payouts_like_live_scoring():
+    store = InMemoryStore()
+    now = dt.datetime(2026, 12, 9, 15, tzinfo=UTC)
+    platform = GamePlatform(store=store, clock=lambda: now)
+    guest = platform.create_user(display_name="Guest")
+    opponent = _verified(platform, "opponent")
+    _finish(platform, match_id="guest-win", game_id="g", winner=guest, loser=opponent, day=now)
+    _link(platform, guest.id)
+    assert platform.claim_daily_login(caller_id=guest.id).token_balance == 20
+    platform.claim_pass_tier(caller_id=guest.id, tier_id="first-match")
+    _finish(platform, match_id="verified-win", game_id="g", winner=opponent, loser=guest, day=now)
+
+    snapshot = store.snapshot()
+    legacy = tuple(replace(row, weekly=None, monthly=None) for row in snapshot.player_stats)
+    restored = GamePlatform(store=InMemoryStore.of_snapshot(replace(snapshot, player_stats=legacy)), clock=lambda: now)
+    for period in ("weekly", "monthly"):
+        live = platform.leaderboard(period=period, metric="tokens")
+        assert [(row["user_id"], row["tokens_earned"]) for row in live["entries"]] == [
+            (opponent.id, 10), (guest.id, 5)]
+        assert restored.leaderboard(period=period, metric="tokens") == live
+
+
+def test_query_rank_backfill_uses_completion_time_after_a_result_is_hidden():
+    store = query_store("hidden_result")
+    now = dt.datetime(2026, 12, 27, 23, 59, tzinfo=UTC)
+    platform = GamePlatform(store=cast(Store, store), clock=lambda: now)
+    try:
+        alice, bob = _verified(platform, "alice"), _verified(platform, "bob")
+        old = _finish(platform, match_id="sun", game_id="g", winner=alice, loser=bob, day=now)
+        now += dt.timedelta(minutes=2)
+        platform._save(replace(old, hidden_for_user_ids=frozenset({bob.id})))
+        _finish(platform, match_id="mon", game_id="g", winner=bob, loser=alice, day=now)
+        live = {period: platform.leaderboard(period=period) for period in ("weekly", "monthly")}
+        assert [(row["user_id"], row["wins"], row["losses"]) for row in live["weekly"]["entries"]] == [
+            (bob.id, 1, 0), (alice.id, 0, 1)]
+        assert [row["matches_played"] for row in live["monthly"]["entries"]] == [2, 2]
+        for player in (alice, bob):
+            stats = store.get_player_stats(player.id)
+            assert stats is not None
+            store._put("player_stats", player.id, replace(stats, weekly=None, monthly=None))
+        store.ensure_player_ranks(now.date())
+        for period, expected in live.items():
+            assert platform.leaderboard(period=period) == expected
+    finally:
+        store.close()
+
+
 def test_query_backfill_uses_finished_matches_and_pending_or_flushed_rewards_once():
     store = query_store("period_backfill")
     now = dt.datetime(2026, 12, 9, 15, tzinfo=UTC)

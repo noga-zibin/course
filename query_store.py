@@ -1956,6 +1956,15 @@ class QueryStore:
                 return
             query = query.start_after({field: docs[-1].to_dict()[field], "__name__": docs[-1].reference})
 
+    def _recent_rank_matches(self, start):
+        matches = (ADAPTERS["matches"].validate_json(data["json"])
+                   for data in self._recent_rank_documents("matches", "list_date", start.isoformat())
+                   if data.get("status") == "over" and len(data.get("participants", ())) >= 2)
+        while batch := list(islice(matches, 100)):
+            with self.atomic():
+                events = self._get_all([self.ref("funnel_events", "completed:" + match.id) for match in batch])
+            yield from zip(batch, events)
+
     def ensure_player_ranks(self, today=None):
         """Index previous scores once after writer handoff, outside request handling."""
         marker = self.ref("migration", "player-ranks-v2")
@@ -1965,9 +1974,7 @@ class QueryStore:
         start = min(today.replace(day=1), today - dt.timedelta(days=today.weekday()))
         since = dt.datetime.combine(start, dt.time.min, tzinfo=dt.timezone.utc)
         history = leaderboards.backfill(
-            (ADAPTERS["matches"].validate_json(data["json"])
-             for data in self._recent_rank_documents("matches", "list_date", start.isoformat())
-             if data.get("status") == "over" and len(data.get("participants", ())) >= 2),
+            self._recent_rank_matches(start),
             (TOKEN_MOVEMENT_ADAPTER.validate_python(data)
              for kind in ("token_ledger", "token_ledger_pending")
              for data in self._recent_rank_documents(kind, "created_at", since)
