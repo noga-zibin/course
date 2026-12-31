@@ -846,8 +846,15 @@ class GameLogic:
                         return out.result;
                     }
                     const bot = typeof game.computerMove === "function";
-                    const choose = (preferBot && bot) || typeof game.randomMove !== "function"
-                        ? "computerMove" : "randomMove";
+                    // Vary the opening even for deterministic bots. Occasional
+                    // random moves later also break cycles in long races.
+                    const random = typeof game.randomMove === "function";
+                    function choose(i) {
+                        if (!random) return "computerMove";
+                        if (!preferBot || !bot || i < 2 + seed % 7 || (i + offset) % 11 === 0)
+                            return "randomMove";
+                        return "computerMove";
+                    }
                     // Reject immediate wins where the rules expose legal moves.
                     // Otherwise probe the bot and a bounded sample of choices.
                     function immediate(row, actor) {
@@ -881,7 +888,7 @@ class GameLogic:
                         ctx.move_count = i;
                         const actor = current.turn[0];
                         const move = script ? script[i] :
-                            call(choose, [current.state, actor], (seed + 10000 + i) >>> 0);
+                            call(choose(i), [current.state, actor], (seed + 10000 + i) >>> 0);
                         tail.push({state: current.state, turn: current.turn, move, index: i});
                         if (tail.length > 32) tail.shift();
                         current = call("applyMove", [current.state, actor, move],

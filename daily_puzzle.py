@@ -1,4 +1,5 @@
 """Unranked, reproducible endgames. Only synthetic positions enter this cache."""
+import datetime as dt
 import hashlib
 import json
 import random
@@ -91,7 +92,10 @@ def _generate(game: Game, day: str, source: int) -> Puzzle | None:
     ctx = {"players": players, "pot": 0, "move_count": 0}
     logic = GameLogic(game.server_code or "", game_schemas=game.game_schemas or {},
                       game_id=game.id, game_version=game.version)
-    line = logic.puzzle_tail(ctx, seed, vary, script, prefer_bot=source == 1, offset=digest[4])
+    # A fixed walkthrough has at most three viable starting turns. Rotate
+    # through them on successive days instead of repeatedly drawing the same one.
+    offset = dt.date.fromisoformat(day).toordinal() if script else digest[4]
+    line = logic.puzzle_tail(ctx, seed, vary, script, prefer_bot=source == 1, offset=offset)
     if not line or len(line) > 32:
         return None
     actor = line[0]["turn"][0]

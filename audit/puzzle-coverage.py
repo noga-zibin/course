@@ -29,7 +29,7 @@ def report(code: str, today: dt.date, folder: Path) -> bool:
     puzzles = [daily_puzzle.puzzle_for(game, (today - dt.timedelta(days=i)).isoformat()) for i in range(7)]
     boards = {json.dumps(p["view"], sort_keys=True) for p in puzzles if p}
     print(code, game.version, "move budgets from today backwards", [p and p["limit"] for p in puzzles],
-          "distinct boards", len(boards))
+          "distinct boards", len(boards), "sources", [p and p["path"].split("/")[-1] for p in puzzles])
     opening = puzzles[0]
     if not opening:
         return False
