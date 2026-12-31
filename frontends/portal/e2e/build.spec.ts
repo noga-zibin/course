@@ -153,10 +153,17 @@ test('Build identifies a queued message and clears the notice for the next draft
   const input=page.getByRole('textbox',{name:'What game do you want to make?'});
   await page.goto('/portal#build').then(()=>expect(input).toBeInViewport({ratio:1}));
   await input.fill(text);
-  await page.getByRole('button',{name:'Start conversation',exact:true}).click();
-  await page.getByRole('button',{name:'Allow and send',exact:true}).click();
+  const consent=page.getByRole('dialog',{name:'Share with OpenAI?',exact:true});
+  const allow=consent.getByRole('button',{name:'Allow and send',exact:true});
+  // The account lookup can finish after the gallery's click checkpoint.
+  await page.getByRole('button',{name:'Start conversation',exact:true}).click().then(()=>allow.waitFor());
+  await expect(consent.getByRole('button',{name:'Cancel',exact:true})).toBeInViewport({ratio:1});
+  await expect(allow).toBeInViewport({ratio:1});
+  await expect(allow).toBeEnabled();
+  await page.screenshot({path:info.outputPath('build-queue-consent.png')});
   const queued=page.getByText('Message queued.',{exact:true});
-  await expect(queued).toBeVisible();
+  await allow.click().then(()=>expect(queued).toBeVisible());
+  await expect(consent).toHaveCount(0);
   await expect(input).toHaveValue('');
   await showFully(queued);
   await page.screenshot({path:info.outputPath('build-message-queued.png')});
