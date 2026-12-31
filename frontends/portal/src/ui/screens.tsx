@@ -401,8 +401,9 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
     else if(mode==='pass'&&!solo)setPassSetup(true);
     else return run(()=>start(mode));
   };
-  // Leave room for the first full play action below the cover on phones.
+  // Reserve space for the first play action even when a phone title wraps to four lines.
   const compactHeader=width<600&&Boolean(game.cover_url)&&counts.length===1&&!solo&&passAllowed;
+  const coverHeight=compactHeader?120:width<600?144:200;
   const modeShortcut=(mode:'pass'|'computer',label:string)=>(
     <Pressable testID={mode==='pass'?'game-detail-pass':'game-detail-solo-computer'}
       accessibilityRole="button" accessibilityLabel={label}
@@ -474,7 +475,7 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
     <Card style={{borderTopWidth:3,borderTopColor:colors.purple,
       ...(compactHeader?{paddingVertical:14,gap:10}:{})}}>
       {game.cover_url&&<GameDetailCover uri={new URL(game.cover_url,p.baseUrl).href}
-        label={playerText(game.name)} height={width<600?144:200}/>}
+        label={playerText(game.name)} height={coverHeight}/>}
       <Row style={{justifyContent:'space-between',alignItems:'flex-start',flexWrap:'nowrap'}}>
         <View style={{flex:1,minWidth:0,gap:8}}>
           <Title>{game.name}</Title>

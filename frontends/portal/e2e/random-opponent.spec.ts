@@ -142,6 +142,12 @@ test('practice leaves an existing random-opponent request waiting', async ({page
   const gameId = await createGame(request, gameName);
   await loginAs(page, player);
   await openRankedGame(page,gameId,gameName);
+  if(info.project.name==='mobile'){
+    // This longer title wraps above the play modes. Check before scrolling to the leaderboard.
+    const computer=page.getByTestId('play-computer').getByRole('button',{name:'Play against the computer',exact:true});
+    await expect(computer).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('ranked-game-first-action.png')});
+  }
   await captureRankedGameDetails(page,info);
   const queued = page.waitForResponse(response =>
     response.request().method() === 'POST' && new URL(response.url()).pathname === '/matches/random-opponent');
