@@ -62,6 +62,44 @@ def test_web_comparisons_gate_both_deployments_independently_of_daily_device_che
         assert "Post-release visual warning" in child
 
 
+def test_deploy_rechecks_main_between_source_maps_and_ssh(tmp_path):
+    import os
+    import subprocess
+
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+    deploy = workflow.split("\n  deploy:\n", 1)[1]
+    first, rebuild, publish = deploy.split("run: bash deploy/check-main.sh")
+    assert "id: before_maps" in first
+    assert rebuild.index("deploy/check_portal_source_maps.py") < rebuild.index("id: revision")
+    assert "if: steps.before_maps.outputs.current == 'true'" in rebuild.split("id: revision")[1]
+    assert "Deploy over SSH" in publish and "Verify deployed service health" in publish
+    for step in publish.split("\n      - name: ")[1:]:
+        assert "if: steps.revision.outputs.current == 'true'" in step
+
+    gh = tmp_path / "gh"
+    gh.write_text("""#!/bin/bash
+[[ "$*" == "api repos/example/repo/git/ref/heads/main --jq .object.sha" ]] || exit 2
+echo "$MAIN"
+exit "$STATUS"
+""")
+    gh.chmod(0o755)
+    tested = "a" * 40
+    output = tmp_path / "output"
+    env = dict(os.environ, GITHUB_REPOSITORY="example/repo", GITHUB_SHA=tested,
+               GITHUB_OUTPUT=str(output), PATH=f"{tmp_path}:{os.environ['PATH']}")
+
+    def check(main, status=0):
+        output.write_text("")
+        result = subprocess.run(["bash", ROOT / "deploy/check-main.sh"],
+                                env=dict(env, MAIN=main, STATUS=str(status)), capture_output=True)
+        return result.returncode, output.read_text().strip()
+
+    assert check(tested) == (0, "current=true")
+    assert check("b" * 40) == (0, "current=false")
+    assert check("") == (1, "")
+    assert check(tested, status=3) == (3, "")
+
+
 @pytest.mark.parametrize("requested, expected, inspected", [
     ("", "202", ["303", "202"]),
     ("101", "101", ["101"]),

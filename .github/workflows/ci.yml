@@ -313,28 +313,28 @@ jobs:
         with:
           name: BuildPlay-web
       - name: Check the tested revision is still main
-        id: revision
+        id: before_maps
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
-          if [ "$current" = "$GITHUB_SHA" ]; then
-            echo "current=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Skipping a superseded deployment."
-          fi
+        run: bash deploy/check-main.sh
       - uses: actions/setup-node@v4
-        if: steps.revision.outputs.current == 'true'
+        if: steps.before_maps.outputs.current == 'true'
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: frontends/portal/package-lock.json
       - name: Rebuild private Portal source maps
-        if: steps.revision.outputs.current == 'true'
+        if: steps.before_maps.outputs.current == 'true'
         run: |
           npm --prefix frontends/portal ci
           BUILDPLAY_PORTAL_SOURCE_MAPS="$RUNNER_TEMP/portal-release-maps" npm run build:portal
           python3 deploy/check_portal_source_maps.py portal-web.tar.gz "$RUNNER_TEMP/portal-release-maps" "$GITHUB_SHA"
+      - name: Recheck main after rebuilding source maps
+        id: revision
+        if: steps.before_maps.outputs.current == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash deploy/check-main.sh
       - name: Deploy over SSH
         if: steps.revision.outputs.current == 'true'
         env:
@@ -365,7 +365,11 @@ jobs:
           target=$1
           cd /opt/game-platform/game_platform
           git fetch --quiet origin main
-          test "$(git rev-parse FETCH_HEAD)" = "$target"
+          fetched=$(git rev-parse FETCH_HEAD)
+          if [ "$fetched" != "$target" ]; then
+            echo "Refusing to publish $target because main moved to $fetched during staging." >&2
+            exit 1
+          fi
           previous=$(git rev-parse HEAD)
           if [ "$previous" = "$target" ] || ! git merge-base --is-ancestor "$previous" "$target"; then
             exit 3
