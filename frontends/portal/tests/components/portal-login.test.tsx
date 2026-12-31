@@ -1,8 +1,8 @@
 import React from 'react';
 import {expect, jest, test} from '@jest/globals';
-import {AccessibilityInfo} from 'react-native';
-import {fireEvent, render, screen} from '@testing-library/react-native';
-import App from '../../src/App';
+import {AccessibilityInfo, View} from 'react-native';
+import {act, fireEvent, render, screen} from '@testing-library/react-native';
+import App, {usePublicHome} from '../../src/App';
 import {usePortal} from '../../src/core';
 import {BugButton} from '../../src/ui/BugButton';
 import {warmSiteAfterLogin} from '../../src/ui/destinations';
@@ -54,6 +54,40 @@ const state = {
   network: false, notificationPrompt: false, actions: {refreshNotifications: async () => {}},
   authConfig: {email_login_enabled: true, phone_login_enabled: true, oauth_providers: ['apple']},
 };
+
+test('the public homepage restores saved sessions and yields to legacy links', async () => {
+  const home = {hidden: true};
+  const location = new URL('https://local.test/?campaign=welcome');
+  const bootstrap = jest.fn(async () => {});
+  const actions = {...state.actions, bootstrap};
+  const listeners = new Map<string, () => void>();
+  const browser = {
+    location, document: {getElementById: (id: string) => id === 'buildplay-home' ? home : null},
+    addEventListener: (type: string, listener: () => void) => listeners.set(type, listener),
+    removeEventListener: (type: string) => listeners.delete(type),
+  } as unknown as Window;
+  function Launch({ready = false, signedIn = false}) {
+    const portal = {...state, ready, actions} as unknown as ReturnType<typeof usePortal>;
+    const showHome = usePublicHome(browser, !signedIn, portal);
+    return <View testID={showHome ? 'home' : 'player'}/>;
+  }
+  await render(<Launch/>);
+  expect(bootstrap).toHaveBeenCalledWith(undefined, false, location.href);
+  expect(home.hidden).toBe(false);
+  expect(screen.queryByTestId('player')).toBeNull();
+  await screen.rerender(<Launch ready signedIn/>);
+  expect(home.hidden).toBe(true);
+  expect(screen.getByTestId('player')).toBeVisible();
+  await screen.rerender(<Launch ready/>);
+  expect(home.hidden).toBe(false);
+  location.hash = '#games';
+  const navigate = listeners.get('hashchange');
+  if (!navigate) throw new Error('Missing homepage link listener');
+  await act(async () => {navigate();});
+  expect(home.hidden).toBe(true);
+  expect(listeners.size).toBe(0);
+  expect(bootstrap).toHaveBeenCalledTimes(1);
+});
 
 test('native launch and logout show only required login until a player session exists', async () => {
   const session = (account: {id: string} | null) => {

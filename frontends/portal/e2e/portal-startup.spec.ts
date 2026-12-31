@@ -1,9 +1,19 @@
 import {expect, test} from '@playwright/test';
-import {checkDrawer, createUser, selectDrawerItem} from './helpers';
+import {checkDrawer, createUser, loginAs, selectDrawerItem} from './helpers';
 import {expectRestoredProfile} from './auth-fixtures';
 import {stubAccountCatalog, waitForAccountCatalog} from './account-catalog';
 
 test.use({serviceWorkers: 'block'});
+
+test('a saved session opens the catalog directly from the public homepage', async ({page,request,context})=>{
+  const player=await createUser(request,'Returning player');
+  await loginAs(page,player);
+  await stubAccountCatalog(context);
+  await page.goto('/').then(()=>waitForAccountCatalog(page));
+  await expect(page.locator('#buildplay-home')).toBeHidden();
+  await expect(page.getByRole('dialog',{name:'Log in'})).toHaveCount(0);
+  await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveAccessibleDescription(player.display_name));
+});
 
 test('the homepage works without JavaScript or an account', async ({browser,baseURL})=>{
   const page=await browser.newPage({baseURL,javaScriptEnabled:false});

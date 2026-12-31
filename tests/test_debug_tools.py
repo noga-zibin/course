@@ -47,6 +47,18 @@ def test_root_includes_public_homepage_before_the_player_starts(api: Api) -> Non
     assert "كيف نستخدم بياناتك" in arabic.text
 
 
+def test_homepage_keeps_explicit_language_on_public_information_links(api: Api) -> None:
+    headers = {"Accept-Language": "en"}
+    home = api.client.get("/?lang=ar-EG&campaign=welcome", headers=headers)
+    for path in ("/game-index", "/terms", "/support"):
+        link = f"{path}?lang=ar"
+        assert f'href="{link}"' in home.text
+        page = api.client.get(link, headers=headers)
+        assert page.status_code == 200
+        assert page.headers["Content-Language"] == "ar"
+        assert 'lang="ar" dir="rtl"' in page.text
+
+
 def test_debug_tools_can_be_disabled() -> None:
     client = TestClient(create_app(debug_tools=False))
     statuses = {

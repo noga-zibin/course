@@ -1091,6 +1091,29 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
     </PlayerInteractions>
   </Context.Provider>;
 }
+// The public homepage is server HTML alongside #root. PortalApp normally
+// restores the login and handles legacy links, but isn't mounted here.
+export function usePublicHome(browser:Window|null,sessionRequired:boolean,p:ReturnType<typeof usePortal>){
+  const home=browser?.document.getElementById('buildplay-home');
+  const [,refreshLocation]=useState(0);
+  const showHome=!!home&&!!browser&&sessionRequired&&browser.location.pathname==='/'&&!browser.location.hash
+    &&playerLink(browser.location.href,browser.location.origin)?.kind==='screen';
+  useLayoutEffect(()=>{if(home)home.hidden=!showHome;},[home,showHome]);
+  useEffect(()=>{
+    if(!browser||!showHome)return;
+    // The store shares this bootstrap with PortalApp when a saved login is found.
+    if(!p.ready)void p.actions.bootstrap(undefined,false,browser.location.href).catch(()=>{});
+    const navigate=()=>refreshLocation(value=>value+1);
+    browser.addEventListener('hashchange',navigate);
+    browser.addEventListener('popstate',navigate);
+    return()=>{
+      browser.removeEventListener('hashchange',navigate);
+      browser.removeEventListener('popstate',navigate);
+    };
+  },[browser,showHome,p.ready,p.actions]);
+  return showHome;
+}
+
 export default function App() {
   const p=usePortal();
   const headerNavigation=useRef<HeaderNavigation|null>(null);
@@ -1197,12 +1220,7 @@ export default function App() {
   const embedded=Platform.OS==='web'?document.getElementById('declarative-spec'):null;
   // Embedded previews and the offline native UI fixtures run without a player session.
   const sessionRequired=!embedded&&!localOnly&&!p.account;
-  // The public homepage is server HTML alongside #root. Keep it visible without
-  // sign-in while preserving session restoration and legacy deep links at /.
-  const home=Platform.OS==='web'?document.getElementById('buildplay-home'):null;
-  const showHome=!!home&&sessionRequired&&window.location.pathname==='/'&&!window.location.hash
-    &&playerLink(window.location.href,window.location.origin)?.kind==='screen';
-  useLayoutEffect(()=>{if(home)home.hidden=!showHome;},[home,showHome]);
+  const showHome=usePublicHome(Platform.OS==='web'?window:null,sessionRequired,p);
   if(showHome)return null;
   const toolbarVisible=!embedded&&!threadHeader&&!matchChatFullscreen&&!dialogCount;
   const boardPendingCueVisible=Boolean(toolbarVisible&&boardVisible&&

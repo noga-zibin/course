@@ -3276,6 +3276,8 @@ def index(request: Request) -> HTMLResponse:
     """Keep public information outside the React root while the player restores its session."""
     locale = _page_locale(request)
     direction = i18n.get_locale(locale).direction
+    # Keep an explicit language choice when following server-rendered public links.
+    language = f"?lang={locale}" if i18n.normalize_locale(request.query_params.get("lang")) else ""
 
     def text(key: str) -> str:
         return html.escape(i18n.translate(key, locale))
@@ -3289,7 +3291,7 @@ def index(request: Request) -> HTMLResponse:
     <p class="purpose">{text("ui.home.purpose")}</p>
     <nav aria-label="{text("ui.portal.nav_games")}">
       <a class="play" href="/portal">{text("ui.home.play")}</a>
-      <a href="/game-index">{text("ui.home.browse")}</a>
+      <a href="/game-index{language}">{text("ui.home.browse")}</a>
     </nav>
     <section>
       <h2>{text("ui.home.data")}</h2>
@@ -3299,8 +3301,8 @@ def index(request: Request) -> HTMLResponse:
     </section>
     <footer>
       <a href="/privacy">{text("ui.home.privacy")}</a>
-      <a href="/terms">{text("ui.home.terms")}</a>
-      <a href="/support">{text("ui.public.support")}</a>
+      <a href="/terms{language}">{text("ui.home.terms")}</a>
+      <a href="/support{language}">{text("ui.public.support")}</a>
     </footer>
   </div>
 </main>"""
