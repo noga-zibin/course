@@ -74,6 +74,18 @@ async function expectFullyVisible(locator){
         const result=await page.evaluate(i=>globalThis.pairedShow(i),index);
         if(result.key!==key||result.failure)errors.push(result);
         try{
+          if(key==='catalog'){
+            // Recently played and Popular repeat the same game below the fold.
+            // Only the favorite should satisfy the initial viewport checks.
+            const favorites=page.getByTestId('savedGames');
+            const card=favorites.getByRole('link',{name:'Tic-tac-toe',exact:true});
+            const details=favorites.getByRole('button',{name:'Game details: Tic-tac-toe',exact:true});
+            await expect(details).toHaveText('Game details');
+            for(const action of [card,details]){
+              await expect(action).toBeEnabled();
+              await expectFullyVisible(action);
+            }
+          }
           if(key==='platform-edge-download'||key==='platform-edge-stakes'){
             for(const [id,label] of [
               ['game-detail-pass','2 players · Pass and play'],
