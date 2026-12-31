@@ -823,6 +823,7 @@ test('tutorial retries a real move and resumes independently of the walkthrough'
 });
 
 test('a game can teach with independent positions and its own feedback', async({page,request})=>{
+  await loginAs(page,await account(request,'Learner'));
   const lesson={
     declarative_ui: {
       format:'buildplay-ui',version:1,viewport:{width:300,height:140},
