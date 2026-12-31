@@ -324,6 +324,42 @@ test('a group chat notification opens over its latest ongoing match',async({page
   await page.screenshot({path:info.outputPath('group-chat-after-match-ended.png')});
 });
 
+test('older results for the same game identify their opponents outside the first match page',async({page,request})=>{
+  const host=await createUser(request,uniqueName('Inbox reader'));
+  const guests=await Promise.all(['First rival','Second rival'].map(name=>createUser(request,name)));
+  const items=guests.map((_,index)=>({
+    id:randomUUID(),event:'match_over',title:'Tic-Tac-Toe',body:'You lost',match_id:randomUUID(),
+    url:'/match/'+(index?'second':'first'),created_at:new Date(Date.now()-index*1000).toISOString(),read_at:null,
+  }));
+  await page.setViewportSize({width:820,height:1024});
+  await loginAs(page,host);
+  await stubAccountCatalog(page.context());
+  await page.route('**/storage/capabilities',async route=>{
+    const response=await route.fetch();
+    await route.fulfill({response,json:{...await response.json(),messenger_delta:true,match_rows:true}});
+  });
+  await page.route('**/messenger/presence',route=>route.fulfill({json:{online:[]}}));
+  await page.route('**/v2/match-rows?*',route=>route.fulfill({json:{}}));
+  await page.route('**/users/me/notifications?*',route=>route.fulfill({json:{items,next_cursor:null,unread_count:2}}));
+  const lookups:unknown[]=[];
+  await page.route('**/messenger/match-changes*',route=>{
+    if(route.request().method()==='GET')return route.fulfill({json:{latest:1,items:[],cursor:1,more:false}});
+    lookups.push(route.request().postDataJSON().versions);
+    return route.fulfill({json:{items:items.map((item,index)=>({
+      id:item.match_id,status:'over',players:[{user_id:guests[index].id},{user_id:host.id}],
+    })).reverse(),removed:[]}});
+  });
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
+  await selectDrawerItem(page,'notifications');
+  for(const [index,item] of items.entries()){
+    const card=page.getByTestId('notification-'+item.id);
+    const title=`${item.title} against ${guests[index].display_name}`;
+    await expect(card.getByText(title,{exact:true})).toBeVisible();
+    await expect(card).toHaveAccessibleName(title+'. You lost Open match');
+  }
+  expect(lookups).toEqual([Object.fromEntries(items.map(item=>[item.match_id,null]))]);
+});
+
 test('a finished match notification shows the recipient result and opens the board',async({page,request},info)=>{
   const host=await createUser(request,uniqueName('Finished notification host'));
   const guest=await createUser(request,uniqueName('Finished notification guest'));
@@ -339,6 +375,7 @@ test('a finished match notification shows the recipient result and opens the boa
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await selectDrawerItem(page,'notifications');
   const card=page.getByTestId('notification-'+entry.id);
+  await expect(card.getByText(`${entry.title} against ${guest.display_name}`,{exact:true})).toBeVisible();
   await expect(card.getByText('You lost',{exact:true})).toBeVisible();
   const action=card.getByText('Open match',{exact:true});
   await action.scrollIntoViewIfNeeded();
@@ -355,6 +392,7 @@ test('a finished match notification shows the recipient result and opens the boa
   await expect(outcome).toContainText('You lost');
   await expect(outcome).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('finished-match-from-notification.png')});
+  await expect.poll(async()=>(await inbox(request,host)).items.some((item:any)=>item.id===entry.id)).toBe(false);
 });
 
 test('visiting a match clears its updates, including a later turn on the open board',async({page,request},info)=>{

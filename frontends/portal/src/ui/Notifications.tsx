@@ -10,6 +10,7 @@ import type {PlayerLink} from '../core/links';
 import type {InAppNotification} from '../core/types';
 import {Button, Card, Copy, Dialog, Empty, LoadingSpinner, Notice, Row, Title, colors, usePendingAction} from './components';
 import {useApp} from './context';
+import {useNotificationTitles} from './useNotificationTitles';
 import {formatActivityTimestamp} from './activity-timestamp';
 import {startTime, useTournamentCountdown} from './TournamentStart';
 import type {PersonalTournaments} from './PersonalTournaments';
@@ -73,6 +74,7 @@ export function NotificationInbox({visible, onClose, onDismiss, onOpen, tourname
   const {pending:clearing,perform}=usePendingAction();
   const closeConfirmation=()=>{setClearThrough(null);setClearError('');};
   useEffect(closeConfirmation,[visible,p.account?.id,p.baseUrl]);
+  const titleFor=useNotificationTitles(visible?p.notifications:[]);
   const newest=p.notifications[0];
   const clearLabel=copyText('Clear all notifications');
   const confirmation=clearThrough&&<>
@@ -97,7 +99,7 @@ export function NotificationInbox({visible, onClose, onDismiss, onOpen, tourname
         onPress={()=>setClearThrough(newest.id)}>{clearLabel}</Button>}
       {/* Dismissing the last visible row can leave another page to check. */}
       {!newest && !p.notificationCursor && <Empty>{copyText('No notifications yet.')}</Empty>}
-      <Progressive items={p.notifications} size={8} render={item => <NotificationItem key={item.id} item={item} onOpen={onOpen} tournaments={tournaments}/>}/>
+      <Progressive items={p.notifications} size={8} render={item => <NotificationCard key={item.id} title={titleFor(item)} item={item} onOpen={onOpen} tournaments={tournaments}/>}/>
       {visible && p.notificationCursor && <MoreNotifications key={p.notificationCursor}/>}
   </>;
   const closeClear=clearing?undefined:closeConfirmation;
@@ -128,9 +130,16 @@ function notificationAction(target:PlayerLink|null) {
   }
 }
 
-export function NotificationItem({item,onOpen,tournaments}: {
+type NotificationProps = {
   item:InAppNotification;onOpen:(notification:InAppNotification)=>Promise<void>;tournaments:PersonalTournaments['active'];
-}) {
+};
+
+export function NotificationBannerItem(props:NotificationProps) {
+  const titleFor=useNotificationTitles([props.item]);
+  return <NotificationCard {...props} title={titleFor(props.item)}/>;
+}
+
+function NotificationCard({item,title,onOpen,tournaments}:NotificationProps & {title:string}) {
   const {p}=useApp();
   const target=notificationTarget(item.url,p.baseUrl);
   const sender=target?.kind==='chat'?chatReceipt(item.url,p.baseUrl)?.sender:undefined;
@@ -146,12 +155,12 @@ export function NotificationItem({item,onOpen,tournaments}: {
     Date.parse(startsAt)===Date.parse(tournament.start);
   const countdown=useTournamentCountdown(openingBye?undefined:startsAt,p.locale);
   const start=countdown&&startsAt?startTime(startsAt,p.locale):'';
-  const accessibilityLabel=[item.title+'.',item.body,start,countdown,actionLabel].filter(Boolean).join(' ');
+  const accessibilityLabel=[title+'.',item.body,start,countdown,actionLabel].filter(Boolean).join(' ');
   return <Pressable accessibilityRole="button" accessibilityLabel={playerText(accessibilityLabel)} accessibilityState={{disabled:opening,busy:opening}} disabled={opening} testID={`notification-${item.id}`}
     onPress={()=>perform(async()=>{setError('');try{await onOpen(item);}catch(reason){setError(visibleErrorMessage(reason)??'');}})}
     style={({pressed,focused}:any)=>[opening&&{opacity:.5},pressed&&{opacity:.8},focused&&{outlineColor:colors.blue,outlineStyle:'solid',outlineWidth:2,borderRadius:14}]}>
     <Card style={{padding:16,borderColor:colors.accent}}>
-      <Row><PresenceDot id={sender}/><Copy style={{fontWeight:'700',flex:1}}>{item.title}</Copy>{opening&&<LoadingSpinner decorative color={colors.accent}/>}</Row><Copy>{item.body}</Copy>{error&&<Notice error>{error}</Notice>}
+      <Row><PresenceDot id={sender}/><Copy style={{fontWeight:'700',flex:1}}>{title}</Copy>{opening&&<LoadingSpinner decorative color={colors.accent}/>}</Row><Copy>{item.body}</Copy>{error&&<Notice error>{error}</Notice>}
       {start&&<Copy>{start}</Copy>}
       {countdown&&<Copy testID="tournament-countdown" style={{fontWeight:'700',fontVariant:['tabular-nums']}}>{countdown}</Copy>}
       <Row style={{justifyContent:'space-between'}}>

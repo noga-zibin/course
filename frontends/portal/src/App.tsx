@@ -55,7 +55,7 @@ import {takeGoogleRedirect} from './platform/google-redirect';
 import type {InAppNotification,Match} from './core/types';
 import {isSinglePlayerMatch,waitingForRandomOpponents} from './ui/match-kind';
 import {useNotificationDelivery} from './ui/useNotificationDelivery';
-import {NotificationInbox, NotificationItem, NotificationPrompt} from './ui/Notifications';
+import {NotificationInbox, NotificationBannerItem, NotificationPrompt} from './ui/Notifications';
 import {PortalDrawerItems,ToolbarLinks,TrustedDrawerItems} from './ui/PortalHeader';
 import {useMatchHistory,type MatchHistoryController} from './ui/matchHistory';
 import {matchPath,portalPath,usePageHistory,type PageNavigation} from './ui/pageHistory';
@@ -903,7 +903,7 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
         borderWidth:1,borderColor:colors.accent,boxShadow:'0 8px 24px rgba(0,0,0,0.45)',elevation:10}}>
         <Row><Copy small style={{flex:1,fontWeight:'700'}}>{copyText(chatBanner?'New chat message':'Notifications')}</Copy>
           <Button compact secondary label={copyText('Dismiss')} onPress={()=>setNotificationBanner(null)}>×</Button></Row>
-        <NotificationItem item={notificationBanner} onOpen={openNotification} tournaments={personalTournaments.active}/>
+        <NotificationBannerItem item={notificationBanner} onOpen={openNotification} tournaments={personalTournaments.active}/>
       </View>
     </View>;
   const canRetrySaves = p.network && !!p.account && hasRetryableSaves;
