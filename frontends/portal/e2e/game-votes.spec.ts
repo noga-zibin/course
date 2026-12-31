@@ -50,6 +50,7 @@ test('rate a game after a match, edit the vote and see the public rating on its 
   const gameId = await createGame(request, name);
   const player = await createUser(request, phone ? 'Leo' : 'Maya');
   await loginAs(page, player);
+  await page.clock.install();
   await page.goto(`/portal#game=${gameId}`).then(() =>
     expect(page.getByTestId('play-computer').getByRole('button', {name: 'Play against the computer', exact: true})).toBeEnabled());
 
@@ -95,9 +96,22 @@ test('rate a game after a match, edit the vote and see the public rating on its 
   expect(cardBox && buttonBox && (cardBox.y >= buttonBox.y + buttonBox.height - 1 || cardBox.y + cardBox.height <= buttonBox.y + 1)).toBeTruthy();
   await page.screenshot({path: info.outputPath('finished-board-rating-prompt.png')});
   await shot(page, 'end-card', info.project.name);
-  await card.getByTestId('game-vote-up').click();
-  await expect(card).toContainText(`Thanks for rating ${name}!`);
+  // Leave request pacing running until the vote saves. Pause inside the
+  // 2.5-second acknowledgement, before the gallery's post-click capture.
+  await card.getByTestId('game-vote-up').click()
+    .then(() => expect(card).toContainText(`Thanks for rating ${name}!`))
+    .then(() => page.clock.pauseAt(new Date(Date.now() + 500)));
+  try {
+    await expect(card).toContainText(`Thanks for rating ${name}!`);
+    await expect(card).toBeInViewport({ratio: 1});
+    await page.screenshot({path: info.outputPath('finished-board-rating-thanks.png')});
+  } finally {
+    await page.clock.resume();
+  }
   await expect(card).toHaveCount(0, {timeout: 10000});
+  await expect(outcome).toBeInViewport({ratio: 1});
+  await expect(playAgain).toBeInViewport({ratio: 1});
+  await page.screenshot({path: info.outputPath('finished-board-rating-dismissed.png')});
   const mine = async () => (await request.get(`/games/${gameId}/vote`, {headers: headers(player)})).json();
   expect((await mine()).my_vote).toBe('up');
 
