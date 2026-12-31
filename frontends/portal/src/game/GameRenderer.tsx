@@ -19,8 +19,7 @@ import { animateLastMove, moveTracks, trackPosition, type MoveTrack } from './mo
 import { animateSceneUpdate, sceneTracks, sceneTransform, type SceneTrack } from './sceneAnimations';
 import {TabletopGraphic} from './TabletopGraphic';
 import {compileTimeline,inferredGroupTracks, pathsTimeline} from './composition';
-import {selectionDestinations,selectionPickup,selectionSources,type DragSelection,type SelectionSource} from './dragSelection';
-import {closestTarget} from './interactions';
+import {selectionDestinations,selectionEventAt,selectionPickup,selectionSources,type DragSelection,type SelectionSource} from './dragSelection';
 import {dragPosition,pieceGrabOffset} from './dragPosition';
 import {projectCanvas,scenePoint} from './boardInputGeometry';
 import {useBoardInput,type BoardInputResult} from './BoardInput';
@@ -666,7 +665,7 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
     const submitted=queue.current.catch(()=>{}).then(async()=>{
       const next=await preview;
       if(!next?.current())return;
-      const event=closestTarget(next.targets,at)?.event;
+      const event=selectionEventAt(spec,next.scene,next.targets,at);
       if(!event||!eventAllowed(next.scene,event,latest.current,sent.current))return;
       select(null);showPreview(null);
       return apply({type:'ui_event',event,state_changed:latest.current},atRevision,false,queuedAt,false,next.initialLocal);

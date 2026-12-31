@@ -1,10 +1,11 @@
 import {pieceActions, position} from './validation';
-import {pieceGeometry, targetContains, targetGeometry, validEvent} from './interactions';
-import type {GameSpec, Scene, UIEvent} from './types';
+import {closestTarget, hitPiece, implicitPieceTap, pieceGeometry, targetContains, targetGeometry, validEvent} from './interactions';
+import type {GameSpec, Point, Scene, UIEvent} from './types';
 
 /** Match display opt-in. Prefixes refer to authored IDs, never to move fields. */
 export type DragSelection = {sources:string[]; artwork?:string[]; destinations?:string[]};
 export type SelectionSource = {tap:string; artwork:string};
+type Destination = ReturnType<typeof targetGeometry> & {event:UIEvent; piece?:boolean};
 const matches=(id:string,prefixes?:string[])=>prefixes?.some(prefix=>id.startsWith(prefix));
 
 /** Preserve the ordinary hit test. A source may be a tap zone on top of a
@@ -38,7 +39,7 @@ export function selectionPickup(sources:SelectionSource[]|undefined,piece?:strin
  * drop uses its own target list, even if other tap zones are also present. */
 export function selectionDestinations(spec:GameSpec,scene:Scene,config:DragSelection,source:SelectionSource,unselected?:Scene){
   const moving=scene.pieces?.find(p=>p.id===source.artwork&&p.move_targets?.length);
-  const targets=(scene.targets??[]).flatMap(target=>{
+  const targets:Destination[]=(scene.targets??[]).flatMap(target=>{
     const event:UIEvent=moving
       ? {type:'drop',id:moving.id,piece_id:moving.id,target_id:target.id}
       : {type:'tap',id:target.id};
@@ -60,7 +61,17 @@ export function selectionDestinations(spec:GameSpec,scene:Scene,config:DragSelec
     const {center,size,scale}=pieceGeometry(spec,piece);
     const width=size.width*scale,height=size.height*scale;
     targets.push({id:piece.id,center,box:{x:center.x-width/2,y:center.y-height/2,width,height},
-      shape:undefined,gridCell:false,event:{type:'tap',id:piece.id}});
+      shape:undefined,gridCell:false,piece:true,event:{type:'tap',id:piece.id}});
   }
   return targets;
+}
+
+export function selectionEventAt(spec:GameSpec,scene:Scene,targets:Destination[],at:Point){
+  if(!targets.some(target=>target.piece))return closestTarget(targets,at)?.event;
+  // Piece boxes size the hints. Use the normal tap footprint for release,
+  // including rotation, nonrectangular shapes and grouped artwork.
+  const hit=hitPiece(spec,scene,at);
+  const piece=hit&&targets.find(target=>target.piece&&target.id===hit.id);
+  if(hit&&piece&&!implicitPieceTap(hit))return piece.event;
+  return closestTarget(targets.filter(target=>!target.piece),at)?.event??piece?.event;
 }

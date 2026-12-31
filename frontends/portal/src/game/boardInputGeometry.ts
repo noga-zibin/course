@@ -57,7 +57,7 @@ export function boardHit(geometry:Geometry,point:Point,selected:string|null,sele
   const piece=sourceId===undefined?undefined:geometry.pieces[sourceId];
   const source=selected===null?undefined:geometry.pieces[selected];
   const target=closestTarget(source?.targets.length?source.targets:selectionRequired?[]:geometry.targets,point);
-  return {piece,target,centered:secondary!==undefined};
+  return {piece,target,centered:secondary!==undefined,destinationFor:target&&source?.targets.length?selected:null};
 }
 
 export function projectPiece(canvas:Projection,at:Point,grab:Point,piece:InputPiece,touch:boolean,released=false) {
@@ -74,7 +74,8 @@ export function projectPiece(canvas:Projection,at:Point,grab:Point,piece:InputPi
 export function tapChoice(first:ReturnType<typeof boardHit>,last:ReturnType<typeof boardHit>,source:string|null) {
   'worklet';
   const target=last.target&&last.target.id===first.target?.id?last.target:undefined;
-  if(target&&(!first.piece||first.piece.implicitTap||first.centered||source!==null))return {kind:'target' as const,id:target.id};
+  if(target&&(!first.piece||first.piece.implicitTap||first.centered||source!==null&&last.destinationFor===source))
+    return {kind:'target' as const,id:target.id};
   if(first.piece&&first.piece.id===last.piece?.id)return {kind:'piece' as const,id:first.piece.id};
   if(target)return {kind:'target' as const,id:target.id};
 }

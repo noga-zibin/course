@@ -1,4 +1,5 @@
-import {selectionDestinations,selectionPickup,selectionSources} from '../src/game/dragSelection';
+import {selectionDestinations,selectionEventAt,selectionPickup,selectionSources} from '../src/game/dragSelection';
+import {resolveScene} from '../src/game/composition';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {boardHit,boardInputGeometry,projectCanvas,projectPiece,scenePoint,tapChoice} from '../src/game/boardInputGeometry';
@@ -55,6 +56,20 @@ test('native hit geometry selects a rotated group member and prefers a selected 
   const explicit={...direct,piece:direct.piece&&{...direct.piece,implicitTap:false}};
   assert.deepEqual(tapChoice(explicit,explicit,null),{kind:'piece',id:'occupied'});
   assert.equal(tapChoice(selected,boardHit(geometry,{x:180,y:180},'source',true),'source'),undefined);
+});
+
+test('a tap-only selection leaves explicit piece taps ahead of independent background targets',()=>{
+  const board:Scene={pieces:[
+    {id:'selected',type:'token',board:'board',position:{x:30,y:30},actions:['tap']},
+    {id:'other',type:'token',board:'board',position:{x:100,y:100},actions:['tap']},
+  ],targets:[{id:'background',board:'board',position:{x:100,y:100}}]};
+  const geometry=boardInputGeometry(spec,board,new Map());
+  const tap=(y:number)=>{
+    const hit=boardHit(geometry,{x:100,y},'selected',false);
+    return tapChoice(hit,hit,'selected');
+  };
+  assert.deepEqual(tap(100),{kind:'piece',id:'other'});
+  assert.deepEqual(tap(118),{kind:'target',id:'background'});
 });
 
 test('native drop projection fits the SVG view and snaps lifted artwork to an eligible shape',()=>{
@@ -239,6 +254,28 @@ test('selection drags use the selected scene and preserve ordinary move targets'
   scene.pieces![1].move_targets=['land'];
   assert.equal(selectionPickup(selectionSources(spec,scene,config),'token'),undefined);
   assert.deepEqual(events(),[{type:'drop',id:'token',piece_id:'token',target_id:'land'}]);
+});
+
+test('selection releases hit the same rotated, round and grouped artwork as taps',()=>{
+  const game:GameSpec={...spec,piece_types:{...spec.piece_types,disc:{shape:'circle',width:40,height:40}}};
+  const config={sources:['pick'],destinations:['land']};
+  const initial:Scene={pieces:[{id:'pick',type:'token',board:'board',position:{x:30,y:30},actions:['tap']}]};
+  const source=selectionPickup(selectionSources(game,initial,config),'pick');
+  assert.ok(source);
+  const selected=resolveScene(game,{pieces:[
+    {id:'land-card',type:'token',board:'board',position:{x:60,y:100},rotation:90,actions:['tap']},
+    {id:'land-disc',type:'disc',board:'board',position:{x:140,y:100},actions:['tap']},
+    {id:'land-group',type:'group',board:'board',position:{x:50,y:160},actions:['tap']},
+    {id:'child',parent:'land-group',type:'token',board:'board',position:{x:50,y:0}},
+  ],targets:[{id:'land-zone',board:'board',position:{x:140,y:40}}]});
+  const targets=selectionDestinations(game,selected,config,source,initial);
+  const release=(x:number,y:number)=>selectionEventAt(game,selected,targets,{x,y});
+  assert.deepEqual(release(60,117),{type:'tap',id:'land-card'});
+  assert.equal(release(77,100),undefined);
+  assert.equal(release(157,117),undefined);
+  assert.deepEqual(release(140,117),{type:'tap',id:'land-disc'});
+  assert.deepEqual(release(100,160),{type:'tap',id:'land-group'});
+  assert.deepEqual(release(140,40),{type:'tap',id:'land-zone'});
 });
 
 test('shared square IDs distinguish captures from other origins and lift the top of a stack',()=>{

@@ -264,10 +264,9 @@ export function useBoardInput(props:BoardInputProps):BoardInput {
     trace.value=undefined;
     const point=scenePoint(canvas,first);
     const hit=model.active?boardHit(model.play.geometry,point,model.selected,model.play.selectionRequired):
-      {piece:undefined,target:undefined,centered:false};
+      {piece:undefined,target:undefined,centered:false,destinationFor:null};
     const {piece,target}=hit;
-    const selectedDestination=!!target&&(hit.centered||model.selected!==null&&
-      !!model.play.geometry.pieces[model.selected]?.targets.some(item=>item.id===target.id));
+    const selectedDestination=!!target&&(hit.centered||hit.destinationFor!==null);
     const source=piece?.targets.length&&!selectedDestination?piece.id:model.selected;
     const selection=piece?.targets.length?undefined:selectionPickup(model.play.sources,piece?.id,target?.id);
     const artwork=selection?model.play.geometry.pieces[selection.artwork]:piece;
@@ -319,7 +318,7 @@ export function useBoardInput(props:BoardInputProps):BoardInput {
         drag.value=null;origin.value=null;feedback.value=null;glow.value=0;
         trace.value=undefined;
         gesture.value={epoch:model.epoch,token:++sequence.value,first:center,down:Date.now(),continued:false,canvas,camera:area.camera,
-          hit:{piece:undefined,target:undefined,centered:false},source:null,selected:null,grab:{x:0,y:0},touch:true,moved:true,claimsTouch:true,
+          hit:{piece:undefined,target:undefined,centered:false,destinationFor:null},source:null,selected:null,grab:{x:0,y:0},touch:true,moved:true,claimsTouch:true,
           pinch:{distance,anchor:scenePoint(projectCanvas(area.width,area.height,area.view,area.fill),center)}};
         GestureStateManager.activate(event.handlerTag);
         return;
