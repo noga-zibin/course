@@ -36,6 +36,7 @@ import {useDialogCount} from './ui/bugModal';
 import {openBugReport} from './ui/bugControl';
 import {NativeGestureRoot} from './ui/NativeGestureRoot';
 import {matchDockSize} from './ui/bugPosition';
+import type {PuzzleDock} from './ui/usePuzzleHistory';
 import {recordDiagnosticPage,recordDiagnosticEvent,rememberDiagnosticSecrets} from './core/diagnostics';
 import {useMatchDiagnostics} from './platform/match-diagnostics';
 import {getDirection} from './platform/i18n';
@@ -92,7 +93,7 @@ function AppLoginHandoff({session, accountName, onLogin, complete}: {
 }
 
 type HeaderNavigation={agent:()=>void;feedback:(id:string)=>void;games:()=>void;account:()=>void;notifications:()=>void;store:()=>void};
-function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpen,matchChatFullscreen,toggleMatchChatFullscreen,matchChatRoom,openGroupMatchChat,closeMatchChat,headerNavigation,p,boardVisible,boardPendingCueVisible,matchFocused,matchMenuOpen,onOpenMatchMenu,onCloseMatchMenu,matchDetailsOpen,onCloseMatchDetails,threadHeader,onThreadHeader,history}: {toolbar:(navigation:PageNavigation)=>React.ReactNode;sessionRequired:boolean;localOnly:boolean;openMatchChat:()=>void;matchChatOpen:boolean;matchChatFullscreen:boolean;toggleMatchChatFullscreen:()=>void;matchChatRoom?:string;openGroupMatchChat:(matchId:string,room:string)=>void;closeMatchChat:()=>void;headerNavigation:React.RefObject<HeaderNavigation|null>;p:ReturnType<typeof usePortal>;boardVisible:boolean;boardPendingCueVisible:boolean;matchFocused:boolean;matchMenuOpen:boolean;onOpenMatchMenu:()=>void;onCloseMatchMenu:()=>void;matchDetailsOpen:boolean;onCloseMatchDetails:()=>void;threadHeader:boolean;onThreadHeader:(active:boolean)=>void;history:MatchHistoryController}) {
+function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpen,matchChatFullscreen,toggleMatchChatFullscreen,matchChatRoom,openGroupMatchChat,closeMatchChat,headerNavigation,p,boardVisible,boardPendingCueVisible,matchFocused,matchMenuOpen,onOpenMatchMenu,onCloseMatchMenu,matchDetailsOpen,onCloseMatchDetails,threadHeader,onThreadHeader,history}: {toolbar:(navigation:PageNavigation,puzzle?:PuzzleDock)=>React.ReactNode;sessionRequired:boolean;localOnly:boolean;openMatchChat:()=>void;matchChatOpen:boolean;matchChatFullscreen:boolean;toggleMatchChatFullscreen:()=>void;matchChatRoom?:string;openGroupMatchChat:(matchId:string,room:string)=>void;closeMatchChat:()=>void;headerNavigation:React.RefObject<HeaderNavigation|null>;p:ReturnType<typeof usePortal>;boardVisible:boolean;boardPendingCueVisible:boolean;matchFocused:boolean;matchMenuOpen:boolean;onOpenMatchMenu:()=>void;onCloseMatchMenu:()=>void;matchDetailsOpen:boolean;onCloseMatchDetails:()=>void;threadHeader:boolean;onThreadHeader:(active:boolean)=>void;history:MatchHistoryController}) {
   // The signed-in user's theme choice (account setting) restyles the
   // portal: applyTheme swaps the shared palette and rebuilds the shared
   // styles, and the version bump re-renders the tree with them.
@@ -106,6 +107,8 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
   const fittedBoard=boardVisible&&!p.selectedMatch?.awaitingHandoff;
   const [feedbackId,setFeedbackId]=useState('');
   const [puzzle,setPuzzle]=useState('');
+  const [puzzleDock,setPuzzleDock]=useState<PuzzleDock>();
+  const dock=puzzleDock?.path===puzzle&&!p.selectedMatch?puzzleDock:undefined;
   const [tournament,setTournament]=useState<TournamentLink|null>(null);
   const [loadedTournament,setLoadedTournament]=useState<{target:TournamentLink;id?:string}>();
   const tournamentId=tournament?.edition??(loadedTournament?.target===tournament?loadedTournament?.id:undefined);
@@ -795,7 +798,7 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
   const destinations=useDestinations(!restoring&&!loginRequired);
   const gameVisible = p.selectedMatch !== null;
   const fullChats=p.ready&&screen==='chats'&&!gameVisible;
-  const headerHeight=threadHeader?CHAT_BAR_HEIGHT:matchDockSize(width,insets,boardVisible).height+4;
+  const headerHeight=threadHeader?CHAT_BAR_HEIGHT:matchDockSize(width,insets,boardVisible||!!dock).height+4;
   const MatchStage=gameVisible?destinations?.MatchStage:null;
   const showDetails = !boardVisible;
   const gameDetails = !gameVisible && screen === 'games' && Boolean(p.selectedGameId);
@@ -1011,7 +1014,7 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
     {pendingInvite&&!p.account&&invitePreview?.usable&&<Card><Title small>{copyText('You’re invited to play')}</Title><Copy muted>{copyText('Log in or continue as a guest to join this match.')}</Copy><Row><Button onPress={()=>setAccount(true)}>{copyText('Log in to join')}</Button><Button secondary onPress={()=>{p.actions.watchInvite();clearInvite();replaceMatchRoute(invitePreview.match);}}>{copyText('Watch match')}</Button></Row></Card>}
     {!destinations || !p.ready || loadingInvite || loadingMatchLink ? <View style={s.loading}><ActivityIndicator size="large" color={colors.accent}/><Copy muted>{loadingInvite?copyText('Loading match invitation…'):copyText("Loading BuildPlay…")}</Copy></View>
       : MatchStage ? <MatchStage boardPendingCueVisible={boardPendingCueVisible&&!loginRequired} focused={Platform.OS==='web'&&matchFocused} openChat={openMatchChat} chat={matchChat} chatFullscreen={Boolean(matchChat)&&matchChatFullscreen} closeChat={closeMatchChat} invitePrompt={Boolean(pendingInvite&&invitePreview?.usable)} menuOpen={boardVisible&&matchMenuOpen} onCloseMenu={onCloseMatchMenu} detailsOpen={matchDetailsOpen} onCloseDetails={onCloseMatchDetails} menuHeader={drawerItems} menuExtras={extras} menuFooter={trustedItems} history={history} onMenuDismissed={menuDismissed}/>
-      : puzzle ? <destinations.PuzzlePage key={puzzle} path={puzzle}/>
+      : puzzle ? <destinations.PuzzlePage key={puzzle} path={puzzle} setDock={setPuzzleDock} menuOpen={matchMenuOpen}/>
       : tournament ? <TournamentPage key={JSON.stringify([tournamentPath(tournament.id,tournament.edition,tournament.tier,tournament.facebookGroup),
           tournament.facebookGroup?p.accountGeneration:undefined])} target={tournament}
           watch={code=>void run(()=>openInvite(code))} onChange={personalTournaments.refresh} onEdition={setLoadedTournament}/>
@@ -1066,8 +1069,8 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
   </>;
   return <Context.Provider value={{...context,callGame}}>
     <PlayerInteractions key={JSON.stringify([p.baseUrl,p.account?.id])}>
-    <PageLayout toolbar={loginRequired?null:toolbar(pageNavigation)} page={page} hidePageTitle={Boolean(tournament)} scrollRef={content} catalog={catalogViewport} overlays={overlays}
-      headerHeight={loginRequired||matchFocused||matchChatFullscreen||threadHeader?0:headerHeight}
+    <PageLayout toolbar={loginRequired?null:toolbar(pageNavigation,dock)} page={page} hidePageTitle={Boolean(tournament)} scrollRef={content} catalog={catalogViewport} overlays={overlays}
+      headerHeight={loginRequired||matchFocused||dock?.focused||matchChatFullscreen||threadHeader?0:headerHeight}
       topBanner={!loginRequired&&<TournamentReminder data={personalTournaments}
         matchId={p.selectedMatch?.id} tournamentId={p.selectedMatch?undefined:tournamentId}
         onHeight={setTournamentBannerHeight} openTournament={(code,tier,id)=>context.openTournament?.(code,tier,id)}
@@ -1077,7 +1080,7 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
       {loginRequired ? (!p.ready&&<View style={s.loading}><ActivityIndicator size="large" color={colors.accent}/><Copy muted>{copyText("Loading BuildPlay…")}</Copy></View>)
         : page ? contentBody
         : conversation ? <View style={{flex:1,minHeight:0,padding:detailPadding}}>{contentBody}</View>
-        : fittedBoard||matchChat ? <View style={s.boardFrame}>{contentBody}</View>
+        : fittedBoard||matchChat||puzzle ? <View style={s.boardFrame}>{contentBody}</View>
         : <ScrollView ref={content} key={contentKey} testID={gameDetails?'game-detail-scroll':undefined} style={{flex:1,minWidth:0}}
             contentContainerStyle={gameDetails?s.detailScrollContent:[s.content,gameVisible&&{maxWidth:920},{padding:detailPadding}]}
             keyboardShouldPersistTaps="handled"
@@ -1283,21 +1286,22 @@ export default function App() {
   const toolbarVisible=!embedded&&!threadHeader&&!matchChatFullscreen&&!dialogCount;
   const boardPendingCueVisible=Boolean(toolbarVisible&&boardVisible&&
     (matchFocused?Platform.OS==='web'&&fullscreenInputPending:boardInputPending));
-  const toolbar=(navigation:PageNavigation)=>toolbarVisible&&<BugButton toolbarLinks={(reportControls,safeWidth)=><ToolbarLinks safeWidth={safeWidth} inMatch={boardVisible} account={p.account} baseUrl={p.baseUrl} ready={p.ready} unread={p.unreadNotifications}
+  const toolbar=(navigation:PageNavigation,puzzle?:PuzzleDock)=>toolbarVisible&&<BugButton toolbarLinks={(reportControls,safeWidth)=><ToolbarLinks safeWidth={safeWidth} inMatch={boardVisible||!!puzzle} account={p.account} baseUrl={p.baseUrl} ready={p.ready} unread={p.unreadNotifications}
         centered={centerToolbar} turnStatus={centerToolbar?matchStatus:undefined} turnPending={centerToolbar&&boardInputPending} clock={centerToolbar?turnClock:undefined}
         reportControls={reportControls}
         onAgent={p.personalAgent&&p.account?()=>headerNavigation.current?.agent():undefined}
-        onMatchDetails={boardVisible?()=>{history.stopPlayback();setDetailsMatch(matchKey);}:undefined}
+        detailsLabel={puzzle?copyText('Puzzle details'):undefined}
+        onMatchDetails={puzzle?.details??(boardVisible?()=>{history.stopPlayback();setDetailsMatch(matchKey);}:undefined)}
         onMatchChat={boardVisible&&match&&!isSinglePlayerMatch(match)?matchChatOpen?closeMatchChat:openMatchChat:undefined} matchChatOpen={matchChatOpen}
         navigation={navigation} onGames={()=>headerNavigation.current?.games()}
         onAccount={()=>headerNavigation.current?.account()} onNotifications={()=>headerNavigation.current?.notifications()} onStore={()=>headerNavigation.current?.store()}/>} menuLabel={copyText(boardVisible?'Match menu':'Menu')} onMenuPress={p.ready?toggleMatchMenu:undefined} menuExpanded={matchMenuOpen} menuCount={menuBadgeCount(p)}
-        focused={matchFocused} matchStatus={boardVisible&&!centerToolbar?matchStatus:undefined}
+        focused={puzzle?.focused??matchFocused} matchStatus={puzzle?.status??(boardVisible&&!centerToolbar?matchStatus:undefined)}
         compactTurnNames={showTurn&&!waitingForOpponents?turnNames:undefined}
         matchPending={boardVisible&&(Platform.OS==='web'&&matchFocused
           ?fullscreenInputPending:!centerToolbar&&boardInputPending)}
         matchClock={centerToolbar?undefined:turnClock}
-        onToggleFocus={boardVisible?()=>{if(matchChatOpen)closeMatchChat();toggleMatchFocus();}:undefined}
-        history={boardVisible?{...history.controls,onHint:hintReady&&!matchMenuOpen?history.controls.onHint:undefined,disabled:history.controls.disabled||matchMenuOpen}:undefined}/>;
+        onToggleFocus={puzzle?.toggleFocus??(boardVisible?()=>{if(matchChatOpen)closeMatchChat();toggleMatchFocus();}:undefined)}
+        history={puzzle?.history??(boardVisible?{...history.controls,onHint:hintReady&&!matchMenuOpen?history.controls.onHint:undefined,disabled:history.controls.disabled||matchMenuOpen}:undefined)}/>;
   return <NativeGestureRoot>
     <SafeAreaProvider><PresenceProvider p={p} enabled={!!p.messengerAvailable&&!localOnly} matchId={playingMatch}>
       <ErrorBoundary>

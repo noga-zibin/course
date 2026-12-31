@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {advance, opening, puzzleMessage, type Puzzle} from '../src/game/puzzle';
+import {advance, decisionFrame, opening, puzzleMessage, recordFrame, type Puzzle} from '../src/game/puzzle';
 import {playerLink} from '../src/core/links';
 
 const path = '/puzzle/fixture/7/2026-12-31/0';
@@ -70,4 +70,52 @@ test('a cooperative win cannot mark an alternative solution solved', async () =>
     return false;
   });
   assert.equal(end.result,'unproven');
+});
+
+
+test('the last unsuccessful decision fails before waiting for an opponent', async () => {
+  let calls=0;
+  const call=async()=>{ calls++; return {state:{},turn:[calls===2?'b':'a']}; };
+  const first=await advance(puzzle,opening(puzzle),call,{step:1});
+  const reply=await advance(puzzle,first,call);
+  const end=await advance(puzzle,reply,call,{step:2});
+  assert.equal(end.moves,2);
+  assert.equal(end.result,'missed');
+  assert.equal(await advance(puzzle,end,call),end);
+  assert.equal(calls,3);
+});
+
+test('a mandatory final scoring reply resolves in the last decision', async () => {
+  const round={...puzzle,replies:{...puzzle.replies,7:{actor:'a',move:{step:4}}}};
+  const call=async (_name:string,_args:unknown[],_ctx:unknown,seed:number)=>({
+    state:{},turn:seed===108?null:[seed===106?'b':'a'],outcome:{kind:'win',winner_ids:['b']},
+  });
+  const reply=await advance(round,await advance(round,opening(round),call,{step:1}),call);
+  const end=await advance(round,reply,call,{step:3},async moves=>moves.length===4);
+  assert.equal(end.moves,2);
+  assert.equal(end.result,'won');
+});
+
+test('step across replies, redo, or replace just the continuation from an earlier decision', async () => {
+  const call=async (_name:string,_args:unknown[],_ctx:unknown,seed:number)=>({
+    state:{n:seed},turn:[seed===106?'b':'a'],
+  });
+  const start=opening(puzzle);
+  const first=await advance(puzzle,start,call,{step:1});
+  const reply=await advance(puzzle,first,call);
+  const last=await advance(puzzle,reply,call,{step:2});
+  const frames=[start,first,reply,last];
+  const back={frames,cursor:decisionFrame(puzzle,{frames,cursor:3},-1)};
+  assert.equal(back.cursor,2);
+  assert.equal(decisionFrame(puzzle,back,-1),0);
+  assert.equal(decisionFrame(puzzle,{frames,cursor:0},1),2);
+  assert.equal(decisionFrame(puzzle,back,1),3);
+  assert.equal(recordFrame(puzzle,back,reply),back);
+  assert.equal(recordFrame(puzzle,back,last).frames,frames);
+  const next=await advance(puzzle,reply,call,{step:3});
+  const branch=recordFrame(puzzle,back,next);
+  assert.deepEqual(branch.frames,[start,first,reply,next]);
+  assert.deepEqual(next.played,[{step:1},{step:3}]);
+  const other=await advance(puzzle,start,call,{step:4});
+  assert.deepEqual(recordFrame(puzzle,{frames,cursor:0},other),{frames:[start,other],cursor:1});
 });

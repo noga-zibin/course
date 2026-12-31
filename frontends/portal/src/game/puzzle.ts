@@ -21,6 +21,30 @@ export function opening(puzzle: Puzzle): Attempt {
   return {state, view, index, turn, transcript: [], played: [], moves: 0, last: null, result: null};
 }
 
+// Keep every frame for playback. Manual steps span the automatic replies so
+// a single Back lands on a position where the player can choose again.
+export type PuzzleHistory = {frames: Attempt[]; cursor: number};
+
+export function decisionFrame(puzzle: Puzzle, history: PuzzleHistory, direction: -1 | 1) {
+  const {frames, cursor} = history;
+  let i = cursor;
+  while (i + direction >= 0 && i + direction < frames.length) {
+    i += direction;
+    if (frames[i].result || frames[i].turn?.[0] === puzzle.players[puzzle.seat].id) break;
+  }
+  return i;
+}
+
+export function recordFrame(puzzle: Puzzle, history: PuzzleHistory, next: Attempt): PuzzleHistory {
+  const {frames, cursor} = history;
+  if (next === frames[cursor]) return history;
+  const recorded = frames[cursor + 1];
+  if (recorded && JSON.stringify(recorded.transcript) === JSON.stringify(next.transcript)) {
+    return {frames, cursor: decisionFrame(puzzle, history, 1)};
+  }
+  return {frames: [...frames.slice(0, cursor + 1), next], cursor: cursor + 1};
+}
+
 export function puzzleMessage(puzzle: Puzzle, position: Attempt): StateMessage {
   const {view, index, turn, last, result} = position;
   const seats = (turn ?? []).map(id => puzzle.players.findIndex(p => p.id === id));
@@ -43,7 +67,7 @@ export async function advance(puzzle: Puzzle, current: Attempt, call: Rules, mov
   const {players, seat, seed, replies} = puzzle;
   const {index, state, turn} = current;
   const actor = turn?.[0], me = players[seat].id;
-  if (!actor || current.result || (actor === me) !== (move !== undefined)) return current;
+  if (!actor || current.result || (actor === me && current.moves >= puzzle.limit) || (actor === me) !== (move !== undefined)) return current;
   const ctx = {players, pot: 0, move_count: index};
   const transcript = [...current.transcript];
   const apply = (choice: Json) => {
@@ -72,11 +96,19 @@ export async function advance(puzzle: Puzzle, current: Attempt, call: Rules, mov
   const finishedAhead = !next.turn && next.outcome?.kind === 'win' && next.outcome.winner_ids?.length === 1
     && next.outcome.winner_ids[0] === me;
   const won = finishedAhead && await verify?.(transcript);
-  // A last move may start a final round for the other seats. Let them finish.
-  const missed = !next.turn || (moves >= puzzle.limit && next.turn[0] === me) || index + 1 - puzzle.index >= 32;
+  const exhausted = moves >= puzzle.limit;
+  const capped = index + 1 - puzzle.index >= 32;
+  // Some games settle the score only after a final round. Resolve that
+  // recorded round as part of the last decision, without another input or
+  // a waiting screen. An ordinary non-winning last move fails immediately.
+  const finalIndex = puzzle.index + puzzle.limit + Object.keys(replies).length - 1;
+  const settling = exhausted && !capped && next.turn && next.turn[0] !== me &&
+    replies[finalIndex] && replies[index + 1]?.actor === next.turn[0];
   const view = puzzle.project
     ? await call('viewFor', [next.state, me], {...ctx, move_count:index + 1}, seed) : next.state;
-  return {state: next.state, view, index:index+1, turn:next.turn, moves, transcript,
+  const position: Attempt = {state: next.state, view, index:index+1, turn:next.turn, moves, transcript,
     played: move === undefined ? current.played : [...current.played, move],
-    last: players.findIndex(p => p.id === actor), result: won ? 'won' : finishedAhead ? 'unproven' : missed ? 'missed' : null};
+    last: players.findIndex(p => p.id === actor), result: won ? 'won' : finishedAhead ? 'unproven' :
+      !next.turn || capped || (exhausted && !settling) ? 'missed' : null};
+  return settling ? advance(puzzle, position, call, undefined, verify) : position;
 }

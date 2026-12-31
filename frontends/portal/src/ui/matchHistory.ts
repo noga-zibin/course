@@ -10,6 +10,7 @@ type HistoryAction = 'start'|'previous'|'play'|'next'|'end';
 
 export type MatchHistoryControls={
   onHint?:()=>void;
+  puzzle?:boolean;
   pendingAction:HistoryAction|null;
   atStart:boolean;atEnd:boolean;playing:boolean;disabled:boolean;endDisabled:boolean;
   onStart:()=>void;onPrevious:()=>void;onPlayPause:()=>void;onNext:()=>void;onEnd:()=>void;

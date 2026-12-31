@@ -2,12 +2,13 @@ import React, {useEffect, useState} from 'react';
 import {AppState, Image, Pressable, View, useWindowDimensions} from 'react-native';
 import {copyText, gameTexts, getDirection, getLocale, moveCountLabel} from '../platform/i18n';
 import {shareInvite} from '../platform/share';
-import type {PuzzleCard, Puzzle, Attempt} from '../game/puzzle';
+import type {PuzzleCard, Puzzle} from '../game/puzzle';
 import {matchBoardPresentation} from '../game/matchBoardLayout';
-import {advance, opening, puzzleMessage} from '../game/puzzle';
+import {advance, puzzleMessage} from '../game/puzzle';
 import type {Game} from '../core/types';
-import {Button, Card, Copy, Notice, Row, Title, colors} from './components';
+import {Button, Card, Copy, Dialog, Notice, Row, Title, colors} from './components';
 import {useApp} from './context';
+import {usePuzzleHistory, type PuzzleDock} from './usePuzzleHistory';
 import {HistoryGlyph} from './HistoryGlyph';
 import type {Json} from '../game/types';
 
@@ -121,10 +122,9 @@ function PuzzleArchive({puzzle, close}: {puzzle:Puzzle; close:()=>void}) {
   };
   return <Card testID="puzzle-archive" style={{gap:12,padding:14}}>
     <Row style={{justifyContent:'space-between'}}>
-      <Title small>{copyText('Previous puzzles')}</Title>
+      <Copy muted>{puzzle.game_name}</Copy>
       <Button compact secondary onPress={close}>{copyText('Back to puzzle')}</Button>
     </Row>
-    <Copy muted>{puzzle.game_name}</Copy>
     {error ? <><Notice error>{error}</Notice><Button onPress={retry}>{copyText('Retry')}</Button></>
       : !page ? <Copy muted>{copyText('Loading puzzle…')}</Copy>
       : <>
@@ -157,7 +157,9 @@ function PuzzleGamesButton() {
   return <Button compact secondary testID="puzzle-games" onPress={() => navigate('games')}>{copyText('Games')}</Button>;
 }
 
-export function PuzzlePage({path}: {path: string}) {
+type PuzzleChrome = {setDock:(dock:PuzzleDock|undefined)=>void; menuOpen:boolean};
+
+export function PuzzlePage({path, ...chrome}: {path: string} & PuzzleChrome) {
   const {p} = useApp();
   const [attempt, restart] = React.useReducer((n: number) => n+1, 0);
   const [data, setData] = useState<{puzzle: Puzzle; game: Game}>();
@@ -175,25 +177,30 @@ export function PuzzlePage({path}: {path: string}) {
     })().catch(reason => {if (live) setError(reason.message || String(reason));});
     return () => {live = false;};
   }, [p.baseUrl, p.accountGeneration, path, revision]);
-  if (data) return <PuzzleBoard key={attempt} {...data} restart={restart}/>;
-  return <>
+  if (data) return <PuzzleBoard key={attempt} {...data} restart={restart} {...chrome}/>;
+  return <View style={{padding:14, gap:10}}>
     {error
       ? <Card><Notice error>{error}</Notice><Button onPress={refresh}>{copyText('Retry')}</Button></Card>
       : <Copy muted>{copyText('Loading puzzle…')}</Copy>}
     <Row><PuzzleGamesButton/></Row>
-  </>;
+  </View>;
 }
 
-function PuzzleBoard({puzzle, game, restart}: {puzzle:Puzzle; game:Game; restart:()=>void}) {
+function PuzzleBoard({puzzle, game, restart, setDock, menuOpen}: {puzzle:Puzzle; game:Game; restart:()=>void} & PuzzleChrome) {
   const {GameRenderer} = require('../game/GameRenderer') as typeof import('../game/GameRenderer');
   const {executeGame} = require('../game/runtime') as typeof import('../game/runtime');
   const {p} = useApp();
-  const [archive, showArchive] = useState(false);
-  const [hinting, setHinting] = useState(false);
+  const [panel, setPanel] = useState<'details'|'archive'|null>(null);
+  const [focused, setFocused] = useState(false);
+  const [frameHeight, setFrameHeight] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
   const moving = React.useRef(false);
-  const [current, setCurrent] = useState<Attempt>(() => opening(puzzle));
   const [error, setError] = useState('');
-  const {height} = useWindowDimensions();
+  const {width} = useWindowDimensions();
+  const blocked = submitting || menuOpen || !!panel;
+  const {current, controls, record, onScene, onAnimationStateChange, stopPlayback, playbackError} =
+    usePuzzleHistory(puzzle, blocked);
+  const {playing, atEnd} = controls;
   const call = React.useCallback((name:string, args:unknown[], ctx:unknown, seed:number) =>
     executeGame({server_code:game.server_code!, game_schemas:game.game_schemas}, name, args, ctx, seed, 0), [game]);
   const presentation = React.useMemo(() => matchBoardPresentation(game.match_display, false), [game]);
@@ -203,32 +210,49 @@ function PuzzleBoard({puzzle, game, restart}: {puzzle:Puzzle; game:Game; restart
     [endpoint, p.actions]);
   const message = puzzleMessage(puzzle, current);
   const waiting = !current.result && message.acting_for_player_index == null;
+  const solved = current.result === 'won';
+  const status = playing || current.result ? copyText('Move {v0} of {v1}', {v0:current.moves, v1:puzzle.limit})
+    : waiting ? copyText('Opponent’s turn') : copyText('Your turn');
+  if (playing) {
+    message.acting_for_player_index = null;
+    message.replay = {index:controls.position, total:controls.total};
+  }
+  React.useLayoutEffect(() => {
+    setDock({path:puzzle.path, history:controls, status, focused,
+      details:()=>{stopPlayback(); setPanel('details');},
+      toggleFocus:()=>{stopPlayback(); setFocused(value=>!value);}});
+  }, [puzzle.path, setDock, controls, status, focused, stopPlayback]);
+  React.useLayoutEffect(() => () => setDock(undefined), [setDock]);
+  useEffect(() => setError(''), [current]);
+  useEffect(() => { if (current.result) setFocused(false); }, [current.result]);
   useEffect(() => {
-    if (!waiting) return;
+    if (!waiting || !atEnd || playing || blocked) return;
     let live = true;
     const timer = setTimeout(() => {
-      advance(puzzle, current, call, undefined, verify).then(next => {if (live) setCurrent(next);})
+      advance(puzzle, current, call, undefined, verify).then(next => {if (live) record(next);})
         .catch(reason => {if (live) setError(reason.message || String(reason));});
     }, 550);
     return () => {live = false; clearTimeout(timer);};
-  }, [puzzle, current, waiting, call, verify]);
+  }, [puzzle, current, waiting, atEnd, playing, blocked, call, verify, record]);
   const applyMove = async (move:Json) => {
     const next = await advance(puzzle, current, call, move, verify);
     if (next === current) return;
     setError('');
-    setCurrent(next);
+    record(next);
     if (current.moves === 0) {
       // Do not block a local turn on the server's play receipt.
-      const record = () => p.actions.request('POST',endpoint+'/play',{moves:[move]},'inline');
-      void record().catch(()=>setTimeout(()=>void record().catch(()=>{}),2000));
+      const receipt = () => p.actions.request('POST',endpoint+'/play',{moves:[move]},'inline');
+      void receipt().catch(()=>setTimeout(()=>void receipt().catch(()=>{}),2000));
     }
   };
-  const playHint = async () => {
-    if (moving.current || waiting || current.result) return;
+  const canPlay = !blocked && !playing && !waiting && !current.result;
+  const submit = async (move?:Json) => {
+    if (moving.current || !canPlay) return;
     moving.current = true;
-    setHinting(true);
+    setSubmitting(true);
     setError('');
     try {
+      if (move !== undefined) return await applyMove(move);
       const hint:{index:number;move:Json}|null = await p.actions.request('POST',endpoint+'/hint',
         {moves:current.played},'inline');
       if (!hint || hint.index!==current.index) {
@@ -237,59 +261,60 @@ function PuzzleBoard({puzzle, game, restart}: {puzzle:Puzzle; game:Game; restart
       }
       await applyMove(hint.move);
     } catch (reason) {
+      if (move !== undefined) throw reason;
       setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
       moving.current = false;
-      setHinting(false);
+      setSubmitting(false);
     }
   };
-  if (archive) return <PuzzleArchive puzzle={puzzle} close={()=>showArchive(false)}/>;
-  const solved = current.result === 'won';
-  const status = solved ? copyText('Solved in {count} moves', {count:current.moves})
-    : current.result === 'unproven' ? copyText('That line won here. Try to force a win against every reply.')
-    : current.result ? copyText('Try a different finish.')
-    : waiting ? copyText('Opponent’s turn') : copyText('You are Player {seat}', {seat:puzzle.seat+1});
+  const close = () => setPanel(null);
+  const result = solved ? copyText('Solved in {count} moves', {count:current.moves}) : copyText('Puzzle failed');
   return <>
-    <Card style={{gap:8, padding:14}}>
-      <Copy small style={{color:colors.accent, fontWeight:'800'}}>{copyText('Daily Puzzle')} · {puzzle.date}</Copy>
-      <Row style={{justifyContent:'space-between'}}>
-        <View style={{flex:1}}><Title small>{game.name}</Title>
-          {puzzle.title && <Copy small style={{fontWeight:'700'}}>{puzzle.title}</Copy>}
-        </View>
-        <Button secondary compact testID="previous-puzzles" onPress={()=>showArchive(true)}>
-          {copyText('Previous puzzles')}
-        </Button>
-      </Row>
-      <Row style={{justifyContent:'space-between'}}>
-        <Copy>{goal(puzzle)}</Copy>
-        <Copy small muted>{moveCountLabel(current.moves)}</Copy>
-      </Row>
-      <Row style={{justifyContent:'space-between'}}>
-        <Copy accessibilityLiveRegion="polite" style={{fontWeight:'800',color:solved?colors.accent:colors.text}}>{status}</Copy>
-        {!current.result && <Button secondary compact icon={<HistoryGlyph kind="hint"/>} testID="puzzle-hint"
-          label={copyText('Play one hint move')} disabled={waiting || hinting} onPress={playHint}>
-          {copyText('Hint')}
-        </Button>}
-      </Row>
-      <Row>
-        <Button compact secondary={!current.result} onPress={restart}>{copyText('Try again')}</Button>
-        <SharePuzzle card={puzzle} solved={solved ? current.moves : undefined}/>
-        <PuzzleGamesButton/>
-      </Row>
-    </Card>
-    {error ? <Notice error>{error}</Notice> : null}
-    <GameRenderer identity={game} spec={game.declarative_ui} movePulse={game.match_display?.move_pulse}
-      boardPresentation={presentation} publicView={game.all_state_public === true}
-      showDestinationsAfterSelection={!!game.match_display?.show_destinations &&
-        game.version >= (game.match_display.destinations_from_version ?? 1)}
-      contextKey={puzzle.path} showToolbar={false} frameHeight={Math.max(320, height-370)}
-      message={{...message, locale:getLocale(), direction:getDirection(),
-        strings:gameTexts(game)?.strings || game.declarative_ui?.strings || {}}}
-      onMove={async move => {
-        if (moving.current) return;
-        moving.current = true;
-        try { await applyMove(move); } finally { moving.current = false; }
-      }}
-      onError={failure => setError(failure.message)}/>
+    {(!focused || current.result) && <View style={{flexDirection:'row', alignItems:'center', gap:8,
+      paddingHorizontal:12, paddingVertical:4}}>
+      <View style={{flex:1}}>
+        {current.result
+          ? <Copy accessibilityLiveRegion="polite" style={{fontWeight:'800', color:solved?colors.accent:colors.error}}>{result}</Copy>
+          : <Copy small><Copy small style={{color:colors.accent, fontWeight:'800'}}>{copyText('Puzzle')}</Copy> · {goal(puzzle)}</Copy>}
+      </View>
+      <Copy small muted>{moveCountLabel(current.moves)}</Copy>
+      {current.result
+        ? <Button compact onPress={restart}>{copyText('Try again')}</Button>
+        : <Button secondary compact icon={<HistoryGlyph kind="hint"/>} testID="puzzle-hint"
+            label={copyText('Play one hint move')} disabled={!canPlay} onPress={()=>submit()}>
+            {width>=370 ? copyText('Hint') : null}
+          </Button>}
+    </View>}
+    {current.result==='unproven' && <Notice error>{copyText('That line won here. Try to force a win against every reply.')}</Notice>}
+    {error || playbackError ? <Notice error>{error || playbackError}</Notice> : null}
+    <View style={{flex:1, minHeight:0}} testID="puzzle-board" onLayout={e=>setFrameHeight(e.nativeEvent.layout.height)}>
+      {frameHeight>0 && <GameRenderer identity={game} spec={game.declarative_ui} movePulse={game.match_display?.move_pulse}
+        boardPresentation={presentation} publicView={game.all_state_public === true}
+        showDestinationsAfterSelection={!!game.match_display?.show_destinations &&
+          game.version >= (game.match_display.destinations_from_version ?? 1)}
+        contextKey={puzzle.path} showToolbar={false} frameHeight={frameHeight} fullscreen={focused}
+        suppressAutoAdvance={!atEnd || playing} onScene={onScene} onAnimationStateChange={onAnimationStateChange}
+        message={{...message, locale:getLocale(), direction:getDirection(),
+          strings:gameTexts(game)?.strings || game.declarative_ui?.strings || {}}}
+        onMove={submit} onError={failure => setError(failure.message)}/>}
+    </View>
+    <Dialog visible={!!panel} title={panel==='archive'?copyText('Previous puzzles'):copyText('Puzzle details')} onClose={close}>
+      {panel==='archive' ? <PuzzleArchive puzzle={puzzle} close={close}/> : <View style={{gap:12}}>
+        <Copy small style={{color:colors.accent, fontWeight:'800'}}>{copyText('Daily Puzzle')} · {puzzle.date}</Copy>
+        <Title small>{game.name}</Title>
+        {puzzle.title && <Copy style={{fontWeight:'700'}}>{puzzle.title}</Copy>}
+        <Copy>{copyText('You are Player {seat}', {seat:puzzle.seat+1})}</Copy>
+        <Copy>{goal(puzzle)} · {moveCountLabel(current.moves)}</Copy>
+        {current.result && <Copy>{result}</Copy>}
+        <Copy small muted>{copyText('Go back to try a different move. A new move replaces the moves that followed it.')}</Copy>
+        <Row>
+          <Button compact secondary testID="previous-puzzles" onPress={()=>setPanel('archive')}>{copyText('Previous puzzles')}</Button>
+          <Button compact secondary onPress={restart}>{copyText('Try again')}</Button>
+          <SharePuzzle card={puzzle} solved={solved ? current.moves : undefined}/>
+          <PuzzleGamesButton/>
+        </Row>
+      </View>}
+    </Dialog>
   </>;
 }

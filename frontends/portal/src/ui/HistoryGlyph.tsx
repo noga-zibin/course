@@ -9,11 +9,11 @@ export function historyButtons(history:MatchHistoryControls){
   return [
     {kind:'start' as const,id:'history-start',label:copyText('Go to start'),disabled:history.disabled||history.atStart,onPress:history.onStart},
     {kind:'previous' as const,id:'history-previous',label:copyText('Previous move'),disabled:history.disabled||history.atStart,onPress:history.onPrevious},
-    {kind:history.playing?'pause' as const:'play' as const,id:'history-play',label:history.playing?copyText('Pause history'):copyText('Play history'),disabled:!history.playing&&(history.disabled||history.atEnd),onPress:history.onPlayPause},
+    {kind:history.playing?'pause' as const:'play' as const,id:'history-play',label:history.playing?copyText('Pause history'):copyText('Play history'),disabled:!history.playing&&(history.disabled||(!history.puzzle&&history.atEnd)),onPress:history.onPlayPause},
     {kind:'next' as const,id:'history-next',label:copyText('Next move'),disabled:history.disabled||history.atEnd,onPress:history.onNext},
     {kind:'end' as const,id:'history-end',label:copyText('Go to end'),disabled:history.endDisabled||history.atEnd,onPress:history.onEnd},
     ...(history.onHint?[{kind:'hint' as const,id:'history-hint',label:copyText('Suggest a move'),disabled:false,onPress:history.onHint}]:[]),
-  ].filter(control=>!control.disabled||control.id===`history-${history.pendingAction}`).map(control=>({...control,busy:control.id===`history-${history.pendingAction}`}));
+  ].filter(control=>history.puzzle||!control.disabled||control.id===`history-${history.pendingAction}`).map(control=>({...control,busy:control.id===`history-${history.pendingAction}`}));
 }
 
 export function HistoryGlyph({kind}:{kind:HistoryIcon}){
