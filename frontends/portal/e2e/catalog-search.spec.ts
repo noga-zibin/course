@@ -1,7 +1,7 @@
 import {test,expect,type Page,type TestInfo} from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import {createUser,loginAs,showFully,uniqueName} from './helpers';
+import {createUser,createUserWithFixedAvatar,loginAs,showFully,uniqueName} from './helpers';
 import {challengeGame,stubDailyChallenge} from './daily-challenge';
 
 const packageFixture=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../src/core/bundled-tictactoe.json'),'utf8'));
@@ -621,28 +621,38 @@ test('Favorites covers render while startup reads recover from a transport failu
 
 test('phone catalog keeps recent game details in view below the agent prompt',async({page,request},info)=>{
   await page.setViewportSize({width:390,height:844});
-  await loginAs(page,await createUser(request,uniqueName('Recently played phone')));
+  await loginAs(page,await createUserWithFixedAvatar(request,uniqueName('Recently played phone')));
   await catalog(page);
   await page.route('**/storage/capabilities',route=>route.fulfill({json:{pagination:true,personal_agent:true}}));
   await page.route('**/v2/users/me/saved-games?*',route=>route.fulfill({json:{items:[],next_cursor:null}}));
   const recent=[{...games[0],description:'Get three of your marks in a row on a 3×3 grid.'},
-    {...games[1],name:'A longer title on two lines',description:'A longer description that wraps across three lines in the phone carousel.'},games[2]];
+    {...games[1],name:'A longer title on two lines',description:'A longer description that wraps across three lines with space for the rating below.'},games[2]];
   await page.route('**/users/me/recent-games',route=>route.fulfill({json:recent}));
   await page.route('**/games/ratings?*',route=>route.fulfill({json:{ratings:{[recent[1].id]:{ratings:5,percent_up:80}}}}));
-  await page.goto('/portal#games');
-  await expect(page.getByTestId('agent-teaser')).toBeInViewport({ratio:1});
   const row=page.getByTestId('recentGames');
+  const rating=row.getByTestId('game-card-rating');
+  await page.goto('/portal#games').then(()=>rating.waitFor());
+  await expect(page.getByTestId('agent-teaser')).toBeInViewport({ratio:1});
   const details=row.getByRole('button',{name:/^Game details: /});
   const previous=page.getByTestId('catalog-previous-recentGames');
   await expect(previous).toBeDisabled();
   await expect(details.first()).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('phone-recent-details.png')});
-  await page.getByTestId('catalog-next-recentGames').click();
-  await expect(row.getByTestId('game-card-rating')).toBeInViewport({ratio:1});
+  // The rating and button enter the viewport before smooth scrolling ends.
+  // Finish each click at the card boundary before the gallery takes its snapshot.
+  const step=await details.evaluateAll(([first,second])=>
+    Math.round(second.getBoundingClientRect().left-first.getBoundingClientRect().left));
+  const atOffset=(left:number)=>expect.poll(()=>row.evaluate(element=>element.scrollLeft)).toBe(left);
+  await page.getByTestId('catalog-next-recentGames').click().then(()=>atOffset(step));
+  await expect(previous).toBeEnabled();
+  await expect(row.getByRole('link',{name:recent[1].name,exact:true})).toBeInViewport({ratio:1});
+  await expect(rating).toBeInViewport({ratio:1});
   await expect(details.nth(1)).toBeInViewport({ratio:1});
-  await previous.click();
+  await page.screenshot({path:info.outputPath('phone-recent-rated.png')});
+  await previous.click().then(()=>atOffset(0));
   await expect(previous).toBeDisabled();
   await expect(details.first()).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('phone-recent-return.png')});
 });
 
 test('Daily Challenge loading keeps recently played actions in place on a tablet',async({page,request},info)=>{
