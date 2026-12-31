@@ -1239,6 +1239,32 @@ test('practice guides point to an actual gesture from the current selection, wit
   assert.equal(hint({scene:{}}), null);
 });
 
+test('practice guides follow ordered selections within 64 trials and require an exact confirmation', () => {
+  const controls = Array.from({length:25}, (_,i) => ({id:'pick-'+i,kind:'button' as const,label:'Option '+i}));
+  const code = `let trials=0;
+  const options=${JSON.stringify(controls)};
+  const gameUI={reduce({event},local){
+    if(++trials>64)throw new Error('Exceeded the gesture search budget');
+    if(event.id==='shortcut')return {scene:{},make_move:{order:[19,12,24],commit:true}};
+    if(event.id==='confirm')return {scene:{},make_move:{order:local.picks,commit:true}};
+    const picks=[...local.picks,Number(event.id.slice(5))];
+    const controls=picks.length===3?[{id:'confirm',kind:'button',label:'Apply'}]:options;
+    return {scene:{controls},local_state:{picks,unrelated:[8,9,10]}};
+  }};`;
+  const hint = (picks: number[], commit = true, buttons = controls) => {
+    const current = {scene:{controls:buttons},local_state:{picks}};
+    const source = hintLabelSource(code, {}, {order:[19,12,24],commit}, current);
+    return JSON.parse(vm.runInNewContext(source, {}, {timeout:1000}));
+  };
+  // Check all 25 direct actions, then use 13 + 25 trials and one confirmation.
+  assert.deepEqual(hint([]), {type:'tap',id:'pick-19'});
+  assert.deepEqual(hint([19]), {type:'tap',id:'pick-12'});
+  assert.deepEqual(hint([19,12]), {type:'tap',id:'pick-24'});
+  assert.equal(hint([19], false), null);
+  const withShortcut = [...controls, {id:'shortcut',kind:'button' as const,label:'Apply preset'}];
+  assert.deepEqual(hint([], true, withShortcut), {type:'tap',id:'shortcut'});
+});
+
 test('a rejected online hint still reports the error after sending dismisses the prompt', async () => {
   browserStorage(true);
   const players=['visitor','opponent'].map((id,player_index)=>({id,user_id:id,kind:'human',player_index}));

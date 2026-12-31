@@ -70,14 +70,29 @@ ${code}
   const key=value=>JSON.stringify(value,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)
     ?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
   const goal=key(suggested);
+  // A practice selection can use a different field name from the submitted
+  // list. Its order only guides the search; only make_move proves a match.
+  const lists=practice && suggested && typeof suggested==='object'
+    ?Object.values(suggested).filter(v=>Array.isArray(v)&&v.length):[];
+  const prefixLength=local=>{
+    if(!lists.length||!local||typeof local!=='object')return 0;
+    let best=0;
+    for(const selection of Object.values(local)){
+      if(!Array.isArray(selection)||selection.length<=best)continue;
+      if(lists.some(list=>selection.length<=list.length&&selection.every((v,i)=>key(v)===key(list[i]))))
+        best=selection.length;
+    }
+    return best;
+  };
   const queue=[{frame:practice||gameUI.reduce(state,null),steps:[]}], seen=new Set();
   let budget=64;
-  while(queue.length && budget>0){
-    const {frame,steps}=queue.shift(), current=key(frame.local_state);
-    if(seen.has(current))continue;
+  function search({frame,steps}){
+    const current=key(frame.local_state);
+    if(seen.has(current))return;
     seen.add(current);
+    const prefix=prefixLength(frame.local_state);
     const {targets=[],pieces=[],controls=[]}=frame.scene;
-    const actions=[];
+    const actions=[], preferred=[];
     const tap=(item,label)=>actions.push([{type:'tap',id:item.id},label||item.id]);
     for(const c of controls)if(!c.local_only&&!c.disabled&&(!c.kind||c.kind==='button'))tap(c,c.label);
     for(const p of pieces){
@@ -92,13 +107,30 @@ ${code}
     }
     for(const t of targets)tap(t,t.aria_label||t.label);
     for(const [event,label] of actions){
-      if(--budget<0)break;
+      if(!budget)break;
+      budget--;
       const next=gameUI.reduce({type:'ui_event',event,state_changed:state},JSON.parse(current||'null'));
       const path=[...steps,practice?event:label];
       if(next.make_move!=null){
         if(goal===key(next.make_move))return JSON.stringify(practice?path[0]:path.join(' → '));
-      }else if(path.length<5)queue.push({frame:next,steps:path});
+      }else if(path.length<5 && budget){
+        const branch={frame:next,steps:path};
+        if(lists.length && prefixLength(next.local_state)>prefix){
+          // Check every direct gesture in scene order before following a prefix.
+          if(path.length===1){
+            preferred.push(branch);
+            continue;
+          }
+          const result=search(branch);
+          if(result)return result;
+        }else queue.push(branch);
+      }
     }
+    if(preferred.length)queue.unshift(...preferred);
+  }
+  while(queue.length && budget>0){
+    const result=search(queue.shift());
+    if(result)return result;
   }
   return 'null';
 })()`;
