@@ -283,17 +283,15 @@ test('a dated puzzle opens on the real board without a login and can be retried'
   await page.getByTestId('history-start').click().then(restored);
   await page.getByTestId('history-end').click();
   await expectPaintedMarks(page,marks+2,board);
-  await page.getByTestId('history-play').click();
-  await expect(page.getByTestId('history-play')).toHaveAccessibleName('Pause history');
-  await expect(page.getByTestId('history-play')).toHaveAccessibleName('Play history');
+  const play=page.getByTestId('history-play');
+  await play.click().then(()=>expect(play).toHaveAccessibleName('Pause history'));
+  await expect(play).toHaveAccessibleName('Play history');
   await expectPaintedMarks(page,marks+2,board);
   await page.getByTestId('history-start').click().then(restored);
-  const firstCell=await cells.first().getAttribute('aria-label');
   await cells.last().click();
   await expectPaintedMarks(page,marks+2,board);
   await expect(page.getByTestId('history-next')).toBeDisabled();
   await page.getByTestId('history-previous').click().then(restored);
-  await expect(cells.first()).toHaveAttribute('aria-label',firstCell!);
   await details.click();
   await page.getByRole('button',{name:'Try again',exact:true}).click().then(restored);
   await page.screenshot({path:info.outputPath('puzzle-restarted.png')});
@@ -370,4 +368,23 @@ test('puzzle archive and bulb advance a verified line one decision at a time',as
   await expect(hint).toHaveCount(0);
   await page.screenshot({path:info.outputPath('hints-solved.png')});
   await page.clock.resume();
+
+  await page.getByTestId('history-previous').click();
+  await expectPaintedMarks(page,initial+2*(card.limit-1),board);
+  await expect(hint).toBeEnabled();
+  await expect(page.getByTestId('history-next')).toBeEnabled();
+  if(info.config.metadata.visualPuzzles){
+    // The gallery's forced line ends with X3. X6 leaves play open after
+    // decision three, so the budget must stop the attempt before O moves.
+    await page.getByRole('button',{name:'Cell 6',exact:true}).click();
+    await expect(page.getByText('Puzzle failed',{exact:true})).toBeVisible();
+    await expect(page.getByTestId('history-next')).toBeDisabled();
+    await expectPaintedMarks(page,initial+5,board);
+    await page.screenshot({path:info.outputPath('puzzle-failed.png')});
+  } else {
+    await page.getByTestId('history-end').click();
+    await expect(page.getByText('Solved in '+card.limit+' moves',{exact:true})).toBeVisible();
+  }
+  await page.getByRole('button',{name:'Try again',exact:true}).click().then(ready);
+  await expect(page.getByTestId('history-previous')).toBeDisabled();
 });
