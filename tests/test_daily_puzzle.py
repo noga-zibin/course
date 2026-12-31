@@ -1,5 +1,6 @@
 """A shared puzzle is a synthetic game, independent of owned match history."""
 import base64
+import subprocess
 from unittest.mock import patch
 
 from game_platform import daily_puzzle, match_board_preview
@@ -32,6 +33,9 @@ def test_puzzle_history_and_share(api: Api):
     api.new_match(owner=owner, game_id=game, joiners=[other])
     assert api.platform.puzzle_history(owner) == {game: 2}
     assert api.platform.puzzle_history(other) == {game: 2}
+    # A crashed simulation must neither take down the API nor poison the cache.
+    with patch.object(daily_puzzle.subprocess, "run", side_effect=subprocess.CalledProcessError(-11, "worker")):
+        assert api.client.get(today, params={"game_id": game}).status_code == 503
     card = api.ok("GET", today, as_user=owner)
     assert card == api.ok("GET", today, params={"game_id": game})
     assert 2 <= card["limit"] <= 4

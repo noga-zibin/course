@@ -2,12 +2,16 @@
 import datetime as dt
 import hashlib
 import json
+import logging
 import random
+import subprocess
+import sys
 import threading
 from collections import OrderedDict
+from dataclasses import dataclass
 from typing import Any
 
-from game_platform import daily_seed, game_walkthrough
+from game_platform import daily_seed, game_builder_worker, game_walkthrough
 from game_platform.game_logic import GameLogic, GameLogicError, InvalidMoveError
 from game_platform.models import Game
 
@@ -38,39 +42,79 @@ def weighted_order(counts: dict[str, int], account: str, day: str):
 def puzzle_for(game: Game, day: str, source: int | None = None) -> Puzzle | None:
     if game.deleted or not game.published or not game.server_code or not game.game_schemas:
         return None
-    for attempt in ((0, 1, 2) if source is None else (source,)):
-        key = (game.id, game.version, day, attempt, hash(game.server_code))
-        with _lock:
-            if key in _cache:
-                _cache.move_to_end(key)
-                if _cache[key] is not None:
-                    return _cache[key]
-                continue
-        if not _slots.acquire(blocking=False):
-            raise Busy
+    base = (game.id, game.version, day, hash(game.server_code))
+    key = (*base, source)
+    with _lock:
+        if key in _cache:
+            _cache.move_to_end(key)
+            return _cache[key]
+    if not _slots.acquire(blocking=False):
+        raise Busy
+    try:
+        # A native engine failure or an over-budget simulation must not
+        # interrupt a request worker or another player's match.
+        package = dict(id=game.id, version=game.version, name=game.name,
+                       allowed_player_counts=game.rules.allowed_player_counts,
+                       all_state_public=game.all_state_public, server_code=game.server_code,
+                       game_schemas=game.game_schemas, walkthrough=(game.import_package or {}).get("walkthrough"))
         try:
-            try:
-                value = _generate(game, day, attempt)
-            except (GameLogicError, InvalidMoveError, TypeError, ValueError, KeyError, IndexError):
-                value = None
-            with _lock:
-                _cache[key] = value
-                if len(_cache) > 128:
-                    _cache.popitem(last=False)
-            if value:
-                return value
-        finally:
-            _slots.release()
+            result = subprocess.run(
+                [sys.executable, "-m", "game_platform.daily_puzzle"], env=game_builder_worker.environment(),
+                input=json.dumps([package, day, source]).encode(), stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL, check=True, timeout=6,
+            )
+            value = json.loads(result.stdout)
+        except (OSError, subprocess.SubprocessError, ValueError) as error:
+            logging.getLogger(__name__).warning("Puzzle worker unavailable for %s (%s, exit %s)",
+                                               game.id, type(error).__name__, getattr(error, "returncode", None))
+            raise Busy from error
+        with _lock:
+            _cache[key] = value
+            if value and source is None:
+                _cache[(*base, int(value["path"].rsplit("/", 1)[1]))] = value
+            while len(_cache) > 256:
+                _cache.popitem(last=False)
+        return value
+    finally:
+        _slots.release()
+
+
+@dataclass
+class _Package:
+    id: str
+    version: int
+    name: str
+    allowed_player_counts: list[int]
+    all_state_public: bool
+    server_code: str
+    game_schemas: dict[str, Any]
+    walkthrough: Any
+
+
+def _worker():
+    game_builder_worker.restrict(cpu_seconds=4)
+    package, day, source = json.load(sys.stdin)
+    game = _Package(**package)
+    steps = game.walkthrough.get("steps") if isinstance(game.walkthrough, dict) else None
+    # Avoid an expensive, usually unfinished random walk in long games.
+    order = (1, 0, 2) if isinstance(steps, list) and len(steps) >= 100 else (0, 1, 2)
+    for attempt in (order if source is None else (source,)):
+        try:
+            value = _generate(game, day, attempt)
+        except (GameLogicError, InvalidMoveError, TypeError, ValueError, KeyError, IndexError):
+            continue
+        if value:
+            return value
     return None
 
 
-def _generate(game: Game, day: str, source: int) -> Puzzle | None:
+def _generate(game: _Package, day: str, source: int) -> Puzzle | None:
     digest = hashlib.sha256(f"{game.id}/{game.version}/{day}/{source}".encode()).digest()
     seed = int.from_bytes(digest[:4], 'big')
-    count = min(game.rules.allowed_player_counts)
+    count = min(game.allowed_player_counts)
     script = None
     vary = True
-    walkthrough = (game.import_package or {}).get("walkthrough")
+    walkthrough = game.walkthrough
     steps = walkthrough.get("steps") if isinstance(walkthrough, dict) else None
     # For long races, let the computer branch off a known late position.
     # A full random walk may not even come close to a finish in 512 moves.
@@ -81,7 +125,7 @@ def _generate(game: Game, day: str, source: int) -> Puzzle | None:
         seats = walkthrough.get("player_count") or count
         opening_seed = walkthrough.get("seed", 0)
         if (type(opening_seed) is not int
-                or type(seats) is not int or seats not in game.rules.allowed_player_counts):
+                or type(seats) is not int or seats not in game.allowed_player_counts):
             return None
         script = [step["move"] for step in steps if isinstance(step, dict) and step.get("move") is not None]
         if not script:
@@ -154,3 +198,7 @@ def board_message(puzzle: Puzzle) -> dict[str, Any]:
         "players": [{"player_id": p["id"], "player_index": i, "kind": p["kind"],
                      "name": p["display_name"], "active": True} for i, p in enumerate(players)],
     }
+
+
+if __name__ == "__main__":
+    json.dump(_worker(), sys.stdout)
