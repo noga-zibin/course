@@ -130,12 +130,19 @@ test('a saved request and its confirmation remain isolated to the selected accou
   await expect(dialog).toHaveCount(0).then(()=>waitForAccountCatalog(page));dialog=await openAccount(page);
   await expect(dialog.getByRole('heading',{name:bob.display_name,exact:true})).toBeVisible();
   await expect(dialog.getByTestId('account-deletion-status')).toHaveCount(0);
+  await expect(dialog.getByRole('button',{name:'Request account deletion',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('second-account-overview.png')});
   await showConfirmation(dialog,bob.display_name);
   await expect(dialog.getByTestId('account-deletion-confirmation')).toBeVisible();
   await page.screenshot({path:info.outputPath('second-account-confirmation.png')});
   await logoutAndSignIn(page,alice);
   await expect(dialog).toHaveCount(0).then(()=>waitForAccountCatalog(page));dialog=await openAccount(page);
   const aliceName=dialog.getByRole('heading',{name:alice.display_name,exact:true});
+  // Before scrolling to Undo, the two accounts' overviews can look alike
+  // at gallery scale even though only Alice has a pending request.
+  await expect(aliceName).toBeInViewport({ratio:1});
+  await expect(dialog.getByTestId('account-deletion-status').getByText('Account deletion scheduled',{exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('returning-account-overview.png')});
   await centerPanel(aliceName);
   await showAccountAction(dialog,alice.display_name,dialog.getByTestId('account-deletion-status'));
   await expect(dialog.getByTestId('account-deletion-status')).toBeVisible();
@@ -146,6 +153,9 @@ test('a saved request and its confirmation remain isolated to the selected accou
   const undone=deletionResponse(page,'DELETE');await dialog.getByRole('button',{name:'Undo account deletion',exact:true}).click();expect((await undone).status()).toBe(200);
   await expect(dialog.getByTestId('account-deletion-status')).toHaveCount(0);
   await expect(dialog.getByRole('button',{name:'Request account deletion',exact:true})).toBeEnabled();
+  await expect(aliceName).toBeInViewport({ratio:1});
+  await expect(dialog.getByRole('button',{name:'Request account deletion',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('deletion-undone-before-scroll.png')});
   await showAccountAction(dialog,alice.display_name,dialog.getByRole('button',{name:'Request account deletion',exact:true}));
   await page.screenshot({path:info.outputPath('deletion-undone.png')});
   await centerPanel(aliceName);
