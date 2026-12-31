@@ -134,9 +134,11 @@ function startDisposableServer(catalog, directory, checkpoint) {
   });
   child.once('exit', () => { exited = true; });
   const stop = () => {
-    if (exited) return;
-    exited = true;
-    try { process.kill(-child.pid, 'SIGTERM'); } catch {}
+    if (!exited) {
+      exited = true;
+      try { process.kill(-child.pid, 'SIGTERM'); } catch {}
+    }
+    return completed;
   };
   async function origin() {
     const deadline = Date.now() + 60_000;
@@ -722,7 +724,9 @@ async function main() {
     }
   } finally {
     try { await browser?.close(); } finally {
-      server?.stop();
+      // The disposable server still uses this directory as HOME and TMPDIR
+      // during shutdown. Wait for close even if a signal already requested it.
+      await server?.stop();
       process.off('SIGTERM', stop);
       process.off('SIGINT', stop);
       await rm(directory, {recursive: true, force: true});
