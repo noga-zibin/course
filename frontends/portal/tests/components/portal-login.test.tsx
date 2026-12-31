@@ -1,7 +1,7 @@
 import React from 'react';
 import {expect, jest, test} from '@jest/globals';
 import {AccessibilityInfo, View} from 'react-native';
-import {act, fireEvent, render, screen} from '@testing-library/react-native';
+import {act, fireEvent, render, screen, waitFor} from '@testing-library/react-native';
 import App, {usePublicHome} from '../../src/App';
 import {usePortal} from '../../src/core';
 import {BugButton} from '../../src/ui/BugButton';
@@ -38,6 +38,7 @@ jest.mock('react-native-safe-area-context', () => ({
 jest.mock('../../src/ui/screens', () => {mockLoadCatalog();return {Catalog:mockCatalog};});
 jest.mock('../../src/ui/BugButton', () => ({BugButton: jest.fn(() => null)}));
 jest.mock('../../src/ui/BugReporter', () => ({BugReporter: () => null}));
+jest.mock('../../src/ui/AIConsent', () => ({BuildSharingSettings: () => null}));
 jest.mock('../../src/ui/DailySeed', () => ({}));
 jest.mock('../../src/ui/DailyPanel', () => ({}));
 
@@ -134,6 +135,38 @@ test('promotion login waits for a verified account before quoting a tournament f
   expect(screen.getByText(/Facebook/)).toBeVisible();
   expect(screen.queryByText(/\d+-token tournament entry fee/)).toBeNull();
   expect(screen.queryByRole('button', {name: 'Play as guest'})).toBeNull();
+});
+
+test('a pending name save leaves a newly opened portrait picker alone', async () => {
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  const updateProfile = jest.fn((_patch: {display_name: string}) => pending);
+  const actions = {
+    ...state.actions, updateProfile, deviceStorageBytes: async () => 0,
+    request: async (_method: string, path: string) => path === '/me/avatar'
+      ? {catalog: [{picture_url: '/ant.png', name: 'Ant', owned: true}]} : {linked_accounts: []},
+  };
+  const account = {id: 'guest', display_name: 'Sam'};
+  const context = {p: {...state, ready: true, network: true, baseUrl: 'https://local.test', account, actions},
+    notificationDelivery: {}} as unknown as AppContext;
+  await render(<Context.Provider value={context}>
+    <AccountDialog visible onClose={jest.fn()}/>
+  </Context.Provider>);
+  const edit = () => screen.getByRole('button', {name: 'Edit profile'});
+  await fireEvent.press(edit());
+  await fireEvent.changeText(screen.getByLabelText('Display name'), 'Samantha');
+  const save = () => screen.getByRole('button', {name: 'Save'});
+  const saving = fireEvent.press(save());
+  await waitFor(() => expect(save()).toBeBusy());
+  expect(updateProfile).toHaveBeenCalledWith({display_name: 'Samantha'});
+  await fireEvent.press(edit());
+  await fireEvent.press(screen.getByTestId('account-avatar-button'));
+  expect(await screen.findByRole('button', {name: 'Ant'})).toBeVisible();
+  await act(async () => {
+    finish();
+    await saving;
+  });
+  expect(screen.getByRole('button', {name: 'Ant'})).toBeVisible();
 });
 
 test('a login form replaces the providers and saved accounts until the player switches methods', async () => {

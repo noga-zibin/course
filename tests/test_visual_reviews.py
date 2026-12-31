@@ -796,7 +796,10 @@ def test_only_a_web_review_can_be_verified_by_the_next_web_gate(review, tmp_path
         assert not state["open"] and state["history"][0]["check"]["run"]["id"] == 2
 
 
-@pytest.mark.parametrize("prior_push, attempt, daily", [(1, 1, False), (None, 1, False), (2, 2, False), (2, 2, True)])
+@pytest.mark.parametrize("prior_push, attempt, daily", [
+    (1, 1, None), (None, 1, None), (2, 2, None), (2, 2, "unchanged"),
+    (2, 2, "rerunning"), (2, 2, "rerun complete"), (2, 2, "interrupted review"),
+])
 def test_failed_job_lookup_retries_the_push_even_after_a_clean_push(
         review, tmp_path, monkeypatch, prior_push, attempt, daily):
     monkeypatch.setattr(review, "fetch_objects", Mock())
@@ -804,7 +807,9 @@ def test_failed_job_lookup_retries_the_push_even_after_a_clean_push(
     failed = run(2, "push", run_attempt=attempt)
     # A daily dispatch can have a higher ID while capturing an older revision.
     built = "b" * 40
-    devices = [run(3, "workflow_dispatch", "success", display_title="Daily screenshots " + built)] if daily else []
+    device = run(3, "workflow_dispatch", "failure" if daily == "interrupted review" else "success",
+                 display_title="Daily screenshots " + built)
+    devices = [device] if daily else []
     monkeypatch.setattr(review, "includes", lambda _, older, newer: (older, newer) == (built, failed["head_sha"]))
     lookup = Mock(side_effect=[OSError(), {"jobs": [{"name": "Visual expectations", "conclusion": "failure"}]}])
 
@@ -821,17 +826,42 @@ def test_failed_job_lookup_retries_the_push_even_after_a_clean_push(
 
     if pushes:
         initial = poll()
-        assert not initial["open"]
+        if daily == "interrupted review":
+            assert initial["open"] == [review.record(dict(device, head_sha=built))]
+        else:
+            assert not initial["open"]
         if daily:
             assert initial["latest_review"]["sha"] == built
     # GitHub lists only the latest attempt for each push.
     pushes[:] = [failed, run(1, "push", "success")]
     assert poll()["error"] == "OSError"
+    if daily in ("rerunning", "rerun complete", "interrupted review"):
+        devices[:] = [run(3, "workflow_dispatch", "success" if daily == "rerun complete" else None,
+                         run_attempt=2, display_title=device["display_title"])]
     pushes.insert(0, run(4, "push", "success", head_sha="c" * 40))
     retried = poll()
     assert retried["open"] == [review.record(failed)]
     assert retried["last_web_push"] == 4 and "error" not in retried
+    if daily == "interrupted review":
+        assert retried["late_release"] == review.record(dict(device, head_sha=built))
     assert poll()["open"] == retried["open"] and lookup.call_count == 2
+
+
+@pytest.mark.parametrize("captured", ["a" * 40, "b" * 40])
+def test_rerunning_device_capture_still_covers_same_or_older_web_revision(
+        review, tmp_path, monkeypatch, captured):
+    monkeypatch.setattr(review, "includes", lambda _, older, newer: older == "a" * 40 and newer == captured)
+    q = queue()
+    daily = run(3, "workflow_dispatch", "success", display_title="Daily screenshots " + captured)
+    api = Mock(return_value={"jobs": [{"name": "Visual expectations", "conclusion": "success"}]})
+    review.discover(q, review.GATE, list(review.release_runs([daily])), api)
+    rerun = dict(daily, run_attempt=2, status="in_progress", conclusion=None)
+    missed = run(2, "push", run_attempt=2)
+    clean = run(4, "push", "success")
+    review.gate_evidence(q, [clean, missed], list(review.release_runs([rerun])), tmp_path, api, [missed])
+    assert [call.args[0] for call in api.call_args_list] == [
+        "actions/runs/3/attempts/1/jobs", "actions/runs/4/attempts/1/jobs"]
+    assert not q["open"] and q["latest_review"]["sha"] == captured
 
 
 @pytest.mark.parametrize("workflow, fresh_id, attempt", [

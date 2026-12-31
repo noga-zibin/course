@@ -106,6 +106,7 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
   const loginScroll=useRef<React.ComponentRef<typeof ScrollView>>(null);
   const revealMethod=useRef('');
   const [profileError,setProfileError]=useState('');
+  const editorSession=useRef(0);
   const [codeRequestError,setCodeRequestError]=useState('');
   const [editing,setEditing]=useState(false),[error,setError]=useState(''),[confirmLink,setConfirmLink]=useState<number|null>(null),[approvedLink,setApprovedLink]=useState<number|null>(null);
   const [unlink,setUnlink]=useState<{epoch:number;kind:string;identifier:string;description:string}|null>(null);
@@ -358,8 +359,18 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
   const toggleAvatarPicker=()=>setAvatarPickerEpoch(avatarPickerOpen?null:epoch);
   const avatarPicker=avatarPickerOpen&&<AvatarPicker key={epoch} showTitle={!editing}/>;
   const closeEditor=()=>{
+    ++editorSession.current;
     setEditing(false);
     setAvatarPickerEpoch(null);
+  };
+  const saveProfile=()=>{
+    // A slow save must not dismiss a picker opened after leaving this editor.
+    const session=editorSession.current;
+    const active=()=>current.current.epoch===epoch&&editorSession.current===session;
+    return act(async()=>{
+      await p.actions.updateProfile({display_name:name.trim()});
+      if(active())closeEditor();
+    },message=>{if(active())setProfileError(message);});
   };
   const toggleLogins=()=>{
     setLoginsEpoch(loginsOpen?null:epoch);
@@ -618,9 +629,7 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
       {editing&&<>
         {profileError&&<Notice error>{profileError}</Notice>}
         <Field label={t('ui.auth.display_name','Display name')} value={name} onChangeText={value=>{setName(value);setProfileError('');}} maxLength={200}/>
-        <Button disabled={!name.trim()} onPress={()=>act(async()=>{
-          await p.actions.updateProfile({display_name:name.trim()});closeEditor();
-        },setProfileError)}>{t('ui.action.save','Save')}</Button>
+        <Button disabled={!name.trim()} onPress={saveProfile}>{t('ui.action.save','Save')}</Button>
       </>}
       {sharedReview?<Copy small>{copyText('Shared review account. Use test data only.')}</Copy>:deletion.pending?<AccountDeletionStatus onUndo={()=>act(()=>p.actions.cancelAccountDeletion())}/>:confirmDeletion?<View testID="account-deletion-confirmation" style={{gap:14}}>
         <Title small>{copyText('Delete this account?')}</Title>

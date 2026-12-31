@@ -215,16 +215,24 @@ def gate_evidence(queue, pushes, deployments, workspace, api, intervening: Itera
             continue
         if not behind(push["id"], push["head_sha"]):
             continue
-        # The device run may already be the watermark if it finished first.
-        # Override only that specific attempt, never a later verified review.
-        if release and release["id"] > push["id"]:
-            push = dict(push, newer_than=run_order(record(release)))
+        # A rerun hides the device attempt that actually set the watermark.
+        # Compare its captured revision too before advancing the web cursor.
+        watermark = queue.get("latest_review") or next(iter(queue["open"]), None)
+        if watermark and watermark["id"] > push["id"]:
+            if (release and run_order(record(release)) == run_order(watermark)
+                    or watermark.get("event") == "workflow_dispatch"
+                    and watermark["sha"] != push["head_sha"]
+                    and includes(workspace, watermark["sha"], push["head_sha"])):
+                push = dict(push, newer_than=run_order(watermark))
         previous = queue["open"][0] if queue["open"] and not queue.get("check") else None
         discover(queue, GATE, [push], api)
-        if (release and previous and push.get("newer_than") == run_order(previous)
+        if (previous and push.get("newer_than") == run_order(previous)
                 and queue["open"][0]["id"] == push["id"] and not queue.get("late_release")):
-            # The interrupted device review still needs inspection below.
-            queue["seen"] = [item for item in queue["seen"] if item != key(release)]
+            # Preserve the interrupted attempt even when it has left the listing.
+            interrupted_key = f"{previous['id']}-{previous['attempt']}"
+            queue["seen"] = [item for item in queue["seen"] if item != interrupted_key]
+            if not release or key(release) != interrupted_key:
+                queue["late_release"] = previous
     if release and queue["open"]:
         # Open reviews can outlive the push listing. Fall back to the listing
         # for records saved before the queue retained the event.
