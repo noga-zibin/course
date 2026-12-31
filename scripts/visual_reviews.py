@@ -1,4 +1,5 @@
 """Persistent screenshot review queue. The VM's repair.lock serializes writers."""
+from collections.abc import Iterable
 from datetime import datetime, timedelta
 import json
 import sys
@@ -171,7 +172,7 @@ def discover(queue, workflow, runs, api):
     queue["seen"].append(k)
 
 
-def gate_evidence(queue, pushes, deployments, workspace, api):
+def gate_evidence(queue, pushes, deployments, workspace, api, intervening: Iterable[dict] = ()):
     # The daily dispatch gets a fresh run ID after the native build. A
     # push during compilation can already be testing a newer revision.
     release = latest_finished(queue, GATE, deployments, api)
@@ -181,8 +182,17 @@ def gate_evidence(queue, pushes, deployments, workspace, api):
             return True
         return release["head_sha"] != push_sha and includes(workspace, release["head_sha"], push_sha)
 
-    push = latest_finished(queue, GATE, pushes, api)
-    if push and behind(push["id"], push["head_sha"]):
+    latest = latest_finished(queue, GATE, pushes, api)
+    for push in [*intervening, latest]:
+        if not push:
+            continue
+        # Preserve intervening web evidence as before. A retry blocked by a
+        # device run ID needs the same revision check as the latest push.
+        if push is not latest and is_newer(queue, push):
+            discover(queue, GATE, [push], api)
+            continue
+        if not behind(push["id"], push["head_sha"]):
+            continue
         # The device run may already be the watermark if it finished first.
         # Override only that specific attempt, never a later verified review.
         if release and release["id"] > push["id"]:
@@ -656,7 +666,7 @@ def discover_benchmark(queue, candidates, audits):
         return
 
 
-def intervening_pushes(queue, workflow, runs, api):
+def intervening_pushes(queue, runs):
     # During long reviews multiple runs can finish between polls. Inspect
     # intervening pushes in order before normal discovery handles the latest.
     finished = [r for r in runs if r["event"] == "push" and r["status"] == "completed"
@@ -670,11 +680,9 @@ def intervening_pushes(queue, workflow, runs, api):
     # preceding attempt was already discovered successfully.
     previous = queue["last_web_push"], queue.get("last_web_attempt", 1)
     if not finished:
-        return previous
-    for run in reversed(finished[1:]):
-        if run_order(record(run)) > previous:
-            discover(queue, workflow, [run], api)
-    return max(run_order(record(finished[0])), previous)
+        return previous, []
+    intervening = [run for run in reversed(finished[1:]) if run_order(record(run)) > previous]
+    return max(run_order(record(finished[0])), previous), intervening
 
 
 def gate_verification(queue, pushes, devices):
@@ -711,10 +719,13 @@ def tick(workspace, state, api, *, poll_only=False):
             runs = sorted((audit_run(workflow, r) for r in recent(api, workflow, 1)),
                           key=lambda r: r["id"], reverse=True)
             audits, pushes = [], runs
-            latest_push = intervening_pushes(q, workflow, pushes, api) if workflow in (SITE, GATE) else None
+            latest_push, intervening = intervening_pushes(q, pushes) if workflow in (SITE, GATE) else (None, [])
             if workflow == GATE:
                 audits = sorted(recent(api, RELEASE, 2), key=lambda r: r["id"], reverse=True)
-                runs = gate_evidence(q, pushes, list(release_runs(audits)), workspace, api)
+                runs = gate_evidence(q, pushes, list(release_runs(audits)), workspace, api, intervening)
+            else:
+                for run in intervening:
+                    discover(q, workflow, [run], api)
             discover(q, workflow, runs, api)
             if latest_push is not None:
                 q["last_web_push"], q["last_web_attempt"] = latest_push

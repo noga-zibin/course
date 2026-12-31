@@ -1,5 +1,5 @@
 import {pieceActions, position} from './validation';
-import {closestTarget, hitPiece, implicitPieceTap, pieceGeometry, targetContains, targetGeometry, validEvent} from './interactions';
+import {closestTarget, hitPiece, implicitPieceTap, pieceGeometry, targetGeometry, validEvent} from './interactions';
 import type {GameSpec, Point, Scene, UIEvent} from './types';
 
 /** Match display opt-in. Prefixes refer to authored IDs, never to move fields. */
@@ -18,14 +18,21 @@ export function selectionSources(spec:GameSpec,scene:Scene,config?:DragSelection
     if(matches(p.id,config.sources)&&pieceActions(p).includes('tap'))
       sources.push({tap:p.id,artwork:p.id});
   }
-  // A single zone can span a stack. Lift the top painted piece in that
-  // zone, including when its center is offset from the stack's midpoint.
+  // Overlapping zones must agree with a tap at each piece's center.
+  // Within each zone the last painted piece is the top of its stack.
   const artwork=pieces.filter(p=>matches(p.id,config.artwork))
-    .sort((a,b)=>(a.z??0)-(b.z??0)).reverse().map(piece=>({piece,at:position(spec,piece)}));
-  if(artwork.length)for(const target of scene.targets??[]){
-    if(!matches(target.id,config.sources))continue;
-    const top=artwork.find(({piece,at})=>piece.board===target.board&&targetContains(spec,target,at));
-    if(top)sources.push({tap:target.id,artwork:top.piece.id});
+    .sort((a,b)=>(a.z??0)-(b.z??0));
+  if(!artwork.length)return sources;
+  const zones=(scene.targets??[]).filter(target=>matches(target.id,config.sources))
+    .map(target=>({...targetGeometry(spec,target),board:target.board}));
+  const top=new Map<string,string>();
+  for(const piece of artwork){
+    const zone=closestTarget(zones.filter(target=>target.board===piece.board),position(spec,piece));
+    if(zone)top.set(zone.id,piece.id);
+  }
+  for(const zone of zones){
+    const id=top.get(zone.id);
+    if(id)sources.push({tap:zone.id,artwork:id});
   }
   return sources;
 }

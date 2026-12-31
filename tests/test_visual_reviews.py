@@ -726,11 +726,16 @@ def test_only_a_web_review_can_be_verified_by_the_next_web_gate(review, tmp_path
         assert not state["open"] and state["history"][0]["check"]["run"]["id"] == 2
 
 
-@pytest.mark.parametrize("prior_push, attempt", [(1, 1), (None, 1), (2, 2)])
-def test_failed_job_lookup_retries_the_push_even_after_a_clean_push(review, tmp_path, monkeypatch, prior_push, attempt):
+@pytest.mark.parametrize("prior_push, attempt, daily", [(1, 1, False), (None, 1, False), (2, 2, False), (2, 2, True)])
+def test_failed_job_lookup_retries_the_push_even_after_a_clean_push(
+        review, tmp_path, monkeypatch, prior_push, attempt, daily):
     monkeypatch.setattr(review, "fetch_objects", Mock())
     pushes = [run(prior_push, "push", "success")] if prior_push is not None else []
     failed = run(2, "push", run_attempt=attempt)
+    # A daily dispatch can have a higher ID while capturing an older revision.
+    built = "b" * 40
+    devices = [run(3, "workflow_dispatch", "success", display_title="Daily screenshots " + built)] if daily else []
+    monkeypatch.setattr(review, "includes", lambda _, older, newer: (older, newer) == (built, failed["head_sha"]))
     lookup = Mock(side_effect=[OSError(), {"jobs": [{"name": "Visual expectations", "conclusion": "failure"}]}])
 
     def api(path, **kwargs):
@@ -738,21 +743,24 @@ def test_failed_job_lookup_retries_the_push_even_after_a_clean_push(review, tmp_
             return lookup()
         if path.endswith("/jobs"):
             return {"jobs": [{"name": "Visual expectations", "conclusion": "success"}]}
-        return {"workflow_runs": pushes if review.GATE in path else []}
+        return {"workflow_runs": {review.GATE: pushes, review.RELEASE: devices}.get(path.split("/")[2], [])}
 
     def poll():
         review.tick(tmp_path, tmp_path, api, poll_only=True)
         return json.loads((tmp_path / "reviews/ci/queue.json").read_text())
 
     if pushes:
-        assert not poll()["open"]
+        initial = poll()
+        assert not initial["open"]
+        if daily:
+            assert initial["latest_review"]["sha"] == built
     # GitHub lists only the latest attempt for each push.
     pushes[:] = [failed, run(1, "push", "success")]
     assert poll()["error"] == "OSError"
-    pushes.insert(0, run(3, "push", "success"))
+    pushes.insert(0, run(4, "push", "success", head_sha="c" * 40))
     retried = poll()
     assert retried["open"] == [review.record(failed)]
-    assert retried["last_web_push"] == 3 and "error" not in retried
+    assert retried["last_web_push"] == 4 and "error" not in retried
     assert poll()["open"] == retried["open"] and lookup.call_count == 2
 
 

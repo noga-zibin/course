@@ -278,6 +278,22 @@ test('selection releases hit the same rotated, round and grouped artwork as taps
   assert.deepEqual(release(140,40),{type:'tap',id:'land-zone'});
 });
 
+test('overlapping pickup zones lift the top piece of the stack hit by the tap',()=>{
+  const disc=(id:string,y:number,z:number)=>({id:'disc-'+id,type:'token',board:'board',position:{x:60,y},z,actions:[]});
+  const scene:Scene={
+    pieces:[disc('top',40,1),disc('bottom',45,0),disc('neighbor',65,2)],
+    targets:[45,65].map(y=>({id:'pick-'+y,board:'board',position:{x:60,y}})),
+  };
+  const geometry=boardInputGeometry(spec,scene,new Map());
+  const sources=selectionSources(spec,scene,{sources:['pick-'],artwork:['disc-']});
+  const pickup=(y:number)=>{
+    const hit=boardHit(geometry,{x:60,y},null,false);
+    return selectionPickup(sources,hit.piece?.id,hit.target?.id);
+  };
+  assert.deepEqual(pickup(45),{tap:'pick-45',artwork:'disc-top'});
+  assert.deepEqual(pickup(65),{tap:'pick-65',artwork:'disc-neighbor'});
+});
+
 test('shared square IDs distinguish captures from other origins and lift the top of a stack',()=>{
   const config={sources:['sq-'],artwork:['disc-'],destinations:['sq-']};
   const square=(id:string,x:number,aria_label:string)=>({id,board:'board',position:{x,y:45},aria_label});
