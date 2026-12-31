@@ -1083,7 +1083,7 @@ class BuildTeam:
             report = self.validate(draft, ui=True)
         evidence_key = self.require_repair(draft)
         package = {k: draft[k] for k in ("name", "category", "rules", "description", "server_code", "allowed_player_counts",
-                                         "all_state_public", "supported_match_kinds", "ui_instructions", "declarative_ui", "walkthrough")
+                                         "all_state_public", "supported_match_kinds", "ui_instructions", "declarative_ui", "walkthrough", "puzzles")
                    if k in draft}
         if isinstance(draft.get("unit_tests"), dict):
             package["move_schema"] = draft["unit_tests"].get("move_schema")

@@ -164,7 +164,7 @@ def prove(logic: GameLogic, schema: Any, puzzle: Row, preferred: list, played: l
     goal = puzzle.get("goal")
 
     def reached(state, index):
-        return logic.call("puzzleGoal", state, me, goal["data"],
+        return logic.call("puzzleGoal", state, me, puzzle["goal"]["data"],
                           ctx=dict(players=puzzle["players"], pot=0, move_count=index), seed=puzzle["seed"])
 
     if goal and reached(puzzle["state"], puzzle["index"]):

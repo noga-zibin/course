@@ -276,7 +276,7 @@ function PuzzleBoard({puzzle, game, restart, setDock, menuOpen}: {puzzle:Puzzle;
             {width>=370 ? copyText('Hint') : null}
           </Button>}
     </View>}
-    {current.result==='unproven' && !puzzle.goal && <Notice error>{copyText('That line won here. Try to force a win against every reply.')}</Notice>}
+    {current.result==='unproven' && <Notice error>{copyText('That line won here. Try to force a win against every reply.')}</Notice>}
     {error || playbackError ? <Notice error>{error || playbackError}</Notice> : null}
     <View style={{flex:1, minHeight:0}} testID="puzzle-board" onLayout={e=>setFrameHeight(e.nativeEvent.layout.height)}>
       {frameHeight>0 && <GameRenderer identity={game} spec={game.declarative_ui} movePulse={game.match_display?.move_pulse}

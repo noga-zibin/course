@@ -45,19 +45,22 @@ def _slot(card: Row) -> int:
     return (int(card["path"].rsplit("/", 1)[1]) - FIRST) % SIZE
 
 
-def promotion(platform: GamePlatform, game_id: str, day: str) -> Row | None:
+def promotion(platform: GamePlatform, game_id: str, day: str) -> tuple[Row | None, Row | None]:
+    """Return an unplayed card or a replay to use only if generation fails."""
     book = platform._plain_read(lambda: _book(platform, game_id))
     cards = _verified_cards(book)
     if not cards:
-        return None
+        return None, None
     # Advance daily even if yesterday's puzzle was never tried. An unplayed
     # entry will recur on the next lap. Archive visits don't consume it.
     elapsed = (dt.date.fromisoformat(day) - dt.date.fromisoformat(book["released"])).days
     for offset in range(len(cards)):
         index = (elapsed + offset) % len(cards)
         if _slot(cards[index]) not in book["used"]:
-            return {**cards[index], "reset_at": daily_seed.reset_at(day)}
-    return None
+            return {**cards[index], "reset_at": daily_seed.reset_at(day)}, None
+    # The refill is already queued. Keep the archive reachable in games
+    # where the automatic win objective cannot yield a position.
+    return None, {**cards[elapsed % len(cards)], "reset_at": daily_seed.reset_at(day)}
 
 
 def archive(platform: GamePlatform, game_id: str, batch: int | None) -> Row:
@@ -297,7 +300,7 @@ def _save_edition(platform: GamePlatform, game: Game, batch: int, positions: lis
     for i, puzzle in enumerate(positions):
         source = FIRST + SIZE * (batch - 1) + i
         day = (today - dt.timedelta(days=i + 1)).isoformat()
-        card = dict(game_id=game.id, game_name=game.name, title=puzzle["title"], date=day,
+        card: Row = dict(game_id=game.id, game_name=game.name, title=puzzle["title"], date=day,
                     limit=puzzle["limit"], path=f"/puzzle/{game.id}/{game.version}/{day}/{source}",
                     reset_at=daily_seed.reset_at(today.isoformat()))
         if "goal" in puzzle:

@@ -1110,7 +1110,7 @@ class BuildAgent:
                 if payload.keys() - (DELEGATED_FIELDS if delegated else REVISION_FIELDS):
                     if delegated:
                         raise BuildError("Preserve game identity and catalog settings. Send changed fields only.")
-                    raise BuildError("Supply only changed presentation, server_code, rules, description or translations.")
+                    raise BuildError("Supply only changed presentation, puzzles, server_code, rules, description or translations.")
                 original, _ = merge_update(target, GameUpdate())
                 body, changed = merge_update(target, GameUpdate.model_validate(payload),
                                              preserve_translations=True)

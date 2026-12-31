@@ -855,8 +855,11 @@ def todays_puzzle(platform: Platform, caller_id: OptionalCallerId, game_id: str 
             game = platform.get_game(candidate)
             if game.deleted:
                 continue
-            if on_date is None and (promoted := puzzle_library.promotion(platform, game.id, day)):
-                return promoted
+            replay = None
+            if on_date is None:
+                promoted, replay = puzzle_library.promotion(platform, game.id, day)
+                if promoted:
+                    return promoted
             puzzle = daily_puzzle.puzzle_for(game, day)
         except NotFoundError:
             continue
@@ -864,6 +867,8 @@ def todays_puzzle(platform: Platform, caller_id: OptionalCallerId, game_id: str 
             raise HTTPException(503, headers={"Retry-After": "1"})
         if puzzle:
             return {k: puzzle[k] for k in ("game_id", "game_name", "date", "limit", "path", "reset_at")}
+        if replay:
+            return replay
     return None
 
 
@@ -3562,10 +3567,13 @@ def _portal_link_page(
 @debug_router.api_route("/puzzle/{game_id}/{version}/{day}/{source}", methods=["GET", "HEAD"])
 def puzzle_page(request: Request, platform: Platform, game_id: str, version: int, day: str, source: int):
     game, puzzle = _pinned_puzzle(platform, game_id, version, day, source)
+    description = f"Can you win in {puzzle['limit']} moves? Play the puzzle for {day}."
+    if puzzle.get("goal"):
+        locale = _page_locale(request)
+        moves = i18n.interface_copy(locale).get("{count} moves", "{count} moves")
+        description = puzzle["goal"]["text"][locale] + " · " + moves.replace("{count}", str(puzzle["limit"]))
     return _portal_link_page(
-        request, f"{game.name} · Daily Puzzle on BuildPlay",
-        (f"{puzzle['goal']['text']['en']} · {puzzle['limit']} moves" if puzzle.get("goal") else
-         f"Can you win in {puzzle['limit']} moves? Play the puzzle for {day}."),
+        request, f"{game.name} · Daily Puzzle on BuildPlay", description,
         board_image_path=puzzle["path"] + "/preview.jpg", board_alt="Daily puzzle starting board",
     )
 

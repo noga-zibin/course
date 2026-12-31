@@ -396,6 +396,7 @@ def test_puzzle_edition_publishes_with_the_rules_and_keeps_solutions_private(api
     assert len(cards) == 30
     card = api.ok("GET", "/daily-puzzles/today", params=params)
     assert card == cards[0] and card["goal"] == {"text": goal["text"]}
+    assert goal["text"]["es"] in api.client.get(card["path"] + "?lang=es").text
     path = card["path"].replace("/puzzle/", "/daily-puzzles/")
     position = api.ok("GET", path)
     assert position["goal"] == goal and "_line" not in position

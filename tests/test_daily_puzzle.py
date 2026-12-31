@@ -369,6 +369,9 @@ def test_editorial_archive_rotation_and_one_hint_per_decision(api: Api):
         api.ok("POST", path + "/play", json={"moves":[move]})
     assert api.ok("GET", requests)["items"][0]["batch"] == 2
     assert api.ok("GET", today, params=params) == position
+    with patch.object(daily_puzzle, "puzzle_for", return_value=None):
+        assert api.ok("GET", today, params=params) == cards[0]
+        assert api.ok("GET", today, params={**params, "on_date": cards[0]["date"]}) is None
     assert api.request("POST", publish+"2", json=entries).status_code == 409
     for entry in entries:
         entry["puzzle"]["view"]["marker"] += 30
@@ -445,7 +448,7 @@ def test_custom_goal_must_be_forced_before_the_last_decision_expires():
     """
     schema = {"enum": [0, 1]}
     logic = GameLogic(rules, game_schemas=dict(SCHEMAS, move=schema))
-    puzzle = dict(players=[dict(id=i, kind="human", active=True) for i in ("a", "b")],
+    puzzle: dict = dict(players=[dict(id=i, kind="human", active=True) for i in ("a", "b")],
                   state={"n": 0, "safe": False}, index=0, turn=["a"], seat=0, limit=2, seed=1,
                   vary=True, goal={"data": {"target": 3}})
     line = [0, 0, 0]
