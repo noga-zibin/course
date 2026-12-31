@@ -1,5 +1,5 @@
 import {capturePassAndPlaySetup,confirmPassAndPlay,showFully,selectDrawerItem,checkDrawer,ensureMatchMenuOpen,ensureMatchMenuClosed,ensureMatchDetailsOpen,ensureMatchDetailsClosed,createUser,loginAs,uniqueName,chooseComputerDifficulty} from './helpers';
-import {test,expect,type Page} from '@playwright/test';
+import {test,expect,type Frame,type Page,type Request} from '@playwright/test';
 
 const cloudByPage=new WeakMap<Page,Map<string,any>>();
 
@@ -73,17 +73,32 @@ async function savedMatch(page:Page,id:string){
 }
 
 async function reloadMatch(page:Page,id:string,move:number|'handoff'){
-  // The restored board appears before bootstrap finishes its route selection.
-  // Observe that read and the first ordinary refresh before exercising controls.
-  let reads=0;
-  const refreshed=page.waitForResponse(response=>response.request().method()==='GET'
-    &&new URL(response.url()).pathname===`/matches/${id}`&&response.ok()&&++reads===2);
+  // The outgoing page can still poll while reload is in flight. Only count
+  // bootstrap and refresh reads started after the new document commits.
+  const reads=new Set<Request>();
+  let committed=false,completed=0;
+  const onNavigation=(frame:Frame)=>{if(frame===page.mainFrame())committed=true;};
+  const onRequest=(request:Request)=>{
+    if(committed&&request.method()==='GET'&&new URL(request.url()).pathname===`/matches/${id}`)reads.add(request);
+  };
   const restored=move==='handoff'?page.getByRole('button',{name:'I’m ready',exact:true})
     :page.getByText(`Painted move ${move}`,{exact:true});
-  await page.reload().then(async()=>{
-    await (await refreshed).finished();
-    await expect(restored).toBeInViewport({ratio:1});
-  });
+  page.on('framenavigated',onNavigation);
+  page.on('request',onRequest);
+  try{
+    await Promise.all([
+      page.waitForEvent('requestfinished',async request=>{
+        if(!reads.has(request)||!(await request.response())?.ok())return false;
+        return ++completed===2;
+      }),
+      page.reload(),
+    ]).then(async()=>{
+      await expect(restored).toBeInViewport({ratio:1});
+    });
+  }finally{
+    page.off('request',onRequest);
+    page.off('framenavigated',onNavigation);
+  }
   await ensureMatchMenuOpen(page);
   await checkDrawer(page,()=>expect(page.getByTestId('header-matches')).toHaveAttribute('aria-current','page'));
   await ensureMatchMenuClosed(page);
