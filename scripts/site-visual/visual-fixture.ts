@@ -88,11 +88,13 @@ export async function visualCheckpoint(line:number,screenshotPage?:Page){
     for(const tab of context.pages()){
       if(!local(tab))continue;
       if(context!==primary){
-        // A test-created context has no fixture init script. Collect its
-        // current counters before the journey can close that context.
-        const counts=await tab.evaluate(()=>Object.fromEntries(Object.entries<any>((window as any).__coverage__||{}).map(
-          ([file,{s,f,b}])=>[file,{s,f,b}]))).catch(()=>null);
-        if(counts)accumulate(counts);
+        // A guest tab can close at any checkpoint. Keep the complete snapshot
+        // but send one JSON string instead of passing tens of thousands of
+        // individual counters through Playwright's object serializer each time.
+        const counts=await tab.evaluate(()=>JSON.stringify(Object.fromEntries(
+          Object.entries<any>((window as any).__coverage__||{}).map(([file,{s,f,b}])=>[file,{s,f,b}])
+        ))).catch(()=>null);
+        if(counts)accumulate(JSON.parse(counts));
       }
       // Keep collecting other tabs for coverage, but only the page the
       // journey chose is an explicit screenshot checkpoint.
