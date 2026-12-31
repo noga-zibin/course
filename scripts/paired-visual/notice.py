@@ -215,14 +215,17 @@ def ranked_result_visible(image):
     return 95 <= max(row_widths) <= 125 and sum(row_widths) > 1500
 
 
-def catalog_challenge_visible(image):
-    # Favorites can already be painted while the Daily Challenge still
-    # displays Loading. Require the wide, filled Play today's challenge
-    # button in the action row above Favorites. That row wraps on iPhone.
+def catalog_details_visible(image):
+    # Favorites precedes the offscreen Daily Challenge. paired.tsx still
+    # requires the challenge layout and enabled play control. In addition
+    # to the cover outline, require the filled Game details button on the
+    # first favorite, including the centered column on landscape iPad.
     scale = {1179: 3, 1640: 2, 2752: 2}.get(image.width, 1)
-    top, bottom = (495, 575) if image.width // scale == 393 else (425, 495)
-    area = image.crop((0, top*scale, 340*scale, bottom*scale)).convert('RGB')
-    area = area.resize((340, bottom-top), Image.Resampling.NEAREST)
+    width = image.width // scale
+    top, bottom = (680, 800) if width == 393 else (675, 750)
+    left = {393: 30, 820: 47, 1376: 115}[width]
+    area = image.crop((left*scale, top*scale, (left+118)*scale, bottom*scale)).convert('RGB')
+    area = area.resize((118, bottom-top), Image.Resampling.NEAREST)
     rows = 0
     for row in rgb_rows(area):
         filled = sum(g > 180 and g > r and g > 2*b for r,g,b in row)
@@ -387,8 +390,7 @@ def stale_chat_frame(key, image):
         if key == 'platform-saved-welcome':
             top, bottom = (510, 675) if phone else (410, 565)
         else:
-            # Daily Challenge above Favorites can wrap the action row.
-            # Search for the full-size outline, excluding the smaller cover.
+            # Search for the full-size outline of the first favorite.
             top, bottom = (360, 830) if phone else (310, 745)
         area = image.crop((120*scale, top*scale, 260*scale, bottom*scale))
         area = area.convert('RGB').resize((140, bottom-top), Image.Resampling.BOX)

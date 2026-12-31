@@ -999,6 +999,25 @@ def test_native_startup_opens_the_catalog_link_on_current_and_baseline_builds(tm
     assert "catalogCard.waitForExistence" in ios and "let card = catalogCard" in ios
 
 
+def test_ios_catalog_requires_the_favorite_action_after_the_personal_rows_moved():
+    from PIL import ImageDraw
+    module = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
+    assert module is not None and module.loader is not None
+    notice = module_from_spec(module)
+    module.loader.exec_module(notice)
+    for size, left, top in [('phone', 33, 730), ('tablet', 47, 697), ('laptop', 115, 697)]:
+        _, _, width, height, scale, _ = screens.LAYOUTS[size]
+        image = Image.new('RGB', (width, height), '#111827')
+        draw = ImageDraw.Draw(image)
+        # A previous challenge button or a short loading bar cannot qualify.
+        draw.rectangle((30, 445, 215, 483), fill='#caff33')
+        draw.rectangle((left, top, left+115, top+4), fill='#caff33')
+        assert not notice.catalog_details_visible(image)
+        draw.rectangle((left, top, left+115, top+38), fill='#caff33')
+        assert notice.catalog_details_visible(image)
+        assert notice.catalog_details_visible(image.resize((width*scale, height*scale)))
+
+
 def test_ios_catalog_requires_the_first_game_card():
     module = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
     notice = module_from_spec(module)

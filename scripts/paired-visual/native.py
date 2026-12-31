@@ -11,7 +11,7 @@ from android_launcher import dismiss_launcher_error
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from visual_policy import action_advisory
 from notice import (
-    catalog_challenge_visible, daily_controls_visible, daily_standings_visible,
+    catalog_details_visible, daily_controls_visible, daily_standings_visible,
     has_contrast, invite_button_rows, invite_error_visible, ios_banner_visible, ios_picker_ready,
     ios_rating_ready, ios_store_ready, ranked_result_visible, reactions_visible,
     reader_body_visible, toolbar_board_visible,
@@ -261,13 +261,13 @@ def ios_frame(index, result):
                 continue
             image.close()
             raise MissingComparisonFrame('Ranked daily result not painted')
-        if keys[index] == 'catalog' and not catalog_challenge_visible(image):
+        if keys[index] == 'catalog' and not catalog_details_visible(image):
             if attempt < 3:
-                print('Waiting for catalog Daily Challenge controls to paint',index,flush=True)
+                print('Waiting for catalog Game details button to paint',index,flush=True)
                 image.close()
                 continue
             image.close()
-            raise MissingComparisonFrame('Catalog Daily Challenge controls not painted')
+            raise MissingComparisonFrame('Catalog Game details button not painted')
         if not ios_store_ready(keys[index], image):
             if attempt < 3:
                 print('Waiting for equipped items panel state',index,flush=True)
