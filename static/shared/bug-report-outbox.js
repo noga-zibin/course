@@ -39,6 +39,7 @@
     [/^\/v2\/live-ticket$/, "live_updates"],
     [/^\/matches(?:\/[a-zA-Z0-9_-]+(?:\/(?:game|history|moves|previous-opponents|join|start|leave|rematch|share|invites|reactions))?)?$/, "matches"],
     [/^\/v2\/(?:match-rows|matches(?:\/[a-zA-Z0-9_-]+\/history)?)$/, "matches"],
+    [/^\/matches\/random-opponent\/bracket$/, "matches"],
     [/^\/(?:daily-seed\/start|matches\/[a-zA-Z0-9_-]+\/(?:invite-opponent|decline-rematch|maybeLeave|playerLeft|players\/[a-zA-Z0-9_-]+))$/, "matches"],
     [/^\/invites\/(?:[a-zA-Z0-9_-]+(?:\/(?:accept|revoke))?|\[redacted\])$/, "invites"],
     [/^\/v2\/users\/me\/invites$/, "invites"],
