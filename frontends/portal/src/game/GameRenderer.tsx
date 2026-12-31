@@ -35,7 +35,7 @@ export type GameRendererProps = {
   spec: unknown;
   message: StateMessage;
   presentationHistory?: {view:Json;move_count:number;last_move_player_index?:number|null}[];
-  onMove: (move: Json) => unknown | Promise<unknown>;
+  onMove: (move: Json, beforeHandoff?: import('./types').HandoffPresentation) => unknown | Promise<unknown>;
   onError?: (error: Error, stage?: GameFailureStage) => void;
   contextKey?: string;
   deliveryKey?: number;
@@ -435,7 +435,35 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
           apply_scene_ms:Math.max(0,Math.round(performance.now()-started-prepared.gameUiMs-prepared.prepareSceneMs)),
         });
         pendingSubmission.current=atRevision;
-        try { await callbacks.current.onMove(copy(result.make_move)); }
+        // A private pass normally unmounts this renderer immediately. An
+        // opt-in submission may finish a short timeline on the outgoing
+        // projection first. Never route this frame into history or input.
+        const actor=message.acting_for_player_index, localState=result.local_state;
+        const beforeHandoff=message.local_play_mode==='pass' && actor!=null &&
+          actor===message.my_player_index && message.move_count!=null &&
+          localState && typeof localState==='object' && !Array.isArray(localState) &&
+          localState.animate_before_handoff===true ? {
+          actor, moveCount:message.move_count,
+          show:async (view:Json,nextSeat:number)=>{
+            const valid=()=>alive.current && revision.current===atRevision && sent.current &&
+              pendingSubmission.current===atRevision && AppState.currentState!=='background';
+            if(!valid())return;
+            const frame:StateMessage={...message,view,state:view,acting_for_player_index:null,
+              move_count:message.move_count!+1,last_move_player_index:actor,
+              turn_of_player_index:nextSeat,turn_of_player_indices:[nextSeat]};
+            const end=await runPreparedPresentation(spec,frame,localState,valid,()=>{});
+            const sequence=end?.result.timeline;
+            if(!end||!valid()||!sequence||end.result.make_move!==undefined)return;
+            const plan=compileTimeline(spec,raw,end.result.scene,sequence);
+            if(!plan.tracks.size||plan.duration>1000)return;
+            const scene=boardPresentation?.presentScene(end.resolved,frame,next,message)??end.resolved;
+            const animate=!current.current.reducedMotion;
+            setDisplay(old=>({scene,previous:next,serial:old.serial+1,animate,replay:false,
+              tracks:animate?plan.tracks:undefined,ghosts:animate?plan.ghosts:[],started:Date.now()}));
+            await new Promise(resolve=>setTimeout(resolve,animate?plan.duration:350));
+          },
+        } : undefined;
+        try { await callbacks.current.onMove(copy(result.make_move),beforeHandoff); }
         finally { if(pendingSubmission.current===atRevision)pendingSubmission.current=null; }
         return true;
       }

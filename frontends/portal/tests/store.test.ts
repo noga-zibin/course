@@ -1355,6 +1355,33 @@ for (const publicState of [false, undefined, 'true']) test(`private or unknown s
     assert.equal(restarted.getSnapshot().selectedMatch!.awaitingHandoff, true);
   } finally { restore(); }
 });
+test('a private final frame uses the mover projection and finishes before handoff', async () => {
+  browserStorage(true);
+  const fixture = {...JSON.parse(readFileSync(new URL('../src/core/bundled-tictactoe.json', import.meta.url), 'utf8')),
+    id:'private-final-frame',all_state_public:false};
+  const restore = mockedFetch(url=>url.pathname.startsWith('/games/private-final-frame') ? fixture : undefined);
+  const runtime = testRuntime();
+  const store = new PortalStore(async (...args)=>{
+    const value = await runtime(...args);
+    return args[1]==='viewFor' ? {...value,viewer:args[2][1]} : value;
+  });
+  try {
+    await store.bootstrap('https://local.test');
+    const match = await store.actions.startPractice(fixture.id,{humans:2,computers:0});
+    await store.actions.revealLocal();
+    const frames:unknown[]=[];
+    await store.actions.practiceMove({cell:0},{beforeHandoff:{actor:0,moveCount:0,show:async (view,seat)=>{
+      frames.push([(view as any).viewer,seat,store.getSnapshot().selectedMatch?.awaitingHandoff]);
+    }}});
+    assert.deepEqual(frames,[[match.players[0].id,1,false]]);
+    assert.equal(store.getSnapshot().selectedMatch?.awaitingHandoff,true);
+    await store.actions.revealLocal();
+    assert.equal(store.actions.presentationMessage().view.viewer,match.players[1].id);
+    await store.actions.practiceMove({cell:1},{beforeHandoff:{actor:0,moveCount:0,show:async ()=>{frames.push('stale');}}});
+    assert.equal(frames.length,1);
+    assert.equal(store.getSnapshot().selectedMatch?.awaitingHandoff,true);
+  } finally { restore(); }
+});
 test('the outgoing seat can read its own turn feedback before showing the pass screen', async () => {
   browserStorage(true);
   const fixture = {

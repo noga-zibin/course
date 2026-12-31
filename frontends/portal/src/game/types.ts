@@ -96,6 +96,12 @@ export type UIEvent = {
  * under reduced motion; the tapped control is local-only, so a timer can
  * never submit a move. */
 export type AutoAdvance = { key: string; delay_ms: number; event_id: string };
+/** Optional, read-only final frame for the person passing a private board.
+ * Only the outgoing player's view may be delivered to their mounted renderer. */
+export type HandoffPresentation = {
+  actor: number; moveCount: number;
+  show: (view: Json, nextSeat: number) => Promise<void>;
+};
 export type PresentationResult = {
   scene: Scene; local_state?: Json; make_move?: Json;
   auto_advance?: AutoAdvance;

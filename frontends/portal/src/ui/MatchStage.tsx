@@ -202,7 +202,10 @@ export function MatchStage({boardPendingCueVisible=false,focused=false,openChat,
     if(enabled)unlockGameSounds();
     void storage.setItem(GAME_SOUND_PREFERENCE_KEY,enabled?'on':'off').catch(()=>{});
   };
-  const submit=async(move:any)=>{if(local)await p.actions.practiceMove(move,{waitForSave:false});else await p.actions.submitMove(move);};
+  const submit: import('../game/GameRenderer').GameRendererProps['onMove'] = async (move,beforeHandoff) => {
+    if(local) await p.actions.practiceMove(move,{waitForSave:false,beforeHandoff});
+    else await p.actions.submitMove(move);
+  };
   const {dailySeed, practiceSeed} = match as LocalMatch;
   const playAgain=(computerDifficulty?:ComputerDifficulty)=>run(async()=>{
     if(rematchInFlight.current)return;

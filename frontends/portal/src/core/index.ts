@@ -144,6 +144,10 @@ function isMatchNotFound(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404;
 }
 
+type PracticeMoveOptions = {
+  waitForSave?: boolean;
+  beforeHandoff?: import('../game/types').HandoffPresentation;
+};
 type LocalTurnFeedbackReceipt = {
   matchId: string; gameId: string; gameVersion: number; moveCount: number; revision: number;
   actor: number; actorId: string; nextSeat: number; nextPlayerId: string;
@@ -3263,7 +3267,7 @@ export class PortalStore {
     const owner=this.identity();
     if(this.repository.deviceTurns(owner)?.hasPending)await this.saveDeviceTurns(this.repository,owner);
   }
-  async practiceMove(move:any,options:{waitForSave?:boolean}={}) {
+  async practiceMove(move:any,options:PracticeMoveOptions={}) {
     if(!this.state.account&&!this.localOnly)throw new Error(copyText('Log in to save your matches in the cloud.'));
     const selected=this.state.selectedMatch as LocalMatch | null;
     if(!selected)throw new Error('Choose a local match first');
@@ -3292,6 +3296,35 @@ export class PortalStore {
       const game=packageToSave ?? (isValidDownloadedGame(displayed,gameId,version) ? displayed : undefined);
       if(!game?.server_code)throw new Error('Download this game once before playing offline');
       const result=await this.applyPracticeTurn(original,game,move,feedbackIsCurrent);guard();
+      const presentation = options.beforeHandoff;
+      const {next} = result;
+      const actor = next.last_move_player_index;
+      const nextSeat = next.turn_of_player_indices?.[0];
+      // The saved view is already for the incoming player. Keep the outgoing
+      // view ephemeral and render it before publishing the handoff. The normal
+      // selection and revision checks below still guard the eventual commit.
+      if (presentation && next.awaitingHandoff && original.localMode === 'pass' &&
+          actor != null && actor === presentation.actor && original.players[actor]?.kind === 'human' &&
+          nextSeat != null && nextSeat !== actor && next.turn_of_player_indices?.length === 1 &&
+          original.move_count === presentation.moveCount && next.move_count === original.move_count + 1 &&
+          feedbackIsCurrent()) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        let expired = false;
+        const show = async () => {
+          const view = await this.callGame(game, 'viewFor', [next.logicState, original.players[actor].id], next);
+          if (!expired && feedbackIsCurrent()) await presentation.show(view, nextSeat);
+        };
+        try {
+          await Promise.race([show(), new Promise<void>(resolve => {
+            timer = setTimeout(() => { expired = true; resolve(); }, 1500);
+          })]);
+        } catch {
+          // Optional presentation cannot prevent a valid turn or log private data.
+        } finally {
+          clearTimeout(timer);
+        }
+        guard();
+      }
       return {...result,original,packageToSave};
     };
     const journal=repository.deviceTurns(owner);
@@ -3689,7 +3722,7 @@ export class PortalStore {
     playAchievement: (badge: Achievement, record: AchievementRecord) => this.perform(() => this.playAchievement(badge, record)),
     playDailyMission: (mission: MatchMission, playedGameIds?: string[]) => this.perform(() => this.playDailyMission(mission, playedGameIds)),
     startBundledPractice: (options: PracticeOptions) => this.perform(() => this.startPractice(bundled.id, options)),
-    startPractice: (id: string, options?: PracticeOptions) => this.perform(() => this.startPractice(id, options)), practiceMove: (move:any,options?:{waitForSave?:boolean}) => this.perform(() => this.practiceMove(move,options),false), localTurnFeedback: () => this.currentLocalTurnFeedback(), dismissLocalTurnFeedback: () => this.dismissLocalTurnFeedback(),
+    startPractice: (id: string, options?: PracticeOptions) => this.perform(() => this.startPractice(id, options)), practiceMove: (move:any,options?:PracticeMoveOptions) => this.perform(() => this.practiceMove(move,options),false), localTurnFeedback: () => this.currentLocalTurnFeedback(), dismissLocalTurnFeedback: () => this.dismissLocalTurnFeedback(),
     revealLocal: () => this.perform(() => this.revealLocal()), resignPractice: (id: string) => this.perform(() => this.resignPractice(id)), deleteLocal: (id: string) => this.perform(() => this.deleteSinglePlayer(id)), removeSavedMatch: (id: string, expected: Match) => this.perform(() => this.removeSavedMatch(id,expected)),
     loadHistory: () => this.perform(() => this.loadHistory()), replay: (index: number | null) => this.perform(() => this.replay(index), false), presentationMessage: () => this.presentationMessage(), presentationHistory: () => this.presentationHistory(),
     saveGame: (id: string, saved: boolean, game?: Game) => this.perform(async () => {
