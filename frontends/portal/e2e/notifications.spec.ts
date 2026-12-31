@@ -329,11 +329,15 @@ test('a finished match notification shows the recipient result and opens the boa
   await expect(action).toBeInViewport({ratio:1});
   await expect(card).toHaveAccessibleName(/You lost Open match$/);
   await page.screenshot({path:info.outputPath('finished-match-notification.png')});
-  await action.click();
+  // The finished board can paint behind the still-busy inbox. Capture the
+  // navigation only once the dialog has closed and all five marks are ready.
+  await action.click()
+    .then(()=>expect(page.getByRole('dialog',{name:'Notifications',exact:true})).toBeHidden())
+    .then(()=>expectPaintedMarks(page,5));
   await expect(page).toHaveURL(new RegExp(`/match/${match.invite_code}$`));
-  await expect(page.getByRole('dialog',{name:'Notifications',exact:true})).toBeHidden();
-  await expectPaintedMarks(page,5);
-  await expect(page.getByTestId('finished-board-outcome')).toBeInViewport({ratio:1});
+  const outcome=page.getByTestId('finished-board-outcome');
+  await expect(outcome).toContainText('You lost');
+  await expect(outcome).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('finished-match-from-notification.png')});
 });
 
