@@ -811,11 +811,13 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
     observer.observe(document.body,{childList:true,subtree:true});
     return opening;
   });
-  await walkthrough.click()
-    .then(()=>expect(stage.locator('svg').first()).toBeVisible());
   const next=page.getByTestId('walkthrough-next'),caption=page.getByTestId('walkthrough-text');
   const body=page.getByTestId('walkthrough-body-scroll'),footer=page.getByTestId('walkthrough-navigation');
-  await expect(caption).toHaveText('Make a line of three.');
+  // The spinner also contains an SVG. Wait for the painted position's
+  // caption before the gallery records the controls and opening board.
+  await walkthrough.click()
+    .then(()=>expect(stage.locator('svg').first()).toBeVisible())
+    .then(()=>expect(caption).toHaveText('Make a line of three.'));
   await expect(caption).toBeInViewport({ratio:1});
   const openingBounds=await caption.boundingBox(),stageBounds=await stage.boundingBox();
   expect(openingBounds!.y+openingBounds!.height).toBeLessThanOrEqual(stageBounds!.y);
@@ -1015,8 +1017,8 @@ test('full localized instructions remain available between public turns, at game
   const steps=created.walkthrough.steps;
   const walkthrough=page.getByTestId('walkthrough-stage');
   await page.getByTestId('game-detail-walkthrough').click()
-    .then(()=>expect(walkthrough.locator('svg').first()).toBeVisible());
-  await expect(caption).toHaveText(created.translations.ar.tutorial_strings[steps[0].text]);
+    .then(()=>expect(walkthrough.locator('svg').first()).toBeVisible())
+    .then(()=>expect(caption).toHaveText(created.translations.ar.tutorial_strings[steps[0].text]));
   await expect(caption).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('arabic-walkthrough-goal.png')});
   await page.getByTestId('walkthrough-next').click()
