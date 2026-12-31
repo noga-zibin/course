@@ -851,11 +851,11 @@ def todays_puzzle(platform: Platform, caller_id: OptionalCallerId, game_id: str 
     else:
         return None
     for candidate in candidates:
+        replay = None
         try:
             game = platform.get_game(candidate)
             if game.deleted:
                 continue
-            replay = None
             if on_date is None:
                 promoted, replay = puzzle_library.promotion(platform, game.id, day)
                 if promoted:
@@ -864,6 +864,8 @@ def todays_puzzle(platform: Platform, caller_id: OptionalCallerId, game_id: str 
         except NotFoundError:
             continue
         except daily_puzzle.Busy:
+            if replay:
+                return replay
             raise HTTPException(503, headers={"Retry-After": "1"})
         if puzzle:
             return {k: puzzle[k] for k in ("game_id", "game_name", "date", "limit", "path", "reset_at")}

@@ -372,6 +372,9 @@ def test_editorial_archive_rotation_and_one_hint_per_decision(api: Api):
     with patch.object(daily_puzzle, "puzzle_for", return_value=None):
         assert api.ok("GET", today, params=params) == cards[0]
         assert api.ok("GET", today, params={**params, "on_date": cards[0]["date"]}) is None
+    with patch.object(daily_puzzle, "puzzle_for", side_effect=daily_puzzle.Busy):
+        assert api.ok("GET", today, params=params) == cards[0]
+        assert api.request("GET", today, params={**params, "on_date": cards[0]["date"]}).status_code == 503
     assert api.request("POST", publish+"2", json=entries).status_code == 409
     for entry in entries:
         entry["puzzle"]["view"]["marker"] += 30
@@ -460,3 +463,30 @@ def test_custom_goal_must_be_forced_before_the_last_decision_expires():
     for target in (0, 2, 4):
         puzzle["goal"]["data"]["target"] = target
         assert not puzzle_proof.prove(logic, schema, puzzle, line, line)
+
+
+def test_editorial_goal_keeps_room_for_the_reply_that_reaches_it():
+    from game_platform import puzzle_proof
+    from game_platform.game_logic import GameLogic
+
+    # Both defenses take two solver decisions. The preferred one ends
+    # on the solver's turn (a,b,b,a), the other on a reply (a,b,a,b).
+    rules = """
+    const game = {
+      applyMove(s, actor, m) {
+        const next = s.n === 1 && m === 0 ? 'b' : actor === 'a' ? 'b' : 'a';
+        return {state:{n:s.n+1}, turn:[next]};
+      },
+      puzzleGoal(s) {return s.n === 4;}
+    };
+    """
+    schema = {"enum": [0, 1]}
+    logic = GameLogic(rules, game_schemas=dict(SCHEMAS, move=schema))
+    puzzle = dict(players=[dict(id=i, kind="human", active=True) for i in ("a", "b")],
+                  state={"n": 0}, index=0, turn=["a"], seat=0, limit=3, seed=1,
+                  vary=False, goal={"data": {}})
+    proof = puzzle_proof.prove(logic, schema, puzzle, [0, 0, 0, 0, 0])
+    assert proof and proof["limit"] == 3
+    assert proof["_line"] == [0, 1, 0, 0]
+    assert puzzle_proof.prove(logic, schema, {**puzzle, **proof}, proof["_line"], proof["_line"])
+    assert not puzzle_proof.prove(logic, schema, dict(puzzle, limit=2), proof["_line"])

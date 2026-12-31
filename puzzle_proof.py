@@ -132,7 +132,10 @@ _SEARCH = r"""(input => {
             const next = edge.next;
             let tail = null;
             if (edge.done) {
-                if (!(fixed && chosen && step+1 !== played.length)) tail = {cost:0,line:[]};
+                // Portal stops custom goals immediately at the decision limit.
+                // A defense that reaches the goal needs one decision in reserve.
+                if (!(fixed && chosen && step+1 !== played.length))
+                    tail = {cost:p.goal && !mine ? 1 : 0,line:[]};
             } else if (next.turn !== null && !(p.goal && mine && left === 1)) {
                 tail = search(next.state,next.turn,step+1,left-Number(mine),following && chosen,edge.children);
             }
@@ -207,6 +210,9 @@ def prove(logic: GameLogic, schema: Any, puzzle: Row, preferred: list, played: l
         return None
     if not minimum <= limit <= puzzle["limit"] <= 4:
         return None
+    if goal and played is None and rows[-1]["actor"] != me:
+        # Keep the spare decision required by the most delaying defense.
+        limit += 1
     return dict(limit=limit, replies=replies, _line=line)
 
 
