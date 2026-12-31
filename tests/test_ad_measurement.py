@@ -64,7 +64,8 @@ def test_measurement_requires_play_by_the_invited_pair_and_acknowledgement(fires
     assert admin.post("/admin/ad-measurement/ack", headers={"X-Ad-Receipt": event["receipt"],
                       "X-Ad-Transaction": event["transactionId"]}).status_code == 204
     assert not pending()
-    assert "ad_click" not in store.get_analytics(web_funnel.COLLECTION, event["receipt"])
+    visit = store.get_analytics(web_funnel.COLLECTION, event["receipt"])
+    assert visit is not None and "ad_click" not in visit
 
 
 @pytest.mark.parametrize("withdraw", [False, True])
