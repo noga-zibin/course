@@ -88,7 +88,10 @@ _SEARCH = r"""(input => {
     const me = p.players[p.seat].id;
     const ctx = {players:p.players, pot:0};
     let probes = 0;
-    function search(state, turn, step, left, following) {
+    // Reuse the same transitions across depth iterations. Key by the exact
+    // path, since otherwise an identical board might have different rolls.
+    const root = new Map();
+    function search(state, turn, step, left, following, cache) {
         if (step >= 32 || !Array.isArray(turn) || turn.length !== 1) return null;
         const actor = turn[0], mine = actor === me;
         if (mine && !left) return null;
@@ -96,35 +99,36 @@ _SEARCH = r"""(input => {
         const fixed = following && played;
         const target = fixed ? played[step] : preferred[step];
         if (fixed && step >= played.length) return null;
-        // A single-player game needs only a witness, even for open-ended moves.
-        const choices = options || preferred.slice(step,step+1);
-        if (!options && !mine) return null;
+        const choices = options;
         const first = choices.findIndex(m => __schemaDeepEqual(m,target));
         let worst = null, matched = false;
         for (let k = -1; k < choices.length; k++) {
             if (k === first || (k < 0 && first < 0)) continue;
             const chosen = k < 0;
             if (fixed && mine && !chosen) break;
-            const move = choices[chosen ? first : k];
-            if (++probes > 30000) throw Error("search budget");
-            ctx.move_count = p.index + step;
-            const seed = p.vary ? (p.seed + ctx.move_count + 1) >>> 0 : p.seed;
-            const out = JSON.parse(__invoke("applyMove",JSON.stringify({args:[state,actor,move],ctx}),seed,0));
-            if (!out.ok) {
-                if (out.kind === "invalid_move") continue;
-                throw Error("indeterminate move");
+            const key = chosen ? first : k, move = choices[key];
+            let edge = cache.get(key);
+            if (edge === undefined) {
+                if (++probes > 30000) throw Error("search budget");
+                ctx.move_count = p.index + step;
+                const seed = p.vary ? (p.seed + ctx.move_count + 1) >>> 0 : p.seed;
+                const out = JSON.parse(__invoke("applyMove",JSON.stringify({args:[state,actor,move],ctx}),seed,0));
+                if (!out.ok && out.kind !== "invalid_move") throw Error("indeterminate move");
+                if (out.ok && (!out.result || out.result.state === undefined ||
+                    !__gameSchemaIsValid("state",out.result.state))) throw Error("invalid position");
+                edge = out.ok ? {next:out.result, children:new Map()} : null;
+                cache.set(key,edge);
             }
+            if (!edge) continue;
             if (chosen) matched = true;
-            const next = out.result;
-            if (!next || next.state === undefined || !__gameSchemaIsValid("state",next.state))
-                throw Error("invalid position");
+            const next = edge.next;
             let tail = null;
             if (next.turn === null) {
                 const won = next.outcome?.kind === "win" &&
                     __schemaDeepEqual(next.outcome.winner_ids,[me]);
                 if (won && !(fixed && chosen && step+1 !== played.length)) tail = {cost:0,line:[]};
             } else {
-                tail = search(next.state,next.turn,step+1,left-Number(mine),following && chosen);
+                tail = search(next.state,next.turn,step+1,left-Number(mine),following && chosen,edge.children);
             }
             if (tail === null) {
                 if (!mine) return null;
@@ -138,7 +142,7 @@ _SEARCH = r"""(input => {
         return fixed && !matched ? null : worst;
     }
     for (let n = played ? p.limit : 1; n <= p.limit; n++) {
-        const result = search(p.state,p.turn,0,n,true);
+        const result = search(p.state,p.turn,0,n,true,root);
         if (result) return JSON.stringify(result.line);
     }
     return "null";
@@ -148,12 +152,17 @@ _SEARCH = r"""(input => {
 def prove(logic: GameLogic, schema: Any, puzzle: Row, preferred: list, played: list | None = None) -> Row | None:
     """Return only a fully explored forced win. Replay the display line in fresh VMs."""
     options = _moves(json.dumps(schema))
-    if not options and (len(puzzle["players"]) != 1 or played is not None):
-        return None
-    rows = logic.puzzle_search(_SEARCH, dict(p=puzzle, options=options, preferred=preferred, played=played))
+    me = puzzle["players"][puzzle["seat"]]["id"]
+    if options is None:
+        # An unbounded schema cannot prove even one defending turn. A solo
+        # finish or an uninterrupted string of bonus moves is still provable
+        # by replaying each move as the solver and checking the actor below.
+        moves = preferred if played is None else played
+        rows = [{"actor": me, "move": move} for move in moves]
+    else:
+        rows = logic.puzzle_search(_SEARCH, dict(p=puzzle, options=options, preferred=preferred, played=played))
     if not rows:
         return None
-    me = puzzle["players"][puzzle["seat"]]["id"]
     state, turn = puzzle["state"], puzzle["turn"]
     result: Row = {}
     line, replies = [], {}
