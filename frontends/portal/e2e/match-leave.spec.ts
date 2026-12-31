@@ -1,5 +1,5 @@
 import {test,expect,type APIRequestContext,type Page} from '@playwright/test';
-import {currentMatchId,ensureMatchDetailsOpen,createGame,createUser,loginAs,showFully,uniqueName} from './helpers';
+import {currentMatchId,ensureMatchDetailsOpen,createGame,createUser,expectTurnName,loginAs,showFully,uniqueName} from './helpers';
 
 const headers=(user:any)=>({'X-User-Id':user.id,'X-User-Password':user.password});
 
@@ -26,7 +26,8 @@ function paintedBoard(page:Page){
 }
 
 async function openFinishedBoard(page:Page,id:string,name:'Rematch'|'Open rematch'){
-  const button=page.getByTestId('finished-board-actions').getByRole('button',{name,exact:true});
+  const actions=page.getByTestId('finished-board-actions');
+  const button=actions.getByRole('button',{name,exact:true});
   // The action row can appear while the saved game version is still loading.
   // Wait for both before the gallery records the navigation.
   await page.goto(`/portal#match=${id}`).then(()=>Promise.all([
@@ -34,6 +35,7 @@ async function openFinishedBoard(page:Page,id:string,name:'Rematch'|'Open rematc
     expect(button).toBeEnabled(),
   ]));
   await expect(button).toBeInViewport({ratio:1});
+  await expect(actions.getByText('Share match',{exact:true})).toBeInViewport({ratio:1});
   return button;
 }
 
@@ -103,14 +105,26 @@ test('an old board opens the live rematch and starts a new round once it ends',a
   const path=`/matches/${match.id}/rematch`;
   const first=await (await request.post(path,{headers:headers(host)})).json();
   expect(first.status).toBe('ongoing');
-  const expectLiveBoard=(tab:Page)=>expect(tab.getByTestId('finished-board-actions')).toHaveCount(0)
-    .then(()=>expect(paintedBoard(tab)).toBeVisible())
-    .then(()=>expect(paintedBoard(tab)).toHaveAttribute('data-painted-move-count','0'));
+  const expectLiveBoard=async(tab:Page,round:'live'|'new')=>{
+    const board=paintedBoard(tab);
+    // Both viewers wait for the host in the existing round. The next
+    // round rotates the first move back to the guest.
+    await Promise.all([
+      expect(tab.getByTestId('finished-board-actions')).toHaveCount(0),
+      expectTurnName(tab,round==='live'?host.display_name:guest.display_name),
+    ]);
+    await expect(board).toHaveAttribute('data-painted-move-count','0');
+    await expect(board).toBeVisible();
+    await expect(board.locator('svg').first()).toBeInViewport({ratio:1});
+    const cells=board.getByRole('button',{name:/^Cell [1-9]$/});
+    await expect(cells).toHaveCount(round==='live'?0:9);
+    if(round==='new')await expect(cells.first()).toBeEnabled();
+  };
   const spectator=await page.context().newPage();
   await loginAs(spectator,await createUser(request,uniqueName('Rematch spectator')));
   const watch=await openFinishedBoard(spectator,match.id,'Open rematch');
   await spectator.screenshot({path:info.outputPath('spectator-open-rematch.png')});
-  await watch.click().then(()=>expectLiveBoard(spectator));
+  await watch.click().then(()=>expectLiveBoard(spectator,'live'));
   expect(await currentMatchId(spectator)).toBe(first.id);
   await spectator.screenshot({path:info.outputPath('spectator-live-rematch.png')});
   await spectator.close();
@@ -120,7 +134,7 @@ test('an old board opens the live rematch and starts a new round once it ends',a
     const button=await openFinishedBoard(page,match.id,'Rematch');
     await page.screenshot({path:info.outputPath(`rematch-from-finished-board-${round}.png`)});
     const response=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname===path);
-    await button.click().then(()=>expectLiveBoard(page));
+    await button.click().then(()=>expectLiveBoard(page,round));
     const next=await (await response).json();
     expect(next.status).toBe('ongoing');
     await expect(page).toHaveURL(new RegExp('/match/'+next.invite_code+'$'));
