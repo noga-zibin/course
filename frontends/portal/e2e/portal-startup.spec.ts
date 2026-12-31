@@ -114,7 +114,7 @@ for (const scenario of ['updated', 'still stale', 'current bundle failed'] as co
 }
 
 for(const route of ['/portal', '/match/abcdef', '/user/abcdef']){
-  test('login stays interactive while the site downloads on '+route, async ({page})=>{
+  test('login stays interactive while the site downloads on '+route, async ({page},info)=>{
     let release!:()=>void;
     const paused=new Promise<void>(resolve=>{release=resolve;});
     const site=/\/static\/app\/_expo\/static\/js\/web\/portalSite-[a-f0-9]+\.js$/;
@@ -135,6 +135,8 @@ for(const route of ['/portal', '/match/abcdef', '/user/abcdef']){
       await page.waitForFunction(()=>performance.getEntriesByType('resource').some(r=>r.name.includes('/portalSite-')));
       await expect(field).toHaveValue('still-typing@example.test');
       await expect(field).toBeFocused();
+      // The typed address and enabled Send code button can look like the empty form at gallery scale.
+      await page.screenshot({path:info.outputPath('login-email-after-download.png')});
       const timing=await page.evaluate(()=>({
         ready:performance.getEntriesByName('buildplay-login-ready')[0]?.startTime,
         downloads:performance.getEntriesByType('resource').filter(r=>r.name.includes('/portalSite-')).map(r=>r.startTime),
