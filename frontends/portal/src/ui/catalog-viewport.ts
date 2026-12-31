@@ -1,5 +1,12 @@
 const CAROUSEL_LOOKAHEAD = 160;
 
+// A page starts at a card boundary, but the browser stores a pixel offset.
+// Keep the same leading card where possible, including on a shorter last page.
+export function resizedCarouselOffset(offset: number, oldStep: number, newStep: number, limit: number) {
+  const first = Math.round(offset / oldStep);
+  return Math.max(0, Math.min(first * newStep, limit));
+}
+
 export class CatalogViewport {
   constructor(private scrollElement: () => Element | null) {}
 

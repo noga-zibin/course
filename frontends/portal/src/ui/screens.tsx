@@ -35,7 +35,7 @@ import {matchKind, matchRow, matchSection, multiplayerMatches, singlePlayerMatch
 import {breakdownByKind, bulkIdentity, eligibleBulkTargets, matchBulkEligible, type BulkTarget} from './match-bulk-delete';
 import {readLocalUiTest} from '../platform/legacy';
 import {RemoveSavedMatch} from './RemoveSavedMatch';
-import type {CatalogViewport} from './catalog-viewport';
+import {resizedCarouselOffset, type CatalogViewport} from './catalog-viewport';
 import type {CoverTask} from './cover-queue';
 
 function useText() {const {p} = useApp(); return (key: string, fallback: string) => text(p,key,fallback);}
@@ -178,6 +178,18 @@ function GameCarouselRow({kind, title, viewport, rowIndex}: {rowIndex: number; k
   const scrollLimit = games.length * cardStep - GAME_CARD_GAP - rowWidth;
   const showNavigation = Platform.OS === 'web' && revealed && rowWidth > 0 && scrollLimit > 2;
   const rtl = getDirection() === 'rtl';
+  const previousStep = useRef(cardStep);
+  React.useLayoutEffect(() => {
+    const oldStep = previousStep.current;
+    previousStep.current = cardStep;
+    if (Platform.OS !== 'web' || oldStep === cardStep || !horizontalOffset.current) return;
+    const scroller: HTMLElement | undefined = list.current?.getScrollableNode();
+    if (!scroller) return;
+    const offset = resizedCarouselOffset(horizontalOffset.current, oldStep, cardStep, scrollLimit);
+    scroller.scrollLeft = rtl ? -offset : offset;
+    horizontalOffset.current = offset;
+    setScrollOffset(offset);
+  }, [cardStep, scrollLimit, rtl]);
   const stepPage = (direction: -1 | 1) => {
     const scroller: HTMLElement | undefined = list.current?.getScrollableNode();
     scroller?.scrollBy({left: cardsPerPage * cardStep * direction * (rtl ? -1 : 1), behavior: 'smooth'});
