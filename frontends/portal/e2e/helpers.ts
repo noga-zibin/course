@@ -4,14 +4,18 @@ import path from 'node:path';
 import {expect,test,type APIRequestContext,type Locator,type Page} from '@playwright/test';
 import type {MatchDisplay} from '../src/game/matchBoardLayout';
 
-// Only the gallery fixes the puzzle position for these game imports. Its
-// image check waits for mounted cards, but a missing card has no image to check.
+// Check the card itself as well as its board. A missing card has no image
+// to check, and the text fallback can leave the rest of the layout intact.
 export async function expectCompactPuzzle(page:Page,arrow:'→'|'←',position:'overview'|'scrolled') {
-  if(!test.info().config.metadata.visualPuzzles)return;
+  const {fixedPuzzles,visualPuzzles}=test.info().config.metadata;
+  if(!fixedPuzzles&&!visualPuzzles)return;
   const puzzle=page.getByTestId('game-detail-scroll').getByTestId('daily-puzzle-card');
   await expect(puzzle).toBeVisible({timeout:15000});
   await expect(puzzle).toContainText(arrow);
   if(position==='overview')await expect(puzzle).toBeInViewport({ratio:1});
+  const board=puzzle.locator('img');
+  await expect(board).toHaveJSProperty('naturalWidth',1200,{timeout:20000});
+  await expect(board).toHaveJSProperty('naturalHeight',630);
 }
 
 export function chooseComputerDifficulty(page: Page, difficulty: 'Easy' | 'Medium' | 'Hard' = 'Easy') {

@@ -1,4 +1,4 @@
-"""Reproducible puzzle inputs for the disposable website gallery."""
+"""Reproducible puzzle inputs for disposable browser CI and the website gallery."""
 
 import hashlib
 import json
