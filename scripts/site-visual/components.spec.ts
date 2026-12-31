@@ -80,6 +80,7 @@ for(const state of ['boards','invalid','visitors','ranked','unranked']){
       const clock=panel.locator('svg text').filter({hasText:/^\d+:\d{2}$/});
       await expect(clock).toBeVisible();
       await expect(clock).toBeInViewport({ratio:1});
+      expect(await panel.evaluate(node=>node.scrollHeight-node.clientHeight)).toBe(0);
       if(await page.evaluate(()=>navigator.maxTouchPoints>0)){
         const box=await destination.boundingBox();
         await page.touchscreen.tap(box!.x+box!.width/2,box!.y+box!.height/2);

@@ -93,8 +93,11 @@ function Graphics(){
 }
 
 export default function Cases({rewardScroll}: {rewardScroll?: React.ComponentPropsWithRef<typeof ScrollView>}){
+  // The full-width board can be taller than the window. Keep the panel's
+  // background and padding around the countdown when the page scrolls.
+  const sizing=state==='boards'?{flexGrow:1,flexShrink:0}:{flex:1};
   return <SafeAreaProvider><Context.Provider value={context}>
-    <View testID="visual-case" style={{flex:1,gap:12,padding:14,backgroundColor:colors.background}}>
+    <View testID="visual-case" style={{...sizing,gap:12,padding:14,backgroundColor:colors.background}}>
       {state.startsWith('platform-')?<PlatformState/>:state.startsWith('seed-')?<SeedState/>:state==='boards'||state==='invalid'?<Boards/>:state==='visitors'?<Guests/>:
         state==='ranked'||state==='unranked'?<GameLeaderboard gameId="tictactoe"/>:
         state==='graphics'?<Graphics/>:state==='boundary'?<ErrorBoundary><Unavailable/></ErrorBoundary>:
