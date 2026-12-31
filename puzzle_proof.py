@@ -132,10 +132,11 @@ _SEARCH = r"""(input => {
             const next = edge.next;
             let tail = null;
             if (edge.done) {
-                // Portal stops custom goals immediately at the decision limit.
-                // A defense that reaches the goal needs one decision in reserve.
+                // Portal needs a spare decision for a goal reached on a reply.
+                // Rank that above an equally long solver line, but below another
+                // actual decision, which counts toward the two-decision minimum.
                 if (!(fixed && chosen && step+1 !== played.length))
-                    tail = {cost:p.goal && !mine ? 1 : 0,line:[]};
+                    tail = {cost:p.goal && !mine ? 0.5 : 0,line:[]};
             } else if (next.turn !== null && !(p.goal && mine && left === 1)) {
                 tail = search(next.state,next.turn,step+1,left-Number(mine),following && chosen,edge.children);
             }

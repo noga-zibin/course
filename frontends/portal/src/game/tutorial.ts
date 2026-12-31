@@ -1,5 +1,5 @@
 import type {GameSpec, Json, StateMessage} from './types';
-import {WalkthroughMachine, walkthroughMessage, walkthroughPlayers,
+import {WalkthroughMachine, walkthroughMessage, walkthroughOf, walkthroughPlayers,
   type WalkthroughCall, type WalkthroughData} from './walkthrough';
 
 type Move = Record<string, Json>;
@@ -14,6 +14,13 @@ export type TutorialFrame = {
   spec: GameSpec; message: StateMessage; text: string; answer?: Move;
   hint?: string; success?: string; kind: Page['kind'];
 };
+
+export function tutorialScript(game: {walkthrough?: unknown; interactive_tutorial?: TutorialData}) {
+  const lesson = game.interactive_tutorial;
+  // Older packages can receive a standalone lesson without a walkthrough.
+  if (lesson?.declarative_ui && lesson.steps?.length && !lesson.examples?.length) return {steps: []};
+  return walkthroughOf(game);
+}
 
 // Moves are JSON values. Object key order is immaterial, array order is part
 // of the move (for example a path through multiple destinations).
@@ -37,7 +44,8 @@ export function tutorialSession(lesson: TutorialData | undefined, walk: Walkthro
   // explained openings. Never require playing through the intervening turns.
   const examples = lesson ? lesson.examples ?? []
     : moves.slice(0, 6).flatMap((step, i) => step.text ? [i + 1] : []).slice(0, 3);
-  const goal = walk.steps.find(step => step.text && step.move == null)?.text;
+  const opening = walk.steps[0];
+  const goal = opening?.move == null ? opening?.text : null;
   for (const n of examples) {
     const step = moves[n - 1];
     if (!step?.text || !step.move) continue;

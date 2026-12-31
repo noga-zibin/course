@@ -272,6 +272,31 @@ def test_public_game_copy_keeps_translations_after_redacting_aliases(api):
     assert caption in package["translations"]["es"]["tutorial_strings"]
 
 
+def test_public_interactive_tutorial_renames_copy_and_translation_keys_only(api):
+    game = api.platform.find_game_by_id(api.new_game(owner=api.new_user("Owner")))
+    assert game is not None
+    exercise = {"view": {"id": "Former Counter"}, "answer": {"pick": "Former Counter"},
+                "events": [{"type": "tap", "id": "Former Counter"}]}
+    lesson = {
+        "steps": [{**exercise, "text": "Play Former Counter", "hint": "Try Former Counter",
+                   "success": "You won Former Counter"}],
+        "declarative_ui": {"strings": {"title": "Former Counter"}},
+        "translations": {"es": {"Play Former Counter": "Juega a Former Counter",
+                                "Former Counter": "Título de Former Counter"}},
+    }
+    original = json.dumps(lesson)
+    stored = replace(game, name="Current Counter", hidden_alternative_names=("Former Counter",),
+                     import_package={"interactive_tutorial": lesson})
+    assert GameOut.of(stored).interactive_tutorial == {
+        "steps": [{**exercise, "text": "Play Current Counter", "hint": "Try Current Counter",
+                   "success": "You won Current Counter"}],
+        "declarative_ui": {"strings": {"title": "Current Counter"}},
+        "translations": {"es": {"Play Current Counter": "Juega a Current Counter",
+                                "Current Counter": "Título de Current Counter"}},
+    }
+    assert json.dumps(lesson) == original
+
+
 def test_match_pages_preserve_membership_and_player_state_views(paginated_api):
     api, store, owner, other, _, _ = paginated_api
     outsider = api.new_user("outsider")

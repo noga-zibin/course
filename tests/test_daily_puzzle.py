@@ -490,3 +490,29 @@ def test_editorial_goal_keeps_room_for_the_reply_that_reaches_it():
     assert proof["_line"] == [0, 1, 0, 0]
     assert puzzle_proof.prove(logic, schema, {**puzzle, **proof}, proof["_line"], proof["_line"])
     assert not puzzle_proof.prove(logic, schema, dict(puzzle, limit=2), proof["_line"])
+
+
+def test_editorial_goal_prefers_two_decisions_over_one_and_a_spare():
+    from game_platform import puzzle_proof
+    from game_platform.game_logic import GameLogic
+
+    # Both defenses need a budget of two. The longer a,b,b,b branch
+    # reaches the goal on a reply but only asks the solver to move once.
+    rules = """
+    const game = {
+      applyMove(s, actor, m) {
+        const delay = s.n === 1 ? m === 1 : s.delay;
+        return {state:{n:s.n+1, delay}, turn:[s.n === 1 && !delay ? 'a' : 'b']};
+      },
+      puzzleGoal(s) {return s.n === (s.delay ? 4 : 3);}
+    };
+    """
+    schema = {"enum": [0, 1]}
+    logic = GameLogic(rules, game_schemas=dict(SCHEMAS, move=schema))
+    puzzle = dict(players=[dict(id=i, kind="human", active=True) for i in ("a", "b")],
+                  state={"n": 0, "delay": False}, index=0, turn=["a"], seat=0, limit=2, seed=1,
+                  vary=False, goal={"data": {}})
+    line = [0, 0, 0]
+    proof = puzzle_proof.prove(logic, schema, puzzle, line)
+    assert proof and proof["limit"] == 2 and proof["_line"] == line
+    assert proof["replies"] == {"1": {"actor": "b", "move": 0}}

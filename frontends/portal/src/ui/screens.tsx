@@ -28,6 +28,7 @@ import {MatchCodeEntry} from './MatchCode';
 import {MatchOutcome} from './MatchOutcome';
 import {GameInstructions} from './GameInstructions';
 import {walkthroughOf} from '../game/walkthrough';
+import {tutorialScript} from '../game/tutorial';
 import {matchGameName} from './match-game';
 import {AgentTeaser} from './PersonalAgent';
 import {GameSearch} from './GameSearch';
@@ -487,7 +488,7 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
   ].filter(Boolean);
   if(lessonOpen){
     const tutorial=lessonOpen==='tutorial';
-    const walkthrough=walkthroughOf(game);
+    const walkthrough=tutorial?tutorialScript(game):walkthroughOf(game);
     if(!game.server_code||!game.declarative_ui||!walkthrough){
       return <Card>
         <Title small>{tutorial?copyText('Start tutorial'):t('ui.portal.walkthrough','Walkthrough')}</Title>

@@ -329,8 +329,36 @@ test('silent moves end at a preview of the finishing move', async () => {
   assert.deepEqual(await machine.back(),preview);
 });
 
-import {matchesAnswer, tutorialSession} from '../src/game/tutorial';
+import {matchesAnswer, tutorialScript, tutorialSession} from '../src/game/tutorial';
 import type {GameSpec} from '../src/game/types';
+
+test('standalone exercises open on older packages without a walkthrough', async () => {
+  const {call, calls} = fakeGame();
+  const spec = {} as GameSpec;
+  const lesson = {declarative_ui: spec, steps: [{text: 'Pick the center', view: {}, answer: {cell: 4}}]};
+  const walk = tutorialScript({interactive_tutorial: lesson});
+  assert.ok(walk);
+  const session = tutorialSession(lesson, walk, 2, spec, call, 'en', 'ltr', {}, source => source);
+  const frame = await session.frame(0, false, () => true);
+  assert.equal(frame.text, 'Pick the center');
+  assert.deepEqual(frame.answer, {cell: 4});
+  assert.equal(calls.length, 0);
+  assert.equal(tutorialScript({interactive_tutorial: {...lesson, examples: [1]}}), null);
+});
+
+test('tutorial openings never borrow narration from a later position', async () => {
+  const {call} = fakeGame();
+  const steps = [{text: 'Take a corner', move: {cell: 0}}, {text: 'Now the corner is occupied'},
+    {text: 'Reply', move: {cell: 1}}];
+  const start = (steps: WalkthroughStep[]) => tutorialSession(undefined, {steps}, 2, {} as GameSpec,
+    call, 'en', 'ltr', {}, source => source).frame(0, false, () => true);
+  const demo = await start(steps);
+  assert.equal(demo.text, 'Take a corner');
+  assert.equal(demo.message.move_count, 1);
+  const goal = await start([{text: 'Make a line'}, ...steps]);
+  assert.equal(goal.text, 'Make a line');
+  assert.equal(goal.message.move_count, 0);
+});
 
 test('a lesson can combine independent scenes with practice from another seat', async () => {
   const {call, calls} = fakeGame();

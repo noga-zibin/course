@@ -19,7 +19,9 @@ from pydantic import (
     model_validator,
 )
 from jsonschema.exceptions import SchemaError
-from game_platform.game_catalog import public_game_aliases, public_game_text, public_game_translation
+from game_platform.game_catalog import (
+    public_game_aliases, public_game_lesson, public_game_strings, public_game_text, public_game_translation,
+)
 from game_platform.game_codes import is_valid_game_code
 from game_platform.game_schemas import compile_game_schemas
 from game_platform.match_timing import MatchTiming
@@ -852,11 +854,10 @@ class GameOut(GameSummaryOut):
         if game.hidden_alternative_names and isinstance(declarative_ui, dict):
             strings = declarative_ui.get("strings")
             if isinstance(strings, dict):
-                declarative_ui = {**declarative_ui, "strings": {
-                    key: public_game_text(game, text) if isinstance(text, str) else text
-                    for key, text in strings.items()
-                }}
+                declarative_ui = {**declarative_ui, "strings": public_game_strings(game, strings)}
         if game.hidden_alternative_names:
+            if isinstance(lesson, dict):
+                lesson = public_game_lesson(game, lesson)
             if isinstance(translations, dict):
                 translations = {locale: public_game_translation(game, row) if isinstance(row, dict) else row
                                 for locale, row in translations.items()}

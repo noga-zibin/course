@@ -65,6 +65,16 @@ def public_game_aliases(game: Game) -> list[str]:
             if normalize("NFC", alias).casefold() not in hidden and public_game_text(game, alias) == alias]
 
 
+def public_game_strings(game: Game, table: dict[str, JsonValue], *, source_keys: bool = False) -> dict[str, JsonValue]:
+    # Lesson translations use the displayed source copy as lookup keys.
+    # Declarative string IDs must stay stable for the reducer.
+    return {
+        public_game_text(game, key) if source_keys else key:
+            public_game_text(game, text) if isinstance(text, str) else text
+        for key, text in table.items()
+    }
+
+
 def public_game_translation(game: Game, row: dict[str, JsonValue]) -> dict[str, JsonValue]:
     result = dict(row)
     for key in ("display_name", "short_description", "game_logic_rules", "game_ui_rules"):
@@ -74,12 +84,30 @@ def public_game_translation(game: Game, row: dict[str, JsonValue]) -> dict[str, 
     for key in ("client_strings", "tutorial_strings"):
         table = row.get(key)
         if isinstance(table, dict):
-            # Tutorial and walkthrough translations are keyed by their source copy.
-            result[key] = {
-                public_game_text(game, source) if key == "tutorial_strings" else source:
-                    public_game_text(game, text) if isinstance(text, str) else text
-                for source, text in table.items()
-            }
+            result[key] = public_game_strings(game, table, source_keys=key == "tutorial_strings")
+    return result
+
+
+def public_game_lesson(game: Game, lesson: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    result = dict(lesson)
+    steps = lesson.get("steps")
+    if isinstance(steps, list):
+        # Leave views, answers and event payloads in the reducer's vocabulary.
+        result["steps"] = [
+            {key: public_game_text(game, value)
+             if key in ("text", "hint", "success") and isinstance(value, str) else value
+             for key, value in step.items()} if isinstance(step, dict) else step
+            for step in steps
+        ]
+    ui = lesson.get("declarative_ui")
+    if isinstance(ui, dict) and isinstance(strings := ui.get("strings"), dict):
+        result["declarative_ui"] = {**ui, "strings": public_game_strings(game, strings)}
+    translations = lesson.get("translations")
+    if isinstance(translations, dict):
+        result["translations"] = {
+            locale: public_game_strings(game, table, source_keys=True) if isinstance(table, dict) else table
+            for locale, table in translations.items()
+        }
     return result
 
 
