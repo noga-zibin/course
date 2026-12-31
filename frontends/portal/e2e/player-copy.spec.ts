@@ -1,5 +1,5 @@
-import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
-import {showFully,expectTurnName,selectDrawerItem,ensureMatchDetailsClosed,ensureMatchDetailsOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
+import {expectPickerPictures,stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
+import {showFully,expectTurnName,selectDrawerItem,ensureMatchDetailsClosed,ensureMatchDetailsOpen,createGame,createUser,createUserWithFixedAvatar,loginAs,uniqueName} from './helpers';
 import {test,expect,type Page} from '@playwright/test';
 
 test.beforeEach(async({baseURL})=>{
@@ -17,7 +17,7 @@ async function cachedName(page:Page,gameId:string,version:number){
 }
 
 test('account settings omit the player code while profile editing and notification controls remain available',async({page,request},info)=>{
-  const user=await createUser(request,'Account copy player');
+  const user=await createUserWithFixedAvatar(request,'Account copy player');
   const headers={'X-User-Id':user.id,'X-User-Password':user.password};
   const response=await request.get(`/users/${user.id}`,{headers});expect(response.ok()).toBeTruthy();
   const profile=await response.json();expect(profile).not.toHaveProperty('referral_code');
@@ -47,12 +47,17 @@ test('account settings omit the player code while profile editing and notificati
   const picture=dialog.getByRole('button',{name:'Change profile picture',exact:true});
   await expect(picture).toHaveText('Change profile picture');
   await expect(picture).toHaveAttribute('aria-expanded','false');
-  await picture.click();
+  await picture.click().then(()=>expectPickerPictures(page));
   const picker=dialog.getByTestId('avatar-picker');
   await expect(picker.getByRole('button').first()).toBeVisible();
+  await expect(picker.getByRole('button')).toHaveCount(9);
   await expect(picture).toHaveAttribute('aria-expanded','true');
   const portrait=dialog.getByTestId('account-avatar-button');
   await expect(portrait).toHaveAttribute('aria-expanded','true');
+  await expect(picker).toBeInViewport({ratio:1});
+  await expect(field).toHaveValue(nextName);
+  await expect(save).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('edit-picture-choices.png')});
   await portrait.click();
   await expect(picker).toHaveCount(0);
   await expect(picture).toHaveAttribute('aria-expanded','false');

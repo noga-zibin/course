@@ -229,9 +229,17 @@ test('Build remembers approval across devices until withdrawn, separately for ea
   if(!baseURL||!['localhost','127.0.0.1'].includes(new URL(baseURL).hostname))throw new Error('Loopback fixture required.');
   const alice=await createUser(request,'Alice with a long Build display name');
   const bob=await createUser(request,'Bob with a separate Build account');
+  // Capture each fresh account only after both the editor and its history load.
+  const openEmptyBuild=async(tab:typeof page)=>{
+    const input=tab.getByRole('textbox',{name:'What game do you want to make?'});
+    await tab.goto('/portal#build').then(()=>Promise.all([
+      expect(input).toBeEditable(),
+      expect(tab.getByText('No conversations yet.',{exact:true})).toBeVisible(),
+    ]));
+    return input;
+  };
   await loginAs(page,alice);
-  await page.goto('/portal#build');
-  const draft=page.getByRole('textbox',{name:'What game do you want to make?'});
+  const draft=await openEmptyBuild(page);
   const allow=page.getByRole('button',{name:'Allow and send',exact:true});
   const requestApproval=async()=>{
     // Wait for the account lookup before measuring the dialog fade.
@@ -268,8 +276,8 @@ test('Build remembers approval across devices until withdrawn, separately for ea
   // A second account uses the same browser storage.
   const other=await page.context().newPage();
   await loginAs(other,bob);
-  await other.goto('/portal#build');
-  await other.getByRole('textbox',{name:'What game do you want to make?'}).fill('Please improve the contrast.');
+  const otherDraft=await openEmptyBuild(other);
+  await otherDraft.fill('Please improve the contrast.');
   await other.getByRole('button',{name:'Start conversation',exact:true}).click()
     .then(()=>other.getByRole('button',{name:'Allow and send',exact:true}).waitFor());
   await showFully(other.getByRole('button',{name:'Allow and send',exact:true}));
