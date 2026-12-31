@@ -81,7 +81,14 @@ def archive(platform: GamePlatform, game_id: str, batch: int | None) -> Row:
             if not record:
                 raise NotFoundError("Puzzle collection unavailable")
             cards = _verified_cards(record)
-        return {"batch": number, "items": cards, "previous": number - 1 if number > 1 else None}
+        # An edition can follow a legacy batch with no verified positions.
+        # Keep the immutable batch IDs without linking to an empty archive.
+        previous = None
+        if number > 1:
+            older = platform._store.get_analytics("puzzle_positions", f"{game_id}/archive/{number - 1}")
+            if older and _verified_cards(older):
+                previous = number - 1
+        return {"batch": number, "items": cards, "previous": previous}
     return platform._plain_read(read)
 
 
