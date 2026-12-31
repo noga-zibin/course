@@ -83,6 +83,23 @@ def test_shared_hard_strategy_checks_winning_moves_for_a_human_hint():
     assert logic.call("computerMove", position, "u1", ctx=ctx) == {"add": 1}
 
 
+def test_puzzle_skips_a_position_with_an_immediate_win_on_move_zero():
+    logic = GameLogic("""
+        const game = {
+          newMatch(ctx) { return {state:{n:0, legal_moves:[1]}, turn:[ctx.players[0].id]}; },
+          randomMove() { return 1; },
+          applyMove(state, id, move) {
+            if ((move === 0 && state.n > 0) || state.n === 2)
+              return {state:{}, turn:null, outcome:{kind:'win', winner_ids:[id]}};
+            return {state:{n:state.n+1, legal_moves:[0,1]}, turn:[id]};
+          },
+        };
+    """)
+    # Start the search at the second turn. Only the opening needs multiple moves.
+    line = logic.puzzle_tail(_ctx(pot=0), 0, True, None, prefer_bot=False, offset=1)
+    assert [row["index"] for row in line] == [0, 1, 2]
+
+
 def test_new_match_returns_state_and_turn():
     logic = GameLogic(COUNTER_GAME)
     result = logic.call("newMatch", ctx=_ctx(), seed=7)

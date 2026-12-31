@@ -90,6 +90,37 @@ test('the public homepage restores saved sessions and yields to legacy links', a
   expect(bootstrap).toHaveBeenCalledTimes(1);
 });
 
+test('a signed-out game preview replaces its daily link at the puzzle reset', async () => {
+  jest.useFakeTimers({now: Date.parse('2026-12-31T04:59:59Z')});
+  try {
+    const link = {hidden: true, href: '', dataset: {dailyPuzzle: 'fixture'}};
+    const home = {hidden: true, dataset: {gamePath: '/game/example'}, querySelector: () => link};
+    const browser = {
+      location: new URL('https://buildplay.fun/game/example'),
+      document: {getElementById: () => home}, addEventListener: jest.fn(), removeEventListener: jest.fn(),
+    } as unknown as Window;
+    const cards = [
+      {path: '/puzzle/fixture/1/2026-12-30/0', limit: 2, reset_at: '2026-12-31T00:00:00-05:00'},
+      {path: '/puzzle/fixture/1/2026-12-31/1', limit: 3, reset_at: '2027-01-01T00:00:00-05:00'},
+    ];
+    const request = jest.fn(async () => cards.shift());
+    const portal = {...state, ready: true, network: true, actions: {request}} as unknown as ReturnType<typeof usePortal>;
+    function Preview() {
+      usePublicHome(browser, true, portal);
+      return null;
+    }
+    const preview = await render(<Preview/>);
+    expect(link.hidden).toBe(false);
+    expect(link.href).toBe('/puzzle/fixture/1/2026-12-30/0');
+    await act(async () => {await jest.advanceTimersByTimeAsync(2100);});
+    expect(link.hidden).toBe(false);
+    expect(link.href).toBe('/puzzle/fixture/1/2026-12-31/1');
+    await preview.unmount();
+    await jest.advanceTimersByTimeAsync(86_400_000);
+    expect(request).toHaveBeenCalledTimes(2);
+  } finally {jest.useRealTimers();}
+});
+
 test('native launch and logout show only required login until a player session exists', async () => {
   const session = (account: {id: string} | null) => {
     jest.mocked(usePortal).mockReturnValue({...state, ready: true, account} as unknown as ReturnType<typeof usePortal>);

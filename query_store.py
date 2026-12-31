@@ -671,16 +671,33 @@ class QueryStore:
         self.translation_memory.delete(locale, source_hash)
         self._public_game_payloads.drop_where(lambda k: k[0].startswith("i18n-") and k[1] == locale)
 
-    def iter_played_game_activity(self, user_id):
-        for row in self.iter_started_match_headers(user_id):
-            yield row["game_id"], dt.datetime.fromisoformat(row["updated_at"])
+    def user_revision(self, user_id: str) -> int:
+        """Fence a history scan with fresh reads, including its committing transaction."""
+        ref = self.ref("users", user_id)
+        row = self.raw_get(ref) if getattr(self._local, "uow", None) is not None else self._read_doc(ref)
+        return (row or {}).get("revision", 0)
 
-    def iter_started_match_headers(self, user_id):
+    def iter_played_game_activity(self, user_id):
+        for row in self.iter_started_match_headers(user_id, fresh=True):
+            # The deletion index also retains people who left the lobby before
+            # play and old account IDs after a transfer. Neither is a start.
+            if row.get("community_match") or not (
+                row["owner_user_id"] == user_id
+                or any(seat.get("user_id") == user_id for seat in row["seats"])
+                or any(timeout["user_id"] == user_id for timeout in row.get("timeouts", ()))
+                or row.get("tournament_bots") and user_id in row.get("removed_user_ids", ())
+            ):
+                continue
+            yield row["id"], row["game_id"], dt.datetime.fromisoformat(row["updated_at"])
+
+    def iter_started_match_headers(self, user_id, *, fresh=False):
         """Read one account's legacy match headers in bounded batches."""
         for field in ("participants", "historical_participants"):
             after = None
             while True:
-                docs = self._query("matches", [(field, "array_contains", user_id)], limit=100, after=after)
+                filters = [(field, "array_contains", user_id)]
+                docs = (self._run_query("matches", filters, limit=100, after=after, transaction=None)
+                        if fresh else self._query("matches", filters, limit=100, after=after))
                 for doc in docs:
                     data = doc.to_dict()
                     # Current participants were visited in the first pass.

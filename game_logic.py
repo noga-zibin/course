@@ -876,7 +876,7 @@ class GameLogic:
                         const seen = new Set();
                         for (const choice of choices) {
                             const key = JSON.stringify(choice);
-                            if (!choice || seen.has(key)) continue;
+                            if (choice == null || seen.has(key)) continue;
                             seen.add(key);
                             const attempt = __invoke("applyMove", JSON.stringify({args: [...args, choice], ctx}),
                                 vary ? (seed + row.index + 1) >>> 0 : seed, 0);

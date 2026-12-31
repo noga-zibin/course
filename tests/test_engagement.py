@@ -378,6 +378,68 @@ def test_eligible_play_can_pay_missions_already_completed_against_guests():
     assert engagement.record(state, DAY, {"people_finish": 1})[1] == 0
 
 
+def test_puzzle_history_retries_a_scan_overlapping_a_repeat_start(api, monkeypatch):
+    platform = api.client.app.state.platform
+    store = platform._store
+    owner, other = api.new_user("Owner"), api.new_user("Other")
+    game = api.new_game(owner=owner, allowed_player_counts=[2])
+    api.new_match(owner=owner, game_id=game, joiners=[other])
+    before = store.get_user(other)
+    assert before is not None and before.started_game_counts is None
+    # A start on another worker cannot invalidate this reader's cached queries.
+    reader = query_store(store.namespace, store.client)
+    scan = reader.iter_played_game_activity
+    scans = 0
+
+    def overlap(user_id):
+        nonlocal scans
+        scans += 1
+        yield from scan(user_id)
+        if scans == 1:
+            api.new_match(owner=owner, game_id=game, joiners=[other])
+
+    monkeypatch.setattr(reader, "iter_played_game_activity", overlap)
+    try:
+        assert ScalablePlatform(store=reader).puzzle_history(other) == {game: 2}
+        updated = reader.get_user(other)
+        assert updated is not None and updated.updated_at == before.updated_at
+        assert updated.started_game_counts == {game: 2}
+    finally:
+        reader.close()
+
+
+def test_puzzle_history_counts_seats_at_start_and_late_joins_but_not_lobby_departures(api):
+    platform = api.client.app.state.platform
+    owner, early, late, departed = (api.new_user(name) for name in ("Owner", "Early", "Late", "Departed"))
+    game = api.new_game(owner=owner, allows_join_mid_match=True)
+    match = api.new_match(owner=owner, game_id=game, joiners=[early, departed])
+    api.ok("POST", f"/matches/{match}/leave", as_user=departed)
+    assert platform.puzzle_history(owner) == {}
+    api.ok("POST", f"/matches/{match}/start", as_user=owner)
+    api.ok("POST", f"/matches/{match}/join", as_user=late)
+    assert platform.puzzle_history(owner) == {game: 1}
+    assert platform.puzzle_history(early) == platform.puzzle_history(late) == {game: 1}
+    assert platform.puzzle_history(departed) == {}
+    assert platform._store.get_user(departed).started_game_counts == {}
+
+
+def test_merged_puzzle_history_counts_each_transferred_match_once(api):
+    platform = api.client.app.state.platform
+    store = platform._store
+    store.raw_put(store.collection("meta").document("account_lookups"), {"ready": True})
+    source, survivor, other = (api.new_user(name) for name in ("Source", "Survivor", "Other"))
+    game = api.new_game(owner=source, allowed_player_counts=[2])
+    api.new_match(owner=source, game_id=game, joiners=[other])
+    assert platform.puzzle_history(survivor) == {}
+    assert platform.puzzle_history(source) == {game: 1}
+    api.ok("POST", f"/users/{source}/merge", as_user=source,
+           json={"into_user_id": survivor, "into_password": api.passwords_by_user_id[survivor]})
+    assert platform.puzzle_history(survivor) == {game: 1}
+    assert store.get_user(survivor).started_game_counts == {game: 1}
+    api.new_match(owner=survivor, game_id=game, joiners=[other])
+    assert platform.puzzle_history(source) == {game: 2}
+
+
 @pytest.mark.parametrize("storage", ["memory", "firestore"])
 def test_merge_reindexes_game_and_combines_daily_progress(monkeypatch, storage):
     api = make_api(monkeypatch, storage)

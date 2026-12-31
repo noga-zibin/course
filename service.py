@@ -3045,8 +3045,9 @@ class GamePlatform:
         if replay or recent != user.recent_game_ids:
             self._store.put_user(replace(user, recent_game_ids=recent, started_game_counts=counts,
                                          updated_at=occurred_at or self._clock()))
-        elif counts is not user.started_game_counts:
-            # A repeated start changes only the weight, not the profile timestamp.
+        elif start and (counts is not None or getattr(self._store, "scalable", False)):
+            # Even before counts exist, advance the query store's document
+            # revision so a concurrent scan retries. Preserve the profile timestamp.
             self._store.put_user(replace(user, started_game_counts=counts))
 
     def update_game(
@@ -6931,31 +6932,38 @@ class GamePlatform:
                         or match.end_reason == "finished"
                     )
                 ):
-                    yield match.game_id, match.updated_at
+                    yield match.id, match.game_id, match.updated_at
 
         while True:
             user = self._plain_read(load_user)
             if user.recent_games_backfilled and user.started_game_counts is not None:
                 return user
             accounts = (user.id, *user.replaced_user_ids)
+            revision_for = getattr(store, "user_revision", None)
+            revision = revision_for(user.id) if revision_for else None
 
             def read_history():
                 counts: collections.Counter[str] = collections.Counter()
                 latest: dict[str, dt.datetime] = {}
+                seen = set()
                 for user_id in accounts:
-                    for game_id, played_at in game_activity(user_id):
+                    for match_id, game_id, played_at in game_activity(user_id):
+                        if len(accounts) > 1:
+                            if match_id in seen:
+                                continue
+                            seen.add(match_id)
                         counts[game_id] += 1
                         if game_id not in latest or latest[game_id] < played_at:
                             latest[game_id] = played_at
                 return dict(counts), sorted(latest, key=lambda game_id: (latest[game_id], game_id), reverse=True)
 
-            counts, historical_ids = self._plain_read(read_history)
-
             def merge_history() -> User | None:
                 current = load_user()
                 if current.recent_games_backfilled and current.started_game_counts is not None:
                     return current
-                if accounts != (current.id, *current.replaced_user_ids) or current.updated_at != user.updated_at:
+                if accounts != (current.id, *current.replaced_user_ids):
+                    return None
+                if revision_for and revision_for(current.id) != revision:
                     return None
                 updated = replace(current, recent_games_backfilled=True, started_game_counts=counts,
                                   recent_game_ids=_dedupe((*current.recent_game_ids, *historical_ids)))
@@ -6965,9 +6973,11 @@ class GamePlatform:
             if getattr(store, "scalable", False):
                 from game_platform.query_store import retry_transaction
 
+                counts, historical_ids = read_history()
                 result = retry_transaction(store, merge_history)
             else:
                 with self._lock:
+                    counts, historical_ids = read_history()
                     result = merge_history()
             if result is not None:
                 return result

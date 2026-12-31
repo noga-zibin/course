@@ -516,6 +516,7 @@ def _merge_finalize(store, job, *, today=None):
         ),
         linked_accounts=(*into.linked_accounts, *moved),
         replaced_user_ids=_dedupe((*into.replaced_user_ids, *absorbed)),
+        started_game_counts=None,  # Recount the transferred matches, including shared games, once.
         saved_game_ids=_dedupe((*into.saved_game_ids, *source.saved_game_ids)),
         tournament_campaign_visits=merge_visits(into.tournament_campaign_visits,
                                                 source.tournament_campaign_visits),

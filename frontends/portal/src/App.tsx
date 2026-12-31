@@ -1116,15 +1116,21 @@ export function usePublicHome(browser:Window|null,sessionRequired:boolean,p:Retu
     if(!showHome || !gamePath || !p.ready || !p.network)return;
     const link=home.querySelector<HTMLAnchorElement>('[data-daily-puzzle]');
     if(!link?.dataset.dailyPuzzle)return;
-    let active=true;
+    let active=true, timer:ReturnType<typeof setTimeout>;
     const path='/daily-puzzles/today?game_id='+encodeURIComponent(link.dataset.dailyPuzzle);
-    void p.actions.request('GET',path,undefined,'inline').then(card=>{
-      if(!active || !card || playerLink(card.path,p.baseUrl)?.kind!=='puzzle')return;
-      link.href=card.path;
-      link.textContent=copyText('Daily Puzzle')+' · '+copyText('Win in {count} moves',{count:card.limit});
-      link.hidden=false;
-    }).catch(()=>{});
-    return ()=>{active=false;link.hidden=true;};
+    const refresh=()=>{
+      link.hidden=true;
+      void p.actions.request('GET',path,undefined,'inline').then(card=>{
+        if(!active || !card || playerLink(card.path,p.baseUrl)?.kind!=='puzzle')return;
+        link.href=card.path;
+        link.textContent=copyText('Daily Puzzle')+' · '+copyText('Win in {count} moves',{count:card.limit});
+        link.hidden=false;
+        const delay=Date.parse(card.reset_at)-Date.now();
+        if(delay>0)timer=setTimeout(refresh,delay+1000);
+      }).catch(()=>{});
+    };
+    refresh();
+    return ()=>{active=false;clearTimeout(timer);link.hidden=true;};
   },[showHome,gamePath,home,p.ready,p.network,p.baseUrl,p.actions]);
   useEffect(()=>{
     if(!browser||!showHome)return;
