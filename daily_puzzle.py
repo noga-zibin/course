@@ -32,11 +32,10 @@ class Busy(Exception):
 
 def shared_result(key: tuple, compute: Callable[[], _T], *, timeout: float) -> _T:
     """Share identical synthetic work, bounding both waiting API threads and their wait."""
+    future: Future[_T] = Future()
     with _lock:
-        pending = _pending.get(key)
-        if pending is None:
-            _pending[key] = future = Future()
-    if pending is not None:
+        pending = _pending.setdefault(key, future)
+    if pending is not future:
         if not _waiters.acquire(blocking=False):
             raise Busy
         try:
