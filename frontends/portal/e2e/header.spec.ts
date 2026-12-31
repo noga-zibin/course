@@ -92,7 +92,15 @@ test('the Store reconciles purchase conflicts with the server wallet and disable
   await loginAs(page,user);
   let wallet={token_balance:100,owned_cosmetic_ids:[] as string[],equipped_cosmetic_ids:[] as string[]};
   const purchases:string[]=[];
-  await page.route('**/users/me/store',route=>route.fulfill({json:wallet}));
+  // Keep the pending wallet and queued artwork distinct from the ready Store.
+  // Either request can otherwise finish during the first gallery checkpoint.
+  let releaseWallet!:()=>void, releaseArt!:()=>void;
+  const walletReady=new Promise<void>(resolve=>{releaseWallet=resolve;});
+  const artReady=new Promise<void>(resolve=>{releaseArt=resolve;});
+  await page.route('**/users/me/store',async route=>{
+    await walletReady;
+    await route.fulfill({json:wallet});
+  });
   await page.route('**/users/me/cosmetics/frame-bronze',route=>{
     purchases.push('frame-bronze');
     // Another session bought it first, so the server reports a conflict.
@@ -109,11 +117,39 @@ test('the Store reconciles purchase conflicts with the server wallet and disable
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await showCatalogPlay(page);
   await openMatchMenu(page);
-  await page.getByTestId('header-store').click();
   const balance=page.getByTestId('store-token-balance');
   const bronze=page.getByTestId('store-item-frame-bronze');
   const silver=page.getByTestId('store-item-frame-silver');
+  const pendingArt=new Set<string>();
+  const queued=page.getByTestId('store-avatar-art').nth(3);
+  await page.route('**/static/avatars/shop/**',async route=>{
+    pendingArt.add(route.request().url());
+    await artReady;
+    await route.continue();
+  });
+  try {
+    await page.getByTestId('header-store').click()
+      .then(()=>expect(page.getByText('Loading…',{exact:true})).toBeVisible());
+    await expect(balance).toHaveCount(0);
+    await page.screenshot({path:info.outputPath('conflict-wallet-loading.png')});
+    releaseWallet();
+    // Three grid images can load concurrently. The fourth reserves its
+    // final size without starting a request until a slot becomes available.
+    await expect.poll(()=>pendingArt.size).toBe(3);
+    await page.getByTestId('store-preview').locator('img').first().evaluate((image:HTMLImageElement)=>image.decode());
+    await showFully(queued);
+    await expect(queued.locator('img')).toHaveCount(0);
+    await page.screenshot({path:info.outputPath('conflict-avatar-queued.png')});
+  } finally {
+    releaseWallet();
+    releaseArt();
+  }
   await expect(balance.getByText('100',{exact:true})).toBeVisible().then(()=>waitForStoreAvatars(page));
+  await expect(queued).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('conflict-avatar-ready.png')});
+  await showFully(page.getByTestId('page-title'));
+  await expect(balance).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('conflict-wallet-ready.png')});
   await showStorePurchases(page);
   await bronze.getByRole('button',{name:/Buy/}).click();
   await expect(bronze.getByText('Owned',{exact:true})).toBeVisible();
