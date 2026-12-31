@@ -355,6 +355,12 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
       <Button secondary disabled={deciding||!p.network} onPress={()=>choose('switch')}>{copyText('Sign out and switch accounts')}</Button>
     </Dialog>;
   }
+  const toggleAvatarPicker=()=>setAvatarPickerEpoch(avatarPickerOpen?null:epoch);
+  const avatarPicker=avatarPickerOpen&&<AvatarPicker key={epoch} showTitle={!editing}/>;
+  const closeEditor=()=>{
+    setEditing(false);
+    setAvatarPickerEpoch(null);
+  };
   const toggleLogins=()=>{
     setLoginsEpoch(loginsOpen?null:epoch);
     if(loginsOpen){
@@ -535,9 +541,9 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
           <Row>
             <PresenceDot id={p.account.canonical_user_id||p.account.id}/>
             <Pressable testID="account-avatar-button" accessibilityRole="button"
-              accessibilityLabel={copyText('Change profile picture')} accessibilityState={{expanded:avatarPickerOpen}}
+              accessibilityLabel={editing?copyText('Profile picture'):copyText('Change profile picture')} accessibilityState={{expanded:avatarPickerOpen}}
               {...(Platform.OS==='web'?{'aria-expanded':avatarPickerOpen}:{})}
-              onPress={()=>setAvatarPickerEpoch(avatarPickerOpen?null:epoch)}
+              onPress={toggleAvatarPicker}
               style={({pressed,focused}:any)=>({flexDirection:'row',alignItems:'center',gap:4,borderRadius:8,
                 backgroundColor:pressed?colors.raised:undefined,outlineColor:colors.blue,
                 outlineStyle:'solid',outlineWidth:focused?2:0})}>
@@ -566,7 +572,7 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
           </View>
         </Row>
       </ProfileBackdrop>
-      {avatarPickerOpen&&<AvatarPicker key={epoch}/>}
+      {!editing&&avatarPicker}
       {loginsOpen&&!sharedReview&&!required&&<View testID="account-logins" style={{gap:14,paddingVertical:14,
         borderColor:colors.border,borderTopWidth:1,borderBottomWidth:1}}>
         {linked.length>0&&<Title small>{loginsLabel}</Title>}
@@ -596,7 +602,26 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
         {allowed&&error&&<Notice error>{error}</Notice>}
         {loginControls}
       </View>}
-      <Row><Button compact secondary onPress={()=>{setProfileError('');setEditing(!editing);}}>{t('ui.auth.edit_name','Edit profile')}</Button><Button compact secondary onPress={()=>act(async()=>{await p.actions.logout();onClose();})}>{t('ui.auth.log_out','Log out')}</Button></Row>
+      <Row>
+        <Button compact secondary expanded={editing} onPress={()=>{
+          setProfileError('');
+          if(editing)closeEditor();
+          else setEditing(true);
+        }}>{t('ui.auth.edit_name','Edit profile')}</Button>
+        <Button compact secondary onPress={()=>act(async()=>{await p.actions.logout();onClose();})}>{t('ui.auth.log_out','Log out')}</Button>
+      </Row>
+      {editing&&<Button compact secondary expanded={avatarPickerOpen} onPress={toggleAvatarPicker}
+        icon={<NavigationGlyph kind={avatarPickerOpen?'chevronUp':'chevronDown'} size={16}/>}>
+        {copyText('Change profile picture')}
+      </Button>}
+      {editing&&avatarPicker}
+      {editing&&<>
+        {profileError&&<Notice error>{profileError}</Notice>}
+        <Field label={t('ui.auth.display_name','Display name')} value={name} onChangeText={value=>{setName(value);setProfileError('');}} maxLength={200}/>
+        <Button disabled={!name.trim()} onPress={()=>act(async()=>{
+          await p.actions.updateProfile({display_name:name.trim()});closeEditor();
+        },setProfileError)}>{t('ui.action.save','Save')}</Button>
+      </>}
       {sharedReview?<Copy small>{copyText('Shared review account. Use test data only.')}</Copy>:deletion.pending?<AccountDeletionStatus onUndo={()=>act(()=>p.actions.cancelAccountDeletion())}/>:confirmDeletion?<View testID="account-deletion-confirmation" style={{gap:14}}>
         <Title small>{copyText('Delete this account?')}</Title>
         <Copy>{copyText('Deleting this account is permanent.')}</Copy>
@@ -606,13 +631,6 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
         <Button danger disabled={!p.network||p.deletionUpdating} onPress={()=>act(async()=>{await p.actions.requestAccountDeletion();if(current.current.scope===scope)setConfirmDeletion(false);})}>{copyText('Confirm account deletion')}</Button>
         <Button secondary disabled={p.deletionUpdating} onPress={()=>setConfirmDeletion(false)}>{copyText('Keep my account')}</Button>
       </View>:<Button compact secondary danger disabled={!p.network||p.deletionUpdating} onPress={()=>setConfirmDeletion(true)}>{copyText('Request account deletion')}</Button>}
-      {editing&&<>
-        {profileError&&<Notice error>{profileError}</Notice>}
-        <Field label={t('ui.auth.display_name','Display name')} value={name} onChangeText={value=>{setName(value);setProfileError('');}} maxLength={200}/>
-        <Button disabled={!name.trim()} onPress={()=>act(async()=>{
-          await p.actions.updateProfile({display_name:name.trim()});setEditing(false);
-        },setProfileError)}>{t('ui.action.save','Save')}</Button>
-      </>}
     </Card>}
     {visible&&(p.account?<BuildSharingSettings key={scope} base={p.baseUrl} account={p.account} collapsible/>
       :!enteringLogin&&<AutomaticSettings key={scope} base={p.baseUrl} account={null}/>)}

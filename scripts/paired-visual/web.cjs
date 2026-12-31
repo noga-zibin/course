@@ -485,6 +485,10 @@ async function expectFullyVisible(locator){
           }
           if(editingProfile){
             const card=page.getByTestId('account-profile-card');
+            const picture=card.getByRole('button',{name:'Change profile picture',exact:true});
+            await expect(picture).toHaveText('Change profile picture');
+            await expect(picture).toHaveAttribute('aria-expanded','false');
+            await expectFullyVisible(picture);
             const error=card.getByText('Could not update this profile.',{exact:true});
             if(key.endsWith('+Save'))await expect(error).toBeInViewport({ratio:1});
             else await expect(error).toHaveCount(0);

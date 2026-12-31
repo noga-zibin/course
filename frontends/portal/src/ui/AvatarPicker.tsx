@@ -24,7 +24,7 @@ function sampleChoices(catalog: AvatarCatalogEntry[]) {
 
 // The avatar picker: GET /me/avatar lists the catalog with ownership and the
 // current choice; POST /me/avatar persists an owned choice on the account.
-export function AvatarPicker() {
+export function AvatarPicker({showTitle = true}: {showTitle?: boolean}) {
   const {p, run} = useApp();
   const [choices, setChoices] = useState<AvatarCatalogEntry[] | null>(null);
   const [error, setError] = useState('');
@@ -74,7 +74,7 @@ export function AvatarPicker() {
   };
 
   return <View testID="avatar-picker" style={s.picker}>
-    <Title small>{copyText('Change profile picture')}</Title>
+    {showTitle && <Title small>{copyText('Change profile picture')}</Title>}
     {!p.network ? <Copy muted>{copyText('Offline')}</Copy> : error ? <Notice error>{error}</Notice> : null}
     {p.network && !choices && !error ? <Copy muted>{copyText('Loading…')}</Copy> : null}
     {p.network && choices ? <PictureGrid choices={choices} absolute={absolute} choose={choose}/> : null}
