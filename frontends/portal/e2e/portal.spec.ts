@@ -1395,8 +1395,16 @@ test('guest identity survives reload, shared navigation stays responsive, and bu
   await page.goto('/portal').then(()=>expect(guest).toBeInViewport({ratio:1}));
   await page.screenshot({path:info.outputPath('guest-shared-login-ready.png')});
   await guest.click();
-  await page.getByRole('textbox',{name:/Your name|Display name/}).fill('Shared guest');
-  await page.getByRole('button',{name:/Continue as guest/}).click().then(()=>waitForAccountCatalog(page));
+  const guestName=page.getByRole('textbox',{name:/Your name|Display name/});
+  const continueGuest=page.getByRole('button',{name:/Continue as guest/});
+  await expect(continueGuest).toBeDisabled();
+  await guestName.fill('Shared guest');
+  await expect(guestName).toHaveValue('Shared guest');
+  await expect(guestName).toBeFocused();
+  await expect(continueGuest).toBeEnabled();
+  await expect(continueGuest).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('guest-shared-name-ready.png')});
+  await continueGuest.click().then(()=>waitForAccountCatalog(page));
   await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu'})).toHaveAccessibleDescription('Shared guest'));
   await page.reload().then(()=>waitForAccountCatalog(page));await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu'})).toHaveAccessibleDescription('Shared guest'));
   await showFully(page.getByTestId('daily-seed-play'));
