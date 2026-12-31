@@ -4,9 +4,11 @@ import {isDeepStrictEqual} from 'node:util';
 // Every reviewer is pinned to a distinct Playwright page. Keep the most
 // recent corroborated metadata for repeated pixels private to that page.
 const previousFrames = new WeakMap();
+const pendingTurnRechecks = new WeakSet();
 const replacedFrame = error => /detached|execution context was destroyed/i.test(error.message);
 
-export function visibleTurnReady(player) {
+export function visibleTurnReady(target) {
+  const {player, activeOnly} = typeof target === 'string' ? {player: target} : target;
   function visible(node, opacityProperty = true) {
     if (!node || !node.checkVisibility({opacityProperty, visibilityProperty: true})) return false;
     const rect = node.getBoundingClientRect();
@@ -16,12 +18,15 @@ export function visibleTurnReady(player) {
   // Portal mounts its modal over the board before it fades in or receives
   // the dialog role. A transparent modal can still intercept input.
   if (Array.from(document.querySelectorAll('[aria-modal="true"]')).some(node => visible(node, false))) return false;
-  if (visible(document.querySelector('[data-testid="finished-board-actions"]'))) return true;
+  // Waiting reviewers can wake for a result, but a result is never a live turn.
+  if (visible(document.querySelector('[data-testid="finished-board-actions"]'))) return !activeOnly;
   const stage = document.querySelector('[data-testid="game-stage"]');
   const status = document.querySelector('[data-testid="history-status"]');
   const pending = document.querySelector('[data-testid="board-input-pending"]');
   const sending = stage?.querySelector('[data-testid="sending-move"]');
   if (!visible(stage) || !visible(status) || visible(pending) || visible(sending)) return false;
+  if (activeOnly && (stage.closest('[data-testid="finished-match"]') ||
+      visible(stage.querySelector('[aria-label="Loading game board"]')))) return false;
   // A move hint keeps the live turn label but locks the board until dismissed.
   if (stage.querySelector(':scope > [inert]')) return false;
   // Compact Portal layouts can abbreviate the painted turn label.
@@ -327,6 +332,12 @@ function sameMainPage(first, second) {
     first.viewportWidth === second.viewportWidth && first.viewportHeight === second.viewportHeight;
 }
 
+function liveTurn(sample) {
+  const milestones = sample?.position.milestones;
+  if (milestones?.finishedMatch || milestones?.walkthroughFinished || milestones?.walkthroughEnd?.atEnd) return;
+  return milestones?.activeTurn;
+}
+
 function bindMetadata(page, {width, height, screenshot, before, after}) {
   const preceding = previousFrames.get(page);
   const stable = before && after && samePosition(before, after);
@@ -355,16 +366,20 @@ function bindMetadata(page, {width, height, screenshot, before, after}) {
   previousFrames.set(page, prior);
   // The initial paint may reflow or scroll within the same document. Only
   // the fresh bracket must agree on layout before it can bind metadata.
-  const recoveryPage = !synchronized && after?.position.milestones?.walkthroughEnd?.atEnd
-    ? mainPageIdentity(after) : null;
+  const current = !synchronized && mainPageIdentity(after);
+  const recoveryPage = current && sameMainPage(mainPageIdentity(before), current) ? current : null;
+  const participant = liveTurn(after);
   return {
     width, height, screenshot, synchronized,
     text: textMatches ? after.text : '',
     controls: controlsMatch ? after.controls : [],
     milestones: synchronized ? after.position.milestones : null,
     disputedFinishedMatch: synchronized ? null : after?.position.milestones?.finishedMatch ?? null,
-    disputedWalkthroughPage: recoveryPage && sameMainPage(mainPageIdentity(before), recoveryPage)
-      ? recoveryPage : null,
+    disputedWalkthroughPage: after?.position.milestones?.walkthroughEnd?.atEnd ? recoveryPage : null,
+    // Only a sampled transition from unavailable to this page's own turn
+    // qualifies. Missing samples and ordinary metadata disputes do not.
+    disputedTurnPage: recoveryPage && liveTurn(before) === null && participant
+      ? {...recoveryPage, participant} : null,
   };
 }
 
@@ -378,13 +393,17 @@ export async function observePage(page, scrollPoint, readMilestones = () => null
   throw new Error('Mobile scroll layout changed during observation');
 }
 
-async function captureRecheck(page, readMilestones) {
+async function captureRecheck(page, readMilestones, pending) {
   // A slow additional capture must not delay delivery of the original frame
   // or update its metadata after the reviewer receives it.
+  if (pending?.has(page)) return null;
+  pending?.add(page);
   const cancelTimeout = new AbortController();
   try {
     return await Promise.race([
-      capturePage(page, readMilestones),
+      // The timeout only ends the wait. Keep this page busy until the
+      // underlying screenshot and its metadata samples actually settle.
+      capturePage(page, readMilestones).finally(() => pending?.delete(page)),
       delay(600, null, {signal: cancelTimeout.signal}),
     ]);
   } catch {
@@ -404,15 +423,25 @@ export async function recheckTerminalObservation(page, initial, readMilestones, 
   return checked.milestones?.finishedMatch === match ? checked : null;
 }
 
-export async function recheckWalkthroughObservation(page, initial, readMilestones) {
-  const original = initial.disputedWalkthroughPage;
+async function recheckSamePage(page, initial, readMilestones, original, ready, pending) {
   if (!original || page.mainFrame() !== original.frame || page.url() !== original.route) return null;
-  const capture = await captureRecheck(page, readMilestones);
+  const capture = await captureRecheck(page, readMilestones, pending);
   if (!capture || capture.width !== initial.width || capture.height !== initial.height ||
-      ![capture.before, capture.after].every(sample => sameMainPage(original, mainPageIdentity(sample)) &&
-        sample.position.milestones?.walkthroughFinished && sample.position.milestones.walkthroughEnd?.complete)) {
+      ![capture.before, capture.after].every(sample => sameMainPage(original, mainPageIdentity(sample)) && ready(sample))) {
     return null;
   }
   const checked = bindMetadata(page, capture);
-  return checked.milestones?.walkthroughFinished ? checked : null;
+  return checked.synchronized ? checked : null;
+}
+
+export async function recheckWalkthroughObservation(page, initial, readMilestones) {
+  return recheckSamePage(page, initial, readMilestones, initial.disputedWalkthroughPage, sample =>
+    sample.position.milestones?.walkthroughFinished && sample.position.milestones.walkthroughEnd?.complete);
+}
+
+export async function recheckTurnObservation(page, initial, readMilestones, participant) {
+  const original = initial.disputedTurnPage;
+  if (!original || original.participant !== participant) return null;
+  return recheckSamePage(page, initial, readMilestones, original,
+    sample => liveTurn(sample) === participant, pendingTurnRechecks);
 }

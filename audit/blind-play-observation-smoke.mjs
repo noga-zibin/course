@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 import {computerDifficultyTargets, observeSession, perform} from './blind-play-host.mjs';
 import {
-  observePage, recheckTerminalObservation, recheckWalkthroughObservation, visibleWalkthroughEnd,
+  observePage, recheckTerminalObservation, recheckTurnObservation, recheckWalkthroughObservation,
+  visibleTurnReady, visibleWalkthroughEnd,
 } from './blind-play-observation.mjs';
 
 const browser = await chromium.launch({args: ['--no-sandbox']});
@@ -229,6 +230,53 @@ try {
   assert.match(settledReadyImage.text, /New board ready/);
   assert.equal(settledReadyImage.controls[0].disabled, true);
   assert.equal(settledReadyImage.synchronized, true);
+
+  // An invited participant can become active between sampling the waiting
+  // label and capturing the image. Only that page may supply a fresh view.
+  const invited = await reviewerPage('Waiting');
+  await invited.setContent(`
+    <main data-testid="game-stage">
+      <p data-testid="history-status">Waiting for Player 1</p>
+      <button disabled>Choose</button>
+    </main>`);
+  const turnMilestones = async () => ({
+    activeTurn: await invited.evaluate(visibleTurnReady, {player: 'Player 2', activeOnly: true}) ? 2 : null,
+  });
+  const captureInvited = invited.screenshot.bind(invited);
+  invited.screenshot = async options => {
+    await invited.evaluate(() => {
+      document.querySelector('p').textContent = 'Current turn · Player 2';
+      document.querySelector('button').disabled = false;
+    });
+    return captureInvited(options);
+  };
+  const arrival = await observePage(invited, undefined, turnMilestones);
+  assert.equal(arrival.synchronized, false);
+  assert.equal(arrival.milestones, null);
+  let turnCaptures = 0;
+  invited.screenshot = options => {
+    turnCaptures++;
+    return captureInvited(options);
+  };
+  assert.equal(await recheckTurnObservation(invited, arrival, turnMilestones, 1), null);
+  assert.equal(turnCaptures, 0);
+  let foreignSamples = 0;
+  assert.equal(await recheckTurnObservation(second, arrival, () => { foreignSamples++; }, 2), null);
+  assert.equal(foreignSamples, 0);
+  const readyTurn = await recheckTurnObservation(invited, arrival, turnMilestones, 2);
+  assert.equal(turnCaptures, 1);
+  assert(readyTurn?.synchronized);
+  assert.equal(readyTurn.milestones.activeTurn, 2);
+  assert.match(readyTurn.text, /Current turn · Player 2/);
+  assert.equal(readyTurn.controls[0].disabled, false);
+  assert.equal(await recheckTurnObservation(invited, readyTurn, turnMilestones, 2), null);
+  assert.equal(turnCaptures, 1);
+  await invited.locator('p').evaluate(node => { node.textContent = 'Waiting for Player 3'; });
+  assert.equal(await recheckTurnObservation(invited, arrival, turnMilestones, 2), null);
+  await invited.setContent('<button data-testid="finished-board-actions">Review</button>');
+  assert.equal(await invited.evaluate(visibleTurnReady, 'Player 2'), true);
+  assert.equal(await invited.evaluate(visibleTurnReady, {player: 'Player 2', activeOnly: true}), false);
+  await invited.context().close();
 
   // The real last-step footer can be visible while the board is still
   // settling. Use a generic walkthrough shell with the same outer controls.

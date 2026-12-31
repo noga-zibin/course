@@ -11,8 +11,8 @@ import {fileURLToPath, pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 import {isDeepStrictEqual} from 'node:util';
 import {
-  observePage, recheckTerminalObservation, recheckWalkthroughObservation, visibleTurnReady, visibleWalkthroughEnd,
-  waitForComputerStage, waitForScrollLayout,
+  observePage, recheckTerminalObservation, recheckTurnObservation, recheckWalkthroughObservation,
+  visibleTurnReady, visibleWalkthroughEnd, waitForComputerStage, waitForScrollLayout,
 } from './blind-play-observation.mjs';
 
 const require = createRequire(import.meta.url);
@@ -416,7 +416,8 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
 
   async function saveObservation(observation, delivered = true) {
     const {
-      screenshot, synchronized, milestones: position, disputedFinishedMatch, disputedWalkthroughPage, ...view
+      screenshot, synchronized, milestones: position, disputedFinishedMatch, disputedWalkthroughPage,
+      disputedTurnPage, ...view
     } = observation;
     const ordinal = screenshotNumber + 1;
     const image = `frame-${String(ordinal).padStart(5, '0')}.jpg`;
@@ -578,7 +579,8 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
         await record({kind: 'switch_seat', seat, sequence});
         process.stdout.write('{"ok":true}\n');
       } else if (command.action === 'observe') {
-        const session = sessions.get(seat);
+        const participant = seat;
+        const session = sessions.get(participant);
         const {page} = session;
         if (new URL(page.url()).origin !== origin) fail();
         const readMilestones = async () => {
@@ -589,13 +591,20 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
           const onGameWalkthrough = route.pathname === '/portal' && route.hash === '#game=' + encodeURIComponent(game.id);
           const walkthroughEnd = onGameWalkthrough ? await page.evaluate(visibleWalkthroughEnd) : null;
           const walkthroughFinished = captionFinished || Boolean(walkthroughEnd?.lastStep);
-          return {walkthroughFinished, walkthroughEnd, finishedMatch: await settledMatch(page)};
+          const milestones = {walkthroughFinished, walkthroughEnd, finishedMatch: await settledMatch(page)};
+          if (setup.mode === 'multiplayer' && !milestones.finishedMatch && !walkthroughFinished && !walkthroughEnd?.atEnd) {
+            const ready = await page.evaluate(visibleTurnReady, {player: `Player ${participant}`, activeOnly: true});
+            milestones.activeTurn = ready ? participant : null;
+          }
+          return milestones;
         };
         const observation = await observeSession(session, readMilestones);
         let settled;
         if (observation.disputedFinishedMatch) {
           settled = await recheckTerminalObservation(page, observation, readMilestones,
             match => verifiedFinishes.has(match) && !uiMilestones.has(`finished_board:${seat}:${match}`));
+        } else if (setup.mode === 'multiplayer' && observation.disputedTurnPage) {
+          settled = await recheckTurnObservation(page, observation, readMilestones, participant);
         } else if (!uiMilestones.has(`walkthrough_finished:${seat}`)) {
           settled = await recheckWalkthroughObservation(page, observation, readMilestones);
         }
