@@ -58,7 +58,7 @@ const state = {
 test('the public homepage restores saved sessions and yields to legacy links', async () => {
   const home = {hidden: true};
   const location = new URL('https://local.test/?campaign=welcome');
-  const bootstrap = jest.fn(async () => {});
+  const bootstrap = jest.fn<ReturnType<typeof usePortal>['actions']['bootstrap']>(async () => {});
   const actions = {...state.actions, bootstrap};
   const listeners = new Map<string, () => void>();
   const browser = {
