@@ -36,6 +36,8 @@ PLATFORM_PROPOSAL_REPORT = schema({
     "same_game_effect": {"type": "string", "enum": [
         "player_behavior", "build_or_verification_only", "unconfirmed", "not_applicable",
     ]},
+    "player_result_before": STRING,
+    "player_result_after": STRING,
     "ready_for_build_retry": {"type": "boolean"},
     **REPORT["properties"],
     "game_id": {"type": "string", "enum": [""]},

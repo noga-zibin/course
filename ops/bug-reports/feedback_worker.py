@@ -253,6 +253,7 @@ CLOSURE_ASSESSMENT_INSTRUCTIONS = agent.agent_text("feedback/closure")
 PUBLISHED_CLOSURE_ERROR = "A published fix requires live verification before closure"
 REPORTER_MESSAGE_ERROR = "Reporter message is required"
 GAME_EFFECT_ERROR = "Game verification requires a player behavior change"
+INVESTIGATION_LIMIT = 11000
 IMPLEMENTATION_COMMIT_ERROR = "Unexpected implementation commit"
 REVIEW_EXPLANATION_ERROR = "Missing investigation or rationale"
 BUILD_PREREQUISITE_TRACKING_INSTRUCTIONS = (
@@ -603,7 +604,7 @@ def checked_result(result, contactable, *, handled_reply=False, current_state=No
             raise ReviewResultError("Only an acknowledgment of a handled report can finish without action")
     elif stage not in agent.STATES:
         raise ReviewResultError("Unknown outcome")
-    for field, limit in {"investigation": 11000, "next_steps": 4500, "changes_summary": 2000,
+    for field, limit in {"investigation": INVESTIGATION_LIMIT, "next_steps": 4500, "changes_summary": 2000,
                          "rationale": 2000, "message": FEEDBACK_MESSAGE_LIMIT, "commit": 40}.items():
         if not isinstance(result[field], str) or len(result[field]) > limit:
             raise ReviewResultError(f"Invalid result field {field}")
@@ -686,7 +687,7 @@ def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, imag
         )
     elif job["error"] == f"review: ReviewResultError: {GAME_EFFECT_ERROR}":
         prompt += (
-            " The previous proposal result tracked a revision without a matching player effect "
+            " The previous proposal result lacked distinct player results before and after the fix "
             "or requested a Build retry while tracking a fix. Recheck the diff. For tooling "
             "or an unconfirmed effect, clear commit, use pending and explain the transition "
             "in the reporter message. Request a Build retry only when ready."
@@ -861,13 +862,18 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
             if not resume_game:
                 prompt += " Keep any published fix pending verification until its live checks pass."
         if not resume_game:
-            prompt += " Set same_game_effect to not_applicable."
+            prompt += " Set same_game_effect to not_applicable and leave both player_result fields empty."
         if resume_game:
             # Convey the handoff without exposing the report or the game plan.
             prompt += (" A game still needs to return to isolated Build after this platform work. "
                        "Classify same_game_effect for the proposed fix revision, holding the "
                        "published game constant. Use player_behavior only if you can identify "
                        "a player action or result changed by that diff in the investigation. "
+                       "For a tracked commit, give distinct player_result_before and player_result_after "
+                       "for the same action in the same published game, derived from the diff. "
+                       "Describe what the player experiences, excluding what Build can test, record "
+                       "or publish. Distinguish predicted effects from live observations. The worker "
+                       "appends these fields to the investigation. Leave both empty without a commit. "
                        "Use build_or_verification_only for validation, publication support or "
                        "test observation alone. Use unconfirmed if unknown. Only player_behavior "
                        "can carry a commit, and a Build retry requires pending with no commit. "
@@ -897,8 +903,16 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
                                   "authorization_pending": policy["authorization_pending"] and not automatic_approval})
         effect = result.pop("same_game_effect", None)
         retry_requested = result.pop("ready_for_build_retry", False) is True
-        if resume_game and result["commit"] and effect != "player_behavior":
-            raise ReviewResultError(GAME_EFFECT_ERROR)
+        before = result.pop("player_result_before", "").strip()
+        after = result.pop("player_result_after", "").strip()
+        if resume_game and result["commit"]:
+            if (effect != "player_behavior" or not before or not after
+                    or before.casefold().split() == after.casefold().split()):
+                raise ReviewResultError(GAME_EFFECT_ERROR)
+            comparison = f"\n\nSame published game before the revision — {before}\nAfter the revision — {after}"
+            if len(result["investigation"]) + len(comparison) > INVESTIGATION_LIMIT:
+                raise ReviewResultError("Invalid result field investigation")
+            result["investigation"] += comparison
         if resume_game and retry_requested and (result["state"] != "pending" or result["commit"]):
             raise ReviewResultError(GAME_EFFECT_ERROR)
         if delegated and result["state"] == "pending_owner":

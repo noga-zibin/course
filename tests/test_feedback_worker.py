@@ -949,13 +949,15 @@ def test_platform_reviewer_gets_only_bounded_file_and_no_session(worker, tmp_pat
     assert review(proposal)["retry_build"] is True
 
 
-@pytest.mark.parametrize(("effect", "retry", "accepted"), [
-    ("build_or_verification_only", False, False),
-    ("unconfirmed", False, False),
-    ("player_behavior", True, False),
-    ("player_behavior", False, True),
+@pytest.mark.parametrize(("effect", "retry", "after", "accepted"), [
+    ("build_or_verification_only", False, "Input accepted", False),
+    ("unconfirmed", False, "Input accepted", False),
+    ("player_behavior", True, "Input accepted", False),
+    ("player_behavior", False, "", False),
+    ("player_behavior", False, " input  IGNORED ", False),
+    ("player_behavior", False, "Input accepted", True),
 ])
-def test_platform_game_verification_requires_matching_effect(worker, tmp_path, monkeypatch, effect, retry, accepted):
+def test_platform_game_verification_requires_matching_effect(worker, tmp_path, monkeypatch, effect, retry, after, accepted):
     repo = tmp_path / "course"
     repo.mkdir()
     monkeypatch.setattr(worker.agent, "checkout", lambda *_: nullcontext(repo))
@@ -965,6 +967,7 @@ def test_platform_game_verification_requires_matching_effect(worker, tmp_path, m
     policy = {"explicitly_authorized": True, "authorization_declined": False, "authorization_pending": False}
     outcome = worker.disposition("Rechecked rollout.", state="pending_verification",
                                  next_steps="Check the live interaction.", same_game_effect=effect,
+                                 player_result_before="Input ignored", player_result_after=after,
                                  ready_for_build_retry=retry)
     outcome.update(commit=row["commit"], scope="substantial")
     monkeypatch.setattr(worker, "conversation_turn", Mock(return_value=outcome))
@@ -977,6 +980,8 @@ def test_platform_game_verification_requires_matching_effect(worker, tmp_path, m
     if accepted:
         result = review()
         assert result["commit"] == row["commit"] and "same_game_effect" not in result
+        assert "Input ignored" in result["investigation"] and after in result["investigation"]
+        assert "player_result_before" not in result and "player_result_after" not in result
         verify.assert_called_once()
     else:
         with pytest.raises(worker.ReviewResultError, match=worker.GAME_EFFECT_ERROR):
@@ -1009,7 +1014,9 @@ def test_game_clarification_without_reply_channel_tracks_only_reviewed_fix(
     repo.mkdir()
     monkeypatch.setattr(worker.agent, "checkout", lambda *_: nullcontext(repo))
     outcome = worker.disposition("Which replay failed?", state="pending_user", next_steps="Confirm the replay.",
-                                 same_game_effect=effect, ready_for_build_retry=False)
+                                 same_game_effect=effect, ready_for_build_retry=False,
+                                 player_result_before="Replay stops" if commit else "",
+                                 player_result_after="Replay finishes" if commit else "")
     outcome.update(commit=commit, scope="routine" if commit else "no_change")
     monkeypatch.setattr(worker.agent, "invoke", Mock(return_value=outcome))
     monkeypatch.setattr(worker, "verify_publication", Mock())
