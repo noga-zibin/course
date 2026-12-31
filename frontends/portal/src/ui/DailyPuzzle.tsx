@@ -8,6 +8,8 @@ import {advance, opening, puzzleMessage} from '../game/puzzle';
 import type {Game} from '../core/types';
 import {Button, Card, Copy, Notice, Row, Title, colors} from './components';
 import {useApp} from './context';
+import {HistoryGlyph} from './HistoryGlyph';
+import type {Json} from '../game/types';
 
 function goal(card: PuzzleCard) {
   return copyText('Win in {count} moves', {count: card.limit});
@@ -84,6 +86,7 @@ export function DailyPuzzleCard({gameId, height}: {gameId?:string; height?:numbe
       <View style={{flex:1, minWidth:0, gap:4}}>
         <Copy small style={{fontWeight:'800',color:colors.accent}}>{copyText('Daily Puzzle')}</Copy>
         <Copy style={{fontWeight:'800'}}>{card.game_name}</Copy>
+        {card.title && <Copy small>{card.title}</Copy>}
         <Copy muted small>{goal(card)}</Copy>
       </View>
     </Row>
@@ -91,6 +94,61 @@ export function DailyPuzzleCard({gameId, height}: {gameId?:string; height?:numbe
       <Button compact testID="play-puzzle" onPress={() => openPuzzle?.(card.path)}>{copyText('Play puzzle')}</Button>
       <SharePuzzle key={card.path} card={card}/>
     </Row>
+  </Card>;
+}
+
+type Collection = {batch:number; items:PuzzleCard[]; previous:number|null; dates?:string[]};
+
+function PuzzleArchive({puzzle, close}: {puzzle:Puzzle; close:()=>void}) {
+  const {p, openPuzzle, run} = useApp();
+  const [page, setPage] = useState<Collection>();
+  const [batch, setBatch] = useState<number>();
+  const [error, setError] = useState('');
+  const [revision, retry] = React.useReducer((n:number)=>n+1,0);
+  const query = '?game_id=' + encodeURIComponent(puzzle.game_id);
+  useEffect(()=>{
+    let live = true;
+    setPage(undefined);
+    setError('');
+    p.actions.request('GET','/daily-puzzles/archive'+query+(batch?'&batch='+batch:''),undefined,'inline')
+      .then((result:Collection)=>{if(live)setPage(result);})
+      .catch((reason:Error)=>{if(live)setError(reason.message);});
+    return ()=>{live=false;};
+  },[p.baseUrl, query, batch, revision]);
+  const select=(path:string)=>{
+    if(path===puzzle.path) close();
+    else openPuzzle?.(path);
+  };
+  return <Card testID="puzzle-archive" style={{gap:12,padding:14}}>
+    <Row style={{justifyContent:'space-between'}}>
+      <Title small>{copyText('Previous puzzles')}</Title>
+      <Button compact secondary onPress={close}>{copyText('Back to puzzle')}</Button>
+    </Row>
+    <Copy muted>{puzzle.game_name}</Copy>
+    {error ? <><Notice error>{error}</Notice><Button onPress={retry}>{copyText('Retry')}</Button></>
+      : !page ? <Copy muted>{copyText('Loading puzzle…')}</Copy>
+      : <>
+        <Row>
+          {batch && <Button compact secondary onPress={()=>setBatch(undefined)}>{copyText('Latest puzzles')}</Button>}
+          {page.previous && <Button compact secondary onPress={()=>setBatch(page.previous!)}>{copyText('Older puzzles')}</Button>}
+        </Row>
+        {page.items.map(item=><Pressable key={item.path} accessibilityRole="button"
+          accessibilityState={{selected:item.path===puzzle.path}}
+          onPress={()=>select(item.path)}
+          style={({pressed})=>({backgroundColor:colors.raised,opacity:pressed?0.7:1,
+            borderRadius:10,padding:12,gap:4})}>
+          <Row style={{justifyContent:'space-between'}}>
+            <Copy small muted>{item.date}</Copy>
+            <Copy small style={{color:colors.accent}}>{goal(item)}</Copy>
+          </Row>
+          <Copy style={{fontWeight:'700'}}>{item.title}</Copy>
+        </Pressable>)}
+        {page.dates?.map(date=><Button compact secondary key={date} onPress={()=>run(async()=>{
+          const item:PuzzleCard|null=await p.actions.request('GET','/daily-puzzles/today'+query+'&on_date='+date,undefined,'inline');
+          if(!item)throw new Error(copyText('No puzzle available for this date.'));
+          select(item.path);
+        })}>{date}</Button>)}
+      </>}
   </Card>;
 }
 
@@ -129,6 +187,10 @@ export function PuzzlePage({path}: {path: string}) {
 function PuzzleBoard({puzzle, game, restart}: {puzzle:Puzzle; game:Game; restart:()=>void}) {
   const {GameRenderer} = require('../game/GameRenderer') as typeof import('../game/GameRenderer');
   const {executeGame} = require('../game/runtime') as typeof import('../game/runtime');
+  const {p} = useApp();
+  const [archive, showArchive] = useState(false);
+  const [hinting, setHinting] = useState(false);
+  const moving = React.useRef(false);
   const [current, setCurrent] = useState<Attempt>(() => opening(puzzle));
   const [error, setError] = useState('');
   const {height} = useWindowDimensions();
@@ -146,6 +208,39 @@ function PuzzleBoard({puzzle, game, restart}: {puzzle:Puzzle; game:Game; restart
     }, 550);
     return () => {live = false; clearTimeout(timer);};
   }, [puzzle, current, waiting, call]);
+  const endpoint = puzzle.path.replace('/puzzle/', '/daily-puzzles/');
+  const applyMove = async (move:Json) => {
+    const next = await advance(puzzle, current, call, move);
+    if (next === current) return;
+    setError('');
+    setCurrent(next);
+    if (current.moves === 0) {
+      // Do not block a local turn on the server's play receipt.
+      const record = () => p.actions.request('POST',endpoint+'/play',{moves:[move]},'inline');
+      void record().catch(()=>setTimeout(()=>void record().catch(()=>{}),2000));
+    }
+  };
+  const playHint = async () => {
+    if (moving.current || waiting || current.result) return;
+    moving.current = true;
+    setHinting(true);
+    setError('');
+    try {
+      const hint:{index:number;move:Json}|null = await p.actions.request('POST',endpoint+'/hint',
+        {moves:current.played},'inline');
+      if (!hint || hint.index!==current.index) {
+        setError(copyText('This move sequence differs from the solution. Try again to follow the hints.'));
+        return;
+      }
+      await applyMove(hint.move);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      moving.current = false;
+      setHinting(false);
+    }
+  };
+  if (archive) return <PuzzleArchive puzzle={puzzle} close={()=>showArchive(false)}/>;
   const solved = current.result === 'won';
   const status = solved ? copyText('Solved in {count} moves', {count:current.moves})
     : current.result ? copyText('Try a different finish.')
@@ -153,12 +248,25 @@ function PuzzleBoard({puzzle, game, restart}: {puzzle:Puzzle; game:Game; restart
   return <>
     <Card style={{gap:8, padding:14}}>
       <Copy small style={{color:colors.accent, fontWeight:'800'}}>{copyText('Daily Puzzle')} · {puzzle.date}</Copy>
-      <Title small>{game.name}</Title>
+      <Row style={{justifyContent:'space-between'}}>
+        <View style={{flex:1}}><Title small>{game.name}</Title>
+          {puzzle.title && <Copy small style={{fontWeight:'700'}}>{puzzle.title}</Copy>}
+        </View>
+        <Button secondary compact testID="previous-puzzles" onPress={()=>showArchive(true)}>
+          {copyText('Previous puzzles')}
+        </Button>
+      </Row>
       <Row style={{justifyContent:'space-between'}}>
         <Copy>{goal(puzzle)}</Copy>
         <Copy small muted>{moveCountLabel(current.moves)}</Copy>
       </Row>
-      <Copy accessibilityLiveRegion="polite" style={{fontWeight:'800',color:solved?colors.accent:colors.text}}>{status}</Copy>
+      <Row style={{justifyContent:'space-between'}}>
+        <Copy accessibilityLiveRegion="polite" style={{fontWeight:'800',color:solved?colors.accent:colors.text}}>{status}</Copy>
+        {!current.result && <Button secondary compact icon={<HistoryGlyph kind="hint"/>} testID="puzzle-hint"
+          label={copyText('Play one hint move')} disabled={waiting || hinting} onPress={playHint}>
+          {copyText('Hint')}
+        </Button>}
+      </Row>
       <Row>
         <Button compact secondary={!current.result} onPress={restart}>{copyText('Try again')}</Button>
         <SharePuzzle card={puzzle} solved={solved ? current.moves : undefined}/>
@@ -170,10 +278,14 @@ function PuzzleBoard({puzzle, game, restart}: {puzzle:Puzzle; game:Game; restart
       boardPresentation={presentation} publicView={game.all_state_public === true}
       showDestinationsAfterSelection={!!game.match_display?.show_destinations &&
         game.version >= (game.match_display.destinations_from_version ?? 1)}
-      contextKey={puzzle.path} showToolbar={false} frameHeight={Math.max(320, height-320)}
+      contextKey={puzzle.path} showToolbar={false} frameHeight={Math.max(320, height-370)}
       message={{...message, locale:getLocale(), direction:getDirection(),
         strings:gameTexts(game)?.strings || game.declarative_ui?.strings || {}}}
-      onMove={async move => setCurrent(await advance(puzzle, current, call, move))}
+      onMove={async move => {
+        if (moving.current) return;
+        moving.current = true;
+        try { await applyMove(move); } finally { moving.current = false; }
+      }}
       onError={failure => setError(failure.message)}/>
   </>;
 }

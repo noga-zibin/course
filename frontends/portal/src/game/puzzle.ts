@@ -2,7 +2,7 @@ import type {Json, StateMessage} from './types';
 import {InvalidLocalMoveError} from './invalidLocalMove';
 
 export type PuzzleCard = {
-  game_id: string; game_name: string; date: string; limit: number; path: string; reset_at: string;
+  game_id: string; game_name: string; title?: string; date: string; limit: number; path: string; reset_at: string;
 };
 type Position = {state: Json; view: Json; index: number; turn: string[] | null};
 export type Puzzle = PuzzleCard & Position & {
@@ -12,13 +12,13 @@ export type Puzzle = PuzzleCard & Position & {
   bot: 'computerMove' | 'randomMove';
 };
 export type Attempt = Position & {
-  moves: number; last: number | null; result: 'won' | 'missed' | null;
+  played: Json[]; moves: number; last: number | null; result: 'won' | 'missed' | null;
 };
 type Rules = (name: string, args: unknown[], context: unknown, seed: number) => Promise<Json>;
 
 export function opening(puzzle: Puzzle): Attempt {
   const {state, view, index, turn} = puzzle;
-  return {state, view, index, turn, moves: 0, last: null, result: null};
+  return {state, view, index, turn, played: [], moves: 0, last: null, result: null};
 }
 
 export function puzzleMessage(puzzle: Puzzle, position: Attempt): StateMessage {
@@ -70,5 +70,6 @@ export async function advance(puzzle: Puzzle, current: Attempt, call: Rules, mov
   const view = puzzle.project
     ? await call('viewFor', [next.state, me], {...ctx, move_count:index + 1}, seed) : next.state;
   return {state: next.state, view, index:index+1, turn:next.turn, moves,
+    played: move === undefined ? current.played : [...current.played, move],
     last: players.findIndex(p => p.id === actor), result: won ? 'won' : missed ? 'missed' : null};
 }

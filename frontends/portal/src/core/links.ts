@@ -51,7 +51,7 @@ export function playerLink(raw: string, baseUrl: string): PlayerLink | null {
       return lang && /^[a-z]{2}([-_][a-z]{2,4})?$/i.test(lang) ? {kind:'public',id,lang} : {kind:'public',id};
     }
   }
-  const puzzle = /^\/puzzle\/[A-Za-z0-9_-]{1,128}\/[1-9]\d{0,8}\/\d{4}-\d{2}-\d{2}\/[012]$/.exec(path);
+  const puzzle = /^\/puzzle\/[A-Za-z0-9_-]{1,128}\/[1-9]\d{0,8}\/\d{4}-\d{2}-\d{2}\/(?:0|[1-9]\d{0,7})$/.exec(path);
   if (puzzle) return {kind:'puzzle', id:path};
   const community = /^\/community\/([a-z0-9]+(?:-[a-z0-9]+)*)(?:\/(10|[1-9]))?\/?$/.exec(path);
   if (community && community[1].length <= 64) {

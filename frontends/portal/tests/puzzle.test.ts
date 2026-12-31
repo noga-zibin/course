@@ -47,3 +47,14 @@ test('bonus moves count and running out of moves locks the board',async()=>{
   assert.equal(puzzleMessage(puzzle,end).acting_for_player_index,null);
   assert.equal(await advance(puzzle,end,call,{}),end);
 });
+
+test('archived links preserve the edition and hint requests skip opponent replies',async()=>{
+  const link='/puzzle/fixture/7/2026-12-29/132';
+  assert.deepEqual(playerLink('https://buildplay.fun'+link,'https://buildplay.fun'),{kind:'puzzle',id:link});
+  const call=async (_name:string,_args:unknown[],_ctx:unknown,seed:number)=>({state:{n:seed},turn:[seed===105?'a':'b']});
+  const start=opening(puzzle);
+  const first=await advance(puzzle,start,call,{step:1});
+  const reply=await advance(puzzle,first,call);
+  assert.deepEqual(reply.played,[{step:1}]);
+  assert.deepEqual(opening(puzzle).played,[]);
+});

@@ -280,3 +280,19 @@ test('a dated puzzle opens on the real board without a login and can be retried'
   await expect(games).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('puzzle-reloaded.png')});
 });
+
+test('puzzle archive and bulb advance a verified line one decision at a time',async({page,request})=>{
+  const game=await createGame(request,uniqueName('Puzzle hints'));
+  const card=await (await request.get('/daily-puzzles/today',{params:{game_id:game}})).json();
+  await page.goto(card.path);
+  await page.getByTestId('previous-puzzles').click();
+  await expect(page.getByTestId('puzzle-archive').getByRole('button',{name:/^\d{4}-\d{2}-\d{2}$/})).toHaveCount(30);
+  await page.getByRole('button',{name:'Back to puzzle'}).click();
+  const hint=page.getByTestId('puzzle-hint');
+  for(let n=1;n<=card.limit;n++){
+    await hint.click();
+    await expect(page.getByText(n===1?'1 move':n+' moves',{exact:true})).toBeVisible();
+  }
+  await expect(page.getByText('Solved in '+card.limit+' moves',{exact:true})).toBeVisible();
+  await expect(hint).toHaveCount(0);
+});

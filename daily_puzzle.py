@@ -140,15 +140,17 @@ def _worker():
     game = _Package(**package)
     for attempt in ((0, 1, 2) if source is None else (source,)):
         try:
-            value = _generate(game, day, attempt)
+            solution = []
+            value = _generate(game, day, attempt, solution=solution)
         except (GameLogicError, InvalidMoveError, TypeError, ValueError, KeyError, IndexError):
             continue
         if value:
+            value["_line"] = solution
             return value
     return None
 
 
-def _generate(game: _Package, day: str, source: int) -> Puzzle | None:
+def _generate(game: _Package, day: str, source: int, *, solution: list | None = None) -> Puzzle | None:
     digest = hashlib.sha256(f"{game.id}/{game.version}/{day}/{source}".encode()).digest()
     seed = int.from_bytes(digest[:4], 'big')
     count = min(game.allowed_player_counts)
@@ -223,7 +225,13 @@ def _generate(game: _Package, day: str, source: int) -> Puzzle | None:
                   state=first["state"], turn=first["turn"], index=first["index"], view=view,
                   seed=seed, vary=vary, project=project, replies=replies,
                   bot="computerMove" if logic.has("computerMove") else "randomMove")
-    return puzzle if len(json.dumps(puzzle)) <= 256_000 else None
+    if len(json.dumps(puzzle)) > 256_000:
+        return None
+    if solution is not None:
+        # The private puzzle editor needs the verified line. Public positions
+        # include only opponent replies and never expose the solution.
+        solution.extend(row["move"] for row in line)
+    return puzzle
 
 
 def board_message(puzzle: Puzzle) -> dict[str, Any]:

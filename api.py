@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Annotated, Final, Literal, cast
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
-from game_platform import core_rewards, daily_puzzle, daily_seed, tournament, tournament_campaign
+from game_platform import core_rewards, daily_puzzle, daily_seed, puzzle_library, tournament, tournament_campaign
 from game_platform.query_store import QueryStore, retry_transaction
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request
@@ -831,8 +831,13 @@ def dismiss_notification(platform: Platform, caller_id: CallerId, notification_i
 
 
 @router.get("/daily-puzzles/today")
-def todays_puzzle(platform: Platform, caller_id: OptionalCallerId, game_id: str | None = None):
+def todays_puzzle(platform: Platform, caller_id: OptionalCallerId, game_id: str | None = None,
+                  on_date: dt.date | None = None):
     day = daily_seed.day_of(platform.now()).isoformat()
+    if on_date is not None:
+        if not game_id or not 1 <= (dt.date.fromisoformat(day) - on_date).days <= puzzle_library.SIZE:
+            raise HTTPException(400, "Invalid archive date")
+        day = on_date.isoformat()
     if game_id:
         candidates = [game_id]
     elif caller_id:
@@ -845,7 +850,10 @@ def todays_puzzle(platform: Platform, caller_id: OptionalCallerId, game_id: str 
         return None
     for candidate in candidates:
         try:
-            puzzle = daily_puzzle.puzzle_for(platform.get_game(candidate), day)
+            game = platform.get_game(candidate)
+            if on_date is None and (promoted := puzzle_library.promotion(platform, game.id, day)):
+                return promoted
+            puzzle = daily_puzzle.puzzle_for(game, day)
         except NotFoundError:
             continue
         except daily_puzzle.Busy:
@@ -861,11 +869,12 @@ def _pinned_puzzle(platform: GamePlatform, game_id: str, version: int, day: str,
     except ValueError:
         raise HTTPException(404)
     if (date.isoformat() != day or date > daily_seed.day_of(platform.now())
-            or source not in (0, 1, 2) or version < 1):
+            or not 0 <= source < 30_000_003 or version < 1):
         raise HTTPException(404)
     game = platform.get_game_version(game_id, version)
     try:
-        puzzle = daily_puzzle.puzzle_for(game, day, source)
+        puzzle = (puzzle_library.position(platform, game, day, source) if source >= puzzle_library.FIRST
+                  else daily_puzzle.puzzle_for(game, day, source))
     except daily_puzzle.Busy:
         raise HTTPException(503, headers={"Retry-After": "1"})
     if not puzzle:
@@ -873,9 +882,33 @@ def _pinned_puzzle(platform: GamePlatform, game_id: str, version: int, day: str,
     return game, puzzle
 
 
+@router.get("/daily-puzzles/archive")
+def puzzle_archive(platform: Platform, game_id: str, batch: int | None = Query(default=None, ge=1)):
+    return puzzle_library.archive(platform, game_id, batch)
+
+
 @router.get("/daily-puzzles/{game_id}/{version}/{day}/{source}")
 def puzzle_position(platform: Platform, game_id: str, version: int, day: str, source: int):
-    return _pinned_puzzle(platform, game_id, version, day, source)[1]
+    _, puzzle = _pinned_puzzle(platform, game_id, version, day, source)
+    return {k: v for k, v in puzzle.items() if k != "_line"}
+
+
+class PuzzleMoves(BaseModel):
+    moves: list[JsonValue] = Field(max_length=4)
+
+
+@router.post("/daily-puzzles/{game_id}/{version}/{day}/{source}/hint")
+def puzzle_hint(platform: Platform, game_id: str, version: int, day: str, source: int, body: PuzzleMoves):
+    _, puzzle = _pinned_puzzle(platform, game_id, version, day, source)
+    return puzzle_library.hint(puzzle, body.moves)
+
+
+@router.post("/daily-puzzles/{game_id}/{version}/{day}/{source}/play", status_code=204)
+def puzzle_play(platform: Platform, game_id: str, version: int, day: str, source: int, body: PuzzleMoves):
+    if len(body.moves) != 1:
+        raise HTTPException(400, "Send the first move")
+    game, puzzle = _pinned_puzzle(platform, game_id, version, day, source)
+    puzzle_library.played(platform, game, puzzle, source, body.moves[0])
 
 
 @router.get("/daily-seed/today")
@@ -3735,6 +3768,18 @@ def delete_account() -> FileResponse:
 def admin_game_input_metrics() -> list[dict[str, str | int]]:
     """Process-local counts of per-game JSON Schema input failures."""
     return game_input_metrics()
+
+
+@debug_router.get("/admin/puzzles/requests", dependencies=[AdminAccess])
+def puzzle_requests(platform: Platform, cursor: str | None = None):
+    return puzzle_library.requests(platform, cursor)
+
+
+@debug_router.post("/admin/puzzles/{game_id}/{version}/{batch}", dependencies=[AdminAccess])
+def publish_puzzles(platform: Platform, game_id: str, version: int, batch: int, body: list[dict]):
+    platform.get_game(game_id, include_code=False)
+    game = platform.get_game_version(game_id, version)
+    return puzzle_library.publish(platform, game, batch, body)
 
 
 @debug_router.get("/admin/stats", dependencies=[AdminAccess])

@@ -196,3 +196,62 @@ def test_weighted_order_excludes_unplayed_games_and_is_stable():
     assert sorted(draw(1)) == ["frequent", "rare"]
     assert draw(1) == draw(1)
     assert 850 < sum(draw(i)[0] == "frequent" for i in range(1000)) < 950
+
+
+def test_editorial_archive_rotation_and_one_hint_per_decision(api: Api):
+    owner = api.new_user("Editor")
+    game = api.create_game({"name": "Practice", "allowed_player_counts": [2],
+                            "code": "<div></div>", "server_code": RULES}, owner)["id"]
+    params = {"game_id": game}
+    today = "/daily-puzzles/today"
+    archive = "/daily-puzzles/archive"
+    requests = "/admin/puzzles/requests"
+    position = api.ok("GET", today, params=params)
+    endpoint = position["path"].replace("/puzzle/", "/daily-puzzles/")
+    start = api.ok("GET", endpoint)
+    assert "_line" not in start and "solution" not in start
+    assert len(api.ok("GET", archive, params=params)["dates"]) == 30
+    move = {"step": 1}
+    for i in range(start["limit"]):
+        assert api.ok("POST", endpoint + "/hint", json={"moves": [move] * i}) == {
+            "index": start["index"] + 2 * i, "move": move}
+    assert api.ok("POST", endpoint + "/hint", json={"moves": [{"step": 2}]}) is None
+    assert api.ok("GET", requests)["items"] == []
+    for _ in range(2):
+        api.ok("POST", endpoint + "/play", json={"moves": [move]})
+    jobs = api.ok("GET", requests)["items"]
+    assert len(jobs) == 1 and jobs[0]["id"] == game and jobs[0]["batch"] == 1
+    publish = f"/admin/puzzles/{game}/{start['version']}/"
+    entries = [
+        dict(title=f"Position {i}", solution=[move] * (start["limit"] * 2 - 1),
+             puzzle=dict(start, state={**start["state"], "marker": i}, view={**start["view"], "marker": i}))
+        for i in range(30)]
+    assert api.client.post(publish+"1", json=entries).status_code == 401
+    assert api.request("POST", publish+"1", json=entries[:29]).status_code == 400
+    assert api.request("POST", publish+"1", json=[entries[0]] * 30).status_code == 400
+    for _ in range(2):
+        assert api.ok("POST", publish+"1", json=entries) == {"batch": 1, "count": 30}
+    assert not api.ok("GET", requests)["items"]
+    page = api.ok("GET", archive, params=params)
+    cards = page["items"]
+    assert len(cards) == len({c["date"] for c in cards}) == 30
+    assert cards[0]["date"] < position["date"]
+    assert api.request("POST", publish+"2", json=entries).status_code == 409
+    for i, card in enumerate(cards):
+        assert api.ok("GET", today, params=params)["path"] == card["path"]
+        path = card["path"].replace("/puzzle/", "/daily-puzzles/")
+        assert api.ok("GET", path)["view"]["marker"] == i
+        assert api.ok("POST", path + "/hint", json={"moves":[]})["move"] == move
+        assert not api.ok("GET", requests)["items"]
+        api.ok("POST", path + "/play", json={"moves":[move]})
+        api.ok("POST", path + "/play", json={"moves":[move]})
+    assert api.ok("GET", requests)["items"][0]["batch"] == 2
+    assert api.ok("GET", today, params=params) == position
+    for entry in entries:
+        entry["puzzle"]["view"]["marker"] += 30
+        entry["puzzle"]["state"]["marker"] += 30
+    api.ok("POST", publish+"2", json=entries)
+    assert api.ok("GET", archive, params=params)["previous"] == 1
+    assert api.ok("GET", archive, params={**params, "batch":"1"}) == page
+    assert api.ok("GET", cards[0]["path"].replace("/puzzle/", "/daily-puzzles/"))["view"]["marker"] == 0
+    assert not api.ok("GET", requests)["items"]
