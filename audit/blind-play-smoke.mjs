@@ -41,7 +41,8 @@ async function testStationaryMobileScroll() {
 }
 
 async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, waitForTurn = false} = {}) {
-  const name = rosterCatalog ? 'mobile-scroll-roster' : scrollOnly ? 'mobile-scroll' : mode;
+  const name = rosterCatalog ? 'mobile-scroll-roster' : scrollOnly ? 'mobile-scroll'
+    : mobile && mode === 'computer' ? 'mobile-computer' : mode;
   const settings = path.join(output, `${name}.json`);
   const evidence = path.join(output, name);
   await writeFile(settings, JSON.stringify({
@@ -157,7 +158,8 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, waitFo
           complete = true;
           break;
         }
-        const navigation = view.controls.find(control => !control.disabled && /^Next\b/.test(control.label));
+        const navigation = view.controls.find(control => !control.disabled &&
+          (control.label === 'Show move' || /^Next\b/.test(control.label)));
         if (navigation) await tap(navigation);
         await delay(300);
       }
@@ -290,5 +292,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   await scenario('pass_and_play', true, {scrollOnly: true});
   await scenario('pass_and_play', true);
   await scenario('computer', false);
+  await scenario('computer', true);
   await scenario('multiplayer', false, {waitForTurn:true});
 }
