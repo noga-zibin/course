@@ -76,7 +76,7 @@ export function DailyPuzzleCard({gameId, height}: {gameId?:string; height?:numbe
       backgroundColor:colors.raised, borderRadius:8, opacity:pressed?0.75:1})}>
     <Copy small style={{fontWeight:'800',color:colors.accent}}>{copyText('Daily Puzzle')}</Copy>
     <Preview compact key={card.path} path={card.path}/>
-    <Copy small style={{color:colors.blue}}>{goal(card)} →</Copy>
+    <Copy small style={{color:colors.blue}}>{goal(card)} {getDirection() === 'rtl' ? '←' : '→'}</Copy>
   </Pressable>;
   return <Card testID="daily-puzzle-card" style={{padding:14, gap:10}}>
     <Row style={{flexWrap:'nowrap', alignItems:'center'}}>
