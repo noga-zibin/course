@@ -20,12 +20,17 @@ async function listedMatches(request:APIRequestContext,user:any) {
   expect(response.ok(),await response.text()).toBeTruthy();return response.json();
 }
 
+function paintedBoard(page:Page){
+  // The stage mounts with a spinner before the renderer reports its first scene.
+  return page.getByTestId('game-stage').and(page.locator('[data-painted-move-count]'));
+}
+
 async function openFinishedBoard(page:Page,id:string,name:'Rematch'|'Open rematch'){
   const button=page.getByTestId('finished-board-actions').getByRole('button',{name,exact:true});
   // The action row can appear while the saved game version is still loading.
   // Wait for both before the gallery records the navigation.
   await page.goto(`/portal#match=${id}`).then(()=>Promise.all([
-    expect(page.getByTestId('game-stage')).toBeVisible(),
+    expect(paintedBoard(page)).toBeVisible(),
     expect(button).toBeEnabled(),
   ]));
   await expect(button).toBeInViewport({ratio:1});
@@ -99,7 +104,8 @@ test('an old board opens the live rematch and starts a new round once it ends',a
   const first=await (await request.post(path,{headers:headers(host)})).json();
   expect(first.status).toBe('ongoing');
   const expectLiveBoard=(tab:Page)=>expect(tab.getByTestId('finished-board-actions')).toHaveCount(0)
-    .then(()=>expect(tab.getByTestId('game-stage')).toBeVisible());
+    .then(()=>expect(paintedBoard(tab)).toBeVisible())
+    .then(()=>expect(paintedBoard(tab)).toHaveAttribute('data-painted-move-count','0'));
   const spectator=await page.context().newPage();
   await loginAs(spectator,await createUser(request,uniqueName('Rematch spectator')));
   const watch=await openFinishedBoard(spectator,match.id,'Open rematch');

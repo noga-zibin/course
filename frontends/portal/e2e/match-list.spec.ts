@@ -36,9 +36,15 @@ test('tournament carousels reveal active cards and fetch older results on horizo
   const entries=page.getByTestId('active-tournaments-carousel');
   const history=page.getByTestId('past-tournaments-carousel');
   const scrollRight=(row:Locator)=>row.evaluate(node=>{node.scrollLeft=node.scrollWidth;});
+  // The match index loads independently and can push the first past card
+  // below the viewport even after both tournament rows have arrived.
+  const firstPast=history.getByTestId('my-tournament-past-0');
   await page.goto('/portal#matches').then(()=>Promise.all([
     expect(entries.getByTestId('my-tournament-active-0')).toBeInViewport({ratio:1}),
-    expect(history.getByTestId('my-tournament-past-0')).toBeVisible(),
+    expect(firstPast).toBeVisible(),
+  ])).then(()=>Promise.all([
+    expect(page.getByText('Loading…',{exact:true})).toHaveCount(0),
+    expect(firstPast).toBeInViewport({ratio:1}),
   ]));
   await expect(entries.getByTestId('my-tournament-active-23')).toHaveCount(0);
   await expect(page.getByRole('button',{name:/^Show (more|older tournaments)/})).toHaveCount(0);

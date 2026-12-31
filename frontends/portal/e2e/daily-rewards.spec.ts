@@ -278,19 +278,18 @@ test('a dated puzzle opens on the real board without a login and can be retried'
     await expectPaintedMarks(page,marks,board);
   };
   await page.getByTestId('history-previous').click().then(restored);
-  await page.getByTestId('history-next').click();
-  await expectPaintedMarks(page,marks+2,board);
+  const replyPainted=()=>expectPaintedMarks(page,marks+2,board);
+  await page.getByTestId('history-next').click().then(replyPainted);
   await page.getByTestId('history-start').click().then(restored);
-  await page.getByTestId('history-end').click();
-  await expectPaintedMarks(page,marks+2,board);
+  await page.getByTestId('history-end').click().then(replyPainted);
   const play=page.getByTestId('history-play');
   await play.click().then(()=>expect(play).toHaveAccessibleName('Pause history'));
   await expect(play).toHaveAccessibleName('Play history');
   await expectPaintedMarks(page,marks+2,board);
   await page.getByTestId('history-start').click().then(restored);
-  await cells.last().click();
-  await expectPaintedMarks(page,marks+2,board);
+  await cells.last().click().then(replyPainted);
   await expect(page.getByTestId('history-next')).toBeDisabled();
+  await page.screenshot({path:info.outputPath('puzzle-branched-reply.png')});
   await page.getByTestId('history-previous').click().then(restored);
   await details.click();
   await page.getByRole('button',{name:'Try again',exact:true}).click().then(restored);
@@ -340,8 +339,18 @@ test('puzzle archive and bulb advance a verified line one decision at a time',as
   await page.getByTestId('previous-puzzles').click().then(()=>expect(dates).toHaveCount(30));
   await expect(back).toBeInViewport({ratio:1});
   await expect(dates.first()).toBeInViewport({ratio:1});
+  await expect(dates.nth(6)).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('archive-latest.png')});
+  // The dialog is shorter than the old archive page. Keep the middle
+  // weeks in view between the first seven and last nine dates.
+  for(const center of [10,17]){
+    await showFully(dates.nth(center));
+    await expect(dates.nth(center-3)).toBeInViewport({ratio:1});
+    await expect(dates.nth(center+3)).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath(`archive-middle-${center}.png`)});
+  }
   await dates.last().scrollIntoViewIfNeeded();
+  await expect(dates.nth(21)).toBeInViewport({ratio:1});
   await expect(dates.last()).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('archive-oldest.png')});
   await back.click().then(ready);
@@ -369,17 +378,24 @@ test('puzzle archive and bulb advance a verified line one decision at a time',as
   await page.screenshot({path:info.outputPath('hints-solved.png')});
   await page.clock.resume();
 
-  await page.getByTestId('history-previous').click();
-  await expectPaintedMarks(page,initial+2*(card.limit-1),board);
+  // Sharing the solved result now lives in the details dialog.
+  const details=page.getByRole('dialog',{name:'Puzzle details',exact:true});
+  await page.getByTestId('match-details-button').click().then(()=>expect(details).toBeVisible());
+  await expect(details.getByText('Solved in '+card.limit+' moves',{exact:true})).toBeInViewport({ratio:1});
+  await expect(details.getByTestId('share-puzzle')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('hints-solved-details.png')});
+  await details.getByRole('button',{name:'Close dialog'}).click();
+  await page.getByTestId('history-previous').click()
+    .then(()=>expectPaintedMarks(page,initial+2*(card.limit-1),board));
   await expect(hint).toBeEnabled();
   await expect(page.getByTestId('history-next')).toBeEnabled();
   if(info.config.metadata.visualPuzzles){
     // The gallery's forced line ends with X3. X6 leaves play open after
     // decision three, so the budget must stop the attempt before O moves.
-    await page.getByRole('button',{name:'Cell 6',exact:true}).click();
+    await page.getByRole('button',{name:'Cell 6',exact:true}).click()
+      .then(()=>expectPaintedMarks(page,initial+5,board));
     await expect(page.getByText('Puzzle failed',{exact:true})).toBeVisible();
     await expect(page.getByTestId('history-next')).toBeDisabled();
-    await expectPaintedMarks(page,initial+5,board);
     await page.screenshot({path:info.outputPath('puzzle-failed.png')});
   } else {
     await page.getByTestId('history-end').click();
@@ -387,4 +403,5 @@ test('puzzle archive and bulb advance a verified line one decision at a time',as
   }
   await page.getByRole('button',{name:'Try again',exact:true}).click().then(ready);
   await expect(page.getByTestId('history-previous')).toBeDisabled();
+  await page.screenshot({path:info.outputPath('hints-restarted.png')});
 });

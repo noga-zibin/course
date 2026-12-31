@@ -1789,6 +1789,13 @@ test('two browser players share turns, a lost reply cannot duplicate a move, and
   // Keep both results in the gallery even when the dialog resembles the offline move.
   await page.screenshot({path:info.outputPath('shared-match-winner.png')});
   await bob.screenshot({path:info.outputPath('shared-match-loser.png')});
+  // A wrapped outcome can leave only part of the sound control in view.
+  for(const [player,result] of [[page,'winner'],[bob,'loser']] as const){
+    const sound=player.getByTestId('match-sound-toggle');
+    await showFully(sound.locator('..'));
+    await expect(sound).toBeInViewport({ratio:1});
+    await player.screenshot({path:info.outputPath(`shared-match-${result}-actions.png`)});
+  }
   const final=await(await request.get(`/matches/${match.id}`,{headers})).json();
   expect(final.move_count).toBe(5);
   expect(final.outcome).toEqual({kind:'win',winner_indices:[0]});
