@@ -7,7 +7,7 @@ import pytest
 
 from game_platform import game_builder_javascript
 from game_platform.declarative_ui import (
-    SCHEMA, DeclarativeLogic, DeclarativeUIError, validate_response,
+    SCHEMA, DeclarativeLogic, DeclarativeUIError, PlannerError, validate_response,
 )
 from game_platform.tests.test_declarative_ui import spec, state_changed
 
@@ -188,7 +188,7 @@ def test_planner_failure_never_runs_the_hint_in_the_api(monkeypatch, error, reas
         worker.setattr(subprocess, "run", fail)
         worker.setattr(game_builder_javascript, "_plan_in_worker", lambda *args: pytest.fail("in-process planner"))
         for _ in range(3):
-            with pytest.raises(DeclarativeUIError, match="planUiEvents failed") as failure:
+            with pytest.raises(PlannerError, match="planUiEvents failed") as failure:
                 logic.plan_events({}, state_changed(), None)
             assert failure.value.__cause__ is error
             assert failure.value.reason == reason
@@ -201,7 +201,7 @@ def test_planner_failure_never_runs_the_hint_in_the_api(monkeypatch, error, reas
 ])
 def test_planner_phase_never_reveals_javascript_errors(code, reason):
     logic = DeclarativeLogic(spec(PLACING + "\n" + code))
-    with pytest.raises(DeclarativeUIError) as failure:
+    with pytest.raises(PlannerError) as failure:
         logic.plan_events({}, state_changed(), None)
     assert str(failure.value) == "planUiEvents failed or exceeded its execution limits"
     assert failure.value.reason == reason
