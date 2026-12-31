@@ -68,16 +68,25 @@ for(const state of ['boards','invalid','visitors','ranked','unranked']){
     }else if(state==='boards'){
       await expect(panel.locator('svg polyline').first()).toBeVisible();
       await expect(panel.locator('svg polygon').first()).toBeVisible();
-      await expect(panel.getByText('Next',{exact:true})).toBeVisible();
-      await page.screenshot({path:info.outputPath('board-ready.png')});
-      await panel.locator('svg').first().hover();
       const destination=panel.getByText('Next',{exact:true});
       await expect(destination).toBeVisible();
+      await expect(destination).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath('board-ready.png')});
+      // On short desktop viewports, hovering the canvas scrolls the clock
+      // into view. Keep that view as well as the controls above the board.
+      await panel.locator('svg').first().hover();
+      await expect(destination).toBeVisible();
       await expect(panel.locator('svg image').first()).toBeVisible();
+      const clock=panel.locator('svg text').filter({hasText:/^\d+:\d{2}$/});
+      await expect(clock).toBeVisible();
+      await expect(clock).toBeInViewport({ratio:1});
       if(await page.evaluate(()=>navigator.maxTouchPoints>0)){
         const box=await destination.boundingBox();
         await page.touchscreen.tap(box!.x+box!.width/2,box!.y+box!.height/2);
-        await expect(panel.getByText('P',{exact:true})).toBeInViewport();
+        await expect(panel.getByText('P',{exact:true})).toBeInViewport({ratio:1});
+        await page.screenshot({path:info.outputPath('board-preview.png')});
+      }else{
+        await page.screenshot({path:info.outputPath('board-clock.png')});
       }
     }else if(state==='visitors'){
       await expect(panel.getByText('Continue to chats')).toBeVisible();
