@@ -37,7 +37,8 @@ async function checkPreview(page: Page, expectedCost?: number) {
 
 test('shop collection filters, safe previews and mobile layout', async ({page,request,baseURL},info) => {
   if (!baseURL || !['127.0.0.1','localhost'].includes(new URL(baseURL).hostname)) throw Error('Shop checks require a disposable local server.');
-  const user = await createUser(request, 'Shop review fixture');
+  // The header portrait affects the color palette of both filtered product rows.
+  const user = await createUserWithFixedAvatar(request, 'Shop review fixture');
   await loginAs(page, user);
   const purchases: string[] = [];
   page.on('request', request => {if (['POST','PUT','DELETE'].includes(request.method()) && /\/users\/me\/(?:cosmetics|equipped)\//.test(request.url())) purchases.push(request.url());});
