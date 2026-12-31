@@ -87,6 +87,15 @@ async function expectFullyVisible(locator){
             }
           }
           if(key==='platform-edge-download'||key==='platform-edge-stakes'){
+            // Wrapping the tutorial onto a second row pushes Invite below the phone viewport.
+            const lessons=page.getByTestId(/^game-detail-(rules|walkthrough|tutorial)$/);
+            await expect(lessons).toHaveText(['Read rules','Walkthrough','Start tutorial']);
+            for(const lesson of await lessons.all()){
+              await expect(lesson).toBeEnabled();
+              await expectFullyVisible(lesson);
+            }
+            const tops=await lessons.evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().top));
+            expect(Math.max(...tops)-Math.min(...tops)).toBeLessThanOrEqual(1);
             for(const [id,label] of [
               ['game-detail-pass','2 players · Pass and play'],
               ['game-detail-solo-computer','Single player · Play against the computer'],
@@ -358,6 +367,11 @@ async function expectFullyVisible(locator){
             await expectFullyVisible(retry);
           }
           const step=result.walkthroughStep;
+          if(step>1&&step<15){
+            const restart=page.getByTestId('walkthrough-start');
+            await expect(restart).toHaveAccessibleName('Replay walkthrough');
+            await expectFullyVisible(restart);
+          }
           if(step>0&&step<15){
             const forward=page.getByTestId('walkthrough-next');
             await expect(forward).toHaveAccessibleName(step%2===0?'Show move':'Next →');

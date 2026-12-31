@@ -398,8 +398,9 @@ export default function Paired(){
           // to have their own enabled handler before opening any dialogs.
           await waitForLayout(()=>buttonReady('2 players · Pass and play',false,'game-detail-pass')&&
             buttonReady('Single player · Play against the computer',false,'game-detail-solo-computer')&&
-            buttonReady('Play against the computer')&&buttonReady('game-detail-walkthrough'),
-            'game details shortcuts, Computer action and tutorial');
+            buttonReady('Play against the computer')&&buttonReady('game-detail-rules')&&
+            buttonReady('game-detail-walkthrough')&&buttonReady('game-detail-tutorial'),
+            'game details shortcuts, Computer action, rules, walkthrough and tutorial');
         }
         if(state==='platform-edge-visitor')await waitForLayout(
           ()=>buttonReady('Log in')&&emptyBoards.has('global'),'guest achievements and empty token standings');
@@ -486,6 +487,8 @@ export default function Paired(){
             if(tour?.step!==step||tour.move!==Math.floor((step-1)/2))return false;
             if(step===15)return tour.finished&&buttonReady('walkthrough-replay')&&
               buttonReady('walkthrough-exit-end')&&buttonReady('walkthrough-begin-play');
+            // The history remote also has a rewind, scoped to the current sequence.
+            if(step>1&&!buttonReady('Replay walkthrough',false,'walkthrough-start'))return false;
             const forward=step%2===0?'Show move':'Next →';
             if(!buttonReady(forward,false,'walkthrough-next'))return false;
             if(step===1)return buttonReady('walkthrough-back',true);

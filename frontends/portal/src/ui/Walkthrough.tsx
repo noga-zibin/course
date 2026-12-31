@@ -204,7 +204,7 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
       <Title small>{t('ui.portal.walkthrough', 'Walkthrough')}</Title>
       <View style={{flex: 1}}/>
       {current && !current.isFirst && !current.isLast &&
-        <Button compact secondary icon={<HistoryGlyph kind="start"/>} label={copyText('Go to start')}
+        <Button compact secondary icon={<HistoryGlyph kind="start"/>} label={copyText('Replay walkthrough')}
           testID="walkthrough-start" disabled={busy} onPress={() => skipTo(0)}>{null}</Button>}
       <Button compact secondary testID="walkthrough-exit" onPress={onExit}>{t('ui.walkthrough.exit', 'Exit walkthrough')}</Button>
     </Row>
