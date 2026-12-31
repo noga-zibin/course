@@ -346,15 +346,15 @@ test('game details show a shared player count and align play actions',async({pag
   await expect(page.getByRole('button',{name:'Share link',exact:true})).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('shared-count-four-seat-phone-lobby.png')});
 
-  // Reopen the same invite after seats have been assigned. The host occupies
-  // seat three while the first player opens the game.
+  // Swap the numbered names across seats. Player 3 opens from seat one
+  // while the host, Player 1, waits in seat three.
   const id=(await request).postDataJSON().client_match_id;
   const table=cloudByPage.get(page)!.get(id);
-  const host={...table.players[0],player_index:2};
+  const host={...table.players[0],name:'Player 1',player_index:2};
   const players=[];
   for(let index=0;index<4;index++){
     if(index===2){players.push(host);continue;}
-    const name=`Player ${index+1}`;
+    const name=index===0?'Player 3':`Player ${index+1}`;
     const user=await createUser(api,name);
     players.push({id:user.id,user_id:user.id,name,player_index:index,kind:'human',active:true});
   }
@@ -363,7 +363,7 @@ test('game details show a shared player count and align play actions',async({pag
   await page.goto(`/portal#match=${id}`).then(()=>expect(page.getByText('Your seat 3',{exact:true})).toBeVisible());
   await expect(page.getByText(`Hand belongs to ${host.id}`,{exact:true})).toBeInViewport({ratio:1});
   const status=page.getByTestId('history-status');
-  await expect(status).toHaveText('Waiting for Player 1 · You (Player 3)');
+  await expect(status).toHaveText('Waiting for Player 3 · You (Seat 3)');
   await expect(status).toBeInViewport({ratio:1});
   await expect.poll(()=>status.evaluate(node=>node.scrollHeight<=node.clientHeight+1&&node.scrollWidth<=node.clientWidth+1)).toBe(true);
   const waiting='shared-count-waiting-seat.png';

@@ -1223,6 +1223,8 @@ export default function App() {
   // Use the board's own seat lookup, independent of rotation or display names.
   const waitingSeat=waitingForPlayer&&match&&match.players.length>2&&!match.community_match&&!match.turn_deadline
     ?onlinePlayerIndex(match,p.account?.id):null;
+  // A display name like "Player 3" can belong to someone in a different seat.
+  const seatLabel=waitingSeat===null?undefined:copyText('Seat {v0}',{v0:waitingSeat+1},p.locale==='en'?undefined:'#{v0}');
   // Older offline dictionaries only translate the current-turn heading.
   const waitingLabel=waitingForPlayer&&turnNames?copyText('Waiting for {v0}',{v0:turnNames},
     p.locale==='en'?undefined:`${copyText('Current turn')} · {v0}`):undefined;
@@ -1230,7 +1232,7 @@ export default function App() {
     match?.status==='over'?(match.end_reason==='timed_out'?copyText('Time expired'):undefined):
     !showTurn?copyText('Saved locally · waiting to sync'):
     waitingForOpponents?copyText('Waiting for opponents'):
-    waitingLabel&&waitingSeat!==null?`${waitingLabel} · ${copyText('You')} (${copyText('Player {v0}',{v0:waitingSeat+1})})`:
+    waitingLabel&&seatLabel?`${waitingLabel} · ${copyText('You')} (${seatLabel})`:
     waitingLabel??(turnNames?`${copyText('Current turn')} · ${turnNames}`:copyText('Waiting for a move'));
   const centerToolbar=boardVisible&&width>=1160&&!matchMenuOpen;
   const turnClock=p.replayIndex===null&&match?.status==='ongoing'&&match.turn_deadline?
