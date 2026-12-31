@@ -423,6 +423,52 @@ def test_puzzle_history_counts_seats_at_start_and_late_joins_but_not_lobby_depar
     assert platform._store.get_user(departed).started_game_counts == {}
 
 
+@pytest.mark.parametrize("attended", [False, True])
+def test_puzzle_history_counts_tournament_players_once_even_after_bot_replacement(api, monkeypatch, attended):
+    from game_platform import tournament
+    from game_platform.app_content import TournamentSettings
+    from game_platform.match_timing import MatchTiming
+
+    platform = api.client.app.state.platform
+    store = platform._store
+    monkeypatch.setattr(platform, "_wake_after", lambda _: None)
+    players = [api.new_user(f"Player {i}") for i in range(3)]
+    owner, second, absent = players
+    game = platform.get_game(api.new_game(owner=owner, allowed_player_counts=[3]))
+    row = tournament.new_edition(game, game.game_code, "regular", TournamentSettings(), MatchTiming())
+    pair = tournament.pairing(*players)
+    row["rounds"].append({"start": platform.now(), "pairs": [pair]})
+    with store.atomic():
+        tournament.start_match(platform, row, pair, 0)
+    record, = pair["matches"]
+    record["ready"] = [owner, second] if attended else []
+    monkeypatch.setattr(platform, "_clock", lambda: record["ready_by"])
+    with store.atomic():
+        tournament.start_checked_in_match(platform, store.get_match(record["id"]), record)
+    match = store.get_match(record["id"])
+    assert match.owner_user_id == owner and match.human_user_ids == tuple(record["ready"])
+    expected = {game.id: 1} if attended else {}
+    assert platform.puzzle_history(owner) == expected
+    assert store.get_user(owner).started_game_counts == expected
+    assert platform.puzzle_history(absent) == {}
+
+    # Replace the second player after the current-participant query has
+    # returned the match, before the historical-participant query sees it.
+    scan = store.iter_started_match_headers
+
+    def overlap(user_id, *, fresh=False):
+        for header in scan(user_id, fresh=fresh):
+            yield header
+            if any(seat.get("user_id") == second for seat in header["seats"]):
+                platform.leave_match(caller_id=second, match_id=match.id)
+
+    monkeypatch.setattr(store, "iter_started_match_headers", overlap)
+    assert platform.puzzle_history(second) == expected
+    assert store.get_user(second).started_game_counts == expected
+    if attended:
+        assert second in store.get_match(match.id).removed_user_ids
+
+
 def test_merged_puzzle_history_counts_each_transferred_match_once(api):
     platform = api.client.app.state.platform
     store = platform._store

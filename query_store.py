@@ -680,9 +680,10 @@ class QueryStore:
     def iter_played_game_activity(self, user_id):
         for row in self.iter_started_match_headers(user_id, fresh=True):
             # The deletion index also retains people who left the lobby before
-            # play and old account IDs after a transfer. Neither is a start.
+            # play and old account IDs after a transfer. A bot-only tournament
+            # also keeps a custodial owner who never took a seat.
             if row.get("community_match") or not (
-                row["owner_user_id"] == user_id
+                (row["owner_user_id"] == user_id and not row.get("tournament_bots"))
                 or any(seat.get("user_id") == user_id for seat in row["seats"])
                 or any(timeout["user_id"] == user_id for timeout in row.get("timeouts", ()))
                 or row.get("tournament_bots") and user_id in row.get("removed_user_ids", ())

@@ -199,6 +199,48 @@ def test_weighted_order_excludes_unplayed_games_and_is_stable():
     assert 850 < sum(draw(i)[0] == "frequent" for i in range(1000)) < 950
 
 
+def test_boolean_is_not_a_numeric_puzzle_move(api: Api):
+    owner = api.new_user("Solver")
+    game = api.create_game({"name": "Practice", "allowed_player_counts": [2],
+                            "code": "<div></div>", "server_code": RULES, "game_schemas": SCHEMAS}, owner)["id"]
+    card = api.ok("GET", "/daily-puzzles/today", params={"game_id": game})
+    endpoint = card["path"].replace("/puzzle/", "/daily-puzzles/")
+    wrong = {"moves": [{"step": True}]}
+    assert api.ok("POST", endpoint + "/hint", json=wrong) is None
+    assert api.request("POST", endpoint + "/play", json=wrong).status_code == 400
+    assert api.ok("GET", "/admin/puzzles/requests")["items"] == []
+    assert api.ok("POST", endpoint + "/hint", json={"moves": [{"step": 1}]})["move"] == {"step": 1}
+
+
+def _edition(start: dict) -> list[dict]:
+    return [
+        dict(title=f"Position {i}", solution=[{"step": 1}] * (start["limit"] * 2 - 1),
+             puzzle=dict(start, state={**start["state"], "marker": i}, view={**start["view"], "marker": i}))
+        for i in range(30)]
+
+
+def test_deleted_game_no_longer_advertises_its_published_puzzles(api: Api):
+    owner = api.new_user("Editor")
+    game = api.create_game({"name": "Practice", "allowed_player_counts": [2],
+                            "code": "<div></div>", "server_code": RULES, "game_schemas": SCHEMAS}, owner)["id"]
+    params = {"game_id": game}
+    today, archive = "/daily-puzzles/today", "/daily-puzzles/archive"
+    card = api.ok("GET", today, params=params)
+    start = api.ok("GET", card["path"].replace("/puzzle/", "/daily-puzzles/"))
+    api.ok("POST", f"/admin/puzzles/{game}/{start['version']}/1", json=_edition(start))
+    api.new_match(owner=owner, game_id=game, joiners=[api.new_user("Opponent")])
+    published = api.ok("GET", archive, params=params)["items"][0]
+    assert api.ok("GET", today, params=params) == published
+    assert api.ok("GET", today, as_user=owner) == published
+    assert api.client.get(published["path"]).status_code == 200
+
+    api.platform.delete_game(game_id=game)
+    assert api.client.get(published["path"]).status_code == 404
+    assert api.ok("GET", today, params=params) is None
+    assert api.ok("GET", today, as_user=owner) is None
+    assert api.request("GET", archive, params=params).status_code == 404
+
+
 def test_editorial_archive_rotation_and_one_hint_per_decision(api: Api):
     owner = api.new_user("Editor")
     game = api.create_game({"name": "Practice", "allowed_player_counts": [2],
@@ -223,10 +265,7 @@ def test_editorial_archive_rotation_and_one_hint_per_decision(api: Api):
     jobs = api.ok("GET", requests)["items"]
     assert len(jobs) == 1 and jobs[0]["id"] == game and jobs[0]["batch"] == 1
     publish = f"/admin/puzzles/{game}/{start['version']}/"
-    entries: list[dict] = [
-        dict(title=f"Position {i}", solution=[move] * (start["limit"] * 2 - 1),
-             puzzle=dict(start, state={**start["state"], "marker": i}, view={**start["view"], "marker": i}))
-        for i in range(30)]
+    entries = _edition(start)
     assert api.client.post(publish+"1", json=entries).status_code == 401
     assert api.ok("POST", endpoint+"/solve", json={"moves": entries[0]["solution"]})
     assert not api.ok("POST", endpoint+"/solve", json={"moves": [move]})

@@ -11,6 +11,8 @@ import subprocess
 import zlib
 from typing import Any, Callable
 
+from jsonschema import Draft202012Validator
+
 from game_platform import daily_puzzle, daily_seed, game_walkthrough, puzzle_proof
 from game_platform.game_logic import GameLogic, GameLogicError, InvalidMoveError
 from game_platform.models import Game
@@ -59,7 +61,8 @@ def promotion(platform: GamePlatform, game_id: str, day: str) -> Row | None:
 
 
 def archive(platform: GamePlatform, game_id: str, batch: int | None) -> Row:
-    platform.get_game(game_id, include_code=False)
+    if platform.get_game(game_id, include_code=False).deleted:
+        raise NotFoundError("Puzzle collection unavailable")
 
     def read():
         book = _book(platform, game_id)
@@ -88,6 +91,11 @@ def position(platform: GamePlatform, game: Game, day: str, source: int) -> Row |
     return json.loads(zlib.decompress(base64.b64decode(record["content"])))
 
 
+def _same_move(expected: Any, actual: Any) -> bool:
+    # JSON equality keeps booleans distinct from numbers, even inside objects.
+    return Draft202012Validator({"const": expected}).is_valid(actual)
+
+
 def hint(puzzle: Row, moves: list) -> Row | None:
     """Only reveal the next decision on the verified line, skipping replies."""
     seen = 0
@@ -97,7 +105,7 @@ def hint(puzzle: Row, moves: list) -> Row | None:
             continue
         if seen == len(moves):
             return {"move": move, "index": index}
-        if moves[seen] != move:
+        if not _same_move(move, moves[seen]):
             return None
         seen += 1
     return None
@@ -111,7 +119,7 @@ def played(platform: GamePlatform, game: Game, puzzle: Row, source: int, move: A
         return (source - FIRST) // SIZE + 1 == book["batch"] and (source - FIRST) % SIZE not in book["used"]
     if not pending(platform._plain_read(lambda: _book(platform, game.id))):
         return
-    if not puzzle.get("_line") or move != puzzle["_line"][0]:
+    if not puzzle.get("_line") or not _same_move(puzzle["_line"][0], move):
         try:
             game_logic = GameLogic(game.server_code or "", game_schemas=game.game_schemas or {},
                                    game_id=game.id, game_version=game.version)

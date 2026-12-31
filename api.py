@@ -851,6 +851,8 @@ def todays_puzzle(platform: Platform, caller_id: OptionalCallerId, game_id: str 
     for candidate in candidates:
         try:
             game = platform.get_game(candidate)
+            if game.deleted:
+                continue
             if on_date is None and (promoted := puzzle_library.promotion(platform, game.id, day)):
                 return promoted
             puzzle = daily_puzzle.puzzle_for(game, day)

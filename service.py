@@ -6948,10 +6948,11 @@ class GamePlatform:
                 seen = set()
                 for user_id in accounts:
                     for match_id, game_id, played_at in game_activity(user_id):
-                        if len(accounts) > 1:
-                            if match_id in seen:
-                                continue
-                            seen.add(match_id)
+                        # A tournament player can move from the current to the
+                        # historical participant index between the two scans.
+                        if match_id in seen:
+                            continue
+                        seen.add(match_id)
                         counts[game_id] += 1
                         if game_id not in latest or latest[game_id] < played_at:
                             latest[game_id] = played_at
