@@ -393,8 +393,14 @@ export default function Paired(){
           ()=>chartSizes.has(1)&&registered('Zoom in'),'populated analytics graph');
         if(state==='platform-edge-analytics-error')await waitForLayout(
           ()=>globalThis.reviewNotice==='Could not load analytics.'&&registered('Try again'),'analytics failure and retry');
-        if(state==='platform-edge-download')await waitForLayout(
-          ()=>registered('game-detail-walkthrough')&&registered('Play against the computer'),'offline game controls');
+        if(state==='platform-edge-download'||state==='platform-edge-stakes'){
+          // The player count used to be static text. Require both shortcuts
+          // to have their own enabled handler before opening any dialogs.
+          await waitForLayout(()=>buttonReady('2 players · Pass and play',false,'game-detail-pass')&&
+            buttonReady('Single player · Play against the computer',false,'game-detail-solo-computer')&&
+            buttonReady('Play against the computer')&&buttonReady('game-detail-walkthrough'),
+            'game details shortcuts, Computer action and tutorial');
+        }
         if(state==='platform-edge-visitor')await waitForLayout(
           ()=>buttonReady('Log in')&&emptyBoards.has('global'),'guest achievements and empty token standings');
         if(state==='record'){

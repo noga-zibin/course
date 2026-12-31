@@ -75,9 +75,20 @@ async function expectFullyVisible(locator){
         if(result.key!==key||result.failure)errors.push(result);
         try{
           if(key==='platform-edge-download'||key==='platform-edge-stakes'){
-            const solo=page.getByTestId('game-detail-solo-computer');
-            await expect(solo).toHaveText('Single player · Play against the computer');
-            await expectFullyVisible(solo);
+            for(const [id,label] of [
+              ['game-detail-pass','2 players · Pass and play'],
+              ['game-detail-solo-computer','Single player · Play against the computer'],
+            ]){
+              const shortcut=page.getByTestId(id);
+              await expect(shortcut).toHaveRole('button');
+              await expect(shortcut).toHaveAccessibleName(label);
+              await expect(shortcut).toHaveText(label);
+              await expect(shortcut).toBeEnabled();
+              await expectFullyVisible(shortcut);
+            }
+            const computer=page.getByTestId('play-computer').getByRole('button',{name:'Play against the computer',exact:true});
+            await expect(computer).toBeEnabled();
+            await expectFullyVisible(computer);
             const invite=page.getByTestId('play-online').getByRole('button',{name:'Invite your friends to play',exact:true});
             await expect(invite).toBeEnabled();
             await expectFullyVisible(invite);
