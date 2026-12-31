@@ -904,8 +904,8 @@ def test_platform_reviewer_gets_only_bounded_file_and_no_session(worker, tmp_pat
     proposal = {"kind": "feature", "major": True, "summary": "Expose a reusable event."}
     call = Mock(return_value=worker.disposition("No change required."))
     monkeypatch.setattr(worker, "conversation_turn", call)
-    def review(value):
-        return worker.platform_review(tmp_path, {}, {"source": "owner_reply"}, row, Mock(), policy, value, True)
+    def review(value, resume_game=True):
+        return worker.platform_review(tmp_path, {}, {"source": "owner_reply"}, row, Mock(), policy, value, resume_game)
     assert review(proposal)["state"] == "pending_owner"
     row["feedback_state"] = "pending_verification"
     handoff = review(proposal)
@@ -930,6 +930,9 @@ def test_platform_reviewer_gets_only_bounded_file_and_no_session(worker, tmp_pat
     assert worker.BUILD_PREREQUISITE_TRACKING_INSTRUCTIONS in call.call_args.args[1]
     assert worker.LIVE_RELEASE_EVIDENCE_INSTRUCTIONS in call.call_args.args[1]
     assert worker.FIX_REVISION_TRACKING_INSTRUCTIONS in call.call_args.args[1]
+    assert "A game still needs to return to isolated Build" in call.call_args.args[1]
+    review(proposal, resume_game=False)
+    assert "A game still needs to return to isolated Build" not in call.call_args.args[1]
 
 
 @pytest.mark.parametrize(("trusted", "snapshot_id", "expected"), [

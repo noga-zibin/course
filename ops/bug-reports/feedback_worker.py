@@ -829,6 +829,13 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
         prompt += (" Report only the platform proposal outcome. Leave game_id empty and use the scope of the "
                    "platform work. The worker handles any applicable return to isolated Build.")
         prompt += "\n\n" + BUILD_PREREQUISITE_TRACKING_INSTRUCTIONS
+        if resume_game:
+            # Convey the handoff without exposing the report or the game plan.
+            prompt += (" A game still needs to return to isolated Build after this platform work. "
+                       "Assess any saved revision against that wider task. A deployed validator "
+                       "or replay repair alone cannot establish game publication. If it only "
+                       "unblocks Build, use pending with an empty commit. Carry the retry, publication "
+                       "and live game checks forward in next_steps.")
         prompt += "\n\n" + LIVE_RELEASE_EVIDENCE_INSTRUCTIONS
         prompt += "\n\n" + FIX_REVISION_TRACKING_INSTRUCTIONS
         if delegated:
