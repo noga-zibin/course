@@ -3030,19 +3030,23 @@ class GamePlatform:
         recent = _dedupe((game_id, *user.recent_game_ids))
         # Count one independent start after a verified challenge. A replay
         # of the same seed or a delayed upload of an older match is excluded.
+        replay = False
         if start and user.last_challenge:
             featured, seed, completed = user.last_challenge
             if (featured == game_id and completed < start.created_at <= completed + dt.timedelta(days=7)
                     and (start.single_player_state or {}).get("practiceSeed") != seed):
                 user = replace(user, last_challenge=None)
+                replay = True
                 portal_analytics.after_commit(self._store, "challenge_replay")
         counts = user.started_game_counts
         if start and counts is not None:
             counts = {**counts, game_id: counts.get(game_id, 0) + 1}
-        if start or recent != user.recent_game_ids:
-            self._store.put_user(
-                replace(user, recent_game_ids=recent, started_game_counts=counts, updated_at=occurred_at or self._clock())
-            )
+        if replay or recent != user.recent_game_ids:
+            self._store.put_user(replace(user, recent_game_ids=recent, started_game_counts=counts,
+                                         updated_at=occurred_at or self._clock()))
+        elif counts is not user.started_game_counts:
+            # A repeated start changes only the weight, not the profile timestamp.
+            self._store.put_user(replace(user, started_game_counts=counts))
 
     def update_game(
         self,
