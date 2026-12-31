@@ -13,9 +13,10 @@ from pathlib import Path
 
 repo = Path(__file__).resolve().parent.parent
 port = os.environ.get("E2E_PORT", "8123")
+directory_fixture = os.environ.get("E2E_DIRECTORY_FIXTURES")
 checkpoint_dir = os.environ.get("E2E_BLIND_CHECKPOINT_DIR")
 if checkpoint_dir and (os.environ.get("E2E_BLIND_PLAY") != "1"
-                       or os.environ.get("E2E_DIRECTORY_FIXTURES") == "1"
+                       or directory_fixture in ("1", "related")
                        or Path(checkpoint_dir) != Path(os.environ["TMPDIR"])):
     raise RuntimeError("Expected an isolated blind-checkpoint directory")
 
@@ -66,17 +67,19 @@ with tempfile.TemporaryDirectory() as tmp:
                         password="paid-match-test-wallet", token_balance=10,
                         created_at=now, updated_at=now,
                     ))
-    if os.environ.get("E2E_DIRECTORY_FIXTURES") == "1":
-        # Only the isolated website directory server gets these read-only
-        # listings. Vary wrapping and include long unbroken words.
+    if directory_fixture in ("1", "related"):
+        # Public game journeys import their own playable games. Keep the five
+        # related links ahead of those imports in the category ranking.
         from game_platform.models import Game, GameRules
 
-        for index in reversed(range(72)):
+        related = directory_fixture == "related"
+        for index in reversed(range(5 if related else 72)):
             label = f"Directory example {index:02}"
             if index % 3:
                 label += " · " + str(index).zfill(32)
             store.add_game_version(Game(
                 id=f"directory-{index:02}", version=1, name=label,
+                category="board" if related else None, popularity_score=100 if related else None,
                 description="Take turns placing a piece on an empty square. "
                             "Complete a line before the other player to win.",
                 code="", import_package={"declarative_ui": {}},
@@ -86,7 +89,7 @@ with tempfile.TemporaryDirectory() as tmp:
             ), requested_game_code=f"directory-example-{index:02}")
             # Rank six known titles on the public homepage independently of
             # matches created by concurrent journeys on the main test server.
-            if index < 6:
+            if not related and index < 6:
                 store.put_weekly_players(f"directory-{index:02}", {
                     now.date().isoformat(): [f"reader-{n}" for n in range(6 - index)],
                 })

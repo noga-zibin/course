@@ -1,9 +1,9 @@
 import {capturePassAndPlaySetup,confirmPassAndPlay,createGame,showFully,uniqueName} from './helpers';
 import {test,expect} from '@playwright/test';
 
-test('a game deep link requires login and resumes at the requested game',async({page,request,baseURL},info)=>{
+test('a game deep link requires login and resumes at the requested game',{tag:'@public-game'},async({page,request,baseURL},info)=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Account checks require a disposable loopback server.');
-  const gameName=uniqueName('Account-required game');
+  const gameName=`Account-required game with a long title · ${info.project.name} ${info.repeatEachIndex}-${info.retry}`;
   const game=await createGame(request,gameName);
   const response=await request.get('/games/'+game);
   expect(response.ok()).toBeTruthy();
@@ -27,6 +27,18 @@ test('a game deep link requires login and resumes at the requested game',async({
   await expect(puzzle).toBeInViewport({ratio:1});
   await expect(play).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('game-link-actions.png')});
+  if(info.config.metadata.relatedGameFixtures){
+    const related=preview.locator('h2 + nav a');
+    await expect(related).toHaveCount(5);
+    expect(await related.evaluateAll(links=>links.map(link=>link.getAttribute('href')))).toEqual(
+      Array.from({length:5},(_,i)=>'/game/directory-example-0'+i));
+    await related.last().scrollIntoViewIfNeeded();
+    await expect(related.first()).toBeInViewport({ratio:1});
+    await expect(related.last()).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('game-link-related.png')});
+    await play.scrollIntoViewIfNeeded();
+    await expect(play).toBeInViewport({ratio:1});
+  }
   await play.click();
   await expect(login).toBeVisible();
   await expect(preview).toBeHidden();

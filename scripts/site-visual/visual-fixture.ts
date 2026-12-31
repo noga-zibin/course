@@ -26,9 +26,10 @@ function accumulate(report:any){
 }
 export const test=base.extend<{evidence:void}>({
   // Keep the page, its API requests and any no-JS contexts on one origin.
-  // Only these read-only catalog journeys use the ranked directory fixture.
+  // Public game imports must not modify the read-only homepage directory.
   baseURL:async({baseURL},use,info)=>{
-    await use(info.tags.includes('@public-home')?'http://127.0.0.1:8130':baseURL);
+    const port=info.tags.includes('@public-home')?8130:info.tags.includes('@public-game')?8131:null;
+    await use(port?`http://127.0.0.1:${port}`:baseURL);
   },
   evidence:[async({page,browser},use,info)=>{
     const primary=page.context();

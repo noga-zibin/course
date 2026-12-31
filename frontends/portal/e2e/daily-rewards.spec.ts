@@ -227,7 +227,7 @@ test('Play at 1/2 different games opens a previous title and the first move comp
   await page.screenshot({path: info.outputPath('different-games-complete.png')});
 });
 
-test('a dated puzzle opens on the real board without a login and can be retried', async ({page,request},info)=>{
+test('a dated puzzle opens on the real board without a login and can be retried', {tag:'@public-game'}, async ({page,request},info)=>{
   const name=`Daily finish ${info.project.name} ${info.repeatEachIndex}-${info.retry}`;
   const id=await createGame(request,name);
   const response=await request.get('/daily-puzzles/today',{params:{game_id:id}});
