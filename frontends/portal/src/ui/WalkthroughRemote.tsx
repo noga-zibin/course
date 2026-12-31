@@ -15,7 +15,8 @@ export const WALKTHROUGH_HOLD_MS = 1000;
 export const WALKTHROUGH_SPEEDS = [0.5, 1, 2] as const;
 
 type Props = {
-  start: number; end: number; index: number; moveCount: number; totalMoves: number;
+  start: number; end: number; index: number;
+  moveCount: number; paintedMove: number | null; totalMoves: number;
   autoplay: boolean; speed: number; onSpeedChange: (speed: number) => void;
   skipIndex: number; onSkip: () => void; nextLabel: string;
   paint: WalkthroughPaint;
@@ -78,8 +79,11 @@ export function WalkthroughRemote(props: Props) {
           icon={<HistoryGlyph kind={control.kind}/>} disabled={control.disabled}
           onPress={() => { userDrove.current = true; control.onPress(); }}>{null}</Button>
       )}
+      {/* Rapid seeks can advance the script while the board is still animating
+          an earlier move. Follow the scene the renderer actually applied. */}
       <Copy small muted testID="walkthrough-move-progress">
-        {copyText('Move {v0} of {v1}', {v0: props.moveCount, v1: props.totalMoves})}
+        {props.paintedMove != null && props.paintedMove > 0
+          ? copyText('Move {v0} of {v1}', {v0: props.paintedMove, v1: props.totalMoves}) : ''}
       </Copy>
       {/* Wrap the speed choices together when the history row is full. */}
       <Row style={{marginStart: 'auto'}}>

@@ -906,12 +906,15 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
   // Watch the transition itself: waiting for the final board and caption
   // independently would miss a caption that was visible over the old board.
   const skipTransition=await page.getByTestId('walkthrough').evaluateHandle((root,finalCaption)=>{
-    const early: {caption:boolean; progress:boolean; marks:number}[]=[];
+    const early: {caption:boolean; progress:boolean; move:number; marks:number}[]=[];
     const observer=new MutationObserver(()=>{
       const caption=root.querySelector('[data-testid="walkthrough-text"]')?.textContent===finalCaption;
       const progress=root.querySelector('[data-testid="walkthrough-position"]')?.textContent==='Step 5 of 6';
       const marks=root.querySelectorAll('[data-testid="walkthrough-stage"] g[aria-label="X"],[data-testid="walkthrough-stage"] g[aria-label="O"]').length;
-      if((caption||progress)&&marks!==6)early.push({caption,progress,marks});
+      // Fast navigation can request the next move before it appears on the board.
+      const counter=root.querySelector('[data-testid="walkthrough-move-progress"]')?.textContent;
+      const move=Number(counter?.match(/^Move (\d+) of 7$/)?.[1]??0);
+      if(move>marks||((caption||progress)&&marks!==6))early.push({caption,progress,move,marks});
     });
     observer.observe(root,{subtree:true,childList:true,characterData:true,attributes:true});
     return {finish:()=>{observer.disconnect();return early;}};

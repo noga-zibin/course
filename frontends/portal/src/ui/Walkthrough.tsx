@@ -156,7 +156,7 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
   const skipAheadIndex = current?.skipAheadIndex;
   const navigationControls = range && current
     ? <WalkthroughRemote key={range.start} {...range} index={current.index}
-        moveCount={current.moveCount} totalMoves={current.totalMoves}
+        moveCount={current.moveCount} paintedMove={paintedMove} totalMoves={current.totalMoves}
         autoplay={autoplay.current} speed={speed} onSpeedChange={setSpeed}
         skipIndex={machine.nextCaptionIndex(current.index)}
         onSkip={() => skipTo(machine.nextCaptionIndex(current.index))}
