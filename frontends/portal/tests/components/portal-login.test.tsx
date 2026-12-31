@@ -57,7 +57,7 @@ const state = {
 };
 
 test('the public homepage restores saved sessions and yields to legacy links', async () => {
-  const home = {hidden: true};
+  const home = {hidden: true, querySelector: () => null};
   const location = new URL('https://local.test/?campaign=welcome');
   const bootstrap = jest.fn<ReturnType<typeof usePortal>['actions']['bootstrap']>(async () => {});
   const actions = {...state.actions, bootstrap};
@@ -88,6 +88,50 @@ test('the public homepage restores saved sessions and yields to legacy links', a
   expect(home.hidden).toBe(true);
   expect(listeners.size).toBe(0);
   expect(bootstrap).toHaveBeenCalledTimes(1);
+});
+
+test('Open BuildPlay reuses the homepage app and supports browser history', async () => {
+  const location = new URL('https://local.test/?lang=en');
+  const original = location.href;
+  let click: ((event: MouseEvent) => void) | undefined;
+  const play = {
+    addEventListener: (_: string, handler: typeof click) => {click=handler;},
+    removeEventListener: () => {click=undefined;},
+  };
+  const home = {hidden: false, querySelector: () => play};
+  const listeners = new Map<string, () => void>();
+  const browser = {
+    location, document: {title: 'Public homepage', getElementById: () => home},
+    history: {pushState: jest.fn((_: null, _title: string, path: string) => {location.href=new URL(path,location).href;})},
+    addEventListener: (type: string, listener: () => void) => listeners.set(type, listener),
+    removeEventListener: (type: string) => listeners.delete(type),
+  };
+  const portal = {...state, ready: true} as unknown as ReturnType<typeof usePortal>;
+  function Launch() {
+    usePublicHome(browser as unknown as Window, true, portal);
+    return null;
+  }
+  await render(<Launch/>);
+  const preventDefault=jest.fn();
+  const event={button:0,preventDefault};
+  click!({...event,ctrlKey:true} as unknown as MouseEvent);
+  expect(preventDefault).not.toHaveBeenCalled();
+  expect(browser.history.pushState).not.toHaveBeenCalled();
+  await act(async () => {click!(event as unknown as MouseEvent);});
+  expect(preventDefault).toHaveBeenCalledTimes(1);
+  expect(location.href).toBe('https://local.test/portal');
+  expect(home.hidden).toBe(true);
+  expect(browser.document.title).toBe('BuildPlay');
+  const traverse=async (href:string) => {
+    location.href=href;
+    await act(async () => {listeners.get('popstate')!();});
+  };
+  await traverse(original);
+  expect(home.hidden).toBe(false);
+  expect(browser.document.title).toBe('Public homepage');
+  await traverse('https://local.test/portal');
+  expect(home.hidden).toBe(true);
+  expect(browser.history.pushState).toHaveBeenCalledTimes(1);
 });
 
 test('a signed-out game preview replaces its daily link at the puzzle reset', async () => {

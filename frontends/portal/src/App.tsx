@@ -1111,7 +1111,14 @@ export function usePublicHome(browser:Window|null,sessionRequired:boolean,p:Retu
     gamePath ? !started&&browser.location.pathname===gamePath :
     browser.location.pathname==='/'&&playerLink(browser.location.href,browser.location.origin)?.kind==='screen'
   );
-  useLayoutEffect(()=>{if(home)home.hidden=!showHome;},[home,showHome]);
+  useLayoutEffect(()=>{
+    if(!home||!browser)return;
+    home.hidden=!showHome;
+    if(showHome||gamePath)return;
+    const title=browser.document.title;
+    browser.document.title='BuildPlay';
+    return ()=>{browser.document.title=title;};
+  },[browser,home,showHome,gamePath]);
   useEffect(()=>{
     if(!showHome || !gamePath || !p.ready || !p.network)return;
     const link=home.querySelector<HTMLAnchorElement>('[data-daily-puzzle]');
@@ -1133,20 +1140,33 @@ export function usePublicHome(browser:Window|null,sessionRequired:boolean,p:Retu
     return ()=>{active=false;clearTimeout(timer);link.hidden=true;};
   },[showHome,gamePath,home,p.ready,p.network,p.baseUrl,p.actions]);
   useEffect(()=>{
-    if(!browser||!showHome)return;
+    if(!browser||!home||!sessionRequired)return;
+    const play=!gamePath ? home.querySelector<HTMLAnchorElement>('a[href="/portal"]') : null;
+    // Keep listening for Back to the homepage while the login dialog is open.
+    if(!showHome&&!play)return;
     // The store shares this bootstrap with PortalApp when a saved login is found.
-    if(!p.ready)void p.actions.bootstrap(undefined,false,browser.location.href).catch(()=>{});
+    if(showHome&&!p.ready)void p.actions.bootstrap(undefined,false,browser.location.href).catch(()=>{});
     const navigate=()=>{
       if(gamePath&&browser.location.hash)setStarted(true);
       refreshLocation(value=>value+1);
     };
+    // Reuse the running app and its provider request. Leave modified clicks
+    // and the server-rendered link before startup to the browser.
+    const openPortal=(event:MouseEvent)=>{
+      if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+      browser.history.pushState(null,'','/portal');
+      event.preventDefault();
+      navigate();
+    };
+    if(showHome)play?.addEventListener('click',openPortal);
     browser.addEventListener('hashchange',navigate);
     browser.addEventListener('popstate',navigate);
     return()=>{
+      play?.removeEventListener('click',openPortal);
       browser.removeEventListener('hashchange',navigate);
       browser.removeEventListener('popstate',navigate);
     };
-  },[browser,gamePath,showHome,p.ready,p.actions]);
+  },[browser,home,gamePath,showHome,sessionRequired,p.ready,p.actions]);
   return showHome;
 }
 
