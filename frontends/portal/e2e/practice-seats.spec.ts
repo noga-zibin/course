@@ -326,6 +326,10 @@ test('game details show a shared player count and align play actions',async({pag
   await expect(seats).toBeInViewport({ratio:1});
   await expect(page.getByRole('button',{name:'Share link',exact:true})).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('shared-count-four-seat-lobby.png')});
+  await page.setViewportSize({width:390,height:844});
+  await expect(seats).toBeInViewport({ratio:1});
+  await expect(page.getByRole('button',{name:'Share link',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('shared-count-four-seat-phone-lobby.png')});
 
   // Reopen the same invite after seats have been assigned. The host occupies
   // seat three while the first player opens the game.
@@ -341,9 +345,8 @@ test('game details show a shared player count and align play actions',async({pag
   }
   Object.assign(table,{status:'ongoing',players,turn_of_player_indices:[0],
     state:{turn:0,winner:-1,done:false,private_for:host.id}});
-  await page.setViewportSize({width:390,height:844});
-  await page.goto(`/portal#match=${id}`);
-  await expect(page.getByText('Your seat 3',{exact:true})).toBeVisible();
+  await page.goto(`/portal#match=${id}`).then(()=>expect(page.getByText('Your seat 3',{exact:true})).toBeVisible());
+  await expect(page.getByText(`Hand belongs to ${host.id}`,{exact:true})).toBeInViewport({ratio:1});
   const status=page.getByTestId('history-status');
   await expect(status).toHaveText('Waiting for Player 1 · You (Player 3)');
   await expect(status).toBeInViewport({ratio:1});
@@ -934,6 +937,9 @@ test('shared-device handoffs distinguish equal names without changing the saved 
   await expect(names.last()).toBeFocused();
   await names.first().fill('Sam');
   await names.last().fill('Sam');
+  await expect(names.first()).toHaveValue('Sam');
+  await expect(names.last()).toHaveValue('Sam');
+  await page.screenshot({path:info.outputPath('same-name-setup.png')});
   await confirmPassAndPlay(page);
   await expect(page).toHaveURL(/#match=local-/);
   const id=new URLSearchParams(new URL(page.url()).hash.slice(1)).get('match')!;
@@ -948,8 +954,10 @@ test('shared-device handoffs distinguish equal names without changing the saved 
     await expect(ready).toBeInViewport({ratio:1});
     const shot=`same-name-handoff-${number}.png`;
     await info.attach(shot,{body:await page.screenshot({path:info.outputPath(shot)}),contentType:'image/png'});
-    await ready.click();
-    await expect(page.getByText(`Your seat ${number}`,{exact:true})).toBeVisible();
+    await ready.click().then(()=>expect(page.getByText(`Your seat ${number}`,{exact:true})).toBeVisible());
+    await expect(page.getByText(`Hand belongs to local-player-${number-1}`,{exact:true})).toBeInViewport({ratio:1});
+    await expect(page.getByText(`Painted move ${number-1}`,{exact:true})).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath(`same-name-seat-${number}.png`)});
     if(number===1)await page.getByRole('button',{name:'Advance',exact:true}).click();
   }
   await expect.poll(()=>savedMatch(page,id)).toMatchObject({players:[{name:'Sam'},{name:'Sam'}]});
