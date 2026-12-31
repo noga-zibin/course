@@ -1,6 +1,7 @@
 """Rotation in both directions, flipping and target placement previews."""
 
 import subprocess
+import sys
 
 import pytest
 
@@ -153,6 +154,21 @@ def test_publisher_cannot_play_hidden_pieces(event_type, hidden):
             scene_event(logic, message, frame, {"place": "place"}, budget=10)
     else:
         assert scene_event(logic, message, frame, {"place": "place"})["make_move"] == {"place": "place"}
+
+
+def test_planner_does_not_inherit_the_service_environment_on_macos(monkeypatch):
+    logic = DeclarativeLogic(spec(PLACING + "\nfunction planUiEvents(){return null;}"))
+    clean_environments = []
+
+    def run(command, **kwargs):
+        assert command[-1] == "--plan"
+        clean_environments.append(kwargs.get("env") == {})
+        return subprocess.CompletedProcess(command, 0, stdout=b'"null"')
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(subprocess, "run", run)
+    assert logic.plan_events({}, state_changed(), None) is None
+    assert clean_environments == [True]
 
 
 @pytest.mark.parametrize("error", [

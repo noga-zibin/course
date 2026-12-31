@@ -25,7 +25,7 @@ def _run_worker(payload, seconds, memory_bytes, stack_bytes, *flags):
         [sys.executable, "-I", "-B", str(Path(__file__).resolve()),
          str(seconds), str(memory_bytes), str(stack_bytes), *flags],
         input=payload, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=3, check=True,
-        env={} if sys.platform == "linux" else None, **sandbox,
+        env={}, **sandbox,
     )
     return json.loads(process.stdout)
 
