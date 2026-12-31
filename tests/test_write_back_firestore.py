@@ -15,7 +15,7 @@ from google.cloud.firestore_v1.base_query import FieldFilter
 from google.cloud.firestore_v1.query import Query
 
 from game_platform.query_store import QueryStore, key
-from game_platform.service import ConflictError
+from game_platform.service import ConflictError, NoDailyChallenge
 from game_platform.tests.fake_firestore import FakeClient
 from game_platform.write_back_firestore import WriteBackFirestore
 
@@ -227,6 +227,13 @@ def test_concurrent_daily_challenge_reads_return_the_same_committed_seed(ram_sto
     try:
         users = [api.new_user(f"Player {i}") for i in range(4)]
         game = api.new_game(owner=users[0])
+        store.clear_cache()
+        assert game in store.game_catalog().games
+
+        def unexpected_scan():
+            pytest.fail("each rollover reader must reuse the warm game headers")
+
+        monkeypatch.setattr(store, "list_games_without_code", unexpected_scan)
         staged = Barrier(len(users))
         put_day = store.put_daily_seed_day
 
@@ -245,6 +252,31 @@ def test_concurrent_daily_challenge_reads_return_the_same_committed_seed(ram_sto
         }
     finally:
         platform.close_workers()
+        api.client.close()
+
+
+def test_daily_challenge_rechecks_visibility_after_shortlisting(ram_store):
+    from game_platform.tests.helpers import Api
+
+    store, _, remote = ram_store
+    remote.allow_commit.set()
+    api = Api(store=store)
+    try:
+        owner = api.new_user("Player")
+        game = api.new_game(owner=owner)
+        store.clear_cache()
+        assert [g.id for g in store.daily_seed_game_headers()] == [game]
+        store.game_catalog()
+        headers = store.daily_seed_game_headers()
+        assert [g.id for g in headers] == [game]
+        store.set_game_published(game, False)
+        assert not store.daily_seed_game_headers()
+        # Simulate an unpublish between the shortlist and the transaction's read.
+        with patch.object(store, "daily_seed_game_headers", return_value=headers):
+            with pytest.raises(NoDailyChallenge):
+                api.platform.daily_seed_today(caller_id=owner)
+        assert not store.list_daily_seed_days()
+    finally:
         api.client.close()
 
 

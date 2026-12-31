@@ -2370,6 +2370,16 @@ class QueryStore:
             filters.append(("published", "==", True))
         return self._list_all("games", filters, detail=False)
 
+    def daily_seed_game_headers(self) -> list[Game]:
+        """Shortlist candidates only. The caller rereads each pick transactionally."""
+        # The RAM writer tracks every committed publication. Avoid decoding
+        # the entire games collection in each competing rollover transaction.
+        if getattr(self.client, "ram_first", False):
+            with self._game_catalog_lock:
+                if self._builder_games is not None:
+                    return list(self.builder_games().values())
+        return self.list_games_without_code()
+
     def game_catalog(self):
         """Shared carousel data; serve stale after three minutes while refreshing.
 

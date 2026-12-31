@@ -3596,24 +3596,21 @@ class GamePlatform:
         today = daily_seed.day_of(self._clock())
         return daily_seed.day_string(today), today
 
+    @staticmethod
+    def _daily_seed_eligible(game: Game) -> bool:
+        return (
+            game.published
+            and not game.deleted
+            and game.is_declarative
+            and game.rules.supports_match_kind("computer")
+            and any(count >= 2 for count in game.rules.allowed_player_counts)
+        )
+
     def _daily_seed_eligible_games(self) -> list[Game]:
-        """Published declarative games a computer match can be played in:
-        every declarative game has a computer move (the runtime falls back
-        to randomMove), so eligibility is a published game with server
-        code and a player count of at least two."""
-        # The query store keeps code in separate chunks. Load it only
-        # for shortlisted candidates, never the entire catalog.
-        read = getattr(self._store, "list_games_without_code", self._store.list_games)
+        # Only shortlisted candidates need their code and full rules loaded.
+        read = getattr(self._store, "daily_seed_game_headers", self._store.list_games)
         return sorted(
-            (
-                game
-                for game in read()
-                if game.published
-                and not game.deleted
-                and game.is_declarative
-                and game.rules.supports_match_kind("computer")
-                and any(count >= 2 for count in game.rules.allowed_player_counts)
-            ),
+            (game for game in read() if self._daily_seed_eligible(game)),
             key=lambda game: game.id,
         )
 
@@ -3676,7 +3673,8 @@ class GamePlatform:
             for index in range(len(candidates)):
                 candidate = candidates[(seed + index) % len(candidates)]
                 full = self._store.get_game(candidate.id)
-                if full and full.server_code:
+                # A publication can change after the in-memory shortlist was built.
+                if full and full.server_code and self._daily_seed_eligible(full):
                     sample.append(full)
                     if len(sample) == 6:
                         break
