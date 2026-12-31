@@ -19,6 +19,7 @@ from game_platform.game_codes import GAME_CODE_PATTERN, MAX_GAME_CODE_LENGTH
 from game_platform.i18n import LOCALE_CODES as LANGUAGES
 from game_platform.game_logic import GameLogicError
 from game_platform.public_game_state import verify_public_view
+from game_platform import puzzle_submission, puzzle_library
 from game_platform.match_display import MatchDisplay
 from game_platform.models import GameRules, MatchKind, without_game_credentials
 from game_platform.request_limits import acquire_game_validation
@@ -157,6 +158,10 @@ class GameImport(BaseModel):
     ui_instructions: str = Field(min_length=1, max_length=20000)
     tutorial: dict
     walkthrough: Walkthrough
+    puzzles: list[puzzle_submission.PuzzleEntry] | None = Field(
+        default=None, min_length=puzzle_library.SIZE, max_length=puzzle_library.SIZE,
+        exclude_if=lambda value: value is None,
+        description="Submit 30 distinct puzzles when defining game.puzzleGoal. Omit for automatic endgames.")
     images: list[dict] = Field(min_length=4, max_length=6)
     unit_tests: dict
     # The game's texts translated into every language but the one it is written in:
@@ -318,7 +323,7 @@ def merge_update(game, patch, *, preserve_translations=False):
         unit_tests=package.get('unit_tests', {}),
         translations={locale: GameTranslation.model_construct(**item)
                       for locale, item in translations.items() if locale != language},
-        game_id=game.id,
+        game_id=game.id, puzzles=None,
     )
     supplied = patch.model_dump(exclude_unset=True)
     if 'match_display' in supplied and patch.match_display is not None:
@@ -346,6 +351,8 @@ def merge_update(game, patch, *, preserve_translations=False):
         values['pass_and_play_handoff'] = None
     if 'translations' in supplied:
         values['translations'] = patch.translations
+    if 'puzzles' in supplied:
+        values['puzzles'] = patch.puzzles
     if 'walkthrough' in supplied:
         values['walkthrough'] = patch.walkthrough
     if values["match_display"] is not None:
@@ -611,6 +618,12 @@ def prepare(body, *, changed_fields=None, build_regressions=None):
         if problems:
             raise InvalidRequestError(
                 'Walkthrough validation failed:\n' + '\n'.join(problems))
+    # Positions are bound to the final game ID and version only at commit.
+    # They never become part of the public game or client bundle.
+    if body.puzzles or ((creating and not body.game_id) or (not creating and 'server_code' in changed)):
+        positions = puzzle_submission.prepare(body)
+        if positions:
+            package['_puzzles'] = positions
     # No approval digests, build status or publication claims are trusted.
     return package
 
@@ -666,10 +679,20 @@ def game_edit_target(platform, game_id):
     return target
 
 
+def _publish(platform, package, positions, **fields):
+    with platform._lock:
+        game = platform.import_agent_game(import_package=package, **fields)
+        if positions:
+            puzzle_library.publish_submission(platform, game, positions)
+        return GameOut.of(game)
+
+
 def publish_new_game(platform, body, package=None):
     if package is None:
         package = verify_submission(body)
-    game = platform.import_agent_game(
+    package = dict(package)
+    positions = package.pop('_puzzles', None)
+    return _publish(platform, package, positions,
         name=body.name, game_code=body.game_code,
         description=body.description, rules=body.game_rules(),
         alternative_names=tuple(body.alternative_names),
@@ -680,8 +703,7 @@ def publish_new_game(platform, body, package=None):
         all_state_public=body.all_state_public,
         pass_and_play_handoff=body.pass_and_play_handoff,
         code=body.client_code, server_code=body.server_code,
-        game_schemas=body.game_schemas(), import_package=package)
-    return GameOut.of(game)
+        game_schemas=body.game_schemas())
 
 
 def publish_game_update(platform, target, body, changed, verified):
@@ -715,7 +737,7 @@ def publish_game_update(platform, target, body, changed, verified):
             raise HTTPException(422, 'Stored game package exceeds 900000 bytes; reduce code or schemas')
     # Authored translations stay inside the capability-protected package.
     # Global reviewed translation memory belongs to administrators.
-    game = platform.import_agent_game(
+    return _publish(platform, package, (verified or {}).get('_puzzles'),
         name=body.name, description=body.description,
         alternative_names=tuple(body.alternative_names),
         hidden_alternative_names=tuple(body.hidden_alternative_names),
@@ -725,9 +747,7 @@ def publish_game_update(platform, target, body, changed, verified):
         all_state_public=body.all_state_public,
         pass_and_play_handoff=body.pass_and_play_handoff,
         rules=body.game_rules(), code=body.client_code, server_code=body.server_code,
-        game_schemas=schemas, import_package=package, existing_game_id=game_id,
-        _expected_game=target)
-    return GameOut.of(game)
+        game_schemas=schemas, existing_game_id=game_id, _expected_game=target)
 
 
 def make_router(platform_dependency, require_local):
@@ -915,6 +935,8 @@ if __name__ == '__main__':
             values = submission['body']
             values['translations'] = {locale: GameTranslation.model_construct(**item)
                                       for locale, item in values['translations'].items()}
+            if values.get('puzzles') is not None:
+                values['puzzles'] = [puzzle_submission.PuzzleEntry.model_validate(p) for p in values['puzzles']]
             if values.get('walkthrough') is not None:
                 values['walkthrough'] = Walkthrough.model_validate(values['walkthrough'])
             prepared = prepare(GameImport.model_construct(**values),

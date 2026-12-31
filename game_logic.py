@@ -57,6 +57,7 @@ GAME_FUNCTIONS = (
     "computerMove",
     "randomMove",
     "viewFor",
+    "puzzleGoal",
     "playerJoined",
     "playerLeft",
 )
@@ -833,7 +834,7 @@ class GameLogic:
         with self._lock:
             try:
                 context = self._new_context()
-                context.set_time_limit(0.28)
+                context.set_time_limit(0.8 if payload["p"].get("goal") else 0.28)
                 raw = context.eval(script)(json.dumps(payload, allow_nan=False))
                 if not isinstance(raw, str) or len(raw) > 512_000:
                     return None
@@ -1138,7 +1139,7 @@ class GameLogic:
     def _validate_inputs(
         self, function: str, args: tuple[Any, ...], ctx: dict[str, Any]
     ) -> None:
-        expected_args = 0 if function == "newMatch" else 3 if function == "applyMove" else 2
+        expected_args = 0 if function == "newMatch" else 3 if function in ("applyMove", "puzzleGoal") else 2
         if len(args) != expected_args:
             raise GameLogicError(
                 f"game.{function} expected {expected_args} arguments, got {len(args)}"
@@ -1244,6 +1245,10 @@ class GameLogic:
         turn is null or a non-empty set of current players, payouts go only
         to humans and — when the match ends — add up to the pot, and a
         leaver's payout is within the pot. Violations are game bugs."""
+        if function == "puzzleGoal":
+            if type(result) is not bool:
+                raise GameLogicError("game.puzzleGoal must return a boolean")
+            return
         if not isinstance(result, dict):
             if function in ("computerMove", "randomMove", "viewFor"):
                 return

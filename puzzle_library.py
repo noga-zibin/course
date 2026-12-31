@@ -235,15 +235,10 @@ def publish(platform: GamePlatform, game: Game, batch: int, entries: list[Row]) 
     """Prove every submitted position before making the edition visible."""
     if len(entries) != SIZE or not 1 <= batch <= 1_000_000 or game.deleted:
         raise InvalidRequestError("Expected a complete puzzle edition")
-    today = daily_seed.day_of(platform.now())
-    cards, records, positions = [], [], []
+    positions = []
     fingerprints: set[str] = set()
     titles: set[str] = set()
-    total = 0
     for i, entry in enumerate(entries):
-        source = FIRST + SIZE * (batch - 1) + i
-        day = (today - dt.timedelta(days=i + 1)).isoformat()
-        path = f"/puzzle/{game.id}/{game.version}/{day}/{source}"
         try:
             p, line, title = entry["puzzle"], entry["solution"], entry["title"].strip()
             replies = p["replies"]
@@ -262,39 +257,67 @@ def publish(platform: GamePlatform, game: Game, batch: int, entries: list[Row]) 
                 raise ValueError
             fingerprints.add(key)
             titles.add(title.casefold())
-            card = dict(game_id=game.id, game_name=game.name, title=title, date=day, limit=p["limit"],
-                        path=path, reset_at=daily_seed.reset_at(today.isoformat()))
-            content = {k: p[k] for k in ("version", "seat", "players", "state", "view", "turn", "index",
-                                         "seed", "vary", "project", "replies", "bot")}
-            raw = json.dumps(dict(content, **card, _line=line), allow_nan=False).encode()
+            content = {k: p[k] for k in ("seat", "players", "state", "view", "turn", "index",
+                                         "seed", "vary", "project", "replies", "bot", "limit")}
+            if "goal" in p:
+                from game_platform.puzzle_submission import Goal
+                content["goal"] = Goal.model_validate(p["goal"]).model_dump()
+            raw = json.dumps(dict(content, title=title, _line=line), allow_nan=False).encode()
             if len(raw) > 512_000:
                 raise ValueError
         except (ValueError, TypeError, IndexError, AttributeError, KeyError) as error:
             raise InvalidRequestError(f"Invalid puzzle at index {i}") from error
         positions.append(json.loads(raw))
-        cards.append(card)
     proofs = _verify(game, positions)
     for i, (position, proof) in enumerate(zip(positions, proofs, strict=True)):
         if not proof:
             raise InvalidRequestError(f"No forced win at index {i}")
         position.update(proof)
-        cards[i]["limit"] = proof["limit"]
+    digest = hashlib.sha256(json.dumps(entries, sort_keys=True).encode()).hexdigest()
+    return _save_edition(platform, game, batch, positions, digest)
+
+
+def publish_submission(platform: GamePlatform, game: Game, positions: list[Row]) -> None:
+    """Called inside game publication with positions prepared by the import worker."""
+    book = _book(platform, game.id)
+    digest = hashlib.sha256(json.dumps([game.version, positions], sort_keys=True).encode()).hexdigest()
+    if book.get("digest") == digest:
+        return
+    _save_edition(platform, game, book["batch"] + 1, positions, digest, submitted=True)
+
+
+def _save_edition(platform: GamePlatform, game: Game, batch: int, positions: list[Row],
+                  digest: str, *, submitted: bool = False) -> Row:
+    if len(positions) != SIZE or not 1 <= batch <= 1_000_000:
+        raise InvalidRequestError("Expected a complete puzzle edition")
+    today = daily_seed.day_of(platform.now())
+    cards, records = [], []
+    fingerprints = {fingerprint(p["view"]) for p in positions}
+    total = 0
+    for i, puzzle in enumerate(positions):
         source = FIRST + SIZE * (batch - 1) + i
+        day = (today - dt.timedelta(days=i + 1)).isoformat()
+        card = dict(game_id=game.id, game_name=game.name, title=puzzle["title"], date=day,
+                    limit=puzzle["limit"], path=f"/puzzle/{game.id}/{game.version}/{day}/{source}",
+                    reset_at=daily_seed.reset_at(today.isoformat()))
+        if "goal" in puzzle:
+            card["goal"] = {"text": puzzle["goal"]["text"]}
+        cards.append(card)
+        position = {**card, **puzzle, "version": game.version}
         encoded = base64.b64encode(zlib.compress(json.dumps(position).encode())).decode()
         total += len(encoded)
         records.append((f"{game.id}/{source}", dict(day=position["date"], version=game.version,
                                                         content=encoded, proof=puzzle_proof.REVISION)))
     if total > 6_000_000:
         raise InvalidRequestError("Puzzle edition too large")
-    digest = hashlib.sha256(json.dumps(entries, sort_keys=True).encode()).hexdigest()
 
     def commit():
         book = _book(platform, game.id)
         if book["batch"] == batch and book.get("digest") == digest:
             return {"batch": batch, "count": SIZE}
-        if book["batch"] + 1 != batch or (book["batch"] and not book["requested"]):
+        if book["batch"] + 1 != batch or (not submitted and book["batch"] and not book["requested"]):
             raise ConflictError("Puzzle edition is stale or still in use")
-        if fingerprints.intersection(book.get("fingerprints", [])):
+        if not submitted and fingerprints.intersection(book.get("fingerprints", [])):
             raise ConflictError("Previous edition contains one of these boards")
         store = platform._store
         for identity, row in records:

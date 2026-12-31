@@ -139,3 +139,26 @@ test('step across replies, redo, or replace just the continuation from an earlie
   const other=await advance(puzzle,start,call,{step:4});
   assert.deepEqual(recordFrame(puzzle,{frames,cursor:0},other),{frames:[start,other],cursor:1});
 });
+
+test('custom goals can end a live position and never wait beyond the move limit', async () => {
+  const task = {...puzzle, goal:{text:{en:'Reach seven'}, data:{target:7}}};
+  const call = async (name:string, args:unknown[], ctx:unknown) => {
+    const n = (ctx as {move_count:number}).move_count;
+    if (name === 'puzzleGoal') {
+      assert.deepEqual(args, [{n}, 'b', {target:7}]);
+      return n === 7;
+    }
+    return {state:{n:n+1}, turn:[n===5?'b':'a']};
+  };
+  const first = await advance(task, opening(task), call, {});
+  const reply = await advance(task, first, call);
+  assert.equal(reply.moves, 1);
+  const end = await advance(task, reply, call, {}, async moves=>moves.length===3);
+  assert.equal(end.result, 'won');
+  assert.deepEqual(end.turn, ['a']);
+  assert.equal((await advance(task, reply, call, {}, async()=>false)).result, 'unproven');
+  const missed = await advance(task, reply, async (name,args,ctx)=>
+    name==='puzzleGoal' ? false : call(name,args,ctx), {});
+  assert.equal(missed.result, 'missed');
+  assert.equal(missed.index, 7);
+});

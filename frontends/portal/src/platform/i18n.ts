@@ -44,6 +44,12 @@ export function moveCountLabel(count: number): string {
   return count === 1 ? copyText('1 move') : copyText('{count} moves', {count});
 }
 
+export function puzzleGoalLabel(card: Pick<import('../game/puzzle').PuzzleCard, 'goal' | 'limit'>): string {
+  if (!card.goal) return copyText('Win in {count} moves', {count: card.limit});
+  const text = card.goal.text[getLocale()] || card.goal.text.en;
+  return text + ' · ' + moveCountLabel(card.limit);
+}
+
 export function tokenCountLabel(count: number): string {
   return count === 1 ? copyText('1 token') : `${count} ${copyText('tokens')}`;
 }

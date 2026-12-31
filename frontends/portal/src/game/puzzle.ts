@@ -2,6 +2,7 @@ import type {Json, StateMessage} from './types';
 import {InvalidLocalMoveError} from './invalidLocalMove';
 
 export type PuzzleCard = {
+  goal?: {text: Record<string, string>; data?: Json};
   game_id: string; game_name: string; title?: string; date: string; limit: number; path: string; reset_at: string;
 };
 type Position = {state: Json; view: Json; index: number; turn: string[] | null};
@@ -93,21 +94,24 @@ export async function advance(puzzle: Puzzle, current: Attempt, call: Rules, mov
   }
   const next = response as {state: Json; turn: string[] | null; outcome?: {kind:string; winner_ids?:string[]}};
   const moves = current.moves + Number(actor === me);
-  const finishedAhead = !next.turn && next.outcome?.kind === 'win' && next.outcome.winner_ids?.length === 1
-    && next.outcome.winner_ids[0] === me;
-  const won = finishedAhead && await verify?.(transcript);
+  const reached = puzzle.goal
+    ? await call('puzzleGoal', [next.state, me, puzzle.goal.data], {...ctx, move_count:index + 1}, seed)
+    : !next.turn && next.outcome?.kind === 'win' && next.outcome.winner_ids?.length === 1
+      && next.outcome.winner_ids[0] === me;
+  if (typeof reached !== 'boolean') throw new Error('Invalid puzzle goal result');
+  const won = reached && await verify?.(transcript);
   const exhausted = moves >= puzzle.limit;
   const capped = index + 1 - puzzle.index >= 32;
   // Some games settle the score only after a final round. Resolve that
   // round as part of the last decision. A bonus turn can shift the final
   // reply off its recorded index, so use the usual bot fallback in that case.
   const finalIndex = puzzle.index + puzzle.limit + Object.keys(replies).length - 1;
-  const settling = exhausted && !capped && next.turn && next.turn[0] !== me && replies[finalIndex];
+  const settling = !puzzle.goal && exhausted && !capped && next.turn && next.turn[0] !== me && replies[finalIndex];
   const view = puzzle.project
     ? await call('viewFor', [next.state, me], {...ctx, move_count:index + 1}, seed) : next.state;
   const position: Attempt = {state: next.state, view, index:index+1, turn:next.turn, moves, transcript,
     played: move === undefined ? current.played : [...current.played, move],
-    last: players.findIndex(p => p.id === actor), result: won ? 'won' : finishedAhead ? 'unproven' :
+    last: players.findIndex(p => p.id === actor), result: won ? 'won' : reached ? 'unproven' :
       !next.turn || capped || (exhausted && !settling) ? 'missed' : null};
   return settling ? advance(puzzle, position, call, undefined, verify) : position;
 }

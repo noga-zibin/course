@@ -365,3 +365,41 @@ def test_openapi_exposes_optional_update_fields_and_resolvable_references(api):
                 check_references(item)
 
     check_references(document)
+
+
+def test_puzzle_edition_publishes_with_the_rules_and_keeps_solutions_private(api, imported_game):
+    from game_platform.i18n import LOCALE_CODES
+
+    _, game, raw, _ = imported_game
+    # Give the shared fixture distinct seeded opening views and an intermediate goal.
+    code = raw["server_code"] + """
+    game.viewFor = (state, id, ctx) => ({n: state.n, layout: ctx.random()});
+    game.puzzleGoal = (state, id, data) => state.n >= data.target;
+    """
+    contract = copy.deepcopy(raw["unit_tests"])
+    contract["view_schema"]["properties"]["layout"] = {"type": "number"}
+    changes = dict(server_code=code, unit_tests=contract)
+    step = {"add": 1}
+    goal = {"text": {lang: f"Reach two ({lang})" for lang in LOCALE_CODES}, "data": {"target": 2}}
+    entries = [dict(title=str(i), player_count=1, seed=i, limit=2, setup=[],
+                    solution=[step, step], goal=goal) for i in range(1, 31)]
+    assert patch_game(api, game, **changes).status_code == 422
+    for broken in (entries[:-1], [dict(entries[0], goal={"text": {"en": "Reach two"}}), *entries[1:]],
+                   [dict(entries[0], setup=[step]), *entries[1:]]):
+        assert patch_game(api, game, **changes, puzzles=broken).status_code == 422
+    assert api.platform.get_game(game.id).version == game.version
+    published = patch_game(api, game, **changes, puzzles=entries)
+    assert published.status_code == 200, published.text
+    assert "puzzles" not in published.json()
+    params = {"game_id": game.id}
+    cards = api.ok("GET", "/daily-puzzles/archive", params=params)["items"]
+    assert len(cards) == 30
+    card = api.ok("GET", "/daily-puzzles/today", params=params)
+    assert card == cards[0] and card["goal"] == {"text": goal["text"]}
+    path = card["path"].replace("/puzzle/", "/daily-puzzles/")
+    position = api.ok("GET", path)
+    assert position["goal"] == goal and "_line" not in position
+    assert position["version"] == published.json()["version"]
+    assert api.ok("POST", path + "/hint", json={"moves": [step]}) == {"index": 1, "move": step}
+    assert api.ok("POST", path + "/solve", json={"moves": [step, step]})
+    assert not api.ok("POST", path + "/solve", json={"moves": [step]})

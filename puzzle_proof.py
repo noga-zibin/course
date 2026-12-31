@@ -87,6 +87,15 @@ _SEARCH = r"""(input => {
     const {p, options, preferred, played} = JSON.parse(input);
     const me = p.players[p.seat].id;
     const ctx = {players:p.players, pot:0};
+    function reached(next, step) {
+        if (!p.goal) return next.turn === null && next.outcome?.kind === "win" &&
+            __schemaDeepEqual(next.outcome.winner_ids,[me]);
+        ctx.move_count = p.index + step;
+        const out = JSON.parse(__invoke("puzzleGoal",
+            JSON.stringify({args:[next.state,me,p.goal.data],ctx}),p.seed,0));
+        if (!out.ok || typeof out.result !== "boolean") throw Error("invalid puzzle goal");
+        return out.result;
+    }
     let probes = 0;
     // Reuse the same transitions across depth iterations. Key by the exact
     // path, since otherwise an identical board might have different rolls.
@@ -101,7 +110,7 @@ _SEARCH = r"""(input => {
         if (fixed && step >= played.length) return null;
         const choices = options;
         const first = choices.findIndex(m => __schemaDeepEqual(m,target));
-        let worst = null, matched = false;
+        let worst = null, submitted = null;
         for (let k = -1; k < choices.length; k++) {
             if (k === first || (k < 0 && first < 0)) continue;
             const chosen = k < 0;
@@ -116,18 +125,15 @@ _SEARCH = r"""(input => {
                 if (!out.ok && out.kind !== "invalid_move") throw Error("indeterminate move");
                 if (out.ok && (!out.result || out.result.state === undefined ||
                     !__gameSchemaIsValid("state",out.result.state))) throw Error("invalid position");
-                edge = out.ok ? {next:out.result, children:new Map()} : null;
+                edge = out.ok ? {next:out.result, done:reached(out.result,step+1), children:new Map()} : null;
                 cache.set(key,edge);
             }
             if (!edge) continue;
-            if (chosen) matched = true;
             const next = edge.next;
             let tail = null;
-            if (next.turn === null) {
-                const won = next.outcome?.kind === "win" &&
-                    __schemaDeepEqual(next.outcome.winner_ids,[me]);
-                if (won && !(fixed && chosen && step+1 !== played.length)) tail = {cost:0,line:[]};
-            } else {
+            if (edge.done) {
+                if (!(fixed && chosen && step+1 !== played.length)) tail = {cost:0,line:[]};
+            } else if (next.turn !== null && !(p.goal && mine && left === 1)) {
                 tail = search(next.state,next.turn,step+1,left-Number(mine),following && chosen,edge.children);
             }
             if (tail === null) {
@@ -136,10 +142,12 @@ _SEARCH = r"""(input => {
             }
             const line = [{actor, move}, ...tail.line], cost = tail.cost + Number(mine);
             if (mine) return {line,cost};
+            if (chosen) submitted = {line,cost};
             if (!worst || cost > worst.cost || (cost === worst.cost && line.length > worst.line.length))
                 worst = {line,cost};
         }
-        return fixed && !matched ? null : worst;
+        // Verify every defense but replay the exact submitted path.
+        return fixed ? submitted : worst;
     }
     for (let n = played ? p.limit : 1; n <= p.limit; n++) {
         const result = search(p.state,p.turn,0,n,true,root);
@@ -153,6 +161,14 @@ def prove(logic: GameLogic, schema: Any, puzzle: Row, preferred: list, played: l
     """Return only a fully explored forced win. Replay the display line in fresh VMs."""
     options = _moves(json.dumps(schema))
     me = puzzle["players"][puzzle["seat"]]["id"]
+    goal = puzzle.get("goal")
+
+    def reached(state, index):
+        return logic.call("puzzleGoal", state, me, goal["data"],
+                          ctx=dict(players=puzzle["players"], pot=0, move_count=index), seed=puzzle["seed"])
+
+    if goal and reached(puzzle["state"], puzzle["index"]):
+        return None
     if options is None:
         # An unbounded schema cannot prove even one defending turn. A solo
         # finish or an uninterrupted string of bonus moves is still provable
@@ -161,7 +177,7 @@ def prove(logic: GameLogic, schema: Any, puzzle: Row, preferred: list, played: l
         rows = [{"actor": me, "move": move} for move in moves]
     else:
         rows = logic.puzzle_search(_SEARCH, dict(p=puzzle, options=options, preferred=preferred, played=played))
-    if not rows:
+    if not rows or len(rows) > 32:
         return None
     state, turn = puzzle["state"], puzzle["turn"]
     result: Row = {}
@@ -178,13 +194,18 @@ def prove(logic: GameLogic, schema: Any, puzzle: Row, preferred: list, played: l
         result = logic.call("applyMove", state, actor, move,
                             ctx=dict(players=puzzle["players"], pot=0, move_count=index), seed=seed)
         state, turn = result["state"], result["turn"]
+        if goal:
+            last = offset + 1 == len(rows)
+            if reached(state, index + 1) != last or (not last and len(line) - len(replies) >= puzzle["limit"]):
+                return None
     outcome = result.get("outcome") or {}
     limit = len(line) - len(replies)
     # The two-decision minimum selects puzzles. A player can find a faster
     # finish than the published witness, especially for open-ended moves.
     minimum = 2 if played is None else 1
-    if (turn is not None or outcome.get("kind") != "win" or outcome.get("winner_ids") != [me]
-            or not minimum <= limit <= puzzle["limit"] <= 4):
+    if not goal and (turn is not None or outcome.get("kind") != "win" or outcome.get("winner_ids") != [me]):
+        return None
+    if not minimum <= limit <= puzzle["limit"] <= 4:
         return None
     return dict(limit=limit, replies=replies, _line=line)
 

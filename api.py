@@ -3564,7 +3564,8 @@ def puzzle_page(request: Request, platform: Platform, game_id: str, version: int
     game, puzzle = _pinned_puzzle(platform, game_id, version, day, source)
     return _portal_link_page(
         request, f"{game.name} · Daily Puzzle on BuildPlay",
-        f"Can you win in {puzzle['limit']} moves? Play the puzzle for {day}.",
+        (f"{puzzle['goal']['text']['en']} · {puzzle['limit']} moves" if puzzle.get("goal") else
+         f"Can you win in {puzzle['limit']} moves? Play the puzzle for {day}."),
         board_image_path=puzzle["path"] + "/preview.jpg", board_alt="Daily puzzle starting board",
     )
 

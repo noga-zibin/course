@@ -10,7 +10,7 @@ import {matchPlayerLabel,onlinePlayerIndex} from './core/player-label';
 import {AccountScopeChangedError,hasVerifiedPlayerLogin,visibleErrorMessage} from './core/account-scope';
 import {InviteAcceptConflict,UnrecognizedInviteAcceptConflict} from './core/api';
 import {prepareAlertSounds,playAlertSound} from './platform/alert-sound';
-import {copyText} from './platform/i18n';
+import {copyText, puzzleGoalLabel, getLocale} from './platform/i18n';
 import React, {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {ActivityIndicator, AppState, BackHandler, Linking, Platform, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {SafeAreaProvider, useSafeAreaInsets} from 'react-native-safe-area-context';
@@ -1107,6 +1107,7 @@ export function usePublicHome(browser:Window|null,sessionRequired:boolean,p:Retu
   const home=browser?.document.getElementById('buildplay-home');
   const [,refreshLocation]=useState(0);
   const gamePath=home?.dataset?.gamePath;
+  const linkLocale=getLocale();
   // The player replaces #play with the canonical game URL as it loads. Keep
   // the login dialog mounted through that change and until login completes.
   const [started,setStarted]=useState(()=>!!gamePath&&!!browser?.location.hash);
@@ -1133,7 +1134,7 @@ export function usePublicHome(browser:Window|null,sessionRequired:boolean,p:Retu
       void p.actions.request('GET',path,undefined,'inline').then(card=>{
         if(!active || !card || playerLink(card.path,p.baseUrl)?.kind!=='puzzle')return;
         link.href=card.path;
-        link.textContent=copyText('Daily Puzzle')+' · '+copyText('Win in {count} moves',{count:card.limit});
+        link.textContent=copyText('Daily Puzzle')+' · '+puzzleGoalLabel(card);
         link.hidden=false;
         const delay=Date.parse(card.reset_at)-Date.now();
         if(delay>0)timer=setTimeout(refresh,delay+1000);
@@ -1141,7 +1142,7 @@ export function usePublicHome(browser:Window|null,sessionRequired:boolean,p:Retu
     };
     refresh();
     return ()=>{active=false;clearTimeout(timer);link.hidden=true;};
-  },[showHome,gamePath,home,p.ready,p.network,p.baseUrl,p.actions]);
+  },[showHome,gamePath,home,p.ready,p.network,p.baseUrl,p.actions,linkLocale]);
   useEffect(()=>{
     if(!browser||!home||!sessionRequired)return;
     const play=!gamePath ? home.querySelector<HTMLAnchorElement>('a[href="/portal"]') : null;

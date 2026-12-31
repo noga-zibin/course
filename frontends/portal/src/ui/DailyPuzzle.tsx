@@ -1,6 +1,6 @@
 import React, {useEffect, useState} from 'react';
 import {AppState, Image, Pressable, View, useWindowDimensions} from 'react-native';
-import {copyText, gameTexts, getDirection, getLocale, moveCountLabel} from '../platform/i18n';
+import {copyText, gameTexts, getDirection, getLocale, moveCountLabel, puzzleGoalLabel as goal} from '../platform/i18n';
 import {shareInvite} from '../platform/share';
 import type {PuzzleCard, Puzzle} from '../game/puzzle';
 import {matchBoardPresentation} from '../game/matchBoardLayout';
@@ -11,10 +11,6 @@ import {useApp} from './context';
 import {usePuzzleHistory, type PuzzleDock} from './usePuzzleHistory';
 import {HistoryGlyph} from './HistoryGlyph';
 import type {Json} from '../game/types';
-
-function goal(card: PuzzleCard) {
-  return copyText('Win in {count} moves', {count: card.limit});
-}
 
 function SharePuzzle({card, solved}: {card: PuzzleCard; solved?: number}) {
   const {p, run} = useApp();
@@ -139,7 +135,7 @@ function PuzzleArchive({puzzle, close}: {puzzle:Puzzle; close:()=>void}) {
             borderRadius:10,padding:12,gap:4})}>
           <Row style={{justifyContent:'space-between'}}>
             <Copy small muted>{item.date}</Copy>
-            <Copy small style={{color:colors.accent}}>{goal(item)}</Copy>
+            <Copy small style={{color:colors.accent, flexShrink:1}}>{goal(item)}</Copy>
           </Row>
           <Copy style={{fontWeight:'700'}}>{item.title}</Copy>
         </Pressable>)}
@@ -280,7 +276,7 @@ function PuzzleBoard({puzzle, game, restart, setDock, menuOpen}: {puzzle:Puzzle;
             {width>=370 ? copyText('Hint') : null}
           </Button>}
     </View>}
-    {current.result==='unproven' && <Notice error>{copyText('That line won here. Try to force a win against every reply.')}</Notice>}
+    {current.result==='unproven' && !puzzle.goal && <Notice error>{copyText('That line won here. Try to force a win against every reply.')}</Notice>}
     {error || playbackError ? <Notice error>{error || playbackError}</Notice> : null}
     <View style={{flex:1, minHeight:0}} testID="puzzle-board" onLayout={e=>setFrameHeight(e.nativeEvent.layout.height)}>
       {frameHeight>0 && <GameRenderer identity={game} spec={game.declarative_ui} movePulse={game.match_display?.move_pulse}

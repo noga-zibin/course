@@ -428,3 +428,30 @@ def test_forced_win_covers_every_reply_with_branch_specific_moves():
     assert puzzle_proof.prove(logic, schema, puzzle, [1, 0, 0], [1, 40, 40])
     assert not puzzle_proof.prove(logic, schema, puzzle, [1, 0, 0], [1, 40, 0])
     assert not puzzle_proof.prove(logic, True, puzzle, [1, 0, 0])
+
+
+def test_custom_goal_must_be_forced_before_the_last_decision_expires():
+    from game_platform import puzzle_proof
+    from game_platform.game_logic import GameLogic
+
+    rules = """
+    const game = {
+      applyMove(s, actor, m) {
+        return {state:{n:s.n+1, blocked:s.blocked || (s.n===1 && m===1 && !s.safe), safe:s.safe},
+                turn:[actor==='a'?'b':'a']};
+      },
+      puzzleGoal(s, me, data, ctx) {return me==='a' && !s.blocked && ctx.move_count===data.target;}
+    };
+    """
+    schema = {"enum": [0, 1]}
+    logic = GameLogic(rules, game_schemas=dict(SCHEMAS, move=schema))
+    puzzle = dict(players=[dict(id=i, kind="human", active=True) for i in ("a", "b")],
+                  state={"n": 0, "safe": False}, index=0, turn=["a"], seat=0, limit=2, seed=1,
+                  vary=True, goal={"data": {"target": 3}})
+    line = [0, 0, 0]
+    assert not puzzle_proof.prove(logic, schema, puzzle, line, line)
+    puzzle["state"]["safe"] = True
+    assert puzzle_proof.prove(logic, schema, puzzle, line, [1, 1, 1])
+    for target in (0, 2, 4):
+        puzzle["goal"]["data"]["target"] = target
+        assert not puzzle_proof.prove(logic, schema, puzzle, line, line)
