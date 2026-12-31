@@ -219,6 +219,68 @@ def _edition(start: dict) -> list[dict]:
         for i in range(30)]
 
 
+def test_new_game_links_and_personalized_puzzles_before_carousel_refresh():
+    from game_platform.tests.test_carousel_cache import setup_catalog
+
+    store, api, owner, _, _, jobs = setup_catalog()
+    try:
+        snapshot = store.game_catalog()
+        game = api.create_game({"name": "Practice", "allowed_player_counts": [2],
+                                "code": "fixture", "server_code": RULES, "game_schemas": SCHEMAS}, owner)["id"]
+        api.new_match(owner=owner, game_id=game, joiners=[api.new_user("Opponent")])
+        assert api.platform.puzzle_history(owner) == {game: 1}
+        assert game not in snapshot.games
+        assert store.game_catalog() is snapshot
+        links = ("/game/practice", "/tournament/practice")
+        sitemap = api.client.get("/sitemap.xml").text
+        for link in links:
+            assert link + "</loc>" in sitemap
+            assert api.client.get(link).status_code == 200
+        assert "/game/practice" in api.client.get("/game-index").text
+        today = "/daily-puzzles/today"
+        card = api.ok("GET", today, params={"game_id": game})
+        assert card and api.ok("GET", today, as_user=owner) == card
+        assert api.client.get(card["path"]).status_code == 200
+        endpoint = card["path"].replace("/puzzle/", "/daily-puzzles/")
+        start = api.ok("GET", endpoint)
+        edition = f"/admin/puzzles/{game}/{start['version']}/1"
+        api.ok("POST", edition, json=_edition(start))
+        published = api.ok("GET", today, params={"game_id": game})
+        assert published and published != card
+        assert api.ok("GET", today, as_user=owner) == published
+        assert api.client.get(published["path"]).status_code == 200
+
+        # Playing the generated fallback while an old edition awaits review
+        # must not allow a refill to replace the restored, unplayed cards.
+        book = store.get_analytics("puzzle_books", game)
+        assert book
+        book.pop("proof")
+        store.put_analytics("puzzle_books", game, book)
+        assert api.ok("GET", today, as_user=owner) == card
+        api.ok("POST", endpoint + "/play", json={"moves": [{"step": 1}]})
+        requests = "/admin/puzzles/requests"
+        assert api.ok("GET", requests)["items"][0]["batch"] == 2
+        assert api.ok("POST", edition, params={"review": "true"}, json=[])["count"] == 30
+        assert not api.ok("GET", requests)["items"]
+        assert api.ok("GET", today, as_user=owner) == published
+        assert api.client.get(published["path"]).status_code == 200
+        assert store.game_catalog() is snapshot
+
+        api.platform.unpublish_game(game_id=game)
+        sitemap = api.client.get("/sitemap.xml").text
+        for link in links:
+            assert link not in sitemap
+            assert api.client.get(link).status_code == 404
+        assert "/game/practice" not in api.client.get("/game-index").text
+        assert api.client.get(card["path"]).status_code == 404
+        assert api.client.get(published["path"]).status_code == 404
+        assert api.ok("GET", today, as_user=owner) is None
+        assert not jobs
+    finally:
+        api.client.close()
+        store.close()
+
+
 def test_deleted_game_no_longer_advertises_its_published_puzzles(api: Api):
     owner = api.new_user("Editor")
     game = api.create_game({"name": "Practice", "allowed_player_counts": [2],
@@ -316,6 +378,21 @@ def test_editorial_archive_rotation_and_one_hint_per_decision(api: Api):
     assert api.ok("GET", archive, params={**params, "batch":"1"}) == page
     assert api.ok("GET", cards[0]["path"].replace("/puzzle/", "/daily-puzzles/"))["view"]["marker"] == 0
     assert not api.ok("GET", requests)["items"]
+
+
+def test_replay_only_puzzle_accepts_a_faster_solo_finish(api: Api):
+    # The generator sees only unit steps, but the open move schema lets the
+    # solver jump straight to the goal without giving anyone a reply.
+    game = api.create_game({"name": "Practice", "allowed_player_counts": [1], "code": "fixture",
+                            "server_code": RULES.replace("state.n % 2", "0")}, api.new_user("Solver"))["id"]
+    card = api.ok("GET", "/daily-puzzles/today", params={"game_id": game})
+    assert card["limit"] >= 2
+    endpoint = card["path"].replace("/puzzle/", "/daily-puzzles/")
+    start = api.ok("GET", endpoint)
+    finish = {"step": 9 - start["state"]["n"]}
+    assert api.ok("POST", endpoint + "/solve", json={"moves": [finish]})
+    assert not api.ok("POST", endpoint + "/solve", json={"moves": [{"step": 1}]})
+    assert not api.ok("POST", endpoint + "/solve", json={"moves": [finish, finish]})
 
 
 def test_forced_win_covers_every_reply_with_branch_specific_moves():

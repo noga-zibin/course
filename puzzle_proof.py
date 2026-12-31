@@ -180,8 +180,11 @@ def prove(logic: GameLogic, schema: Any, puzzle: Row, preferred: list, played: l
         state, turn = result["state"], result["turn"]
     outcome = result.get("outcome") or {}
     limit = len(line) - len(replies)
+    # The two-decision minimum selects puzzles. A player can find a faster
+    # finish than the published witness, especially for open-ended moves.
+    minimum = 2 if played is None else 1
     if (turn is not None or outcome.get("kind") != "win" or outcome.get("winner_ids") != [me]
-            or not 2 <= limit <= puzzle["limit"] <= 4):
+            or not minimum <= limit <= puzzle["limit"] <= 4):
         return None
     return dict(limit=limit, replies=replies, _line=line)
 

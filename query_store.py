@@ -2409,6 +2409,12 @@ class QueryStore:
         with self._game_catalog_lock:
             return self._game_catalog_cache.get_or_fetch("catalog", build)
 
+    def current_public_games(self):
+        """Include committed publications without expiring the shared carousel pages."""
+        with self._game_catalog_lock:
+            catalog = self.game_catalog()
+            return self.builder_games() if self._builder_games is not None else catalog.games
+
     def list_all_game_versions(self):
         return self._list("game_versions")
 

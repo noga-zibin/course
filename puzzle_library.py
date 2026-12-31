@@ -220,6 +220,11 @@ def review(platform: GamePlatform, game: Game, batch: int) -> Row:
         book.update(cards=cards, proof=puzzle_proof.REVISION)
         if cards and all(_slot(card) in book["used"] for card in cards):
             book.update(requested=True, requested_at=platform.now().isoformat())
+        elif cards:
+            # A generated fallback can request a refill while the legacy
+            # edition is hidden. Its restored cards must be played first.
+            book["requested"] = False
+            book.pop("requested_at", None)
         store.put_analytics("puzzle_books", game.id, book)
         return {"batch": batch, "count": len(cards)}
 

@@ -15,10 +15,10 @@ def game_path(game: Game) -> str:
     return "/game/" + quote(game.game_code or game.id, safe="")
 
 
-def sitemap(base: str, catalog: GameCatalog) -> str:
+def sitemap(base: str, games: dict[str, Game]) -> str:
     pages = ["/", "/game-index", "/support", "/terms", "/child-safety", "/privacy", "/delete-account"]
-    pages.extend(sorted(game_path(game) for game in catalog.games.values()))
-    pages.extend(sorted(path for game in catalog.games.values() if (path := public_tournament_path(game))))
+    pages.extend(sorted(game_path(game) for game in games.values()))
+    pages.extend(sorted(path for game in games.values() if (path := public_tournament_path(game))))
     urls = "".join(f"<url><loc>{escape(base + path)}</loc></url>\n" for path in pages)
     return ('<?xml version="1.0" encoding="UTF-8"?>\n'
             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + urls + '</urlset>\n')

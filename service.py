@@ -2947,6 +2947,10 @@ class GamePlatform:
         catalog.weekly_players.update(weekly_players)
         return catalog
 
+    def current_public_games(self) -> dict[str, Game]:
+        current = getattr(self._store, "current_public_games", None)
+        return current() if current is not None else self.game_catalog().games
+
     def page_game_category(self, category: str, *, limit: int, cursor: str | None,
                            catalog: GameCatalog | None = None) -> Page[Game]:
         page_size(limit)

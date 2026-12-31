@@ -842,9 +842,9 @@ def todays_puzzle(platform: Platform, caller_id: OptionalCallerId, game_id: str 
         candidates = [game_id]
     elif caller_id:
         history = platform.puzzle_history(caller_id)
-        catalog = platform.game_catalog()
+        games = platform.current_public_games()
         candidates = list(itertools.islice(
-            daily_puzzle.weighted_order({k: n for k, n in history.items() if k in catalog.games},
+            daily_puzzle.weighted_order({k: n for k, n in history.items() if k in games},
                                         caller_id, day), 3))
     else:
         return None
@@ -3393,7 +3393,7 @@ def robots(request: Request) -> Response:
 
 @debug_router.api_route("/sitemap.xml", methods=["GET", "HEAD"], include_in_schema=False)
 def sitemap(request: Request, platform: Platform) -> Response:
-    return Response(public_pages.sitemap(_site_origin(request), platform.game_catalog()),
+    return Response(public_pages.sitemap(_site_origin(request), platform.current_public_games()),
                     media_type="application/xml", headers={"Cache-Control": "no-cache"})
 
 
@@ -3496,6 +3496,10 @@ def game_page(game_id: str, request: Request, platform: Platform) -> Response:
         raise HTTPException(404, "game not found")
     catalog = platform.game_catalog()
     entry = catalog.games_by_code.get(game_id) or catalog.games.get(game_id)
+    if entry is None:
+        # A new sitemap URL can precede the next carousel refresh.
+        games = platform.current_public_games()
+        entry = games.get(game_id) or next((g for g in games.values() if g.game_code == game_id), None)
     if entry is None:
         # The offline starter works before the first match has placed it in storage.
         if game_id == BUNDLED_GAME_ID:
@@ -3735,14 +3739,14 @@ def player_information(request: Request, platform: Platform) -> HTMLResponse:
     page_title = "BuildPlay · " + i18n.translate("ui.public." + heading, locale)
     body = "".join(f"<p>{text(key)}</p>" for key in paragraphs)
     if page == "game-index":
-        catalog = platform.game_catalog()
+        games = platform.current_public_games()
         description = i18n.translate("ui.home.purpose", locale)
         if locale == "en":
             page_title = "Online Board and Card Games – Game Directory | BuildPlay"
-            description = (f"Browse {len(catalog.games)} games on BuildPlay. Find a game, read the rules, "
+            description = (f"Browse {len(games)} games on BuildPlay. Find a game, read the rules, "
                            "and play online in your browser.")
         language = "" if locale == "en" else "?lang=" + locale
-        for game in sorted(catalog.games.values(), key=lambda item: item.name.casefold()):
+        for game in sorted(games.values(), key=lambda item: item.name.casefold()):
             link = html.escape(base + public_pages.game_path(game) + language)
             body += (f'<article dir="auto"><h2><a href="{link}">{html.escape(game.name)}</a></h2>'
                      f'<p>{html.escape(public_game_text(game, game.description))}</p><small>v{game.version}</small></article>')
