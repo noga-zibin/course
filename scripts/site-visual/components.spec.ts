@@ -42,15 +42,34 @@ for(const [state,text] of Object.entries({
 }
 
 for(const state of ['boards','invalid','visitors','ranked','unranked']){
-  test('shared rendering · '+state,async({page,baseURL})=>{
+  test('shared rendering · '+state,async({page,baseURL},info)=>{
     if(!baseURL||new URL(baseURL).hostname!=='127.0.0.1')throw Error('Requires disposable server');
-    await page.goto('/portal?visual-case='+state);
     const panel=page.getByTestId('visual-case');
+    if(state==='boards'){
+      // The spinner can disappear between collecting controls and taking
+      // their screenshot. Keep it mounted until both have been recorded.
+      let release!:()=>void;
+      let held=false;
+      const ready=new Promise<void>(resolve=>{release=resolve;});
+      await page.exposeFunction('__bpHoldFirstScene',()=>{held=true;return ready;});
+      const loading=panel.getByRole('progressbar',{name:'Loading game board',exact:true});
+      try{
+        await page.goto('/portal?visual-case=boards').then(()=>expect.poll(()=>held).toBe(true));
+        await expect(loading).toBeVisible();
+        await expect(loading).toBeInViewport({ratio:1});
+        await page.screenshot({path:info.outputPath('board-loading.png')});
+      }finally{release();}
+      await expect(loading).toHaveCount(0);
+    }else{
+      await page.goto('/portal?visual-case='+state);
+    }
     if(state==='invalid'){
       await expect(panel.getByRole('alert')).toBeVisible();
     }else if(state==='boards'){
       await expect(panel.locator('svg polyline').first()).toBeVisible();
       await expect(panel.locator('svg polygon').first()).toBeVisible();
+      await expect(panel.getByText('Next',{exact:true})).toBeVisible();
+      await page.screenshot({path:info.outputPath('board-ready.png')});
       await panel.locator('svg').first().hover();
       const destination=panel.getByText('Next',{exact:true});
       await expect(destination).toBeVisible();

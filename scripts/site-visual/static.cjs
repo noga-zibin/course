@@ -12,6 +12,16 @@ const draw='Math.random() * candidates.length';
 if(source.split(draw).length!==2)throw Error('Account picture sampler changed');
 fs.writeFileSync(picker,source.replace(draw,'0.5 * candidates.length'.padEnd(draw.length)));
 
+// Only the boards component test provides this binding. Hold the first
+// scene after worker execution, outside its startup and execution budgets.
+// Keep the source line numbers used by the coverage links.
+const preparation='frontends/portal/src/game/preparePresentationResponse.ts';
+const webSource=fs.readFileSync(preparation,'utf8');
+const decode='const result = decodeResult(text);';
+if(webSource.split(decode).length!==2)throw Error('Board preparation changed');
+fs.writeFileSync(preparation,webSource.replace(decode,
+  'if(globalThis.__bpHoldFirstScene)await globalThis.__bpHoldFirstScene(); '+decode));
+
 // The build serializes the HTTP classifier into worker.js. That worker has
 // no access to the page's Istanbul counters. Give the generator the original
 // module while keeping the shared script instrumented for all page clients.
