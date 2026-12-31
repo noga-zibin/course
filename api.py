@@ -41,7 +41,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, StrictBool, TypeAd
 from game_platform.invariants import InvariantRequest, InvariantReport, check_invariants
 from game_platform.game_codes import is_valid_game_code
 from game_platform import i18n, match_board_preview, observability, portal_analytics, ratings, refresh_versions
-from game_platform import public_pages, web_funnel
+from game_platform import ad_measurement, public_pages, web_funnel
 from game_platform.resource_events import limit_hit
 from game_platform.request_limits import GameValidationRate, RequestLimits
 from game_platform.cosmetics import public_appearance
@@ -705,6 +705,39 @@ def website_visit(request: Request, platform: Platform,
     with platform._lock:
         web_funnel.visit(platform._store, x_visitor_id, x_web_visit_source, platform.now())
     return Response(status_code=HTTPStatus.NO_CONTENT, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/analytics/ad-measurement", status_code=204, include_in_schema=False)
+def ad_measurement_choice(request: Request, platform: Platform) -> Response:
+    headers = request.headers
+    choice = headers.get("x-ad-choice")
+    if headers.get("sec-fetch-site") != "same-origin" or choice not in ("allow", "withdraw"):
+        raise HTTPException(403, "Invalid measurement request")
+    if choice == "allow" and headers.get("sec-gpc") == "1":
+        raise HTTPException(403, "Privacy signal enabled")
+    with platform._lock:
+        accepted = ad_measurement.choice(
+            platform._store, headers.get("x-visitor-id"), platform.now(), grant=choice == "allow",
+            campaign=headers.get("x-campaign-code", ""), kind=headers.get("x-ad-kind", ""),
+            click=headers.get("x-ad-click", ""))
+    if not accepted:
+        raise HTTPException(400, "Measurement unavailable")
+    return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/admin/ad-measurement/pending", include_in_schema=False)
+def pending_ad_measurement(platform: Platform, automation: AdminAutomation, cursor: str | None = None):
+    with platform._lock:
+        batch = ad_measurement.pending(platform._store, platform.now(), cursor)
+    return JSONResponse(batch, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/admin/ad-measurement/ack", status_code=204, include_in_schema=False)
+def ack_ad_measurement(platform: Platform, automation: AdminAutomation, request: Request) -> Response:
+    with platform._lock:
+        ad_measurement.acknowledge(platform._store, request.headers["x-ad-receipt"],
+                                   request.headers["x-ad-transaction"])
+    return Response(status_code=204)
 
 
 # The caller's own data. Declared before /users/{user_id} so "me" isn't taken for an id.

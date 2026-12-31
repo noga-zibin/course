@@ -30,7 +30,7 @@ def visit(store, visitor_id, source, at):
         store.put_analytics(COLLECTION, identity, _new_visit(source, at.timestamp()))
 
 
-def signup(store, visitor_id, source, at):
+def signup(store, visitor_id, source, at, *, user_id=None, campaign=None):
     identity = _identity(visitor_id)
     if not identity:
         return False
@@ -41,6 +41,12 @@ def signup(store, visitor_id, source, at):
         row = _new_visit(source, moment)
     if row is None or "signed_up" in row or not 0 <= moment - row["first_seen"] < WINDOW_SECONDS:
         return False
+    if row.get("ad_pending"):
+        if user_id and campaign == row["ad_click"]["campaign"] and row["source"] == "google_ads":
+            row["ad_host"] = user_id
+        else:
+            row.pop("ad_click", None)
+            row.pop("ad_pending", None)
     store.put_analytics(COLLECTION, identity, {**row, "signed_up": moment})
     return True
 

@@ -1159,7 +1159,8 @@ class GamePlatform:
                 user, invite_token=invite_token, invite_match_id=invite_match_id, invite_user_code=invite_user_code, signup=True, visitor_id=visitor_id)
             user = self._accept_chat_invite_on_login(user, invite_user_code)
             website_visitor = web_funnel.signup(
-                self._store, visitor_id, getattr(portal_analytics.request_state.get(), "web_visit_source", None), now)
+                self._store, visitor_id, getattr(portal_analytics.request_state.get(), "web_visit_source", None), now,
+                user_id=user.id, campaign=campaign_code)
             conversion_funnel.record_event(self._store, "account_created", at=now,
                 identity="signup:" + user.id, user_id=user.id, visitor_id=visitor_id,
                 invite_source=user.invite_source, match_id=user.invited_via_match_id, owner_user_id=user.invited_by_user_id,

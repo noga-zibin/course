@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {rememberUrlAttribution,newAccountAttribution,readCampaignCode,forgetMatchAttribution,INVITE_KEY,MATCH_KEY,CAMPAIGN_KEY} from '../src/core/attribution';
 import {PortalApi} from '../src/core/api';
-import {websiteSource} from '../src/core/web-acquisition';
+import {adClick,websiteSource} from '../src/core/web-acquisition';
 function memory(){const values=new Map<string,string>();return {values,async getItem(key:string){return values.get(key)??null;},async setItem(key:string,value:string){values.set(key,value);},async removeItem(key:string){values.delete(key);}};}
 const base='https://buildplay.fun';
 test('website source recognizes tagged traffic, referring sites and shared links',()=>{
@@ -77,4 +77,16 @@ test('a chat invite survives navigation until signup and supersedes a match link
   assert.deepEqual(await newAccountAttribution([],store),{invite_user_code:'friend'});
   await forgetMatchAttribution(store);
   assert.deepEqual(await newAccountAttribution([],store),{});
+});
+
+test('ad measurement only offers valid click identifiers from the pilot',()=>{
+  const campaign='bp-niche-02-test';
+  for(const kind of ['gclid','gbraid','wbraid']){
+    const url=new URL('/?campaign='+campaign+'&'+kind+'=example_-1',base);
+    assert.deepEqual(adClick(url),{kind,campaign,click:'example_-1'});
+    url.searchParams.set(kind,'name@example.test');
+    assert.equal(adClick(url),undefined);
+  }
+  assert.equal(adClick(new URL('/?campaign=other&gclid=example_-1',base)),undefined);
+  assert.equal(adClick(new URL('/?campaign='+campaign,base)),undefined);
 });

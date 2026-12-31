@@ -53,3 +53,59 @@ export async function recordWebsiteVisit(source: string) {
   });
   if (response.ok) await storage.setItem(recordedVisitKey, id);
 }
+
+// Keep the identifier in this tab only, until the visitor makes a choice.
+// The browser retains only a deadline so a returning player can opt out.
+const choiceKey='buildplay.ad-measurement-until.v1';
+const clickKeys=['gclid','gbraid','wbraid'];
+let offer:ReturnType<typeof adClick>;
+const privacySignal=()=>!!(navigator as Navigator & {globalPrivacyControl?:boolean}).globalPrivacyControl;
+
+export function adClick(url:URL) {
+  const campaign=url.searchParams.get('campaign')??'';
+  if(!/^bp-niche-[a-z0-9-]{1,41}$/.test(campaign))return;
+  for(const kind of clickKeys){
+    const click=url.searchParams.get(kind);
+    if(click&&/^[a-zA-Z0-9_-]{8,512}$/.test(click))return {campaign,kind,click};
+  }
+}
+
+export function beginAdVisit(url:URL,eligible:boolean){
+  const candidate=eligible&&!privacySignal()?adClick(url):undefined;
+  if(candidate){
+    offer=candidate;
+    setTimeout(()=>{if(offer===candidate)offer=undefined;},30*60*1000);
+  }
+  if(clickKeys.some(key=>url.searchParams.has(key))&&location.href===url.href){
+    for(const key of clickKeys)url.searchParams.delete(key);
+    try{history.replaceState(history.state,'',url.href);}catch{/* Navigation may already be in progress. */}
+  }
+  if(privacySignal())void adAllowed().then(allowed=>allowed?setAdAllowed(false):undefined).catch(()=>{});
+}
+
+export async function adAllowed(){
+  try{return Number(await storage.getItem(choiceKey))>Date.now();}catch{return false;}
+}
+
+export function hasAdOffer(){return !!offer&&!privacySignal();}
+
+export async function setAdAllowed(allow:boolean){
+  const headers:Record<string,string>={'X-Visitor-Id':await visitorId(),'X-Ad-Choice':allow?'allow':'withdraw'};
+  if(allow){
+    if(!offer||privacySignal())throw new Error();
+    await recordWebsiteVisit('google_ads');
+    if(!offer)throw new Error();
+    headers['X-Ad-Kind']=offer.kind;
+    headers['X-Ad-Click']=offer.click;
+    headers['X-Campaign-Code']=offer.campaign;
+    await storage.setItem(choiceKey,String(Date.now()+7*86400000));
+  }
+  const response=await fetch('/analytics/ad-measurement',{method:'POST',headers,
+    keepalive:true,referrerPolicy:'no-referrer',redirect:'error'});
+  if(!response.ok){
+    if(allow)await storage.removeItem(choiceKey);
+    throw new Error();
+  }
+  offer=undefined;
+  if(!allow)await storage.removeItem(choiceKey);
+}

@@ -1,3 +1,4 @@
+import {AdMeasurement} from './AdMeasurement';
 import {usePhoneLogin,warmSiteAfterLogin} from './destinations';
 import {pageLabels} from './pageLabels';
 import {BuildSharingSettings} from './AIConsent';
@@ -534,6 +535,7 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
     beforeBody={loginPage ? <div data-testid="login-actions" style={{width:'100%',maxWidth:400,margin:'0 auto',display:'grid',gap:10,gridTemplateColumns:'minmax(0,1fr)'}}>
       {languageSelector}
       {loginMethods}
+      <AdMeasurement/>
     </div> : null}
     headerAction={required&&<Pressable accessibilityRole="button" accessibilityLabel={bugButtonLabel()}
       testID="bug-report-button" onPress={openBugReport}
@@ -644,6 +646,7 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
     {visible&&(p.account?<BuildSharingSettings key={scope} base={p.baseUrl} account={p.account} collapsible/>
       :!enteringLogin&&<AutomaticSettings key={scope} base={p.baseUrl} account={null}/>)}
     {p.account&&<NotificationPreferences/>}
+    {visible&&Platform.OS==='web'&&!loginPage&&<AdMeasurement/>}
 
     {!enteringLogin&&!required&&(!p.account||!linked.length)&&<Copy small muted testID="verified-login-bonus">{bonusMessage}</Copy>}
     <Row>

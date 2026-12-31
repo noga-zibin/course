@@ -267,7 +267,7 @@ def setup_logging(level: str, log_format: Literal["text", "json"], log_file: str
 # "token" alone, "id_token" and "access_token" are secrets; "tokens" (the game currency),
 # "token_pot" and "pass_and_play" are not, and hiding them would hide what to reproduce.
 _SECRET_KEY: Final = re.compile(
-    r"password|passwd|passcode|secret|(^|[_-])token$|api[_-]?key|authorization|credential"
+    r"gclid|gbraid|wbraid|x-ad-click|password|passwd|passcode|secret|(^|[_-])token$|api[_-]?key|authorization|credential"
     r"|private[_-]?key|cookie|verification|vapid|smtp|(^|[_-])verifier$|callback[_-]?url"
     r"|(^|[_-])endpoint$|(^|[_-])auth$|(^|[_-])invite[_-]?code$",
     re.I,
@@ -279,7 +279,7 @@ def _redact_capability_paths(value: str) -> str:
     """Keep useful routes while hiding bearer invites and login handoff IDs."""
     value = re.sub(r"(/(?:auth/app-sessions|invites|invite|match|i)/)[^/?#\s\"'<>]+",
                    r"\1<redacted>", value)
-    return re.sub(r"([#?&](?:invite(?:[_-]code)?|app-login)=)[^&#\s\"'<>]+",
+    return re.sub(r"([#?&](?:invite(?:[_-]code)?|app-login|gclid|gbraid|wbraid)=)[^&#\s\"'<>]+",
                   r"\1<redacted>", value)
 
 
@@ -1348,6 +1348,7 @@ def _omit_request_bodies(scope: Scope) -> bool:
             or path == "/game-test" or path.startswith("/game-test/")
             or path == "/game-server-bugs" or path.startswith("/game-server-bugs/")
             or path == "/bug-reports" or path.startswith("/bug-reports/")
+            or path.startswith("/admin/ad-measurement/") or path == "/analytics/ad-measurement"
             or path == "/admin/report-arrivals"
             or path.startswith("/admin/tournaments/")
             or path.startswith("/admin/tournament-promotions/")

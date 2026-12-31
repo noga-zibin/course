@@ -45,7 +45,7 @@ import bundledPublic from './bundled-tictactoe-public.json';
 import bundledDifficulty from './bundled-tictactoe-difficulty.json';
 import { browserLogin } from '../platform/browser-login';
 import { rememberUrlAttribution, newAccountAttribution, appLoginAttribution, forgetMatchAttribution, purgePersonalAttribution,type MatchAttribution } from './attribution';
-import {recordWebsiteVisit, websiteSource} from './web-acquisition';
+import {beginAdVisit, recordWebsiteVisit, websiteSource} from './web-acquisition';
 import type {PhoneContact} from '../platform/contact-book';
 import type { Account, AccountData, JSONValue, BlockedMatchSave, CategoryCarousel, Game, GameCarousel, GameCategory, Match, LocalMatch, MatchRow, MatchCursors, MatchRowCounts, ListKind, PortalState, PracticeOptions } from './types';
 export * from './types';
@@ -1040,8 +1040,10 @@ export class PortalStore {
       if (webStartup && !accounts.length && incoming) {
         const source = websiteSource(new URL(incoming, base), document.referrer);
         this.api.webVisitSource = source;
+        beginAdVisit(new URL(incoming,base),source==='google_ads');
         void recordWebsiteVisit(source).catch(() => {});
       }
+      if(webStartup&&accounts.length&&incoming)beginAdVisit(new URL(incoming,base),false);
       if (account) this.backUpCurrentLogin(account);
       let showLocalTranslations!:()=>void;
       const localTranslations=new Promise<void>(resolve=>{showLocalTranslations=resolve;});
