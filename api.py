@@ -3508,7 +3508,7 @@ _PORTAL_LINK_ICON = "/static/portal-icon-512.png"
 
 def _portal_link_page(
     request: Request, title: str, description: str, *, board_image_path: str | None = None,
-    board_alt: str = "Public match board on BuildPlay",
+    board_alt: str = "Public match board on BuildPlay", canonical: str | None = None,
 ) -> HTMLResponse:
     base_url = _public_base_url(request).rstrip("/")
     properties = {
@@ -3516,7 +3516,7 @@ def _portal_link_page(
         "og:description": description,
         "og:type": "website",
         "og:site_name": "BuildPlay",
-        "og:url": base_url + request.url.path,
+        "og:url": canonical or base_url + request.url.path,
         "og:image": base_url + (board_image_path or _PORTAL_LINK_ICON),
         "og:image:alt": board_alt if board_image_path else "BuildPlay logo",
     }
@@ -3531,6 +3531,9 @@ def _portal_link_page(
         f'<meta name="twitter:card" content="{card}">',
     ))
     document = (_STATIC_DIR / "app/index.html").read_text(encoding="utf-8")
+    if canonical:
+        tags.append(f'<link rel="canonical" href="{html.escape(canonical)}">')
+        document = document.replace("<title>BuildPlay</title>", f"<title>{html.escape(title)}</title>", 1)
     document = document.replace("<head>", "<head>\n" + "\n".join(tags) + "\n", 1)
     return HTMLResponse(document, headers={"Cache-Control": "no-store"})
 
@@ -3593,8 +3596,11 @@ def tournament_page(game_code: str, request: Request, platform: Platform) -> HTM
         if tournament.table_size(game) is None:
             raise HTTPException(404, "Tournament not available for this game")
         name = game.name
-    return _portal_link_page(request, f"{name} Tournament on BuildPlay",
-                             "See the tournament rules, schedule and bracket.")
+    return _portal_link_page(
+        request, f"{name} Tournament on BuildPlay",
+        f"See the rules, schedule and bracket for the {name} tournament on BuildPlay.",
+        canonical=_site_origin(request) + "/tournament/" + quote(game_code, safe=""),
+    )
 
 
 @debug_router.get("/user/{code}")

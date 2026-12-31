@@ -8,7 +8,9 @@ import json
 
 from game_platform import app_content, avatars, cosmetics, i18n
 from game_platform.game_builder_catalog import categories
-from game_platform.game_catalog import public_game_aliases, public_game_text, public_game_translation
+from game_platform.game_catalog import (
+    public_game_aliases, public_game_text, public_game_translation, public_tournament_path,
+)
 
 PAGE_CHARS = 4096
 GAME_FILES = ("game.json", "rules.txt", "controls.txt", "tutorial.txt", "move.json", "cover.svg", "translation.json")
@@ -63,8 +65,8 @@ def tournament_links(game):
     if not code:
         return {}
     result = {"game_code": code}
-    if game.rules.supports_match_kind("multiplayer") and any(n >= 2 for n in game.rules.allowed_player_counts):
-        result["tournament_url"] = f"https://buildplay.fun/tournament/{code}"
+    if path := public_tournament_path(game):
+        result["tournament_url"] = "https://buildplay.fun" + path
     return result
 
 

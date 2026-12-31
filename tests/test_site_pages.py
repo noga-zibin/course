@@ -113,6 +113,10 @@ def test_sitemap_tracks_public_games_and_canonical_links(api):
     owner = api.new_user("Player")
     game = api.new_game(owner=owner)
     path = "/game/amber"
+    tournament = "/tournament/amber"
+    api.create_game({"name": "Solo", "code": "fixture", "allowed_player_counts": [1]}, owner)
+    api.create_game({"name": "Local", "code": "fixture", "allowed_player_counts": [2],
+                     "supported_match_kinds": ["pass_and_play"]}, owner)
     robots = api.client.get("/robots.txt")
     assert robots.headers["content-type"].startswith("text/plain")
     assert "Allow: /" in robots.text and f"Sitemap: {base}/sitemap.xml" in robots.text
@@ -124,7 +128,13 @@ def test_sitemap_tracks_public_games_and_canonical_links(api):
         return [node.text or "" for node in root.findall(".//{http://www.sitemaps.org/schemas/sitemap/0.9}loc")]
 
     assert sorted(urls()) == sorted(base + page for page in (
-        "/", "/game-index", "/terms", "/privacy", "/child-safety", "/support", "/delete-account", path))
+        "/", "/game-index", "/terms", "/privacy", "/child-safety", "/support", "/delete-account",
+        path, tournament, "/game/solo", "/game/local"))
+    event = api.client.get(tournament + "?tier=regular&utm_source=example")
+    assert event.status_code == 200 and "x-robots-tag" not in event.headers
+    assert f'<link rel="canonical" href="{base}{tournament}">' in event.text
+    assert f'<meta property="og:url" content="{base}{tournament}">' in event.text
+    assert "<title>Amber Tournament on BuildPlay</title>" in event.text
     assert f'href="{base}{path}"' in api.client.get("/game-index").text
     redirect = api.client.get(f"/game/{game}?campaign=visit", follow_redirects=False)
     assert redirect.status_code == 308 and redirect.headers["location"] == path + "?campaign=visit"
@@ -134,7 +144,7 @@ def test_sitemap_tracks_public_games_and_canonical_links(api):
         assert api.client.get(url).headers["x-robots-tag"] == "noindex"
     assert api.client.get("/game/does-not-exist").status_code == 404
     api.platform.unpublish_game(game_id=game)
-    assert base + path not in urls()
+    assert {base + path, base + tournament}.isdisjoint(urls())
     for url in [path, "/game/" + game]:
         assert api.client.get(url).status_code == 404
 

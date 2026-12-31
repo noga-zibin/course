@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from functools import cached_property, lru_cache
 from pathlib import Path
 from unicodedata import normalize
+from urllib.parse import quote
 
 from pydantic import JsonValue
 
@@ -19,6 +20,14 @@ NEW_GAMES_LIMIT = 5
 # Ranked from recent play (see category_ids), so it has no manifest entries.
 POPULAR_CATEGORY = "popular"
 COMPUTED_CATEGORIES = (NEW_GAMES_CATEGORY, POPULAR_CATEGORY)
+
+
+def public_tournament_path(game: Game) -> str | None:
+    """Permanent tournament link for a published catalog entry, independent of the current edition."""
+    if (game.game_code and game.rules.supports_match_kind("multiplayer")
+            and any(count >= 2 for count in game.rules.allowed_player_counts)):
+        return "/tournament/" + quote(game.game_code, safe="")
+    return None
 
 
 @lru_cache(maxsize=1024)
