@@ -723,6 +723,11 @@ test('match menu opens inbox and account while the bug form opens from the heade
   await expect(page.getByRole('button',{name:'Report a bug or request a feature',exact:true})).toBeVisible();
   await menu.click();await expect(account).toBeVisible();
   await page.getByRole('button',{name:'Games',exact:true}).click().then(()=>waitForAccountCatalog(page));await expect(menu).toHaveAttribute('aria-expanded','false');
+  // Returning from the match used to duplicate the puzzle above the challenge.
+  // Count the whole catalog, including cards below the phone viewport.
+  const puzzle=page.getByTestId('daily-puzzle-card');
+  await expect(puzzle).toHaveCount(1);
+  await expect(puzzle.getByTestId('play-puzzle')).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('header-avatar-actions.png')});
   await showCatalogPlay(page);
 });
