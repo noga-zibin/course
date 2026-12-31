@@ -45,7 +45,7 @@ def test_measurement_requires_play_by_the_invited_pair_and_acknowledgement(fires
     def pending():
         response = admin.post(PENDING)
         assert response.status_code == 200
-        assert response.headers["cache-control"] == "no-store"
+        assert response.headers["cache-control"] == "private, no-store"
         return response.json()["events"]
 
     def move(match, player):
