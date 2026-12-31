@@ -203,7 +203,7 @@ def test_domain_associations_are_public_json_with_current_signed_apps(api: Api):
     exclusion, *routes = details[0]["components"]
     assert exclusion == {"#": "app-login=*", "exclude": True}
     assert {route["/"] for route in routes} == {
-        "/", "/portal", "/portal/", "/static/portal.html", "/match/*", "/game/*", "/user/*",
+        "/", "/portal", "/portal/", "/static/portal.html", "/match/*", "/puzzle/*", "/game/*", "/user/*",
         "/i/*", "/invite/*", "/static/welcome.html", "/static/app/", "/static/app/index.html",
         "/static/privacy.html", "/static/delete-account.html",
         *(name + suffix for name in ("/privacy", "/support", "/delete-account", "/game-index",
