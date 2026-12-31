@@ -1,4 +1,4 @@
-import {capturePassAndPlaySetup,confirmPassAndPlay,expectTurnName,expectPaintedMarks,showFully,stubEmptyInbox} from './helpers';
+import {capturePassAndPlaySetup,confirmPassAndPlay,expectCompactPuzzle,expectTurnName,expectPaintedMarks,showFully,stubEmptyInbox} from './helpers';
 import {currentMatchId,createGame,createUser,createUserWithFixedAvatar,loginAs,submitGameFixture,uniqueName} from './helpers';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,6 +17,7 @@ async function openPlayOption(page:Page,id:string,mode:'pass'|'online'){
   const ranking=page.getByTestId('game-leaderboard');
   await page.goto(`/portal#game=${id}`).then(()=>Promise.all([
     expect(action).toBeEnabled(),expect(ranking).toBeVisible(),
+    expectCompactPuzzle(page,'→','overview'),
   ]));
   await action.scrollIntoViewIfNeeded();
   await expect(action).toBeInViewport({ratio:1});

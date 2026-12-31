@@ -26,7 +26,18 @@ async function waitForMemberCatalog(page:Page){
   // Keep the overview as well as a complete first catalog action.
   await first.scrollIntoViewIfNeeded();
   await expect(first).toBeInViewport();
-  await showFully(row.getByRole('button',{name:/^Game details: /}).first());
+  const details=row.getByRole('button',{name:/^Game details: /});
+  await showFully(details.first());
+  // A partial next card can be too narrow to change the gallery thumbnail.
+  // Phones intentionally show a preview of the next game.
+  const width=page.viewportSize()!.width;
+  const perPage=width===820?3:width>=1280?4:0;
+  if(perPage){
+    await expect(details.nth(perPage-1)).toBeInViewport({ratio:1});
+    const nextCard=row.getByRole('link').nth(perPage);
+    await expect(nextCard).toBeAttached();
+    await expect(nextCard).not.toBeInViewport();
+  }
   await page.getByTestId('page-title').scrollIntoViewIfNeeded();
   await expect(page.getByTestId('catalog-next-category-popular')).toBeEnabled();
 }
