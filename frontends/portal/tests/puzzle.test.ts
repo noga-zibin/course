@@ -96,6 +96,26 @@ test('a mandatory final scoring reply resolves in the last decision', async () =
   assert.equal(end.result,'won');
 });
 
+test('a bonus turn can move the final scoring reply earlier on an alternate line', async () => {
+  const round={...puzzle,replies:{5:{actor:'a',move:1},7:{actor:'a',move:4}}};
+  // The published line alternates b, a, b, a. This opening gives b both
+  // decisions in a row, so the scoring turn now falls at index 6.
+  const call=async (name:string,args:unknown[],_ctx:unknown,seed:number)=>{
+    if(name==='randomMove'){
+      assert.equal(args[1],'a');
+      return 4;
+    }
+    return {state:{},turn:seed===107?null:[seed===105?'b':'a'],outcome:{kind:'win',winner_ids:['b']}};
+  };
+  const bonus=await advance(round,opening(round),call,2);
+  const end=await advance(round,bonus,call,3,async moves=>{
+    assert.deepEqual(moves,[2,3,4]);
+    return true;
+  });
+  assert.equal(end.moves,2);
+  assert.equal(end.result,'won');
+});
+
 test('step across replies, redo, or replace just the continuation from an earlier decision', async () => {
   const call=async (_name:string,_args:unknown[],_ctx:unknown,seed:number)=>({
     state:{n:seed},turn:[seed===106?'b':'a'],

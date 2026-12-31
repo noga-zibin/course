@@ -4703,10 +4703,12 @@ class GamePlatform:
             match = successor
         return match, None
 
-    def watchable_rematch_id(self, match: Match, caller_id: str | None) -> str | None:
-        """Only expose an ongoing round to spectators, never a pending stake request."""
+    def visible_rematch_id(self, match: Match, caller_id: str | None) -> str | None:
+        """Show players the current rematch, including a pending stake request."""
         with self._lock:
             _, live = self._rematch_rounds(match)
+            if caller_id in match.human_user_ids:
+                return live.id if live is not None else match.rematch_match_id
             if live is None or live.status != "ongoing":
                 return None
             try:
@@ -4817,8 +4819,10 @@ class GamePlatform:
                 record_roster_match(self, rematch, caller_id, "rematch")
                 self.record_match_start(user_id=caller_id, match_id=rematch.id, occurred_at=rematch.updated_at)
             self._save(replace(match, rematch_match_id=rematch.id))
-            if original.id != match.id:
-                self._store.put_match(replace(original, rematch_match_id=rematch.id))
+            # Shortcuts must lead through the last finished round. If the new
+            # round is deleted or declined, all boards must retry from there.
+            if original.id != match.id and original.rematch_match_id != match.id:
+                self._store.put_match(replace(original, rematch_match_id=match.id))
             requester = self._require_user(caller_id)
             self._notify_match_event(
                 "notify.rematch_request" if rematch.status == "waiting_for_players" else "notify.rematch_started",

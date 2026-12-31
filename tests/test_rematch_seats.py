@@ -24,6 +24,42 @@ def balance(api, user_id):
     return api.ok("GET", f"/users/{user_id}", as_user=user_id)["token_balance"]
 
 
+def test_deleted_rematch_retries_from_the_last_played_round_on_both_boards(api: Api):
+    alice, bob = api.new_user("alice"), api.new_user("bob")
+    first = api.new_match(owner=alice, game_id=api.new_game(owner=alice), joiners=[bob], start=True)
+    assert api.move(first, as_user=alice, next_turn=None).status_code == 201
+    path = f"/matches/{first}/rematch"
+    second = api.ok("POST", path, as_user=bob)["id"]
+    assert api.move(second, as_user=bob, next_turn=None).status_code == 201
+    third = api.ok("POST", path, as_user=alice)["id"]
+    api.ok("DELETE", f"/matches/{third}", as_user=alice)
+
+    retry = api.ok("POST", path, as_user=alice)
+    assert [p["user_id"] for p in retry["players"]] == [alice, bob]
+    assert api.ok("POST", f"/matches/{second}/rematch", as_user=bob)["id"] == retry["id"]
+    assert api.ok("GET", f"/matches/{first}")["rematch_match_id"] == retry["id"]
+
+
+def test_declined_rematch_has_one_replacement_stake_across_finished_boards(api: Api, paid_match):
+    first, alice, bob = paid_match
+    path = f"/matches/{first}/rematch"
+    second = api.ok("POST", path, as_user=alice)["id"]
+    assert api.ok("POST", path, as_user=bob)["status"] == "ongoing"
+    assert api.move(second, as_user=bob, next_turn=None).status_code == 201
+    third = api.ok("POST", path, as_user=alice)["id"]
+    api.ok("POST", f"/matches/{third}/decline-rematch", as_user=bob)
+
+    before = balance(api, alice)
+    retry = api.ok("POST", f"/matches/{second}/rematch", as_user=alice)
+    assert api.ok("POST", path, as_user=alice)["id"] == retry["id"]
+    assert balance(api, alice) == before - 5
+    assert api.ok("GET", f"/matches/{first}", as_user=alice)["rematch_match_id"] == retry["id"]
+    assert api.ok("GET", f"/matches/{first}")["rematch_match_id"] is None
+    started = api.ok("POST", path, as_user=bob)
+    assert started["id"] == retry["id"] and started["status"] == "ongoing"
+    assert [p["user_id"] for p in started["players"]] == [alice, bob]
+
+
 def test_free_rematch_completes_a_legacy_lobby_in_place(api: Api):
     alice, bob = api.new_user("alice"), api.new_user("bob")
     game_id = api.new_game(owner=alice, allowed_player_counts=(2,))

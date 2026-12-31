@@ -99,11 +99,10 @@ export async function advance(puzzle: Puzzle, current: Attempt, call: Rules, mov
   const exhausted = moves >= puzzle.limit;
   const capped = index + 1 - puzzle.index >= 32;
   // Some games settle the score only after a final round. Resolve that
-  // recorded round as part of the last decision, without another input or
-  // a waiting screen. An ordinary non-winning last move fails immediately.
+  // round as part of the last decision. A bonus turn can shift the final
+  // reply off its recorded index, so use the usual bot fallback in that case.
   const finalIndex = puzzle.index + puzzle.limit + Object.keys(replies).length - 1;
-  const settling = exhausted && !capped && next.turn && next.turn[0] !== me &&
-    replies[finalIndex] && replies[index + 1]?.actor === next.turn[0];
+  const settling = exhausted && !capped && next.turn && next.turn[0] !== me && replies[finalIndex];
   const view = puzzle.project
     ? await call('viewFor', [next.state, me], {...ctx, move_count:index + 1}, seed) : next.state;
   const position: Attempt = {state: next.state, view, index:index+1, turn:next.turn, moves, transcript,
