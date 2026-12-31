@@ -288,7 +288,11 @@ LIVE_RELEASE_EVIDENCE_INSTRUCTIONS = (
 FIX_REVISION_TRACKING_INSTRUCTIONS = (
     "For a Git-backed fix, use pending_verification while the worker is checking for a release "
     "that contains the fix or verifying the behavior after rollout. Record the next check. "
-    "Use the commit field for the revision that changes the shipped behavior. When a later "
+    "Use the commit field for the revision that changes the shipped behavior. "
+    "For pending_verification, retain the fix's authorized implementation scope even when "
+    "this follow-up only checks the release. A no_change result can carry a commit only "
+    "in verified. Never change scope to bypass approval or claim verification prematurely. "
+    "When a later "
     "revision only adds or repairs verification tooling, record it with the check results in "
     "the investigation and keep tracking the revision that shipped the behavior change. "
     "Before carrying forward a saved commit, including after a platform approval, inspect "
