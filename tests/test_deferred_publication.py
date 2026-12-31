@@ -5,6 +5,7 @@ from dataclasses import replace
 from datetime import timedelta
 import json
 from pathlib import Path
+import signal
 
 import pytest
 
@@ -397,6 +398,57 @@ def test_deferred_planner_busy_reports_only_a_category_without_advancing(api, mo
     assert failure["planner_failure"] == "busy"
     assert "replay" not in failure
     assert api.ok("POST", "/game-test/play", json=common) == before
+
+
+@pytest.mark.parametrize("prefix,code,kind", [
+    (0, -signal.SIGSEGV, "SIGSEGV"),
+    (0, 2, "exit_2"),
+    (2, -signal.SIGTERM, "SIGTERM"),
+    (2, 137, "exit_other"),
+])
+def test_guided_planner_exit_details_are_file_only(api, monkeypatch, prefix, code, kind):
+    import subprocess
+    import sys
+
+    from game_platform import game_builder_javascript, observability, ui_authoring as ui
+
+    body = deepcopy(BODY)
+    body["declarative_ui"]["ui_code"] += "\nfunction planUiEvents(){return null;}"
+    common = {"submission_id": submit(api, body)["submission_id"]}
+    assert api.ok("POST", "/game-test/server-check", json=common)["passed"]
+    play = "/game-test/play"
+    before = api.ok("POST", play, json=common)
+    calls = 0
+    logs = []
+
+    def worker(*args):
+        nonlocal calls
+        assert args[-1] == "--plan"
+        calls += 1
+        if calls <= prefix:
+            return "null"
+        raise subprocess.CalledProcessError(code, ["private command"], output=b"private out", stderr=b"private err")
+
+    def capture(event, **fields):
+        assert sys.exc_info()[0] is None
+        logs.append((event, observability.REQUEST_ID.get(), fields))
+
+    monkeypatch.setattr(game_builder_javascript, "_run_worker", worker)
+    monkeypatch.setattr(ui, "log_event", capture)
+    preview = api.ok("POST", play, json={**common, "suggest": True})
+    assert calls == prefix + 1
+    event = "guided_play_partial_preview" if prefix else "guided_play_planner_exit"
+    assert logs == [(event, None, {
+        "file_only": True, "phase": "presentation", "reason": "worker_exit",
+        "event_count": prefix, "exit_kind": kind,
+    })]
+    if not prefix:
+        failure = preview.pop("suggestion_failure")
+        assert set(failure) == {"area", "actor", "ply", "seed", "problem", "planner_failure", "view"}
+        assert failure["problem"] == "planUiEvents failed or exceeded its execution limits"
+        assert failure["planner_failure"] == "worker_exit"
+    assert preview == {**before, "suggested_events": [{"type": "tap", "id": "add"}] * prefix}
+    assert api.ok("POST", play, json=common) == before
 
 
 @pytest.mark.parametrize("deferred,phase,reason", [

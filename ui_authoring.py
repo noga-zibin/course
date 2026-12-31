@@ -3,6 +3,7 @@
 import contextvars
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -392,6 +393,19 @@ def winning_continuation(runner, *, policy_only=False, opening=False):
     return {}
 
 
+def _planner_exit_kind(cause):
+    """Keep only a bounded exit category, never the worker command or output."""
+    if not isinstance(cause, subprocess.CalledProcessError):
+        return "unknown"
+    code = cause.returncode
+    if code < 0:
+        try:
+            return signal.Signals(-code).name
+        except ValueError:
+            return "signal_other"
+    return {1: "exit_1", 2: "exit_2"}.get(code, "exit_other")
+
+
 def suggest_events(body, progress, *, diagnostic=None, initial_policy=None, reject_initial_policy=None):
     """Preview a bot's moves as UI events without advancing recorded play."""
     runner = Play(body, deepcopy(progress))
@@ -406,7 +420,7 @@ def suggest_events(body, progress, *, diagnostic=None, initial_policy=None, reje
     if using_initial_policy:
         policy = initial_policy
     plan = winning_continuation(runner) if diagnostic is not None and policy is None else {}
-    partial_failure = None
+    private_failure = {}
     events = []
     while len(events) < MAX_PLAY_EVENTS:
         trial = runner.progress
@@ -464,10 +478,14 @@ def suggest_events(body, progress, *, diagnostic=None, initial_policy=None, reje
                 if reject_initial_policy is not None:
                     reject_initial_policy()
                 return suggest_events(body, progress, diagnostic=diagnostic)
-            if diagnostic is not None and events:
-                # A usable prefix must not trigger Build's suggestion_failure handling.
-                partial_failure = (phase, exc.reason if isinstance(exc, PlannerError) else "failed")
-            elif diagnostic is not None:
+            if diagnostic is not None:
+                reason = exc.reason if isinstance(exc, PlannerError) else "failed"
+                if events or reason == "worker_exit":
+                    private_failure.update(phase=phase, reason=reason, event_count=len(events))
+                    if reason == "worker_exit":
+                        private_failure["exit_kind"] = _planner_exit_kind(exc.__cause__)
+            # A usable prefix must not trigger Build's suggestion_failure handling.
+            if diagnostic is not None and not events:
                 area = "rules" if phase == "rules" else "presentation"
                 diagnostic.update(area=area, actor=seat, ply=move_number, seed=trial["seed"],
                                   problem=str(exc)[:1200])
@@ -483,12 +501,10 @@ def suggest_events(body, progress, *, diagnostic=None, initial_policy=None, reje
         events.extend(path)
         if trial["index"] != scenario or trial["failure"]:
             break
-    if partial_failure is not None and sys.exc_info()[0] is None:
+    if private_failure and sys.exc_info()[0] is None:
         # Keep both the private exception and ambient request ID out of logging.
-        contextvars.Context().run(
-            log_event, "guided_play_partial_preview", file_only=True,
-            phase=partial_failure[0], reason=partial_failure[1], event_count=len(events),
-        )
+        event = "guided_play_partial_preview" if events else "guided_play_planner_exit"
+        contextvars.Context().run(log_event, event, file_only=True, **private_failure)
     return events
 
 
