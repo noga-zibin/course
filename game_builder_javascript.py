@@ -15,6 +15,28 @@ TIMEOUT_ERROR = "JavaScript evaluation exceeded its time limit."
 _planner_slots = threading.BoundedSemaphore(2)
 
 
+class _PlannerPhaseError(ValueError):
+    """A fixed failure category, never a JavaScript exception message."""
+
+    def __init__(self, phase):
+        self.phase = phase if phase in ("busy", "source", "invocation") else "unknown"
+        super().__init__(self.phase)
+
+
+def planner_failure_reason(exc):
+    if isinstance(exc, _PlannerPhaseError):
+        return exc.phase
+    if isinstance(exc, subprocess.TimeoutExpired):
+        return "worker_timeout"
+    if isinstance(exc, subprocess.CalledProcessError):
+        return "worker_exit"
+    if isinstance(exc, OSError):
+        return "worker_os"
+    if isinstance(exc, json.JSONDecodeError):
+        return "invalid_json"
+    return "unknown"
+
+
 def _run_worker(payload, seconds, memory_bytes, stack_bytes, *flags):
     # Drop the service identity before loading QuickJS. No service environment
     # or game data on the command line.
@@ -54,21 +76,33 @@ def plan_events(source, args, seconds, memory_bytes, stack_bytes):
     if game_builder_worker.restricted:
         return _plan_in_worker(source, args, seconds, memory_bytes, stack_bytes)
     if not _planner_slots.acquire(blocking=False):
-        raise ValueError("UI planner busy")
+        raise _PlannerPhaseError("busy")
     try:
         payload = json.dumps([source, args], ensure_ascii=False).encode("utf-8")
-        return _run_worker(payload, seconds, memory_bytes, stack_bytes, "--plan")
+        reply = _run_worker(payload, seconds, memory_bytes, stack_bytes, "--plan")
+        # Successful JS results are always encoded strings or null. Only the
+        # Python worker can send a phase marker outside that encoding.
+        if isinstance(reply, dict):
+            raise _PlannerPhaseError(reply.get("failure"))
+        return reply
     finally:
         _planner_slots.release()
 
 
 def _plan_in_worker(source, args, seconds, memory_bytes, stack_bytes):
+    import quickjs
+
     context = _context(seconds, memory_bytes, stack_bytes)
     context.eval("Math.random = function(){throw new Error('randomness is unavailable in presentation')}; Date = undefined;")
-    context.eval(source)
-    raw = context.eval(
-        "typeof planUiEvents === 'function' ? JSON.stringify(planUiEvents(...JSON.parse("
-        + json.dumps(args) + "))) : 'null'")
+    phase = "source"
+    try:
+        context.eval(source)
+        phase = "invocation"
+        raw = context.eval(
+            "typeof planUiEvents === 'function' ? JSON.stringify(planUiEvents(...JSON.parse("
+            + json.dumps(args) + "))) : 'null'")
+    except quickjs.JSException:
+        raise _PlannerPhaseError(phase) from None
     return raw if isinstance(raw, str) and len(raw.encode("utf-8")) <= 8192 else None
 
 
@@ -126,7 +160,11 @@ if __name__ == "__main__":
     limits = (float(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]))
     if sys.argv[4:] == ["--plan"]:
         source, args = json.load(sys.stdin.buffer)
-        print(json.dumps(_plan_in_worker(source, args, *limits)))
+        try:
+            reply = _plan_in_worker(source, args, *limits)
+        except _PlannerPhaseError as exc:
+            reply = {"failure": exc.phase}
+        print(json.dumps(reply))
     else:
         source = sys.stdin.buffer.read(MAX_SOURCE_BYTES).decode("utf-8")
         print(evaluate_in_worker(source, *limits))

@@ -70,6 +70,12 @@ class DeclarativeUIError(ValueError):
     """An invalid package, message, reducer or scene, safe to report to an author."""
 
 
+class PlannerError(DeclarativeUIError):
+    def __init__(self, cause):
+        super().__init__("planUiEvents failed or exceeded its execution limits")
+        self.reason = game_builder_javascript.planner_failure_reason(cause)
+
+
 def _encoded(value, limit, label):
     stack = [(value, 0)]
     while stack:
@@ -489,7 +495,7 @@ class DeclarativeLogic:
         except (quickjs.JSException, ValueError, TypeError, RecursionError, OSError, subprocess.SubprocessError) as exc:
             if isinstance(exc, DeclarativeUIError):
                 raise
-            raise DeclarativeUIError("planUiEvents failed or exceeded its execution limits") from exc
+            raise PlannerError(exc) from exc
         if path is None:
             return None
         if not isinstance(path, list) or not 1 <= len(path) <= 16 or not all(isinstance(e, dict) for e in path):

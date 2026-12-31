@@ -10,7 +10,7 @@ from copy import deepcopy
 from pydantic import BaseModel, ConfigDict, Field
 
 from game_platform import game_traces as traces
-from game_platform.declarative_ui import DeclarativeLogic
+from game_platform.declarative_ui import DeclarativeLogic, PlannerError
 from game_platform.game_contract import ContractLogic
 from game_platform.game_logic import GameLogicError, InvalidMoveError
 from game_platform.game_ui_actions import Action, check_event, exercise_opening_bid, scene_event, ui_message
@@ -462,8 +462,10 @@ def suggest_events(body, progress, *, diagnostic=None, initial_policy=None, reje
                 return suggest_events(body, progress, diagnostic=diagnostic)
             if diagnostic is not None and not events:
                 diagnostic.update(area=area, actor=seat, ply=move_number, seed=trial["seed"],
-                                  problem=str(exc)[:1200],
-                                  view=json.dumps(progress["message"]["view"], ensure_ascii=False)[:1200])
+                                  problem=str(exc)[:1200])
+                if isinstance(exc, PlannerError):
+                    diagnostic["planner_failure"] = exc.reason
+                diagnostic["view"] = json.dumps(progress["message"]["view"], ensure_ascii=False)[:1200]
                 if area == "presentation" and "no offered UI action" in str(exc):
                     # Only synthetic player-visible input, never hidden server state.
                     replay = {"message": progress["message"], "move": move}

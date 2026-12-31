@@ -380,6 +380,25 @@ def test_stalled_guided_play_describes_failure_without_advancing(api, monkeypatc
     assert api.ok("POST", "/game-test/play", json=common) == before
 
 
+def test_deferred_planner_busy_reports_only_a_category_without_advancing(api, monkeypatch):
+    from threading import BoundedSemaphore
+    from game_platform import game_builder_javascript
+
+    body = deepcopy(BODY)
+    body["declarative_ui"]["ui_code"] += "\nfunction planUiEvents(){return null;}"
+    common = {"submission_id": submit(api, body)["submission_id"]}
+    assert api.ok("POST", "/game-test/server-check", json=common)["passed"]
+    before = api.ok("POST", "/game-test/play", json=common)
+    monkeypatch.setattr(game_builder_javascript, "_planner_slots", BoundedSemaphore(0))
+    preview = api.ok("POST", "/game-test/play", json={**common, "suggest": True})
+    assert preview["suggested_events"] == []
+    failure = preview["suggestion_failure"]
+    assert failure["problem"] == "planUiEvents failed or exceeded its execution limits"
+    assert failure["planner_failure"] == "busy"
+    assert "replay" not in failure
+    assert api.ok("POST", "/game-test/play", json=common) == before
+
+
 def test_initial_win_policy_replays_actual_deferred_ui_events(api, monkeypatch):
     from game_platform import ui_authoring as ui
     from game_platform.agent_import import GameSubmission, prepare, publish_new_game

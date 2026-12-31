@@ -171,10 +171,12 @@ def test_planner_does_not_inherit_the_service_environment_on_macos(monkeypatch):
     assert clean_environments == [True]
 
 
-@pytest.mark.parametrize("error", [
-    subprocess.CalledProcessError(-11, "planner"), subprocess.TimeoutExpired("planner", 3),
+@pytest.mark.parametrize("error,reason", [
+    (subprocess.CalledProcessError(-11, "planner"), "worker_exit"),
+    (subprocess.TimeoutExpired("planner", 3), "worker_timeout"),
+    (OSError("private path"), "worker_os"),
 ])
-def test_planner_failure_never_runs_the_hint_in_the_api(monkeypatch, error):
+def test_planner_failure_never_runs_the_hint_in_the_api(monkeypatch, error, reason):
     logic = DeclarativeLogic(spec(PLACING + "\nfunction planUiEvents(){return null;}"))
 
     def fail(command, **kwargs):
@@ -189,7 +191,20 @@ def test_planner_failure_never_runs_the_hint_in_the_api(monkeypatch, error):
             with pytest.raises(DeclarativeUIError, match="planUiEvents failed") as failure:
                 logic.plan_events({}, state_changed(), None)
             assert failure.value.__cause__ is error
+            assert failure.value.reason == reason
     assert logic.plan_events({}, state_changed(), None) is None
+
+
+@pytest.mark.parametrize("code,reason", [
+    ("throw Error('private source'); function planUiEvents(){}", "source"),
+    ("function planUiEvents(){throw Error('private move')}", "invocation"),
+])
+def test_planner_phase_never_reveals_javascript_errors(code, reason):
+    logic = DeclarativeLogic(spec(PLACING + "\n" + code))
+    with pytest.raises(DeclarativeUIError) as failure:
+        logic.plan_events({}, state_changed(), None)
+    assert str(failure.value) == "planUiEvents failed or exceeded its execution limits"
+    assert failure.value.reason == reason
 
 
 def test_authoring_plan_replays_real_actions_in_fresh_reducer_contexts():
