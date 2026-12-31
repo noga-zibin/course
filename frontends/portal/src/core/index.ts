@@ -3153,9 +3153,11 @@ export class PortalStore {
          this.presentationMessage()?.acting_for_player_index!==actor)
         throw new Error(copyText('Return to the live board and ask for a new move.'));
     };
-    const accept=(move:unknown)=>()=>{
+    const accept=(move:unknown)=>():Promise<void>=>{
       check();
-      return local?this.practiceMove(move,{waitForSave:false}):this.submitMove(move);
+      // Sending disables the acting seat and dismisses the hint. Use the
+      // normal online action so a later rejection still reaches the player.
+      return local?this.practiceMove(move,{waitForSave:false}):this.actions.submitMove(move);
     };
     const playerId=match.players[actor].id;
     const board=local??match;

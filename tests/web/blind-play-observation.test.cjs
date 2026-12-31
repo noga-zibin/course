@@ -28,6 +28,9 @@ async function turnProbe(ariaLabel) {
     setSending(active) {
       children['[data-testid="sending-move"]'] = active ? visible : null;
     },
+    setBoardInert(active) {
+      children[':scope > [inert]'] = active ? visible : null;
+    },
     setDialog(open, active = open, painted = true) {
       modals = open ? [{
         ...visible,
@@ -73,6 +76,15 @@ test('an online board remains unavailable until its move submission clears', asy
   setSending(true);
   assert.equal(check('Player 2'), false);
   setSending(false);
+  assert.equal(check('Player 2'), true);
+});
+
+test('a move hint locks the online board without changing the current turn', async () => {
+  const {check, setBoardInert} = await turnProbe('Current turn · Player 2');
+  assert.equal(check('Player 2'), true);
+  setBoardInert(true);
+  assert.equal(check('Player 2'), false);
+  setBoardInert(false);
   assert.equal(check('Player 2'), true);
 });
 

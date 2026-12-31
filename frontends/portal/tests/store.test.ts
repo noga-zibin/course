@@ -1221,6 +1221,33 @@ test('online hints show an offered action without forecasting a random draw',asy
   assert.equal(label({draw:false}),null);
 });
 
+test('a rejected online hint still reports the error after sending dismisses the prompt', async () => {
+  browserStorage(true);
+  const players=['visitor','opponent'].map((id,player_index)=>({id,user_id:id,kind:'human',player_index}));
+  const match={id:'hint-race',game_id:'bundled-tictactoe',game_version:4,match_kind:'multiplayer',
+    status:'ongoing',players,created_at:'2026-12-01T00:00:00Z',turn_of_player_indices:[0],move_count:0,
+    state:{board:Array(9).fill(-1),turn:0,turns:0,over:false,winner:-1}};
+  const path='/matches/'+match.id;
+  let posts=0;
+  const restore=mockedFetch(url=>{
+    if(url.pathname===path)return match;
+    if(url.pathname===path+'/moves')posts++;
+  });
+  try {
+    const store=new PortalStore(testRuntime());
+    await store.bootstrap('https://local.test');
+    await store.actions.selectMatch(match.id);
+    const hint=await store.actions.suggestMove();
+    // A second tab advances the durable board before this one receives its refresh.
+    const repo=new AccountRepository('https://local.test');
+    await repo.cache('visitor',path,{...match,move_count:1,turn_of_player_indices:[1],state:hint.message.view});
+    await assert.rejects(hint.accept(),/another window/);
+    assert.match(store.getSnapshot().error ?? '',/another window/);
+    assert.deepEqual(store.getSnapshot().sendingMoveIds,[]);
+    assert.equal(posts,0);
+  } finally { restore(); }
+});
+
 for(const mode of ['multiplayer','community','tournament','private']){
   test(`${mode} hints preview the acting seat and submit only on confirmation`,async()=>{
     browserStorage(true);

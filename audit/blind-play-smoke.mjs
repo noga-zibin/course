@@ -212,6 +212,15 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, waitFo
           if (!ready) await delay(250);
         }
         assert(ready, 'Closing the Portal notifications dialog did not restore readiness');
+        if (!archived) {
+          stage = 'check readiness while a move hint locks the online board';
+          await tap(await waitControl(/^Suggest a move$/));
+          const cancel = await waitControl(/^Cancel$/);
+          assert.deepEqual(await act({action:'probe_waiting_seat', seat:firstSeat}), {ok: true, ready: false});
+          await tap(cancel);
+          await waitControl(/^Suggest a move$/);
+          assert.deepEqual(await act({action:'probe_waiting_seat', seat:firstSeat}), {ok: true, ready: true});
+        }
       }
     } else {
       const label = mode === 'computer' ? /^Play against the computer$/ : /^Pass and play$/;

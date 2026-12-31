@@ -22,6 +22,8 @@ export function visibleTurnReady(player) {
   const pending = document.querySelector('[data-testid="board-input-pending"]');
   const sending = stage?.querySelector('[data-testid="sending-move"]');
   if (!visible(stage) || !visible(status) || visible(pending) || visible(sending)) return false;
+  // A move hint keeps the live turn label but locks the board until dismissed.
+  if (stage.querySelector(':scope > [inert]')) return false;
   // Compact Portal layouts can abbreviate the painted turn label.
   const label = (status.getAttribute('aria-label') || status.textContent).trim().replace(/\s+/g, ' ');
   const prefix = 'Current turn · ';
