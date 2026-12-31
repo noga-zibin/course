@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from game_platform import player_playtest
+from game_platform.game_builder_codex import ToolImage
 
 
 def observation(*, seat: int = 1, seats: int = 3):
@@ -49,6 +50,7 @@ def test_only_player_actions_and_observations_pass_the_boundary():
     assert commands == []
 
     screenshot = controls.call("observe", {})
+    assert isinstance(screenshot, ToolImage)
     assert screenshot.on_flushed is None
     assert screenshot.info == {
         "observation": 1, "viewport": {"width": 390, "height": 844},
