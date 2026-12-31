@@ -1361,9 +1361,8 @@ test('a full legacy browser cache is evicted while saved games can still be play
 test('guest identity survives reload, shared navigation stays responsive, and bug reporting works',async({page},info)=>{
   const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
   await stubAccountCatalog(page.context());
-  await page.goto('/portal');
   const guest=page.getByRole('button',{name:'Play as guest',exact:true});
-  await expect(guest).toBeInViewport({ratio:1});
+  await page.goto('/portal').then(()=>expect(guest).toBeInViewport({ratio:1}));
   await page.screenshot({path:info.outputPath('guest-shared-login-ready.png')});
   await guest.click();
   await page.getByRole('textbox',{name:/Your name|Display name/}).fill('Shared guest');

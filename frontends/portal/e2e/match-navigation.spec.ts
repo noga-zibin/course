@@ -1,5 +1,5 @@
 import {test,expect,type Locator,type Page} from '@playwright/test';
-import {confirmPassAndPlay,expectPaintedMarks,showFully,createGame,createUser,loginAs,uniqueName} from './helpers';
+import {capturePassAndPlaySetup,confirmPassAndPlay,expectPaintedMarks,showFully,createGame,createUser,loginAs,uniqueName} from './helpers';
 
 test.beforeEach(async({baseURL})=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Match navigation checks require a disposable loopback server.');
@@ -325,8 +325,11 @@ test('online matches use the shared navigation and retain their public game thro
 test('single-player matches use the shared navigation and resume the played board without a duplicate return row',async({page,request,isMobile},info)=>{
   await loginAs(page,await createUser(request,uniqueName('Single-player navigation owner')));
   await page.setViewportSize(viewports[0]);
-  await page.goto('/portal#local');
-  await activate(page.getByRole('button',{name:'Pass and play',exact:true}),isMobile);
+  const pass=page.getByRole('button',{name:'Pass and play',exact:true});
+  await page.goto('/portal#local').then(()=>expect(pass).toBeInViewport({ratio:1}));
+  await page.screenshot({path:info.outputPath('local-navigation-start.png')});
+  await activate(pass,isMobile);
+  await capturePassAndPlaySetup(page,info.outputPath('local-navigation-setup.png'));
   await confirmPassAndPlay(page);
   const firstCell=page.getByRole('button',{name:'Cell 1',exact:true});
   await expect(firstCell).toBeEnabled();

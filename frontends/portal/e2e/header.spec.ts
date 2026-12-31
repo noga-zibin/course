@@ -360,9 +360,10 @@ test('header Back and Forward follow browser page history and skip dialogs',asyn
   await forward.click();
   await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
   await expect(forward).toBeVisible();
-  await forward.click();
+  await forward.click().then(()=>expect(page.getByTestId('store-token-balance')).toBeVisible());
   await expect(page.getByRole('heading',{name:'Store',exact:true})).toBeVisible();
   await expect(forward).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('store-history-forward.png')});
 
   await page.goBack();
   await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
