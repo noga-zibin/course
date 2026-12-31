@@ -26,10 +26,14 @@ export function Tutorial({game, data, viewportHeight, onExit, onBeginPlay}: {
     const copy = gameCopy(game);
     const translate = (source: string) => copy(lesson?.translations?.[locale]?.[source]
       ?? game.translations?.[locale]?.tutorial_strings?.[source] ?? source);
+    // Older clients inserted a goal page for later narration. Their saved
+    // indices and solved flags refer to different pages in these lessons.
+    const removedGoal = !lesson?.steps?.length && data.steps[0]?.move != null &&
+      data.steps.some(step => step.move == null && step.text);
     return {...tutorialSession(lesson, data, count, game.declarative_ui,
       walkthroughCall(game, walkthroughPlayers(count)), locale, getDirection(),
       gameTexts(game)?.strings || game.declarative_ui.strings || {}, translate),
-      revision: scriptRevision(game.version, [lesson, game.walkthrough])};
+      revision: scriptRevision(game.version, [lesson, game.walkthrough]) + (removedGoal ? '.no-goal' : '')};
   });
   const [position, setPosition] = useState<Position | null>(null);
   const [frame, setFrame] = useState<TutorialFrame | null>(null);

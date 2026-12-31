@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {rememberUrlAttribution,newAccountAttribution,readCampaignCode,forgetMatchAttribution,INVITE_KEY,MATCH_KEY,CAMPAIGN_KEY} from '../src/core/attribution';
 import {PortalApi} from '../src/core/api';
-import {adClick,websiteSource} from '../src/core/web-acquisition';
+import {adAllowed,adClick,beginAdVisit,setAdAllowed,websiteSource} from '../src/core/web-acquisition';
 function memory(){const values=new Map<string,string>();return {values,async getItem(key:string){return values.get(key)??null;},async setItem(key:string,value:string){values.set(key,value);},async removeItem(key:string){values.delete(key);}};}
 const base='https://buildplay.fun';
 test('website source recognizes tagged traffic, referring sites and shared links',()=>{
@@ -89,4 +89,37 @@ test('ad measurement only offers valid click identifiers from the pilot',()=>{
   }
   assert.equal(adClick(new URL('/?campaign=other&gclid=example_-1',base)),undefined);
   assert.equal(adClick(new URL('/?campaign='+campaign,base)),undefined);
+});
+
+test('a rejected second click preserves the first click’s withdrawal control',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {values}=memory();
+  const storage={getItem:(key:string)=>values.get(key)??null,
+    setItem:(key:string,value:string)=>values.set(key,value),removeItem:(key:string)=>values.delete(key)};
+  for(const [key,value] of Object.entries({localStorage:storage,location:{href:base}})){
+    const previous=Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{value,configurable:true});
+    t.after(()=>{
+      if(previous)Object.defineProperty(globalThis,key,previous);
+      else Reflect.deleteProperty(globalThis,key);
+    });
+  }
+  const choices:string[]=[];
+  t.mock.method(globalThis,'fetch',async(path:string,init:RequestInit)=>{
+    if(path==='/analytics/website-visit')return new Response(null,{status:204});
+    assert.equal(path,'/analytics/ad-measurement');
+    const headers=new Headers(init.headers);
+    choices.push(headers.get('X-Ad-Choice')!);
+    return new Response(null,{status:headers.get('X-Ad-Click')==='second-click'?400:204});
+  });
+  const visit=(click:string)=>beginAdVisit(new URL('/?campaign=bp-niche-test&gclid='+click,base),true);
+  visit('first-click');
+  await setAdAllowed(true);
+  assert.equal(await adAllowed(),true);
+  visit('second-click');
+  await assert.rejects(setAdAllowed(true));
+  assert.equal(await adAllowed(),true);
+  await setAdAllowed(false);
+  assert.equal(await adAllowed(),false);
+  assert.deepEqual(choices,['allow','allow','withdraw']);
 });

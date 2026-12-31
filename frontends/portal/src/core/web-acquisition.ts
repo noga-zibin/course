@@ -90,7 +90,13 @@ export async function adAllowed(){
 export function hasAdOffer(){return !!offer&&!privacySignal();}
 
 export async function setAdAllowed(allow:boolean){
+  const locks=globalThis.navigator?.locks;
+  return locks?locks.request('buildplay-ad-measurement',()=>saveAdChoice(allow)):saveAdChoice(allow);
+}
+
+async function saveAdChoice(allow:boolean){
   const headers:Record<string,string>={'X-Visitor-Id':await visitorId(),'X-Ad-Choice':allow?'allow':'withdraw'};
+  let addedDeadline=false;
   if(allow){
     if(!offer||privacySignal())throw new Error();
     await recordWebsiteVisit('google_ads');
@@ -98,12 +104,17 @@ export async function setAdAllowed(allow:boolean){
     headers['X-Ad-Kind']=offer.kind;
     headers['X-Ad-Click']=offer.click;
     headers['X-Campaign-Code']=offer.campaign;
-    await storage.setItem(choiceKey,String(Date.now()+7*86400000));
+    // Reserve the withdrawal control before sending. A stale tab's rejected
+    // offer must never remove the deadline for an earlier accepted click.
+    if(!await adAllowed()){
+      await storage.setItem(choiceKey,String(Date.now()+7*86400000));
+      addedDeadline=true;
+    }
   }
   const response=await fetch('/analytics/ad-measurement',{method:'POST',headers,
     keepalive:true,referrerPolicy:'no-referrer',redirect:'error'});
   if(!response.ok){
-    if(allow)await storage.removeItem(choiceKey);
+    if(addedDeadline)await storage.removeItem(choiceKey);
     throw new Error();
   }
   offer=undefined;

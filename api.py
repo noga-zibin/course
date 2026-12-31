@@ -733,10 +733,11 @@ def pending_ad_measurement(platform: Platform, automation: AdminAutomation, curs
 
 
 @router.post("/admin/ad-measurement/ack", status_code=204, include_in_schema=False)
-def ack_ad_measurement(platform: Platform, automation: AdminAutomation, request: Request) -> Response:
+def ack_ad_measurement(platform: Platform, automation: AdminAutomation,
+                       x_ad_receipt: Annotated[str, Header(min_length=1)],
+                       x_ad_transaction: Annotated[str, Header(min_length=1)]) -> Response:
     with platform._lock:
-        ad_measurement.acknowledge(platform._store, request.headers["x-ad-receipt"],
-                                   request.headers["x-ad-transaction"])
+        ad_measurement.acknowledge(platform._store, x_ad_receipt, x_ad_transaction)
     return Response(status_code=204)
 
 

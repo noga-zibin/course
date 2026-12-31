@@ -61,8 +61,12 @@ def test_measurement_requires_play_by_the_invited_pair_and_acknowledgement(fires
     assert event["adIdentifiers"] == {"gclid": "example-click"}
     assert event["eventTimestamp"] == at
     assert set(event) == {"receipt", "transactionId", "eventTimestamp", "adIdentifiers"}
-    assert admin.post("/admin/ad-measurement/ack", headers={"X-Ad-Receipt": event["receipt"],
-                      "X-Ad-Transaction": event["transactionId"]}).status_code == 204
+    ack = "/admin/ad-measurement/ack"
+    headers = {"X-Ad-Receipt": event["receipt"], "X-Ad-Transaction": event["transactionId"]}
+    for name, value in headers.items():
+        assert admin.post(ack, headers={name: value}).status_code == 422
+        assert pending() == [event]
+    assert admin.post(ack, headers=headers).status_code == 204
     assert not pending()
     visit = store.get_analytics(web_funnel.COLLECTION, event["receipt"])
     assert visit is not None and "ad_click" not in visit
