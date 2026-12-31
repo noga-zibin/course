@@ -2,8 +2,10 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
+import {runInNewContext} from 'node:vm';
 import {compileTimeline, inferredGroupTracks, resolveScene} from '../src/game/composition';
 import {hitPiece, pieceName, validEvent} from '../src/game/interactions';
+import {hintLabelSource} from '../src/game/runtimeSource';
 import {pieceAnimation} from '../src/game/pieceAnimations';
 import {position, validateScene, validateSpec, validateTimeline} from '../src/game/validation';
 import type {GameSpec, Piece, Scene, Timeline} from '../src/game/types';
@@ -27,6 +29,19 @@ test('a nested reflected group rotates around its pivot and actions belong to th
   assert.equal(leaf.mirror_x,true);assert.equal(hitPiece(spec,scene,at)?.id,'plate');
   const hidden=resolveScene(spec,{pieces:[{...root,hidden:true},nested,tip]});
   assert.equal(hitPiece(spec,hidden,at),undefined);
+});
+
+test('practice searches only the root actions that grouped artwork can dispatch',()=>{
+  const scene:Scene={pieces:[{...card,actions:['tap']},{...plate,actions:['tap']},
+    {id:'card-free',board:'board',type:'card',position:{x:300,y:300},actions:['tap']}]};
+  const resolved=resolveScene(spec,validateScene(spec,scene));
+  const at=position(spec,resolved.pieces![0]);
+  assert.equal(hitPiece(spec,resolved,at)?.id,'plate');
+  const code=`const gameUI={reduce({event}){
+    return {scene:{},make_move:{select:event.id.startsWith('card')}};
+  }};`;
+  const source=hintLabelSource(code,{}, {select:true}, {scene});
+  assert.deepEqual(JSON.parse(runInNewContext(source,{}, {timeout:1000})),{type:'tap',id:'card-free'});
 });
 
 test('children follow a circular arc in explicit, inferred and reverse motion',()=>{

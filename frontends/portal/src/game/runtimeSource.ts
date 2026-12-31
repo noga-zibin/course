@@ -81,7 +81,8 @@ ${code}
     const tap=(item,label)=>actions.push([{type:'tap',id:item.id},label||item.id]);
     for(const c of controls)if(!c.local_only&&!c.disabled&&(!c.kind||c.kind==='button'))tap(c,c.label);
     for(const p of pieces){
-      if(p.hidden)continue;
+      // The renderer routes interactions on grouped artwork to its root.
+      if(p.hidden || (practice && p.parent))continue;
       const name=p.face==='back'?p.id:p.aria_label||p.text||p.id;
       if(!p.actions||p.actions.includes('tap'))tap(p,name);
       for(const id of p.move_targets||[]){

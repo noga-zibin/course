@@ -403,6 +403,16 @@ test('practice keeps explanations and drops generated action logs in the learner
   assert.equal(exampleCaption(caption, caption), caption);
 });
 
+test('a number within a practice instruction does not turn the sentence into a move log', async () => {
+  const {call} = fakeGame();
+  const source = 'Move the pawn 2 spaces forward. This opens the diagonal.';
+  const translated = 'Avanza el peón dos casillas. Así se abre la diagonal.';
+  const session = tutorialSession({examples:[1]}, {steps:[{text:source, move:{cell:2}}]},
+    2, {} as GameSpec, call, 'es', 'ltr', {}, () => translated);
+  assert.equal((await session.frame(0, false, () => true)).text, translated);
+  assert.equal((await session.frame(1, false, () => true)).text, translated);
+});
+
 test('the first diagram introduces the goal without adding a page', async () => {
   const {call} = fakeGame();
   const spec = {} as GameSpec;

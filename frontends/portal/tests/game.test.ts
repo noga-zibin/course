@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { validateSpec, validateScene, position, pieceActions, assetURI, contentBounds, targetBounds } from '../src/game/validation';
-import { canMove, historyChanges, hitPiece, hitTarget, pieceName, validEvent, animateUpdate, presentationSteps } from '../src/game/interactions';
+import { canMove, historyChanges, hitPiece, hitTarget, pieceName, practiceTargetMarker, validEvent, animateUpdate, presentationSteps } from '../src/game/interactions';
 import { presentationSource, rulesSource } from '../src/game/runtimeSource';
 import type { GameSpec, Json, Scene, StateMessage } from '../src/game/types';
 
@@ -88,6 +88,19 @@ test('hit shape cases validate like the server and line or polygon zones hit by 
   const far:Scene={targets:[{id:'far',board:'board',position:{x:250,y:250},hit_shape:{kind:'line',from:{x:0,y:0},to:{x:80,y:0},width:20}}]};
   validateScene(pkg,far);
   assert.deepEqual(targetBounds(pkg,far.targets![0]),{x:240,y:240,width:100,height:20});
+});
+
+test('the practice ring lands inside a concave tap and drop zone, away from its cutout',()=>{
+  const pkg=spec(),data=scene(),target=data.targets![0];
+  target.hit_shape={kind:'polygon',points:[
+    {x:-50,y:-50},{x:50,y:-50},{x:50,y:-20},{x:-20,y:-20},{x:-20,y:50},{x:-50,y:50},
+  ]};
+  data.targets!.push({id:'cutout',board:'board',position:{cell:'1'},hit_area:{x:-20,y:-20,width:70,height:70}});
+  validateScene(pkg,data);
+  assert.equal(hitTarget(pkg,data,{x:150,y:50})?.id,'cutout');
+  const marker=practiceTargetMarker(pkg,target);
+  assert.equal(hitTarget(pkg,data,marker)?.id,target.id);
+  assert.equal(hitTarget(pkg,data,marker,data.pieces![0])?.id,target.id);
 });
 
 test('camera fitting preserves the declared instruction viewport and complete offset target bodies',()=>{

@@ -1,7 +1,7 @@
 import React from 'react';
 import {Circle, Line, Polygon} from 'react-native-svg';
 import G from './SceneGroup';
-import {pieceSize, targetBox} from './interactions';
+import {pieceSize, practiceTargetMarker} from './interactions';
 import {position} from './validation';
 import type {GameSpec, Scene, UIEvent} from './types';
 
@@ -18,9 +18,7 @@ export function PracticeGuide({spec, scene, gesture, unit}: {
       return {x, y, size: Math.min(width, height) * (piece.scale ?? 1)};
     }
     const target = scene.targets?.find(t => t.id === id);
-    if (!target) return;
-    const box = targetBox(spec, target);
-    return {x: box.x + box.width / 2, y: box.y + box.height / 2, size: Math.min(box.width, box.height)};
+    return target && practiceTargetMarker(spec, target);
   }
   const start = marker(gesture.id);
   const end = gesture.target_id ? marker(gesture.target_id) : undefined;

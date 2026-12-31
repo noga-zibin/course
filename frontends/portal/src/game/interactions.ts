@@ -147,6 +147,29 @@ export function targetGeometry(spec:GameSpec,target:Target) {
   return {id:target.id,center:{x,y},box:targetBox(spec,target),shape:targetShape(spec,target),gridCell};
 }
 
+export function practiceTargetMarker(spec: GameSpec, target: Target) {
+  const {box, shape} = targetGeometry(spec, target);
+  const center = {x: box.x + box.width / 2, y: box.y + box.height / 2, size: Math.min(box.width, box.height)};
+  if (shape?.kind !== 'polygon' || insidePolygon(center, shape.points)) return center;
+
+  // A concave target can wrap around another tap zone. On the horizontal
+  // midline, successive pairs of edge crossings bound the playable spans.
+  const {points} = shape;
+  const {y} = center;
+  const crossings: number[] = [];
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i], b = points[(i + 1) % points.length];
+    if ((a.y > y) !== (b.y > y)) crossings.push(a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y));
+  }
+  crossings.sort((a, b) => a - b);
+  let marker = {...points[0], size: 0};
+  for (let i = 1; i < crossings.length; i += 2) {
+    const width = crossings[i] - crossings[i - 1];
+    if (width > marker.size) marker = {x: crossings[i - 1] + width / 2, y, size: width};
+  }
+  return {...marker, size: Math.min(marker.size, box.height)};
+}
+
 function targetGeometryGap(target:ReturnType<typeof targetGeometry>,at:Point) {
   'worklet';
   const {shape,box}=target;

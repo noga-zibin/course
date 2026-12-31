@@ -41,7 +41,9 @@ export function matchesAnswer(input: Json, answer: Json): boolean {
 export function exampleCaption(source: string, translated: string): string {
   const firstLine = source.split('\n', 1)[0];
   const header = firstLine.split('. ', 1)[0];
-  if (!/[·→]|^Player \d+$|\b(?:row|column|point|position|cell|spot|pawn|pit) #?\d+\b/i.test(header))
+  // A bare coordinate label ends at the number. In a sentence such as
+  // "Move the pawn 2 spaces forward", the number describes the move.
+  if (!/[·→]|^Player \d+$|\b(?:row|column|point|position|cell|spot|pawn|pit) #?\d+\.?\s*$/i.test(header))
     return translated;
   // Some action names themselves contain periods. Prefer the original
   // line break, otherwise look past the gesture sequence for the prose.
