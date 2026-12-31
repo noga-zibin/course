@@ -252,6 +252,7 @@ CLOSURE_ASSESSMENT_ERROR = "Closure requires assessed changes"
 CLOSURE_ASSESSMENT_INSTRUCTIONS = agent.agent_text("feedback/closure")
 PUBLISHED_CLOSURE_ERROR = "A published fix requires live verification before closure"
 REPORTER_MESSAGE_ERROR = "Reporter message is required"
+GAME_EFFECT_ERROR = "Game verification requires a player behavior change"
 IMPLEMENTATION_COMMIT_ERROR = "Unexpected implementation commit"
 REVIEW_EXPLANATION_ERROR = "Missing investigation or rationale"
 BUILD_PREREQUISITE_TRACKING_INSTRUCTIONS = (
@@ -679,6 +680,13 @@ def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, imag
             "In investigation, record the evidence examined, the checks actually performed and "
             "any limits. In rationale, explain why that evidence supports the selected state."
         )
+    elif job["error"] == f"review: ReviewResultError: {GAME_EFFECT_ERROR}":
+        prompt += (
+            " The previous proposal result tracked a revision without a matching player effect "
+            "or requested a Build retry while tracking a fix. Recheck the diff. For tooling "
+            "or an unconfirmed effect, clear commit, use pending and explain the transition "
+            "in the reporter message. Request a Build retry only when ready."
+        )
     elif job["error"] == f"review: ReviewResultError: {IMPLEMENTATION_COMMIT_ERROR}":
         prompt += (
             " The worker rejected a no_change result carrying a commit outside the verified state. "
@@ -846,9 +854,17 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
                        " this scope, explain the remaining work without requesting approval.")
             if not resume_game:
                 prompt += " Keep any published fix pending verification until its live checks pass."
+        if not resume_game:
+            prompt += " Set same_game_effect to not_applicable."
         if resume_game:
             # Convey the handoff without exposing the report or the game plan.
             prompt += (" A game still needs to return to isolated Build after this platform work. "
+                       "Classify same_game_effect for the proposed fix revision, holding the "
+                       "published game constant. Use player_behavior only if you can identify "
+                       "a player action or result changed by that diff in the investigation. "
+                       "Use build_or_verification_only for validation, publication support or "
+                       "test observation alone. Use unconfirmed if unknown. Only player_behavior "
+                       "can carry a commit, and a Build retry requires pending with no commit. "
                        "For commit tracking, the requested behavior is the wider game outcome, "
                        "even when the proposal changes production code. A deployed validator "
                        "or replay repair alone cannot establish game publication. If it only "
@@ -873,7 +889,12 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
             raise ReviewResultError("Platform review cannot change a game")
         verify_authority(result, {**policy, "preauthorized": False, "explicitly_authorized": approved,
                                   "authorization_pending": policy["authorization_pending"] and not automatic_approval})
-        retry_requested = result.pop("ready_for_build_retry", False) is True and result["state"] == "pending"
+        effect = result.pop("same_game_effect", None)
+        retry_requested = result.pop("ready_for_build_retry", False) is True
+        if resume_game and result["commit"] and effect != "player_behavior":
+            raise ReviewResultError(GAME_EFFECT_ERROR)
+        if resume_game and retry_requested and (result["state"] != "pending" or result["commit"]):
+            raise ReviewResultError(GAME_EFFECT_ERROR)
         if delegated and result["state"] == "pending_owner":
             raise ReviewResultError("Delegated platform review requested an owner decision")
         if result["state"] == "pending_owner":

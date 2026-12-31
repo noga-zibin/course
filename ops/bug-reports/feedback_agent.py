@@ -33,6 +33,9 @@ REPORT = schema({"game_id": STRING, "state": {"type": "string", "enum": [*STATES
 TRUSTED_REPORT = schema({**REPORT["properties"], "state": {
     "type": "string", "enum": [*REPORT["properties"]["state"]["enum"], "delegate_game"]}})
 PLATFORM_PROPOSAL_REPORT = schema({
+    "same_game_effect": {"type": "string", "enum": [
+        "player_behavior", "build_or_verification_only", "unconfirmed", "not_applicable",
+    ]},
     "ready_for_build_retry": {"type": "boolean"},
     **REPORT["properties"],
     "game_id": {"type": "string", "enum": [""]},

@@ -949,6 +949,41 @@ def test_platform_reviewer_gets_only_bounded_file_and_no_session(worker, tmp_pat
     assert review(proposal)["retry_build"] is True
 
 
+@pytest.mark.parametrize(("effect", "retry", "accepted"), [
+    ("build_or_verification_only", False, False),
+    ("unconfirmed", False, False),
+    ("player_behavior", True, False),
+    ("player_behavior", False, True),
+])
+def test_platform_game_verification_requires_matching_effect(worker, tmp_path, monkeypatch, effect, retry, accepted):
+    repo = tmp_path / "course"
+    repo.mkdir()
+    monkeypatch.setattr(worker.agent, "checkout", lambda *_: nullcontext(repo))
+    proposal = {"kind": "bug", "major": True, "summary": "Check the shared renderer."}
+    row = {"id": "a" * 32, "platform_proposal": proposal, "feedback_state": "pending_verification",
+           "commit": "a" * 40, "resume_game": True}
+    policy = {"explicitly_authorized": True, "authorization_declined": False, "authorization_pending": False}
+    outcome = worker.disposition("Rechecked rollout.", state="pending_verification",
+                                 next_steps="Check the live interaction.", same_game_effect=effect,
+                                 ready_for_build_retry=retry)
+    outcome.update(commit=row["commit"], scope="substantial")
+    monkeypatch.setattr(worker, "conversation_turn", Mock(return_value=outcome))
+    verify = Mock()
+    monkeypatch.setattr(worker, "verify_publication", verify)
+
+    def review():
+        return worker.platform_review(tmp_path, {}, {"source": "audit"}, row, Mock(), policy, proposal, True)
+
+    if accepted:
+        result = review()
+        assert result["commit"] == row["commit"] and "same_game_effect" not in result
+        verify.assert_called_once()
+    else:
+        with pytest.raises(worker.ReviewResultError, match=worker.GAME_EFFECT_ERROR):
+            review()
+        verify.assert_not_called()
+
+
 @pytest.mark.parametrize(("trusted", "snapshot_id", "expected"), [
     (True, "reporter", "closed"),
     (False, "reporter", "pending_owner"),
