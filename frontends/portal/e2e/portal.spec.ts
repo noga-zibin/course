@@ -1770,6 +1770,14 @@ test('two browser players share turns, a lost reply cannot duplicate a move, and
   )));
   await expect(page.getByTestId('finished-board-outcome')).toHaveText('You won');
   await expect(bob.getByTestId('finished-board-outcome')).toHaveText('You lost · Shared Alice won');
+  // The gallery can otherwise merge the losing board with the winning board.
+  for(const player of [page,bob]){
+    const actions=player.getByTestId('finished-board-actions');
+    await expect(actions.getByText('Share match',{exact:true})).toBeInViewport({ratio:1});
+    await expect(actions.getByRole('button',{name:'Rematch',exact:true})).toBeInViewport({ratio:1});
+  }
+  await page.screenshot({path:info.outputPath('shared-match-winner-board.png')});
+  await bob.screenshot({path:info.outputPath('shared-match-loser-board.png')});
   await ensureMatchDetailsOpen(page);await ensureMatchDetailsOpen(bob);
   const won=page.getByTestId('match-outcome'),lostOutcome=bob.getByTestId('match-outcome');
   await expect(won).toHaveText('You won');

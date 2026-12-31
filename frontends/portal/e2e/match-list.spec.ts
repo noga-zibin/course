@@ -14,7 +14,7 @@ async function frameCard(row:Locator){
 
 test.beforeEach(async({baseURL})=>{if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Match-list checks require a disposable loopback server.');});
 
-test('tournament carousels reveal active cards and fetch older results on horizontal scroll',async({page,request})=>{
+test('tournament carousels reveal active cards and fetch older results on horizontal scroll',async({page,request},info)=>{
   await page.setViewportSize({width:393,height:852});
   await stubAccountCatalog(page.context());
   await loginAs(page,await createUser(request,uniqueName('Tournament player')));
@@ -33,23 +33,29 @@ test('tournament carousels reveal active cards and fetch older results on horizo
     return route.fulfill({json:cursor?{active:[],items:past.slice(4),next_cursor:null}:
       query.has('history')?{active,items:past.slice(0,4),next_cursor:'older'}:{active,items:[],next_cursor:null}});
   });
-  await page.goto('/portal#matches');
   const entries=page.getByTestId('active-tournaments-carousel');
   const history=page.getByTestId('past-tournaments-carousel');
   const scrollRight=(row:Locator)=>row.evaluate(node=>{node.scrollLeft=node.scrollWidth;});
-  await expect(entries.getByTestId('my-tournament-active-0')).toBeInViewport();
+  await page.goto('/portal#matches').then(()=>Promise.all([
+    expect(entries.getByTestId('my-tournament-active-0')).toBeInViewport({ratio:1}),
+    expect(history.getByTestId('my-tournament-past-0')).toBeVisible(),
+  ]));
   await expect(entries.getByTestId('my-tournament-active-23')).toHaveCount(0);
-  await expect(history.getByTestId('my-tournament-past-0')).toBeVisible();
   await expect(page.getByRole('button',{name:/^Show (more|older tournaments)/})).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('tournament-carousels-start.png')});
   await scrollRight(entries);
-  await expect(entries.getByTestId('my-tournament-active-23')).toBeInViewport();
+  await expect(entries.getByTestId('my-tournament-active-23')).toBeInViewport({ratio:1});
   await history.scrollIntoViewIfNeeded();
   expect(cursors).toEqual([]);
   await scrollRight(history);
   await expect(history.getByTestId('my-tournament-past-4')).toBeVisible();
+  // The last two cards differ mainly in their text. Keep both scroll positions.
+  await expect(history.getByTestId('my-tournament-past-3')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('tournament-history-first-page-end.png')});
   await scrollRight(history);
-  await expect(history.getByTestId('my-tournament-past-4')).toBeInViewport();
+  await expect(history.getByTestId('my-tournament-past-4')).toBeInViewport({ratio:1});
   expect(cursors).toEqual(['older']);
+  await page.screenshot({path:info.outputPath('tournament-history-older.png')});
 });
 
 test('the phone tournament reminder confirms check-in before the list refreshes',async({page,request},info)=>{

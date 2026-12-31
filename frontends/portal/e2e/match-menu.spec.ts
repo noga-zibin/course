@@ -223,7 +223,7 @@ test('a focused portrait match keeps opted-in zoom controls within reach',async(
   await page.screenshot({path:info.outputPath('portrait-board-reset-first-move.png')});
 });
 
-test('a timed match shows its countdown in live play and explains when time expires',async({page,request})=>{
+test('a timed match shows its countdown in live play and explains when time expires',async({page,request},info)=>{
   // This fixture changes mocked HTTP data outside the server. Exercise
   // normal polling when the WebSocket transport is unavailable.
   await page.addInitScript(()=>Object.defineProperty(window,'WebSocket',{value:undefined,configurable:true}));
@@ -278,6 +278,8 @@ test('a timed match shows its countdown in live play and explains when time expi
   await expect(group.getByTestId('history-status')).toHaveText('Time expired');
   await expect(clock).toHaveCount(0);
   await expect(group.getByText('Time expired',{exact:true})).toBeInViewport({ratio:1});
+  await expectPaintedMarks(page,1);
+  await page.screenshot({path:info.outputPath('timed-match-expired-board.png')});
   await page.getByTestId('match-details-button').click();
   const outcome=matchDetails(page).getByTestId('match-outcome');
   await expect(outcome).toHaveText('Time expired');
