@@ -37,6 +37,10 @@ def run_fixture_server(app, **options):
     rate.authoring_slot = threading.BoundedSemaphore(2)
     if match_seed is not None:
         app.state.platform._new_seed = lambda: int(match_seed)
+    if os.environ.get("E2E_VISUAL_PUZZLES") == "1":
+        from game_platform.e2e.visual_puzzles import install
+
+        install()
     if os.environ.get("CHAOS_ONLINE_TAPS") == "1":
         from game_platform.audit.online_taps import plan
 

@@ -1,4 +1,4 @@
-import {test as base, type Browser, type BrowserContext, type Page} from '@playwright/test';
+import {expect, test as base, type Browser, type BrowserContext, type Page, type Request} from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
@@ -6,6 +6,7 @@ export * from '@playwright/test';
 const directory=path.resolve(__dirname,'../../../evidence');
 const totals:any={};
 const linked=new Map<string,Set<string>>();
+const puzzleReads=new WeakMap<Page,Set<Request>>();
 // Two accounts can show the same modal over different drafts. Keep each tab’s evidence.
 let captured=new WeakMap<Page,Set<string>>();
 let current:{browser:Browser; primary:BrowserContext; existing:Set<BrowserContext>}|undefined;
@@ -31,6 +32,13 @@ export const test=base.extend<{evidence:void}>({
   },
   evidence:[async({page,browser},use,info)=>{
     const primary=page.context();
+    const pending=new Set<Request>();
+    puzzleReads.set(page,pending);
+    page.on('request',request=>{
+      if(new URL(request.url()).pathname==='/daily-puzzles/today')pending.add(request);
+    });
+    page.on('requestfinished',request=>pending.delete(request));
+    page.on('requestfailed',request=>pending.delete(request));
     // Admission happens before API request logging. Record only the
     // resource class and test location, never URLs or account headers.
     primary.on('response',response=>{
@@ -103,6 +111,21 @@ async function capture(page:Page,line:number,explicit:boolean){
   // Allow the interaction to commit a newly mounted dialog before looking
   // for animations. Browser time may be frozen by the test.
   if(line)await page.waitForTimeout(info.file.endsWith('notifications.spec.ts')?160:40).catch(()=>{});
+  // Discovery can insert a card above the action under test. Let the lookup
+  // finish before measuring, including when it returns no eligible puzzle.
+  const pending=puzzleReads.get(page);
+  if(pending?.size)await expect.poll(()=>pending.size,{timeout:15000}).toBe(0);
+  // A blank background can have the same control signature as the loaded
+  // board. Require the actual preview pixels before recording that signature.
+  const ready=()=>page.evaluate(()=>Array.from(document.querySelectorAll('[data-testid="daily-puzzle-card"]'))
+    .every(card=>{
+      const {top,bottom}=card.getBoundingClientRect();
+      if(top>=innerHeight||bottom<=0)return true;
+      const image=card.querySelector('img');
+      return image?.complete&&image.naturalWidth===1200&&image.naturalHeight===630;
+    }));
+  await expect.poll(()=>ready().catch(()=>page.isClosed()),
+    {timeout:20000,message:'Daily puzzle board preview did not load'}).toBe(true);
   const loginFading=await page.evaluate(async()=>{
     const dialogs=Array.from(document.querySelectorAll('[role="dialog"],[aria-modal="true"],[data-testid="match-reactions"]'));
     if(!dialogs.length)return;

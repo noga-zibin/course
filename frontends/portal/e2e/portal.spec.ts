@@ -1807,6 +1807,17 @@ test('Daily Challenge lets players learn and practice before reserving the ranke
       await decodeCover(row);
     });
     await page.screenshot({path:info.outputPath(`daily-${row}.png`)});
+    if(row==='recentGames'){
+      // Practice adds a puzzle between Recently played and the challenge.
+      // Center each action so neither disappears above the viewport.
+      const details=page.getByTestId(row).getByRole('button',{name:'Game details: '+created.name,exact:true});
+      await showFully(details);
+      await page.screenshot({path:info.outputPath('daily-recent-details.png')});
+      const puzzle=page.getByTestId('daily-puzzle-card');
+      await showFully(puzzle);
+      await expect(puzzle.getByTestId('play-puzzle')).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath('daily-practice-puzzle.png')});
+    }
     // Centering Play reveals New Games below the challenge on both visits.
     // Keep the distinct row above it even when the two samples look alike.
     await showFully(page.getByTestId('daily-seed-play')).then(()=>decodeCover('category-new'));

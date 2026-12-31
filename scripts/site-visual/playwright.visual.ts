@@ -15,7 +15,7 @@ const directoryServers=['smoke','chat','components'].includes(process.env.FOCUS?
   }));
 export default defineConfig({
   ...config,
-  webServer:[server,...directoryServers],
+  webServer:[{...server,env:{...server.env,E2E_VISUAL_PUZZLES:'1'}},...directoryServers],
   projects:[...config.projects!,{
     name:'pdf',testMatch:/\/chat-compose\.spec\.ts$/,
     grep:/chat media opens full screen and a report screenshot retains a photo$/,

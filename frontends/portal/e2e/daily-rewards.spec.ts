@@ -224,27 +224,52 @@ test('Play at 1/2 different games opens a previous title and the first move comp
 });
 
 test('a dated puzzle opens on the real board without a login and can be retried', async ({page,request},info)=>{
-  const name=uniqueName('Daily finish');
+  const name=`Daily finish ${info.project.name} ${info.repeatEachIndex}-${info.retry}`;
   const id=await createGame(request,name);
   const response=await request.get('/daily-puzzles/today',{params:{game_id:id}});
   expect(response.ok()).toBeTruthy();
   const card=await response.json();
   expect(card.limit).toBeGreaterThanOrEqual(2);
   expect(card.limit).toBeLessThanOrEqual(4);
-  await page.goto('/game/'+id);
   const teaser=page.locator('a[data-daily-puzzle]');
+  await page.clock.install();
+  await page.goto('/game/'+id).then(()=>Promise.all([
+    teaser.waitFor({state:'visible'}),
+    page.locator('#buildplay-home img.game-cover').evaluate((image:HTMLImageElement)=>image.decode()),
+  ]));
   await expect(teaser).toHaveAttribute('href',card.path);
-  await teaser.click();
+  await page.screenshot({path:info.outputPath('puzzle-teaser.png')});
+  const cells=page.getByRole('button',{name:/^Cell \d+$/});
+  await teaser.click().then(()=>expect(cells.first()).toBeEnabled());
   await expect(page).toHaveURL(new RegExp(card.path+'$'));
   await expect(page.getByTestId('share-puzzle')).toBeVisible();
-  const cells=page.getByRole('button',{name:/^Cell \d+$/});
   await expect(cells.first()).toBeEnabled();
   const count=await cells.count();
+  const board=page.locator('body');
+  const marks=9-count;
+  await expectPaintedMarks(page,marks,board);
   await page.screenshot({path:info.outputPath('puzzle-opening.png')});
-  await cells.first().click();
+  // Hold the opponent's turn after the 400 ms placement pulse and before
+  // the 550 ms reply. The gallery also captures the click itself.
+  await page.clock.pauseAt(new Date(Date.now()+1000));
+  await cells.first().click()
+    .then(()=>expect(page.getByText('Opponent’s turn',{exact:true})).toBeVisible())
+    .then(()=>expect(board.locator('g[aria-label="X"],g[aria-label="O"]')).toHaveCount(marks+1))
+    .then(()=>page.clock.runFor(480))
+    .then(()=>expectPaintedMarks(page,marks+1,board));
   await expect(page.getByText('1 move',{exact:true})).toBeVisible();
-  await page.getByRole('button',{name:'Try again',exact:true}).click();
-  await expect(cells).toHaveCount(count);
-  await page.reload();
-  await expect(cells).toHaveCount(count);
+  await page.screenshot({path:info.outputPath('puzzle-first-move.png')});
+  await page.clock.resume();
+  await expectPaintedMarks(page,marks+2,board);
+  await page.screenshot({path:info.outputPath('puzzle-reply.png')});
+  const restored=async()=>{
+    await expect(cells).toHaveCount(count);
+    await expect(cells.first()).toBeEnabled();
+    await expect(page.getByText('0 moves',{exact:true})).toBeVisible();
+    await expectPaintedMarks(page,marks,board);
+  };
+  await page.getByRole('button',{name:'Try again',exact:true}).click().then(restored);
+  await page.screenshot({path:info.outputPath('puzzle-restarted.png')});
+  await page.reload().then(restored);
+  await page.screenshot({path:info.outputPath('puzzle-reloaded.png')});
 });
