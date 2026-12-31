@@ -3576,10 +3576,10 @@ _PUBLIC_PAGES = {
 }
 
 
-@router.get("/support", include_in_schema=False)
-@router.get("/terms", include_in_schema=False)
-@router.get("/child-safety", include_in_schema=False)
-@router.get("/game-index", include_in_schema=False)
+@router.api_route("/support", methods=["GET", "HEAD"], include_in_schema=False)
+@router.api_route("/terms", methods=["GET", "HEAD"], include_in_schema=False)
+@router.api_route("/child-safety", methods=["GET", "HEAD"], include_in_schema=False)
+@router.api_route("/game-index", methods=["GET", "HEAD"], include_in_schema=False)
 def player_information(request: Request, platform: Platform) -> HTMLResponse:
     """Public, sign-in independent resources for players and store reviewers."""
     locale = _page_locale(request)
@@ -3630,7 +3630,7 @@ nav{{display:flex;flex-wrap:wrap;gap:1rem}}nav a{{color:#95daff}}
     })
 
 
-@debug_router.get("/privacy")
+@debug_router.api_route("/privacy", methods=["GET", "HEAD"])
 def privacy() -> FileResponse:
     return FileResponse(_STATIC_DIR / "privacy.html")
 
@@ -3640,7 +3640,7 @@ def google_site_verification() -> FileResponse:
     return FileResponse(_STATIC_DIR / "google0a476c9d4d6a02ef.html")
 
 
-@debug_router.get("/delete-account")
+@debug_router.api_route("/delete-account", methods=["GET", "HEAD"])
 def delete_account() -> FileResponse:
     return FileResponse(_STATIC_DIR / "delete-account.html")
 

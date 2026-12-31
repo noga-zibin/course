@@ -121,14 +121,14 @@ def test_sitemap_tracks_public_games_and_canonical_links(api):
         response = api.client.get("/sitemap.xml", headers={"Accept": "text/html"})
         assert response.headers["content-type"].startswith("application/xml")
         root = ElementTree.fromstring(response.content)
-        return [node.text for node in root.findall(".//{http://www.sitemaps.org/schemas/sitemap/0.9}loc")]
+        return [node.text or "" for node in root.findall(".//{http://www.sitemaps.org/schemas/sitemap/0.9}loc")]
 
     assert sorted(urls()) == sorted(base + page for page in (
         "/", "/game-index", "/terms", "/privacy", "/child-safety", "/support", "/delete-account", path))
     assert f'href="{base}{path}"' in api.client.get("/game-index").text
     redirect = api.client.get(f"/game/{game}?campaign=visit", follow_redirects=False)
     assert redirect.status_code == 308 and redirect.headers["location"] == path + "?campaign=visit"
-    for url in ["/robots.txt", "/sitemap.xml", path]:
+    for url in ["/robots.txt", "/sitemap.xml", *(link.removeprefix(base) for link in urls())]:
         assert api.client.head(url).status_code == 200
     for url in ["/portal", "/user/abcd", "/invite/example", "/match/abcd", f"/games/{game}"]:
         assert api.client.get(url).headers["x-robots-tag"] == "noindex"

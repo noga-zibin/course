@@ -1,6 +1,7 @@
 """Searchable public pages built from the same published catalog as the player."""
 
 import json
+from collections.abc import Iterable
 from html import escape
 from urllib.parse import quote
 
@@ -50,7 +51,7 @@ def metadata(url: str, title: str, description: str, *, image: str = "", schema:
     return "\n".join(tags)
 
 
-def game_links(catalog: GameCatalog, ids: list[str]) -> str:
+def game_links(catalog: GameCatalog, ids: Iterable[str]) -> str:
     return "".join(f'<a dir="auto" href="{game_path(game)}">{escape(game.name)}</a>'
                    for game in (catalog.games[key] for key in ids))
 
