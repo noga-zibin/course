@@ -73,9 +73,11 @@ const seasonal=['snow-leopard','leafy-seadragon','red-panda','sugar-glider'].map
 })).concat(['frost','blossom'].map(name=>({id:'frame-'+name,name,kind:'frame',price:15})),
   ['glow','neon','signature'].map(name=>({id:'effect-'+name,name,kind:'name_effect',price:12})),
   ['aqua','ember','violet'].map((name,i)=>({id:'name-'+name,name,kind:'name_color',price:8,color:['#99eafd','#ffa581','#c6aaff'][i]})));
-const items=['Your turn','Invitation to play','New message'].map((title,i)=>({id:String(i),title,
-  body:['Ada made a move in Tic-tac-toe.','Bea invited you to play.','Alex sent a photo.'][i],
-  url:'/portal#matches',created_at:new Date(Date.now()-(i+1)*60000).toISOString()}));
+const items=[
+  {event:'turn',title:'Your turn',body:'Ada made a move in Tic-tac-toe.',url:'/match/abcd'},
+  {event:'invite',title:'Invitation to play',body:'Bea invited you to play.',url:'/match/efgh'},
+  {event:'photo',title:'New message',body:'Alex sent a photo.',url:'/portal#chat=alex'},
+].map((item,i)=>({...item,id:String(i),created_at:new Date(Date.now()-(i+1)*60000).toISOString()}));
 
 // Match the board-visible toolbar branch in App, including its width
 // breakpoints, reserved space, history controls and report controls.

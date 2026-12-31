@@ -154,8 +154,10 @@ export function NotificationItem({item,onOpen,tournaments}: {
       <Row><PresenceDot id={sender}/><Copy style={{fontWeight:'700',flex:1}}>{item.title}</Copy>{opening&&<LoadingSpinner decorative color={colors.accent}/>}</Row><Copy>{item.body}</Copy>{error&&<Notice error>{error}</Notice>}
       {start&&<Copy>{start}</Copy>}
       {countdown&&<Copy testID="tournament-countdown" style={{fontWeight:'700',fontVariant:['tabular-nums']}}>{countdown}</Copy>}
-      <Copy small muted>{formatActivityTimestamp(item.created_at,p.locale)}</Copy>
-      {actionLabel&&<Copy small style={{color:colors.accent,fontWeight:'700'}}>{actionLabel}</Copy>}
+      <Row style={{justifyContent:'space-between'}}>
+        <Copy small muted>{formatActivityTimestamp(item.created_at,p.locale)}</Copy>
+        {actionLabel&&<Copy small style={{color:colors.accent,fontWeight:'700'}}>{actionLabel}</Copy>}
+      </Row>
     </Card>
   </Pressable>;
 }
