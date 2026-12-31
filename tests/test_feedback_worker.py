@@ -320,7 +320,13 @@ def test_deployed_fix_gets_two_hour_polls_and_bounded_full_reviews(worker, tmp_p
 
 
 @pytest.mark.parametrize("hours_offline", [7, 9])
-def test_recovered_live_review_keeps_its_original_deadline(worker, tmp_path, monkeypatch, hours_offline):
+@pytest.mark.parametrize(("response", "error"), [
+    (TimeoutError, TimeoutError),
+    (None, RuntimeError),
+    ({"feedback_run": "another-run"}, RuntimeError),
+])
+def test_recovered_live_review_keeps_its_original_deadline(
+        worker, tmp_path, monkeypatch, hours_offline, response, error):
     identifier, commit = "a" * 32, "b" * 40
     now = 1000
     monkeypatch.setattr(worker.time, "time", lambda: now)
@@ -339,15 +345,18 @@ def test_recovered_live_review_keeps_its_original_deadline(worker, tmp_path, mon
             "version": "v1", "verification_commit": commit, "verification_delay": 7200})
         job = db.execute("SELECT * FROM jobs").fetchone()
 
-    # The status write succeeded but the worker lost its response and restarted later.
-    api.request.side_effect = TimeoutError()
-    with pytest.raises(TimeoutError):
+    # The write succeeded, but the response did not confirm it before restart.
+    api.request.side_effect = [response]
+    with pytest.raises(error) as exc:
         worker.process(tmp_path, {}, job)
+    if error is RuntimeError:
+        assert str(exc.value) == "Report write was not confirmed"
     deadline = now + 8 * 3600
     now += hours_offline * 3600
     api.get.return_value = {**row, "updated_at": "v2", "feedback_run": job["run"]}
     with worker.queue.database(tmp_path) as db:
-        recovered = db.execute("SELECT * FROM jobs WHERE finished IS NULL").fetchone()
+        recovered, = db.execute("SELECT * FROM jobs WHERE finished IS NULL")
+        assert recovered["seq"] == job["seq"] and recovered["prepared"]
     worker.process(tmp_path, {}, recovered)
     investigate.assert_called_once()
     api.request.assert_called_once()

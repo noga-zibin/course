@@ -1292,7 +1292,7 @@ def process(state, config, job):
             row = submit_approval(api, current, change)
         else:
             row = api.request("/admin/bug-reports/" + row["id"] + "/status", method="POST", body=change)
-        if row.get("feedback_run") != job["run"]:
+        if not isinstance(row, dict) or row.get("feedback_run") != job["run"]:
             raise RuntimeError("Report write was not confirmed")
     if stage == "pending_owner" and row.get("feedback_state") == "closed":
         stage = "closed"  # Includes crash recovery after a duplicate was saved.
