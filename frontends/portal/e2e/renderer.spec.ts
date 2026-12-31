@@ -519,9 +519,9 @@ test('tapping a selected board piece again clears its highlight and no host sele
 
 const replaySpec=()=>spec(`const gameUI={reduce(m){const s=m.type==='ui_event'?m.state_changed:m;return {scene:{pieces:s.view.n===0||s.view.n===3?[]:[{id:'counter',type:'token',board:'board',position:{x:50+s.view.n*80,y:150},text:s.view.secret||String(s.view.n),aria_label:'Recorded counter',actions:['tap']}]},...(m.type==='ui_event'?{make_move:{forged:true}}:{})}}};`);
 
-test('adjacent replay animates placements, counter changes, reversals and inert removal ghosts',async({page,request})=>{
+test('adjacent replay animates placements, counter changes, reversals and inert removal ghosts',async({page,request},info)=>{
   await mount(page,request,replaySpec(),state({move_count:0,view:{n:0},replay:{index:0,total:3}}));
-  for(const count of [1,2,3,2,1,0]){
+  for(const [step,count] of [1,2,3,2,1,0].entries()){
     await send(page,state({move_count:count,view:{n:count},last_move_player_index:0,replay:{index:count,total:3}}));
     if(count===0||count===3){
       const ghost=page.getByTestId('history-ghost');await expect(ghost).toHaveCount(1);
@@ -535,6 +535,13 @@ test('adjacent replay animates placements, counter changes, reversals and inert 
       await counter.focus();await page.keyboard.press('Enter');
       // Wait for the actual replay transition instead of cutting it short.
       await expect.poll(()=>counter.getAttribute('opacity')).toBe('1');
+    }
+    // The gallery keys explicit checkpoints by source line. Keep the
+    // forward and reverse trips distinct even when they paint the same cell.
+    if(step<3){
+      await page.screenshot({path:info.outputPath(`replay-forward-${count}.png`)});
+    }else{
+      await page.screenshot({path:info.outputPath(`replay-reverse-${count}.png`)});
     }
   }
   expect(await moves(page)).toEqual([]);
