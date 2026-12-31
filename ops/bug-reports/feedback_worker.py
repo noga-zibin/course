@@ -830,17 +830,6 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
                    "platform work. The worker handles any applicable return to isolated Build.")
         prompt += "\n\n" + BUILD_PREREQUISITE_TRACKING_INSTRUCTIONS
         prompt += " Default ready_for_build_retry to false."
-        if resume_game:
-            # Convey the handoff without exposing the report or the game plan.
-            prompt += (" A game still needs to return to isolated Build after this platform work. "
-                       "Assess any saved revision against that wider task. A deployed validator "
-                       "or replay repair alone cannot establish game publication. If it only "
-                       "unblocks Build, use pending with an empty commit. Carry the retry, publication "
-                       "and live game checks forward in next_steps. Once the website contains the "
-                       "prerequisite and only isolated Build can exercise it, set ready_for_build_retry "
-                       "to true with pending and an empty commit. Record the rollout evidence and "
-                       "the remaining checks. This routes the scheduled follow-up to Build without "
-                       "claiming verification. Leave false while platform work or rollout remains.")
         prompt += "\n\n" + LIVE_RELEASE_EVIDENCE_INSTRUCTIONS
         prompt += "\n\n" + FIX_REVISION_TRACKING_INSTRUCTIONS
         if delegated:
@@ -849,8 +838,22 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
             prompt += " Approval covers this proposal."
         if automatic_approval:
             prompt += (" Standing approval covers this exact validated proposal. If more work is needed outside"
-                       " this scope, explain the remaining work without requesting approval. Keep any published"
-                       " fix pending verification until its live checks pass.")
+                       " this scope, explain the remaining work without requesting approval.")
+            if not resume_game:
+                prompt += " Keep any published fix pending verification until its live checks pass."
+        if resume_game:
+            # Convey the handoff without exposing the report or the game plan.
+            prompt += (" A game still needs to return to isolated Build after this platform work. "
+                       "For commit tracking, the requested behavior is the wider game outcome, "
+                       "even when the proposal changes production code. A deployed validator "
+                       "or replay repair alone cannot establish game publication. If it only "
+                       "unblocks Build, use pending with an empty commit. Carry the retry, publication "
+                       "and live game checks forward in next_steps. Once the website contains the "
+                       "prerequisite and only isolated Build can exercise it, set ready_for_build_retry "
+                       "to true with pending and an empty commit. Record the rollout evidence and "
+                       "the remaining checks. Do not wait for a public endpoint to appear. "
+                       "This routes the scheduled follow-up to Build without "
+                       "claiming verification. Leave false while platform work or rollout remains.")
         contactable = bool(row.get("reporter_user_id") and not row.get("automatic"))
         result = checked_result(conversation_turn(repo, prompt, None, row, job, api, False, security_review=True), contactable,
                                 current_state=row.get("feedback_state"), scheduled_followup=job["source"] == "followup")

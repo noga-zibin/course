@@ -962,6 +962,13 @@ def test_automatic_platform_approval_uses_current_trust(worker, tmp_path, monkey
     if expected == "closed":
         assert review.call_args.kwargs["security_review"] is True
         assert prompt.call_args.kwargs["approved"] is True
+        assert "Keep any published fix pending verification" in review.call_args.args[1]
+        row["resume_game"] = True
+        worker.restricted_turn(tmp_path, {}, {"source": "submission"}, row, Mock(), policy)
+        instructions = review.call_args.args[1]
+        assert "Keep any published fix pending verification" not in instructions
+        assert "even when the proposal changes production code" in instructions
+        assert "set ready_for_build_retry " in instructions
     else:
         review.assert_not_called()
 
