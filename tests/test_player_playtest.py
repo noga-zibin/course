@@ -1,5 +1,6 @@
 """Boundary checks for independent player review, without a model or browser."""
 import base64
+from hashlib import sha256
 import json
 
 import pytest
@@ -205,6 +206,8 @@ def test_extended_online_review_preserves_seat_and_action_citations(monkeypatch,
         if wait:
             tools.add("wait_for_turn")
         assert {tool["name"] for tool in options["tools"]} == tools
+        assert all(tool["inputSchema"] == player_playtest.record() for tool in options["tools"]
+                   if tool["name"] in {"observe", "wait_for_turn"})
         call = options["call_tool"]
         call("observe", {})
         for _ in range(1599):
@@ -224,6 +227,142 @@ def test_extended_online_review_preserves_seat_and_action_citations(monkeypatch,
     assert result.observations == 1600
     assert usage == {"review_action_limit": 1600, "actions_dispatched": 1600, "action_limit_reached": True}
     assert not player_playtest.REPORT_VALIDATOR.is_valid(result.assessment)
+
+
+def opening_review(browser, record, usage, **overrides):
+    options = dict(mode="multiplayer", players=3, instructions="Fixed reviewer rubric",
+                   wait_for_turn=True, long_fixed_online_role="guest", long_fixed_online_seat=2,
+                   record_action_usage=usage.update, record_opening=record)
+    return player_playtest.review_lane("test-runner", browser, **{**options, **overrides})
+
+
+@pytest.mark.parametrize("overrides", [
+    {"wait_for_turn": False},
+    {"long_fixed_online_role": None, "long_fixed_online_seat": None},
+    {"record_opening": True},
+    {"record_action_usage": False},
+])
+def test_opening_requires_long_fixed_wait_and_trusted_callback(monkeypatch, overrides):
+    monkeypatch.setattr(player_playtest, "run_codex", lambda *a, **kw: pytest.fail("unexpected session"))
+    with pytest.raises(ValueError, match="Opening evidence"):
+        opening_review(None, lambda _: None, {}, **overrides)
+
+
+@pytest.mark.parametrize("read,grade", [("observe", 5), ("wait_for_turn", None)])
+def test_opening_is_private_and_bound_to_the_next_flushed_read(monkeypatch, read, grade):
+    events, commands, usage = [], [], {}
+    opening = {"grade": grade, "observations": [1], "evidence": "Private assessment"}
+    digest = sha256(b"\xff\xd8\xffframe").hexdigest()
+    following = b"\xff\xd8\xffnext"
+
+    def browser(command):
+        commands.append(command)
+        reply = observation(seat=2)
+        if len(commands) == 3:
+            assert [event["kind"] for event in events] == ["submitted"]
+            reply["view"]["screenshot"]["data"] = base64.b64encode(following).decode()
+        return reply
+
+    def run(user, instructions, prompt, **options):
+        assert json.loads(prompt) == {"mode": "multiplayer", "players": 3}
+        tools = {tool["name"]: tool["inputSchema"] for tool in options["tools"]}
+        assert set(tools) == {"observe", "wait_for_turn", "tap", "drag", "scroll", "key"}
+        assert tools["observe"] == tools["wait_for_turn"]
+        assert tools["observe"]["required"] == ["opening"]
+        call = options["call_tool"]
+        call("observe", {"opening": None})
+        call("tap", {"x": 1, "y": 1})
+        image = call(read, {"opening": opening})
+        assert image.info["observation"] == 2 and "Private" not in repr(image)
+        assert len(events) == 1
+        if grade is None:
+            rejected = call("observe", {"opening": {**opening, "grade": 4}})
+            assert "error" in rejected and "Private" not in repr(rejected)
+            assert len(events) == 2
+            call("observe", {"opening": None})
+        return json.dumps(report())
+
+    monkeypatch.setattr(player_playtest, "run_codex", run)
+    result = opening_review(browser, events.append, usage)
+    assert result.assessment == report()
+    assert commands[:3] == [{"action": "observe"}, {"action": "tap", "x": 1, "y": 1}, {"action": read}]
+    assert usage["actions_dispatched"] == len(commands) == (4 if grade is None else 3)
+    submitted, delivered = events
+    assert submitted.pop("monotonic_ns") <= delivered.pop("monotonic_ns")
+    binding = {"seat": 2, "players": 3, "action": 3, "tool": read}
+    assert submitted == {**binding, "kind": "submitted", "opening": opening, "observations_before": 1,
+                         "citations": [{"observation": 1, "image_sha256": digest}]}
+    assert delivered == {**binding, "kind": "delivered", "observation": 2,
+                         "image_sha256": sha256(following).hexdigest()}
+
+
+def test_opening_cannot_be_submitted_after_the_action_cap(monkeypatch):
+    events, usage = [], {}
+
+    def run(*args, call_tool, **kwargs):
+        call_tool("observe", {"opening": None})
+        opening = {"grade": 4, "observations": [1], "evidence": "Private"}
+        assert "action limit" in call_tool("wait_for_turn", {"opening": opening})["error"]
+        return json.dumps(report())
+
+    monkeypatch.setattr(player_playtest, "LONG_FIXED_ONLINE_ACTIONS", 1)
+    monkeypatch.setattr(player_playtest, "run_codex", run)
+    opening_review(lambda _: observation(seat=2), events.append, usage)
+    assert events == []
+    assert usage == {"review_action_limit": 1, "actions_dispatched": 1, "action_limit_reached": True}
+
+
+@pytest.mark.parametrize("invalid", [
+    {"grade": True}, {"grade": 1.0}, {"grade": 6}, {"evidence": " "}, {"evidence": "x" * 601},
+    {"observations": []}, {"observations": [1.0]}, {"observations": [1, 1]}, {"observations": [2]},
+    {"seat": 1},
+])
+def test_opening_rejects_invalid_attempt_without_retry_or_browser_dispatch(monkeypatch, invalid):
+    events, usage = [], {}
+
+    def run(*args, call_tool, **kwargs):
+        opening = {"grade": 4, "observations": [1], "evidence": "Private assessment"}
+        call_tool("observe", {"opening": None})
+        for entry in ({**opening, **invalid}, opening):
+            assert "error" in call_tool("wait_for_turn", {"opening": entry})
+        return json.dumps(report())
+
+    monkeypatch.setattr(player_playtest, "run_codex", run)
+    opening_review(lambda _: observation(seat=2), events.append, usage)
+    assert events == [] and usage["actions_dispatched"] == 1
+
+
+@pytest.mark.parametrize("failure", ["interrupted", "wrong_seat", "rejected", "recorder"])
+def test_opening_never_confirms_an_unflushed_or_failed_read(monkeypatch, failure):
+    events, usage = [], {}
+
+    def record(event):
+        events.append(event)
+        if failure == "recorder":
+            raise RuntimeError("Private diagnostic")
+
+    def browser(command):
+        if events and failure == "rejected":
+            return {"ok": False}
+        return observation(seat=1 if events and failure == "wrong_seat" else 2)
+
+    def run(*args, call_tool, **kwargs):
+        call_tool("observe", {"opening": None})
+        call_tool("observe", {"opening": {"grade": 3, "observations": [1], "evidence": "Private"}})
+        if failure == "interrupted":
+            raise player_playtest.PlaytestError("Transport interrupted")
+        return json.dumps(report())
+
+    monkeypatch.setattr(player_playtest, "run_codex", run)
+    if failure == "rejected":
+        opening_review(browser, record, usage)
+    else:
+        with pytest.raises(player_playtest.PlaytestError) as error:
+            opening_review(browser, record, usage)
+        assert "diagnostic" not in str(error.value)
+    assert [event["kind"] for event in events] == ["submitted"]
+    assert usage["actions_dispatched"] == (1 if failure == "recorder" else 2)
+
 
 @pytest.mark.parametrize("assignment", [(2, 3), (1, 4)])
 @pytest.mark.parametrize("wait", [False, True])

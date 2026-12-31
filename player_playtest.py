@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 from copy import deepcopy
 from dataclasses import dataclass
+from hashlib import sha256
 import json
 import os
 import selectors
@@ -218,6 +219,77 @@ class PlayerControls:
         return {"ok": True}
 
 
+class _OpeningCapture:
+    """Attach one private assessment to an ordinary fixed-seat read."""
+
+    def __init__(self, controls, record_opening):
+        self.controls = controls
+        self.record = record_opening
+        self.images = []
+        self.attempted = False
+        self.pending = None
+        score = deepcopy(SCORE)
+        score["properties"]["observations"]["items"] = integer(1, controls.action_limit)
+        self.schema = record(opening={"anyOf": [score, {"type": "null"}]})
+        self.validator = Draft202012Validator(self.schema)
+
+    def tools(self):
+        tools = self.controls.tools()
+        for tool in tools:
+            if tool["name"] in {"observe", "wait_for_turn"}:
+                tool["inputSchema"] = self.schema
+        return tools
+
+    def emit(self, kind, **fields):
+        seat, players = self.controls.fixed_online
+        try:
+            self.record({"kind": kind, "seat": seat, "players": players,
+                         "monotonic_ns": time.monotonic_ns(), **fields})
+        except Exception:
+            raise PlaytestError("Private opening evidence could not be recorded.") from None
+
+    def acknowledge(self):
+        # Session.run_turn dispatches serially. Only the next call or a clean
+        # return proves that Session.send flushed the preceding tool response.
+        if self.pending is not None:
+            receipt, self.pending = self.pending, None
+            self.emit("delivered", **receipt)
+
+    def call(self, name, args):
+        self.acknowledge()
+        if name not in {"observe", "wait_for_turn"}:
+            return self.controls.call(name, args)
+        invalid = {"error": "Choose one of the listed Portal actions and its supported arguments."}
+        opening = args.get("opening") if isinstance(args, dict) else None
+        if opening is not None:
+            if self.attempted:
+                return invalid
+            self.attempted = True
+        if not self.validator.is_valid(args):
+            return invalid
+        if self.controls.actions >= self.controls.action_limit:
+            return self.controls.call(name, {})
+        if opening is not None:
+            grade, refs = opening["grade"], opening["observations"]
+            if (not self.images or not opening["evidence"].strip()
+                    or (grade is not None and (type(grade) is not int or not refs))
+                    or any(type(i) is not int or i > len(self.images) for i in refs)
+                    or len(set(refs)) != len(refs)):
+                return invalid
+            self.emit("submitted", tool=name, action=self.controls.actions + 1,
+                      observations_before=len(self.images), opening=deepcopy(opening),
+                      citations=[{"observation": i, "image_sha256": self.images[i - 1]} for i in refs])
+        result = self.controls.call(name, {})
+        if isinstance(result, ToolImage) and (opening is not None or not self.attempted):
+            digest = sha256(base64.b64decode(result.url.partition(",")[2], validate=True)).hexdigest()
+            if opening is None:
+                self.images.append(digest)
+            else:
+                self.pending = {"tool": name, "action": self.controls.actions,
+                                "observation": self.controls.observations, "image_sha256": digest}
+        return result
+
+
 @dataclass(frozen=True)
 class PlayerReview:
     mode: str
@@ -228,8 +300,20 @@ class PlayerReview:
 
 def review_lane(codex_user, browser, *, mode, players, instructions, allow_seat_switch=False,
                 wait_for_turn=False, long_same_device=False, record_action_usage=None,
-                long_fixed_online_role: str | None = None, long_fixed_online_seat: int | None = None):
-    """Assess one lane. The host independently verifies completed real play."""
+                long_fixed_online_role: str | None = None, long_fixed_online_seat: int | None = None,
+                record_opening=None):
+    """Assess one lane. The host independently verifies completed real play.
+
+    A trusted first-segment operator may supply record_opening(event) for a
+    long fixed-seat wait review. Both reads then require opening, normally
+    null. One non-null attempt submits onboarding with prior local citations.
+    A null grade inside that object is a final abstention. Persist submitted
+    before the read and require a matching delivered event for the same action
+    and seat. Delivery confirms a flushed tool response only.
+    The operator binds both events to its run, verifies the opening window,
+    seat map and image digests, and holds missing or unconfirmed evidence.
+    These events never modify the reviewer's independent terminal report.
+    """
     if mode not in MODES or type(players) is not int or not 1 <= players <= 10:
         raise ValueError("Choose a supported playtest mode and roster.")
     if not isinstance(instructions, str) or not instructions.strip():
@@ -246,18 +330,27 @@ def review_lane(codex_user, browser, *, mode, players, instructions, allow_seat_
         fixed_online = (long_fixed_online_seat, players)
     controls = PlayerControls(browser, mode, allow_seat_switch=allow_seat_switch, wait_for_turn=wait_for_turn,
                               long_same_device=long_same_device, fixed_online=fixed_online)
+    capture = None
+    if record_opening is not None:
+        if (fixed_online is None or wait_for_turn is not True
+                or not callable(record_opening) or not callable(record_action_usage)):
+            raise ValueError("Opening evidence requires a private callback and a long fixed online wait review.")
+        capture = _OpeningCapture(controls, record_opening)
+    interface = capture or controls
     extended = long_same_device or fixed_online is not None
     schema = extended_report(controls.action_limit) if extended else REPORT
     validator = Draft202012Validator(schema) if extended else REPORT_VALIDATOR
     try:
         text = run_codex(
             codex_user, instructions, json.dumps({"mode": mode, "players": players}),
-            schema=schema, tools=controls.tools(), call_tool=controls.call,
+            schema=schema, tools=interface.tools(), call_tool=interface.call,
             web_search=False, security_review=True, timeout_seconds=None if extended else 900,
             long_same_device_review=long_same_device, long_fixed_online_role=long_fixed_online_role,
             long_fixed_online_seat=long_fixed_online_seat,
             long_fixed_online_wait=fixed_online is not None and wait_for_turn,
         )
+        if capture is not None:
+            capture.acknowledge()
     finally:
         if record_action_usage is not None:
             record_action_usage({
