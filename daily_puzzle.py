@@ -21,6 +21,7 @@ Puzzle = dict[str, Any]
 _cache: OrderedDict[tuple, Puzzle | None] = OrderedDict()
 _lock = threading.Lock()
 _slots = threading.BoundedSemaphore(2)
+_SLOT_WAIT_SECONDS = 2
 _pending: dict[tuple, Future] = {}
 _waiters = threading.BoundedSemaphore(6)
 _T = TypeVar("_T")
@@ -74,7 +75,7 @@ def puzzle_for(game: Game, day: str, source: int | None = None) -> Puzzle | None
     if game.deleted or not game.published or not game.server_code or not game.game_schemas:
         return None
     key = (game.id, game.version, day, hash(game.server_code), source)
-    return shared_result(key, lambda: _load(game, day, source, key), timeout=6)
+    return shared_result(key, lambda: _load(game, day, source, key), timeout=6 + _SLOT_WAIT_SECONDS)
 
 
 def _load(game: Game, day: str, source: int | None, key: tuple) -> Puzzle | None:
@@ -83,7 +84,15 @@ def _load(game: Game, day: str, source: int | None, key: tuple) -> Puzzle | None
             _cache.move_to_end(key)
             return _cache[key]
     if not _slots.acquire(blocking=False):
-        raise Busy
+        # Different cold cards can arrive together. Share the same small
+        # waiter budget as duplicate readers, without starting extra workers.
+        if not _waiters.acquire(blocking=False):
+            raise Busy
+        try:
+            if not _slots.acquire(timeout=_SLOT_WAIT_SECONDS):
+                raise Busy
+        finally:
+            _waiters.release()
     try:
         # A native engine failure or an over-budget simulation must not
         # interrupt a request worker or another player's match.

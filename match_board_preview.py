@@ -1,5 +1,6 @@
 """Social preview images rendered from the public view of a saved match."""
 
+import asyncio
 import base64
 import logging
 import subprocess
@@ -16,6 +17,7 @@ from game_platform.service import GamePlatform
 SIZE = (1200, 630)
 _MAX_BYTES = 512 * 1024
 _CACHE_SIZE = 64
+_PUZZLE_QUEUE_SECONDS = 24
 _images: OrderedDict[tuple[str, str], bytes] = OrderedDict()
 _cache_lock = threading.Lock()
 _render_slot = threading.Lock()
@@ -24,6 +26,49 @@ logger = logging.getLogger(__name__)
 
 class BoardPreviewUnavailable(Exception):
     """The image can be retried later."""
+
+
+class PuzzlePreviewQueue:
+    """Per API event loop, serialize cold puzzle boards without tying up request threads."""
+
+    def __init__(self):
+        self._turn = asyncio.Lock()
+        self._pending: dict[tuple[str, str], asyncio.Task[bytes | None]] = {}
+        self._followers = 0
+
+    async def get(self, key: tuple[str, str], render: Callable[[], bytes | None]) -> bytes | None:
+        if (image := _cached_image(key)) is not None:
+            return image
+        task = self._pending.get(key)
+        if task is not None:
+            if self._followers >= 6:
+                raise BoardPreviewUnavailable
+            self._followers += 1
+            try:
+                return await asyncio.shield(task)
+            finally:
+                self._followers -= 1
+        if len(self._pending) >= 6:
+            raise BoardPreviewUnavailable
+        task = asyncio.create_task(self._render(key, render))
+        self._pending[key] = task
+        # One disconnect must not cancel another reader's shared render.
+        return await asyncio.shield(task)
+
+    async def _render(self, key: tuple[str, str], render: Callable[[], bytes | None]) -> bytes | None:
+        try:
+            # A cold board typically takes six seconds on the audit slice.
+            # Bound queue time separately from the renderer's own deadline.
+            try:
+                await asyncio.wait_for(self._turn.acquire(), timeout=_PUZZLE_QUEUE_SECONDS)
+            except TimeoutError as error:
+                raise BoardPreviewUnavailable from error
+            try:
+                return await asyncio.to_thread(render)
+            finally:
+                self._turn.release()
+        finally:
+            del self._pending[key]
 
 
 def _cached_image(key: tuple[str, str]) -> bytes | None:

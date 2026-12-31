@@ -3513,22 +3513,22 @@ def puzzle_page(request: Request, platform: Platform, game_id: str, version: int
 
 
 @debug_router.api_route("/puzzle/{game_id}/{version}/{day}/{source}/preview.jpg", methods=["GET", "HEAD"])
-def puzzle_image(request: Request, platform: Platform, game_id: str, version: int, day: str, source: int):
-    game, puzzle = _pinned_puzzle(platform, game_id, version, day, source)
+async def puzzle_image(request: Request, platform: Platform, game_id: str, version: int, day: str, source: int):
+    game, puzzle = await run_in_threadpool(_pinned_puzzle, platform, game_id, version, day, source)
     spec = (game.import_package or {}).get("declarative_ui")
     if not isinstance(spec, dict):
         raise HTTPException(404)
     key = ("daily-puzzle", puzzle["path"])
+    pressure = request.app.state.game_validation_rate.background_pressure
 
     def render():
         return match_board_preview.render_board(
-            spec, key, lambda: daily_puzzle.board_message(puzzle),
-            request.app.state.game_validation_rate.background_pressure,
+            spec, key, lambda: daily_puzzle.board_message(puzzle), pressure,
         )
 
     try:
-        image = daily_puzzle.shared_result(key, render, timeout=12)
-    except (daily_puzzle.Busy, match_board_preview.BoardPreviewUnavailable):
+        image = await request.app.state.puzzle_previews.get(key, render)
+    except match_board_preview.BoardPreviewUnavailable:
         raise HTTPException(503, headers={"Retry-After": "2", "Cache-Control": "no-store"})
     if not image:
         raise HTTPException(404)
@@ -4423,6 +4423,7 @@ def create_app(
     monitor = monitor if monitor is not None else observability.Monitor()
     app.state.monitor = monitor
     app.state.game_validation_rate = GameValidationRate(monitor.cpu_usage, monitor.background_cpu_pressure)
+    app.state.puzzle_previews = match_board_preview.PuzzlePreviewQueue()
     observability.set_current(monitor)
     app.state.public_base_url = public_base_url
     app.state.started_at = time.monotonic()

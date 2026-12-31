@@ -1,4 +1,5 @@
 """A shared puzzle is a synthetic game, independent of owned match history."""
+import asyncio
 import base64
 import subprocess
 import threading
@@ -59,6 +60,97 @@ def test_duplicate_timeout_does_not_replace_in_progress_work():
 
     assert daily_puzzle.shared_result(key, render, timeout=1) == b"image"
     assert daily_puzzle.shared_result(key, lambda: b"next", timeout=1) == b"next"
+
+
+def test_cold_card_waits_for_capacity_without_starting_extra_workers(api: Api, monkeypatch):
+    owner = api.new_user("Puzzle solver")
+    game_id = api.create_game({"name": "Race", "allowed_player_counts": [2],
+                               "code": "<div></div>", "server_code": RULES}, owner)["id"]
+    game = api.platform.get_game(game_id)
+    waiting = threading.Event()
+
+    class OccupiedSlot(threading.BoundedSemaphore):
+        def acquire(self, blocking=True, timeout=None):
+            if blocking:
+                assert timeout == 2
+                waiting.set()
+            return super().acquire(blocking, timeout)
+
+    slot = OccupiedSlot(1)
+    slot.acquire(blocking=False)
+    monkeypatch.setattr(daily_puzzle, "_slots", slot)
+    with patch.object(daily_puzzle.subprocess, "run", return_value=subprocess.CompletedProcess(
+            [], 0, stdout=b'null')) as worker, ThreadPoolExecutor(1) as pool:
+        result = pool.submit(daily_puzzle.puzzle_for, game, "2026-01-02")
+        try:
+            assert waiting.wait(5)
+            worker.assert_not_called()
+        finally:
+            slot.release()
+        assert result.result(timeout=5) is None
+        worker.assert_called_once()
+    assert slot.acquire(blocking=False)
+
+
+def test_cold_puzzle_boards_queue_once_per_key_and_cached_images_bypass_the_queue():
+    async def check():
+        queue = match_board_preview.PuzzlePreviewQueue()
+        started = threading.Event()
+        release = threading.Event()
+        calls = []
+
+        def draw(name):
+            calls.append(name)
+            if name == "first":
+                started.set()
+                assert release.wait(5)
+            return name.encode()
+
+        first = asyncio.create_task(queue.get(("test", "first"), lambda: draw("first")))
+        try:
+            assert await asyncio.to_thread(started.wait, 5)
+            second = asyncio.create_task(queue.get(("test", "second"), lambda: draw("second")))
+            duplicate = asyncio.create_task(queue.get(("test", "second"), lambda: draw("duplicate")))
+            await asyncio.sleep(0)
+            assert calls == ["first"]
+            with patch.dict(match_board_preview._images, {("test", "hot"): b"cached"}):
+                assert await queue.get(("test", "hot"), lambda: draw("hot")) == b"cached"
+            second.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await second
+        finally:
+            release.set()
+        assert await first == b"first"
+        assert await duplicate == b"second"
+        assert calls == ["first", "second"]
+
+    asyncio.run(check())
+
+
+def test_preview_queue_bounds_distinct_work_and_releases_failed_turns():
+    async def check():
+        queue = match_board_preview.PuzzlePreviewQueue()
+        await queue._turn.acquire()
+        with patch.object(match_board_preview, "_PUZZLE_QUEUE_SECONDS", 0):
+            with pytest.raises(match_board_preview.BoardPreviewUnavailable):
+                await queue.get(("test", "expired"), lambda: pytest.fail("ran expired render"))
+        requests = [asyncio.create_task(queue.get(("test", str(i)), lambda: b"ok")) for i in range(6)]
+        try:
+            await asyncio.sleep(0)
+            with pytest.raises(match_board_preview.BoardPreviewUnavailable):
+                await queue.get(("test", "excess"), lambda: b"overflow")
+        finally:
+            queue._turn.release()
+        assert await asyncio.gather(*requests) == [b"ok"] * 6
+        key = ("test", "retry")
+        with pytest.raises(match_board_preview.BoardPreviewUnavailable):
+            await queue.get(key, match_board_preview_failure)
+        assert await queue.get(key, lambda: b"recovered") == b"recovered"
+
+    def match_board_preview_failure():
+        raise match_board_preview.BoardPreviewUnavailable
+
+    asyncio.run(check())
 
 
 def test_puzzle_history_and_share(api: Api):
