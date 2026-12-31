@@ -869,11 +869,11 @@ def _pinned_puzzle(platform: GamePlatform, game_id: str, version: int, day: str,
     except ValueError:
         raise HTTPException(404)
     if (date.isoformat() != day or date > daily_seed.day_of(platform.now())
-            or not 0 <= source < 30_000_003 or version < 1):
+            or not 0 <= source < daily_puzzle.RETRY + daily_puzzle.ATTEMPTS or version < 1):
         raise HTTPException(404)
     game = platform.get_game_version(game_id, version)
     try:
-        puzzle = (puzzle_library.position(platform, game, day, source) if source >= puzzle_library.FIRST
+        puzzle = (puzzle_library.position(platform, game, day, source) if not daily_puzzle.is_generated(source)
                   else daily_puzzle.puzzle_for(game, day, source))
     except daily_puzzle.Busy:
         raise HTTPException(503, headers={"Retry-After": "1"})
@@ -901,6 +901,19 @@ class PuzzleMoves(BaseModel):
 def puzzle_hint(platform: Platform, game_id: str, version: int, day: str, source: int, body: PuzzleMoves):
     _, puzzle = _pinned_puzzle(platform, game_id, version, day, source)
     return puzzle_library.hint(puzzle, body.moves)
+
+
+class PuzzleTranscript(BaseModel):
+    moves: list[JsonValue] = Field(min_length=1, max_length=32)
+
+
+@router.post("/daily-puzzles/{game_id}/{version}/{day}/{source}/solve")
+def puzzle_solve(platform: Platform, game_id: str, version: int, day: str, source: int, body: PuzzleTranscript):
+    game, puzzle = _pinned_puzzle(platform, game_id, version, day, source)
+    try:
+        return puzzle_library.solved(game, puzzle, body.moves)
+    except daily_puzzle.Busy:
+        raise HTTPException(503, headers={"Retry-After": "1"})
 
 
 @router.post("/daily-puzzles/{game_id}/{version}/{day}/{source}/play", status_code=204)
@@ -3782,10 +3795,16 @@ def puzzle_requests(platform: Platform, cursor: str | None = None):
 
 
 @debug_router.post("/admin/puzzles/{game_id}/{version}/{batch}", dependencies=[AdminAccess])
-def publish_puzzles(platform: Platform, game_id: str, version: int, batch: int, body: list[dict]):
+def publish_puzzles(platform: Platform, game_id: str, version: int, batch: int, body: list[dict],
+                    review: bool = False):
     platform.get_game(game_id, include_code=False)
     game = platform.get_game_version(game_id, version)
-    return puzzle_library.publish(platform, game, batch, body)
+    try:
+        if review:
+            return puzzle_library.review(platform, game, batch)
+        return puzzle_library.publish(platform, game, batch, body)
+    except daily_puzzle.Busy:
+        raise HTTPException(503, headers={"Retry-After": "1"})
 
 
 @debug_router.get("/admin/stats", dependencies=[AdminAccess])

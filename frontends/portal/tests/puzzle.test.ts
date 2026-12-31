@@ -32,7 +32,7 @@ test('replies use the fixed rolls and a different winning move is accepted', asy
   assert.equal(puzzleMessage(puzzle,first).acting_for_player_index,null);
   const reply=await advance(puzzle,first,call);
   assert.equal(reply.moves,1);
-  const end=await advance(puzzle,reply,call,{step:2});
+  const end=await advance(puzzle,reply,call,{step:2},async()=>true);
   assert.equal(end.result,'won');
   assert.equal(end.moves,2);
   assert.deepEqual(calls,[105,106,107]);
@@ -57,4 +57,17 @@ test('archived links preserve the edition and hint requests skip opponent replie
   const reply=await advance(puzzle,first,call);
   assert.deepEqual(reply.played,[{step:1}]);
   assert.deepEqual(opening(puzzle).played,[]);
+});
+
+test('a cooperative win cannot mark an alternative solution solved', async () => {
+  const call=async (_name:string,_args:unknown[],_ctx:unknown,seed:number)=>({
+    state:{},turn:seed===107?null:[seed===105?'a':'b'],outcome:{kind:'win',winner_ids:['b']},
+  });
+  const first=await advance(puzzle,opening(puzzle),call,{step:2});
+  const reply=await advance(puzzle,first,call);
+  const end=await advance(puzzle,reply,call,{step:3},async transcript=>{
+    assert.deepEqual(transcript,[{step:2},{step:1},{step:3}]);
+    return false;
+  });
+  assert.equal(end.result,'unproven');
 });

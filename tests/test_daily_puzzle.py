@@ -11,6 +11,7 @@ import pytest
 from game_platform import daily_puzzle, match_board_preview
 from game_platform.tests.helpers import Api
 
+SCHEMAS = {"state": True, "move": {"const": {"step": 1}}, "view": True}
 RULES = """
 const game = {
   newMatch(ctx) {return {state:{n:0}, turn:[ctx.players[0].id]};},
@@ -28,7 +29,7 @@ const game = {
 def test_concurrent_catalog_reads_share_one_simulation(api: Api):
     owner = api.new_user("Puzzle solver")
     game_id = api.create_game({"name": "Race", "allowed_player_counts": [2],
-                               "code": "<div></div>", "server_code": RULES}, owner)["id"]
+                               "code": "<div></div>", "server_code": RULES, "game_schemas": SCHEMAS}, owner)["id"]
     game = api.platform.get_game(game_id)
     joined = threading.Event()
 
@@ -65,7 +66,7 @@ def test_duplicate_timeout_does_not_replace_in_progress_work():
 def test_cold_card_waits_for_capacity_without_starting_extra_workers(api: Api, monkeypatch):
     owner = api.new_user("Puzzle solver")
     game_id = api.create_game({"name": "Race", "allowed_player_counts": [2],
-                               "code": "<div></div>", "server_code": RULES}, owner)["id"]
+                               "code": "<div></div>", "server_code": RULES, "game_schemas": SCHEMAS}, owner)["id"]
     game = api.platform.get_game(game_id)
     waiting = threading.Event()
 
@@ -157,7 +158,7 @@ def test_puzzle_history_and_share(api: Api):
     owner = api.new_user("Puzzle solver")
     other = api.new_user("Other player")
     game = api.create_game({"name": "Race", "allowed_player_counts": [2],
-                            "code": "<div></div>", "server_code": RULES}, owner)["id"]
+                            "code": "<div></div>", "server_code": RULES, "game_schemas": SCHEMAS}, owner)["id"]
     today = "/daily-puzzles/today"
     lobby = api.new_match(owner=owner, game_id=game)
     assert api.ok("GET", today, as_user=owner) is None
@@ -201,7 +202,7 @@ def test_weighted_order_excludes_unplayed_games_and_is_stable():
 def test_editorial_archive_rotation_and_one_hint_per_decision(api: Api):
     owner = api.new_user("Editor")
     game = api.create_game({"name": "Practice", "allowed_player_counts": [2],
-                            "code": "<div></div>", "server_code": RULES}, owner)["id"]
+                            "code": "<div></div>", "server_code": RULES, "game_schemas": SCHEMAS}, owner)["id"]
     params = {"game_id": game}
     today = "/daily-puzzles/today"
     archive = "/daily-puzzles/archive"
@@ -227,6 +228,11 @@ def test_editorial_archive_rotation_and_one_hint_per_decision(api: Api):
              puzzle=dict(start, state={**start["state"], "marker": i}, view={**start["view"], "marker": i}))
         for i in range(30)]
     assert api.client.post(publish+"1", json=entries).status_code == 401
+    assert api.ok("POST", endpoint+"/solve", json={"moves": entries[0]["solution"]})
+    assert not api.ok("POST", endpoint+"/solve", json={"moves": [move]})
+    # A well-shaped edition with an impossible win must not be published.
+    impossible = dict(entries[0], puzzle=dict(entries[0]["puzzle"], state={"n": -10}))
+    assert api.request("POST", publish+"1", json=[impossible, *entries[1:]]).status_code == 400
     assert api.request("POST", publish+"1", json=entries[:29]).status_code == 400
     assert api.request("POST", publish+"1", json=[entries[0]] * 30).status_code == 400
     for _ in range(2):
@@ -236,6 +242,21 @@ def test_editorial_archive_rotation_and_one_hint_per_decision(api: Api):
     cards = page["items"]
     assert len(cards) == len({c["date"] for c in cards}) == 30
     assert cards[0]["date"] < position["date"]
+    # The old storage format contained only a cooperative line. Neither
+    # the archive nor the direct share can bypass the proof requirement.
+    store = api.platform._store
+    book = store.get_analytics("puzzle_books", game)
+    assert book
+    book.pop("proof")
+    store.put_analytics("puzzle_books", game, book)
+    key = f"{game}/3"
+    row = store.get_analytics("puzzle_positions", key)
+    assert row
+    row.pop("proof")
+    store.put_analytics("puzzle_positions", key, row)
+    assert not api.ok("GET", archive, params=params)["items"]
+    assert api.request("GET", cards[0]["path"].replace("/puzzle/", "/daily-puzzles/")).status_code == 404
+    assert api.ok("POST", publish+"1", params={"review":"true"}, json=[])["count"] == 30
     assert api.request("POST", publish+"2", json=entries).status_code == 409
     for i, card in enumerate(cards):
         assert api.ok("GET", today, params=params)["path"] == card["path"]
@@ -256,3 +277,38 @@ def test_editorial_archive_rotation_and_one_hint_per_decision(api: Api):
     assert api.ok("GET", archive, params={**params, "batch":"1"}) == page
     assert api.ok("GET", cards[0]["path"].replace("/puzzle/", "/daily-puzzles/"))["view"]["marker"] == 0
     assert not api.ok("GET", requests)["items"]
+
+
+def test_forced_win_covers_every_reply_with_branch_specific_moves():
+    from game_platform import puzzle_proof
+    from game_platform.game_logic import GameLogic
+
+    # A bot always passes (0). The 41st defense refutes the tempting
+    # opening. On the safe opening every response needs a different answer.
+    rules = """
+    const game = {
+      randomMove(){ return 0; },
+      applyMove(s, id, m) {
+        if (s.step === 0) {
+          if (m > 1 || (m === 1 && !s.safe)) throw new InvalidMove("bad opening");
+          return {state:{step:1, bait:m===0, legal_moves:[0]},turn:["b"]};
+        }
+        if (s.step === 1)
+          return {state:{step:2, answer:m, blocked:s.bait && m===40},turn:["a"]};
+        const winner = !s.blocked && m === s.answer ? "a" : "b";
+        return {state:{step:3},turn:null,outcome:{kind:"win",winner_ids:[winner]}};
+      }
+    };
+    """
+    schema = {"type":"integer", "minimum":0, "maximum":40}
+    logic = GameLogic(rules, game_schemas=dict(SCHEMAS, move=schema))
+    puzzle = dict(players=[dict(id=i, kind="human", active=True) for i in ("a", "b")],
+                  state={"step":0}, index=0, turn=["a"], seat=0, limit=2, seed=1, vary=True)
+    assert puzzle_proof.prove(logic, schema, puzzle, [0, 0, 0]) is None
+    puzzle["state"] = {"step":0, "safe":True}
+    proof = puzzle_proof.prove(logic, schema, puzzle, [0, 0, 0])
+    assert proof and proof["_line"] == [1, 0, 0]
+    assert puzzle_proof.prove(logic, schema, puzzle, [1, 0, 0], [0, 0, 0]) is None
+    assert puzzle_proof.prove(logic, schema, puzzle, [1, 0, 0], [1, 40, 40])
+    assert not puzzle_proof.prove(logic, schema, puzzle, [1, 0, 0], [1, 40, 0])
+    assert not puzzle_proof.prove(logic, True, puzzle, [1, 0, 0])

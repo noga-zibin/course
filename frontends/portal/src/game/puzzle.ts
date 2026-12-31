@@ -12,13 +12,13 @@ export type Puzzle = PuzzleCard & Position & {
   bot: 'computerMove' | 'randomMove';
 };
 export type Attempt = Position & {
-  played: Json[]; moves: number; last: number | null; result: 'won' | 'missed' | null;
+  transcript: Json[]; played: Json[]; moves: number; last: number | null; result: 'won' | 'missed' | 'unproven' | null;
 };
 type Rules = (name: string, args: unknown[], context: unknown, seed: number) => Promise<Json>;
 
 export function opening(puzzle: Puzzle): Attempt {
   const {state, view, index, turn} = puzzle;
-  return {state, view, index, turn, played: [], moves: 0, last: null, result: null};
+  return {state, view, index, turn, transcript: [], played: [], moves: 0, last: null, result: null};
 }
 
 export function puzzleMessage(puzzle: Puzzle, position: Attempt): StateMessage {
@@ -38,14 +38,19 @@ export function puzzleMessage(puzzle: Puzzle, position: Attempt): StateMessage {
 
 // Play every submitted move through the pinned rules, including alternatives
 // to the generated solution. Only the solver's own moves use up the budget.
-export async function advance(puzzle: Puzzle, current: Attempt, call: Rules, move?: Json): Promise<Attempt> {
+export async function advance(puzzle: Puzzle, current: Attempt, call: Rules, move?: Json,
+                              verify?: (moves:Json[])=>Promise<boolean>): Promise<Attempt> {
   const {players, seat, seed, replies} = puzzle;
   const {index, state, turn} = current;
   const actor = turn?.[0], me = players[seat].id;
   if (!actor || current.result || (actor === me) !== (move !== undefined)) return current;
   const ctx = {players, pot: 0, move_count: index};
-  const apply = (choice: Json) => call('applyMove', [state, actor, choice], ctx,
-    puzzle.vary ? (seed + index + 1) >>> 0 : seed);
+  const transcript = [...current.transcript];
+  const apply = (choice: Json) => {
+    transcript[current.transcript.length] = choice;
+    return call('applyMove', [state, actor, choice], ctx,
+      puzzle.vary ? (seed + index + 1) >>> 0 : seed);
+  };
   let response: Json | undefined;
   if (move !== undefined) response = await apply(move);
   else {
@@ -64,12 +69,14 @@ export async function advance(puzzle: Puzzle, current: Attempt, call: Rules, mov
   }
   const next = response as {state: Json; turn: string[] | null; outcome?: {kind:string; winner_ids?:string[]}};
   const moves = current.moves + Number(actor === me);
-  const won = !next.turn && next.outcome?.kind === 'win' && next.outcome.winner_ids?.includes(me);
+  const finishedAhead = !next.turn && next.outcome?.kind === 'win' && next.outcome.winner_ids?.length === 1
+    && next.outcome.winner_ids[0] === me;
+  const won = finishedAhead && await verify?.(transcript);
   // A last move may start a final round for the other seats. Let them finish.
   const missed = !next.turn || (moves >= puzzle.limit && next.turn[0] === me) || index + 1 - puzzle.index >= 32;
   const view = puzzle.project
     ? await call('viewFor', [next.state, me], {...ctx, move_count:index + 1}, seed) : next.state;
-  return {state: next.state, view, index:index+1, turn:next.turn, moves,
+  return {state: next.state, view, index:index+1, turn:next.turn, moves, transcript,
     played: move === undefined ? current.played : [...current.played, move],
-    last: players.findIndex(p => p.id === actor), result: won ? 'won' : missed ? 'missed' : null};
+    last: players.findIndex(p => p.id === actor), result: won ? 'won' : finishedAhead ? 'unproven' : missed ? 'missed' : null};
 }

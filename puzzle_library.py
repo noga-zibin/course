@@ -7,10 +7,11 @@ import base64
 import datetime as dt
 import hashlib
 import json
+import subprocess
 import zlib
 from typing import Any, Callable
 
-from game_platform import daily_seed, game_walkthrough
+from game_platform import daily_puzzle, daily_seed, game_walkthrough, puzzle_proof
 from game_platform.game_logic import GameLogic, GameLogicError, InvalidMoveError
 from game_platform.models import Game
 from game_platform.service import GamePlatform, InvalidRequestError, ConflictError, NotFoundError
@@ -34,17 +35,25 @@ def _book(platform: GamePlatform, game_id: str) -> Row:
     }
 
 
+def _verified_cards(record: Row) -> list[Row]:
+    return record["cards"] if record.get("proof") == puzzle_proof.REVISION else []
+
+
+def _slot(card: Row) -> int:
+    return (int(card["path"].rsplit("/", 1)[1]) - FIRST) % SIZE
+
+
 def promotion(platform: GamePlatform, game_id: str, day: str) -> Row | None:
     book = platform._plain_read(lambda: _book(platform, game_id))
-    cards = book["cards"]
+    cards = _verified_cards(book)
     if not cards:
         return None
     # Advance daily even if yesterday's puzzle was never tried. An unplayed
     # entry will recur on the next lap. Archive visits don't consume it.
     elapsed = (dt.date.fromisoformat(day) - dt.date.fromisoformat(book["released"])).days
-    for offset in range(SIZE):
-        index = (elapsed + offset) % SIZE
-        if index not in book["used"]:
+    for offset in range(len(cards)):
+        index = (elapsed + offset) % len(cards)
+        if _slot(cards[index]) not in book["used"]:
             return {**cards[index], "reset_at": daily_seed.reset_at(day)}
     return None
 
@@ -55,17 +64,17 @@ def archive(platform: GamePlatform, game_id: str, batch: int | None) -> Row:
     def read():
         book = _book(platform, game_id)
         number = book["batch"] if batch is None else batch
-        if not number:
+        if not number or (batch is None and not _verified_cards(book)):
             today = daily_seed.day_of(platform.now())
             return {"batch": 0, "items": [], "previous": None, "dates": [
                 (today - dt.timedelta(days=i + 1)).isoformat() for i in range(SIZE)]}
         if number == book["batch"]:
-            cards = book["cards"]
+            cards = _verified_cards(book)
         else:
             record = platform._store.get_analytics("puzzle_positions", f"{game_id}/archive/{number}")
             if not record:
                 raise NotFoundError("Puzzle collection unavailable")
-            cards = record["cards"]
+            cards = _verified_cards(record)
         return {"batch": number, "items": cards, "previous": number - 1 if number > 1 else None}
     return platform._plain_read(read)
 
@@ -73,7 +82,8 @@ def archive(platform: GamePlatform, game_id: str, batch: int | None) -> Row:
 def position(platform: GamePlatform, game: Game, day: str, source: int) -> Row | None:
     record = platform._plain_read(lambda: platform._store.get_analytics(
         "puzzle_positions", f"{game.id}/{source}"))
-    if not record or game.deleted or record["day"] != day or record["version"] != game.version:
+    if (not record or record.get("proof") != puzzle_proof.REVISION or game.deleted
+            or record["day"] != day or record["version"] != game.version):
         return None
     return json.loads(zlib.decompress(base64.b64decode(record["content"])))
 
@@ -96,8 +106,8 @@ def hint(puzzle: Row, moves: list) -> Row | None:
 def played(platform: GamePlatform, game: Game, puzzle: Row, source: int, move: Any) -> None:
     """Record one actual first move globally. Link crawlers never call this."""
     def pending(book):
-        if source < FIRST:
-            return not book["batch"] and not book["requested"]
+        if daily_puzzle.is_generated(source):
+            return not _verified_cards(book) and not book["requested"]
         return (source - FIRST) // SIZE + 1 == book["batch"] and (source - FIRST) % SIZE not in book["used"]
     if not pending(platform._plain_read(lambda: _book(platform, game.id))):
         return
@@ -118,9 +128,9 @@ def played(platform: GamePlatform, game: Game, puzzle: Row, source: int, move: A
         book = _book(platform, game.id)
         if not pending(book):
             return
-        if source >= FIRST:
+        if not daily_puzzle.is_generated(source):
             book["used"].append((source - FIRST) % SIZE)
-        if source < FIRST or len(book["used"]) == SIZE:
+        if all(_slot(card) in book["used"] for card in _verified_cards(book)):
             book.update(requested=True, requested_at=platform.now().isoformat())
         platform._store.put_analytics("puzzle_books", game.id, book)
     _transaction(platform, record)
@@ -144,16 +154,76 @@ def fingerprint(view: Any) -> str:
     return hashlib.sha256(json.dumps(view, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def publish(platform: GamePlatform, game: Game, batch: int, entries: list[Row]) -> Row:
-    """Accept a complete reviewed edition from the trusted offline editor only.
+def _verify(game: Game, puzzles: list[Row], played: list | None = None) -> list[Row | None]:
+    try:
+        return puzzle_proof.verify(game, puzzles, played)
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        raise daily_puzzle.Busy from exc
 
-    The editor replays every line in isolated workers before publication. Its
-    only model-authored fields are the ordering, selection and plain titles.
-    """
+
+def solved(game: Game, puzzle: Row, played: list) -> bool:
+    """An alternative line must withstand every defense too."""
+    if json.dumps(puzzle["_line"], sort_keys=True) == json.dumps(played, sort_keys=True):
+        return True
+    if not played or not daily_puzzle._slots.acquire(blocking=False):
+        raise daily_puzzle.Busy
+    try:
+        return _verify(game, [puzzle], played)[0] is not None
+    finally:
+        daily_puzzle._slots.release()
+
+
+def review(platform: GamePlatform, game: Game, batch: int) -> Row:
+    """Recheck a legacy edition in place without recycling any shared URL."""
+    def read():
+        book = _book(platform, game.id)
+        if batch != book["batch"] or not batch or book.get("proof") == puzzle_proof.REVISION:
+            raise ConflictError("Expected an unreviewed current edition")
+        rows = []
+        for card in book["cards"]:
+            source = card["path"].rsplit("/", 1)[1]
+            key = f"{game.id}/{source}"
+            row = platform._store.get_analytics("puzzle_positions", key)
+            if not row or row["version"] != game.version:
+                raise ConflictError("Unexpected position version")
+            rows.append((key, row, json.loads(zlib.decompress(base64.b64decode(row["content"])))))
+        return book, rows
+
+    snapshot, rows = platform._plain_read(read)
+    proofs = _verify(game, [p for _, _, p in rows])
+    cards, updates = [], []
+    for card, (key, row, puzzle), proof in zip(snapshot["cards"], rows, proofs, strict=True):
+        if not proof:
+            continue
+        cards.append(dict(card, limit=proof["limit"]))
+        puzzle.update(proof)
+        content = base64.b64encode(zlib.compress(json.dumps(puzzle).encode())).decode()
+        updates.append((key, dict(row, content=content, proof=puzzle_proof.REVISION)))
+
+    def commit():
+        book = _book(platform, game.id)
+        if book != snapshot:
+            raise ConflictError("Edition changed during verification")
+        store = platform._store
+        for identity, verified in updates:
+            store.put_analytics("puzzle_positions", identity, verified)
+        store.put_analytics("puzzle_positions", f"{game.id}/archive/{batch}",
+                            dict(cards=cards, proof=puzzle_proof.REVISION))
+        book.update(cards=cards, proof=puzzle_proof.REVISION)
+        if cards and all(_slot(card) in book["used"] for card in cards):
+            book.update(requested=True, requested_at=platform.now().isoformat())
+        store.put_analytics("puzzle_books", game.id, book)
+        return {"batch": batch, "count": len(cards)}
+
+    return _transaction(platform, commit)
+
+
+def publish(platform: GamePlatform, game: Game, batch: int, entries: list[Row]) -> Row:
+    """Prove every submitted position before making the edition visible."""
     if len(entries) != SIZE or not 1 <= batch <= 1_000_000 or game.deleted:
         raise InvalidRequestError("Expected a complete puzzle edition")
     today = daily_seed.day_of(platform.now())
-    cards, records = [], []
+    cards, records, positions = [], [], []
     fingerprints: set[str] = set()
     titles: set[str] = set()
     total = 0
@@ -188,10 +258,19 @@ def publish(platform: GamePlatform, game: Game, batch: int, entries: list[Row]) 
                 raise ValueError
         except (ValueError, TypeError, IndexError, AttributeError, KeyError) as error:
             raise InvalidRequestError(f"Invalid puzzle at index {i}") from error
-        encoded = base64.b64encode(zlib.compress(raw)).decode()
-        total += len(encoded)
-        records.append((f"{game.id}/{source}", dict(day=day, version=game.version, content=encoded)))
+        positions.append(json.loads(raw))
         cards.append(card)
+    proofs = _verify(game, positions)
+    for i, (position, proof) in enumerate(zip(positions, proofs, strict=True)):
+        if not proof:
+            raise InvalidRequestError(f"No forced win at index {i}")
+        position.update(proof)
+        cards[i]["limit"] = proof["limit"]
+        source = FIRST + SIZE * (batch - 1) + i
+        encoded = base64.b64encode(zlib.compress(json.dumps(position).encode())).decode()
+        total += len(encoded)
+        records.append((f"{game.id}/{source}", dict(day=position["date"], version=game.version,
+                                                        content=encoded, proof=puzzle_proof.REVISION)))
     if total > 6_000_000:
         raise InvalidRequestError("Puzzle edition too large")
     digest = hashlib.sha256(json.dumps(entries, sort_keys=True).encode()).hexdigest()
@@ -207,9 +286,9 @@ def publish(platform: GamePlatform, game: Game, batch: int, entries: list[Row]) 
         store = platform._store
         for identity, row in records:
             store.put_analytics("puzzle_positions", identity, row)
-        store.put_analytics("puzzle_positions", f"{game.id}/archive/{batch}", {"cards": cards})
+        store.put_analytics("puzzle_positions", f"{game.id}/archive/{batch}", {"cards": cards, "proof": puzzle_proof.REVISION})
         store.put_analytics("puzzle_books", game.id, dict(batch=batch, released=today.isoformat(),
-                            cards=cards, used=[], requested=False, digest=digest, fingerprints=sorted(fingerprints)))
+                            cards=cards, proof=puzzle_proof.REVISION, used=[], requested=False, digest=digest, fingerprints=sorted(fingerprints)))
         return {"batch": batch, "count": SIZE}
 
     return _transaction(platform, commit)

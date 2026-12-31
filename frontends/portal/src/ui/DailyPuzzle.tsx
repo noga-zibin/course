@@ -197,20 +197,23 @@ function PuzzleBoard({puzzle, game, restart}: {puzzle:Puzzle; game:Game; restart
   const call = React.useCallback((name:string, args:unknown[], ctx:unknown, seed:number) =>
     executeGame({server_code:game.server_code!, game_schemas:game.game_schemas}, name, args, ctx, seed, 0), [game]);
   const presentation = React.useMemo(() => matchBoardPresentation(game.match_display, false), [game]);
+  const endpoint = puzzle.path.replace('/puzzle/', '/daily-puzzles/');
+  const verify = React.useCallback(async (moves: Json[]) =>
+    (await p.actions.request('POST', endpoint+'/solve', {moves}, 'inline')) === true,
+    [endpoint, p.actions]);
   const message = puzzleMessage(puzzle, current);
   const waiting = !current.result && message.acting_for_player_index == null;
   useEffect(() => {
     if (!waiting) return;
     let live = true;
     const timer = setTimeout(() => {
-      advance(puzzle, current, call).then(next => {if (live) setCurrent(next);})
+      advance(puzzle, current, call, undefined, verify).then(next => {if (live) setCurrent(next);})
         .catch(reason => {if (live) setError(reason.message || String(reason));});
     }, 550);
     return () => {live = false; clearTimeout(timer);};
-  }, [puzzle, current, waiting, call]);
-  const endpoint = puzzle.path.replace('/puzzle/', '/daily-puzzles/');
+  }, [puzzle, current, waiting, call, verify]);
   const applyMove = async (move:Json) => {
-    const next = await advance(puzzle, current, call, move);
+    const next = await advance(puzzle, current, call, move, verify);
     if (next === current) return;
     setError('');
     setCurrent(next);
@@ -243,6 +246,7 @@ function PuzzleBoard({puzzle, game, restart}: {puzzle:Puzzle; game:Game; restart
   if (archive) return <PuzzleArchive puzzle={puzzle} close={()=>showArchive(false)}/>;
   const solved = current.result === 'won';
   const status = solved ? copyText('Solved in {count} moves', {count:current.moves})
+    : current.result === 'unproven' ? copyText('That line won here. Try to force a win against every reply.')
     : current.result ? copyText('Try a different finish.')
     : waiting ? copyText('Opponent’s turn') : copyText('You are Player {seat}', {seat:puzzle.seat+1});
   return <>

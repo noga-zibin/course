@@ -104,6 +104,7 @@ def test_debug_endpoints_are_not_in_the_api_schema(api: Api) -> None:
         "/daily-puzzles/{game_id}/{version}/{day}/{source}",
         "/daily-puzzles/{game_id}/{version}/{day}/{source}/hint",
         "/daily-puzzles/{game_id}/{version}/{day}/{source}/play",
+        "/daily-puzzles/{game_id}/{version}/{day}/{source}/solve",
         "/daily-seed/leaderboard",
         "/daily-seed/start",
         "/daily-seed/today",

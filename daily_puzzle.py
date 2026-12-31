@@ -7,15 +7,26 @@ import random
 import subprocess
 import sys
 import threading
+import time
 from collections import OrderedDict
 from collections.abc import Callable
 from concurrent.futures import Future
 from dataclasses import dataclass
 from typing import Any, TypeVar
 
-from game_platform import daily_seed, game_builder_worker, game_walkthrough
+from game_platform import daily_seed, game_builder_worker, game_walkthrough, puzzle_proof
 from game_platform.game_logic import GameLogic, GameLogicError, InvalidMoveError
 from game_platform.models import Game
+
+# Preserve the old pinned 0..2 simulations. Give additional attempts their
+# own URLs, outside the range reserved for published editions.
+RETRY = 30_000_003
+ATTEMPTS = 36
+
+
+def is_generated(source: int) -> bool:
+    return 0 <= source < 3 or RETRY <= source < RETRY + ATTEMPTS
+
 
 Puzzle = dict[str, Any]
 _cache: OrderedDict[tuple, Puzzle | None] = OrderedDict()
@@ -138,7 +149,11 @@ def _worker():
     game_builder_worker.restrict(cpu_seconds=4)
     package, day, source = json.load(sys.stdin)
     game = _Package(**package)
-    for attempt in ((0, 1, 2) if source is None else (source,)):
+    start = time.process_time()
+    attempts = (0, 1, 2, *range(RETRY, RETRY + ATTEMPTS)) if source is None else (source,)
+    for attempt in attempts:
+        if time.process_time() - start > 1.25:
+            break
         try:
             solution = []
             value = _generate(game, day, attempt, solution=solution)
@@ -186,6 +201,11 @@ def _generate(game: _Package, day: str, source: int, *, solution: list | None = 
     # through them on successive days instead of repeatedly drawing the same one.
     offset = dt.date.fromisoformat(day).toordinal() if source == 2 else digest[4]
     line = logic.puzzle_tail(ctx, seed, vary, script, prefer_bot=source == 1, offset=offset)
+    if line and source >= RETRY:
+        # Shorter finishes are easier to prove than the start of a long line.
+        starts = [i for i, row in enumerate(line) if row["turn"] == line[0]["turn"]]
+        if len(starts) >= 2:
+            line = line[starts[-2]:]
     if not line or len(line) > 32:
         return None
     actor = line[0]["turn"][0]
@@ -195,24 +215,13 @@ def _generate(game: _Package, day: str, source: int, *, solution: list | None = 
         return None
     first = line[0]
     state, turn = first["state"], first["turn"]
-    replies = {}
-    # Verify the winning continuation with isolated calls and the game's
-    # actual schemas, including any intervening bonus turns and final chase.
-    result: dict[str, Any] = {}
-    for i, row in enumerate(line):
-        index = first["index"] + i
-        if turn != row["turn"] or not turn or state != row["state"]:
-            return None
-        if turn[0] != actor:
-            replies[str(index)] = {"actor": turn[0], "move": row["move"]}
-        result = logic.call("applyMove", state, turn[0], row["move"],
-                            ctx={**ctx, "move_count": index},
-                            seed=(seed + index + 1) % 2**32 if vary else seed)
-        state, turn = result["state"], result["turn"]
-    outcome = result.get("outcome") or {}
-    if turn is not None or outcome.get("kind") != "win" or actor not in outcome["winner_ids"]:
+    proof = puzzle_proof.prove(logic, game.game_schemas["move"],
+                               dict(state=state, turn=turn, players=players, seat=seat,
+                                    seed=seed, vary=vary, index=first["index"], limit=limit),
+                               [row["move"] for row in line])
+    if not proof:
         return None
-
+    limit, replies = proof["limit"], proof["replies"]
     view = first["state"]
     project = logic.has("viewFor")
     if project:
@@ -230,7 +239,7 @@ def _generate(game: _Package, day: str, source: int, *, solution: list | None = 
     if solution is not None:
         # The private puzzle editor needs the verified line. Public positions
         # include only opponent replies and never expose the solution.
-        solution.extend(row["move"] for row in line)
+        solution.extend(proof["_line"])
     return puzzle
 
 

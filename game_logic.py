@@ -828,6 +828,21 @@ class GameLogic:
             self._drop_context()
             raise error from cause
 
+    def puzzle_search(self, script: str, payload: dict[str, Any]) -> list[dict[str, Any]] | None:
+        """Run the platform's bounded proof search in a disposable puzzle worker."""
+        with self._lock:
+            try:
+                context = self._new_context()
+                context.set_time_limit(0.28)
+                raw = context.eval(script)(json.dumps(payload, allow_nan=False))
+                if not isinstance(raw, str) or len(raw) > 512_000:
+                    return None
+                return json.loads(raw)
+            except quickjs.JSException:
+                return None
+            finally:
+                self._drop_context()
+
     def puzzle_tail(self, ctx: dict[str, Any], seed: int, vary: bool,
                     script: list[Any] | None, *, prefer_bot: bool, offset: int) -> list[dict[str, Any]]:
         """Probe one synthetic game in one disposable, time-limited VM.
