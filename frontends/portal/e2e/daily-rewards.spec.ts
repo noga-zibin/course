@@ -281,18 +281,69 @@ test('a dated puzzle opens on the real board without a login and can be retried'
   await page.screenshot({path:info.outputPath('puzzle-reloaded.png')});
 });
 
-test('puzzle archive and bulb advance a verified line one decision at a time',async({page,request})=>{
+test('puzzle archive and bulb advance a verified line one decision at a time',async({page,request},info)=>{
   const game=await createGame(request,uniqueName('Puzzle hints'));
-  const card=await (await request.get('/daily-puzzles/today',{params:{game_id:game}})).json();
-  await page.goto(card.path);
-  await page.getByTestId('previous-puzzles').click();
-  await expect(page.getByTestId('puzzle-archive').getByRole('button',{name:/^\d{4}-\d{2}-\d{2}$/})).toHaveCount(30);
-  await page.getByRole('button',{name:'Back to puzzle'}).click();
+  const response=await request.get('/daily-puzzles/today',{params:{game_id:game}});
+  expect(response.ok()).toBeTruthy();
+  const card=await response.json();
+  // Hold only the position request so the first frame always shows the
+  // puzzle loader, independent of how fast the application starts.
+  await page.clock.install();
+  let release!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  await page.route(url=>url.pathname===card.path.replace('/puzzle/','/daily-puzzles/'),async route=>{
+    await gate;
+    await route.continue();
+  });
+  try{
+    await page.goto(card.path).then(()=>expect(page.getByText('Loading puzzle…',{exact:true})).toBeVisible());
+    await expect(page.getByTestId('puzzle-games')).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('puzzle-loading.png')});
+  }finally{release();}
+
+  const board=page.locator('body');
+  const cells=page.getByRole('button',{name:/^Cell \d+$/});
   const hint=page.getByTestId('puzzle-hint');
+  await cells.first().waitFor();
+  const initial=9-await cells.count();
+  const ready=async()=>{
+    await expectPaintedMarks(page,initial,board);
+    await expect(hint).toBeEnabled();
+    await expect(hint).toBeInViewport({ratio:1});
+  };
+  await ready();
+  await page.screenshot({path:info.outputPath('hints-opening.png')});
+  const dates=page.getByTestId('puzzle-archive').getByRole('button',{name:/^\d{4}-\d{2}-\d{2}$/});
+  const back=page.getByRole('button',{name:'Back to puzzle'});
+  await page.getByTestId('previous-puzzles').click().then(()=>expect(dates).toHaveCount(30));
+  await expect(back).toBeInViewport({ratio:1});
+  await expect(dates.first()).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('archive-latest.png')});
+  await dates.last().scrollIntoViewIfNeeded();
+  await expect(dates.last()).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('archive-oldest.png')});
+  await back.click().then(ready);
+  await page.screenshot({path:info.outputPath('hints-return.png')});
   for(let n=1;n<=card.limit;n++){
-    await hint.click();
+    // Let the mark finish its 400 ms pulse before the 550 ms reply.
+    await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+1000)));
+    const marks=initial+2*n-1;
+    await hint.click()
+      .then(()=>expect(board.locator('g[aria-label="X"],g[aria-label="O"]')).toHaveCount(marks))
+      .then(()=>page.clock.runFor(480))
+      .then(()=>expectPaintedMarks(page,marks,board));
     await expect(page.getByText(n===1?'1 move':n+' moves',{exact:true})).toBeVisible();
+    if(n<card.limit){
+      await expect(hint).toBeDisabled();
+      await page.screenshot({path:info.outputPath(`hint-${n}.png`)});
+      await page.clock.resume();
+      await expectPaintedMarks(page,marks+1,board);
+      await expect(hint).toBeEnabled();
+      await page.screenshot({path:info.outputPath(`hint-reply-${n}.png`)});
+    }
   }
   await expect(page.getByText('Solved in '+card.limit+' moves',{exact:true})).toBeVisible();
   await expect(hint).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('hints-solved.png')});
+  await page.clock.resume();
 });
