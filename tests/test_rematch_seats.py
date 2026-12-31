@@ -52,6 +52,7 @@ def test_paid_rematch_preserves_stake_but_waits_for_original_players(api: Api, p
     assert api.ok("POST", f"/invites/{rematch['invite_code']}/accept", as_user=bob)["status"] == "waiting_for_players"
     assert [p["user_id"] for p in rematch["players"]] == [alice]
     assert not rematch["can_respond_to_rematch"]
+    assert api.ok("GET", f"/matches/{match_id}")["rematch_match_id"] is None
     assert balance(api, alice) == alice_before - 5
     assert balance(api, bob) == bob_before
     assert api.ok("POST", f"/matches/{match_id}/rematch", as_user=alice)["id"] == rematch["id"]
@@ -124,6 +125,9 @@ def test_declining_refunds_the_requester_without_charging_the_opponent(api: Api,
     assert balance(api, bob) == bob_before
     assert api.request("POST", f"{path}/decline-rematch", as_user=bob).status_code == 409
     retry = api.ok("POST", f"/matches/{match_id}/rematch", as_user=bob)
-    assert (retry["id"], retry["end_reason"]) == (rematch["id"], "rematch_declined")
+    assert retry["id"] != rematch["id"]
+    assert retry["awaiting_rematch_confirmation"]
+    assert [p["user_id"] for p in retry["players"]] == [bob]
+    assert api.ok("GET", path, as_user=alice)["end_reason"] == "rematch_declined"
     assert balance(api, alice) == alice_before
-    assert balance(api, bob) == bob_before
+    assert balance(api, bob) == bob_before - 5

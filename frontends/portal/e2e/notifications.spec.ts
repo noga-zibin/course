@@ -454,7 +454,7 @@ test('a free rematch starts with both players and the opponent can open it from 
   const created=requester.waitForResponse(response=>response.request().method()==='POST'&&
     new URL(response.url()).pathname===`/matches/${match.id}/rematch`);
   await requester.getByTestId('match-details-button').click();
-  const rematchButton=requester.getByRole('dialog',{name:'Match details',exact:true}).getByRole('button',{name:'Play again',exact:true});
+  const rematchButton=requester.getByRole('dialog',{name:'Match details',exact:true}).getByRole('button',{name:'Rematch',exact:true});
   await showFully(requester.getByTestId('match-details').getByRole('heading').first());
   await showFully(rematchButton);
   await rematchButton.click();

@@ -875,6 +875,17 @@ def test_community_round_and_first_move_are_shared_across_instances(store):
         assert api.ok("POST", path + "/join", as_user=alice)["id"] == next_round.id
         assert api.ok("GET", path, as_user=alice)["rematch_match_id"] == next_round.id
         assert {match.id for match in store.list_all_matches()} == {opened.id, next_round.id}
+        result = next_round
+        for index, cell in enumerate([0, 3, 1, 4, 2]):
+            result = first.make_move(
+                caller_id=eve if index % 2 else alice, match_id=next_round.id,
+                move={"cell": cell}, expected_move_count=index,
+            )
+        assert result.status == "over"
+        latest = first.request_rematch(caller_id=alice, match_id=opened.id)
+        assert latest.id not in (opened.id, next_round.id)
+        assert latest.status == "ongoing"
+        assert second.request_rematch(caller_id=eve, match_id=next_round.id).id == latest.id
     finally:
         second.close_workers()
         cold.close()

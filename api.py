@@ -621,6 +621,8 @@ def _match_out(
     view = replace(match, state=platform.view_state(match, caller_id), single_player_state=snapshot)
     now = platform.now()
     result = MatchOut.of(view, now=now)
+    if match.rematch_match_id and not match.community_match and caller_id not in match.human_user_ids:
+        result.rematch_match_id = platform.watchable_rematch_id(match, caller_id)
     community_seat = match.community_seat_of(caller_id)
     if community_seat is not None:
         result.community_player_index = community_seat.player_index

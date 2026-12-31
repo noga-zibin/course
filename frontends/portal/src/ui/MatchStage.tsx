@@ -123,7 +123,12 @@ export function MatchStage({boardPendingCueVisible=false,focused=false,openChat,
     else if(playedWhileOpen.current!==voteMatchScope)playedWhileOpen.current='';
   },[voteMatchScope,match.status]);
   const hasVacantSeats=match.players.some(player=>player.vacant);
-  const canPlayAgain=!match.tournament_id&&over&&!hasVacantSeats&&(singlePlayer?(owner||local):participant);
+  // A resigned player still belongs to the original roster.
+  const originalPlayer=Boolean(p.account&&match.players.some(player=>player.kind==='human'&&player.user_id&&
+    [p.account?.id,p.account?.canonical_user_id,p.profile?.id].includes(player.user_id)));
+  const watchRematchId:string|null=!singlePlayer&&!community&&!originalPlayer?match.rematch_match_id:null;
+  const canPlayAgain=!match.tournament_id&&over&&!hasVacantSeats&&
+    (singlePlayer?(owner||local):community||originalPlayer||Boolean(watchRematchId));
   const canResignPractice=local&&matchKind(match)==='computer'&&match.status==='ongoing';
   const canDeletePrivate=singlePlayer&&(owner||local)&&!canResignPractice;
   const deleteDisabled=p.deletingMatchIds?.includes(match.id)||p.loading||!p.network||Boolean(match.cloud_pending||match.pending||match.conflict);
@@ -144,7 +149,7 @@ export function MatchStage({boardPendingCueVisible=false,focused=false,openChat,
   const availableSeat=!match.tournament_id&&!singlePlayer&&!randomOpponent&&waiting&&(awaitingRematch?Boolean(match.can_respond_to_rematch):targetPlayers!==null&&activePlayers<targetPlayers);
   const unmatchedOpening=isUnmatchedRandomOpening(match);
   const multiplayerResign=!singlePlayer&&match.status==='ongoing'&&!unmatchedOpening;
-  const canLeave=over?Boolean(p.account&&match.players.some(player=>player.kind==='human'&&player.user_id===p.account?.id))
+  const canLeave=over?originalPlayer
     :participant&&!checkingIn&&(waiting||unmatchedOpening||Boolean(game?.allows_leave_mid_match)||
       Boolean(match.tournament_id&&multiplayerResign));
   const turns=match.turn_of_player_indices||[];
@@ -212,6 +217,10 @@ export function MatchStage({boardPendingCueVisible=false,focused=false,openChat,
     rematchInFlight.current=true;
     setRematching(true);
     try {
+      if(watchRematchId){
+        onCloseDetails();
+        await openMatch(watchRematchId);return;
+      }
       if(!singlePlayer){
         const next=await p.actions.requestRematch(match);
         onCloseDetails();
@@ -236,11 +245,12 @@ export function MatchStage({boardPendingCueVisible=false,focused=false,openChat,
     }
   });
   const playAgainLabel=singlePlayer?copyText(dailySeed ? 'Play again (practice)' : 'Play again')
-    :community?copyText('Rematch')
-    :match.rematch_match_id?copyText('Open rematch')
-    :match.bet_per_player?rematchCostLabel(match.bet_per_player):copyText('Play again');
+    :watchRematchId?copyText('Open rematch')
+    :match.bet_per_player?rematchCostLabel(match.bet_per_player):copyText('Rematch');
   const playAgainButton=canPlayAgain?<Button icon={<NavigationGlyph kind="earlier" color={colors.ink}/>} compact disabled={sendingMove||rematching||p.loading||(!singlePlayer&&(Boolean(match.cloud_pending)||!p.network))} onPress={()=>{
-    if(singlePlayer&&matchKind(match)==='computer'){
+    if(community&&!p.account){
+      openAccount();
+    }else if(singlePlayer&&matchKind(match)==='computer'){
       chooseComputerDifficulty('rematch');
     }else void playAgain();
   }}>
@@ -347,7 +357,7 @@ export function MatchStage({boardPendingCueVisible=false,focused=false,openChat,
   const showBoardOutcome=match.end_reason!=='timed_out'||Boolean(match.outcome);
   const localOutcome=over&&singlePlayer&&!dailySeed&&match.players.length>1?matchOutcome(match,null)?.kind:undefined;
   const localCompetition=localOutcome==='winner'||localOutcome==='draw'||localOutcome==='defeat';
-  const iconOnlyShare=localCompetition&&(frame?.width??width)<520;
+  const iconOnlyShare=(localCompetition||(!singlePlayer&&canPlayAgain))&&(frame?.width??width)<520;
   const board=(reactions:ReactNode)=><View testID={over?'finished-match':undefined} style={[fittedBoard?styles.fill:styles.unfitted,chat&&!fittedBoard&&styles.fill,chatFullscreen&&styles.hidden]}>
     {retrying&&<Notice busy role="status">{copyText('The server is busy. Retrying automatically…')}</Notice>}
     {(waiting||missedCheckIn)&&details}

@@ -3684,7 +3684,7 @@ export class PortalStore {
       const guard = this.capture();
       const next: Match = await this.request('POST', `/matches/${encodeURIComponent(match.id)}/rematch`);
       guard();
-      if (!match.rematch_match_id && next.owner_user_id === this.turnIdentity()) this.offerCreationReminder();
+      if (match.rematch_match_id !== next.id && next.owner_user_id === this.turnIdentity()) this.offerCreationReminder();
       return next;
     },
     recordInviteShare:(id:string,channel:InviteShareChannel)=>this.request('POST',`/matches/${encodeURIComponent(id)}/share`,{channel}).catch(()=>{}),

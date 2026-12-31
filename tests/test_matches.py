@@ -135,15 +135,40 @@ def test_free_rematch_starts_with_original_roster_and_latest_game_version(
         == rematch_id
     )
     assert api.move(rematch_id, as_user=bob, next_turn=None).status_code == 201
-    reused = api.ok("POST", f"/matches/{match_id}/rematch", as_user=carol)
-    assert (reused["id"], reused["status"]) == (rematch_id, "over")
-    assert api.ok("GET", f"/matches/{match_id}")["rematch_match_id"] == rematch_id
-    next_round = api.ok("POST", f"/matches/{rematch_id}/rematch", as_user=alice)
-    assert next_round["id"] != rematch_id
+    assert api.ok("GET", f"/matches/{match_id}", as_user=dave)["rematch_match_id"] is None
+    next_round = api.ok("POST", f"/matches/{match_id}/rematch", as_user=carol)
+    assert next_round["status"] == "ongoing"
+    assert next_round["id"] not in (match_id, rematch_id)
+    assert api.ok("GET", f"/matches/{match_id}")["rematch_match_id"] == next_round["id"]
+    assert api.ok("GET", f"/matches/{rematch_id}")["status"] == "over"
+    assert api.ok("POST", f"/matches/{rematch_id}/rematch", as_user=alice)["id"] == next_round["id"]
     assert [player["user_id"] for player in next_round["players"]] == [carol, alice, bob]
     assert api.move(next_round["id"], as_user=carol, next_turn=None).status_code == 201
     final_round = api.ok("POST", f"/matches/{next_round['id']}/rematch", as_user=bob)
     assert [player["user_id"] for player in final_round["players"]] == [alice, bob, carol]
+    assert api.ok("POST", f"/matches/{match_id}/rematch", as_user=alice)["id"] == final_round["id"]
+    original = api.ok("GET", f"/matches/{match_id}", as_user=dave)
+    assert original["rematch_match_id"] == final_round["id"]
+    preview = api.ok("GET", f"/invites/{original['invite_code']}", as_user=dave)
+    assert preview["match"]["rematch_match_id"] == final_round["id"]
+    assert api.request("POST", f"/matches/{match_id}/rematch", as_user=dave).status_code == 403
+
+
+def test_departed_player_can_rematch_and_replace_a_deleted_round(api: Api) -> None:
+    alice, bob = api.new_user("alice"), api.new_user("bob")
+    match_id = api.new_match(owner=alice, game_id=api.new_game(owner=alice), joiners=[bob], start=True)
+    path = f"/matches/{match_id}"
+    api.ok("POST", path + "/maybeLeave", as_user=bob)
+    finished = api.ok("POST", path + "/playerLeft", as_user=bob)
+    assert finished["status"] == "over"
+    assert not finished["players"][1]["active"]
+    first = api.ok("POST", path + "/rematch", as_user=bob)
+    assert [p["user_id"] for p in first["players"]] == [bob, alice]
+    assert all(p["active"] for p in first["players"])
+    api.ok("DELETE", f"/matches/{first['id']}", as_user=bob)
+    replacement = api.ok("POST", path + "/rematch", as_user=alice)
+    assert replacement["id"] != first["id"]
+    assert replacement["status"] == "ongoing"
 
 
 @pytest.mark.parametrize("auto_start", [False, True])

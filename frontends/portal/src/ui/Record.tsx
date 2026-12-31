@@ -79,8 +79,7 @@ export function Record() {
       player.name || p.profiles[player.user_id || '']?.display_name || copyText('Player {v0}', {v0: player.player_index + 1}));
     const title = opponents.length ? copyText('{v0} against {v1}', {v0: name, v1: opponents.join(', ')}) : name;
     const date = formatActivityTimestamp(match.updated_at || match.created_at, p.locale);
-    const rematchLabel = match.rematch_match_id ? copyText('Open rematch')
-      : match.bet_per_player ? rematchCostLabel(match.bet_per_player) : copyText('Play again');
+    const rematchLabel = match.bet_per_player ? rematchCostLabel(match.bet_per_player) : copyText('Play again');
     return <Card key={match.id} testID={`record-match-${match.id}`} style={s.entry}>
       <View style={{gap: 2}}>
         <Copy style={{fontWeight: '700'}}>{title}</Copy>

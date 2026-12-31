@@ -40,9 +40,8 @@ for(const ending of ['played','left'] as const)test(`a guest can leave a finishe
   }
   expect((await listedMatches(request,guest)).some((item:any)=>item.id===match.id)).toBe(true);
   await loginAs(page,guest);
-  await page.goto(`/portal#match=${match.id}`).then(()=>ending==='played'
-    ? expect(page.getByRole('button',{name:'Play again',exact:true})).toBeEnabled()
-    : expect(page.getByTestId('finished-match')).toBeVisible());
+  await page.goto(`/portal#match=${match.id}`);
+  await expect(page.getByTestId('finished-board-actions').getByRole('button',{name:'Rematch',exact:true})).toBeEnabled();
   await ensureMatchDetailsOpen(page);
   await expect(page.getByRole('button',{name:'Leave match',exact:true})).toBeVisible();
   // The top drawer and the Leave action can both cut off the match
@@ -73,6 +72,47 @@ for(const ending of ['played','left'] as const)test(`a guest can leave a finishe
   await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
   await expect(page.getByText('Choose a game to start your first match, or enter an invite code above.',{exact:true})).toBeInViewport();
   await expect(page.getByTestId(`match-card-${match.id}`)).toHaveCount(0);
+});
+
+test('an old board opens the live rematch and starts a new round once it ends',async({page,request})=>{
+  const {host,guest,match}=await sharedLobby(request);
+  const resign=async(id:string)=>{
+    const path=`/matches/${id}`;
+    const preview=await request.post(path+'/maybeLeave',{headers:headers(guest)});
+    expect(preview.ok(),await preview.text()).toBeTruthy();
+    const result=await request.post(path+'/playerLeft',{headers:headers(guest)});
+    expect((await result.json()).status).toBe('over');
+  };
+  await resign(match.id);
+  const path=`/matches/${match.id}/rematch`;
+  const first=await (await request.post(path,{headers:headers(host)})).json();
+  expect(first.status).toBe('ongoing');
+  const original=`/portal#match=${match.id}`;
+  const spectator=await page.context().newPage();
+  await spectator.goto(original);
+  await spectator.getByTestId('finished-board-actions').getByRole('button',{name:'Open rematch',exact:true}).click();
+  await expect(spectator.getByTestId('game-stage')).toBeVisible();
+  await expect(spectator.getByTestId('finished-board-actions')).toHaveCount(0);
+  await spectator.close();
+
+  const actions=page.getByTestId('finished-board-actions');
+  await loginAs(page,guest);
+  const rematch=async()=>{
+    await page.goto(original);
+    const button=actions.getByRole('button',{name:'Rematch',exact:true});
+    await expect(button).toBeInViewport({ratio:1});
+    const response=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname===path);
+    await button.click();
+    const next=await (await response).json();
+    expect(next.status).toBe('ongoing');
+    await expect(page).toHaveURL(new RegExp('/match/'+next.invite_code+'$'));
+    return next;
+  };
+  expect((await rematch()).id).toBe(first.id);
+  await resign(first.id);
+  const next=await rematch();
+  expect([match.id,first.id]).not.toContain(next.id);
+  expect(next.players.map((player:any)=>player.user_id).sort()).toEqual([host.id,guest.id].sort());
 });
 
 test('the host uses Leave match to close a waiting lobby',async({page,request})=>{

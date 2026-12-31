@@ -3295,7 +3295,7 @@ class GamePlatform:
             return self._open_community_match(game_id, target_player_count)
 
     def _open_community_match(
-        self, game_id: str, player_count: int, *, rematch_of: Match | None = None,
+        self, game_id: str, player_count: int,
     ) -> Match:
         """Join the active round or initialize its successor under the store lock."""
         game = self._get_live_game(game_id)
@@ -3304,10 +3304,6 @@ class GamePlatform:
         current = self._store.get_community_match(game_id, player_count)
         if current is not None and current.status == "ongoing":
             return current
-        if rematch_of is not None and rematch_of.rematch_match_id:
-            successor = self._store.get_match(rematch_of.rematch_match_id)
-            if successor is not None:
-                return successor
         kind = "pass_and_play" if player_count == 1 else "multiplayer"
         if not game.is_declarative:
             raise InvalidRequestError("HTML games no longer support matches")
@@ -4687,6 +4683,38 @@ class GamePlatform:
                                      actor_id=caller_id, actor_name=owner.display_name, tag_suffix="opponent-invite")
             return match
 
+    def _rematch_rounds(self, match: Match) -> tuple[Match, Match | None]:
+        """Find the last finished round and any live successor under the match lock."""
+        seen = {match.id}
+        while match.rematch_match_id and match.rematch_match_id not in seen:
+            try:
+                successor = self._get_match(match.rematch_match_id)
+            except NotFoundError:
+                # A player can delete a lobby or a free rematch.
+                break
+            if successor.status != "over":
+                return match, successor
+            # A declined lobby never seated everyone. Retry from the played
+            # round, and never substitute a different roster from a later game.
+            if (successor.end_reason == "rematch_declined"
+                    or set(successor.human_user_ids) != set(match.human_user_ids)):
+                break
+            seen.add(successor.id)
+            match = successor
+        return match, None
+
+    def watchable_rematch_id(self, match: Match, caller_id: str | None) -> str | None:
+        """Only expose an ongoing round to spectators, never a pending stake request."""
+        with self._lock:
+            _, live = self._rematch_rounds(match)
+            if live is None or live.status != "ongoing":
+                return None
+            try:
+                self._check_test_match_viewer(live, caller_id)
+            except NotFoundError:
+                return None
+            return live.id
+
     def request_rematch(self, *, caller_id: str, match_id: str) -> Match:
         with self._lock:
             match = self._get_match(match_id)
@@ -4697,10 +4725,12 @@ class GamePlatform:
                 self._resolve_replaced(self._require_user(caller_id))
                 if match.status != "over":
                     raise ConflictError("a rematch can only be requested after the match ends")
-                return self._open_community_match(match.game_id, len(match.seats), rematch_of=match)
+                return self._open_community_match(match.game_id, len(match.seats))
             if match.effective_match_kind != "multiplayer":
                 raise ConflictError("start a new single-player match to play again")
-            self._get_seat(match, caller_id)
+            # Resignation deactivates a seat for moves, not for future rounds.
+            if caller_id not in match.human_user_ids:
+                raise ForbiddenError("you are not a player in this match")
             if match.status != "over":
                 raise ConflictError(
                     "a rematch can only be requested after the match ends"
@@ -4708,9 +4738,10 @@ class GamePlatform:
             if match.vacant_random_seats:
                 raise ConflictError("the original players are no longer available for a rematch")
 
+            original = match
+            match, existing = self._rematch_rounds(match)
             # The pot can be zero after payouts or refunds.
             stake = match.bet_per_player
-            existing = self._get_match(match.rematch_match_id) if match.rematch_match_id else None
             if existing is not None:
                 # Older free rematches could wait in a lobby. Start it in place
                 # when it has no outside players and allows the original roster.
@@ -4720,7 +4751,7 @@ class GamePlatform:
                     and existing.removed_user_ids.isdisjoint(match.human_user_ids)
                 )
                 if not can_start_legacy_lobby:
-                    if existing.status == "over" or existing.seat_of(caller_id) is not None:
+                    if existing.seat_of(caller_id) is not None:
                         self._check_match_viewer(existing, caller_id)
                         return existing
                     return self._join(existing, caller_id=caller_id,
@@ -4786,6 +4817,8 @@ class GamePlatform:
                 record_roster_match(self, rematch, caller_id, "rematch")
                 self.record_match_start(user_id=caller_id, match_id=rematch.id, occurred_at=rematch.updated_at)
             self._save(replace(match, rematch_match_id=rematch.id))
+            if original.id != match.id:
+                self._store.put_match(replace(original, rematch_match_id=rematch.id))
             requester = self._require_user(caller_id)
             self._notify_match_event(
                 "notify.rematch_request" if rematch.status == "waiting_for_players" else "notify.rematch_started",

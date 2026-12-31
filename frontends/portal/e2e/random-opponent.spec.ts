@@ -116,7 +116,7 @@ test('Random opponent plays and rematches in viewable matches', async ({page, re
   });
   const rematched = page.waitForResponse(response => response.request().method() === 'POST'
     && new URL(response.url()).pathname === rematchPath);
-  const playAgain = page.getByRole('button', {name: 'Play again', exact: true});
+  const playAgain = page.getByRole('button', {name: 'Rematch', exact: true});
   await playAgain.click();
   const response = await rematched;
   expect(response.ok(), await response.text()).toBeTruthy();
