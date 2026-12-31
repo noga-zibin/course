@@ -496,20 +496,20 @@ export default function Paired(){
           walkthroughStep=step;
         }
         if(state==='tutorial')await waitForStep(1);
-        if(key==='platform-edge-edit'){
+        async function checkPicturePicker(opener:string){
           const portrait='account-avatar-button';
           const pictures=[animals.ant,animals.bat];
           const choices=pictures.map(url=>'avatar-choice-'+url);
+          const closed=()=>buttonReady(opener)&&buttonReady(portrait)&&choices.every(choice=>!registered(choice));
           await waitForDialogs();
-          await waitForLayout(()=>buttonReady(portrait)&&choices.every(choice=>!registered(choice)),
-            'collapsed profile picture picker');
-          await activate(portrait);
+          await waitForLayout(closed,'collapsed profile picture picker');
+          await activate(opener);
           await waitForLayout(()=>pictures.every(url=>avatars.has(url))&&choices.every(choice=>buttonReady(choice)),
             'both decoded account pictures and enabled choices');
           await activate(portrait);
-          await waitForLayout(()=>buttonReady(portrait)&&choices.every(choice=>!registered(choice)),
-            'closed profile picture picker');
+          await waitForLayout(closed,'closed profile picture picker');
         }
+        if(key==='platform-edge-edit')await checkPicturePicker('account-avatar-button');
         if(state.startsWith('shop')&&commands[0]==='More'){
           // The menu can register while the Store underneath it still shows
           // Loading. Wait for the wallet and first cards before opening it.
@@ -541,8 +541,13 @@ export default function Paired(){
           }
           if(state==='platform-edge-edit'&&(command==='Edit profile'||command==='Display name=Samantha')){
             const draft=command==='Edit profile'?'Sam':'Samantha';
-            await waitForLayout(()=>registered('Display name',draft)&&buttonReady('Save'),
-              'editable profile with display name '+draft);
+            const editorReady=()=>registered('Display name',draft)&&buttonReady('Save')&&
+              buttonReady('Profile picture',false,'account-avatar-button')&&buttonReady('Change profile picture');
+            await waitForLayout(editorReady,'editable profile with picture controls and display name '+draft);
+            if(command==='Display name=Samantha'&&key.endsWith('+'+command)){
+              await checkPicturePicker('Change profile picture');
+              await waitForLayout(editorReady,'unchanged profile draft after closing the picture picker');
+            }
           }
           if(command==='Choose phone country or region'){
             // The closed form can still be on screen after the press resolves.
