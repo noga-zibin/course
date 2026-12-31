@@ -1377,7 +1377,7 @@ test('a private final frame uses the mover projection and finishes before handof
     assert.equal(store.getSnapshot().selectedMatch?.awaitingHandoff,true);
     await store.actions.revealLocal();
     assert.equal(store.actions.presentationMessage().view.viewer,match.players[1].id);
-    await store.actions.practiceMove({cell:1},{beforeHandoff:{actor:0,moveCount:0,show:async ()=>{frames.push('stale');}}});
+    await store.actions.practiceMove({cell:1},{beforeHandoff:{actor:0,moveCount:0,show:async ()=>{frames.push(['stale']);}}});
     assert.equal(frames.length,1);
     assert.equal(store.getSnapshot().selectedMatch?.awaitingHandoff,true);
   } finally { restore(); }
