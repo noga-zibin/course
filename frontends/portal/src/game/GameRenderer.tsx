@@ -7,6 +7,7 @@ import {copyText,getLocale,playerText,t} from '../platform/i18n';
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, AppState, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions, type GestureResponderEvent } from 'react-native';
 import Svg, { Circle, Defs, Ellipse, Image as SvgImage, Line, Polygon, Polyline, Rect, SvgAst, parse, Text as SvgText, Use } from 'react-native-svg';
+import {PracticeGuide} from './PracticeGuide';
 import G from './SceneGroup';
 import type { Board, Control, GameSpec, Json, Motion, Piece, PieceAction, PieceType, Point, PresentationResult, Scene, StateMessage, Target, UIEvent } from './types';
 import { assetURI, boardCell, cameraLimits, contentBounds, pieceActions, position, validateSpec } from './validation';
@@ -41,7 +42,8 @@ export type GameRendererProps = {
   deliveryKey?: number;
   onAnimationStateChange?: (busy:boolean)=>void;
   onInputPendingChange?: (pending:boolean)=>void;
-  onScene?: (scene:Scene,message:StateMessage)=>void;
+  onScene?: (scene:Scene,message:StateMessage,localState:Json,submitted:boolean)=>void;
+  practiceGesture?: UIEvent;
   movePreview?: boolean;
   showToolbar?: boolean;
   menuActionId?: string;
@@ -122,7 +124,7 @@ type Gesture = {
 };
 type Display = {scene: Scene; previous: Scene; animate: boolean; feedback?:boolean; serial: number; replay:boolean;ghosts:Piece[];inferGroups?:boolean;moves?:Map<string,MoveTrack>;tracks?:Map<string,SceneTrack>;started?:number};
 
-function Renderer({spec, identity, message, presentationHistory, onMove, onError, deliveryKey,onAnimationStateChange,onInputPendingChange,onScene,movePreview=false,showToolbar=true,menuActionId,onMenuActionChange,showDestinationsAfterSelection=false,publicView=false,omitPieceId,pendingTurnLabelId,boardPresentation,movePulse,frameHeight,fillFrame=false,fullscreen=false,soundEnabled=false,suppressAutoAdvance=false}: GameRendererProps & {spec: GameSpec}) {
+function Renderer({spec, identity, message, presentationHistory, onMove, onError, deliveryKey,onAnimationStateChange,onInputPendingChange,onScene,practiceGesture,movePreview=false,showToolbar=true,menuActionId,onMenuActionChange,showDestinationsAfterSelection=false,publicView=false,omitPieceId,pendingTurnLabelId,boardPresentation,movePulse,frameHeight,fillFrame=false,fullscreen=false,soundEnabled=false,suppressAutoAdvance=false}: GameRendererProps & {spec: GameSpec}) {
   const [display, setDisplay] = useState<Display>({scene: {}, previous: {}, animate: false, serial: 0,replay:false,ghosts:[]});
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
@@ -412,7 +414,7 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
     // the history observer nor the embedded host's postMessage mutates them.
     if(stateChange)lastPaint.current=latest.current!;
     setReady(true);setBusy(false);setError('');
-    callbacks.current.onScene?.(raw,latest.current!);
+    callbacks.current.onScene?.(raw,latest.current!,local.current,result.make_move!==undefined);
     // Offer the timer exactly what this response declared. Validation has
     // already proved the button is an enabled local-only control of the raw
     // scene; a board presentation may still have dropped it, replay and a
@@ -1089,6 +1091,8 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
       return <Circle key={`hint:${id}`} pointerEvents="none" cx={center.x} cy={center.y} r={r}
         fill="#143529" fillOpacity={.45} stroke="#cbff80" strokeWidth={Math.max(2,r*.22)}/>;
     }):[]),
+    practiceGesture && <PracticeGuide key="guide" spec={spec} scene={display.scene} gesture={practiceGesture}
+      unit={Math.max(view.width/Math.max(1,width),view.height/Math.max(1,height))}/>,
     ...(drag?display.scene.pieces?.filter(piece=>!piece.hidden && (piece.parent??piece.id)===drag.id)||[]:[]).map(piece=><PieceGraphic key={`drag:${piece.id}`} piece={{...piece,hand:undefined,position:draggedPosition(piece)}} spec={spec} animate={false} serial={display.serial} enabled={false} selected={outlineHeldPiece} dragged/>),
   ];
   const boardCanvas=<View ref={canvas} collapsable={false} focusable style={[styles.canvas,framed?{flex:1,minHeight:0}:{height},canvasWebStyle]} {...webProps} {...(!boardInput.wrapCanvas&&responders.panHandlers)}

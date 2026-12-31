@@ -60,16 +60,17 @@ export function decodeResult(result: string): PresentationResult {
 // Find the player's own labels for a move without rendering a future draw or
 // another seat's hand. Keep the bounded search inside one isolated VM,
 // away from the live reducer.
-export function hintLabelSource(code: string, message: unknown, suggested: Json): string {
+export function hintLabelSource(code: string, message: unknown, suggested: Json,
+  practice?: Pick<PresentationResult, 'scene' | 'local_state'>): string {
   if (code.length > 200_000) throw new Error('Presentation source exceeds its size limit');
   return `Math.random=()=>{throw new Error('Presentation cannot use randomness')};Date=undefined;
 ${code}
 ;(()=>{
-  const {state, suggested}=JSON.parse(${json(json({state:message,suggested}))});
+  const {state, suggested, practice}=JSON.parse(${json(json({state:message,suggested,practice}))});
   const key=value=>JSON.stringify(value,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)
     ?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
   const goal=key(suggested);
-  const queue=[{frame:gameUI.reduce(state,null),steps:[]}], seen=new Set();
+  const queue=[{frame:practice||gameUI.reduce(state,null),steps:[]}], seen=new Set();
   let budget=64;
   while(queue.length && budget>0){
     const {frame,steps}=queue.shift(), current=key(frame.local_state);
@@ -92,9 +93,9 @@ ${code}
     for(const [event,label] of actions){
       if(--budget<0)break;
       const next=gameUI.reduce({type:'ui_event',event,state_changed:state},JSON.parse(current||'null'));
-      const path=[...steps,label];
+      const path=[...steps,practice?event:label];
       if(next.make_move!=null){
-        if(goal===key(next.make_move))return JSON.stringify(path.join(' → '));
+        if(goal===key(next.make_move))return JSON.stringify(practice?path[0]:path.join(' → '));
       }else if(path.length<5)queue.push({frame:next,steps:path});
     }
   }

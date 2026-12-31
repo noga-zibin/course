@@ -34,6 +34,25 @@ export function matchesAnswer(input: Json, answer: Json): boolean {
     Object.keys(input).every(key => Object.hasOwn(answer, key) && matchesAnswer(input[key], answer[key]));
 }
 
+// Older walkthrough captions include a generated action log before the
+// explanation. It can contain invisible board indices or accessibility text.
+// Identify that format in the source, then trim the localized caption so the
+// translation lookup still uses the complete original key.
+export function exampleCaption(source: string, translated: string): string {
+  const firstLine = source.split('\n', 1)[0];
+  const header = firstLine.split('. ', 1)[0];
+  if (!/[·→]|^Player \d+$|\b(?:row|column|point|position|cell|spot|pawn|pit) #?\d+\b/i.test(header))
+    return translated;
+  // Some action names themselves contain periods. Prefer the original
+  // line break, otherwise look past the gesture sequence for the prose.
+  if (source.includes('\n') && translated.includes('\n'))
+    return translated.slice(translated.indexOf('\n') + 1).trim() || translated;
+  const offset = firstLine.includes('→') ? translated.indexOf('→') + 1 : 0;
+  const rest = translated.slice(offset);
+  const separator = /\.\s+|[。।]\s*/u.exec(rest);
+  return separator ? rest.slice(separator.index + separator[0].length).trim() || translated : translated;
+}
+
 export function tutorialSession(lesson: TutorialData | undefined, walk: WalkthroughData, count: number,
   spec: GameSpec, call: WalkthroughCall, locale: string, direction: 'ltr' | 'rtl',
   strings: Record<string, string>, translate: (source: string) => string) {
@@ -49,7 +68,7 @@ export function tutorialSession(lesson: TutorialData | undefined, walk: Walkthro
   for (const n of examples) {
     const step = moves[n - 1];
     if (!step?.text || !step.move) continue;
-    const sample = {before: n - 1, text: translate(step.text), move: step.move};
+    const sample = {before: n - 1, text: exampleCaption(step.text, translate(step.text)), move: step.move};
     if (!pages.length && goal) pages.push({...sample, kind: 'goal', text: translate(goal)});
     pages.push({...sample, kind: 'demo'}, {...sample, kind: 'practice'});
   }
@@ -66,7 +85,10 @@ export function tutorialSession(lesson: TutorialData | undefined, walk: Walkthro
         view, state: view, locale, direction, tutorial: {index, solved},
         strings: Object.fromEntries(Object.entries(ui.strings ?? {}).map(([k, v]) => [k, translate(v)])),
       };
-      return {spec: ui, message, kind: page.kind, text: translate(text), answer,
+      // Keep the objective with the first teaching diagram without inserting
+      // another page or shifting saved exercise indices.
+      const intro = index === 0 && goal && goal !== text && !answer ? translate(goal) + '\n\n' : '';
+      return {spec: ui, message, kind: page.kind, text: intro + translate(text), answer,
         hint: hint && translate(hint), success: success && translate(success)};
     }
     const practice = page.kind === 'practice';

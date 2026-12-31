@@ -1221,6 +1221,24 @@ test('online hints show an offered action without forecasting a random draw',asy
   assert.equal(label({draw:false}),null);
 });
 
+test('practice guides point to an actual gesture from the current selection, without leaking labels', () => {
+  const code = `const gameUI={reduce({event},local){
+    if(event.type==='drop')return {scene:{},make_move:{place:local.choice}};
+    if(event.id==='select')return {scene:{controls:[{id:'confirm',label:'OK'}]},local_state:{choice:2}};
+    return {scene:{},make_move:{place:local.choice}};
+  }};`;
+  const hint = (current: Parameters<typeof hintLabelSource>[3]) =>
+    JSON.parse(vm.runInNewContext(hintLabelSource(code, {}, {place:2}, current), {}, {timeout:1000}));
+  const position = {x:0,y:0};
+  assert.deepEqual(hint({scene:{pieces:[{id:'source',board:'b',position,type:'counter',actions:['move'],
+    aria_label:'Row 15',move_targets:['end']}],targets:[{id:'end',board:'b',position,aria_label:'Row 13'}]},
+    local_state:{choice:2}}), {type:'drop',id:'source',piece_id:'source',target_id:'end'});
+  assert.deepEqual(hint({scene:{targets:[{id:'select',board:'b',position}]}}), {type:'tap',id:'select'});
+  assert.deepEqual(hint({scene:{controls:[{id:'confirm',kind:'button',label:'OK'}]},local_state:{choice:2}}),
+    {type:'tap',id:'confirm'});
+  assert.equal(hint({scene:{}}), null);
+});
+
 test('a rejected online hint still reports the error after sending dismisses the prompt', async () => {
   browserStorage(true);
   const players=['visitor','opponent'].map((id,player_index)=>({id,user_id:id,kind:'human',player_index}));

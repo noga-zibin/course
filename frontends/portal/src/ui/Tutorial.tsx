@@ -4,7 +4,8 @@ import type {Game} from '../core/types';
 import {gameCopy} from '../core/game-copy';
 import {reportGameFailure} from '../core/reporting';
 import {GameRenderer} from '../game/GameRenderer';
-import {hintLabel} from '../game/runtime';
+import {practiceGesture} from '../game/runtime';
+import type {Json, Scene, UIEvent} from '../game/types';
 import {beginning, loadPosition, progressKey, savePosition, scriptRevision, type Position} from '../game/learningProgress';
 import {matchesAnswer, tutorialSession, type TutorialFrame} from '../game/tutorial';
 import {walkthroughPlayers, type WalkthroughData} from '../game/walkthrough';
@@ -38,7 +39,9 @@ export function Tutorial({game, data, viewportHeight, onExit, onBeginPlay}: {
   const [position, setPosition] = useState<Position | null>(null);
   const [frame, setFrame] = useState<TutorialFrame | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [hint, setHint] = useState<string | null>(null);
+  const [wrong, setWrong] = useState(false);
+  const [guide, setGuide] = useState<{gesture?: UIEvent; text: string} | null>(null);
+  const guideRequest = useRef(0);
   const [error, setError] = useState('');
   const [height, setHeight] = useState(0);
   const [captionHeight, setCaptionHeight] = useState(0);
@@ -61,39 +64,68 @@ export function Tutorial({game, data, viewportHeight, onExit, onBeginPlay}: {
       if (!alive) return;
       setFrame(next);
       void savePosition(key, session.revision, position);
-      if (next.kind === 'practice' && next.answer && !position.solved) {
-        void hintLabel(next.spec.ui_code, next.message, next.answer).then(label => {
-          if (alive) setHint(label ?? '');
-        }).catch(() => { if (alive) setHint(''); });
-      }
     }).catch(reason => { if (alive) setError(String(reason)); });
     return () => { alive = false; };
   }, [position, session, key]);
 
-  const go = (target: number, correct = false) => {
-    setError(''); setHint(null); setAttempt(0); setFrame(null);
+  // Resolve each gesture against the current scene. A tap may reveal new
+  // options, and a slow hint must never mark a later selection or exercise.
+  const guideScene = (scene: Scene, message: unknown, local_state: Json, submitted: boolean) => {
+    const request = ++guideRequest.current;
+    if (!exercise || frame?.kind !== 'practice' || !frame.answer || submitted || wrong) return;
+    setGuide(null);
+    void practiceGesture(frame.spec.ui_code, message, frame.answer, {scene, local_state}).catch(() => null).then(gesture => {
+      if (request !== guideRequest.current) return;
+      const control = scene.controls?.find(c => c.id === gesture?.id && !c.disabled);
+      if (control) {
+        setGuide({text: copyText('Tap “{label}”.', {label: gameCopy(game)(control.label)})});
+        return;
+      }
+      const piece = scene.pieces?.find(p => p.id === gesture?.id && !p.hidden);
+      const target = scene.targets?.find(t => t.id === (gesture?.target_id ?? gesture?.id));
+      if (!gesture || (gesture.type === 'drop' ? !piece || !target : !piece && !target)) {
+        setGuide({text: ''});
+        return;
+      }
+      setGuide({gesture, text: gesture.type === 'drop'
+        ? copyText('Drag from the blue ring to the gold ring.') : copyText('Tap inside the blue ring.')});
+    });
+  };
+  const resetFeedback = () => {
+    guideRequest.current++;
+    setGuide(null); setWrong(false);
     body.current?.scrollTo({y: 0, animated: false});
+  };
+  const go = (target: number, correct = false) => {
+    resetFeedback();
+    setError(''); setAttempt(0); setFrame(null);
     setPosition({index: target, solved: correct});
   };
   const content = frame && <View style={{gap: 12}}>
     <View onLayout={event => setCaptionHeight(event.nativeEvent.layout.height)} style={{gap: 6}}>
       <Copy testID="tutorial-text" accessibilityLiveRegion="polite">{frame.text}</Copy>
-      {exercise && <Copy testID="tutorial-feedback" accessibilityLiveRegion="polite"
-        style={{color: attempt ? colors.error : colors.accent, fontWeight: '700'}}>
-        {attempt ? copyText('Try again') : copyText('Your turn')}
-        {attempt && frame.hint ? ' · ' + frame.hint : hint ? ' · ' + hint : ''}
+      {exercise && <Copy testID="tutorial-feedback" accessibilityLiveRegion={wrong ? 'assertive' : 'polite'}
+        style={{color: wrong ? colors.error : colors.accent, fontWeight: '700'}}>
+        {wrong ? copyText('That’s not the move for this step.') : copyText('Your turn')}
+        {wrong ? (frame.hint ? ' ' + frame.hint : '') : guide?.text ? ' · ' + guide.text : ''}
       </Copy>}
       {solved && <Copy testID="tutorial-success" accessibilityLiveRegion="polite"
         style={{color: colors.accent, fontWeight: '700'}}>✓ {frame.success || copyText('Done')}</Copy>}
     </View>
-    <View testID="tutorial-stage" style={{backgroundColor: colors.surface}}>
+    <View testID="tutorial-stage" pointerEvents={wrong ? 'none' : 'auto'}
+      accessibilityElementsHidden={wrong} importantForAccessibility={wrong ? 'no-hide-descendants' : 'auto'}
+      style={{backgroundColor: colors.surface}}>
       <GameRenderer identity={game} spec={frame.spec} message={frame.message}
         contextKey={JSON.stringify([key, index, solved, attempt])} suppressAutoAdvance showToolbar={false}
+        onScene={guideScene} practiceGesture={wrong ? undefined : guide?.gesture}
         frameHeight={dock && height ? Math.max(160, height - captionHeight - 16) : undefined}
         onMove={move => {
-          if (!frame.answer || solved) return;
+          if (!frame.answer || solved || wrong) return;
           if (matchesAnswer(move, frame.answer)) go(index, true);
-          else setAttempt(n => n + 1);
+          else {
+            setWrong(true);
+            body.current?.scrollTo({y: 0, animated: false});
+          }
         }}
         onError={(failure, stage) => {setError(failure.message); reportGameFailure(failure, stage);}}/>
     </View>
@@ -113,15 +145,20 @@ export function Tutorial({game, data, viewportHeight, onExit, onBeginPlay}: {
       onLayout={e => setHeight(e.nativeEvent.layout.height)}>{content}</ScrollView> : content}
     <Card><Row>
       <Button compact secondary label={copyText('Go to start')} testID="tutorial-start"
-        disabled={!index && !solved && !attempt} icon={<HistoryGlyph kind="start"/>}
+        disabled={!index && !solved && !wrong && !attempt} icon={<HistoryGlyph kind="start"/>}
         onPress={() => go(beginning.index)}>{null}</Button>
       <Button compact secondary testID="tutorial-back" disabled={!index}
         onPress={() => go(index - 1)}>{text(p, 'ui.walkthrough.back', '← Back')}</Button>
       <View style={{flex: 1}}/>
-      {frame?.kind === 'practice' && exercise && (attempt > 0 || hint === '') &&
+      {frame?.kind === 'practice' && exercise && (wrong || guide?.text === '') &&
         <Button secondary compact testID="tutorial-skip" onPress={() => last ? onExit() : go(index + 1)}>
           {copyText('Skip')}</Button>}
-      {last && !exercise && frame
+      {wrong
+        ? <Button compact testID="tutorial-retry" onPress={() => {resetFeedback(); setAttempt(n => n + 1);}}>
+            {copyText('Retry')}</Button>
+        : frame?.kind === 'practice' && exercise && guide?.text === ''
+        ? <Button compact testID="tutorial-show-move" onPress={() => go(index - 1)}>{copyText('Show move')}</Button>
+        : last && !exercise && frame
         ? <Button compact testID="tutorial-finish" onPress={onBeginPlay}>{copyText('Begin play')}</Button>
         : <Button compact testID="tutorial-next" disabled={!frame || exercise}
             onPress={() => go(index + 1)}>{text(p, 'ui.walkthrough.next', 'Next →')}</Button>}

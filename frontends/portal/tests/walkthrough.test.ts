@@ -329,7 +329,7 @@ test('silent moves end at a preview of the finishing move', async () => {
   assert.deepEqual(await machine.back(),preview);
 });
 
-import {matchesAnswer, tutorialScript, tutorialSession} from '../src/game/tutorial';
+import {exampleCaption, matchesAnswer, tutorialScript, tutorialSession} from '../src/game/tutorial';
 import type {GameSpec} from '../src/game/types';
 
 test('standalone exercises open on older packages without a walkthrough', async () => {
@@ -389,4 +389,25 @@ test('tutorial answers ignore object order but retain paths, types and extra fie
   assert.ok(!matchesAnswer({...answer, route: [3, {from: 1}]}, answer));
   assert.ok(!matchesAnswer({...answer, at: '2'}, answer));
   assert.ok(!matchesAnswer({...answer, extra: null}, answer));
+});
+
+test('practice keeps explanations and drops generated action logs in the learner’s language', () => {
+  const source = 'Player 1 · Piece at row 15, column 6 → Jump to row 13, column 7\nJump over a neighbor.';
+  assert.equal(exampleCaption(source, source), 'Jump over a neighbor.');
+  assert.equal(exampleCaption(source, 'Ficha en la fila 15 → Fila 13\nSalta sobre una ficha.'), 'Salta sobre una ficha.');
+  const inline = 'Player 1 · Pick St. James → Build. Add a house to collect rent.';
+  assert.equal(exampleCaption(inline, inline), 'Add a house to collect rent.');
+  const numbered = 'Play at position 2. Start a line of three.';
+  assert.equal(exampleCaption(numbered, numbered), 'Start a line of three.');
+  const caption = 'Choose the middle of the top row. It blocks the diagonal.';
+  assert.equal(exampleCaption(caption, caption), caption);
+});
+
+test('the first diagram introduces the goal without adding a page', async () => {
+  const {call} = fakeGame();
+  const spec = {} as GameSpec;
+  const session = tutorialSession({declarative_ui: spec, steps: [{text: 'Look here.', view: {}}], examples: [1]},
+    {steps: script}, 2, spec, call, 'en', 'ltr', {}, source => source);
+  assert.equal(session.total, 3);
+  assert.equal((await session.frame(0, false, () => true)).text, 'Welcome\n\nLook here.');
 });
