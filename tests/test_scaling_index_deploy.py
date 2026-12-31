@@ -10,6 +10,19 @@ from google.api_core.exceptions import NotFound
 from google.cloud import firestore_admin_v1 as admin
 
 
+def test_leaderboard_history_and_rank_queries_have_ascending_indexes():
+    fields = {(row['collectionGroup'], row['fieldPath']): row['indexes']
+              for row in index_config('boards')['fieldOverrides']}
+    expected = [{'queryScope': 'COLLECTION', 'order': 'ASCENDING'}]
+    assert fields['boards_matches', 'list_date'] == expected
+    for ledger in ('boards_token_ledger', 'boards_token_ledger_pending'):
+        assert fields[ledger, 'created_at'] == expected
+    for period in ('all', 'monthly', 'weekly'):
+        for metric in ('tokens', 'wins'):
+            assert fields['boards_player_stats', f'{period}_{metric}_order'] == expected
+    assert fields['boards_player_stats', '*'] == []
+
+
 @pytest.mark.parametrize('operation', ['rows', 'checks', 'open_session'])
 def test_game_test_queries_have_indexes_with_payload_indexing_disabled(operation):
     from game_platform import game_traces

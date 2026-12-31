@@ -48,6 +48,7 @@ def index_config(namespace):
         "experiment_events": {"user_id": "order"},
         "games": {"deleted": "order", "published": "order"},
         "matches": {
+            "list_date": "order",
             "owner_user_id": "order",
             "participants": "array",
             "historical_participants": "array",
@@ -85,8 +86,12 @@ def index_config(namespace):
         "push_receipts": {"due_at": "order", "user_id": "order"},
         "requests": {"match_id": "order", "user_id": "order"},
         "matchmaking": {"match_id": "order", "user_id": "order"},
-        "token_ledger": {"user_id": "order", "schema_version": "order"},
-        "token_ledger_pending": {"due_at": "order"},
+        "token_ledger": {"user_id": "order", "schema_version": "order", "created_at": "order"},
+        "token_ledger_pending": {"due_at": "order", "created_at": "order"},
+        "player_stats": {
+            f"{period}_{metric}_order": "order"
+            for period in ("all", "monthly", "weekly") for metric in ("tokens", "wins")
+        },
         "account_deletions": {"due_at": "order"},
         "cleanup": {"path": "order"},
     }
