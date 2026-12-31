@@ -1647,11 +1647,14 @@ test('retrying a match invitation clears the admission error',async({page,reques
   await expect(join).toBeInViewport({ratio:1});
   await expect(join).toBeEnabled();
   await page.screenshot({path:info.outputPath('invite-admission-error-and-retry.png')});
-  await join.click();
   const cell=page.getByRole('button',{name:'Cell 1',exact:true});
-  await expect(cell).toBeEnabled();
-  await expect(cell).toBeInViewport({ratio:1});
-  await expect(notice).toHaveCount(0);
+  // The error clears while Join is still busy. Capture the retry once the board is playable.
+  await join.click()
+    .then(()=>expect(cell).toBeEnabled())
+    .then(()=>expect(page.getByTestId('game-stage').getByLabel('Loading game board')).toHaveCount(0))
+    .then(()=>expect(cell).toBeInViewport({ratio:1}))
+    .then(()=>expect(notice).toHaveCount(0))
+    .then(()=>expect(join).toHaveCount(0));
   await page.screenshot({path:info.outputPath('invite-admission-recovered.png')});
 });
 
