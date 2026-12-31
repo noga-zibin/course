@@ -44,7 +44,11 @@ try {
         const stage = document.querySelector('main');
         setTimeout(() => {
           stage.hidden = false;
-          setTimeout(() => { stage.textContent = 'Board ready'; }, 250);
+          setTimeout(() => {
+            stage.innerHTML = '<button aria-label="Preparing turn">Board ready</button>';
+            // The stage and painted text stay fixed while the control changes.
+            setTimeout(() => stage.firstChild.setAttribute('aria-label', 'Choose piece'), 180);
+          }, 250);
         }, 50);
       };
     </script>`);
@@ -68,6 +72,7 @@ try {
   assert.equal(openingCaptures, 1);
   assert.equal(opening.synchronized, true);
   assert.equal(opening.text, 'Board ready');
+  assert.deepEqual(opening.controls.map(control => control.label), ['Choose piece']);
   assert.equal(session.waitForOpening, false);
   await perform(session, {action: 'tap', x: medium.x, y: medium.y});
   assert.equal(session.waitForOpening, false, 'A board tap cannot reuse picker geometry');

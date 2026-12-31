@@ -70,6 +70,7 @@ export async function waitForScrollLayout(page, point) {
 // This is only a timing hint. The normal screenshot bracket decides trust.
 export async function waitForComputerStage(page) {
   const timeout = 1000;
+  const until = performance.now() + timeout;
   const paint = page.evaluate(async timeout => {
     function visibleBounds(stage) {
       if (!stage?.checkVisibility({opacityProperty: true, visibilityProperty: true})) return null;
@@ -89,14 +90,30 @@ export async function waitForComputerStage(page) {
       const stage = document.querySelector('[data-testid="game-stage"]');
       const bounds = visibleBounds(stage);
       if (stage !== previousStage || bounds !== previousBounds) stableSince = performance.now();
-      else if (bounds && performance.now() - stableSince >= 100) return;
+      else if (bounds && performance.now() - stableSince >= 100) return true;
       previousStage = stage;
       previousBounds = bounds;
       await new Promise(resolve => requestAnimationFrame(resolve));
     }
   }, timeout).catch(() => {});
+  // A mounted stage can retain its bounds as the opening controls replace
+  // the loading UI. Check the visible projection within the same deadline.
+  // These samples never bind metadata or replace the first screenshot.
+  async function settle() {
+    if (!await paint) return;
+    const {width, height} = page.viewportSize();
+    let previous, unchangedSince;
+    while (performance.now() < until) {
+      const current = await page.evaluate(visibleFrame, {offsetX: 0, offsetY: 0, width, height});
+      const now = performance.now();
+      if (!isDeepStrictEqual(current, previous)) unchangedSince = now;
+      else if (now - unchangedSince >= 150) return;
+      previous = current;
+      await delay(50);
+    }
+  }
   // A paused or replaced page still gets the regular observation.
-  await Promise.race([paint, delay(timeout, undefined, {ref: false})]);
+  await Promise.race([settle().catch(() => {}), delay(timeout, undefined, {ref: false})]);
 }
 
 // This function runs unchanged in the presented frame. It reads only text and
