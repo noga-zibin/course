@@ -50,8 +50,12 @@ test('a retained verified session claims a real daily reward once and retains it
 
 test('a retained guest session receives no daily reward or daily claim requests',async({page,request})=>{
   const user=await createUser(request,'Daily reward guest with a long display name');
+  let puzzleReads=0;
+  page.on('request',request=>{if(new URL(request.url()).pathname==='/daily-puzzles/today')puzzleReads++;});
   const claims:string[]=[];page.on('request',request=>{if(request.method()==='POST'&&new URL(request.url()).pathname==='/auth/daily-login')claims.push(request.url());});
   await loginAs(page,user);await page.goto('/portal').then(()=>waitForAccountCatalog(page));await expectBalance(page,0,'initial');
+  // Loading rows and opening the account dialog must keep both daily cards mounted.
+  expect(puzzleReads).toBe(1);
   await page.reload().then(()=>waitForAccountCatalog(page));await expectBalance(page,0,'reload');
   await page.reload().then(()=>waitForAccountCatalog(page));await expectBalance(page,0,'second-reload');expect(claims).toHaveLength(0);
   expect(await profile(request,user)).toMatchObject({token_balance:0,free_tokens_granted:0,is_verified:false});

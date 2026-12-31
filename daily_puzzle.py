@@ -8,8 +8,10 @@ import subprocess
 import sys
 import threading
 from collections import OrderedDict
+from collections.abc import Callable
+from concurrent.futures import Future
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypeVar
 
 from game_platform import daily_seed, game_builder_worker, game_walkthrough
 from game_platform.game_logic import GameLogic, GameLogicError, InvalidMoveError
@@ -19,10 +21,40 @@ Puzzle = dict[str, Any]
 _cache: OrderedDict[tuple, Puzzle | None] = OrderedDict()
 _lock = threading.Lock()
 _slots = threading.BoundedSemaphore(2)
+_pending: dict[tuple, Future] = {}
+_waiters = threading.BoundedSemaphore(6)
+_T = TypeVar("_T")
 
 
 class Busy(Exception):
     pass
+
+
+def shared_result(key: tuple, compute: Callable[[], _T], *, timeout: float) -> _T:
+    """Share identical synthetic work, bounding both waiting API threads and their wait."""
+    with _lock:
+        pending = _pending.get(key)
+        if pending is None:
+            _pending[key] = future = Future()
+    if pending is not None:
+        if not _waiters.acquire(blocking=False):
+            raise Busy
+        try:
+            return pending.result(timeout=timeout)
+        except TimeoutError as error:
+            raise Busy from error
+        finally:
+            _waiters.release()
+    try:
+        value = compute()
+        future.set_result(value)
+        return value
+    except BaseException as error:
+        future.set_exception(error)
+        raise
+    finally:
+        with _lock:
+            del _pending[key]
 
 
 def weighted_order(counts: dict[str, int], account: str, day: str):
@@ -42,8 +74,11 @@ def weighted_order(counts: dict[str, int], account: str, day: str):
 def puzzle_for(game: Game, day: str, source: int | None = None) -> Puzzle | None:
     if game.deleted or not game.published or not game.server_code or not game.game_schemas:
         return None
-    base = (game.id, game.version, day, hash(game.server_code))
-    key = (*base, source)
+    key = (game.id, game.version, day, hash(game.server_code), source)
+    return shared_result(key, lambda: _load(game, day, source, key), timeout=6)
+
+
+def _load(game: Game, day: str, source: int | None, key: tuple) -> Puzzle | None:
     with _lock:
         if key in _cache:
             _cache.move_to_end(key)
@@ -71,7 +106,7 @@ def puzzle_for(game: Game, day: str, source: int | None = None) -> Puzzle | None
         with _lock:
             _cache[key] = value
             if value and source is None:
-                _cache[(*base, int(value["path"].rsplit("/", 1)[1]))] = value
+                _cache[(*key[:-1], int(value["path"].rsplit("/", 1)[1]))] = value
             while len(_cache) > 256:
                 _cache.popitem(last=False)
         return value

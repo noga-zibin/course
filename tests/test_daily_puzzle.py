@@ -1,7 +1,11 @@
 """A shared puzzle is a synthetic game, independent of owned match history."""
 import base64
 import subprocess
+import threading
+from concurrent.futures import Future, ThreadPoolExecutor
 from unittest.mock import patch
+
+import pytest
 
 from game_platform import daily_puzzle, match_board_preview
 from game_platform.tests.helpers import Api
@@ -18,6 +22,43 @@ const game = {
   viewFor(s, id) {return {at:s.n, for:id};}
 };
 """
+
+
+def test_concurrent_catalog_reads_share_one_simulation(api: Api):
+    owner = api.new_user("Puzzle solver")
+    game_id = api.create_game({"name": "Race", "allowed_player_counts": [2],
+                               "code": "<div></div>", "server_code": RULES}, owner)["id"]
+    game = api.platform.get_game(game_id)
+    joined = threading.Event()
+
+    class ObservedFuture(Future):
+        def result(self, timeout=None):
+            joined.set()
+            return super().result(timeout)
+
+    def simulate(*args, **kwargs):
+        assert joined.wait(5)
+        return subprocess.CompletedProcess(args, 0, stdout=b'{"path":"/puzzle/example/1/2026-01-01/0"}')
+
+    with patch.object(daily_puzzle, "Future", ObservedFuture), \
+            patch.object(daily_puzzle.subprocess, "run", side_effect=simulate) as worker, \
+            ThreadPoolExecutor(2) as pool:
+        reads = [pool.submit(daily_puzzle.puzzle_for, game, "2026-01-01") for _ in range(2)]
+        first, second = (read.result() for read in reads)
+        assert first and first == second == daily_puzzle.puzzle_for(game, "2026-01-01", 0)
+        worker.assert_called_once()
+
+
+def test_duplicate_timeout_does_not_replace_in_progress_work():
+    key = ("daily-puzzle", "preview")
+
+    def render():
+        with pytest.raises(daily_puzzle.Busy):
+            daily_puzzle.shared_result(key, lambda: pytest.fail("duplicate render"), timeout=0)
+        return b"image"
+
+    assert daily_puzzle.shared_result(key, render, timeout=1) == b"image"
+    assert daily_puzzle.shared_result(key, lambda: b"next", timeout=1) == b"next"
 
 
 def test_puzzle_history_and_share(api: Api):

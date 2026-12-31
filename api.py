@@ -3518,12 +3518,17 @@ def puzzle_image(request: Request, platform: Platform, game_id: str, version: in
     spec = (game.import_package or {}).get("declarative_ui")
     if not isinstance(spec, dict):
         raise HTTPException(404)
-    try:
-        image = match_board_preview.render_board(
-            spec, ("daily-puzzle", puzzle["path"]), lambda: daily_puzzle.board_message(puzzle),
+    key = ("daily-puzzle", puzzle["path"])
+
+    def render():
+        return match_board_preview.render_board(
+            spec, key, lambda: daily_puzzle.board_message(puzzle),
             request.app.state.game_validation_rate.background_pressure,
         )
-    except match_board_preview.BoardPreviewUnavailable:
+
+    try:
+        image = daily_puzzle.shared_result(key, render, timeout=12)
+    except (daily_puzzle.Busy, match_board_preview.BoardPreviewUnavailable):
         raise HTTPException(503, headers={"Retry-After": "2", "Cache-Control": "no-store"})
     if not image:
         raise HTTPException(404)

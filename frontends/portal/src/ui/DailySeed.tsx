@@ -58,8 +58,8 @@ export function DailySeedPage() {
   const covers = useMemo(() => new CatalogCovers(), [p.baseUrl, p.account?.id, p.network, p.locale]);
   useEffect(() => () => covers.close(), [covers]);
   return <CoversContext.Provider value={covers}>
-    <DailyPuzzleCard key={p.account?.id}/>
-    <DailySeedCard key={p.account?.id} covers={covers}/>
+    <DailyPuzzleCard key={`puzzle-${p.account?.id}`}/>
+    <DailySeedCard key={`challenge-${p.account?.id}`} covers={covers}/>
   </CoversContext.Provider>;
 }
 

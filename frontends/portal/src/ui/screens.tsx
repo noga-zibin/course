@@ -238,8 +238,8 @@ export function Catalog({viewport,onAgent}: {viewport: CatalogViewport;onAgent?:
     {favorites&&<GameCarouselRow viewport={viewport} rowIndex={0} kind="savedGames" title={favoritesTitle}/>}
     {recent&&<GameCarouselRow viewport={viewport} rowIndex={favorites?1:0} kind="recentGames" title={recentTitle}/>}
     {/* The challenge changes height as it loads. Keep the personal actions above it. */}
-    {p.account && p.network && <DailyPuzzleCard key={p.account.id}/>}
-    {p.account && p.network && <DailySeedCard key={p.account.id} covers={covers}/>}
+    {p.account && p.network && <DailyPuzzleCard key={`puzzle-${p.account.id}`}/>}
+    {p.account && p.network && <DailySeedCard key={`challenge-${p.account.id}`} covers={covers}/>}
     {publicRowsReady ? <>
       {categories.map((row,index) =>
         <GameCarouselRow viewport={viewport} key={row.id} rowIndex={index+personalRowCount} kind={categoryKey(row.id)} title={row.titles?.[p.locale]??(row.custom?copyText(row.title):t(`ui.games.category.${row.id}`,row.title))}/>)}
