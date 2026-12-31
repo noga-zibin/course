@@ -1,5 +1,6 @@
 """Server-owned declarative play tests for a recorded game submission."""
 
+import contextvars
 import json
 import os
 import subprocess
@@ -14,6 +15,7 @@ from game_platform.declarative_ui import DeclarativeLogic, PlannerError
 from game_platform.game_contract import ContractLogic
 from game_platform.game_logic import GameLogicError, InvalidMoveError
 from game_platform.game_ui_actions import Action, check_event, exercise_opening_bid, scene_event, ui_message
+from game_platform.observability import log_event
 
 MAX_PLAY_EVENTS = 16
 MAX_REPLAY_BATCH_BYTES = 512 * 1024
@@ -404,6 +406,7 @@ def suggest_events(body, progress, *, diagnostic=None, initial_policy=None, reje
     if using_initial_policy:
         policy = initial_policy
     plan = winning_continuation(runner) if diagnostic is not None and policy is None else {}
+    partial_failure = None
     events = []
     while len(events) < MAX_PLAY_EVENTS:
         trial = runner.progress
@@ -424,7 +427,7 @@ def suggest_events(body, progress, *, diagnostic=None, initial_policy=None, reje
         callback = "computerMove" if use_computer else "randomMove"
         if not runner.logic.has(callback):
             callback = "randomMove" if callback == "computerMove" else "computerMove"
-        area = "rules"
+        phase = "rules"
         try:
             if policy is not None:
                 move = _policy_move(runner, policy)
@@ -441,7 +444,7 @@ def suggest_events(body, progress, *, diagnostic=None, initial_policy=None, reje
                 if move_number == 0:
                     move = exercise_opening_bid(move, choices)
             frame = {"scene": trial["scene"], "local_state": trial["locals"][seat]}
-            area = "presentation"
+            phase = "presentation"
             # If the search already found another offered legal move, use
             # that path only when a fresh batch would otherwise stall. Replay
             # still checks every event and the original scenario goal.
@@ -454,13 +457,18 @@ def suggest_events(body, progress, *, diagnostic=None, initial_policy=None, reje
                 raise ValueError("The opening policy has no usable first UI action")
             if len(events) + len(path) > MAX_PLAY_EVENTS:
                 break
+            phase = "replay"
             runner.events(path)
         except (ValueError, GameLogicError, InvalidMoveError) as exc:
             if using_initial_policy and not events:
                 if reject_initial_policy is not None:
                     reject_initial_policy()
                 return suggest_events(body, progress, diagnostic=diagnostic)
-            if diagnostic is not None and not events:
+            if diagnostic is not None and events:
+                # A usable prefix must not trigger Build's suggestion_failure handling.
+                partial_failure = (phase, exc.reason if isinstance(exc, PlannerError) else "failed")
+            elif diagnostic is not None:
+                area = "rules" if phase == "rules" else "presentation"
                 diagnostic.update(area=area, actor=seat, ply=move_number, seed=trial["seed"],
                                   problem=str(exc)[:1200])
                 if isinstance(exc, PlannerError):
@@ -475,6 +483,12 @@ def suggest_events(body, progress, *, diagnostic=None, initial_policy=None, reje
         events.extend(path)
         if trial["index"] != scenario or trial["failure"]:
             break
+    if partial_failure is not None and sys.exc_info()[0] is None:
+        # Keep both the private exception and ambient request ID out of logging.
+        contextvars.Context().run(
+            log_event, "guided_play_partial_preview", file_only=True,
+            phase=partial_failure[0], reason=partial_failure[1], event_count=len(events),
+        )
     return events
 
 

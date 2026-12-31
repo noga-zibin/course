@@ -399,6 +399,55 @@ def test_deferred_planner_busy_reports_only_a_category_without_advancing(api, mo
     assert api.ok("POST", "/game-test/play", json=common) == before
 
 
+@pytest.mark.parametrize("deferred,phase,reason", [
+    (True, "presentation", "worker_os"),
+    (True, "replay", "failed"),
+    (False, "presentation", "worker_os"),
+])
+def test_partial_preview_keeps_playable_events_and_logs_only_private_counts(api, monkeypatch, deferred, phase, reason):
+    import sys
+
+    from game_platform import observability, ui_authoring as ui
+    from game_platform.declarative_ui import PlannerError
+
+    common = {"submission_id": submit(api, deferred=deferred)["submission_id"]}
+    assert api.ok("POST", "/game-test/server-check", json=common)["passed"]
+    play = "/game-test/play"
+    before = api.ok("POST", play, json=common)
+    logs = []
+    calls = 0
+    scene_event = ui.scene_event
+
+    def stop_after_two(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 3:
+            if phase == "presentation":
+                raise PlannerError(OSError("private worker input"))
+            return [{"type": "tap", "id": "private-unoffered-target"}]
+        return scene_event(*args, **kwargs)
+
+    def capture(event, **fields):
+        assert sys.exc_info()[0] is None
+        logs.append((event, observability.REQUEST_ID.get(), fields))
+
+    monkeypatch.setattr(ui, "log_event", capture)
+    # A normal preview that reaches the scenario boundary is also short.
+    assert len(api.ok("POST", play, json={**common, "suggest": True})["suggested_events"]) == 3
+    assert not logs
+    monkeypatch.setattr(ui, "scene_event", stop_after_two)
+    preview = api.ok("POST", play, json={**common, "suggest": True})
+    assert calls == 3
+    assert preview == {**before, "suggested_events": [{"type": "tap", "id": "add"}] * 2}
+    assert api.ok("POST", play, json=common) == before
+    expected = {"file_only": True, "phase": phase, "reason": reason, "event_count": 2}
+    assert logs == ([("guided_play_partial_preview", None, expected)] if deferred else [])
+    applied = api.ok("POST", play, json={
+        **common, "revision": before["revision"], "events": preview["suggested_events"],
+    })
+    assert applied["events_applied"] == 2
+
+
 def test_initial_win_policy_replays_actual_deferred_ui_events(api, monkeypatch):
     from game_platform import ui_authoring as ui
     from game_platform.agent_import import GameSubmission, prepare, publish_new_game
