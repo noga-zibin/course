@@ -223,6 +223,14 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, waitFo
       const view = await observe();
       const attempts = view.controls.filter(control => !control.disabled);
       const next = moves.map(cell => attempts.find(control => control.label === `Cell ${cell}`)).find(Boolean);
+      if (mode === 'computer' && attempt === 0) {
+        const events = await eventsFrom();
+        const tap = events.findLast(event => event.kind === 'gesture');
+        const opening = events.find(event => event.kind === 'observation' && event.ordinal === view.ordinal);
+        assert.equal(tap.input.action, 'tap');
+        assert.equal(opening.sequence, tap.sequence + 1);
+        assert(opening.metadata_synchronized && next, 'First Computer observation must show a playable board');
+      }
       if (terminal(await eventsFrom())) {
         finished = true;
         break;

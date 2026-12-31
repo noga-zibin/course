@@ -1,6 +1,7 @@
 // Deterministic real-browser capture boundaries for the trusted observation host.
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
+import {computerDifficultyTargets, observeSession, perform} from './blind-play-host.mjs';
 import {
   observePage, recheckTerminalObservation, recheckWalkthroughObservation, visibleWalkthroughEnd,
 } from './blind-play-observation.mjs';
@@ -30,6 +31,62 @@ try {
   assert.equal(initial.controls[0].label, 'Act as seat one');
   assert.equal(other.controls[0].label, 'Act as seat two');
   assert.equal((await observe()).controls[0].label, 'Act as seat one');
+
+  // The first capture after a difficulty tap should bracket the mounted board.
+  const picker = await reviewerPage('Placeholder');
+  await picker.setContent(`<h2>Computer difficulty</h2>
+    <button disabled>Easy</button><button id="choose">Medium</button><button>Hard</button>
+    <button>Close dialog</button>
+    <script>
+      document.querySelector('#choose').onclick = () => {
+        document.body.innerHTML = '<main data-testid="game-stage" style="height:300px" hidden>' +
+          '<div role="progressbar" aria-label="Loading game board">Loading</div></main>';
+        const stage = document.querySelector('main');
+        setTimeout(() => {
+          stage.hidden = false;
+          setTimeout(() => { stage.textContent = 'Board ready'; }, 250);
+        }, 50);
+      };
+    </script>`);
+  const shown = await observePage(picker);
+  const targets = computerDifficultyTargets(shown);
+  assert.deepEqual(targets.map(control => control.label), ['Medium', 'Hard']);
+  assert.deepEqual(computerDifficultyTargets({...shown, synchronized: false}), []);
+  assert.deepEqual(computerDifficultyTargets({...shown, text: 'Your turn'}), []);
+  assert.deepEqual(computerDifficultyTargets({...shown, controls: targets}), []);
+  assert.deepEqual(computerDifficultyTargets({...shown, controls: [...shown.controls, targets[0]]}), []);
+  const session = {page: picker, touch: true, difficultyTargets: targets};
+  const [medium] = targets;
+  await perform(session, {action: 'tap', x: medium.x + 3, y: medium.y});
+  const takePicker = picker.screenshot.bind(picker);
+  let openingCaptures = 0;
+  picker.screenshot = options => {
+    openingCaptures++;
+    return takePicker(options);
+  };
+  const opening = await observeSession(session);
+  assert.equal(openingCaptures, 1);
+  assert.equal(opening.synchronized, true);
+  assert.equal(opening.text, 'Board ready');
+  assert.equal(session.waitForOpening, false);
+  await perform(session, {action: 'tap', x: medium.x, y: medium.y});
+  assert.equal(session.waitForOpening, false, 'A board tap cannot reuse picker geometry');
+
+  await picker.setContent('<h2>Computer difficulty</h2><button>Easy</button><button>Medium</button><button>Hard</button>');
+  session.difficultyTargets = computerDifficultyTargets(await observePage(picker));
+  const hard = session.difficultyTargets.find(control => control.label === 'Hard');
+  await perform(session, {action: 'tap', x: hard.x, y: hard.y + hard.height});
+  assert.equal(session.waitForOpening, false, 'A tap outside the button does not trigger a wait');
+  session.difficultyTargets = computerDifficultyTargets(await observePage(picker));
+  await perform(session, {action: 'tap', x: hard.x, y: hard.y});
+  await perform(session, {action: 'key', key: 'Escape'});
+  assert.equal(session.waitForOpening, false, 'An intervening gesture clears the wait');
+  session.difficultyTargets = computerDifficultyTargets(await observePage(picker));
+  await perform(session, {action: 'tap', x: hard.x, y: hard.y});
+  assert.equal(session.waitForOpening, true);
+  assert.match((await observeSession(session)).text, /Computer difficulty/,
+    'If no board mounts, the next observation still shows the actual screen');
+  assert.equal(session.waitForOpening, false);
 
   const reloaded = await reviewerPage('Placeholder');
   const reloadUrl = 'http://127.0.0.1/observation-reload';

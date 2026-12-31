@@ -66,6 +66,39 @@ export async function waitForScrollLayout(page, point) {
   throw new Error('Mobile scroll layout did not settle');
 }
 
+// Give the Portal a chance to mount and paint the board before sampling.
+// This is only a timing hint. The normal screenshot bracket decides trust.
+export async function waitForComputerStage(page) {
+  const timeout = 1000;
+  const paint = page.evaluate(async timeout => {
+    function visibleBounds(stage) {
+      if (!stage?.checkVisibility({opacityProperty: true, visibilityProperty: true})) return null;
+      // The stage can keep its final size while the canvas is still loading.
+      const spinner = stage.querySelector('[aria-label="Loading game board"]');
+      if (spinner?.checkVisibility({opacityProperty: true, visibilityProperty: true})) return null;
+      const rect = stage.getBoundingClientRect();
+      const left = Math.max(0, rect.left), right = Math.min(innerWidth, rect.right);
+      const top = Math.max(0, rect.top), bottom = Math.min(innerHeight, rect.bottom);
+      if (right <= left || bottom <= top ||
+          !stage.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))) return null;
+      return JSON.stringify([left, top, right, bottom]);
+    }
+    const deadline = performance.now() + timeout;
+    let previousStage, previousBounds, stableSince;
+    while (performance.now() < deadline) {
+      const stage = document.querySelector('[data-testid="game-stage"]');
+      const bounds = visibleBounds(stage);
+      if (stage !== previousStage || bounds !== previousBounds) stableSince = performance.now();
+      else if (bounds && performance.now() - stableSince >= 100) return;
+      previousStage = stage;
+      previousBounds = bounds;
+      await new Promise(resolve => requestAnimationFrame(resolve));
+    }
+  }, timeout).catch(() => {});
+  // A paused or replaced page still gets the regular observation.
+  await Promise.race([paint, delay(timeout, undefined, {ref: false})]);
+}
+
 // This function runs unchanged in the presented frame. It reads only text and
 // controls painted inside the viewport, without exporting DOM or attributes.
 export function visibleFrame({offsetX, offsetY, width, height}) {

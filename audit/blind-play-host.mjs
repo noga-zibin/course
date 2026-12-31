@@ -11,7 +11,8 @@ import {fileURLToPath, pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 import {isDeepStrictEqual} from 'node:util';
 import {
-  observePage, recheckTerminalObservation, recheckWalkthroughObservation, visibleTurnReady, visibleWalkthroughEnd, waitForScrollLayout,
+  observePage, recheckTerminalObservation, recheckWalkthroughObservation, visibleTurnReady, visibleWalkthroughEnd,
+  waitForComputerStage, waitForScrollLayout,
 } from './blind-play-observation.mjs';
 
 const require = createRequire(import.meta.url);
@@ -252,10 +253,25 @@ async function drag(page, touch, from, to) {
   }
 }
 
+export function computerDifficultyTargets({synchronized, text, controls}) {
+  if (!synchronized || !/^Computer\s+difficulty$/m.test(text)) return [];
+  const labels = ['Easy', 'Medium', 'Hard'];
+  const choices = controls.filter(control => control.role === 'button' && labels.includes(control.label));
+  if (choices.length !== labels.length || new Set(choices.map(control => control.label)).size !== labels.length) return [];
+  return choices.filter(control => !control.disabled);
+}
+
 export async function perform(session, command) {
-  const {page, touch} = session;
+  const {page, touch, difficultyTargets} = session;
+  // Only the next physical gesture can use the delivered picker geometry.
+  session.difficultyTargets = undefined;
+  session.waitForOpening = false;
   if (command.action === 'tap') {
     await (touch ? page.touchscreen.tap(command.x, command.y) : page.mouse.click(command.x, command.y));
+    if (difficultyTargets?.some(({x, y, width, height}) =>
+      Math.abs(command.x - x) < width / 2 && Math.abs(command.y - y) < height / 2)) {
+      session.waitForOpening = true;
+    }
   } else if (command.action === 'drag') {
     await drag(page, touch, command.from, command.to);
   } else if (command.action === 'key') {
@@ -276,6 +292,14 @@ export async function perform(session, command) {
     await page.mouse.move(command.x, command.y);
     await page.mouse.wheel(command.deltaX, command.deltaY);
   }
+}
+
+export async function observeSession(session, readMilestones) {
+  if (session.waitForOpening) {
+    session.waitForOpening = false;
+    await waitForComputerStage(session.page);
+  }
+  return observePage(session.page, session.scrollPoint, readMilestones);
 }
 
 async function run({browser, origin, setup, game, record, evidence, checkpoint, resumed}) {
@@ -420,6 +444,7 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
     screenshotNumber = ordinal;
     for (const tag of milestones) uiMilestones.add(tag);
     if (delivered) {
+      if (setup.mode === 'computer') sessions.get(seat).difficultyTargets = computerDifficultyTargets(observation);
       return {seat, seats, ordinal, ...view, screenshot: {mime_type: 'image/jpeg', data: screenshot.toString('base64')}};
     }
   }
@@ -566,7 +591,7 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
           const walkthroughFinished = captionFinished || Boolean(walkthroughEnd?.lastStep);
           return {walkthroughFinished, walkthroughEnd, finishedMatch: await settledMatch(page)};
         };
-        const observation = await observePage(page, session.scrollPoint, readMilestones);
+        const observation = await observeSession(session, readMilestones);
         let settled;
         if (observation.disputedFinishedMatch) {
           settled = await recheckTerminalObservation(page, observation, readMilestones,
