@@ -325,3 +325,28 @@ def test_replay_requires_an_explained_opening_and_terminal_move(steps, error):
 def test_walkthrough_must_choose_a_supported_player_count():
     code, schemas = counter()
     assert 'seat counts' in replay_walkthrough(code, schemas, {**WALKTHROUGH, 'player_count': 2}, [1])[0]
+
+
+def test_independent_tutorial_boards_and_exercises(api):
+    body = payload()
+    owner = api.new_user('Owner')
+    game = _create(api, owner, body)
+    path = f"/games/{game['id']}"
+    exercise = {'text': 'Increase the count by one.', 'view': {'n': 1},
+                'answer': {'add': 1}, 'events': [{'type': 'tap', 'id': 'add'}]}
+    lesson = {'declarative_ui': body['declarative_ui'], 'examples': [2, 1],
+              'steps': [{'text': 'Start at one.', 'view': {'n': 1}}, exercise]}
+
+    def update(value):
+        return api.request('PATCH', path, as_user=owner, json={'interactive_tutorial': value})
+
+    assert update({'examples': [4]}).status_code == 422
+    assert update({'examples': [1, 3]}).status_code == 200
+    assert api.ok('GET', path)['interactive_tutorial'] == {'examples': [1, 3]}
+    response = update(lesson)
+    assert response.status_code == 200, response.text
+    assert response.json()['version'] == game['version']
+    assert update({**lesson, 'steps': [{**exercise, 'answer': {'add': 2}}]}).status_code == 422
+    current = api.ok('GET', path)
+    assert current['interactive_tutorial'] == lesson
+    assert current['walkthrough'] == game['walkthrough']

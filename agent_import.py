@@ -20,6 +20,7 @@ from game_platform.i18n import LOCALE_CODES as LANGUAGES
 from game_platform.game_logic import GameLogicError
 from game_platform.public_game_state import verify_public_view
 from game_platform import puzzle_submission, puzzle_library
+from game_platform.interactive_tutorial import InteractiveTutorial
 from game_platform.match_display import MatchDisplay
 from game_platform.models import GameRules, MatchKind, without_game_credentials
 from game_platform.request_limits import acquire_game_validation
@@ -157,6 +158,7 @@ class GameImport(BaseModel):
     rules: str = Field(min_length=1, max_length=20000)
     ui_instructions: str = Field(min_length=1, max_length=20000)
     tutorial: dict
+    interactive_tutorial: InteractiveTutorial | None = Field(default=None, exclude_if=lambda value: value is None)
     walkthrough: Walkthrough
     puzzles: list[puzzle_submission.PuzzleEntry] | None = Field(
         default=None, min_length=puzzle_library.SIZE, max_length=puzzle_library.SIZE,
@@ -317,6 +319,8 @@ def merge_update(game, patch, *, preserve_translations=False):
         client_code=game.code, server_code=game.server_code,
         declarative_ui=package.get('declarative_ui'), language=language,
         rules=package.get('rules_text', ''), ui_instructions=package.get('ui_text', ''),
+        interactive_tutorial=(InteractiveTutorial.model_validate(package['interactive_tutorial'])
+                              if package.get('interactive_tutorial') else None),
         tutorial=package.get('tutorial', {}), images=package.get('images', []),
         walkthrough=(Walkthrough.model_validate(package['walkthrough'])
                      if package.get('walkthrough') is not None else None),
@@ -338,6 +342,8 @@ def merge_update(game, patch, *, preserve_translations=False):
         if not values['images']:
             raise InvalidRequestError('Supply images to add a cover and supporting images')
         supplied['images'] = [supplied.pop('cover'), *values['images'][1:]]
+    if 'interactive_tutorial' in supplied:
+        supplied['interactive_tutorial'] = patch.interactive_tutorial
     current = dict(values)
     current['translations'] = {locale: item.model_dump()
                                for locale, item in values['translations'].items()}
@@ -431,6 +437,8 @@ def stored_package(body, translations, *, public_rules_state):
         'images': body.images,
         'unit_tests': body.unit_tests,
     }
+    if body.interactive_tutorial is not None:
+        package['interactive_tutorial'] = body.interactive_tutorial.model_dump(exclude_defaults=True)
     if body.walkthrough is not None:
         package['walkthrough'] = body.walkthrough.model_dump()
     if public_rules_state:
@@ -470,6 +478,13 @@ def prepare(body, *, changed_fields=None, build_regressions=None):
     """Validate without writes. Run in a killable process, including user schemas."""
     creating = changed_fields is None
     changed = set(GameImport.model_fields) if creating else set(changed_fields)
+    if body.interactive_tutorial and changed & {'interactive_tutorial', 'walkthrough'}:
+        try:
+            body.interactive_tutorial.check_examples(body.walkthrough)
+            if 'interactive_tutorial' in changed:
+                body.interactive_tutorial.check_scenes()
+        except ValueError as exc:
+            raise InvalidRequestError(str(exc)) from exc
     check_visibility = creating or bool(changed & (LOGIC_FIELDS | PRESENTATION_FIELDS | {'all_state_public'}))
     public_rules_state = check_visibility and body.all_state_public
     if public_rules_state:
@@ -710,6 +725,8 @@ def publish_game_update(platform, target, body, changed, verified):
     game_id = target.id
     package = without_game_credentials(copy.deepcopy(target.import_package or {}))
     schemas = body.game_schemas() if changed & LOGIC_FIELDS else target.game_schemas
+    if 'interactive_tutorial' in changed and body.interactive_tutorial is not None:
+        package['interactive_tutorial'] = body.interactive_tutorial.model_dump(exclude_defaults=True)
     if verified is not None:
         if verified.get('public_rules_state'):
             package['public_rules_state'] = True
@@ -726,6 +743,7 @@ def publish_game_update(platform, target, body, changed, verified):
         # Older complete imports did not store their source language explicitly.
         if package.get('translations'):
             package['language'] = body.language
+    if verified is not None or 'interactive_tutorial' in changed:
         if len(to_json(package)) > MAX_PACKAGE_BYTES:
             raise HTTPException(422, 'Combined metadata and images exceed 400000 bytes')
         stored_content = {'import_package': package, 'game_schemas': schemas,
@@ -903,7 +921,11 @@ def make_router(platform_dependency, require_local):
                 await run_in_threadpool(game_traces.assert_complete, platform, body)
             # These metadata fields do not modify any verified artifacts.
             verified = None
-            if changed - METADATA_FIELDS:
+            lesson = body.interactive_tutorial
+            if changed == {'interactive_tutorial'} and lesson and not lesson.steps and not lesson.translations:
+                # A list of pointers to already validated moves contains no new code or scenes.
+                lesson.check_examples(body.walkthrough)
+            elif changed - METADATA_FIELDS:
                 verified = await run_in_threadpool(verify_submission, body, changed_fields=changed)
         except (InvalidRequestError, ValueError) as exc:
             raise HTTPException(422, str(exc)) from exc
@@ -937,6 +959,8 @@ if __name__ == '__main__':
                                       for locale, item in values['translations'].items()}
             if values.get('puzzles') is not None:
                 values['puzzles'] = [puzzle_submission.PuzzleEntry.model_validate(p) for p in values['puzzles']]
+            if values.get('interactive_tutorial') is not None:
+                values['interactive_tutorial'] = InteractiveTutorial.model_validate(values['interactive_tutorial'])
             if values.get('walkthrough') is not None:
                 values['walkthrough'] = Walkthrough.model_validate(values['walkthrough'])
             prepared = prepare(GameImport.model_construct(**values),

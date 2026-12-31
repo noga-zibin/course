@@ -831,6 +831,7 @@ class GameOut(GameSummaryOut):
     game_ui_rules: str = ""
     tutorial_html: str = ""
     tutorial_text: str = ""
+    interactive_tutorial: dict[str, JsonValue] | None = Field(default=None, exclude_if=lambda value: value is None)
     # Historical pinned versions can predate the required walkthrough.
     walkthrough: dict[str, JsonValue] | None = Field(default=None, exclude_if=lambda value: value is None)
     translations: dict[str, JsonValue] = {}
@@ -873,6 +874,7 @@ class GameOut(GameSummaryOut):
             tutorial_html=package.get("tutorial", {}).get("html", ""),
             tutorial_text=public_game_text(game, package.get("tutorial", {}).get("text", "")),
             walkthrough=walkthrough,
+            interactive_tutorial=package.get("interactive_tutorial"),
             translations=translations,
             code=game.code,
             client_code=game.code,
