@@ -1,3 +1,5 @@
+import {HistoryGlyph} from './HistoryGlyph';
+import {progressKey, loadPosition, savePosition, scriptRevision} from '../game/learningProgress';
 import {gameCopy} from '../core/game-copy';
 import React, {useEffect, useRef, useState} from 'react';
 import {ScrollView, View, useWindowDimensions} from 'react-native';
@@ -23,7 +25,7 @@ import {text, useApp} from './context';
 const WALKTHROUGH_SEED = 0;
 const WALKTHROUGH_NOW = 0;
 
-function walkthroughCall(game: Game, players: ReturnType<typeof walkthroughPlayers>): WalkthroughCall {
+export function walkthroughCall(game: Game, players: ReturnType<typeof walkthroughPlayers>): WalkthroughCall {
   const seed = game.walkthrough?.seed ?? WALKTHROUGH_SEED;
   return async (name, args, moveCount) => {
     if (name === 'viewFor' && usesPublicRulesState(game)) return args[0];
@@ -62,6 +64,8 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
     };
   }
   const session = sessionRef.current;
+  const key = progressKey(p.baseUrl, p.account?.id, game, 'walkthrough');
+  const [revision] = useState(() => scriptRevision(game.version, game.walkthrough ?? data));
   const [current, setCurrent] = useState<WalkthroughCurrent | null>(null);
   const [busy, setBusy] = useState(true);
   const [animating, setAnimating] = useState(false);
@@ -74,13 +78,17 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
   const pending = useRef(Promise.resolve());
   useEffect(() => {
     let alive = true;
-    session.machine.start()
+    loadPosition(key, revision, session.machine.total)
+      .then(position => {
+        autoplay.current = position.index === 0;
+        return alive ? session.machine.seek(position.index, () => alive) : null;
+      })
       .then((step) => { if (alive) { setCurrent(step); setBusy(false); } })
       .catch((reason) => {
         if (alive) { setError(reason instanceof Error ? reason.message : String(reason)); setBusy(false); }
       });
     return () => { alive = false; navigation.current++; };
-  }, [session]);
+  }, [session, key, revision]);
   const machine = session.machine;
   const players = session.players;
   const seek = async (index: number) => {
@@ -112,6 +120,10 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
   // Seeking updates the script index before the renderer reaches that
   // position. In particular, Skip still lets a move already in motion finish.
   const positionReady = current !== null && paintedMove === current.moveCount && !animating;
+  useEffect(() => {
+    if (current && current.moveCount === paintedMove)
+      void savePosition(key, revision, {index: current.index, solved: false});
+  }, [key, revision, current, paintedMove]);
   const starting = !error && (!current || (current.isFirst && !positionReady));
   const openingCaption = positionReady && current?.isFirst && !current.isLast && !range;
   const showBodyCaption = starting || !range;
@@ -191,6 +203,9 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
     <Row>
       <Title small>{t('ui.portal.walkthrough', 'Walkthrough')}</Title>
       <View style={{flex: 1}}/>
+      {current && !current.isFirst && !current.isLast &&
+        <Button compact secondary icon={<HistoryGlyph kind="start"/>} label={copyText('Go to start')}
+          testID="walkthrough-start" disabled={busy} onPress={() => skipTo(0)}>{null}</Button>}
       <Button compact secondary testID="walkthrough-exit" onPress={onExit}>{t('ui.walkthrough.exit', 'Exit walkthrough')}</Button>
     </Row>
     {error ? <Notice error>{error}</Notice> : null}

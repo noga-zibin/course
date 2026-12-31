@@ -328,3 +328,37 @@ test('silent moves end at a preview of the finishing move', async () => {
   assert.ok(finished.isLast);
   assert.deepEqual(await machine.back(),preview);
 });
+
+import {matchesAnswer, tutorialSession} from '../src/game/tutorial';
+import type {GameSpec} from '../src/game/types';
+
+test('a lesson can combine independent scenes with practice from another seat', async () => {
+  const {call, calls} = fakeGame();
+  const spec = {} as GameSpec;
+  const session = tutorialSession({declarative_ui: spec, steps: [
+    {text: 'Look', view: {isolated: true}},
+    {text: 'Move', view: {isolated: true}, answer: {to: 1}},
+  ], examples: [2]}, {steps: script}, 2, spec, call, 'en', 'ltr', {}, source => source);
+  const alive = () => true;
+  assert.equal(session.total, 4);
+  assert.equal((await session.frame(0, false, alive)).message.acting_for_player_index, null);
+  assert.deepEqual((await session.frame(1, false, alive)).answer, {to: 1});
+  assert.equal(calls.length, 0);
+  const demo = await session.frame(2, false, alive);
+  assert.equal(demo.message.move_count, 2);
+  const frame = await session.frame(3, false, alive);
+  assert.equal(frame.message.move_count, 1);
+  assert.equal(frame.message.acting_for_player_index, 1);
+  assert.equal(frame.message.my_player_index, 1);
+  assert.deepEqual(frame.message.view, {plays: ['walkthrough-player-1:0'], viewer: 'walkthrough-player-2'});
+  assert.deepEqual(frame.answer, {cell: 1});
+  assert.equal((await session.frame(3, true, alive)).message.acting_for_player_index, null);
+});
+
+test('tutorial answers ignore object order but retain paths, types and extra fields', () => {
+  const answer = {at: 2, route: [{from: 1}, 3]};
+  assert.ok(matchesAnswer({route: [{from: 1}, 3], at: 2}, answer));
+  assert.ok(!matchesAnswer({...answer, route: [3, {from: 1}]}, answer));
+  assert.ok(!matchesAnswer({...answer, at: '2'}, answer));
+  assert.ok(!matchesAnswer({...answer, extra: null}, answer));
+});

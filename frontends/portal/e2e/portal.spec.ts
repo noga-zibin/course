@@ -701,7 +701,8 @@ test('Read rules opens from a catalog summary while the game package is download
     await play.click();
     const detailRules=page.getByTestId('game-detail-rules');
     const soloComputer=page.getByRole('button',{name:'Single player · Play against the computer',exact:true});
-    await expect(page.getByTestId('game-detail-walkthrough')).toHaveAccessibleName('Start tutorial');
+    await expect(page.getByTestId('game-detail-walkthrough')).toHaveAccessibleName('Walkthrough');
+    await expect(page.getByTestId('game-detail-tutorial')).toHaveAccessibleName('Start tutorial');
     await expect(detailRules).toHaveAccessibleName('Read rules');
     await expect(detailRules).toHaveAttribute('aria-expanded','false');
     await expect(soloComputer).toHaveText('Single player · Play against the computer');
@@ -779,6 +780,46 @@ test('browser Back from a local match restores its game detail screen and play c
   await expect(page).toHaveURL(/\/portal$/);
   await expect(page.getByTestId('game-stage')).toHaveCount(0);
   await page.screenshot({path:info.outputPath('history-restored-recently-played.png')});
+});
+
+test('tutorial retries a real move and resumes independently of the walkthrough', async({page,request})=>{
+  await loginAs(page,await account(request,'Learner'));
+  const id=await submitGameFixture(request,{...fixture,name:uniqueName('Practice'),
+    interactive_tutorial:{examples:[1,3]}});
+  await page.goto(`/portal#game=${id}`);
+  const openWalk=page.getByTestId('game-detail-walkthrough');
+  const openLesson=page.getByTestId('game-detail-tutorial');
+  const next=page.getByTestId('tutorial-next');
+  await openWalk.click();
+  await page.getByTestId('walkthrough-next').click();
+  const caption=page.getByTestId('walkthrough-text');
+  await expect(caption).toContainText('X takes the center');
+  await page.getByTestId('walkthrough-exit').click();
+  await openLesson.click();
+  await next.click();
+  await expect(page.getByTestId('tutorial-text')).toContainText('X takes the center');
+  await next.click();
+  await expect(next).toBeDisabled();
+  const stage=page.getByTestId('tutorial-stage');
+  await stage.getByRole('button',{name:'Cell 1',exact:true}).click();
+  await expect(page.getByTestId('tutorial-feedback')).toContainText('Try again');
+  await expect(next).toBeDisabled();
+  await page.getByTestId('tutorial-exit').click();
+  await openWalk.click();
+  await expect(caption).toContainText('X takes the center');
+  await page.getByTestId('walkthrough-start').click();
+  await expect(page.getByTestId('walkthrough-back')).toBeDisabled();
+  await page.getByTestId('walkthrough-exit').click();
+  await openLesson.click();
+  await stage.getByRole('button',{name:'Cell 5',exact:true}).click();
+  await expect(page.getByTestId('tutorial-success')).toBeVisible();
+  await page.getByTestId('tutorial-exit').click();
+  await openLesson.click();
+  await expect(page.getByTestId('tutorial-success')).toBeVisible();
+  await next.click();
+  await expect(page.getByTestId('tutorial-position')).toHaveText('Step 4 of 5');
+  await page.getByTestId('tutorial-start').click();
+  await expect(page.getByTestId('tutorial-position')).toHaveText('Step 1 of 5');
 });
 
 test('walkthrough remote autoplays silent moves and waits before the winning move',async({page,request},info)=>{

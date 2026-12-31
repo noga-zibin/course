@@ -100,6 +100,8 @@ function GameToolbar({account,baseUrl,viewport}){
 }
 
 export function Extra({state}){
+  // Each independent capture starts with a fresh learner's progress.
+  const tourId=React.useId();
   const viewport=React.useMemo(()=>new CatalogViewport(()=>null),[]);
   const {width,height}=useWindowDimensions();
   React.useLayoutEffect(()=>viewport.resize(height),[viewport,height]);
@@ -160,7 +162,7 @@ export function Extra({state}){
      state.startsWith('privacy')?<PrivacyDialog visible onClose={noop}/>:
      state==='tutorial'?<ScrollView contentContainerStyle={{alignItems:'center'}}>
        <View style={{width:'100%',maxWidth:1240,padding:width<600?14:28}}>
-         <Walkthrough game={game} data={game.walkthrough} viewportHeight={height-110} onExit={noop}/>
+         <Walkthrough game={{...game,id:game.id+session+tourId}} data={game.walkthrough} viewportHeight={height-110} onExit={noop}/>
        </View>
      </ScrollView>:state==='login'||state==='signin'?<AccountDialog visible onClose={noop}/>:
      state==='inbox'?<NotificationInbox visible onClose={noop} onOpen={noop}/>:

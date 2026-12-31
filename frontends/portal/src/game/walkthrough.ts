@@ -178,9 +178,25 @@ export class WalkthroughMachine {
     return this.total - 1;
   }
 
-  async seek(index: number): Promise<WalkthroughCurrent> {
+  // Practice may put the learner in a different seat for each independent
+  // exercise. Project only that seat's view, including on the result screen.
+  async practice(index: number, after: boolean, alive: () => boolean) {
+    const before = await this.seek(index, alive);
+    const actor = this.players.find(player => player.id === before.turn?.[0]);
+    if (!actor) throw new Error(t('ui.walkthrough.no_steps', {}, 'Walkthrough has no steps'));
+    const frame = after ? await this.seek(index + 1, alive) : before;
+    const snapshot = this.snapshots[frame.index]!;
+    const view = actor.player_index === 0 ? frame.view
+      : await this.call('viewFor', [snapshot.state, actor.id], frame.moveCount);
+    return {frame: {...frame, view}, seat: actor.player_index};
+  }
+
+  async seek(index: number, alive = () => true): Promise<WalkthroughCurrent> {
     const target = Math.max(0, Math.min(index, this.total - 1));
-    for (let i = this.snapshots.length; i <= target; i++) await this.snapshot(i);
+    for (let i = this.snapshots.length; i <= target; i++) {
+      if (!alive()) throw new Error('Cancelled');
+      await this.snapshot(i);
+    }
     this.index = target;
     return this.current()!;
   }

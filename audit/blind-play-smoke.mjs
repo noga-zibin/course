@@ -13,7 +13,7 @@ const [catalog, output] = process.argv.slice(2);
 // Archived builds predate the game detail button renames. Keep current smoke labels strict.
 const archived = process.env.BLIND_PLAY_ARCHIVED_PORTAL === '1';
 const rulesLabel = archived ? /^(?:Read rules|How to play)$/ : /^Read rules$/;
-const tutorialLabel = archived ? /^(?:Start tutorial|Walkthrough)$/ : /^Start tutorial$/;
+const tutorialLabel = archived ? /^(?:Start tutorial|Walkthrough)$/ : /^Walkthrough$/;
 
 export async function checkObservationOrdinal(previous, view, eventsFrom) {
   assert(Number.isSafeInteger(view.ordinal) && view.ordinal > previous, 'Observation ordinals must increase');

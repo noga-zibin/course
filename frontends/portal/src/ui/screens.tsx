@@ -298,7 +298,7 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
   const [starting,setStarting]=useState<PlayMode|null>(null);
   const [ratingBracket,setRatingBracket]=useState<{scope:string;lower:number;upper:number}>();
   const [rulesExpanded,setRulesExpanded]=useState(false);
-  const [walkthroughOpen,setWalkthroughOpen]=useState(false);
+  const [lessonOpen,setLessonOpen]=useState<'tutorial'|'walkthrough'|null>(null);
   const [beginPlayFocus,setBeginPlayFocus]=useState(false);
   const playModeY=useRef(0);
   const bracketScope=JSON.stringify([p.baseUrl,p.account?.id,game?.id]);
@@ -314,13 +314,13 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
     }).catch(()=>{});
     return ()=>{current=false;};
   },[p.account?.id,p.network,p.actions,bracketGameId,bracketScope]);
-  useEffect(()=>{setRulesExpanded(false);setSelectedPlayers(null);setWalkthroughOpen(false);setBeginPlayFocus(false);},[game?.id]);
+  useEffect(()=>{setRulesExpanded(false);setSelectedPlayers(null);setLessonOpen(null);setBeginPlayFocus(false);},[game?.id]);
   useEffect(()=>{
-    if(!beginPlayFocus||walkthroughOpen)return;
+    if(!beginPlayFocus||lessonOpen)return;
     const frame=requestAnimationFrame(()=>scrollContentTo?.(playModeY.current));
     const timer=setTimeout(()=>setBeginPlayFocus(false),4000);
     return ()=>{cancelAnimationFrame(frame);clearTimeout(timer);};
-  },[beginPlayFocus,walkthroughOpen]);
+  },[beginPlayFocus,lessonOpen]);
   useEffect(()=>{setOnlineSetup(false);setPassSetup(false);setComputerSetup(false);setSetupError('');},[game?.id,p.account?.id,p.baseUrl]);
   useEffect(()=>{
     if(Platform.OS==='web')return;
@@ -484,22 +484,24 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
     tournamentEligible&&showGiftCardTournament&&game.game_code&&
       <TournamentMode key="gift-card-tournament" code={game.game_code} tier="gift_card" style={modeCard}/>,
   ].filter(Boolean);
-  if(walkthroughOpen){
+  if(lessonOpen){
+    const tutorial=lessonOpen==='tutorial';
     const walkthrough=walkthroughOf(game);
     if(!game.server_code||!game.declarative_ui||!walkthrough){
       return <Card>
-        <Title small>{t('ui.portal.walkthrough','Walkthrough')}</Title>
+        <Title small>{tutorial?copyText('Start tutorial'):t('ui.portal.walkthrough','Walkthrough')}</Title>
         <Copy accessibilityLiveRegion="polite">{p.selectedGameLoading
           ? t('ui.state.loading','Loading…')
-          : t('ui.walkthrough.download','Download the latest version of this game to open its walkthrough.')}</Copy>
-        <Row><Button compact secondary onPress={()=>setWalkthroughOpen(false)}>{t('ui.walkthrough.exit','Exit walkthrough')}</Button>
+          : tutorial?copyText('Game instructions are unavailable.'):t('ui.walkthrough.download','Download the latest version of this game to open its walkthrough.')}</Copy>
+        <Row><Button compact secondary onPress={()=>setLessonOpen(null)}>{tutorial?copyText('Close'):t('ui.walkthrough.exit','Exit walkthrough')}</Button>
           {!p.selectedGameLoading&&<Button compact onPress={()=>run(()=>p.actions.selectGame(game.id))}>{t('ui.action.retry','Retry')}</Button>}</Row>
       </Card>;
     }
-    const {Walkthrough}=require('./Walkthrough') as typeof import('./Walkthrough');
-    return <Walkthrough key={`${game.id}:${game.version}`} game={game} data={walkthrough} viewportHeight={viewportHeight}
-      onExit={()=>setWalkthroughOpen(false)}
-      onBeginPlay={()=>{setWalkthroughOpen(false);setBeginPlayFocus(true);}}/>;
+    const Lesson=tutorial?(require('./Tutorial') as typeof import('./Tutorial')).Tutorial
+      :(require('./Walkthrough') as typeof import('./Walkthrough')).Walkthrough;
+    return <Lesson key={JSON.stringify([bracketScope,game.version,p.locale,lessonOpen])} game={game} data={walkthrough} viewportHeight={viewportHeight}
+      onExit={()=>setLessonOpen(null)}
+      onBeginPlay={()=>{setLessonOpen(null);setBeginPlayFocus(true);}}/>;
   }
   const inviteActions=<>
     {setupError&&<Notice error>{setupError}</Notice>}
@@ -534,8 +536,10 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
       <Row>
         <Button secondary compact testID="game-detail-rules" expanded={rulesExpanded}
           onPress={()=>setRulesExpanded(value=>!value)}>{rulesExpanded?copyText('Hide rules'):copyText('Read rules')}</Button>
-        <Button compact testID="game-detail-walkthrough"
-          onPress={()=>setWalkthroughOpen(true)}>{copyText('Start tutorial')}</Button>
+        <Button secondary compact testID="game-detail-walkthrough"
+          onPress={()=>setLessonOpen('walkthrough')}>{t('ui.portal.walkthrough','Walkthrough')}</Button>
+        <Button compact testID="game-detail-tutorial"
+          onPress={()=>setLessonOpen('tutorial')}>{copyText('Start tutorial')}</Button>
       </Row>
       {rulesExpanded&&<GameInstructions game={game} descriptionShown
         emptyContent={<Copy muted accessibilityLiveRegion="polite">{p.selectedGameLoading
