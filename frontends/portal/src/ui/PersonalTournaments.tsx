@@ -1,6 +1,6 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
-import {AppState, Platform, View} from 'react-native';
-import {Progressive} from './PagedScrollView';
+import {AppState, FlatList, Platform, View} from 'react-native';
+import {carouselCard,carouselProps,useCarouselViewport} from './match-carousel';
 import {live} from '../core/live';
 import type {TournamentTier} from '../core/links';
 import {copyText} from '../platform/i18n';
@@ -35,6 +35,7 @@ export function usePersonalTournaments(p:Portal, history:boolean, localOnly:bool
   const [error,setError]=useState<{scope:string; message:string}>();
   const [revision,setRevision]=useState(0);
   const [loadingMore,setLoadingMore]=useState(false);
+  const [historyError,setHistoryError]=useState('');
   const moreRequest=useRef<object|null>(null);
   const refreshVersion=useRef(0);
   const [checkIn,setCheckIn]=useState<{scope:string; matchId:string; error?:string}>();
@@ -66,6 +67,7 @@ export function usePersonalTournaments(p:Portal, history:boolean, localOnly:bool
   },[p.ready,p.account?.id,p.personalTournaments,p.network,p.actions,scope,history,localOnly,revision]);
   useEffect(()=>{
     setOlder(undefined);
+    setHistoryError('');
     setLoadingMore(false);
     moreRequest.current=null;
   },[scope,history]);
@@ -107,21 +109,21 @@ export function usePersonalTournaments(p:Portal, history:boolean, localOnly:bool
     const request={};
     moreRequest.current=request;
     setLoadingMore(true);
+    setHistoryError('');
     try{
       const data:TournamentPage=await p.actions.request('GET',endpoint+'?history=true&cursor='+encodeURIComponent(next),undefined,'inline');
       if(moreRequest.current===request){
         setOlder({scope,items:[...(lastPage?.items??[]),...data.items],next:data.next_cursor});
-        setError(undefined);
       }
     }catch(reason){
-      if(moreRequest.current===request)setError({scope,message:reason instanceof Error?reason.message:String(reason)});
+      if(moreRequest.current===request)setHistoryError(reason instanceof Error?reason.message:String(reason));
     }finally{
       if(moreRequest.current===request){moreRequest.current=null;setLoadingMore(false);}
     }
   };
   const past=[...new Map([...(lastPage?.items??[]),...shownPast].map(row=>[row.id,row])).values()];
   past.sort((a,b)=>(b.start??'').localeCompare(a.start??'')||b.id.localeCompare(a.id));
-  return {available:snapshot?.scope===scope,active:page.active,past,next,loadMore,loadingMore,refresh,
+  return {available:snapshot?.scope===scope,active:page.active,past,next,loadMore,loadingMore,historyError,refresh,
     error:error?.scope===scope?error.message:'',checkInMatch,checkIn:checkIn?.scope===scope?checkIn:undefined};
 }
 
@@ -224,7 +226,7 @@ function TournamentCard({row,past,onOpenMatch,onLeave,leaving,data}:{row:Persona
   const matches=past?row.matches:[];
   const roundStart=row.status==='playing'?row.next_start:null;
   const start=roundStart??(row.first_round_bye?null:row.start);
-  return <Card testID={`my-tournament-${row.id}`} style={{gap:8}}>
+  return <Card testID={`my-tournament-${row.id}`} style={{...carouselCard,gap:8}}>
     <Title small>{row.name} · {tierName(row.tier,row.tier_name)}</Title>
     <Copy>{tournamentStatus(row.status)} · {copyText('{v0} entered',{v0:row.entrant_count})}</Copy>
     <FirstRoundNotice finalized={row.first_round_finalized} bye={row.first_round_bye} mediumBots={row.medium_bots}
@@ -276,7 +278,6 @@ export function ActiveTournaments({data,onOpenMatch}:{data:PersonalTournaments;o
   const [leaving,setLeaving]=useState<string|null>(null);
   const [withdrawal,setWithdrawal]=useState<{id:string;entry:string}>();
   const [left,setLeft]=useState<{id:string;entry:string}>();
-  const [expanded,setExpanded]=useState(false);
   const [query,setQuery]=useState('');
   const leave=async(row:PersonalTournament)=>{
     if(pending.current||!row.withdrawal_entry_id)return;
@@ -302,46 +303,57 @@ export function ActiveTournaments({data,onOpenMatch}:{data:PersonalTournaments;o
   const rows=data.active.filter(row=>!left||row.id!==left.id||row.withdrawal_entry_id!==left.entry).sort((a,b)=>
     tournamentPriority(a,now)-tournamentPriority(b,now)||b.entrant_count-a.entrant_count||
     timestamp(a.next_start)-timestamp(b.next_start)||a.name.localeCompare(b.name));
-  const preview=3;
-  const collapsible=rows.length>preview;
-  const term=expanded&&collapsible?query.trim().toLowerCase():'';
-  const shown=term?rows.filter(row=>row.name.toLowerCase().includes(term)||row.code.includes(term)):
-    expanded?rows:rows.slice(0,preview);
+  const searchable=rows.length>carouselProps.initialNumToRender;
+  const term=searchable?query.trim().toLowerCase():'';
+  const shown=term?rows.filter(row=>row.name.toLowerCase().includes(term)||row.code.toLowerCase().includes(term)):rows;
   const confirmed=withdrawal&&rows.find(row=>row.id===withdrawal.id&&row.withdrawal_entry_id===withdrawal.entry);
   if(!rows.length&&!error&&!data.error)return null;
-  const toggle=collapsible&&<Row><Button secondary compact expanded={expanded} onPress={()=>{setExpanded(!expanded);setQuery('');}}>
-    {expanded?copyText('Show less'):copyText('Show more')} · {rows.length}
-  </Button></Row>;
   return <View testID="active-tournaments" style={{gap:12}}>
-    {!!rows.length&&<Title small>{copyText('Your tournaments')}</Title>}
+    {!!rows.length&&<Title small>{copyText('Your tournaments')} · {rows.length}</Title>}
     {(error||data.error)&&<Notice error>{error||data.error}</Notice>}
-    {expanded&&toggle}
-    {collapsible&&expanded&&<Field label={text(p,'ui.games.search','Search games')} value={query}
+    {searchable&&<Field label={text(p,'ui.games.search','Search games')} value={query}
       autoCorrect={false} onChangeText={setQuery}/>}
     {!shown.length&&!!term&&<Copy muted>{copyText('No items found.')}</Copy>}
-    <Progressive key={term} items={shown} render={row=>{
-      const entry=row.withdrawal_entry_id;
-      return <TournamentCard key={row.id} row={row} data={data} onOpenMatch={onOpenMatch}
-        leaving={leaving!==null} onLeave={entry?()=>setWithdrawal({id:row.id,entry}):undefined}/>;
-    }}/>
-    {!expanded&&toggle}
+    {!!shown.length&&<FlatList {...carouselProps} key={term} testID="active-tournaments-carousel"
+      data={shown} keyExtractor={row=>row.id} renderItem={({item:row})=>{
+        const entry=row.withdrawal_entry_id;
+        return <TournamentCard row={row} data={data} onOpenMatch={onOpenMatch}
+          leaving={leaving!==null} onLeave={entry?()=>setWithdrawal({id:row.id,entry}):undefined}/>;
+      }}/>}
     <TournamentWithdrawalDialog tournament={confirmed} online={p.network} onStay={()=>setWithdrawal(undefined)}
       onLeave={()=>{setWithdrawal(undefined);if(confirmed)void leave(confirmed);}}/>
   </View>;
 }
 
-export function PastTournaments({data,onOpenMatch}:{data:PersonalTournaments;onOpenMatch:(code:string)=>void}) {
+type HistoryItem={row:PersonalTournament;match?:TournamentMatch};
+type HistoryProps={data:PersonalTournaments;onOpenMatch:(code:string)=>void};
+
+export function PastTournaments({data,onOpenMatch}:HistoryProps) {
   const finished=data.active.flatMap(row=>row.matches.filter(match=>match.status==='over')
     .map(match=>({row,match}))).sort((a,b)=>b.match.start.localeCompare(a.match.start)||b.match.round-a.match.round);
   if(!finished.length&&!data.past.length&&!data.next)return null;
+  return <TournamentHistory data={data} onOpenMatch={onOpenMatch}
+    items={[...finished,...data.past.map(row=>({row}))]}/>;
+}
+
+function TournamentHistory({data,onOpenMatch,items}:HistoryProps&{items:HistoryItem[]}) {
+  const {p}=useApp();
+  const {anchor,approachingEnd,scrollProps}=useCarouselViewport(items.length);
+  useEffect(()=>{
+    if(approachingEnd&&p.network&&data.next)void data.loadMore();
+  },[approachingEnd,p.network,data.next]);
   return <View testID="past-tournaments" style={{gap:12}}>
     <Title small>{copyText('Past tournaments and tournament matches')}</Title>
-    {finished.map(({row,match})=><Card key={match.id} style={{gap:8}}>
-      <Title small>{row.name} · {tierName(row.tier,row.tier_name)}</Title>
-      <TournamentMatchRow match={match} onOpen={onOpenMatch}/>
-    </Card>)}
-    {data.past.map(row=><TournamentCard key={row.id} row={row} past onOpenMatch={onOpenMatch}/>)}
-    {data.next&&<Button secondary disabled={data.loadingMore} onPress={()=>void data.loadMore()}>
-      {copyText(data.loadingMore?'Loading…':'Show older tournaments')}</Button>}
+    <View {...anchor}>
+      <FlatList {...carouselProps} {...scrollProps} testID="past-tournaments-carousel"
+        data={items} keyExtractor={({row,match})=>match?'match-'+match.id:'tournament-'+row.id}
+        renderItem={({item:{row,match}})=>match?<Card style={{...carouselCard,gap:8}}>
+          <Title small>{row.name} · {tierName(row.tier,row.tier_name)}</Title>
+          <TournamentMatchRow match={match} onOpen={onOpenMatch}/>
+        </Card>:<TournamentCard row={row} past onOpenMatch={onOpenMatch}/>}/>
+    </View>
+    {!!data.historyError&&<Notice error>{data.historyError}</Notice>}
+    {!!data.historyError&&data.next&&<Button secondary disabled={!p.network} onPress={data.loadMore}>{copyText('Retry')}</Button>}
+    {data.loadingMore&&<Copy muted accessibilityLiveRegion="polite">{copyText('Loading…')}</Copy>}
   </View>;
 }

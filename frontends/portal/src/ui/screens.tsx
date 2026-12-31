@@ -6,7 +6,8 @@ import {playModeVisible} from '../core/presentation';
 import type {ComputerDifficulty} from '../core/computer-difficulty';
 import {ComputerDifficultyDialog} from './ComputerDifficulty';
 import {PassAndPlayDialog} from './PassAndPlay';
-import {useNearViewport,PageBoundary} from './PagedScrollView';
+import {PageBoundary} from './PagedScrollView';
+import {carouselCard,carouselProps,useCarouselViewport} from './match-carousel';
 import {removalExplanation} from './match-removal';
 import {DailyPuzzleCard} from './DailyPuzzle';
 import {DailySeedCard} from './DailySeed';
@@ -595,7 +596,7 @@ function sectionTitle(section: MatchSection) {
   }
 }
 
-function MatchCard({match,local=false,carousel=false,turnLabels}: {match: Match;local?: boolean;carousel?: boolean;turnLabels?:TurnLabels}) {
+function MatchCard({match,local=false,turnLabels}: {match: Match;local?: boolean;turnLabels?:TurnLabels}) {
   const {p,run,openMatch}=useApp(),t=useText();
   const selection=useContext(MatchSelectionContext);
   const {pending:opening,perform:performOpen}=usePendingAction();
@@ -644,7 +645,7 @@ function MatchCard({match,local=false,carousel=false,turnLabels}: {match: Match;
   const canRemove=!match.tournament_id&&(ended||local||Boolean(seat&&seat.active!==false))&&(!local||!pending);
   const bulkEligible=!deleting&&matchBulkEligible(match,local,identity),bulkChecked=Boolean(selection?.selected.has(match.id));
   const label=<Copy small style={{color:turn?colors.accent:colors.blue}}>{status}</Copy>;
-  return <Card testID={`match-card-${match.id}`} style={{padding:16,...(carousel?{width:300,flexShrink:0}:{})}}><Pressable accessibilityRole="link" accessibilityState={{busy:opening||deleting,disabled:opening||deleting}} disabled={opening||deleting} onPress={()=>{if(selection?.selecting){if(bulkEligible)selection.toggle(match.id);}else return open();}} style={{gap:7}}><Row>{match.players.filter(player=>player.user_id&&player.user_id!==identity).map(player=><PresenceDot key={player.player_index} id={player.user_id}/>)}<Title small>{title}</Title><View style={{flex:1}}/>{opening&&<LoadingSpinner decorative color={colors.accent}/>}{turnLabels?<View collapsable={false} ref={view=>{if(view)turnLabels.set(match.id,view);else turnLabels.delete(match.id);}}>{label}</View>:label}</Row><Copy small muted>{matchKind(match)==='computer'?copyText('Against computers'):matchKind(match)==='pass_and_play'?copyText('Pass and play'):copyText('Multiplayer')}{' · '}{playerCountLabel(match.players.filter(player=>!player.vacant&&(match.status!=='waiting_for_players'||player.active!==false)).length)}{' · '}{moveCountLabel(match.move_count)}{match.turn_seconds?copyText(" · {v0} min per move",{v0:match.turn_seconds/60}):''}</Copy>{local&&<Copy small muted>{match.saving_on_device?copyText('Saving on this device…'):match.cloud_pending?copyText('Saved locally · waiting to sync'):copyText('Saved in the cloud')}</Copy>}<MatchOutcome match={match}/></Pressable><Row>{selection&&<View style={{width:30,alignItems:'center'}}>{selection.selecting&&bulkEligible&&<Pressable accessibilityRole="checkbox" aria-checked={bulkChecked} accessibilityState={{checked:bulkChecked}} accessibilityLabel={copyText('Select match')} onPress={()=>selection.toggle(match.id)} style={{width:24,height:24,borderRadius:6,borderWidth:2,borderColor:bulkChecked?colors.accent:colors.border,backgroundColor:bulkChecked?colors.accent:'transparent',alignItems:'center',justifyContent:'center'}}>{bulkChecked&&<Copy small style={{color:colors.ink,fontWeight:'800',lineHeight:15}}>✓</Copy>}</Pressable>}</View>}<Button secondary compact busy={opening} disabled={deleting} onPress={open}>{t('ui.action.open','Open match')}</Button>{canRemove&&<Button secondary compact busy={deleting} disabled={pending||!p.network} onPress={begin}>{local||ended?t('ui.action.delete','Delete'):t('ui.action.leave','Leave')}</Button>}{local&&<RemoveSavedMatch match={match}/>}</Row>{pending&&!local&&<Copy small muted>{copyText('Sync or resolve pending actions before leaving or deleting this match.')}</Copy>}
+  return <Card testID={`match-card-${match.id}`} style={carouselCard}><Pressable accessibilityRole="link" accessibilityState={{busy:opening||deleting,disabled:opening||deleting}} disabled={opening||deleting} onPress={()=>{if(selection?.selecting){if(bulkEligible)selection.toggle(match.id);}else return open();}} style={{gap:7}}><Row>{match.players.filter(player=>player.user_id&&player.user_id!==identity).map(player=><PresenceDot key={player.player_index} id={player.user_id}/>)}<Title small>{title}</Title><View style={{flex:1}}/>{opening&&<LoadingSpinner decorative color={colors.accent}/>}{turnLabels?<View collapsable={false} ref={view=>{if(view)turnLabels.set(match.id,view);else turnLabels.delete(match.id);}}>{label}</View>:label}</Row><Copy small muted>{matchKind(match)==='computer'?copyText('Against computers'):matchKind(match)==='pass_and_play'?copyText('Pass and play'):copyText('Multiplayer')}{' · '}{playerCountLabel(match.players.filter(player=>!player.vacant&&(match.status!=='waiting_for_players'||player.active!==false)).length)}{' · '}{moveCountLabel(match.move_count)}{match.turn_seconds?copyText(" · {v0} min per move",{v0:match.turn_seconds/60}):''}</Copy>{local&&<Copy small muted>{match.saving_on_device?copyText('Saving on this device…'):match.cloud_pending?copyText('Saved locally · waiting to sync'):copyText('Saved in the cloud')}</Copy>}<MatchOutcome match={match}/></Pressable><Row>{selection&&<View style={{width:30,alignItems:'center'}}>{selection.selecting&&bulkEligible&&<Pressable accessibilityRole="checkbox" aria-checked={bulkChecked} accessibilityState={{checked:bulkChecked}} accessibilityLabel={copyText('Select match')} onPress={()=>selection.toggle(match.id)} style={{width:24,height:24,borderRadius:6,borderWidth:2,borderColor:bulkChecked?colors.accent:colors.border,backgroundColor:bulkChecked?colors.accent:'transparent',alignItems:'center',justifyContent:'center'}}>{bulkChecked&&<Copy small style={{color:colors.ink,fontWeight:'800',lineHeight:15}}>✓</Copy>}</Pressable>}</View>}<Button secondary compact busy={opening} disabled={deleting} onPress={open}>{t('ui.action.open','Open match')}</Button>{canRemove&&<Button secondary compact busy={deleting} disabled={pending||!p.network} onPress={begin}>{local||ended?t('ui.action.delete','Delete'):t('ui.action.leave','Leave')}</Button>}{local&&<RemoveSavedMatch match={match}/>}</Row>{pending&&!local&&<Copy small muted>{copyText('Sync or resolve pending actions before leaving or deleting this match.')}</Copy>}
     {confirmation&&<Dialog visible title={local||confirmation.status==='over'?copyText('Delete this match?'):copyText('Leave this match?')} onClose={close}>
       <Copy>{removalExplanation(confirmation,local,confirmation.owner_user_id===identity)}</Copy>
       {preview&&<Copy>{copyText('Your payout:')} {tokenCountLabel(preview.pending_leave_payout??0)}</Copy>}
@@ -655,36 +656,26 @@ function MatchCard({match,local=false,carousel=false,turnLabels}: {match: Match;
   </Card>;
 }
 
-const matchLayout=(_:ArrayLike<Match>|null|undefined,index:number)=>({index,length:300,offset:index*314});
-const matchGap=()=> <View style={{width:14}}/>;
-
 function MatchCarousel({section,matches,local=false,testID,turnLabels}: {
   section:MatchRow;matches: Match[];local?: boolean;testID: string;turnLabels?:TurnLabels;
 }) {
   const {p}=useApp();
-  const {anchor,near}=useNearViewport();
-  const [width,setWidth]=useState(0),[offset,setOffset]=useState(0);
+  const {anchor,visible,approachingEnd,first,end,scrollProps}=useCarouselViewport(matches.length);
   const [failure,setFailure]=useState('');
   const cursor=p.matchCursors?.[section];
-  const first=Math.floor(offset/314);
-  const end=Math.ceil((offset+width)/314);
-  const approachingEnd=offset+width+400>=314*matches.length;
   const load=()=>p.actions.loadMatchRow(section).catch(()=>setFailure(cursor||''));
   useEffect(()=>{
-    if(near&&width&&p.network&&p.matchIndexReady&&cursor&&approachingEnd)void load();
-  },[near,width,approachingEnd,p.network,p.matchIndexReady,cursor,matches.length]);
+    if(approachingEnd&&p.network&&p.matchIndexReady&&cursor)void load();
+  },[approachingEnd,p.network,p.matchIndexReady,cursor,matches.length]);
   const nearby=matches.slice(first,end+1);
   const versions=JSON.stringify(nearby.map(m=>[m.id,m.updated_at,m.move_count]));
   useEffect(()=>{
-    if(near&&width&&p.network&&p.matchCursors&&p.matchIndexReady)p.actions.prepareMatches(nearby);
-  },[near,width,versions,p.network,p.matchIndexReady,p.account?.id,!!p.matchCursors]);
+    if(visible&&p.network&&p.matchCursors&&p.matchIndexReady)p.actions.prepareMatches(nearby);
+  },[visible,versions,p.network,p.matchIndexReady,p.account?.id,!!p.matchCursors]);
   return <View {...anchor}>
-    <FlatList testID={testID} horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={{paddingBottom:6}}
-      data={matches} keyExtractor={match=>match.id} initialNumToRender={5} windowSize={3} maxToRenderPerBatch={4}
-      getItemLayout={matchLayout} ItemSeparatorComponent={matchGap}
-      onLayout={event=>setWidth(event.nativeEvent.layout.width)} scrollEventThrottle={32}
-      onScroll={event=>setOffset(Math.abs(event.nativeEvent.contentOffset.x))}
-      renderItem={({item})=><MatchCard match={item} local={local} carousel turnLabels={turnLabels}/>}/>
+    <FlatList {...carouselProps} {...scrollProps} testID={testID} initialNumToRender={5}
+      data={matches} keyExtractor={match=>match.id}
+      renderItem={({item})=><MatchCard match={item} local={local} turnLabels={turnLabels}/>}/>
     {cursor&&failure===cursor&&<Button secondary onPress={load}>{copyText("Load more matches")}</Button>}
   </View>;
 }

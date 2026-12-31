@@ -84,7 +84,7 @@ test('Almost there stops offering a match when the next badge requires creating 
   expect(screen.queryByTestId('achievement-play')).toBeNull();
 });
 
-test('Your tournaments previews three cards by urgency then entrants, with Show more below them', async () => {
+test('Your tournaments starts with three cards by urgency then entrants and searches every entry', async () => {
   const context = {p: {locale: 'en', network: true}} as unknown as AppContext;
   const entry = (name: string, entrants: number, minutes?: number): PersonalTournaments['active'][number] => {
     const start = minutes == null ? null : new Date(Date.now() + minutes * 60_000).toISOString();
@@ -102,12 +102,14 @@ test('Your tournaments previews three cards by urgency then entrants, with Show 
   </Context.Provider>);
   const cards = () => screen.getAllByTestId(/^my-tournament-/).map(card => card.props.testID);
   expect(cards()).toEqual(['my-tournament-Live', 'my-tournament-Soon', 'my-tournament-Popular']);
-  const more = screen.getAllByRole('button').at(-1)!;
-  expect(more).toHaveTextContent('Show more · 6');
-  await fireEvent.press(more);
-  expect(cards()).toEqual(['my-tournament-Live', 'my-tournament-Soon', 'my-tournament-Popular',
-    'my-tournament-Later', 'my-tournament-Tomorrow', 'my-tournament-Alpha']);
-  await fireEvent.press(screen.getByRole('button', {name: /Show less/}));
+  expect(screen.getByText('Your tournaments · 6')).toBeVisible();
+  expect(screen.queryByRole('button', {name: /Show more|Show less/})).toBeNull();
+  const search = screen.getByLabelText('Search games');
+  await fireEvent.changeText(search, 'tomor');
+  expect(cards()).toEqual(['my-tournament-Tomorrow']);
+  await fireEvent.changeText(search, 'missing');
+  expect(screen.getByText('No items found.')).toBeVisible();
+  await fireEvent.changeText(search, '');
   expect(cards()).toHaveLength(3);
 });
 
