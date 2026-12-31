@@ -847,6 +847,7 @@ class GameOut(GameSummaryOut):
         package = game.import_package or {}
         declarative_ui = package.get("declarative_ui")
         walkthrough = package.get("walkthrough")
+        lesson = package.get("interactive_tutorial")
         translations = package.get("translations", {})
         if game.hidden_alternative_names and isinstance(declarative_ui, dict):
             strings = declarative_ui.get("strings")
@@ -874,7 +875,7 @@ class GameOut(GameSummaryOut):
             tutorial_html=package.get("tutorial", {}).get("html", ""),
             tutorial_text=public_game_text(game, package.get("tutorial", {}).get("text", "")),
             walkthrough=walkthrough,
-            interactive_tutorial=package.get("interactive_tutorial"),
+            interactive_tutorial=lesson if isinstance(lesson, dict) else None,
             translations=translations,
             code=game.code,
             client_code=game.code,

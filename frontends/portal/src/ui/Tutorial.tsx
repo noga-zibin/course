@@ -34,11 +34,11 @@ export function Tutorial({game, data, viewportHeight, onExit, onBeginPlay}: {
   const [position, setPosition] = useState<Position | null>(null);
   const [frame, setFrame] = useState<TutorialFrame | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [hint, setHint] = useState('');
+  const [hint, setHint] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [height, setHeight] = useState(0);
   const [captionHeight, setCaptionHeight] = useState(0);
-  const body = useRef<ScrollView>(null);
+  const body = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const index = position?.index ?? 0;
   const solved = !!position?.solved;
   const last = index === session.total - 1;
@@ -59,15 +59,15 @@ export function Tutorial({game, data, viewportHeight, onExit, onBeginPlay}: {
       void savePosition(key, session.revision, position);
       if (next.kind === 'practice' && next.answer && !position.solved) {
         void hintLabel(next.spec.ui_code, next.message, next.answer).then(label => {
-          if (alive && label) setHint(label);
-        }).catch(() => { /* An action path is optional for complex multi-gesture moves. */ });
+          if (alive) setHint(label ?? '');
+        }).catch(() => { if (alive) setHint(''); });
       }
     }).catch(reason => { if (alive) setError(String(reason)); });
     return () => { alive = false; };
   }, [position, session, key]);
 
   const go = (target: number, correct = false) => {
-    setError(''); setHint(''); setAttempt(0); setFrame(null);
+    setError(''); setHint(null); setAttempt(0); setFrame(null);
     body.current?.scrollTo({y: 0, animated: false});
     setPosition({index: target, solved: correct});
   };
@@ -99,7 +99,9 @@ export function Tutorial({game, data, viewportHeight, onExit, onBeginPlay}: {
       <Copy small muted testID="tutorial-position">
         {text(p, 'ui.walkthrough.step', 'Step {n} of {total}', {n: index + 1, total: session.total})}
       </Copy>
-      <View style={{flex: 1}}/>
+      <View style={{flex: 1, height: 5, borderRadius: 3, backgroundColor: colors.border}}>
+        <View style={{width: `${100 * (index + 1) / session.total}%`, height: 5, borderRadius: 3, backgroundColor: colors.accent}}/>
+      </View>
       <Button secondary compact testID="tutorial-exit" onPress={onExit}>{copyText('Close')}</Button>
     </Row>
     {error ? <Notice error>{error}</Notice> : !frame && <Copy muted>{text(p, 'ui.state.loading', 'Loading…')}</Copy>}
@@ -112,7 +114,7 @@ export function Tutorial({game, data, viewportHeight, onExit, onBeginPlay}: {
       <Button compact secondary testID="tutorial-back" disabled={!index}
         onPress={() => go(index - 1)}>{text(p, 'ui.walkthrough.back', '← Back')}</Button>
       <View style={{flex: 1}}/>
-      {frame?.kind === 'practice' && exercise && (attempt > 0 || !hint) &&
+      {frame?.kind === 'practice' && exercise && (attempt > 0 || hint === '') &&
         <Button secondary compact testID="tutorial-skip" onPress={() => last ? onExit() : go(index + 1)}>
           {copyText('Skip')}</Button>}
       {last && !exercise && frame
