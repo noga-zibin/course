@@ -257,7 +257,7 @@ export function visibleWalkthroughEnd() {
   return {atEnd, complete: true, lastStep: Number(lastStep[1])};
 }
 
-async function samplePage(page, width, height, readMilestones) {
+async function samplePage(page, width, height, readMilestones, beforeScreenshot) {
   try {
     const route = page.url();
     const main = page.mainFrame();
@@ -270,6 +270,10 @@ async function samplePage(page, width, height, readMilestones) {
       frames.push({frame, position: {url, box, documentEpoch, layout}, text, controls});
       return true;
     }
+    // Bracket the visible metadata too. A live update can arrive after we
+    // read the waiting label but before we finish sampling the game frames.
+    let milestones;
+    if (beforeScreenshot) milestones = await readMilestones();
     if (!await sample(main, 0, 0, null)) return null;
     // Compatibility games can render in a Portal-controlled iframe. Keep
     // extraction inside its visible bounds in top-level CSS coordinates.
@@ -288,7 +292,7 @@ async function samplePage(page, width, height, readMilestones) {
     } finally {
       await Promise.all(elements.map(element => element.dispose().catch(() => {})));
     }
-    const milestones = await readMilestones();
+    if (!beforeScreenshot) milestones = await readMilestones();
     const viewport = page.viewportSize();
     if (page.url() !== route || viewport.width !== width || viewport.height !== height) return null;
     return {
@@ -307,10 +311,10 @@ async function samplePage(page, width, height, readMilestones) {
 
 async function capturePage(page, readMilestones) {
   const {width, height} = page.viewportSize();
-  const before = await samplePage(page, width, height, readMilestones);
+  const before = await samplePage(page, width, height, readMilestones, true);
   const screenshot = await page.screenshot({type: 'jpeg', scale: 'css', quality: 76, timeout: 10000});
   if (screenshot.length > 1_000_000) throw new Error('Screenshot exceeds the observation limit');
-  const after = await samplePage(page, width, height, readMilestones);
+  const after = await samplePage(page, width, height, readMilestones, false);
   return {width, height, screenshot, before, after};
 }
 

@@ -4,7 +4,7 @@ import {chromium} from 'playwright';
 import {computerDifficultyTargets, observeSession, perform} from './blind-play-host.mjs';
 import {
   observePage, recheckTerminalObservation, recheckTurnObservation, recheckWalkthroughObservation,
-  visibleTurnReady, visibleWalkthroughEnd,
+  visibleFrame, visibleTurnReady, visibleWalkthroughEnd,
 } from './blind-play-observation.mjs';
 
 const browser = await chromium.launch({args: ['--no-sandbox']});
@@ -273,6 +273,28 @@ try {
   assert.equal(turnCaptures, 1);
   await invited.locator('p').evaluate(node => { node.textContent = 'Waiting for Player 3'; });
   assert.equal(await recheckTurnObservation(invited, arrival, turnMilestones, 2), null);
+  // A live update can also arrive immediately after the outer DOM read,
+  // before the host has even requested the screenshot.
+  await invited.locator('button').evaluate(node => { node.disabled = true; });
+  const main = invited.mainFrame();
+  const evaluate = main.evaluate.bind(main);
+  main.evaluate = async (probe, arg) => {
+    const value = await evaluate(probe, arg);
+    if (probe === visibleFrame) {
+      main.evaluate = evaluate;
+      await evaluate(() => {
+        document.querySelector('p').textContent = 'Current turn · Player 2';
+        document.querySelector('button').disabled = false;
+      });
+    }
+    return value;
+  };
+  const earlyArrival = await observeSession({page: invited}, turnMilestones);
+  assert.equal(earlyArrival.synchronized, false);
+  const earlyReady = await recheckTurnObservation(invited, earlyArrival, turnMilestones, 2);
+  assert(earlyReady?.synchronized);
+  assert.match(earlyReady.text, /Current turn · Player 2/);
+  assert.equal(earlyReady.controls[0].disabled, false);
   await invited.setContent('<button data-testid="finished-board-actions">Review</button>');
   assert.equal(await invited.evaluate(visibleTurnReady, 'Player 2'), true);
   assert.equal(await invited.evaluate(visibleTurnReady, {player: 'Player 2', activeOnly: true}), false);

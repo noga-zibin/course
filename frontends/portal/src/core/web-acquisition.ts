@@ -1,5 +1,6 @@
 import * as storage from '../platform/storage';
 import {playerLink} from './links';
+import {requestId} from './random-id';
 import {visitorId} from './visitor';
 
 const recordedVisitKey = 'buildplay.website-visit.v1';
@@ -83,20 +84,30 @@ export function beginAdVisit(url:URL,eligible:boolean){
   if(privacySignal())void adAllowed().then(allowed=>allowed?setAdAllowed(false):undefined).catch(()=>{});
 }
 
+async function independentDeadlines(){
+  return (await storage.keys()).filter(key=>key.startsWith(choiceKey+'.'));
+}
+
 export async function adAllowed(){
-  try{return Number(await storage.getItem(choiceKey))>Date.now();}catch{return false;}
+  try{
+    if(Number(await storage.getItem(choiceKey))>Date.now())return true;
+    for(const key of await independentDeadlines()){
+      if(Number(await storage.getItem(key))>Date.now())return true;
+    }
+  }catch{/* Storage may be unavailable. */}
+  return false;
 }
 
 export function hasAdOffer(){return !!offer&&!privacySignal();}
 
 export async function setAdAllowed(allow:boolean){
   const locks=globalThis.navigator?.locks;
-  return locks?locks.request('buildplay-ad-measurement',()=>saveAdChoice(allow)):saveAdChoice(allow);
+  return locks?locks.request('buildplay-ad-measurement',()=>saveAdChoice(allow,true)):saveAdChoice(allow,false);
 }
 
-async function saveAdChoice(allow:boolean){
+async function saveAdChoice(allow:boolean,locked:boolean){
   const headers:Record<string,string>={'X-Visitor-Id':await visitorId(),'X-Ad-Choice':allow?'allow':'withdraw'};
-  let addedDeadline=false;
+  let addedDeadline:string|undefined;
   if(allow){
     if(!offer||privacySignal())throw new Error();
     await recordWebsiteVisit('google_ads');
@@ -106,17 +117,21 @@ async function saveAdChoice(allow:boolean){
     headers['X-Campaign-Code']=offer.campaign;
     // Reserve the withdrawal control before sending. A stale tab's rejected
     // offer must never remove the deadline for an earlier accepted click.
-    if(!await adAllowed()){
-      await storage.setItem(choiceKey,String(Date.now()+7*86400000));
-      addedDeadline=true;
+    // Without Web Locks, another offer can succeed while this one is in
+    // flight. Give each request its own deadline so rollback is local.
+    if(!locked||!await adAllowed()){
+      addedDeadline=locked?choiceKey:choiceKey+'.'+requestId();
+      await storage.setItem(addedDeadline,String(Date.now()+7*86400000));
     }
   }
+  // Snapshot existing requests without making withdrawal depend on enumeration.
+  const withdrawing=allow?[]:[choiceKey,...await independentDeadlines().catch(()=>[])];
   const response=await fetch('/analytics/ad-measurement',{method:'POST',headers,
     keepalive:true,referrerPolicy:'no-referrer',redirect:'error'});
   if(!response.ok){
-    if(addedDeadline)await storage.removeItem(choiceKey);
+    if(addedDeadline)await storage.removeItem(addedDeadline);
     throw new Error();
   }
   offer=undefined;
-  if(!allow)await storage.removeItem(choiceKey);
+  for(const key of withdrawing)await storage.removeItem(key);
 }

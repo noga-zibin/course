@@ -1,4 +1,4 @@
-import {test} from 'node:test';
+import {test,type TestContext} from 'node:test';
 import assert from 'node:assert/strict';
 import {rememberUrlAttribution,newAccountAttribution,readCampaignCode,forgetMatchAttribution,INVITE_KEY,MATCH_KEY,CAMPAIGN_KEY} from '../src/core/attribution';
 import {PortalApi} from '../src/core/api';
@@ -91,12 +91,15 @@ test('ad measurement only offers valid click identifiers from the pilot',()=>{
   assert.equal(adClick(new URL('/?campaign='+campaign,base)),undefined);
 });
 
-test('a rejected second click preserves the first click’s withdrawal control',async t=>{
+function adBrowser(t:TestContext,locks?:unknown){
   t.mock.timers.enable({apis:['setTimeout']});
-  const {values}=memory();
-  const storage={getItem:(key:string)=>values.get(key)??null,
-    setItem:(key:string,value:string)=>values.set(key,value),removeItem:(key:string)=>values.delete(key)};
-  for(const [key,value] of Object.entries({localStorage:storage,location:{href:base}})){
+  const storage:Record<string,string>={};
+  Object.defineProperties(storage,{
+    getItem:{value:(key:string)=>storage[key]??null},
+    setItem:{value:(key:string,value:string)=>{storage[key]=value;}},
+    removeItem:{value:(key:string)=>{delete storage[key];}},
+  });
+  for(const [key,value] of Object.entries({localStorage:storage,location:{href:base},navigator:{locks}})){
     const previous=Object.getOwnPropertyDescriptor(globalThis,key);
     Object.defineProperty(globalThis,key,{value,configurable:true});
     t.after(()=>{
@@ -104,6 +107,11 @@ test('a rejected second click preserves the first click’s withdrawal control',
       else Reflect.deleteProperty(globalThis,key);
     });
   }
+  return (click:string)=>beginAdVisit(new URL('/?campaign=bp-niche-test&gclid='+click,base),true);
+}
+
+test('a rejected second click preserves the first click’s withdrawal control',async t=>{
+  const visit=adBrowser(t,{request:(_name:string,run:()=>Promise<unknown>)=>run()});
   const choices:string[]=[];
   t.mock.method(globalThis,'fetch',async(path:string,init:RequestInit)=>{
     if(path==='/analytics/website-visit')return new Response(null,{status:204});
@@ -112,7 +120,6 @@ test('a rejected second click preserves the first click’s withdrawal control',
     choices.push(headers.get('X-Ad-Choice')!);
     return new Response(null,{status:headers.get('X-Ad-Click')==='second-click'?400:204});
   });
-  const visit=(click:string)=>beginAdVisit(new URL('/?campaign=bp-niche-test&gclid='+click,base),true);
   visit('first-click');
   await setAdAllowed(true);
   assert.equal(await adAllowed(),true);
@@ -122,4 +129,39 @@ test('a rejected second click preserves the first click’s withdrawal control',
   await setAdAllowed(false);
   assert.equal(await adAllowed(),false);
   assert.deepEqual(choices,['allow','allow','withdraw']);
+});
+
+test('without Web Locks a late rejection cannot roll back another tab’s accepted click',async t=>{
+  const visit=adBrowser(t);
+  let started!:()=>void,release!:()=>void;
+  const pending=new Promise<void>(resolve=>{started=resolve;});
+  const delayed=new Promise<void>(resolve=>{release=resolve;});
+  const choices:string[]=[];
+  t.mock.method(globalThis,'fetch',async(path:string,init:RequestInit)=>{
+    if(path==='/analytics/website-visit')return new Response(null,{status:204});
+    assert.equal(path,'/analytics/ad-measurement');
+    const headers=new Headers(init.headers);
+    const choice=headers.get('X-Ad-Click')??headers.get('X-Ad-Choice')!;
+    choices.push(choice);
+    if(choice==='late-rejection'){
+      started();
+      await delayed;
+      return new Response(null,{status:400});
+    }
+    return new Response(null,{status:204});
+  });
+  visit('late-rejection');
+  const first=setAdAllowed(true);
+  await pending;
+  visit('accepted-click');
+  await setAdAllowed(true);
+  release();
+  await assert.rejects(first);
+  assert.equal(await adAllowed(),true);
+  await setAdAllowed(false);
+  assert.equal(await adAllowed(),false);
+  assert.deepEqual(choices,['late-rejection','accepted-click','withdraw']);
+  visit('late-rejection');
+  await assert.rejects(setAdAllowed(true));
+  assert.equal(await adAllowed(),false,'a rejected offer alone must leave no deadline');
 });

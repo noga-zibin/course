@@ -9,7 +9,7 @@ async function turnProbe(ariaLabel) {
   const children = {};
   let modals = [];
   const nodes = {
-    '[data-testid="game-stage"]': {...visible, querySelector: selector => children[selector] ?? null},
+    '[data-testid="game-stage"]': {...visible, closest: () => null, querySelector: selector => children[selector] ?? null},
     '[data-testid="history-status"]': {...visible, getAttribute: () => ariaLabel, textContent: 'Player 2'},
   };
   const check = runInNewContext(`(${visibleTurnReady})`, {
@@ -50,6 +50,41 @@ test('the readiness probe recognizes each simultaneous turn by full player name'
   assert.equal(check('Player 2'), true);
   assert.equal(check('Player 10'), true);
   assert.equal(check('Player 1'), false);
+});
+
+test('an invited turn arriving during frame enumeration gets a fresh observation for that seat', async () => {
+  const {observeSession} = await import('../../audit/blind-play-host.mjs');
+  const {recheckTurnObservation, visibleFrame} = await import('../../audit/blind-play-observation.mjs');
+  const {check, setTurn} = await turnProbe('Waiting for Player 1');
+  const ready = () => check({player: 'Player 2', activeOnly: true});
+  const milestones = () => ({activeTurn: ready() ? 2 : null});
+  const url = () => 'https://example.test/portal#match=invited';
+  const frame = {
+    url, isDetached: () => false,
+    evaluate(probe) {
+      assert.equal(probe, visibleFrame);
+      return {text: ready() ? 'Current turn · Player 2' : 'Waiting for Player 1',
+        controls: [{label: 'Cell 1', disabled: !ready()}], documentEpoch: 1, layout: [0, 0, 390, 844]};
+    },
+  };
+  let captures = 0;
+  const page = {
+    url, mainFrame: () => frame, viewportSize: () => ({width: 390, height: 844}),
+    locator: () => ({elementHandles() {
+      setTurn('Current turn · Player 2', false);
+      return [];
+    }}),
+    screenshot() { captures++; return Buffer.from('active board'); },
+  };
+  const initial = await observeSession({page}, milestones);
+  assert.equal(initial.synchronized, false);
+  assert.equal(await recheckTurnObservation(page, initial, milestones, 1), null);
+  const settled = await recheckTurnObservation(page, initial, milestones, 2);
+  assert.equal(captures, 2);
+  assert.equal(settled?.synchronized, true);
+  assert.equal(settled.text, 'Current turn · Player 2');
+  assert.equal(settled.controls[0].disabled, false);
+  assert.equal(settled.milestones.activeTurn, 2);
 });
 
 test('a stable Computer opening waits through the computer turn and the input lock', async () => {

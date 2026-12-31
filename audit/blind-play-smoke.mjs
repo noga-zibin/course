@@ -2,6 +2,7 @@
 // Tic-tac-toe fixture. This is an opt-in CI check, separate from live audits.
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {readFile, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {createInterface} from 'node:readline';
@@ -15,7 +16,7 @@ const archived = process.env.BLIND_PLAY_ARCHIVED_PORTAL === '1';
 const rulesLabel = archived ? /^(?:Read rules|How to play)$/ : /^Read rules$/;
 const tutorialLabel = archived ? /^(?:Start tutorial|Walkthrough)$/ : /^Walkthrough$/;
 
-export async function checkObservationOrdinal(previous, view, eventsFrom) {
+export async function checkObservationOrdinal(previous, view, eventsFrom, evidence) {
   assert(Number.isSafeInteger(view.ordinal) && view.ordinal > previous, 'Observation ordinals must increase');
   if (view.ordinal === previous + 1) return;
   const skipped = (await eventsFrom()).filter(event =>
@@ -25,6 +26,11 @@ export async function checkObservationOrdinal(previous, view, eventsFrom) {
     assert.equal(event.ordinal, previous + index + 1);
     assert.equal(event.seat, view.seat);
     assert.equal(event.delivered, false);
+    if (evidence) {
+      assert.equal(event.image, `frame-${String(event.ordinal).padStart(5, '0')}.jpg`);
+      const pixels = await readFile(path.join(evidence, event.image));
+      assert.equal(createHash('sha256').update(pixels).digest('hex'), event.digest);
+    }
   }
 }
 
@@ -78,7 +84,7 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, waitFo
     const result = await act({action: 'observe'});
     assert(result.ok, `Observation failed at ${stage}`);
     assert.equal(result.view.seat, seat);
-    await checkObservationOrdinal(observationOrdinal, result.view, eventsFrom);
+    await checkObservationOrdinal(observationOrdinal, result.view, eventsFrom, evidence);
     observationOrdinal = result.view.ordinal;
     assert(!Object.hasOwn(result.view, 'metadata_synchronized'));
     assert.equal(result.view.screenshot.mime_type, 'image/jpeg');
@@ -220,6 +226,11 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, waitFo
           await tap(cancel);
           await waitControl(/^Suggest a move$/);
           assert.deepEqual(await act({action:'probe_waiting_seat', seat:firstSeat}), {ok: true, ready: true});
+          // Observe the other browser immediately while the opening move propagates.
+          stage = 'observe the first online turn change';
+          await tap(await waitControl(/^Cell 4$/));
+          assert.equal(await switchTo(firstSeat === 1 ? 2 : 1), true);
+          await observe();
         }
       }
     } else {
