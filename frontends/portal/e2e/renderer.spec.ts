@@ -506,14 +506,17 @@ test('tapping a selected board piece again clears its highlight and no host sele
   const cancel=page.getByRole('button',{name:'Cancel selection'});
   const canvas=page.getByLabel(/Game board\. Use pieces/);
   await expect(canvas).toBeVisible();
+  // The canvas mounts under a loading indicator before the first scene arrives.
+  await expect(piece).toBeVisible();
   const before=await canvas.boundingBox();
   await piece.click();
+  await expect(piece.locator('[stroke="#b8ff67"]')).toHaveCount(1);
   await expect(cancel).toHaveCount(0);
   expect(await canvas.boundingBox()).toEqual(before);
-  await expect(piece.locator('[stroke="#b8ff67"]')).toHaveCount(1);
   await piece.click();
-  await expect(cancel).toHaveCount(0);
   await expect(piece.locator('[stroke="#b8ff67"]')).toHaveCount(0);
+  await expect(cancel).toHaveCount(0);
+  expect(await canvas.boundingBox()).toEqual(before);
   await expect.poll(()=>moves(page)).toEqual([]);
 });
 
