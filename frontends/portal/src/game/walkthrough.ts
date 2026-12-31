@@ -39,6 +39,8 @@ export interface WalkthroughSnapshot {
 export interface WalkthroughCurrent {
   index: number;
   total: number;
+  progress: {n: number; total: number} | null;
+  skipAheadIndex: number | null;
   totalMoves: number;
   text: string | null;
   view: any;
@@ -79,6 +81,7 @@ export function walkthroughPlayers(count: number): WalkthroughPlayerInfo[] {
 
 export class WalkthroughMachine {
   private steps: WalkthroughStep[];
+  private readonly stops = new Map<number, {n: number; skipAheadIndex: number | null}>();
   private index = -1;
   private readonly totalMoves: number;
   private snapshots: (WalkthroughSnapshot | undefined)[] = [];
@@ -97,6 +100,17 @@ export class WalkthroughMachine {
     this.steps = steps.flatMap(step => step.move != null && step.text
       ? [{text: step.text}, {move: step.move}]
       : [step]);
+    // In a replay with consecutive moves, count explanations and the end
+    // once each. A demo of individually explained moves keeps its numbering.
+    const hasRun = this.steps.some((step, i) => step.move != null && this.steps[i + 1]?.move != null);
+    const stops = this.steps.flatMap((step, i) =>
+      !hasRun || step.text || i === this.total - 1 ? [i] : []);
+    stops.forEach((index, i) => {
+      const next = stops[i + 1];
+      // Only offer a shortcut across two or more moves to a real caption.
+      const skipAheadIndex = next != null && next > index + 2 && this.steps[next].text ? next : null;
+      this.stops.set(index, {n: i + 1, skipAheadIndex});
+    });
   }
 
   get total(): number {
@@ -196,9 +210,12 @@ export class WalkthroughMachine {
   current(): WalkthroughCurrent | null {
     const snapshot = this.snapshots[this.index];
     if (!snapshot) return null;
+    const stop = this.stops.get(this.index);
     return {
       index: this.index,
       total: this.total,
+      progress: stop ? {n: stop.n, total: this.stops.size} : null,
+      skipAheadIndex: stop?.skipAheadIndex ?? null,
       totalMoves: this.totalMoves,
       text: this.steps[this.index].text ? this.resolveText(this.steps[this.index].text!) : null,
       view: snapshot.view,

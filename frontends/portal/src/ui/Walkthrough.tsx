@@ -103,6 +103,10 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
     autoplay.current = direction > 0;
     if (current) void seek(current.index + direction).catch(() => {});
   };
+  const skipTo = (index: number) => {
+    autoplay.current = false;
+    void seek(index).catch(() => {});
+  };
   const range = current && machine.silentRange(current.index);
   const finished = current?.isLast && current.status === 'over';
   // Seeking updates the script index before the renderer reaches that
@@ -146,12 +150,16 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
     onLayout={caption ? event => setCaptionHeight(Math.ceil(event.nativeEvent.layout.height)) : undefined}>
     {caption}
   </View>;
+  const position = <Copy small muted testID="walkthrough-position">
+    {current?.progress && positionReady ? t('ui.walkthrough.step', 'Step {n} of {total}', current.progress) : ''}
+  </Copy>;
+  const skipAheadIndex = current?.skipAheadIndex;
   const navigationControls = range && current
     ? <WalkthroughRemote key={range.start} {...range} index={current.index}
         moveCount={current.moveCount} totalMoves={current.totalMoves}
         autoplay={autoplay.current} speed={speed} onSpeedChange={setSpeed}
         skipIndex={machine.nextCaptionIndex(current.index)}
-        onSkip={() => { autoplay.current = false; void seek(machine.nextCaptionIndex(current.index)).catch(() => {}); }}
+        onSkip={() => skipTo(machine.nextCaptionIndex(current.index))}
         nextLabel={t('ui.walkthrough.next', 'Next →')}
         paint={paint.current} seek={seek}
         onError={reason => setError(reason.message)}/>
@@ -160,9 +168,7 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
           onPress={() => stepBy(-1)}>
           {t('ui.walkthrough.back', '← Back')}
         </Button>
-        <Copy small muted testID="walkthrough-position">
-          {current && positionReady ? t('ui.walkthrough.step', 'Step {n} of {total}', {n: current.index + 1, total: current.total}) : ''}
-        </Copy>
+        {skipAheadIndex == null && position}
         <View style={{flex: 1}}/>
         {current?.isLast ? <>
           <Button compact secondary testID="walkthrough-replay" disabled={busy || !positionReady}
@@ -198,8 +204,15 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
           {!openingCaption && bodyCaption}
         </ScrollView>
       : board}
-    <Card testID="walkthrough-navigation">
+    <Card testID="walkthrough-navigation" style={skipAheadIndex == null ? undefined : {gap: 8}}>
       {!dockNavigation && !openingCaption && caption}
+      {skipAheadIndex != null && <Row style={{justifyContent: 'space-between'}}>
+        {position}
+        <Button compact secondary testID="walkthrough-skip-ahead" disabled={busy || !positionReady}
+          onPress={() => skipTo(skipAheadIndex)}>
+          {copyText('Skip to next explanation')}
+        </Button>
+      </Row>}
       {navigationControls}
     </Card>
   </View>;

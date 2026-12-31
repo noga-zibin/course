@@ -71,6 +71,7 @@ test('steps play in sequence, following the turn, and narration holds the positi
   const first = await machine.start();
   assert.equal(first.index, 0);
   assert.equal(first.total, 6);
+  assert.deepEqual(first.progress, {n: 1, total: 6});
   assert.equal(first.text, 'Welcome');
   assert.deepEqual(first.view, {plays: [], viewer: 'walkthrough-player-1'});
   assert.equal(first.moveCount, 0);
@@ -79,6 +80,7 @@ test('steps play in sequence, following the turn, and narration holds the positi
 
   const caption = await machine.next();
   assert.equal(caption.text, 'First move');
+  assert.equal(caption.skipAheadIndex, null);
   assert.deepEqual(caption.view.plays, []);
   assert.equal(caption.moveCount, 0);
 
@@ -90,6 +92,7 @@ test('steps play in sequence, following the turn, and narration holds the positi
 
   const secondCaption = await machine.next();
   assert.equal(secondCaption.text, 'Second move');
+  assert.deepEqual(secondCaption.progress, {n: 4, total: 6});
   assert.deepEqual(secondCaption.view.plays, ['walkthrough-player-1:0']);
 
   const third = await machine.next();
@@ -256,22 +259,70 @@ test('the machine plays a real game package through the native rules runtime', {
 });
 
 
+test('skipping from the opening explanation applies and caches every move before the next one', async () => {
+  const {call, calls} = fakeGame(3);
+  const players = walkthroughPlayers(2);
+  const machine = new WalkthroughMachine([
+    {text: 'Opening', move: {cell: 0}}, {move: {cell: 1}},
+    {text: 'Last move', move: {cell: 2}}, {text: 'End'},
+  ], players, call);
+  const opening = await machine.start();
+  assert.equal(opening.total, 6);
+  assert.deepEqual(opening.progress, {n: 1, total: 3});
+  assert.equal(opening.skipAheadIndex, 3);
+  const preview = await machine.seek(opening.skipAheadIndex);
+  assert.equal(preview.text, 'Last move');
+  assert.deepEqual(preview.progress, {n: 2, total: 3});
+  assert.equal(preview.skipAheadIndex, null);
+  assert.deepEqual(preview.view.plays, ['walkthrough-player-1:0', 'walkthrough-player-2:1']);
+  assert.deepEqual(walkthroughMessage(players, preview, {}, 'en', 'ltr').replay, {index: 2, total: 3});
+
+  const silent = await machine.back();
+  assert.equal(silent.progress, null);
+  assert.equal(silent.skipAheadIndex, null);
+  assert.equal(silent.moveCount, 2);
+  assert.equal((await machine.back()).moveCount, 1);
+  assert.deepEqual(await machine.seek(0), opening);
+  assert.deepEqual(await machine.seek(opening.skipAheadIndex), preview);
+  const end = await machine.seek(machine.total - 1);
+  assert.deepEqual(end.progress, {n: 3, total: 3});
+  assert.deepEqual(calls.filter(entry => entry.name === 'applyMove').map(entry => entry.moveCount), [0, 1, 2]);
+});
+
+test('the last silent move counts once and is not a shortcut to an explanation', async () => {
+  const {call} = fakeGame(3);
+  const machine = new WalkthroughMachine([
+    {text: 'Watch'}, {text: 'Play', move: {cell: 0}}, {move: {cell: 1}}, {move: {cell: 2}},
+  ], walkthroughPlayers(2), call);
+  const opening = await machine.start();
+  assert.deepEqual(opening.progress, {n: 1, total: 3});
+  assert.equal(opening.skipAheadIndex, null);
+  const play = await machine.next();
+  assert.equal(play.skipAheadIndex, null);
+  const end = await machine.seek(machine.total - 1);
+  assert.deepEqual(end.progress, {n: 3, total: 3});
+  assert.equal(end.skipAheadIndex, null);
+});
+
 test('silent moves end at a preview of the finishing move', async () => {
   const {call} = fakeGame(5);
   const steps = [{text:'Aim for five.'}, ...[1,2,3].map(cell=>({text:'Play '+cell,move:{cell}})),
     {move:{cell:4}}, {text:'The fifth move will finish.',move:{cell:5}}];
   const machine = new WalkthroughMachine(walkthroughOf({walkthrough:{steps}})!.steps, walkthroughPlayers(2), call);
-  await machine.start();
+  assert.deepEqual((await machine.start()).progress, {n: 1, total: 6});
+  assert.equal((await machine.seek(5)).skipAheadIndex, 8);
   const silent = await machine.seek(7);
   assert.equal(silent.text,null);
   assert.deepEqual(machine.silentRange(7),{start:5,end:7});
   assert.equal(machine.nextCaptionIndex(7),8);
   assert.equal(machine.nextCaptionIndex(8),9);
   const preview = await machine.next();
+  assert.deepEqual(preview.progress, {n: 5, total: 6});
   assert.equal(preview.moveCount,4);
   assert.equal(preview.status,'ongoing');
   assert.equal(preview.text,'The fifth move will finish.');
   const finished = await machine.next();
+  assert.deepEqual(finished.progress, {n: 6, total: 6});
   assert.equal(finished.status,'over');
   assert.equal(finished.moveCount,5);
   assert.ok(finished.isLast);

@@ -821,7 +821,7 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
   await expect(caption).toBeInViewport({ratio:1});
   const openingBounds=await caption.boundingBox(),stageBounds=await stage.boundingBox();
   expect(openingBounds!.y+openingBounds!.height).toBeLessThanOrEqual(stageBounds!.y);
-  await expect(page.getByTestId('walkthrough-position')).toHaveText('Step 1 of 12');
+  await expect(page.getByTestId('walkthrough-position')).toHaveText('Step 1 of 6');
   await expect(next).toHaveAccessibleName('Next →');
   await expect(next).toBeEnabled();
   expect((await openingStatus.jsonValue()).text).toMatch(/\S/);
@@ -832,22 +832,31 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
   expect(bodyBounds!.y+bodyBounds!.height).toBeLessThanOrEqual(footerBounds!.y);
   expect(footerBounds!.y+footerBounds!.height).toBeGreaterThan(627);
   await page.screenshot({path:info.outputPath('walkthrough-opening-goal.png')});
+  await info.attach('walkthrough-opening-goal.png',{path:info.outputPath('walkthrough-opening-goal.png'),contentType:'image/png'});
 
   const remotePlay=page.getByTestId('history-play');
   const progress=page.getByTestId('walkthrough-move-progress');
   const skip=page.getByTestId('walkthrough-skip-explanation');
+  const skipAhead=page.getByTestId('walkthrough-skip-ahead');
   // Enter autoplay at half speed to leave time to pause on the third mark.
   const speeds=[2,0.5,1];
   await expect(caption).toHaveText('Make a line of three.');
   await next.click().then(()=>painted(0));
-  await expect(page.getByTestId('walkthrough-position')).toHaveText('Step 2 of 12');
+  await expect(page.getByTestId('walkthrough-position')).toHaveText('Step 2 of 6');
   for(const [index,text] of captions.slice(0,3).entries()){
     // Read the caption on the pre-move position before playing its move.
     await expect(caption).toHaveText(text!);
     await expect(next).toHaveAccessibleName('Show move');
     await expect(caption).toBeInViewport({ratio:1});
     await expect.poll(()=>body.evaluate(node=>node.scrollHeight-node.clientHeight)).toBeLessThanOrEqual(1);
+    if(index===2){
+      await expect(skipAhead).toHaveAccessibleName('Skip to next explanation');
+      await expect(skipAhead).toBeInViewport({ratio:1});
+      await expect(next).toBeInViewport({ratio:1});
+      await expect(page.getByTestId('walkthrough-position')).toHaveText('Step 4 of 6');
+    }else await expect(skipAhead).toHaveCount(0);
     await page.screenshot({path:info.outputPath(`walkthrough-caption-${index+1}.png`)});
+    if(index===2)await info.attach('walkthrough-skip-ahead.png',{path:info.outputPath('walkthrough-caption-3.png'),contentType:'image/png'});
     if(index===2){
       // Pause before the gallery captures the click. Otherwise the next
       // automatic move can start while the third mark is being recorded.
@@ -888,7 +897,9 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
     await expect(action).toBeVisible();
     await expect(action).toBeInViewport({ratio:1});
   }
+  await expect(page.getByTestId('walkthrough-position')).toHaveText('Step 6 of 6');
   await page.screenshot({path:info.outputPath('walkthrough-end.png')});
+  await info.attach('walkthrough-end.png',{path:info.outputPath('walkthrough-end.png'),contentType:'image/png'});
   await page.getByTestId('walkthrough-back').click().then(()=>painted(6));await expect(caption).toHaveText(captions[6]!);
   await page.getByTestId('walkthrough-back').click().then(()=>painted(6));
   await page.getByTestId('history-start').click().then(()=>painted(2));await expect(caption).toHaveText(captions[2]!);
@@ -898,7 +909,7 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
     const early: {caption:boolean; progress:boolean; marks:number}[]=[];
     const observer=new MutationObserver(()=>{
       const caption=root.querySelector('[data-testid="walkthrough-text"]')?.textContent===finalCaption;
-      const progress=root.querySelector('[data-testid="walkthrough-position"]')?.textContent==='Step 11 of 12';
+      const progress=root.querySelector('[data-testid="walkthrough-position"]')?.textContent==='Step 5 of 6';
       const marks=root.querySelectorAll('[data-testid="walkthrough-stage"] g[aria-label="X"],[data-testid="walkthrough-stage"] g[aria-label="O"]').length;
       if((caption||progress)&&marks!==6)early.push({caption,progress,marks});
     });
@@ -909,7 +920,7 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
   await expect(progress).toHaveText('Move 4 of 7');
   await skip.click().then(()=>painted(6));
   await expect(caption).toHaveText(captions[6]!);
-  await expect(page.getByTestId('walkthrough-position')).toHaveText('Step 11 of 12');
+  await expect(page.getByTestId('walkthrough-position')).toHaveText('Step 5 of 6');
   expect(await skipTransition.evaluate(probe=>probe.finish())).toEqual([]);
   await skipTransition.dispose();
   await page.setViewportSize({width:900,height:600});
@@ -933,7 +944,13 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
   await next.click().then(()=>painted(0));
   for(const [index,text] of captions.slice(0,3).entries()){
     await expect(caption).toHaveText(text!);
-    await next.click().then(()=>skip.click()).then(()=>painted(index===2?6:index+1));
+    if(index===2){
+      // Jump directly from the two-mark caption. All four moves must still
+      // be applied before the winning explanation can be read.
+      await skipAhead.click().then(()=>painted(6));
+      await expect(page.getByTestId('walkthrough-position')).toHaveText('Step 5 of 6');
+      await expect(skipAhead).toHaveCount(0);
+    }else await next.click().then(()=>skip.click()).then(()=>painted(index+1));
   }
   await expect(caption).toHaveText(captions[6]!);
   await next.click().then(()=>painted(7));
