@@ -619,6 +619,32 @@ test('Favorites covers render while startup reads recover from a transport failu
   expect(notices.filter(text=>/failed to fetch|load failed|could not load games|quota|pending saves/i.test(text))).toEqual([]);
 });
 
+test('phone catalog keeps recent game details in view below the agent prompt',async({page,request},info)=>{
+  await page.setViewportSize({width:390,height:844});
+  await loginAs(page,await createUser(request,uniqueName('Recently played phone')));
+  await catalog(page);
+  await page.route('**/storage/capabilities',route=>route.fulfill({json:{pagination:true,personal_agent:true}}));
+  await page.route('**/v2/users/me/saved-games?*',route=>route.fulfill({json:{items:[],next_cursor:null}}));
+  const recent=[{...games[0],description:'Get three of your marks in a row on a 3×3 grid.'},
+    {...games[1],name:'A longer title on two lines',description:'A longer description that wraps across three lines in the phone carousel.'},games[2]];
+  await page.route('**/users/me/recent-games',route=>route.fulfill({json:recent}));
+  await page.route('**/games/ratings?*',route=>route.fulfill({json:{ratings:{[recent[1].id]:{ratings:5,percent_up:80}}}}));
+  await page.goto('/portal#games');
+  await expect(page.getByTestId('agent-teaser')).toBeInViewport({ratio:1});
+  const row=page.getByTestId('recentGames');
+  const details=row.getByRole('button',{name:/^Game details: /});
+  const previous=page.getByTestId('catalog-previous-recentGames');
+  await expect(previous).toBeDisabled();
+  await expect(details.first()).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('phone-recent-details.png')});
+  await page.getByTestId('catalog-next-recentGames').click();
+  await expect(row.getByTestId('game-card-rating')).toBeInViewport({ratio:1});
+  await expect(details.nth(1)).toBeInViewport({ratio:1});
+  await previous.click();
+  await expect(previous).toBeDisabled();
+  await expect(details.first()).toBeInViewport({ratio:1});
+});
+
 test('Daily Challenge loading keeps recently played actions in place on a tablet',async({page,request},info)=>{
   await page.setViewportSize({width:820,height:1024});
   await loginAs(page,await createUser(request,uniqueName('Recently played tablet')));

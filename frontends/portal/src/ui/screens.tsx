@@ -38,23 +38,34 @@ import type {CatalogViewport} from './catalog-viewport';
 import type {CoverTask} from './cover-queue';
 
 function useText() {const {p} = useApp(); return (key: string, fallback: string) => text(p,key,fallback);}
-function GameCard({game, height}: {game: Game; height: number}) {
+const regularCard = {cover:132, padding:18, gap:12, actionGap:16, justifyContent:'flex-start'} as const;
+const compactCard = {cover:108, padding:12, gap:6, actionGap:8, justifyContent:'space-between'} as const;
+type CardLayout = typeof regularCard | typeof compactCard;
+
+function GameCard({game, height, layout}: {game: Game; height: number; layout: CardLayout}) {
   const {p,openGame,run} = useApp();
   const details = copyText('Game details');
   const showDetails = () => run(() => openGame(game.id,game.game_code));
-  return <Card style={[s.gameCard,{height}]}><Pressable android_ripple={{color:'#465572'}} accessibilityRole="link" accessibilityLabel={playerText(game.name)} onPress={showDetails} style={({pressed})=>({flex:1,gap:12,opacity:pressed?.75:1})}>
-    <GameCover uri={game.cover_url?new URL(game.cover_url,p.baseUrl).href:undefined} label={playerText(game.name)}/>
-    <Copy accessibilityRole="header" numberOfLines={2} style={s.gameCardTitle}>{game.name}</Copy><Copy small muted numberOfLines={3}>{game.description}</Copy>
-    {Boolean(game.allowed_player_counts?.length)&&<Copy small numberOfLines={1} style={{color:colors.blue}}>{playerCountLabel(game.allowed_player_counts.length===1?game.allowed_player_counts[0]:[...game.allowed_player_counts].sort((a,b)=>a-b).join(', '))}</Copy>}
-    <GameCardRating gameId={game.id} ratable={game.renderer_type!=='html'}/>
-  </Pressable><Row><Button compact label={`${details}: ${game.name}`} onPress={showDetails}>{details}</Button></Row></Card>;
+  return <Card style={[s.gameCard,{height,paddingVertical:layout.padding,gap:layout.actionGap}]}>
+    <Pressable android_ripple={{color:'#465572'}} accessibilityRole="link" accessibilityLabel={playerText(game.name)} onPress={showDetails}
+      style={({pressed})=>({flex:1,gap:layout.gap,justifyContent:layout.justifyContent,opacity:pressed?.75:1})}>
+      <GameCover uri={game.cover_url?new URL(game.cover_url,p.baseUrl).href:undefined} label={playerText(game.name)} height={layout.cover}/>
+      <Copy accessibilityRole="header" numberOfLines={2} style={s.gameCardTitle}>{game.name}</Copy>
+      <Copy small muted numberOfLines={3}>{game.description}</Copy>
+      {Boolean(game.allowed_player_counts?.length)&&<Copy small numberOfLines={1} style={{color:colors.blue}}>{playerCountLabel(game.allowed_player_counts.length===1?game.allowed_player_counts[0]:[...game.allowed_player_counts].sort((a,b)=>a-b).join(', '))}</Copy>}
+      <GameCardRating gameId={game.id} ratable={game.renderer_type!=='html'}/>
+    </Pressable>
+    <Row><Button compact label={`${details}: ${game.name}`} onPress={showDetails}>{details}</Button></Row>
+  </Card>;
 }
 
 const GAME_CARD_WIDTH = 265;
 const GAME_CARD_GAP = 14;
-// Cover, padding, gaps and compact button, plus two title lines and five
-// metadata lines. Use the same height before and after the list mounts.
-const gameCardHeight = (fontScale: number) => 254 + Math.ceil(172 * Math.max(1,fontScale));
+// Reserve the same height before mounting and while ratings load. The button
+// uses 20 points of chrome plus one line, alongside two title and five metadata lines.
+const gameCardHeight = (fontScale: number, layout: CardLayout) =>
+  2 + 2 * layout.padding + layout.cover + 4 * layout.gap + layout.actionGap + 20
+  + Math.ceil((20 + 2 * 26 + 5 * 20) * Math.max(1,fontScale));
 const CATALOG_COVER_RETRY_DELAYS = [2500, 5000, 10000];
 const gameCardLayout = (_: ArrayLike<Game> | null | undefined, index: number) =>
   ({length: GAME_CARD_WIDTH, offset: index * (GAME_CARD_WIDTH + GAME_CARD_GAP), index});
@@ -68,7 +79,11 @@ function GameCarouselRow({kind, title, viewport, rowIndex}: {rowIndex: number; k
   const list = useRef<FlatList<Game>>(null);
   const covers = useContext(CoversContext)!;
   const screen = useWindowDimensions();
-  const cardHeight = gameCardHeight(screen.fontScale);
+  // The agent teaser above search takes up extra space on phones. Keep the
+  // first personal row's actions in reach whether Favorites is present or not.
+  const cardLayout = screen.width < 600 && p.personalAgent && (savedGamesRow || kind === 'recentGames')
+    ? compactCard : regularCard;
+  const cardHeight = gameCardHeight(screen.fontScale, cardLayout);
   const horizontalOffset = useRef(0);
   const layout = useRef<{y:number; height:number; width:number} | null>(null);
   const visible = useRef(false);
@@ -112,7 +127,7 @@ function GameCarouselRow({kind, title, viewport, rowIndex}: {rowIndex: number; k
     const measured = layout.current;
     const top = measured?.y ?? (p.account ? 210 : 390) + rowIndex * (cardHeight + 84);
     const width = measured?.width || Math.min(screen.width,1240) - (screen.width < 600 ? 28 : 56);
-    // Each row starts with a heading. The cover is the first 132 points of its card.
+    // Each row starts with a heading, then the cover at the top of its card.
     const visible = viewport.intersectsCover(top + 56, screen.height);
     if (!savedGamesRow && !games.length && p.network && p.cursors[kind] === undefined) {
       return [{key:`summary:${kind}:${p.loading}`, visible,
@@ -188,7 +203,7 @@ function GameCarouselRow({kind, title, viewport, rowIndex}: {rowIndex: number; k
         covers.schedule();
       }}
       data={games} keyExtractor={game=>game.id}
-      renderItem={({item})=><GameCard game={item} height={cardHeight}/>}
+      renderItem={({item})=><GameCard game={item} height={cardHeight} layout={cardLayout}/>}
       ItemSeparatorComponent={GameCardSeparator} getItemLayout={gameCardLayout}
       viewabilityConfig={viewabilityConfig} onViewableItemsChanged={onViewableItemsChanged}
       onEndReachedThreshold={0.35} onEndReached={loadMore}/>
@@ -838,4 +853,4 @@ export function LocalMatches() {
   </>;
 }
 
-const s=StyleSheet.create({eyebrow:{fontSize:12,letterSpacing:2,fontWeight:'700',color:colors.accent},grid:{flexDirection:'row',flexWrap:'wrap',gap:16},gameCard:{width:GAME_CARD_WIDTH,flexGrow:1,maxWidth:380,padding:18},gameCardTitle:{fontSize:21,lineHeight:26,fontWeight:'800',letterSpacing:-0.5},favoriteButton:{width:48,height:48,flexShrink:0,borderRadius:24,alignItems:'center',justifyContent:'center'},modeStack:{gap:18},modeRow:{flexDirection:'row',gap:18},modeCard:{flexGrow:1,flexBasis:0,minWidth:0,padding:16,gap:10},modeAction:{marginTop:'auto'}});
+const s=StyleSheet.create({eyebrow:{fontSize:12,letterSpacing:2,fontWeight:'700',color:colors.accent},grid:{flexDirection:'row',flexWrap:'wrap',gap:16},gameCard:{width:GAME_CARD_WIDTH,flexGrow:1,maxWidth:380,paddingHorizontal:18},gameCardTitle:{fontSize:21,lineHeight:26,fontWeight:'800',letterSpacing:-0.5},favoriteButton:{width:48,height:48,flexShrink:0,borderRadius:24,alignItems:'center',justifyContent:'center'},modeStack:{gap:18},modeRow:{flexDirection:'row',gap:18},modeCard:{flexGrow:1,flexBasis:0,minWidth:0,padding:16,gap:10},modeAction:{marginTop:'auto'}});
