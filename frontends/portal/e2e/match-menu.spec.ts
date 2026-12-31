@@ -181,7 +181,9 @@ for(const width of [390,1440])test(`match keeps its fitted board unchanged benea
 });
 
 test('a focused portrait match keeps opted-in zoom controls within reach',async({page,request},info)=>{
-  const owner=await createUser(request,uniqueName('Zoom player'));
+  // Varying digits in the first field change the sampled palette of the
+  // entire setup dialog. Keep the long name and the focused second field.
+  const owner=await createUserWithFixedAvatar(request,'Zoom player 1234567890123-1234567890123');
   const fixture=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../../games/declarative/tictactoe.json'),'utf8'));
   fixture.name=uniqueName('Zoom board');
   fixture.declarative_ui.viewport.camera_controls=true;
