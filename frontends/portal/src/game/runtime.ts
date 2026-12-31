@@ -1,5 +1,5 @@
 import { evaluate } from './executor';
-import { decodeResult, localFeedbackSource, presentationSource, rulesSource } from './runtimeSource';
+import { decodeResult, hintActionSource, localFeedbackSource, presentationSource, rulesSource } from './runtimeSource';
 import type { LocalFeedbackInput } from './localProjectionFeedback';
 import { preparePresentationResponse } from './preparePresentationResponse';
 import { InvalidLocalMoveError } from './invalidLocalMove';
@@ -42,4 +42,9 @@ export async function executeGame(game: {server_code: string; game_schemas?: unk
   }
   if (!value || value.ok !== true) throw new Error(value?.message || 'Local game rules failed');
   return value.result;
+}
+
+export async function hintAction(code: string, message: unknown, suggested?: Json): Promise<{move: Json; label: string} | null> {
+  const result = JSON.parse(await evaluate(hintActionSource(code, message, suggested)));
+  return result?.move != null && typeof result.label === 'string' ? result : null;
 }

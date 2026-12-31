@@ -2759,6 +2759,16 @@ def player_left(platform: Platform, caller_id: CallerId, match_id: str) -> Match
     )
 
 
+@router.post("/matches/{match_id}/hint")
+def move_hint(
+    platform: Platform, caller_id: CallerId, match_id: str, expected_move_count: int = Query(ge=0),
+) -> dict[str, JsonValue]:
+    """Suggest a visible move for a player whose full rules state is private."""
+    return {"move": platform.move_hint(
+        caller_id=caller_id, match_id=match_id, expected_move_count=expected_move_count,
+    )}
+
+
 @router.post("/matches/{match_id}/moves", status_code=HTTPStatus.CREATED)
 def make_move(
     platform: Platform, caller_id: CallerId, match_id: str, body: MoveCreate,

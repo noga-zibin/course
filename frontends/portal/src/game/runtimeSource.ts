@@ -42,11 +42,62 @@ export function rulesSource(game: {server_code: string; game_schemas?: unknown},
   args: unknown[], ctx: unknown, seed: number | string, now: number): string {
   if (game.server_code.length > 700_000) throw new Error('Rules source exceeds its size limit');
   const input = JSON.stringify({args, ctx});
-  return `const __gameSchemas=${json(game.game_schemas || {})};\n${PRACTICE_PRELUDE}\n${game.server_code}\n;__invoke(${json(name)},${json(input)},${json(seed)},${json(now)})`;
+  // Online randomness belongs to the server. A sample roll cannot preview the real move.
+  const preview = name === 'previewMove';
+  const invoke = `__invoke(${json(preview ? 'applyMove' : name)},${json(input)},${json(seed)},${json(now)})`;
+  const expression = preview
+    ? `(()=>{const reply=JSON.parse(${invoke});if(reply.used_random)reply.result=null;return JSON.stringify(reply);})()`
+    : invoke;
+  return `const __gameSchemas=${json(game.game_schemas || {})};\n${PRACTICE_PRELUDE}\n${game.server_code}\n;${expression}`;
 }
 
 export function decodeResult(result: string): PresentationResult {
   'worklet';
   if (typeof result !== 'string' || result.length > 256_000) throw new Error('Presentation response exceeds its size limit');
   return JSON.parse(result);
+}
+
+// Find the player's own labels for a move without rendering a future draw or
+// another seat's hand. Older private games only offer moves through UI events.
+// Keep the bounded search inside one isolated VM, away from the live reducer.
+export function hintActionSource(code: string, message: unknown, suggested?: Json): string {
+  if (code.length > 200_000) throw new Error('Presentation source exceeds its size limit');
+  return `Math.random=()=>{throw new Error('Presentation cannot use randomness')};Date=undefined;
+${code}
+;(()=>{
+  const {state, suggested}=JSON.parse(${json(json({state:message,suggested}))});
+  const key=value=>JSON.stringify(value,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)
+    ?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
+  const goal=key(suggested);
+  const queue=[{frame:gameUI.reduce(state,null),steps:[]}], seen=new Set();
+  let budget=64;
+  while(queue.length && budget>0){
+    const {frame,steps}=queue.shift(), current=key(frame.local_state);
+    if(seen.has(current))continue;
+    seen.add(current);
+    const {targets=[],pieces=[],controls=[]}=frame.scene;
+    const actions=[];
+    const tap=(item,label)=>actions.push([{type:'tap',id:item.id},label||item.id]);
+    for(const c of controls)if(!c.local_only&&!c.disabled&&(!c.kind||c.kind==='button'))tap(c,c.label);
+    for(const p of pieces){
+      if(p.hidden)continue;
+      const name=p.face==='back'?p.id:p.aria_label||p.text||p.id;
+      if(!p.actions||p.actions.includes('tap'))tap(p,name);
+      for(const id of p.move_targets||[]){
+        const t=targets.find(t=>t.id===id);
+        if(t)actions.push([{type:'drop',id:p.id,piece_id:p.id,target_id:id},name+' → '+(t.aria_label||t.label||id)]);
+      }
+    }
+    for(const t of targets)tap(t,t.aria_label||t.label);
+    for(const [event,label] of actions){
+      if(--budget<0)break;
+      const next=gameUI.reduce({type:'ui_event',event,state_changed:state},JSON.parse(current||'null'));
+      const path=[...steps,label];
+      if(next.make_move!=null){
+        if(goal===undefined||goal===key(next.make_move))return JSON.stringify({move:next.make_move,label:path.join(' → ')});
+      }else if(path.length<5)queue.push({frame:next,steps:path});
+    }
+  }
+  return 'null';
+})()`;
 }

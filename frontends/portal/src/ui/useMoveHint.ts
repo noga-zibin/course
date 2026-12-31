@@ -2,14 +2,14 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import type {usePortal} from '../core';
 
 type Portal=ReturnType<typeof usePortal>;
-type Suggestion=Awaited<ReturnType<Portal['actions']['suggestPracticeMove']>>;
+type Suggestion=Awaited<ReturnType<Portal['actions']['suggestMove']>>;
 type Hint={key:string;phase:'ask'|'loading'|'animating'|'confirm'|'saving';suggestion?:Suggestion};
 
 export function useMoveHint(p:Portal,scope:string,available:boolean){
   const match=p.selectedMatch;
-  const eligible=available&&p.replayIndex===null&&!!match?.localMode&&!match.tournament_id&&!match.dailySeed?.ranked&&!!p.game?.server_code&&
-    p.actions.presentationMessage()?.acting_for_player_index!=null;
-  const key=eligible?JSON.stringify([scope,match?.move_count,match?.local_revision]):null;
+  const actor=available&&p.replayIndex===null&&p.game?.server_code
+    ?p.actions.presentationMessage()?.acting_for_player_index:null;
+  const key=actor!=null?JSON.stringify([scope,actor,match?.move_count,match?.local_revision]):null;
   const [stored,setHint]=useState<Hint|null>(null);
   const hint=stored?.key===key?stored:null;
   const [error,setError]=useState('');
@@ -23,7 +23,7 @@ export function useMoveHint(p:Portal,scope:string,available:boolean){
   },[]);
   const onMotion=useCallback((busy:boolean)=>{moving.current=busy;settle();},[settle]);
   const onScene=useCallback((moveCount:number)=>{
-    if(hint?.phase==='animating'&&hint.suggestion?.message.move_count===moveCount){
+    if(hint?.phase==='animating'&&hint.suggestion?.message?.move_count===moveCount){
       painted.current=true;settle();
     }
   },[hint,settle]);
@@ -33,8 +33,8 @@ export function useMoveHint(p:Portal,scope:string,available:boolean){
     try{
       if(hint?.phase==='ask'){
         setHint({...hint,phase:'loading'});
-        const suggestion=await p.actions.suggestPracticeMove();
-        if(request.current===token)setHint({...hint,phase:'animating',suggestion});
+        const suggestion=await p.actions.suggestMove();
+        if(request.current===token)setHint({...hint,phase:suggestion.message?'animating':'confirm',suggestion});
       }else if(hint?.phase==='confirm'&&hint.suggestion){
         setHint({...hint,phase:'saving'});
         await hint.suggestion.accept();

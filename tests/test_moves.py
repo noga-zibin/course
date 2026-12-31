@@ -26,6 +26,32 @@ def test_players_take_turns(api: Api) -> None:
     assert api.match_summary(match_id)["turn"] == [0]
 
 
+def test_hint_only_suggests_a_visible_move_for_the_current_player(api: Api) -> None:
+    from game_platform.tests.helpers import ECHO_SERVER_CODE
+
+    alice, bob, watcher = (api.new_user(name) for name in ("alice", "bob", "watcher"))
+    code = ECHO_SERVER_CODE.replace(
+        "viewFor(state, playerId, ctx) { return state; }",
+        "viewFor(state, playerId, ctx) { return {legal_moves:[{turn_indices:[1]}, {turn_indices:[0]}]}; }",
+    ).replace("return { state: state, turn_indices: [0] };",
+              "return ctx.move_count === 0 ? {turn_indices:[0]} : {state:state, turn_indices:[0]};")
+    game = api.create_game({
+        "name": "Private projection", "allowed_player_counts": [2, 3],
+        "code": "<div></div>", "server_code": code,
+    }, alice)
+    match_id = api.new_match(owner=alice, game_id=game["id"], joiners=[bob], start=True)
+    path = f"/matches/{match_id}/hint?expected_move_count="
+    assert api.request("POST", path + "0", as_user=watcher).status_code == 403
+    assert api.request("POST", path + "0", as_user=bob).status_code == 403
+    assert api.ok("POST", path + "0", as_user=alice) == {"move": {"turn_indices": [0]}}
+    assert api.ok("GET", f"/matches/{match_id}", as_user=alice)["move_count"] == 0
+    api.move(match_id, as_user=alice, next_turn=1, state={"secret": "hidden"})
+    assert api.request("POST", path + "0", as_user=bob).status_code == 409
+    # The raw bot response includes the rules state. Only a visible choice can be returned.
+    assert api.ok("POST", path + "1", as_user=bob) == {"move": {"turn_indices": [1]}}
+    assert api.ok("GET", f"/matches/{match_id}", as_user=bob)["move_count"] == 1
+
+
 def test_any_player_in_the_turn_set_may_move(api: Api) -> None:
     alice, bob, carol = (api.new_user(name) for name in ["alice", "bob", "carol"])
     game_id = api.new_game(owner=alice, allowed_player_counts=[3, 4])

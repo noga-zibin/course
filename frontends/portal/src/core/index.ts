@@ -47,7 +47,7 @@ import { browserLogin } from '../platform/browser-login';
 import { rememberUrlAttribution, newAccountAttribution, appLoginAttribution, forgetMatchAttribution, purgePersonalAttribution,type MatchAttribution } from './attribution';
 import {recordWebsiteVisit, websiteSource} from './web-acquisition';
 import type {PhoneContact} from '../platform/contact-book';
-import type { Account, AccountData, BlockedMatchSave, CategoryCarousel, Game, GameCarousel, GameCategory, Match, LocalMatch, MatchRow, MatchCursors, MatchRowCounts, ListKind, PortalState, PracticeOptions } from './types';
+import type { Account, AccountData, JSONValue, BlockedMatchSave, CategoryCarousel, Game, GameCarousel, GameCategory, Match, LocalMatch, MatchRow, MatchCursors, MatchRowCounts, ListKind, PortalState, PracticeOptions } from './types';
 export * from './types';
 
 type Achievement = Pick<PassTierState, 'id' | 'category'>;
@@ -67,6 +67,23 @@ const queuedBusyMoveMessage = 'The server is busy. Your move is saved and will r
 const initial = (): PortalState => ({ pendingLink: null, attentionCounts: null, chatDrafts:[], savedAddressBook: undefined, sendingMoveIds: [], retryingMatchIds: [], blockedReactionMatchIds: [], creatingMatchIds: [], deletingMatchIds: [], matchDeletion: null, ready: false, baseUrl: '', account: null, accounts: [], profile: null, deletionUpdating: false, profiles: {}, authConfig: {}, games: [], popularGames: [], recentGames: [], gameCategories: [], categoryGames: {}, myMatches: [], matchGames: {}, savedGames: [], savedGamesReady: false, recentGamesReady: false, catalogRowsReady: false, matchIndexReady: false, matchCursors:undefined, notificationsReady: false, notifications: [], notificationCursor: null, unreadNotifications: 0, notificationPrompt: false, creationReminder: false, notificationPromptReady: false, localMatches: [], selectedMatch: null, matchLinkLoading: false, selected: null, selectedGame: null, game: null, selectedGameId: null, selectedGameLoading: false, history: null, replayIndex: null, pending: 0, blockedSaves: 0, blockedMatchSaves: [], syncingSaves: false, saveSyncIssue: null, conflicts: {}, network: isOnline(), loading: false, statusMessage: '', error: null, storageError: null, locale: 'en', query: '', cursors: {} });
 const listPaths: Record<ListKind, string> = { games: '/games', myMatches: '/matches', savedGames: '/users/me/saved-games' };
 type ListFormat = 'paged' | 'array';
+function rulesPosition(result:any,players:Match['players']){
+  const ids=players.map(player=>player.id);
+  if(!result || !Object.hasOwn(result,'state') || !(result.turn===null || Array.isArray(result.turn) &&
+     result.turn.length && new Set(result.turn).size===result.turn.length && result.turn.every((id:string)=>ids.includes(id))))
+    throw new Error('Local game returned an invalid state or turn');
+  return {
+    outcome:resolveRulesOutcome(result.outcome,result.turn,players),
+    turn_of_player_indices:result.turn===null?null:result.turn.map((id:string)=>ids.indexOf(id)),
+    status:result.turn===null?'over':'ongoing',end_reason:result.turn===null?'finished':null,
+  };
+}
+function moveLabel(move:unknown):string {
+  if(Array.isArray(move))return move.map(moveLabel).join(', ');
+  if(move && typeof move==='object')return Object.entries(move).map(([field,value])=>
+    ['type','action','kind'].includes(field)?moveLabel(value):field.replaceAll('_',' ')+' '+moveLabel(value)).join(' · ');
+  return String(move).replaceAll('_',' ');
+}
 function sameTurn(previous: Match | null, current: Match | null | undefined) {
   return previous?.status === 'ongoing' && current?.status === 'ongoing'
     && previous.id === current.id && previous.move_count === current.move_count
@@ -160,7 +177,8 @@ const LOCAL_PROJECTION_FEEDBACK_DEADLINE_MS = 300;
 
 export class PortalStore {
   constructor(private rulesExecutor: (game: { server_code: string; game_schemas?: unknown }, name: string, args: unknown[], ctx: unknown, seed: number | string, now: number, timeoutMs?: number) => Promise<any> = async (...args) => (await import('../game/runtime')).executeGame(...args), private loginBrowser: (baseUrl: string, attribution?: MatchAttribution) => Promise<any> = browserLogin, private writeCurrentAccount: (id: string, base?: string) => Promise<void> = saveCurrentAccount,
-    private projectionFeedbackExecutor: (code: string, input: LocalFeedbackInput) => Promise<unknown> = async (...args) => (await import('../game/runtime')).runLocalProjectionFeedback(...args)) {}
+    private projectionFeedbackExecutor: (code: string, input: LocalFeedbackInput) => Promise<unknown> = async (...args) => (await import('../game/runtime')).runLocalProjectionFeedback(...args),
+    private hintActionExecutor: typeof import('../game/runtime').hintAction = async (...args) => (await import('../game/runtime')).hintAction(...args)) {}
   private state = initial();
   private listeners = new Set<() => void>();
   private data = emptyAccountData();
@@ -2732,27 +2750,26 @@ export class PortalStore {
     await this.repository.mutate(this.identity(), data => { data.archives.push({ id, ...(data.local[id] ? {match:data.local[id]} : {}), moves: data.queues[id] || [], conflict: data.conflicts[id], savedAt: new Date().toISOString() }); delete data.queues[id]; delete data.conflicts[id]; if (data.local[id] && remote.single_player_state) delete data.local[id]; data.responses[`/matches/${id}`] = remote; hydrateSinglePlayer(data,remote); });
     guard(); await this.reloadData();
   }
-  private async callGame(game: Game, name: string, args: any[], match: LocalMatch, computerTurn = false): Promise<any> {
+  private async callGame(game: Game, name: string, args: any[], match: Match, computerTurn = false): Promise<any> {
     if (!game.server_code) throw new Error('Download the game rules before playing locally');
     const difficulty = match.computer_difficulty;
     const budget = difficulty && COMPUTER_MOVE_BUDGET_MS[difficulty];
     return this.rulesExecutor({ server_code: game.server_code, game_schemas: game.game_schemas }, name, args, {
       players: match.players.map(p => ({id: p.id, kind: p.kind, active: p.active !== false,
-        display_name: p.name || `Player ${p.player_index + 1}`, picture_url: '', max_loss: 0})),
-      pot: 0, move_count: match.move_count,
+        display_name: p.name || `Player ${p.player_index + 1}`, picture_url: '', max_loss: match.max_loss ?? 0})),
+      pot: match.token_pot ?? 0, move_count: match.move_count,
       ...(difficulty && budget ? {computer_difficulty: difficulty, computer_move_budget_ms: budget, public_rules_state: usesPublicRulesState(game)} : {}),
-    }, (match.practiceSeed + match.move_count) >>> 0, Date.parse(match.created_at), computerTurn ? budget : undefined);
+    }, ((match.practiceSeed ?? 0) + match.move_count) >>> 0, Date.parse(match.created_at), computerTurn ? budget : undefined);
   }
-  private async practiceResult(game: Game, match: LocalMatch, result: any, record = true, actor: number | null = null, viewer?: number) {
+  private async practiceResult(game: Game, match: LocalMatch, result: any, record = true, actor: number | null = null) {
     const ids = match.players.map(p => p.id);
-    if (!result || !Object.hasOwn(result, 'state') || !(result.turn === null || Array.isArray(result.turn) && result.turn.length && new Set(result.turn).size === result.turn.length && result.turn.every((id: string) => ids.includes(id)))) throw new Error('Local game returned an invalid state or turn');
-    match.outcome = resolveRulesOutcome(result.outcome, result.turn, match.players);
-    match.logicState = result.state; match.turn_of_player_indices = result.turn === null ? null : result.turn.map((id: string) => ids.indexOf(id)); match.status = result.turn === null ? 'over' : 'ongoing'; match.end_reason = result.turn === null ? 'finished' : null;
+    Object.assign(match, rulesPosition(result,match.players));
+    match.logicState = result.state;
     if (record) { match.move_count++; match.last_move_player_index = actor; }
     // A private finish has no next seat or handoff. Keep the device holder's view.
     const terminalViewer = match.localMode === 'pass' && result.turn === null && requiresPassAndPlayHandoff(game)
       ? actor : null;
-    const seat = viewer ?? terminalViewer ?? (match.localMode === 'pass'
+    const seat = terminalViewer ?? (match.localMode === 'pass'
       ? match.turn_of_player_indices?.find(i => match.players[i].kind === 'human') ?? localHumanSeat(match)
       : localHumanSeat(match));
     match.state = usesPublicRulesState(game) ? match.logicState :
@@ -3120,38 +3137,68 @@ export class PortalStore {
     this.localTurnFeedback = null;
     this.patch({});
   }
-  async suggestPracticeMove() {
+  async suggestMove() {
     const guard=this.capture(),selection=this.selection;
-    const selected=this.state.selectedMatch,game=this.state.game;
-    const original=selected && this.data.local[selected.id];
-    if(original?.dailySeed?.ranked)throw new Error('Move hints are unavailable in a ranked Daily Challenge.');
+    const match=this.state.selectedMatch,game=this.state.game;
     const message=this.presentationMessage(),actor=message?.acting_for_player_index;
-    if(!original || !game?.server_code || game.id!==original.game_id || game.version!==original.game_version ||
-       !['pass','computer'].includes(original.localMode) || actor==null || original.players[actor]?.kind!=='human')
-      throw new Error('It is not your turn');
+    if(!match || !game?.server_code || game.id!==match.game_id || game.version!==match.game_version ||
+       actor==null || match.players[actor]?.kind!=='human')throw new Error('It is not your turn');
+    const local=match.localMode?this.data.local[match.id]:undefined;
     const check=()=>{
       guard();
-      const current=this.data.local[original.id];
-      if(selection!==this.selection || this.state.selectedMatch?.id!==original.id || !current ||
-         current.move_count!==original.move_count || localRevision(current)!==localRevision(original) ||
+      const current=this.state.selectedMatch;
+      if(selection!==this.selection || !current || !sameTurn(match,current) ||
+         !equal(match.state,current.state) || match.players.length!==current.players.length ||
+         match.players.some((p,i)=>p.id!==current.players[i].id || p.active!==current.players[i].active) ||
+         (local && (!this.data.local[match.id] || localRevision(this.data.local[match.id])!==localRevision(local))) ||
          this.presentationMessage()?.acting_for_player_index!==actor)
-        throw new Error('Local match changed. Refresh before moving.');
+        throw new Error(copyText('Return to the live board and ask for a new move.'));
     };
-    const id=original.players[actor].id;
-    const move=await this.callGame(game,'computerMove',[original.logicState,id],original);
-    check();
-    const next={...original};
-    const result=await this.callGame(game,'applyMove',[original.logicState,id,move],original);
-    // Keep the acting player's projection even when the next hand is private.
-    await this.practiceResult(game,next,result,true,actor,actor);
-    check();
-    const turns=next.turn_of_player_indices;
-    return {
-      message:{...message,view:next.state,state:next.state,move_count:next.move_count,
-        status:next.status,end_reason:next.end_reason,turn_of_player_indices:turns,
-        turn_of_player_index:turns?.[0]??null,last_move_player_index:actor,acting_for_player_index:null},
-      accept:()=>{check();return this.practiceMove(move,{waitForSave:false});},
+    const accept=(move:unknown)=>()=>{
+      check();
+      return local?this.practiceMove(move,{waitForSave:false}):this.submitMove(move);
     };
+    const playerId=match.players[actor].id;
+    const board=local??match;
+    const state=local?local.logicState:match.state;
+    let move:JSONValue|undefined;
+    if(local || usesPublicRulesState(game)){
+      move=await this.callGame(game,'computerMove',[state,playerId],board);
+      check();
+      const result=await this.callGame(game,local?'applyMove':'previewMove',[state,playerId,move],board);
+      check();
+      if(result){
+        const next=rulesPosition(result,match.players);
+        // Keep the acting player's projection even when the next hand is private.
+        const view=usesPublicRulesState(game)?result.state:
+          await this.callGame(game,'viewFor',[result.state,playerId],{...board,move_count:board.move_count+1});
+        check();
+        const turns=next.turn_of_player_indices;
+        return {
+          message:{...message,view,state:view,move_count:match.move_count+1,
+            status:next.status,end_reason:next.end_reason,turn_of_player_indices:turns,
+            turn_of_player_index:turns?.[0]??null,last_move_player_index:actor,acting_for_player_index:null},
+          accept:accept(move),
+        };
+      }
+    }else{
+      const options=state?.legal_moves??state?.legal;
+      if(Array.isArray(options)&&options.length){
+        move=options[0];
+        if(options.length>1 && this.state.network){
+          const reply=await this.request('POST',`/matches/${encodeURIComponent(match.id)}/hint?expected_move_count=${match.move_count}`);
+          check();
+          move=options.find(option=>equal(option,reply.move))??move;
+        }
+      }
+    }
+    // A private projection cannot be passed to applyMove. Show the action
+    // itself, as we also do for public moves whose result depends on chance.
+    const action=await this.hintActionExecutor(game.declarative_ui.ui_code,message,move)
+      .catch(error=>{if(move===undefined)throw error;return null;});
+    check();
+    if(!action && move===undefined)throw new Error(copyText('No moves available'));
+    return {message:null,label:action?.label??moveLabel(move),accept:accept(move??action?.move)};
   }
   private async projectPracticeFeedback(game: Game, original: LocalMatch, next: LocalMatch, actor: number, move: unknown,
       isCurrent: () => boolean) {
@@ -3718,7 +3765,7 @@ export class PortalStore {
     deleteSelectedMatches: (targets: BulkTarget[]) => this.perform(() => this.deleteSelectedMatches(targets), false),
     dismissMatchDeletion: () => {if (!this.state.matchDeletion?.running) this.patch({matchDeletion:null});},
     leaveMatch: (id?: string) => this.perform(() => this.leaveMatch(id)), archiveMatch: (id: string) => this.perform(() => this.archiveMatch(id)), purgeMissingMatch: (id: string) => this.perform(() => this.purgeMissingMatch(id)), submitMove: (move: any) => this.perform(() => this.submitMove(move), false), resolveConflict: (id: string) => this.perform(() => this.resolveConflict(id)), sendMatchReaction: (matchId: string, emote: string) => this.perform(() => this.sendMatchReaction(matchId, emote), false),
-    suggestPracticeMove: () => this.suggestPracticeMove(),
+    suggestMove: () => this.suggestMove(),
     playAchievement: (badge: Achievement, record: AchievementRecord) => this.perform(() => this.playAchievement(badge, record)),
     playDailyMission: (mission: MatchMission, playedGameIds?: string[]) => this.perform(() => this.playDailyMission(mission, playedGameIds)),
     startBundledPractice: (options: PracticeOptions) => this.perform(() => this.startPractice(bundled.id, options)),

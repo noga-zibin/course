@@ -533,7 +533,15 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
     const firstPlayer=hostStarts?page:guestPage;
     await expect(firstPlayer.getByRole('button',{name:'Cell 1',exact:true})).toBeEnabled();
     await expect(firstPlayer.getByRole('button',{name:'Cell 9',exact:true})).toBeInViewport({ratio:1});
+    await expect((hostStarts?guestPage:page).getByTestId('history-hint')).toHaveCount(0);
+    await expect(firstPlayer.getByTestId('history-hint')).toBeInViewport({ratio:1});
     await firstPlayer.screenshot({path:info.outputPath('match-menu-opening-turn.png')});
+    await firstPlayer.getByTestId('history-hint').click();
+    await firstPlayer.getByTestId('hint-proceed').click();
+    await expect(firstPlayer.getByTestId('hint-proceed')).toHaveAccessibleName('Play');
+    await expectPaintedMarks(firstPlayer,1);
+    await firstPlayer.getByRole('button',{name:'Cancel',exact:true}).click();
+    await expectPaintedMarks(firstPlayer,0);
     if(!hostStarts){
       await guestPage.getByRole('button',{name:'Cell 1',exact:true}).click()
         .then(()=>Promise.all([expectPaintedMarks(guestPage,1),expectPaintedMarks(page,1)]));

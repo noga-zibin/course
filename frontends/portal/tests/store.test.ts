@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { PortalStore, type Match } from '../src/core';
-import { localFeedbackSource, presentationSource, rulesSource } from '../src/game/runtimeSource';
+import { hintActionSource, localFeedbackSource, presentationSource, rulesSource } from '../src/game/runtimeSource';
 import { AccountRepository } from '../src/core/repository';
 import { redactedArchive } from '../src/core/redaction';
 import { setLocale, localizeGame, gameTexts, getDirection, t } from '../src/platform/i18n';
@@ -1145,7 +1145,7 @@ test('a suggestion previews one human move without saving or advancing the compu
       await store.bootstrap('https://local.test');
       await store.actions.startPractice('bundled-tictactoe',{humans:2-computers,computers});
       const before=JSON.stringify(store.getSnapshot().selectedMatch);
-      const preview=await store.actions.suggestPracticeMove();
+      const preview=await store.actions.suggestMove();
       assert.equal(JSON.stringify(store.getSnapshot().selectedMatch),before);
       assert.equal(preview.message.move_count,1);
       assert.equal(preview.message.acting_for_player_index,null);
@@ -1155,12 +1155,74 @@ test('a suggestion previews one human move without saving or advancing the compu
       const match=store.getSnapshot().selectedMatch!;
       assert.equal(match.move_count,1+computers);
       assert.equal(match.state.board[cell],0);
-      await assert.rejects(async()=>preview.accept(),/changed/);
+      await assert.rejects(async()=>preview.accept(),/live board/);
       await store.actions.replay(0);
-      await assert.rejects(store.actions.suggestPracticeMove(),/turn/);
+      await assert.rejects(store.actions.suggestMove(),/turn/);
     }finally{restore();}
   }
 });
+test('online hints show an offered action without forecasting a random draw',async()=>{
+  const game={server_code:`const game={applyMove(s,id,m,ctx){return {state:{draw:ctx.random()},turn:[id]};}};`};
+  const result=await testRuntime()(game,'previewMove',[{},'visitor',{draw:true}],{players:[]},123,0);
+  assert.equal(result,null);
+  const code=`const gameUI={reduce(input){
+    if(input.event)return {scene:{},make_move:{draw:true}};
+    return {scene:{controls:[{id:'help',local_only:true,label:'Help'},{id:'draw',label:'Draw a card'}]}};
+  }};`;
+  for(const move of [undefined,{draw:true}]){
+    assert.deepEqual(JSON.parse(vm.runInNewContext(hintActionSource(code,{},move),{},{timeout:1000})),
+      {move:{draw:true},label:'Draw a card'});
+  }
+});
+
+for(const mode of ['multiplayer','community','tournament','private']){
+  test(`${mode} hints preview the acting seat and submit only on confirmation`,async()=>{
+    browserStorage(true);
+    const community=mode==='community',projected=mode==='private';
+    const game=JSON.parse(readFileSync(new URL('../src/core/bundled-tictactoe.json',import.meta.url),'utf8'));
+    const players=['opponent','visitor'].map((id,player_index)=>({id,kind:'human',user_id:community?null:id,player_index}));
+    const board=[0,-1,-1,-1,-1,-1,-1,-1,-1];
+    const match={id:'shared',game_id:game.id,game_version:projected?1:4,status:'ongoing',players,
+      match_kind:'multiplayer',community_match:community,community_player_index:community?1:undefined,
+      tournament_id:mode==='tournament'?'round':undefined,created_at:'2026-12-01T00:00:00Z',
+      turn_of_player_indices:[1],move_count:1,state:{board,turn:1,turns:1,over:false,winner:-1,
+        ...(projected?{legal:[{cell:2},{cell:6}]}:{})}};
+    let current=match;
+    const posts:any[]=[];
+    const restore=mockedFetch((url,init)=>{
+      if(url.pathname==='/matches/shared')return current;
+      if(url.pathname==='/matches/shared/hint'){
+        assert.equal(url.searchParams.get('expected_move_count'),'1');
+        return {move:{cell:6}};
+      }
+      if(url.pathname==='/matches/shared/moves'&&init.method==='POST'){
+        const body=JSON.parse(init.body as string);
+        posts.push(body);
+        current={...match,move_count:2,turn_of_player_indices:[0],state:{...match.state,turn:0,
+          board:board.map((v,i)=>i===body.move.cell?1:v)}};
+        return current;
+      }
+    });
+    try{
+      const store=new PortalStore(testRuntime(),undefined,undefined,undefined,async(code,state,move)=>
+        JSON.parse(vm.runInNewContext(hintActionSource(code,state,move),{},{timeout:1000})));
+      await store.bootstrap('https://local.test');
+      await store.actions.selectMatch(match.id);
+      const hint=await store.actions.suggestMove();
+      const cell=projected?6:hint.message.view.board.indexOf(1);
+      assert.ok(cell>0);
+      if(projected){assert.equal(hint.label,'Cell 7');assert.equal(hint.message,null);}
+      else assert.equal(hint.message.last_move_player_index,1);
+      assert.equal(store.getSnapshot().selectedMatch!.move_count,1);
+      assert.equal(posts.length,0);
+      await hint.accept();
+      assert.deepEqual(posts,[{move:{cell},expected_move_count:1}]);
+      await assert.rejects(async()=>hint.accept(),/live board/);
+      await assert.rejects(store.actions.suggestMove(),/turn/);
+    }finally{restore();}
+  });
+}
+
 test('Daily Challenge practice sizes its roster from the fresh rules after a pinned preview', async () => {
   browserStorage(true);
   const preview = {id:'daily-roster', version:1, name:'Roster fixture', description:'', allowed_player_counts:[2],
@@ -1187,16 +1249,17 @@ test('Daily Challenge practice sizes its roster from the fresh rules after a pin
   } finally {restore();}
 });
 
-test('ranked Daily Challenge blocks hints while the computer still replies to player moves', async () => {
+test('ranked Daily Challenge allows hints and the computer still replies to confirmed moves', async () => {
   browserStorage(true);const restore=mockedFetch();
   try {
     const store=new PortalStore(testRuntime());
     await store.bootstrap('https://local.test');
     await store.actions.startPractice('bundled-tictactoe',{dailySeed:{date:'2026-12-18',ranked:true}});
-    await assert.rejects(store.actions.suggestPracticeMove(),/ranked Daily Challenge/);
-    await store.actions.submitMove({cell:4});
+    const hint=await store.actions.suggestMove();
+    assert.equal(store.getSnapshot().selectedMatch!.move_count,0);
+    await hint.accept();
     assert.equal(store.getSnapshot().selectedMatch!.move_count,2);
-    await assert.rejects(store.actions.suggestPracticeMove(),/ranked Daily Challenge/);
+    assert.equal((await store.actions.suggestMove()).message.move_count,3);
   }finally{restore();}
 });
 test('real bundled computer turns advance using the same shared offline engine', async () => {

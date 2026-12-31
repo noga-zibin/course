@@ -1878,7 +1878,7 @@ test('Daily Challenge lets players learn and practice before reserving the ranke
   await page.getByTestId('daily-ranked-start').click().then(()=>page.getByTestId('game-stage').locator('svg').first().waitFor());
   await page.screenshot({path:info.outputPath('daily-ranked.png')});
   await expect(page.getByTestId('game-stage')).toBeVisible();
-  await expect(page.getByTestId('history-hint')).toHaveCount(0);
+  await expect(page.getByTestId('history-hint')).toBeEnabled();
   expect(reservations).toEqual([challenge.date]);
   const finishedActions=page.getByTestId('finished-board-actions');
   const nextTurn=async()=>{

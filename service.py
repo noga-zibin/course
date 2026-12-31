@@ -6184,6 +6184,62 @@ class GamePlatform:
                 match, seat=seat, caller_id=caller_id, preview=preview
             )
 
+    def _check_move_access(self, match: Match, caller_id: str) -> None:
+        self._check_match_viewer(match, caller_id)
+        if match.tournament_id:
+            from game_platform.query_store import QueryStore
+
+            if not getattr(self._store, "scalable", False):
+                raise ForbiddenError("this match is view only")
+            store = cast(QueryStore, self._store)
+            row = store.raw_get(store.ref("tournaments", match.tournament_id))
+            if not row or row["status"] not in ("playing", "paused"):
+                raise ForbiddenError("this match is view only")
+            humans = [seat for seat in match.seats if seat.kind == "human"]
+            opponents = [self._opponent_account(seat.user_id or "") for seat in humans]
+            if len({user.id for user in opponents if user is not None}) != len(humans):
+                raise ForbiddenError("this match is view only")
+        if match.single_player_state is not None:
+            raise ConflictError("save single-player turns with /matches/single-player-sync")
+        if any(t.user_id == caller_id for t in match.timeouts) and (
+            match.seat_of(caller_id) is None or match.end_reason == "timed_out"
+        ):
+            raise ConflictError("your time to move ran out")
+
+    def move_hint(self, *, caller_id: str, match_id: str, expected_move_count: int) -> JsonValue:
+        """Choose from the acting player's visible moves without applying one."""
+        with self._lock:
+            user = self._require_user(caller_id)
+            match = self._get_match(match_id)
+            self._check_move_access(match, caller_id)
+            if match.status != "ongoing":
+                raise ConflictError("the match is not ongoing")
+            if len(match.moves) != expected_move_count:
+                raise ConflictError(f"expected {expected_move_count} moves but the match has {len(match.moves)}")
+            if match.community_match:
+                caller_id = self._resolve_replaced(user).id
+                seat = match.community_seat_of(caller_id)
+            else:
+                seat = self._get_seat(match, caller_id)
+            if (match.matchmaking_paused or not seat or not seat.active
+                    or seat.player_index not in (match.turn_of_player_indices or ())):
+                raise ForbiddenError("it is not your turn")
+            game = self._store.get_game_version(match.game_id, match.game_version)
+            if game is None or not game.server_code:
+                raise ConflictError("the match's game has no server code")
+            view = self.view_state(match, caller_id)
+            options = view.get("legal_moves", view.get("legal")) if isinstance(view, dict) else None
+            if not isinstance(options, list) or not options:
+                raise ConflictError("no moves are available")
+            # Never expose raw bot output, the rules state, or the result of a
+            # future draw. Older games may use a different move representation.
+            if len(options) > 1 and self._has_logic_function(game, match, "computerMove"):
+                choice = self._call_logic(game, match, "computerMove", match.state, match.player_id_of(seat))
+                for option in options:
+                    if option == choice:
+                        return option
+            return options[0]
+
     def make_move(
         self,
         *,
@@ -6204,26 +6260,7 @@ class GamePlatform:
             user = self._require_user(caller_id)
             # Reading the match applies any timeout first (see _enforce_clock).
             match = self._get_match(match_id)
-            self._check_match_viewer(match, caller_id)
-            if match.tournament_id:
-                from game_platform.query_store import QueryStore
-
-                if not getattr(self._store, "scalable", False):
-                    raise ForbiddenError("this match is view only")
-                store = cast(QueryStore, self._store)
-                row = store.raw_get(store.ref("tournaments", match.tournament_id))
-                if not row or row["status"] not in ("playing", "paused"):
-                    raise ForbiddenError("this match is view only")
-                humans = [seat for seat in match.seats if seat.kind == "human"]
-                opponents = [self._opponent_account(seat.user_id or "") for seat in humans]
-                if len({user.id for user in opponents if user is not None}) != len(humans):
-                    raise ForbiddenError("this match is view only")
-            if match.single_player_state is not None:
-                raise ConflictError("save single-player turns with /matches/single-player-sync")
-            if any(t.user_id == caller_id for t in match.timeouts) and (
-                match.seat_of(caller_id) is None or match.end_reason == "timed_out"
-            ):
-                raise ConflictError("your time to move ran out")
+            self._check_move_access(match, caller_id)
             if match.community_match:
                 user = self._resolve_replaced(user)
                 if expected_move_count is None:

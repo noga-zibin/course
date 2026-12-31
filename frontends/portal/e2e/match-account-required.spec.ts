@@ -107,6 +107,7 @@ test('a permanent community link resumes at the active match after guest login',
     await expect(board).toBeInViewport({ratio:1});
     const cells=page.getByTestId('game-stage').getByRole('button',{name:/^Cell [1-9]$/});
     await expect(cells).toHaveCount(yourTurn?9:0);
+    await expect(page.getByTestId('history-hint')).toHaveCount(yourTurn?1:0);
     if(yourTurn)await expect(cell).toBeEnabled();
     else await expect(cell).toHaveCount(0);
     await page.screenshot({path:info.outputPath(`community-${checkpoint}.png`)});

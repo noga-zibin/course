@@ -97,7 +97,7 @@ export function MatchStage({boardPendingCueVisible=false,focused=false,openChat,
   const retrying=p.retryingMatchIds.includes(encodeURIComponent(match.id));
   const creatingMatch=p.creatingMatchIds.includes(match.id);
   const {state:hint,cancel,proceed}=history.hint;
-  const preview=hint?.suggestion;
+  const preview=hint?.suggestion?.message;
   const locked=sendingMove||!!hint;
   const pendingTurnLabelId=boardPendingCueVisible&&!locked&&!rendererError&&!menuOpen&&!detailsOpen
     ?pendingTurnLabel(game,match):undefined;
@@ -162,7 +162,7 @@ export function MatchStage({boardPendingCueVisible=false,focused=false,openChat,
   },[sharingScope,hasMultiplayerTurn,p.replayIndex]);
   const conflict=p.conflicts[match.id],pending=match.pending||0;
   const leaveDisabled=sendingMove||!canLeave||!p.network||Boolean(match.cloud_pending||pending||match.conflict||conflict);
-  const message=preview?.message??p.actions.presentationMessage();
+  const message=preview??p.actions.presentationMessage();
   const feedbackText = p.actions.localTurnFeedback();
   const handoffPlayers=match.awaitingHandoff?handoffRoster(
     match.players.map(player=>({player_index:player.player_index,name:matchPlayerLabel(player,p)})),
@@ -358,6 +358,7 @@ export function MatchStage({boardPendingCueVisible=false,focused=false,openChat,
     </Row>}
     {hint&&<Row style={{paddingHorizontal:12,paddingVertical:6,backgroundColor:colors.surface}}>
       <View style={{flex:1,minWidth:100}} accessibilityLiveRegion="polite">
+        {hint.suggestion?.label&&<Copy style={{fontWeight:'700'}}>{hint.suggestion.label}</Copy>}
         <Copy>{hint.phase==='ask'?copyText('See what the computer would play?'):
           hint.phase==='confirm'?copyText('Play this move?'):hint.phase==='animating'?copyText('Preview'):copyText('Loading…')}</Copy>
       </View>
