@@ -1823,6 +1823,9 @@ test('Daily Challenge lets players learn and practice before reserving the ranke
     await showFully(page.getByTestId('daily-seed-play')).then(()=>decodeCover('category-new'));
     await expect(page.getByTestId('daily-seed-card')).toBeInViewport({ratio:1});
     await expect(page.getByTestId('daily-seed-play')).toBeInViewport({ratio:1});
+    if(row==='recentGames'){
+      await expect(page.getByTestId('daily-puzzle-card')).toHaveCount(1);
+    }
     await page.screenshot({path:info.outputPath(`daily-challenge-${row}.png`)});
   };
   await openGames('category-new');

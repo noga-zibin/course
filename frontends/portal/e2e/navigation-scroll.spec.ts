@@ -62,8 +62,17 @@ test('destination navigation resets scrolling after a long saved-game list witho
   await expect(recent.getByRole('button',{name:/^Game details: /})).toBeInViewport({ratio:1});
   await expect(page.getByRole('heading',{name:'Preferences',exact:true})).toHaveCount(0);
   await page.screenshot({path:info.outputPath('games-scroll-reset-recently-played.png')});
+  // Inserting Recently played used to leave a second puzzle above the
+  // challenge. The extra card can be outside the phone viewport.
+  const puzzle=page.getByTestId('daily-puzzle-card');
+  await expect(puzzle).toHaveCount(1);
+  await showFully(puzzle);
+  await expect(puzzle.getByTestId('play-puzzle')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('games-scroll-reset-puzzle.png')});
   await showFully(challenge.getByTestId('daily-seed-play'));
   await expect(challenge.getByTestId('daily-seed-play')).toBeInViewport({ratio:1});
+  await expect(puzzle).toHaveCount(1);
+  await page.screenshot({path:info.outputPath('games-scroll-reset-challenge.png')});
 });
 
 test('game details keep all play options reachable at tablet widths',async({page,request,baseURL},info)=>{
