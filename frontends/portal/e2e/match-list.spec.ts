@@ -443,15 +443,18 @@ test('every multiplayer category scrolls horizontally and keeps its match state 
     await frameCard(target);
     await expect(page.getByRole('heading',{name:`${group.label} · 2`,exact:true})).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath(`multiplayer-${group.id}-last-card.png`)});
-    await target.getByRole('button',{name:'Open match',exact:true}).click();
+    // The stage mounts before its board. Keep the first gallery snapshot
+    // and its controls on the same rendered screen.
+    const board=page.getByTestId('game-stage').getByLabel('Game board. Use pieces and highlighted destinations.');
+    const opened=group.status==='waiting_for_players'?page.getByTestId('match-details'):board;
+    await target.getByRole('button',{name:'Open match',exact:true}).click().then(()=>expect(opened).toBeVisible());
     await expect(page).toHaveURL(new RegExp(`/match/${matches.find(match=>match.id===targetId)!.invite_code}$`));
     await expect(page.getByRole('button',{name:/^←\s+Matches$/})).toHaveCount(0);
     if(group.status==='waiting_for_players'){
       await showFully(page.getByRole('button',{name:'Add to match',exact:true}));
       await expect(page.getByText(opponent.display_name,{exact:true})).toBeInViewport({ratio:1});
     }else{
-      const stage=page.getByTestId('game-stage');
-      await expect(stage.getByLabel('Game board. Use pieces and highlighted destinations.')).toBeInViewport({ratio:1});
+      await expect(board).toBeInViewport({ratio:1});
       await expectPaintedMarks(page,group.id==='your-turn'?1:0);
       if(group.status==='over')await expect(page.getByTestId('finished-board-outcome')).toBeInViewport({ratio:1});
     }

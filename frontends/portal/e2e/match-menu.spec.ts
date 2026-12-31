@@ -495,13 +495,15 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
   const guestContext=await browser.newContext({baseURL,viewport:page.viewportSize()});
   try{
     const guestPage=await guestContext.newPage();await loginAs(guestPage,guest);
-    const join=guestPage.getByRole('button',{name:'Join match',exact:true,disabled:false});
-    // The Matches route also has a Join button while the lobby is loading.
-    await guestPage.goto(`/portal#match=${match.id}`).then(async()=>{
-      await expect(guestPage.getByTestId('match-menu-button')).toBeVisible();
-      await expect(join).toBeEnabled();
-      await expect(guestPage.getByText(host.display_name,{exact:true})).toBeVisible();
-    });
+    const lobby=guestPage.getByTestId('match-details');
+    const join=lobby.getByRole('button',{name:'Join match',exact:true,disabled:false});
+    // The Matches route also has Menu and Join. Wait for the invited roster
+    // and its enabled action together before the first gallery checkpoint.
+    await guestPage.goto(`/portal#match=${match.id}`).then(()=>Promise.all([
+      expect(lobby.getByText(host.display_name,{exact:true})).toBeVisible(),
+      expect(join).toBeEnabled(),
+      expect(guestPage.getByTestId('match-menu-button')).toBeVisible(),
+    ]));
     await showFully(guestPage.getByText('Friends who open this link join an available seat or watch the match.',{exact:true}));
     await join.scrollIntoViewIfNeeded();
     await expect(join).toBeInViewport({ratio:1});
