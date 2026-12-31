@@ -161,6 +161,7 @@ def test_debug_endpoints_are_not_in_the_api_schema(api: Api) -> None:
         "/matches/{match_id}",
         "/matches/{match_id}/decline-rematch",
         "/matches/{match_id}/game",
+        "/matches/{match_id}/hint",
         "/matches/{match_id}/history",
         "/matches/{match_id}/invite-opponent",
         "/matches/{match_id}/invites",

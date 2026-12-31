@@ -59,6 +59,9 @@ def test_any_player_in_the_turn_set_may_move(api: Api) -> None:
         owner=alice, game_id=game_id, joiners=[bob, carol], start=True
     )
 
+    # A game without an explicit list of choices leaves the hint to its UI.
+    assert api.ok("POST", f"/matches/{match_id}/hint?expected_move_count=0", as_user=alice) == {"move": None}
+
     # Alice gives the turn to both bob and carol.
     api.move(match_id, as_user=alice, next_turn=[1, 2])
     assert api.match_summary(match_id)["turn"] == [1, 2]

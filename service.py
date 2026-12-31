@@ -6230,7 +6230,8 @@ class GamePlatform:
             view = self.view_state(match, caller_id)
             options = view.get("legal_moves", view.get("legal")) if isinstance(view, dict) else None
             if not isinstance(options, list) or not options:
-                raise ConflictError("no moves are available")
+                # Some projections offer actions only through the board UI.
+                return None
             # Never expose raw bot output, the rules state, or the result of a
             # future draw. Older games may use a different move representation.
             if len(options) > 1 and self._has_logic_function(game, match, "computerMove"):
