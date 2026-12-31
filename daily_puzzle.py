@@ -71,17 +71,16 @@ def _generate(game: Game, day: str, source: int) -> Puzzle | None:
     script = None
     vary = True
     walkthrough = (game.import_package or {}).get("walkthrough")
+    steps = walkthrough.get("steps") if isinstance(walkthrough, dict) else None
     # For long races, let the computer branch off a known late position.
     # A full random walk may not even come close to a finish in 512 moves.
-    branch = (source == 1 and isinstance(walkthrough, dict)
-              and isinstance(walkthrough.get("steps"), list) and len(walkthrough["steps"]) >= 64)
+    branch = source == 1 and isinstance(steps, list) and len(steps) >= 64
     if branch or source == 2:
-        if not isinstance(walkthrough, dict):
+        if not isinstance(walkthrough, dict) or not isinstance(steps, list):
             return None
-        steps = walkthrough.get("steps")
         seats = walkthrough.get("player_count") or count
         opening_seed = walkthrough.get("seed", 0)
-        if (not isinstance(steps, list) or type(opening_seed) is not int
+        if (type(opening_seed) is not int
                 or type(seats) is not int or seats not in game.rules.allowed_player_counts):
             return None
         script = [step["move"] for step in steps if isinstance(step, dict) and step.get("move") is not None]
