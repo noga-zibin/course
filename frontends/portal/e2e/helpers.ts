@@ -1,8 +1,18 @@
 import {randomInt} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import {expect,type APIRequestContext,type Locator,type Page} from '@playwright/test';
+import {expect,test,type APIRequestContext,type Locator,type Page} from '@playwright/test';
 import type {MatchDisplay} from '../src/game/matchBoardLayout';
+
+// Only the gallery fixes the puzzle position for these game imports. Its
+// image check waits for mounted cards, but a missing card has no image to check.
+export async function expectCompactPuzzle(page:Page,arrow:'→'|'←',position:'overview'|'scrolled') {
+  if(!test.info().config.metadata.visualPuzzles)return;
+  const puzzle=page.getByTestId('game-detail-scroll').getByTestId('daily-puzzle-card');
+  await expect(puzzle).toBeVisible({timeout:15000});
+  await expect(puzzle).toContainText(arrow);
+  if(position==='overview')await expect(puzzle).toBeInViewport({ratio:1});
+}
 
 export function chooseComputerDifficulty(page: Page, difficulty: 'Easy' | 'Medium' | 'Hard' = 'Easy') {
   return page.getByRole('dialog',{name:'Computer difficulty',exact:true})

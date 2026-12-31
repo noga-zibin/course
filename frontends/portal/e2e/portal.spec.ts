@@ -1,6 +1,6 @@
 import {stubDailyChallenge} from './daily-challenge';
 import {stubAccountCatalog,stubCatalogRows,waitForAccountCatalog} from './account-catalog';
-import {capturePassAndPlaySetup,confirmPassAndPlay,expectTurnName,expectPaintedMarks,showFully,selectDrawerItem,checkDrawer,currentMatchId,ensureMatchMenuOpen,matchDetailsDialog,ensureMatchDetailsOpen,ensureMatchDetailsClosed,createGame,submitGameFixture,createUser,createUserWithFixedAvatar,loginAs,E2E_ADMIN_HEADERS,uniqueName,chooseComputerDifficulty} from './helpers';
+import {capturePassAndPlaySetup,confirmPassAndPlay,expectCompactPuzzle,expectTurnName,expectPaintedMarks,showFully,selectDrawerItem,checkDrawer,currentMatchId,ensureMatchMenuOpen,matchDetailsDialog,ensureMatchDetailsOpen,ensureMatchDetailsClosed,createGame,submitGameFixture,createUser,createUserWithFixedAvatar,loginAs,E2E_ADMIN_HEADERS,uniqueName,chooseComputerDifficulty} from './helpers';
 import {test,expect,Page,APIRequestContext,type Locator} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
@@ -1023,6 +1023,7 @@ test('full localized instructions remain available between public turns, at game
   await expect(details.getByText(created.game_logic_rules,{exact:true})).toHaveCount(1);
   await expect(detailInstructions).toContainText(created.game_ui_rules);
   await showFully(detailInstructions);
+  await expectCompactPuzzle(page,'→','scrolled');
   await page.screenshot({path:info.outputPath('instructions-detail-english.png')});
   await selectDrawerItem(page,'account');
   await page.getByTestId('login-language').click();
@@ -1032,6 +1033,7 @@ test('full localized instructions remain available between public turns, at game
   await expect(details.getByText(created.translations.ar.game_logic_rules,{exact:true})).toHaveCount(1);
   await expect(detailInstructions).toContainText(created.translations.ar.game_ui_rules);
   await showFully(detailInstructions);
+  await expectCompactPuzzle(page,'←','scrolled');
   await page.screenshot({path:info.outputPath('instructions-detail-arabic.png')});
   const caption=page.getByTestId('walkthrough-text');
   const steps=created.walkthrough.steps;
@@ -1099,6 +1101,7 @@ test('full localized instructions remain available between public turns, at game
   await expect(detailInstructions).toContainText(created.translations.ar.game_logic_rules);
   await expect(detailInstructions).toContainText(created.translations.ar.game_ui_rules);
   await expect(detailInstructions).toBeInViewport({ratio:1});
+  await expectCompactPuzzle(page,'←','scrolled');
   await page.screenshot({path:info.outputPath('arabic-walkthrough-return.png')});
   await selectDrawerItem(page,'account');
   await page.getByTestId('login-language').click();
@@ -1106,6 +1109,7 @@ test('full localized instructions remain available between public turns, at game
   await expect(page.locator('html')).toHaveAttribute('lang','en');await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(page.getByTestId('game-instructions')).toContainText(created.game_logic_rules);
   await expect(page.getByTestId('game-instructions')).not.toContainText(created.translations.ar.game_logic_rules);
+  await expectCompactPuzzle(page,'→','scrolled');
   const pass=page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true});
   await showFully(page.getByTestId('game-leaderboard'));
   await page.screenshot({path:info.outputPath('instructions-game-leaderboard.png')});

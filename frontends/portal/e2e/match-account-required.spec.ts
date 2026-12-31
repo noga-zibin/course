@@ -1,4 +1,4 @@
-import {capturePassAndPlaySetup,confirmPassAndPlay,createGame,showFully,uniqueName} from './helpers';
+import {capturePassAndPlaySetup,confirmPassAndPlay,createGame,expectCompactPuzzle,showFully,uniqueName} from './helpers';
 import {test,expect} from '@playwright/test';
 
 test('a game deep link requires login and resumes at the requested game',{tag:'@public-game'},async({page,request,baseURL},info)=>{
@@ -67,7 +67,8 @@ test('a game deep link requires login and resumes at the requested game',{tag:'@
   });
   const destination=page.getByRole('heading',{name:gameName,exact:true});
   await continueAsGuest.click()
-    .then(()=>expect(destination).toBeVisible());
+    .then(()=>expect(destination).toBeVisible())
+    .then(()=>expectCompactPuzzle(page,'→','overview'));
   await expect(login).toBeHidden();
   await expect(page).toHaveURL(new RegExp(gamePath+'$'));
   await expect(destination).toBeInViewport({ratio:1});

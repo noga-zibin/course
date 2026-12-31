@@ -1,14 +1,16 @@
 import {expect, test, type Page, type Route, type TestInfo} from '@playwright/test';
-import {expectPaintedMarks, expectTurnName, showFully, createGame, createUser, ensureMatchDetailsClosed, ensureMatchDetailsOpen, ensureMatchMenuOpen, loginAs, uniqueName, chooseComputerDifficulty} from './helpers';
+import {expectCompactPuzzle, expectPaintedMarks, expectTurnName, showFully, createGame, createUser, ensureMatchDetailsClosed, ensureMatchDetailsOpen, ensureMatchMenuOpen, loginAs, uniqueName, chooseComputerDifficulty} from './helpers';
 
-// The play controls and the separately fetched detail cover can arrive in
-// either order. Finish both before the navigation checkpoint.
+// Play controls, cover and puzzle load independently. Finish the navigation
+// checkpoint before scrolling the preview out of view for the leaderboard.
 async function openRankedGame(page:Page,gameId:string,name:string) {
   const cover=page.getByTestId('game-detail-scroll').getByRole('img',{name,exact:true});
   await page.goto(`/portal#game=${gameId}`)
     .then(()=>expect(page.getByTestId('play-random')).toContainText('1500–1599'))
-    .then(()=>cover.locator('xpath=self::img | .//img').first().evaluate((image:HTMLImageElement)=>image.decode()));
+    .then(()=>cover.locator('xpath=self::img | .//img').first().evaluate((image:HTMLImageElement)=>image.decode()))
+    .then(()=>expectCompactPuzzle(page,'→','overview'));
   await expect(cover).toBeInViewport({ratio:1});
+  await page.screenshot({path:test.info().outputPath('ranked-game-overview.png')});
 }
 
 async function captureRankedGameDetails(page:Page,info:TestInfo) {
