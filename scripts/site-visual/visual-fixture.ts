@@ -242,19 +242,26 @@ async function capture(page:Page,line:number,explicit:boolean){
         el.getAttribute('aria-selected'),el.getAttribute('aria-pressed'),el.getAttribute('aria-disabled'),
         el===document.activeElement].join('/'));
     }
-    // The frame art and shade are painted above the player, but deliberately
-    // ignore taps. Hit test each decoration without changing the hit test for
-    // the controls below it. Restore the styles before the browser can paint.
-    const decorations=document.querySelectorAll<HTMLElement>(
+    // Frame art and tutorial guides ignore taps. Probe each decoration after
+    // recording the controls below it, then restore it before the next probe.
+    // Test the painted SVG strokes individually, since the ring center is empty.
+    const decorations=document.querySelectorAll<HTMLElement|SVGGeometryElement>(
       '[data-testid^="cosmetic-frame-art-"],[data-testid="store-preview-halo"],'+
-      '[data-testid="profile-backdrop-image"],[data-testid="profile-backdrop-image"] + div');
+      '[data-testid="profile-backdrop-image"],[data-testid="profile-backdrop-image"] + div,'+
+      '[data-testid="tutorial-guide"] :is(circle,line,polygon,path)');
     for(const el of decorations){
       const image=el.querySelector('img');
       if(image&&(!image.complete||!image.naturalWidth))continue;
       const prev=el.getAttribute('style');
+      const shape=el instanceof SVGGeometryElement?el.outerHTML:null;
       try{
-        if(getComputedStyle(el).pointerEvents==='none')el.style.setProperty('pointer-events','auto','important');
-        if(visible(el,true))observe(el);
+        if(getComputedStyle(el).pointerEvents==='none'){
+          el.style.setProperty('pointer-events',shape?'visiblePainted':'auto','important');
+        }
+        if(visible(el,true)){
+          observe(el);
+          if(shape)graphics.push(shape);
+        }
       }finally{
         if(prev===null)el.removeAttribute('style');
         else el.setAttribute('style',prev);
