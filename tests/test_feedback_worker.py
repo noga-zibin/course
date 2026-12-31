@@ -1485,6 +1485,8 @@ def test_delegated_build_schedules_trusted_followup_without_repolling(
 @pytest.mark.parametrize("pending_retry", [False, True])
 def test_platform_change_resumes_delegated_game_on_new_version(worker, tmp_path, monkeypatch, pending_retry):
     identifier = "b" * 32
+    now = 1000
+    monkeypatch.setattr(worker.queue.time, "time", lambda: now)
     with worker.queue.database(tmp_path) as db:
         worker.queue.enqueue(db, identifier, "original", "arrival", {"version": "v1"})
         job = dict(db.execute("SELECT * FROM jobs").fetchone())
@@ -1512,11 +1514,14 @@ def test_platform_change_resumes_delegated_game_on_new_version(worker, tmp_path,
         followup = dict(db.execute("SELECT * FROM jobs WHERE finished IS NULL").fetchone())
     assert followup["source"] == "followup"
     evidence = json.loads(followup["input"])
-    expected = {"version": "v2", "delegated_by": "trusted"}
     if pending_retry:
-        expected["retry_build"] = True
+        assert evidence == {"version": "v2", "delegated_by": "trusted", "retry_build": True, "pending_delay": 7200}
+        assert followup["due"] == now + 7200
         worker.review.complete_authorization.assert_not_called()
-    assert evidence == expected
+    else:
+        assert evidence == {"version": "v2", "delegated_by": "trusted"}
+        assert followup["due"] == now
+        worker.review.complete_authorization.assert_called_once_with(tmp_path, {}, identifier)
     api.request.return_value = {"stage": "running"}
     assert worker.investigate(tmp_path, {}, followup, row, evidence, api) is None
     api.request.assert_called_once_with("/admin/bug-reports/" + identifier + "/build", method="POST",
