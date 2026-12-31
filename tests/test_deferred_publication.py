@@ -558,6 +558,33 @@ game.randomMove = state => fixtureChoice(state, state.turn === 0 ? [3, 4, 8] : [
     assert api.ok("POST", play, json={**common, "suggest": True}) == preview
     assert store.raw_get(claims.document("0")) == claim
 
+    # A native exit cannot invalidate the policy or trigger a second preview.
+    import subprocess
+    from game_platform.declarative_ui import PlannerError
+
+    attempts = []
+    diagnostics = []
+
+    def abort(*args, **kwargs):
+        attempts.append(True)
+        cause = subprocess.CalledProcessError(-signal.SIGABRT, ["private"], output=b"\t\t\t")
+        raise PlannerError(cause) from cause
+
+    with monkeypatch.context() as crashed:
+        crashed.setattr(ui, "scene_event", abort)
+        crashed.setattr(ui, "log_event", lambda event, **fields: diagnostics.append((event, fields)))
+        stopped = api.ok("POST", play, json={**common, "suggest": True})
+    assert attempts == [True]
+    assert diagnostics == [("guided_play_planner_exit", {
+        "file_only": True, "phase": "presentation", "reason": "worker_exit",
+        "event_count": 0, "exit_kind": "SIGABRT", "worker_phase": "invocation",
+    })]
+    assert stopped["suggested_events"] == []
+    assert stopped["suggestion_failure"]["planner_failure"] == "worker_exit"
+    assert "worker_phase" not in json.dumps(stopped)
+    assert api.ok("POST", play, json={**common, "suggest": True}) == preview
+    assert store.raw_get(claims.document("0")) == claim
+
     with monkeypatch.context() as flag_off:
         flag_off.delenv(ui.OPENING_POLICY_OPT_IN)
         assert api.ok("POST", play, json={**common, "suggest": True}) == before

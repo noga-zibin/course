@@ -156,6 +156,29 @@ def test_publisher_cannot_play_hidden_pieces(event_type, hidden):
         assert scene_event(logic, message, frame, {"place": "place"})["make_move"] == {"place": "place"}
 
 
+def test_planner_checkpoints_are_json_whitespace_and_ignore_unexpected_output(monkeypatch):
+    import json
+    import signal
+
+    run = subprocess.run
+    outputs = []
+
+    def record(*args, **kwargs):
+        result = run(*args, **kwargs)
+        outputs.append(result.stdout)
+        return result
+
+    monkeypatch.setattr(subprocess, "run", record)
+    logic = DeclarativeLogic(spec(PLACING + "\nfunction planUiEvents(){return null;}"))
+    assert logic.plan_events({}, state_changed(), None) is None
+    output, = outputs
+    assert output.startswith(b"\t" * 5 + b'"')
+    assert json.loads(output) == "null"
+    for raw in (b"", b"\tprivate", b"\t" * 6, output):
+        failure = subprocess.CalledProcessError(-signal.SIGABRT, ["private"], output=raw)
+        assert game_builder_javascript.aborted_planner_phase(failure) is None
+
+
 def test_planner_does_not_inherit_the_service_environment_on_macos(monkeypatch):
     logic = DeclarativeLogic(spec(PLACING + "\nfunction planUiEvents(){return null;}"))
     clean_environments = []

@@ -11,7 +11,7 @@ from copy import deepcopy
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from game_platform import game_traces as traces
+from game_platform import game_builder_javascript, game_traces as traces
 from game_platform.declarative_ui import DeclarativeLogic, PlannerError
 from game_platform.game_contract import ContractLogic
 from game_platform.game_logic import GameLogicError, InvalidMoveError
@@ -474,16 +474,22 @@ def suggest_events(body, progress, *, diagnostic=None, initial_policy=None, reje
             phase = "replay"
             runner.events(path)
         except (ValueError, GameLogicError, InvalidMoveError) as exc:
-            if using_initial_policy and not events:
+            reason = exc.reason if isinstance(exc, PlannerError) else "failed"
+            # A crashed worker says nothing about the saved policy. Do not
+            # discard it and start another preview on the same request.
+            if using_initial_policy and not events and reason != "worker_exit":
                 if reject_initial_policy is not None:
                     reject_initial_policy()
                 return suggest_events(body, progress, diagnostic=diagnostic)
             if diagnostic is not None:
-                reason = exc.reason if isinstance(exc, PlannerError) else "failed"
                 if events or reason == "worker_exit":
                     private_failure.update(phase=phase, reason=reason, event_count=len(events))
                     if reason == "worker_exit":
                         private_failure["exit_kind"] = _planner_exit_kind(exc.__cause__)
+                        if private_failure["exit_kind"] == "SIGABRT":
+                            marker = game_builder_javascript.aborted_planner_phase(exc.__cause__)
+                            if marker:
+                                private_failure["worker_phase"] = marker
             # A usable prefix must not trigger Build's suggestion_failure handling.
             if diagnostic is not None and not events:
                 area = "rules" if phase == "rules" else "presentation"

@@ -89,20 +89,43 @@ def plan_events(source, args, seconds, memory_bytes, stack_bytes):
         _planner_slots.release()
 
 
+def _planner_checkpoint():
+    # The dedicated --plan child already has a private stdout pipe. A tab
+    # is valid leading JSON whitespace and survives a subsequent native abort.
+    # An imported validator must never write to its caller's protocol.
+    if __name__ == "__main__":
+        sys.stdout.buffer.write(b"\t")
+        sys.stdout.buffer.flush()
+
+
+def aborted_planner_phase(cause):
+    """Return only a fixed category. Never interpret a failed worker's result."""
+    if not isinstance(cause, subprocess.CalledProcessError) or not isinstance(cause.output, bytes):
+        return None
+    for count, phase in enumerate(("context", "source", "invocation", "cleanup", "reply"), 1):
+        if cause.output == b"\t" * count:
+            return phase
+    return None
+
+
 def _plan_in_worker(source, args, seconds, memory_bytes, stack_bytes):
+    _planner_checkpoint()
     import quickjs
 
     context = _context(seconds, memory_bytes, stack_bytes)
     context.eval("Math.random = function(){throw new Error('randomness is unavailable in presentation')}; Date = undefined;")
     phase = "source"
     try:
+        _planner_checkpoint()
         context.eval(source)
         phase = "invocation"
+        _planner_checkpoint()
         raw = context.eval(
             "typeof planUiEvents === 'function' ? JSON.stringify(planUiEvents(...JSON.parse("
             + json.dumps(args) + "))) : 'null'")
     except quickjs.JSException:
         raise _PlannerPhaseError(phase) from None
+    _planner_checkpoint()
     return raw if isinstance(raw, str) and len(raw.encode("utf-8")) <= 8192 else None
 
 
@@ -162,6 +185,7 @@ if __name__ == "__main__":
         source, args = json.load(sys.stdin.buffer)
         try:
             reply = _plan_in_worker(source, args, *limits)
+            _planner_checkpoint()
         except _PlannerPhaseError as exc:
             reply = {"failure": exc.phase}
         print(json.dumps(reply))
