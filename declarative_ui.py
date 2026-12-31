@@ -11,6 +11,7 @@ import asyncio
 import base64
 import binascii
 import json
+import subprocess
 from functools import lru_cache
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from fastapi import Request
 from jsonschema import Draft202012Validator
 from referencing import Registry
 
+from game_platform import game_builder_javascript
 from game_platform.request_limits import acquire_game_validation
 
 SCHEMA_PATH = Path(__file__).with_name("schemas") / "declarative-ui.schema.json"
@@ -28,6 +30,7 @@ MAX_MESSAGE_BYTES = 900_000
 MAX_RESULT_BYTES = 256_000
 TIME_LIMIT_SECONDS = 0.05
 MEMORY_LIMIT_BYTES = 16 * 1024 * 1024
+STACK_LIMIT_BYTES = 256 * 1024
 EXAMPLE_IDS = ("tictactoe",)
 EXAMPLE_DIRECTORY = Path(__file__).with_name("games") / "declarative"
 
@@ -440,7 +443,7 @@ class DeclarativeLogic:
         context = quickjs.Context()
         context.set_memory_limit(MEMORY_LIMIT_BYTES)
         context.set_time_limit(TIME_LIMIT_SECONDS)
-        context.set_max_stack_size(256 * 1024)
+        context.set_max_stack_size(STACK_LIMIT_BYTES)
         return context
 
     def presentation_view(self, message):
@@ -476,17 +479,14 @@ class DeclarativeLogic:
             return None
         args = _encoded([move, message, local_state], MAX_MESSAGE_BYTES + 2 * MAX_RESULT_BYTES,
                         "UI planning input")
-        context = self._context()
         try:
-            context.eval("Math.random = function(){throw new Error('randomness is unavailable in presentation')}; Date = undefined;")
-            context.eval(source)
-            raw = context.eval(
-                "typeof planUiEvents === 'function' ? JSON.stringify(planUiEvents(...JSON.parse("
-                + json.dumps(args) + "))) : 'null'")
+            raw = game_builder_javascript.plan_events(
+                source, args, TIME_LIMIT_SECONDS, MEMORY_LIMIT_BYTES, STACK_LIMIT_BYTES,
+            )
             if not isinstance(raw, str) or len(raw.encode("utf-8")) > 8192:
                 raise DeclarativeUIError("planUiEvents must return null or up to 8192 UTF-8 bytes of events")
             path = json.loads(raw)
-        except (quickjs.JSException, ValueError, TypeError, RecursionError) as exc:
+        except (quickjs.JSException, ValueError, TypeError, RecursionError, OSError, subprocess.SubprocessError) as exc:
             if isinstance(exc, DeclarativeUIError):
                 raise
             raise DeclarativeUIError("planUiEvents failed or exceeded its execution limits") from exc

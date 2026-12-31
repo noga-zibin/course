@@ -5,12 +5,29 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import threading
 import time
 
 MAX_SOURCE_BYTES = 64 * 1024
 MAX_RESULT_BYTES = 64 * 1024
 MAX_BODY_BYTES = 6 * MAX_SOURCE_BYTES + 4096
 TIMEOUT_ERROR = "JavaScript evaluation exceeded its time limit."
+_planner_slots = threading.BoundedSemaphore(2)
+
+
+def _run_worker(payload, seconds, memory_bytes, stack_bytes, *flags):
+    # Drop the service identity before loading QuickJS. No service environment
+    # or game data on the command line.
+    sandbox = {}
+    if sys.platform == "linux" and os.geteuid() == 0:
+        sandbox = {"user": "nobody", "group": "nogroup", "extra_groups": []}
+    process = subprocess.run(
+        [sys.executable, "-I", "-B", str(Path(__file__).resolve()),
+         str(seconds), str(memory_bytes), str(stack_bytes), *flags],
+        input=payload, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=3, check=True,
+        env={} if sys.platform == "linux" else None, **sandbox,
+    )
+    return json.loads(process.stdout)
 
 
 def evaluate(source, profile):
@@ -22,31 +39,53 @@ def evaluate(source, profile):
         "ui": (declarative_ui.TIME_LIMIT_SECONDS, declarative_ui.MEMORY_LIMIT_BYTES),
     }[profile]
     try:
-        # The production service starts as root. Drop that identity before
-        # loading QuickJS and keep the service environment out of the worker.
-        sandbox = {}
-        if sys.platform == "linux" and os.geteuid() == 0:
-            sandbox = {"user": "nobody", "group": "nogroup", "extra_groups": []}
-        process = subprocess.run(
-            [sys.executable, "-I", "-B", str(Path(__file__).resolve()),
-             str(seconds), str(memory_bytes), str(game_logic.STACK_LIMIT_BYTES)],
-            input=source.encode("utf-8"), capture_output=True, timeout=3, check=True,
-            env={} if sys.platform == "linux" else None, **sandbox,
-        )
-        return json.loads(process.stdout)
+        return _run_worker(source.encode("utf-8"), seconds, memory_bytes, game_logic.STACK_LIMIT_BYTES)
     except subprocess.TimeoutExpired:
         return {"ok": False, "error": TIMEOUT_ERROR}
     except (OSError, subprocess.CalledProcessError, ValueError):
         return {"ok": False, "error": "The JavaScript worker could not complete the evaluation."}
 
 
-def evaluate_in_worker(source, seconds, memory_bytes, stack_bytes):
+def plan_events(source, args, seconds, memory_bytes, stack_bytes):
+    from game_platform import game_builder_worker
+
+    # Validators are already disposable and their audit hook forbids spawning.
+    # In the API, never retry a failed planner in the listener process.
+    if game_builder_worker.restricted:
+        return _plan_in_worker(source, args, seconds, memory_bytes, stack_bytes)
+    if not _planner_slots.acquire(blocking=False):
+        raise ValueError("UI planner busy")
+    try:
+        payload = json.dumps([source, args], ensure_ascii=False).encode("utf-8")
+        return _run_worker(payload, seconds, memory_bytes, stack_bytes, "--plan")
+    finally:
+        _planner_slots.release()
+
+
+def _plan_in_worker(source, args, seconds, memory_bytes, stack_bytes):
+    context = _context(seconds, memory_bytes, stack_bytes)
+    context.eval("Math.random = function(){throw new Error('randomness is unavailable in presentation')}; Date = undefined;")
+    context.eval(source)
+    raw = context.eval(
+        "typeof planUiEvents === 'function' ? JSON.stringify(planUiEvents(...JSON.parse("
+        + json.dumps(args) + "))) : 'null'")
+    return raw if isinstance(raw, str) and len(raw.encode("utf-8")) <= 8192 else None
+
+
+def _context(seconds, memory_bytes, stack_bytes):
     import quickjs
 
     context = quickjs.Context()
     context.set_memory_limit(memory_bytes)
     context.set_max_stack_size(stack_bytes)
     context.set_time_limit(seconds)
+    return context
+
+
+def evaluate_in_worker(source, seconds, memory_bytes, stack_bytes):
+    import quickjs
+
+    context = _context(seconds, memory_bytes, stack_bytes)
     stringify = context.eval("JSON.stringify.bind(JSON)")
     started = time.process_time()
     try:
@@ -84,5 +123,10 @@ if __name__ == "__main__":
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
     resource.setrlimit(resource.RLIMIT_CPU, (2, 2))
-    source = sys.stdin.buffer.read(MAX_SOURCE_BYTES).decode("utf-8")
-    print(evaluate_in_worker(source, float(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])))
+    limits = (float(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]))
+    if sys.argv[4:] == ["--plan"]:
+        source, args = json.load(sys.stdin.buffer)
+        print(json.dumps(_plan_in_worker(source, args, *limits)))
+    else:
+        source = sys.stdin.buffer.read(MAX_SOURCE_BYTES).decode("utf-8")
+        print(evaluate_in_worker(source, *limits))

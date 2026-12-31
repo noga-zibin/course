@@ -102,6 +102,9 @@ def test_build_check_worker_has_no_inherited_credentials_or_network(monkeypatch)
 import os, socket, resource
 from game_platform.game_builder_worker import restrict
 restrict(cpu_seconds=20)
+from game_platform.game_builder_javascript import plan_events
+source = "function planUiEvents(){return [{type:'tap', id:'target'}]}"
+assert plan_events(source, '[{}, {}, null]', 0.05, 16 * 1024**2, 256 * 1024) == '[{"type":"tap","id":"target"}]'
 assert 'TEST_SERVICE_TOKEN' not in os.environ
 assert os.geteuid() != 0
 assert resource.getrlimit(resource.RLIMIT_FSIZE) == (0, 0)

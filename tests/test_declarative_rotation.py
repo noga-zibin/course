@@ -1,7 +1,10 @@
 """Rotation in both directions, flipping and target placement previews."""
 
+import subprocess
+
 import pytest
 
+from game_platform import game_builder_javascript
 from game_platform.declarative_ui import (
     SCHEMA, DeclarativeLogic, DeclarativeUIError, validate_response,
 )
@@ -150,6 +153,27 @@ def test_publisher_cannot_play_hidden_pieces(event_type, hidden):
             scene_event(logic, message, frame, {"place": "place"}, budget=10)
     else:
         assert scene_event(logic, message, frame, {"place": "place"})["make_move"] == {"place": "place"}
+
+
+@pytest.mark.parametrize("error", [
+    subprocess.CalledProcessError(-11, "planner"), subprocess.TimeoutExpired("planner", 3),
+])
+def test_planner_failure_never_runs_the_hint_in_the_api(monkeypatch, error):
+    logic = DeclarativeLogic(spec(PLACING + "\nfunction planUiEvents(){return null;}"))
+
+    def fail(command, **kwargs):
+        assert command[-1] == "--plan"
+        assert kwargs["check"] and kwargs["timeout"] == 3
+        raise error
+
+    with monkeypatch.context() as worker:
+        worker.setattr(subprocess, "run", fail)
+        worker.setattr(game_builder_javascript, "_plan_in_worker", lambda *args: pytest.fail("in-process planner"))
+        for _ in range(3):
+            with pytest.raises(DeclarativeUIError, match="planUiEvents failed") as failure:
+                logic.plan_events({}, state_changed(), None)
+            assert failure.value.__cause__ is error
+    assert logic.plan_events({}, state_changed(), None) is None
 
 
 def test_authoring_plan_replays_real_actions_in_fresh_reducer_contexts():

@@ -3,6 +3,8 @@ import os
 from pathlib import Path
 import sys
 
+restricted = False
+
 
 def environment():
     # Keep the package import root, including an operator's temporary symlink.
@@ -13,6 +15,7 @@ def environment():
 
 def restrict(*, cpu_seconds):
     """Load trusted modules first, then shed privileges before reading any game data."""
+    global restricted
     if sys.platform != "linux":
         return
     import resource
@@ -42,3 +45,4 @@ def restrict(*, cpu_seconds):
             raise PermissionError("Unavailable in game checks")
 
     sys.addaudithook(deny_io)
+    restricted = True
