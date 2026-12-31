@@ -545,7 +545,9 @@ for(const locale of ['en','ar'])test(`menu header keeps controls readable with l
     await page.getByTestId('header-notifications').click();
     await expect(page.getByRole('heading',{name:translated('Notifications',locale),exact:true})).toBeVisible();
     await refreshed;
-    const alerts=page.getByRole('button',{name:title+'. '+body,exact:true});
+    const action=translated('Open match',locale);
+    const alerts=page.getByRole('button',{name:title+'. '+body+' '+action,exact:true});
+    await expect(alerts.first().getByText(action,{exact:true})).toBeVisible();
     await expect(alerts.first()).toBeInViewport({ratio:1});
     await expect(alerts.nth(1)).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath(`header-inbox-${locale}-${nextBalance}.png`)});
