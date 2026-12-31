@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import {stubDailyChallenge} from './daily-challenge';
 import path from 'node:path';
 import {test, expect, type APIRequestContext, type Page} from '@playwright/test';
-import {createGame, createUser, expectPaintedMarks, loginAs, chooseComputerDifficulty, showFully} from './helpers';
+import {createGame, createUser, expectCompactPuzzle, expectPaintedMarks, loginAs, chooseComputerDifficulty, showFully} from './helpers';
 
 const EVIDENCE = process.env.GAME_VOTES_EVIDENCE_DIR;
 // Optional extra viewport for screenshots (e.g. "844x390" for an iPhone held sideways).
@@ -51,8 +51,11 @@ test('rate a game after a match, edit the vote and see the public rating on its 
   const player = await createUser(request, phone ? 'Leo' : 'Maya');
   await loginAs(page, player);
   await page.clock.install();
+  // In the gallery the puzzle loads independently of the vote and play controls.
+  // Keep the same cover and preview layout across all three detail visits.
   await page.goto(`/portal#game=${gameId}`).then(() =>
-    expect(page.getByTestId('play-computer').getByRole('button', {name: 'Play against the computer', exact: true})).toBeEnabled());
+    expect(page.getByTestId('play-computer').getByRole('button', {name: 'Play against the computer', exact: true})).toBeEnabled())
+    .then(() => expectCompactPuzzle(page, '→', 'overview'));
 
   // Use a repeatable seat and practice seed for the rating journey.
   // The rules sandbox still plays the computer's moves.
@@ -118,7 +121,8 @@ test('rate a game after a match, edit the vote and see the public rating on its 
   // Change the vote on the game's details page: 👎 with a comment.
   const rating = page.getByTestId('game-rating');
   // Wait for this player's saved vote before capturing the returned detail.
-  await page.goto(`/portal#game=${gameId}`).then(() => expect(rating).toContainText('You rated this 👍'));
+  await page.goto(`/portal#game=${gameId}`).then(() => expect(rating).toContainText('You rated this 👍'))
+    .then(() => expectCompactPuzzle(page, '→', 'overview'));
   await shot(page, 'details-change', info.project.name);
   await rating.getByTestId('game-vote-change').click();
   await rating.getByTestId('game-vote-down').click();
@@ -176,7 +180,8 @@ test('rate a game after a match, edit the vote and see the public rating on its 
   }
   // Players now see the rating on the details page.
   const summary = page.getByTestId('game-rating-label');
-  await page.reload().then(() => expect(summary).toBeVisible());
+  await page.reload().then(() => expect(summary).toBeVisible())
+    .then(() => expectCompactPuzzle(page, '→', 'overview'));
   await expect(summary).toHaveText('40% 👍 · 5 ratings');
   await expect(summary).toBeInViewport({ratio: 1});
   await page.screenshot({path: info.outputPath('public-game-rating.png')});
