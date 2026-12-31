@@ -359,6 +359,7 @@ SPEED_TURN_SECONDS: Final = (60, 180, 600)
 # a playerLeft may price its payout with ctx.estimateWinChance, whose
 # Monte-Carlo walks take about a second.
 PLAYER_LEFT_TIME_LIMIT_SECONDS: Final = 2.0
+HARD_MOVE_BUDGET_MS: Final = 4000
 
 # How many failed random-walk test seeds are kept per game and replayed
 # first on the next test run (regression seeds, Phase 5).
@@ -5115,12 +5116,19 @@ class GamePlatform:
         function: str,
         *args: Any,
         time_limit_seconds: float | None = None,
+        move_hint: bool = False,
     ) -> Any:
         """Runs one game function; records bug-level failures on the game
         version and raises a PlatformError for them. InvalidMove passes
         through: it is the player's fault, not a bug."""
         started = time.perf_counter()
-        invocation = {"ctx": self._game_ctx(match), "seed": self._logic_seed(match, function),
+        ctx = self._game_ctx(match)
+        if move_hint:
+            # Override only this decision, including when tournament bots play on Medium.
+            ctx.update(computer_difficulty="hard", computer_move_budget_ms=HARD_MOVE_BUDGET_MS,
+                       public_rules_state=game.public_rules_state)
+            time_limit_seconds = HARD_MOVE_BUDGET_MS / 1000
+        invocation = {"ctx": ctx, "seed": self._logic_seed(match, function),
                       "now": self._clock(), "time_limit_seconds": time_limit_seconds}
         try:
             result = self._logic_for(game).call(
@@ -6235,19 +6243,43 @@ class GamePlatform:
             game = self._store.get_game_version(match.game_id, match.game_version)
             if game is None or not game.server_code:
                 raise ConflictError("the match's game has no server code")
+            if not self._has_logic_function(game, match, "computerMove"):
+                return None
+            choice = self._call_logic(
+                game, match, "computerMove", match.state, match.player_id_of(seat), move_hint=True,
+            )
+            if choice is None:
+                return None
             view = self.view_state(match, caller_id)
             options = view.get("legal_moves", view.get("legal")) if isinstance(view, dict) else None
-            if not isinstance(options, list) or not options:
-                # Some projections offer actions only through the board UI.
+            if isinstance(options, list) and options:
+                from game_platform.game_traces import canonical_json
+
+                target = canonical_json(choice)
+                return next((option for option in options if canonical_json(option) == target), None)
+
+            # Older private games expose actions only through their UI. Verify the
+            # exact suggestion against this player's view before returning anything.
+            spec = (game.import_package or {}).get("declarative_ui")
+            if view is None or not isinstance(spec, dict):
                 return None
-            # Never expose raw bot output, the rules state, or the result of a
-            # future draw. Older games may use a different move representation.
-            if len(options) > 1 and self._has_logic_function(game, match, "computerMove"):
-                choice = self._call_logic(game, match, "computerMove", match.state, match.player_id_of(seat))
-                for option in options:
-                    if option == choice:
-                        return option
-            return options[0]
+            message = self._board_message(match, view, seat.player_index)
+            message["strings"] = spec.get("strings", {})
+
+        from game_platform.declarative_ui import DeclarativeLogic
+        from game_platform.game_ui_actions import replay_actions, scene_event
+
+        try:
+            ui = DeclarativeLogic(spec)
+            frame = ui.reduce(message)
+            path = scene_event(ui, message, frame, choice, budget=64, depth=5, return_path=True)
+            # Free-form values supplied by the bot cannot prove the action
+            # was visible. Only replay gestures on already offered elements.
+            if any(event["type"] not in ("tap", "drop", "flip") for event in path):
+                return None
+            return replay_actions(ui, message, frame, choice, path)["make_move"]
+        except (KeyError, TypeError, ValueError):
+            return None
 
     def make_move(
         self,
@@ -6578,16 +6610,17 @@ class GamePlatform:
                 f"{match.status}-{match.updated_at.timestamp():.6f}")
 
     def spectator_board_message(self, match: Match) -> dict[str, Any] | None:
+        view = self.view_state(match, None)
+        return None if view is None else self._board_message(match, view, None)
+
+    def _board_message(self, match: Match, view: JsonValue, actor: int | None) -> dict[str, Any]:
         from game_platform.move_history import last_move_player_index
 
-        view = self.view_state(match, None)
-        if view is None:
-            return None
         ctx = self._game_ctx(match)
         turns = None if match.turn_of_player_indices is None else sorted(match.turn_of_player_indices)
         return {
             "type": "state_changed", "view": view, "state": view, "status": match.status,
-            "my_player_index": None, "acting_for_player_index": None,
+            "my_player_index": actor, "acting_for_player_index": actor,
             "turn_of_player_indices": turns, "turn_of_player_index": turns[0] if turns else None,
             "end_reason": match.end_reason, "move_count": ctx["move_count"],
             "last_move_player_index": last_move_player_index(match.moves),

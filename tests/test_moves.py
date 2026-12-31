@@ -34,6 +34,8 @@ def test_hint_only_suggests_a_visible_move_for_the_current_player(api: Api) -> N
         "viewFor(state, playerId, ctx) { return state; }",
         "viewFor(state, playerId, ctx) { return {legal_moves:[{turn_indices:[1]}, {turn_indices:[0]}]}; }",
     ).replace("return { state: state, turn_indices: [0] };",
+              "if(ctx.computer_difficulty !== 'hard' || ctx.computer_move_budget_ms !== 4000) "
+              "return {turn_indices:[1]};"
               "return ctx.move_count === 0 ? {turn_indices:[0]} : {state:state, turn_indices:[0]};")
     game = api.create_game({
         "name": "Private projection", "allowed_player_counts": [2, 3],
@@ -47,9 +49,34 @@ def test_hint_only_suggests_a_visible_move_for_the_current_player(api: Api) -> N
     assert api.ok("GET", f"/matches/{match_id}", as_user=alice)["move_count"] == 0
     api.move(match_id, as_user=alice, next_turn=1, state={"secret": "hidden"})
     assert api.request("POST", path + "0", as_user=bob).status_code == 409
-    # The raw bot response includes the rules state. Only a visible choice can be returned.
-    assert api.ok("POST", path + "1", as_user=bob) == {"move": {"turn_indices": [1]}}
+    # The raw bot response includes hidden state. Don't leak it or substitute a weaker choice.
+    assert api.ok("POST", path + "1", as_user=bob) == {"move": None}
     assert api.ok("GET", f"/matches/{match_id}", as_user=bob)["move_count"] == 1
+
+
+def test_private_hint_matches_the_hard_choice_to_an_offered_button(api: Api) -> None:
+    from game_platform.tests.helpers import ECHO_SERVER_CODE, TEST_DECLARATIVE_UI
+
+    alice, bob = api.new_user("alice"), api.new_user("bob")
+    code = ECHO_SERVER_CODE.replace(
+        "return { state: state, turn_indices: [0] };",
+        "return {turn_indices:[ctx.computer_difficulty === 'hard' ? 1 : 0]};",
+    )
+    ui = {**TEST_DECLARATIVE_UI, "ui_code": """
+        const gameUI = {reduce(input) {
+            const scene = {controls:[{id:'stay',kind:'button',label:'Stay'},
+                                    {id:'pass',kind:'button',label:'Pass'}]};
+            if (!input.event) return {scene};
+            return {scene,make_move:{turn_indices:[input.event.id==='pass'?1:0]}};
+        }};
+    """}
+    game = api.create_game({
+        "name": "Button choices", "allowed_player_counts": [2, 3],
+        "code": "<div></div>", "server_code": code, "declarative_ui": ui,
+    }, alice)
+    match_id = api.new_match(owner=alice, game_id=game["id"], joiners=[bob], start=True)
+    path = f"/matches/{match_id}/hint?expected_move_count=0"
+    assert api.ok("POST", path, as_user=alice) == {"move": {"turn_indices": [1]}}
 
 
 def test_any_player_in_the_turn_set_may_move(api: Api) -> None:
@@ -59,7 +86,7 @@ def test_any_player_in_the_turn_set_may_move(api: Api) -> None:
         owner=alice, game_id=game_id, joiners=[bob, carol], start=True
     )
 
-    # A game without an explicit list of choices leaves the hint to its UI.
+    # Neither a list nor a board action verifies the proposed move.
     assert api.ok("POST", f"/matches/{match_id}/hint?expected_move_count=0", as_user=alice) == {"move": None}
 
     # Alice gives the turn to both bob and carol.

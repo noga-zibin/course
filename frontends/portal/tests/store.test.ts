@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { PortalStore, type Match } from '../src/core';
-import { hintActionSource, localFeedbackSource, presentationSource, rulesSource } from '../src/game/runtimeSource';
+import { hintLabelSource, localFeedbackSource, presentationSource, rulesSource } from '../src/game/runtimeSource';
 import { AccountRepository } from '../src/core/repository';
 import { redactedArchive } from '../src/core/redaction';
 import { setLocale, localizeGame, gameTexts, getDirection, t } from '../src/platform/i18n';
@@ -1137,11 +1137,58 @@ test('public bundled rules support continuous pass-and-play, win, restart and re
     await assert.rejects(restarted.actions.submitMove({ cell: 8 }), /live board/);
   } finally { restore(); }
 });
+function checkHintDifficulty(): ReturnType<typeof testRuntime> {
+  const execute=testRuntime();
+  return async (...args)=>{
+    const [,name,inputs,context,,,timeout]=args;
+    const ctx=context as {players:{id:string;kind:string}[];computer_difficulty?:string;computer_move_budget_ms?:number};
+    if(name==='computerMove' && ctx.players.find(player=>player.id===inputs[1])?.kind==='human'){
+      assert.equal(ctx.computer_difficulty,'hard');
+      assert.equal(ctx.computer_move_budget_ms,4000);
+      assert.equal(timeout,4000);
+    }
+    return execute(...args);
+  };
+}
+
+for(const [difficulty,budget] of [['easy',1000],['medium',2000],['hard',4000]] as const){
+  test(`a Hard hint leaves the ${difficulty} opponent and preview rules unchanged`,async()=>{
+    browserStorage();
+    const restore=mockedFetch();
+    try{
+      const execute=checkHintDifficulty(),decisions:string[]=[];
+      const store=new PortalStore(async(...args)=>{
+        const [,name,inputs,context,,,timeout]=args;
+        const ctx=context as {players:{id:string;kind:string}[];computer_difficulty:string};
+        if(name==='computerMove'){
+          const actor=ctx.players.find(player=>player.id===inputs[1])!;
+          decisions.push(actor.kind);
+          if(actor.kind==='computer'){
+            assert.equal(ctx.computer_difficulty,difficulty);
+            assert.equal(timeout,budget);
+          }
+        }else{
+          assert.equal(ctx.computer_difficulty,difficulty);
+          assert.equal(timeout,undefined);
+        }
+        return execute(...args);
+      });
+      await store.bootstrap('https://local.test',true);
+      await store.actions.startPractice('bundled-tictactoe',{humanSeat:0,computerDifficulty:difficulty});
+      const hint=await store.actions.suggestMove();
+      assert.equal(hint.message.view.board[4],0);
+      await hint.accept();
+      assert.deepEqual(decisions,['human','computer']);
+      assert.equal(store.getSnapshot().selectedMatch!.computer_difficulty,difficulty);
+    }finally{restore();}
+  });
+}
+
 test('a suggestion previews one human move without saving or advancing the computer', async () => {
   for(const computers of [0,1]){
     browserStorage(true);const restore=mockedFetch();
     try {
-      const store=new PortalStore(testRuntime());
+      const store=new PortalStore(checkHintDifficulty());
       await store.bootstrap('https://local.test');
       await store.actions.startPractice('bundled-tictactoe',{humans:2-computers,computers});
       const before=JSON.stringify(store.getSnapshot().selectedMatch);
@@ -1169,10 +1216,9 @@ test('online hints show an offered action without forecasting a random draw',asy
     if(input.event)return {scene:{},make_move:{draw:true}};
     return {scene:{controls:[{id:'help',local_only:true,label:'Help'},{id:'draw',label:'Draw a card'}]}};
   }};`;
-  for(const move of [undefined,{draw:true}]){
-    assert.deepEqual(JSON.parse(vm.runInNewContext(hintActionSource(code,{},move),{},{timeout:1000})),
-      {move:{draw:true},label:'Draw a card'});
-  }
+  const label=(move:{draw:boolean})=>JSON.parse(vm.runInNewContext(hintLabelSource(code,{},move),{},{timeout:1000}));
+  assert.equal(label({draw:true}),'Draw a card');
+  assert.equal(label({draw:false}),null);
 });
 
 for(const mode of ['multiplayer','community','tournament','private']){
@@ -1187,13 +1233,13 @@ for(const mode of ['multiplayer','community','tournament','private']){
       tournament_id:mode==='tournament'?'round':undefined,created_at:'2026-12-01T00:00:00Z',
       turn_of_player_indices:[1],move_count:1,state:{board,turn:1,turns:1,over:false,winner:-1,
         ...(projected?{legal:[{cell:2},{cell:6}]}:{})}};
-    let current=match;
+    let current=match,allowHint=false;
     const posts:any[]=[];
     const restore=mockedFetch((url,init)=>{
       if(url.pathname==='/matches/shared')return current;
       if(url.pathname==='/matches/shared/hint'){
         assert.equal(url.searchParams.get('expected_move_count'),'1');
-        return {move:{cell:6}};
+        return {move:allowHint?{cell:6}:null};
       }
       if(url.pathname==='/matches/shared/moves'&&init.method==='POST'){
         const body=JSON.parse(init.body as string);
@@ -1204,10 +1250,14 @@ for(const mode of ['multiplayer','community','tournament','private']){
       }
     });
     try{
-      const store=new PortalStore(testRuntime(),undefined,undefined,undefined,async(code,state,move)=>
-        JSON.parse(vm.runInNewContext(hintActionSource(code,state,move),{},{timeout:1000})));
+      const store=new PortalStore(checkHintDifficulty(),undefined,undefined,undefined,async(code,state,move)=>
+        JSON.parse(vm.runInNewContext(hintLabelSource(code,state,move),{},{timeout:1000})));
       await store.bootstrap('https://local.test');
       await store.actions.selectMatch(match.id);
+      if(projected){
+        await assert.rejects(store.actions.suggestMove(),/No hint/);
+        allowHint=true;
+      }
       const hint=await store.actions.suggestMove();
       const cell=projected?6:hint.message.view.board.indexOf(1);
       assert.ok(cell>0);
@@ -1252,7 +1302,7 @@ test('Daily Challenge practice sizes its roster from the fresh rules after a pin
 test('ranked Daily Challenge allows hints and the computer still replies to confirmed moves', async () => {
   browserStorage(true);const restore=mockedFetch();
   try {
-    const store=new PortalStore(testRuntime());
+    const store=new PortalStore(checkHintDifficulty());
     await store.bootstrap('https://local.test');
     await store.actions.startPractice('bundled-tictactoe',{dailySeed:{date:'2026-12-18',ranked:true}});
     const hint=await store.actions.suggestMove();

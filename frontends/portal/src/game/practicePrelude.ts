@@ -406,7 +406,8 @@ function __invoke(name, inputJson, seed, frozenMillis) {
     const args = input.args;
     args.push(ctx);
     let result = fn.apply(game, args);
-    if (isComputerTurn && ctx.computer_difficulty === "hard" && ctx.public_rules_state === true &&
+    // Hints run the same Hard strategy for the acting human seat.
+    if (name === "computerMove" && ctx.computer_difficulty === "hard" && ctx.public_rules_state === true &&
         game.usesComputerDifficulty !== true) {
       result = __hardComputerMove(args[0], args[1], ctx, result);
     }

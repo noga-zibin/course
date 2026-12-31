@@ -178,7 +178,7 @@ const LOCAL_PROJECTION_FEEDBACK_DEADLINE_MS = 300;
 export class PortalStore {
   constructor(private rulesExecutor: (game: { server_code: string; game_schemas?: unknown }, name: string, args: unknown[], ctx: unknown, seed: number | string, now: number, timeoutMs?: number) => Promise<any> = async (...args) => (await import('../game/runtime')).executeGame(...args), private loginBrowser: (baseUrl: string, attribution?: MatchAttribution) => Promise<any> = browserLogin, private writeCurrentAccount: (id: string, base?: string) => Promise<void> = saveCurrentAccount,
     private projectionFeedbackExecutor: (code: string, input: LocalFeedbackInput) => Promise<unknown> = async (...args) => (await import('../game/runtime')).runLocalProjectionFeedback(...args),
-    private hintActionExecutor: typeof import('../game/runtime').hintAction = async (...args) => (await import('../game/runtime')).hintAction(...args)) {}
+    private hintLabelExecutor: typeof import('../game/runtime').hintLabel = async (...args) => (await import('../game/runtime')).hintLabel(...args)) {}
   private state = initial();
   private listeners = new Set<() => void>();
   private data = emptyAccountData();
@@ -2750,16 +2750,15 @@ export class PortalStore {
     await this.repository.mutate(this.identity(), data => { data.archives.push({ id, ...(data.local[id] ? {match:data.local[id]} : {}), moves: data.queues[id] || [], conflict: data.conflicts[id], savedAt: new Date().toISOString() }); delete data.queues[id]; delete data.conflicts[id]; if (data.local[id] && remote.single_player_state) delete data.local[id]; data.responses[`/matches/${id}`] = remote; hydrateSinglePlayer(data,remote); });
     guard(); await this.reloadData();
   }
-  private async callGame(game: Game, name: string, args: any[], match: Match, computerTurn = false): Promise<any> {
+  private async callGame(game: Game, name: string, args: any[], match: Match, difficulty = match.computer_difficulty): Promise<any> {
     if (!game.server_code) throw new Error('Download the game rules before playing locally');
-    const difficulty = match.computer_difficulty;
     const budget = difficulty && COMPUTER_MOVE_BUDGET_MS[difficulty];
     return this.rulesExecutor({ server_code: game.server_code, game_schemas: game.game_schemas }, name, args, {
       players: match.players.map(p => ({id: p.id, kind: p.kind, active: p.active !== false,
         display_name: p.name || `Player ${p.player_index + 1}`, picture_url: '', max_loss: match.max_loss ?? 0})),
       pot: match.token_pot ?? 0, move_count: match.move_count,
       ...(difficulty && budget ? {computer_difficulty: difficulty, computer_move_budget_ms: budget, public_rules_state: usesPublicRulesState(game)} : {}),
-    }, ((match.practiceSeed ?? 0) + match.move_count) >>> 0, Date.parse(match.created_at), computerTurn ? budget : undefined);
+    }, ((match.practiceSeed ?? 0) + match.move_count) >>> 0, Date.parse(match.created_at), name === 'computerMove' ? budget : undefined);
   }
   private async practiceResult(game: Game, match: LocalMatch, result: any, record = true, actor: number | null = null) {
     const ids = match.players.map(p => p.id);
@@ -2783,7 +2782,7 @@ export class PortalStore {
     for (let count = 0; match.status === 'ongoing'; count++) {
       const computer = match.turn_of_player_indices?.map(i => match.players[i]).find(p => p.kind === 'computer'); if (!computer) return;
       if (count >= LOCAL_COMPUTER_MOVE_LIMIT) throw new Error('Local game exceeded the computer move limit. The last saved board is unchanged.');
-      const move = await this.callGame(game, 'computerMove', [match.logicState, computer.id], match, true);
+      const move = await this.callGame(game, 'computerMove', [match.logicState, computer.id], match);
       try {
         await this.practiceResult(game, match, await this.callGame(game, 'applyMove', [match.logicState, computer.id, move], match), true, computer.player_index);
       } catch (error) {
@@ -3163,7 +3162,7 @@ export class PortalStore {
     const state=local?local.logicState:match.state;
     let move:JSONValue|undefined;
     if(local || usesPublicRulesState(game)){
-      move=await this.callGame(game,'computerMove',[state,playerId],board);
+      move=await this.callGame(game,'computerMove',[state,playerId],board,'hard');
       check();
       const result=await this.callGame(game,local?'applyMove':'previewMove',[state,playerId,move],board);
       check();
@@ -3182,23 +3181,19 @@ export class PortalStore {
         };
       }
     }else{
+      // Only the server has the rules state needed to choose a private move.
+      if(!this.state.network)throw new Error(copyText('Connect to the internet to get a hint.'));
+      const reply=await this.request('POST',`/matches/${encodeURIComponent(match.id)}/hint?expected_move_count=${match.move_count}`);
+      check();
       const options=state?.legal_moves??state?.legal;
-      if(Array.isArray(options)&&options.length){
-        move=options[0];
-        if(options.length>1 && this.state.network){
-          const reply=await this.request('POST',`/matches/${encodeURIComponent(match.id)}/hint?expected_move_count=${match.move_count}`);
-          check();
-          move=options.find(option=>equal(option,reply.move))??move;
-        }
-      }
+      move=Array.isArray(options)&&options.length?options.find(option=>equal(option,reply.move)):reply.move;
     }
-    // A private projection cannot be passed to applyMove. Show the action
-    // itself, as we also do for public moves whose result depends on chance.
-    const action=await this.hintActionExecutor(game.declarative_ui.ui_code,message,move)
-      .catch(error=>{if(move===undefined)throw error;return null;});
+    if(move==null)throw new Error(copyText('No hint is available for this turn.'));
+    // Find the label for this exact move. Never substitute another action
+    // if the reducer cannot describe the computer's choice.
+    const label=await this.hintLabelExecutor(game.declarative_ui.ui_code,message,move).catch(()=>null);
     check();
-    if(!action && move===undefined)throw new Error(copyText('No moves available'));
-    return {message:null,label:action?.label??moveLabel(move),accept:accept(move??action?.move)};
+    return {message:null,label:label??moveLabel(move),accept:accept(move)};
   }
   private async projectPracticeFeedback(game: Game, original: LocalMatch, next: LocalMatch, actor: number, move: unknown,
       isCurrent: () => boolean) {

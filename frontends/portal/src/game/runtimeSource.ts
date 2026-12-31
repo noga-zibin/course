@@ -58,9 +58,9 @@ export function decodeResult(result: string): PresentationResult {
 }
 
 // Find the player's own labels for a move without rendering a future draw or
-// another seat's hand. Older private games only offer moves through UI events.
-// Keep the bounded search inside one isolated VM, away from the live reducer.
-export function hintActionSource(code: string, message: unknown, suggested?: Json): string {
+// another seat's hand. Keep the bounded search inside one isolated VM,
+// away from the live reducer.
+export function hintLabelSource(code: string, message: unknown, suggested: Json): string {
   if (code.length > 200_000) throw new Error('Presentation source exceeds its size limit');
   return `Math.random=()=>{throw new Error('Presentation cannot use randomness')};Date=undefined;
 ${code}
@@ -94,7 +94,7 @@ ${code}
       const next=gameUI.reduce({type:'ui_event',event,state_changed:state},JSON.parse(current||'null'));
       const path=[...steps,label];
       if(next.make_move!=null){
-        if(goal===undefined||goal===key(next.make_move))return JSON.stringify({move:next.make_move,label:path.join(' → ')});
+        if(goal===key(next.make_move))return JSON.stringify(path.join(' → '));
       }else if(path.length<5)queue.push({frame:next,steps:path});
     }
   }

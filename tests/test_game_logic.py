@@ -71,6 +71,18 @@ def _ctx(**overrides):
     return ctx
 
 
+def test_shared_hard_strategy_checks_winning_moves_for_a_human_hint():
+    logic = GameLogic(COUNTER_GAME.replace(
+        "if (over) result.payouts",
+        "if (over) result.outcome = {kind:'win',winner_ids:[playerId]}; if (over) result.payouts",
+    ))
+    position = {"count": 8, "legal_moves": [{"add": 1}, {"add": 2}]}
+    ctx = _ctx(computer_difficulty="hard", public_rules_state=True)
+    assert logic.call("computerMove", position, "u1", ctx=ctx) == {"add": 2}
+    ctx["public_rules_state"] = False
+    assert logic.call("computerMove", position, "u1", ctx=ctx) == {"add": 1}
+
+
 def test_new_match_returns_state_and_turn():
     logic = GameLogic(COUNTER_GAME)
     result = logic.call("newMatch", ctx=_ctx(), seed=7)
