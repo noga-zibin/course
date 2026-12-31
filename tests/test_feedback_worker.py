@@ -1664,15 +1664,18 @@ def test_audit_rechecks_build_retry_without_losing_delegated_verification(
                                           "build_publication": {"game_id": "board", "version": 7}}
 
 
-def test_website_verification_uses_platform_session(worker, tmp_path, monkeypatch):
+@pytest.mark.parametrize("trusted", [False, True])
+def test_website_verification_uses_platform_session(worker, tmp_path, monkeypatch, trusted):
     invoke = Mock(return_value={"state": "verified"})
     monkeypatch.setattr(worker.agent, "invoke", invoke)
     row = {"id": "a" * 32, "reporter_user_id": "user", "updated_at": "v1"}
     api = Mock(local_origin="http://127.0.0.1:8003")
     api.request.return_value = {"token": "token", "state": "pending_verification"}
     worker.conversation_turn(tmp_path, "Review.", None, row,
-                             {"source": "followup", "run": "job", "error": None}, api, False)
+                             {"source": "followup", "run": "job", "error": None}, api, False,
+                             allow_delegation=trusted)
     assert api.request.call_args_list[0].args[0].endswith("/agent-model?version=v1&verification=true")
     prompt = invoke.call_args.args[1]
     assert "check only the live BuildPlay website" in prompt
     assert "Skip TestFlight" in prompt and "two hours" in prompt
+    assert prompt.count(worker.CLOSURE_ASSESSMENT_INSTRUCTIONS) == int(trusted)

@@ -710,6 +710,8 @@ def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, imag
                             security_review=security_review)
     if allow_delegation and not security_review:
         contract = agent.TRUSTED_REPORT
+        if job["source"] == "followup" and not job["error"]:
+            prompt += "\n\n" + CLOSURE_ASSESSMENT_INSTRUCTIONS
     path = repo.parent / "public-analysis.txt"
     if live_updates:
         prompt += agent.agent_text("feedback/initial", path=path)
