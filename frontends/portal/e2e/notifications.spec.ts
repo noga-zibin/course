@@ -259,6 +259,9 @@ test('a group chat notification opens over its latest ongoing match',async({page
   await stubAccountCatalog(page.context());
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await selectDrawerItem(page,'notifications');
+  const chatNotice=page.getByTestId('notification-'+active.id);
+  await expect(chatNotice.getByText('Open conversation',{exact:true})).toBeVisible();
+  await expect(chatNotice).toHaveAccessibleName(/Open conversation$/);
   const bar=page.getByTestId('chat-bar');
   const conversation=bar.getByRole('button',{name:title,exact:true});
   const transcript=page.getByTestId('chat-transcript');

@@ -466,6 +466,8 @@ test('five entrants play a three-day Tic-tac-toe tournament and receive prizes',
     expect(await Promise.all(accounts.map(account=>balance(account.display_name)))).toEqual(after);
 
     const prize=await showNotification(winner,/won .* tournament and received 1500 tokens/);
+    await expect(prize.getByText('Go to tournament',{exact:true})).toBeVisible();
+    await expect(prize).toHaveAccessibleName(/Go to tournament$/);
     await capture(pageFor(winner),'prize-notification',prize);
     await showNotification(loser,/placed second .* tournament and received 150 tokens/);
     const standings=await showBracket(winner);

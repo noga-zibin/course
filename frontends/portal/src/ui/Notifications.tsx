@@ -5,7 +5,8 @@ import {chatReceipt,notificationTarget} from '../core/notifications';
 import {PresenceDot} from './Presence';
 import React, {useEffect, useState} from 'react';
 import {Platform, Pressable, Switch, View} from 'react-native';
-import {copyText,getDirection,playerText} from '../platform/i18n';
+import {copyText,getDirection,getLocale,playerText,t} from '../platform/i18n';
+import type {PlayerLink} from '../core/links';
 import type {InAppNotification} from '../core/types';
 import {Button, Card, Copy, Dialog, Empty, LoadingSpinner, Notice, Row, Title, colors, usePendingAction} from './components';
 import {useApp} from './context';
@@ -111,16 +112,32 @@ export function NotificationInbox({visible, onClose, onDismiss, onOpen, tourname
   </Dialog>;
 }
 
+// A tournament prize can open a chat, and a match check-in can open the bracket.
+function notificationAction(target:PlayerLink|null) {
+  if(!target)return '';
+  switch(target.kind){
+    case 'chat':
+    case 'friend': return copyText('Open conversation');
+    case 'feedback': return copyText('View conversation');
+    case 'tournament': return copyText('Go to tournament',{},getLocale()==='en'?undefined:
+      `${copyText('Open')} · ${t('notify.tournament_title',{},'Tournament')}`);
+    case 'match':
+    case 'rematch':
+    case 'invite': return copyText('Open match');
+    default: return copyText('Open');
+  }
+}
+
 export function NotificationItem({item,onOpen,tournaments}: {
   item:InAppNotification;onOpen:(notification:InAppNotification)=>Promise<void>;tournaments:PersonalTournaments['active'];
 }) {
   const {p}=useApp();
-  const sender=chatReceipt(item.url,p.baseUrl)?.sender;
+  const target=notificationTarget(item.url,p.baseUrl);
+  const sender=target?.kind==='chat'?chatReceipt(item.url,p.baseUrl)?.sender:undefined;
   const {pending:opening,perform}=usePendingAction();
   const [error,setError]=useState('');
-  const actionLabel=item.event==='match_over'?copyText('Open match'):'';
-  const target=item.event==='tournament'?notificationTarget(item.url,p.baseUrl):null;
-  const tournament=target?.kind==='tournament'&&target.edition?
+  const actionLabel=notificationAction(target);
+  const tournament=item.event==='tournament'&&target?.kind==='tournament'&&target.edition?
     tournaments.find(row=>row.id===target.edition):undefined;
   // Older notices use the edition's opening time. A player with a confirmed
   // bye has no match at that time.
