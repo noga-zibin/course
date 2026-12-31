@@ -841,9 +841,11 @@ class GameLogic:
                 context.set_time_limit(0.45)
                 walk = context.eval("""(function(input) {
                     const {ctx, seed, vary, script, preferBot, offset} = JSON.parse(input);
+                    let chance = false;
                     function call(name, args, value) {
                         const out = JSON.parse(__invoke(name, JSON.stringify({args, ctx}), value, 0));
                         if (!out.ok) throw new Error("probe failed");
+                        if (name === "newMatch" || name === "applyMove") chance ||= out.used_random;
                         return out.result;
                     }
                     const bot = typeof game.computerMove === "function";
@@ -888,6 +890,9 @@ class GameLogic:
                     const tail = [];
                     const steps = script ? script.length + (preferBot ? 64 : 0) : 512;
                     for (let i = 0; i < steps; i++) {
+                        // Long deterministic random walks often cycle. Switch
+                        // to the bot sooner, but let deals and rolls play out.
+                        if (!script && !preferBot && !chance && i >= 128) return "[]";
                         ctx.move_count = i;
                         const actor = current.turn[0];
                         const move = script && i < script.length ? script[i] :

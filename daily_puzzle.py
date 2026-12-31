@@ -95,10 +95,7 @@ def _worker():
     game_builder_worker.restrict(cpu_seconds=4)
     package, day, source = json.load(sys.stdin)
     game = _Package(**package)
-    steps = game.walkthrough.get("steps") if isinstance(game.walkthrough, dict) else None
-    # Avoid an expensive, usually unfinished random walk in long games.
-    order = (1, 0, 2) if isinstance(steps, list) and len(steps) >= 100 else (0, 1, 2)
-    for attempt in (order if source is None else (source,)):
+    for attempt in ((0, 1, 2) if source is None else (source,)):
         try:
             value = _generate(game, day, attempt)
         except (GameLogicError, InvalidMoveError, TypeError, ValueError, KeyError, IndexError):
