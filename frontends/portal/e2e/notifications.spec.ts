@@ -36,12 +36,25 @@ async function openWithRecentGame(page:Page){
   });
   await expect(cover).toBeInViewport({ratio:1});
 }
-async function openInboxEntry(page:Page,id:string,afterClick?:()=>Promise<void>){
+async function visibleInboxEntry(page:Page,id:string){
   const entry=page.getByTestId('notification-'+id);
   await entry.scrollIntoViewIfNeeded();
   await expect(entry).toBeVisible();
   await expect(entry).toBeInViewport({ratio:1});
+  return entry;
+}
+async function openInboxEntry(page:Page,id:string,afterClick?:()=>Promise<void>){
+  const entry=await visibleInboxEntry(page,id);
   await entry.click().then(afterClick);
+}
+async function openRematchEntry(page:Page,id:string,path:string){
+  const entry=await visibleInboxEntry(page,id);
+  // The previous result also links to a match. Check the new card by ID
+  // and capture its action before navigation replaces the inbox.
+  await expect(entry).toHaveAccessibleName(/ Open match$/);
+  await expect(entry.getByText('Open match',{exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path});
+  await entry.click();
 }
 test.beforeEach(async({baseURL})=>{if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Notification acceptance uses only a disposable loopback server.');});
 
@@ -459,7 +472,7 @@ test('a free rematch starts with both players and the opponent can open it from 
   await requester.close();
   const entry=(await inbox(request,bob)).items.find((item:any)=>item.event==='rematch_started');expect(entry).toBeTruthy();
   await loginAs(page,bob);await openWithRecentGame(page);await selectDrawerItem(page,'notifications');
-  await openInboxEntry(page,entry.id);
+  await openRematchEntry(page,entry.id,info.outputPath('free-rematch-notification.png'));
   await expect(page).toHaveURL(new RegExp(`/match/${next.invite_code}$`));
   await expect(page.getByTestId('game-stage')).toBeVisible();
   await expect(page.getByRole('heading',{name:'Notifications',exact:true})).toHaveCount(0);
@@ -499,7 +512,7 @@ test('opening a paid rematch request leaves the stake untouched until the oppone
   await expect(originalCard.getByRole('button',{name:'Open match',exact:true})).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('paid-rematch-original.png')});
   await selectDrawerItem(page,'notifications');
-  await openInboxEntry(page,entry.id);
+  await openRematchEntry(page,entry.id,info.outputPath('paid-rematch-notification.png'));
   await expect(page).toHaveURL(new RegExp(`/match/${next.invite_code}$`));
   await expect(page.getByRole('heading',{name:'Notifications',exact:true})).toHaveCount(0);
   await page.reload().then(()=>expect(page.getByRole('button',{name:'Accept rematch',exact:true})).toBeEnabled());
