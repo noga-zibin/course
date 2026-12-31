@@ -537,11 +537,20 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
     await expect(firstPlayer.getByTestId('history-hint')).toBeInViewport({ratio:1});
     await firstPlayer.screenshot({path:info.outputPath('match-menu-opening-turn.png')});
     await firstPlayer.getByTestId('history-hint').click();
-    await firstPlayer.getByTestId('hint-proceed').click();
-    await expect(firstPlayer.getByTestId('hint-proceed')).toHaveAccessibleName('Play');
-    await expectPaintedMarks(firstPlayer,1);
-    await firstPlayer.getByRole('button',{name:'Cancel',exact:true}).click();
-    await expectPaintedMarks(firstPlayer,0);
+    const proceed=firstPlayer.getByTestId('hint-proceed');
+    await expect(proceed).toHaveAccessibleName('Preview');
+    await expect(proceed).toBeInViewport({ratio:1});
+    await firstPlayer.screenshot({path:info.outputPath('match-menu-hint-prompt.png')});
+    // Keep the confirmed preview even when its single mark looks like a
+    // nearby board sample. Wait for both the control and the painted board.
+    await proceed.click().then(()=>expect(proceed).toHaveAccessibleName('Play'))
+      .then(()=>expectPaintedMarks(firstPlayer,1));
+    await expect(proceed).toBeInViewport({ratio:1});
+    await firstPlayer.screenshot({path:info.outputPath('match-menu-hint-preview.png')});
+    await firstPlayer.getByRole('button',{name:'Cancel',exact:true}).click()
+      .then(()=>expectPaintedMarks(firstPlayer,0));
+    await expect(proceed).toHaveCount(0);
+    await firstPlayer.screenshot({path:info.outputPath('match-menu-hint-cancelled.png')});
     if(!hostStarts){
       await guestPage.getByRole('button',{name:'Cell 1',exact:true}).click()
         .then(()=>Promise.all([expectPaintedMarks(guestPage,1),expectPaintedMarks(page,1)]));
