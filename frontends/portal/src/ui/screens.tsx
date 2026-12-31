@@ -43,11 +43,11 @@ const regularCard = {cover:132, padding:18, gap:12, actionGap:16, justifyContent
 const compactCard = {cover:108, padding:12, gap:6, actionGap:8, justifyContent:'space-between'} as const;
 type CardLayout = typeof regularCard | typeof compactCard;
 
-function GameCard({game, height, layout}: {game: Game; height: number; layout: CardLayout}) {
+function GameCard({game, width, height, layout}: {game: Game; width: number; height: number; layout: CardLayout}) {
   const {p,openGame,run} = useApp();
   const details = copyText('Game details');
   const showDetails = () => run(() => openGame(game.id,game.game_code));
-  return <Card style={[s.gameCard,{height,paddingVertical:layout.padding,gap:layout.actionGap}]}>
+  return <Card style={[s.gameCard,{width,height,paddingVertical:layout.padding,gap:layout.actionGap}]}>
     <Pressable android_ripple={{color:'#465572'}} accessibilityRole="link" accessibilityLabel={playerText(game.name)} onPress={showDetails}
       style={({pressed})=>({flex:1,gap:layout.gap,justifyContent:layout.justifyContent,opacity:pressed?.75:1})}>
       <GameCover uri={game.cover_url?new URL(game.cover_url,p.baseUrl).href:undefined} label={playerText(game.name)} height={layout.cover}/>
@@ -61,6 +61,7 @@ function GameCard({game, height, layout}: {game: Game; height: number; layout: C
 }
 
 const GAME_CARD_WIDTH = 265;
+const MIN_GAME_CARD_WIDTH = 240;
 const GAME_CARD_GAP = 14;
 // Reserve the same height before mounting and while ratings load. The button
 // uses 20 points of chrome plus one line, alongside two title and five metadata lines.
@@ -68,8 +69,6 @@ const gameCardHeight = (fontScale: number, layout: CardLayout) =>
   2 + 2 * layout.padding + layout.cover + 4 * layout.gap + layout.actionGap + 20
   + Math.ceil((20 + 2 * 26 + 5 * 20) * Math.max(1,fontScale));
 const CATALOG_COVER_RETRY_DELAYS = [2500, 5000, 10000];
-const gameCardLayout = (_: ArrayLike<Game> | null | undefined, index: number) =>
-  ({length: GAME_CARD_WIDTH, offset: index * (GAME_CARD_WIDTH + GAME_CARD_GAP), index});
 
 type GameRowKind = GameCarousel | 'savedGames';
 
@@ -122,6 +121,14 @@ function GameCarouselRow({kind, title, viewport, rowIndex}: {rowIndex: number; k
   }, [near, p.network, p.account?.id, p.actions, kind, savedGamesRow]);
   const games = kind === 'savedGames' ? p.savedGames
     : kind === 'recentGames' || kind === 'popularGames' ? p[kind] : p.categoryGames[kind] ?? [];
+  // Fit whole cards across each page of a web carousel. Keep the usual card
+  // size for short rows, single-card phone previews and unmeasured native lists.
+  const cardsPerPage = Math.max(1, Math.floor((rowWidth + GAME_CARD_GAP) / (MIN_GAME_CARD_WIDTH + GAME_CARD_GAP)));
+  const cardWidth = cardsPerPage > 1 && games.length >= cardsPerPage
+    ? (rowWidth + GAME_CARD_GAP) / cardsPerPage - GAME_CARD_GAP : GAME_CARD_WIDTH;
+  const cardStep = cardWidth + GAME_CARD_GAP;
+  const gameCardLayout = useCallback((_: ArrayLike<Game> | null | undefined, index: number) =>
+    ({length: cardWidth, offset: index * cardStep, index}), [cardWidth, cardStep]);
   const uris = useMemo(() => games.map(game => game.cover_url ? new URL(game.cover_url,p.baseUrl).href : null),
     [games,p.baseUrl]);
   useEffect(() => covers.row(kind, () => {
@@ -141,12 +148,11 @@ function GameCarouselRow({kind, title, viewport, rowIndex}: {rowIndex: number; k
     const left = horizontalOffset.current;
     // On the web, warm the next card in either direction and nearby rows.
     // Deep offscreen covers can wait for a scroll instead of competing with startup.
-    const coverStep = GAME_CARD_WIDTH + GAME_CARD_GAP;
     const nearViewport = viewport.intersectsCover(top + 56, screen.height, true);
     const tasks = uris.flatMap<CoverTask>((uri,index) => {
-      const x = index * coverStep;
-      const inView = visible && x < left + width && x + GAME_CARD_WIDTH > left;
-      const nearby = nearViewport && x < left + width + coverStep && x + GAME_CARD_WIDTH > left - coverStep;
+      const x = index * cardStep;
+      const inView = visible && x < left + width && x + cardWidth > left;
+      const nearby = nearViewport && x < left + width + cardStep && x + cardWidth > left - cardStep;
       return uri && (Platform.OS !== 'web' || nearby) ? [{key:uri, visible:inView,
         visibleRetryDelays:CATALOG_COVER_RETRY_DELAYS,
         load:(signal:AbortSignal) => covers.load(uri,signal,inView)}] : [];
@@ -158,7 +164,7 @@ function GameCarouselRow({kind, title, viewport, rowIndex}: {rowIndex: number; k
       load:() => p.actions.loadMoreGames(kind as GameCarousel)});
     return tasks;
   }), [covers,kind,savedGamesRow,p.actions,p.network,p.cursors,p.loading,p.account,rowIndex,screen.width,screen.height,
-    games.length,uris,viewport,cardHeight]);
+    games.length,uris,viewport,cardHeight,cardWidth,cardStep]);
   const loadMore = () => {if (near && p.cursors[kind]) void (savedGamesRow ? p.actions.loadMore('savedGames') : p.actions.loadMoreGames(kind as GameCarousel)).catch(()=>{});};
   const prefetch = useRef({loadMore, index: 0});
   const pageSize = p.presentation?.carouselPageSize ?? CAROUSEL_PAGE_SIZE;
@@ -169,13 +175,11 @@ function GameCarouselRow({kind, title, viewport, rowIndex}: {rowIndex: number; k
   }).current;
   const viewabilityConfig = useRef({itemVisiblePercentThreshold: 50}).current;
   const hidden = !games.length && (p.cursors[kind] !== undefined || !p.network);
-  const cardStep = GAME_CARD_WIDTH + GAME_CARD_GAP;
   const scrollLimit = games.length * cardStep - GAME_CARD_GAP - rowWidth;
   const showNavigation = Platform.OS === 'web' && revealed && rowWidth > 0 && scrollLimit > 2;
   const rtl = getDirection() === 'rtl';
   const stepPage = (direction: -1 | 1) => {
     const scroller: HTMLElement | undefined = list.current?.getScrollableNode();
-    const cardsPerPage = Math.max(1, Math.floor(rowWidth / cardStep));
     scroller?.scrollBy({left: cardsPerPage * cardStep * direction * (rtl ? -1 : 1), behavior: 'smooth'});
   };
   return <View ref={element} style={hidden ? {height:1,marginBottom:-23} : {gap:22}} onLayout={event=>{
@@ -204,7 +208,7 @@ function GameCarouselRow({kind, title, viewport, rowIndex}: {rowIndex: number; k
         covers.schedule();
       }}
       data={games} keyExtractor={game=>game.id}
-      renderItem={({item})=><GameCard game={item} height={cardHeight} layout={cardLayout}/>}
+      renderItem={({item})=><GameCard game={item} width={cardWidth} height={cardHeight} layout={cardLayout}/>}
       ItemSeparatorComponent={GameCardSeparator} getItemLayout={gameCardLayout}
       viewabilityConfig={viewabilityConfig} onViewableItemsChanged={onViewableItemsChanged}
       onEndReachedThreshold={0.35} onEndReached={loadMore}/>
@@ -862,4 +866,4 @@ export function LocalMatches() {
   </>;
 }
 
-const s=StyleSheet.create({eyebrow:{fontSize:12,letterSpacing:2,fontWeight:'700',color:colors.accent},grid:{flexDirection:'row',flexWrap:'wrap',gap:16},gameCard:{width:GAME_CARD_WIDTH,flexGrow:1,maxWidth:380,paddingHorizontal:18},gameCardTitle:{fontSize:21,lineHeight:26,fontWeight:'800',letterSpacing:-0.5},favoriteButton:{width:48,height:48,flexShrink:0,borderRadius:24,alignItems:'center',justifyContent:'center'},modeStack:{gap:18},modeRow:{flexDirection:'row',gap:18},modeCard:{flexGrow:1,flexBasis:0,minWidth:0,padding:16,gap:10},modeAction:{marginTop:'auto'}});
+const s=StyleSheet.create({eyebrow:{fontSize:12,letterSpacing:2,fontWeight:'700',color:colors.accent},grid:{flexDirection:'row',flexWrap:'wrap',gap:16},gameCard:{flexGrow:1,maxWidth:380,paddingHorizontal:18},gameCardTitle:{fontSize:21,lineHeight:26,fontWeight:'800',letterSpacing:-0.5},favoriteButton:{width:48,height:48,flexShrink:0,borderRadius:24,alignItems:'center',justifyContent:'center'},modeStack:{gap:18},modeRow:{flexDirection:'row',gap:18},modeCard:{flexGrow:1,flexBasis:0,minWidth:0,padding:16,gap:10},modeAction:{marginTop:'auto'}});

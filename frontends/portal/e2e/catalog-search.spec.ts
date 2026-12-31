@@ -655,6 +655,38 @@ test('phone catalog keeps recent game details in view below the agent prompt',as
   await page.screenshot({path:info.outputPath('phone-recent-return.png')});
 });
 
+test('tablet catalog pages show three complete recently played cards',async({page,request},info)=>{
+  await page.setViewportSize({width:820,height:1024});
+  await loginAs(page,await createUserWithFixedAvatar(request,uniqueName('Tablet carousel')));
+  await catalog(page);
+  const recent=games.slice(0,6).map(game=>({...game,
+    description:'Plan your route across the board and collect the most points to win.'}));
+  await page.route('**/users/me/recent-games',route=>route.fulfill({json:recent}));
+  await page.route('**/v2/users/me/saved-games?*',route=>route.fulfill({json:{items:[],next_cursor:null}}));
+  const row=page.getByTestId('recentGames');
+  const previous=page.getByTestId('catalog-previous-recentGames');
+  const next=page.getByTestId('catalog-next-recentGames');
+  const expectPage=async(start:number)=>{
+    for(const game of recent.slice(start,start+3)){
+      const link=row.getByRole('link',{name:game.name,exact:true});
+      await expect(link.getByText(game.description,{exact:true})).toBeInViewport({ratio:1});
+      await expect(row.getByRole('button',{name:'Game details: '+game.name,exact:true})).toBeInViewport({ratio:1});
+    }
+  };
+  await page.goto('/portal#games').then(()=>expectPage(0));
+  await expect(previous).toBeDisabled();
+  await expect(next).toBeEnabled();
+  await page.screenshot({path:info.outputPath('tablet-recent-first-page.png')});
+  await next.click().then(()=>expect.poll(()=>row.evaluate(el=>el.scrollWidth-el.clientWidth-el.scrollLeft)).toBe(0));
+  await expectPage(3);
+  await expect(next).toBeDisabled();
+  await expect(previous).toBeEnabled();
+  await page.screenshot({path:info.outputPath('tablet-recent-second-page.png')});
+  await previous.click().then(()=>expect.poll(()=>row.evaluate(el=>el.scrollLeft)).toBe(0));
+  await expectPage(0);
+  await expect(previous).toBeDisabled();
+});
+
 test('Daily Challenge loading keeps recently played actions in place on a tablet',async({page,request},info)=>{
   await page.setViewportSize({width:820,height:1024});
   await loginAs(page,await createUser(request,uniqueName('Recently played tablet')));
