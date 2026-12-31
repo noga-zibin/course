@@ -1535,26 +1535,33 @@ def test_platform_change_resumes_delegated_game_on_new_version(worker, tmp_path,
                                         body={"version": "v2", "approve_game": False, "delegate_game": True})
 
 
+@pytest.mark.parametrize(("phase", "tracked"), [
+    ("pending", None), ("pending_verification", "d" * 40), ("pending_verification", "e" * 40),
+])
 @pytest.mark.parametrize(("version", "delegator", "ready"), [
     ("v1", "trusted", True), ("v1", "trusted", False), ("stale", "trusted", True), ("v1", "other", True),
 ])
 def test_audit_rechecks_build_retry_without_losing_delegated_verification(
-        worker, tmp_path, monkeypatch, version, delegator, ready):
+        worker, tmp_path, monkeypatch, phase, tracked, version, delegator, ready):
     identifier = "b" * 32
     plan = "Open the published game and check that the help panel closes."
     row = {"id": identifier, "updated_at": "v1", "feedback_run": "previous", "status": "handling",
            "feedback_state": "pending", "reporter_user_id": "trusted", "resume_game": True,
            "platform_proposal": {"kind": "bug", "major": False, "summary": "Repair replay validation."}}
+    schedule = {"pending_delay": 7200, "retry_build": True}
+    if phase == "pending_verification":
+        row.update(feedback_state=phase, commit="d" * 40)
+        schedule = {"verification_delay": 7200, "verification_commit": tracked}
     with worker.queue.database(tmp_path) as db:
         worker.queue.enqueue(db, identifier, "follow:previous", "followup", {
-            "version": version, "pending_delay": 7200, "retry_build": True,
+            "version": version, **schedule,
             "delegated_by": delegator, "build_verification": plan,
         }, delay=3600)
         worker.queue.enqueue(db, identifier, "audit:previous", "audit", {"findings": "Recheck rollout."})
         audit = db.execute("SELECT * FROM jobs WHERE source='audit'").fetchone()
     api = Mock()
     api.get.return_value = row
-    updated = {**row, "updated_at": "v2", "feedback_run": audit["run"]}
+    updated = {**row, "updated_at": "v2", "feedback_run": audit["run"], "feedback_state": "pending", "commit": None}
     api.request.return_value = updated
     monkeypatch.setattr(worker.review, "BugAPI", lambda _: api)
     monkeypatch.setattr(worker.review, "authorizations", lambda *_: {})
@@ -1572,13 +1579,14 @@ def test_audit_rechecks_build_retry_without_losing_delegated_verification(
 
     review.assert_called_once()
     assert plan not in review.call_args.args[1]
+    assert ("correct the inherited verification phase" in review.call_args.args[1]) == (phase == "pending_verification")
     api.request.assert_called_once()
     assert api.request.call_args.args[0].endswith("/status")
     with worker.queue.database(tmp_path) as db:
         retry = db.execute("SELECT * FROM jobs WHERE event=?", ("follow:" + audit["run"],)).fetchone()
     evidence = json.loads(retry["input"])
     assert evidence.get("retry_build", False) is ready
-    if version == "stale" or delegator != "trusted":
+    if version == "stale" or delegator != "trusted" or tracked != row.get("commit"):
         assert "delegated_by" not in evidence and "build_verification" not in evidence
         return
     assert evidence["delegated_by"] == "trusted" and evidence["build_verification"] == plan

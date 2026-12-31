@@ -859,6 +859,13 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
                        "the remaining checks. Do not wait for a public endpoint to appear. "
                        "This routes the scheduled follow-up to Build without "
                        "claiming verification. Leave false while platform work or rollout remains.")
+            if tracking_verification and job["source"] == "audit":
+                prompt += (" This audit can correct the inherited verification phase. Compare what "
+                           "would change for a player using the same published game with and without "
+                           "the saved revision. If only validation or test observation changes, "
+                           "move to pending with an empty commit and explain the transition in "
+                           "the reply. A next_steps note alone cannot trigger isolated Build. "
+                           "Use ready_for_build_retry when the prerequisite is live and ready.")
         contactable = bool(row.get("reporter_user_id") and not row.get("automatic"))
         result = checked_result(conversation_turn(repo, prompt, None, row, job, api, False, security_review=True), contactable,
                                 current_state=row.get("feedback_state"), scheduled_followup=job["source"] == "followup")
@@ -1036,18 +1043,22 @@ def investigate(state, config, job, row, evidence, api):
     manual = bool(policy["preauthorized"] and row.get("reporter_user_id") and not row.get("automatic"))
     eligible = manual and not policy.get("authorization_pending") and not policy.get("authorization_declined")
     direct = eligible and not row.get("platform_proposal") and not row.get("game_approval")
-    if (eligible and row.get("feedback_state") == "pending" and row.get("platform_proposal")
+    if (eligible and row.get("feedback_state") in ("pending", "pending_verification")
+            and row.get("platform_proposal")
             and row.get("resume_game") and row.get("feedback_run") and job["source"] == "audit"):
-        # An audit can replace the pending retry. Recover its delegation and
-        # verification plan, but let the platform reviewer reassess readiness.
+        # An audit can also move a verification back to pending when it
+        # identifies a prerequisite. Preserve the matching handoff across
+        # that transition, but always reassess Build readiness.
         with queue.database(state) as db:
             scheduled = db.execute("""SELECT input FROM jobs WHERE report=? AND event=?
                 AND source='followup' AND finished IS NULL AND prepared IS NULL""",
                 (row["id"], "follow:" + row["feedback_run"])).fetchone()
         if scheduled:
             handoff = json.loads(scheduled["input"])
-            evidence = {**evidence, "version": handoff.get("version"), "delegated_by": handoff.get("delegated_by"),
-                        "build_verification": handoff.get("build_verification", "")}
+            if row["feedback_state"] == "pending" or (
+                    row.get("commit") and handoff.get("verification_commit") == row["commit"]):
+                evidence = {**evidence, "version": handoff.get("version"), "delegated_by": handoff.get("delegated_by"),
+                            "build_verification": handoff.get("build_verification", "")}
     # This is the worker's durable job input, never a client-supplied report field.
     delegated = bool(eligible and evidence.get("delegated_by") == row["reporter_user_id"]
                      and evidence.get("version") == row["updated_at"])
