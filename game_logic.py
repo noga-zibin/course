@@ -851,7 +851,8 @@ class GameLogic:
                     const random = typeof game.randomMove === "function";
                     function choose(i) {
                         if (!random) return "computerMove";
-                        if (!preferBot || !bot || i < 2 + seed % 7 || (i + offset) % 11 === 0)
+                        const opening = script ? script.length + 1 : 2 + seed % 7;
+                        if (!preferBot || !bot || i < opening || (i + offset) % 11 === 0)
                             return "randomMove";
                         return "computerMove";
                     }
@@ -884,11 +885,12 @@ class GameLogic:
                     }
                     let current = call("newMatch", [], seed);
                     const tail = [];
-                    for (let i = 0; i < (script ? script.length : 512); i++) {
+                    const steps = script ? script.length + (preferBot ? 64 : 0) : 512;
+                    for (let i = 0; i < steps; i++) {
                         ctx.move_count = i;
                         const actor = current.turn[0];
-                        const move = script ? script[i] :
-                            call(choose(i), [current.state, actor], (seed + 10000 + i) >>> 0);
+                        const move = script && i < script.length ? script[i] :
+                            call(choose(i), [current.state, actor], (seed + 10000 + i + (script ? offset * 512 : 0)) >>> 0);
                         tail.push({state: current.state, turn: current.turn, move, index: i});
                         if (tail.length > 32) tail.shift();
                         current = call("applyMove", [current.state, actor, move],

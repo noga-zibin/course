@@ -70,9 +70,12 @@ def _generate(game: Game, day: str, source: int) -> Puzzle | None:
     count = min(game.rules.allowed_player_counts)
     script = None
     vary = True
-    if source == 2:
-        # A bounded random walk may never finish a long race or a solo game.
-        walkthrough = (game.import_package or {}).get("walkthrough")
+    walkthrough = (game.import_package or {}).get("walkthrough")
+    # For long races, let the computer branch off a known late position.
+    # A full random walk may not even come close to a finish in 512 moves.
+    branch = (source == 1 and isinstance(walkthrough, dict)
+              and isinstance(walkthrough.get("steps"), list) and len(walkthrough["steps"]) >= 64)
+    if branch or source == 2:
         if not isinstance(walkthrough, dict):
             return None
         steps = walkthrough.get("steps")
@@ -84,6 +87,8 @@ def _generate(game: Game, day: str, source: int) -> Puzzle | None:
         script = [step["move"] for step in steps if isinstance(step, dict) and step.get("move") is not None]
         if not script:
             return None
+        if branch:
+            script = script[:max(0, len(script) - 8 - digest[5] % 16)]
         count = seats
         seed = opening_seed
         vary = bool(walkthrough.get("vary_seed"))
@@ -94,7 +99,7 @@ def _generate(game: Game, day: str, source: int) -> Puzzle | None:
                       game_id=game.id, game_version=game.version)
     # A fixed walkthrough has at most three viable starting turns. Rotate
     # through them on successive days instead of repeatedly drawing the same one.
-    offset = dt.date.fromisoformat(day).toordinal() if script else digest[4]
+    offset = dt.date.fromisoformat(day).toordinal() if source == 2 else digest[4]
     line = logic.puzzle_tail(ctx, seed, vary, script, prefer_bot=source == 1, offset=offset)
     if not line or len(line) > 32:
         return None
