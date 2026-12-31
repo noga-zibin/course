@@ -933,6 +933,11 @@ def test_platform_reviewer_gets_only_bounded_file_and_no_session(worker, tmp_pat
     assert "A game still needs to return to isolated Build" in call.call_args.args[1]
     review(proposal, resume_game=False)
     assert "A game still needs to return to isolated Build" not in call.call_args.args[1]
+    call.side_effect = lambda *a, **kw: dict(
+        worker.disposition("Ready to retry.", state="pending", next_steps="Exercise through Build."),
+        ready_for_build_retry=True)
+    assert "retry_build" not in review(proposal, resume_game=False)
+    assert review(proposal)["retry_build"] is True
 
 
 @pytest.mark.parametrize(("trusted", "snapshot_id", "expected"), [
@@ -1477,18 +1482,23 @@ def test_delegated_build_schedules_trusted_followup_without_repolling(
     api.request.assert_not_called()
 
 
-def test_verified_platform_change_resumes_delegated_game_on_new_version(worker, tmp_path, monkeypatch):
+@pytest.mark.parametrize("pending_retry", [False, True])
+def test_platform_change_resumes_delegated_game_on_new_version(worker, tmp_path, monkeypatch, pending_retry):
     identifier = "b" * 32
     with worker.queue.database(tmp_path) as db:
         worker.queue.enqueue(db, identifier, "original", "arrival", {"version": "v1"})
         job = dict(db.execute("SELECT * FROM jobs").fetchone())
     result = {**worker.disposition("Platform capability verified."), "state": "verified",
               "commit": "a" * 40, "resume_game": True}
+    if pending_retry:
+        result.update(state="pending", commit="", retry_build=True, next_steps="Exercise through Build.")
     job["prepared"] = json.dumps({"result": result, "expected": "v1", "status": "handling",
                                   "delegated_by": "trusted"})
     row = {"id": identifier, "updated_at": "v2", "feedback_run": job["run"], "status": "handled",
            "feedback_state": "verified", "reporter_user_id": "trusted", "resume_game": True,
            "platform_proposal": {"kind": "feature", "major": True, "summary": "Support reusable views."}}
+    if pending_retry:
+        row.update(status="handling", feedback_state="pending")
     api = Mock()
     api.get.return_value = row
     monkeypatch.setattr(worker.review, "BugAPI", lambda _: api)
@@ -1502,7 +1512,11 @@ def test_verified_platform_change_resumes_delegated_game_on_new_version(worker, 
         followup = dict(db.execute("SELECT * FROM jobs WHERE finished IS NULL").fetchone())
     assert followup["source"] == "followup"
     evidence = json.loads(followup["input"])
-    assert evidence == {"version": "v2", "delegated_by": "trusted"}
+    expected = {"version": "v2", "delegated_by": "trusted"}
+    if pending_retry:
+        expected["retry_build"] = True
+        worker.review.complete_authorization.assert_not_called()
+    assert evidence == expected
     api.request.return_value = {"stage": "running"}
     assert worker.investigate(tmp_path, {}, followup, row, evidence, api) is None
     api.request.assert_called_once_with("/admin/bug-reports/" + identifier + "/build", method="POST",

@@ -829,13 +829,18 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
         prompt += (" Report only the platform proposal outcome. Leave game_id empty and use the scope of the "
                    "platform work. The worker handles any applicable return to isolated Build.")
         prompt += "\n\n" + BUILD_PREREQUISITE_TRACKING_INSTRUCTIONS
+        prompt += " Default ready_for_build_retry to false."
         if resume_game:
             # Convey the handoff without exposing the report or the game plan.
             prompt += (" A game still needs to return to isolated Build after this platform work. "
                        "Assess any saved revision against that wider task. A deployed validator "
                        "or replay repair alone cannot establish game publication. If it only "
                        "unblocks Build, use pending with an empty commit. Carry the retry, publication "
-                       "and live game checks forward in next_steps.")
+                       "and live game checks forward in next_steps. Once the website contains the "
+                       "prerequisite and only isolated Build can exercise it, set ready_for_build_retry "
+                       "to true with pending and an empty commit. Record the rollout evidence and "
+                       "the remaining checks. This routes the scheduled follow-up to Build without "
+                       "claiming verification. Leave false while platform work or rollout remains.")
         prompt += "\n\n" + LIVE_RELEASE_EVIDENCE_INSTRUCTIONS
         prompt += "\n\n" + FIX_REVISION_TRACKING_INSTRUCTIONS
         if delegated:
@@ -853,6 +858,7 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
             raise ReviewResultError("Platform review cannot change a game")
         verify_authority(result, {**policy, "preauthorized": False, "explicitly_authorized": approved,
                                   "authorization_pending": policy["authorization_pending"] and not automatic_approval})
+        retry_requested = result.pop("ready_for_build_retry", False) is True and result["state"] == "pending"
         if delegated and result["state"] == "pending_owner":
             raise ReviewResultError("Delegated platform review requested an owner decision")
         if result["state"] == "pending_owner":
@@ -881,17 +887,24 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
                           "investigation": result["investigation"], "rationale": result["rationale"],
                           "next_steps": result["next_steps"]}
         verify_publication(repo, result, api)
+        if retry_requested and resume_game and not result["commit"]:
+            result["retry_build"] = True
         result.update(platform_proposal=proposal, resume_game=resume_game)
         return result
 
 
-def restricted_turn(state, config, job, row, api, policy, *, delegated=False, build_verification=""):
+def restricted_turn(state, config, job, row, api, policy, *, delegated=False, build_verification="", retry_build=False):
     if policy["authorization_declined"]:
         return disposition("The proposed change was declined. No changes were made.")
     if policy["authorization_pending"] and not auto_approves(row):
         return disposition("A trusted decision is still pending.", state="pending_owner",
                            next_steps=row.get("approval_question") or "Review the proposed change.")
-    if row.get("platform_proposal") and row.get("feedback_state") in (
+    # A pending proposal normally returns to its reviewer. Only the scheduled
+    # retry (including its polls) can exercise the prerequisite through Build.
+    proposal = row.get("platform_proposal")
+    retry_build = (retry_build and proposal and row.get("resume_game") and row.get("feedback_state") == "pending"
+                   and (not proposal["major"] or delegated or auto_approves(row) or policy["explicitly_authorized"]))
+    if not retry_build and row.get("platform_proposal") and row.get("feedback_state") in (
             "pending_owner", "pending", "pending_verification"):
         return platform_review(state, config, job, row, api, policy, row["platform_proposal"],
                                row.get("resume_game", False), delegated=delegated)
@@ -1018,8 +1031,10 @@ def investigate(state, config, job, row, evidence, api):
     # This is the worker's durable job input, never a client-supplied report field.
     delegated = bool(eligible and evidence.get("delegated_by") == row["reporter_user_id"]
                      and evidence.get("version") == row["updated_at"])
+    retry_build = (evidence.get("retry_build") is True and job["source"] == "followup"
+                   and evidence.get("version") == row["updated_at"])
     if delegated:
-        result = restricted_turn(state, config, job, row, api, policy, delegated=True,
+        result = restricted_turn(state, config, job, row, api, policy, delegated=True, retry_build=retry_build,
                                  build_verification=evidence.get("build_verification", ""))
     elif direct:
         result = trusted_turn(state, config, job, row, evidence, api, policy)
@@ -1039,7 +1054,7 @@ def investigate(state, config, job, row, evidence, api):
             result = restricted_turn(state, config, job, row, api, policy, delegated=True,
                                      build_verification=build_verification)
     else:
-        result = restricted_turn(state, config, job, row, api, policy)
+        result = restricted_turn(state, config, job, row, api, policy, retry_build=retry_build)
     if result is not None and row.get("too_long"):
         result["too_long"] = False
     if result is None:
@@ -1248,6 +1263,8 @@ def process(state, config, job):
     # A platform proposal can resume Build. A ready game awaiting verification
     # needs a trusted review of the live release instead of another Build poll.
     if result.get("resume_game"):
+        if stage == "pending" and result.get("retry_build"):
+            followup["retry_build"] = True
         if saved.get("delegated_by"):
             followup["delegated_by"] = saved["delegated_by"]
         if saved.get("build_verification"):
