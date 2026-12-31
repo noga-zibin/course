@@ -357,7 +357,7 @@ export function MatchStage({boardPendingCueVisible=false,focused=false,openChat,
   const showBoardOutcome=match.end_reason!=='timed_out'||Boolean(match.outcome);
   const localOutcome=over&&singlePlayer&&!dailySeed&&match.players.length>1?matchOutcome(match,null)?.kind:undefined;
   const localCompetition=localOutcome==='winner'||localOutcome==='draw'||localOutcome==='defeat';
-  const iconOnlyShare=(localCompetition||(!singlePlayer&&canPlayAgain))&&(frame?.width??width)<520;
+  const iconOnlyShare=localCompetition&&(frame?.width??width)<520;
   const board=(reactions:ReactNode)=><View testID={over?'finished-match':undefined} style={[fittedBoard?styles.fill:styles.unfitted,chat&&!fittedBoard&&styles.fill,chatFullscreen&&styles.hidden]}>
     {retrying&&<Notice busy role="status">{copyText('The server is busy. Retrying automatically…')}</Notice>}
     {(waiting||missedCheckIn)&&details}
