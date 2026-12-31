@@ -445,7 +445,8 @@ test('every multiplayer category scrolls horizontally and keeps its match state 
     await page.screenshot({path:info.outputPath(`multiplayer-${group.id}-last-card.png`)});
     // The stage mounts before its board. Keep the first gallery snapshot
     // and its controls on the same rendered screen.
-    const board=page.getByTestId('game-stage').getByLabel('Game board. Use pieces and highlighted destinations.');
+    const stage=page.getByTestId('game-stage').and(page.locator('[data-painted-move-count]'));
+    const board=stage.getByLabel('Game board. Use pieces and highlighted destinations.');
     const opened=group.status==='waiting_for_players'?page.getByTestId('match-details'):board;
     await target.getByRole('button',{name:'Open match',exact:true}).click().then(()=>expect(opened).toBeVisible());
     await expect(page).toHaveURL(new RegExp(`/match/${matches.find(match=>match.id===targetId)!.invite_code}$`));

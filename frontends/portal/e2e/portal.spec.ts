@@ -78,9 +78,9 @@ test('host controls and the offline starter game retain all eight languages with
   const copy=(source:string,locale:string)=>locale==='en'?source:(sharedCopy as Record<string,Record<string,string>>)[source][locale];
   const locales=(await (await request.get('/i18n/locales')).json()).locales;
   await startBundledPassAndPlay(page,info.outputPath('starter-language-pass-and-play-setup.png'));
-  await expect(page.getByTestId('board-input-pending')).toHaveCount(0);
   const firstCell=page.getByRole('button',{name:'Cell 1',exact:true});
   await expect(firstCell).toHaveAttribute('aria-disabled','false');
+  await expect(page.getByTestId('board-input-pending')).toHaveCount(0);
   await expect(firstCell).toBeInViewport({ratio:1});
   await expect(page.getByRole('button',{name:'Cell 9',exact:true})).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('starter-language-opening.png')});

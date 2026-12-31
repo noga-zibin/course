@@ -117,7 +117,9 @@ test('Random opponent plays and rematches in viewable matches', async ({page, re
   const rematched = page.waitForResponse(response => response.request().method() === 'POST'
     && new URL(response.url()).pathname === rematchPath);
   const playAgain = page.getByRole('button', {name: 'Rematch', exact: true});
-  await playAgain.click();
+  // The old board has five moves and the new stage mounts before it paints.
+  await playAgain.click().then(() =>
+    expect(page.getByTestId('game-stage')).toHaveAttribute('data-painted-move-count','0'));
   const response = await rematched;
   expect(response.ok(), await response.text()).toBeTruthy();
   const next = await response.json();

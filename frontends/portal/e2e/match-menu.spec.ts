@@ -508,7 +508,10 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
     await join.scrollIntoViewIfNeeded();
     await expect(join).toBeInViewport({ratio:1});
     await guestPage.screenshot({path:info.outputPath('match-menu-guest-join.png')});
-    await join.click();
+    // The gallery records both tabs after the click. Wait for both opening
+    // scenes, even on the tab that has no playable cells this turn.
+    await join.click().then(()=>Promise.all([page,guestPage].map(playerPage=>
+      expect(playerPage.getByTestId('game-stage')).toHaveAttribute('data-painted-move-count','0'))));
     for(const playerPage of [page,guestPage]){
       await expect(playerPage.getByTestId('game-stage')).toBeVisible();await expect(playerPage.getByTestId('drawer-items')).toHaveCount(0);
       await expect(playerPage.getByTestId('match-menu-button')).toHaveAttribute('aria-expanded','false');
