@@ -1761,15 +1761,22 @@ test('Daily Challenge lets players learn and practice before reserving the ranke
   });
   const button=(name:string)=>page.getByRole('button',{name,exact:true});
   // Capture the initial catalog and the return from practice with the cover painted.
+  const decodeCover=async(row:string)=>{
+    const art=page.getByTestId(row).getByRole('img',{name:row==='recentGames'?created.name:'Tic-tac-toe',exact:true});
+    await art.locator('xpath=self::img | .//img').first().evaluate((img:HTMLImageElement)=>img.decode());
+  };
   const openGames=async(row:string)=>{
     await page.goto('/portal#games').then(async()=>{
       await page.getByTestId('daily-seed-play').waitFor();
-      const art=page.getByTestId(row).getByRole('img',{name:row==='recentGames'?created.name:'Tic-tac-toe',exact:true});
-      await art.locator('xpath=self::img | .//img').first().evaluate((img:HTMLImageElement)=>img.decode());
+      await decodeCover(row);
     });
     await page.screenshot({path:info.outputPath(`daily-${row}.png`)});
-    await showFully(page.getByTestId('daily-seed-play'));
+    // Centering Play reveals New Games below the challenge on both visits.
+    // Keep the distinct row above it even when the two samples look alike.
+    await showFully(page.getByTestId('daily-seed-play')).then(()=>decodeCover('category-new'));
+    await expect(page.getByTestId('daily-seed-card')).toBeInViewport({ratio:1});
     await expect(page.getByTestId('daily-seed-play')).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath(`daily-challenge-${row}.png`)});
   };
   await openGames('category-new');
   await page.getByTestId('daily-seed-play').click();
@@ -1777,7 +1784,9 @@ test('Daily Challenge lets players learn and practice before reserving the ranke
   await expect(page.getByTestId('game-instructions')).toBeVisible();
   await button('← Back').click();
   const stage=page.getByTestId('walkthrough-stage');
-  await button('Walkthrough').click().then(()=>stage.locator('svg').first().waitFor());
+  await button('Walkthrough').click()
+    .then(()=>stage.locator('svg').first().waitFor())
+    .then(()=>expect(page.getByTestId('walkthrough-text')).toBeVisible());
   await expect(stage).toBeVisible();
   await expect(page.getByTestId('walkthrough-text')).toBeInViewport({ratio:1});
   // The opening rule is above the board. Wide boards extend below the
