@@ -1036,6 +1036,18 @@ def investigate(state, config, job, row, evidence, api):
     manual = bool(policy["preauthorized"] and row.get("reporter_user_id") and not row.get("automatic"))
     eligible = manual and not policy.get("authorization_pending") and not policy.get("authorization_declined")
     direct = eligible and not row.get("platform_proposal") and not row.get("game_approval")
+    if (eligible and row.get("feedback_state") == "pending" and row.get("platform_proposal")
+            and row.get("resume_game") and row.get("feedback_run") and job["source"] == "audit"):
+        # An audit can replace the pending retry. Recover its delegation and
+        # verification plan, but let the platform reviewer reassess readiness.
+        with queue.database(state) as db:
+            scheduled = db.execute("""SELECT input FROM jobs WHERE report=? AND event=?
+                AND source='followup' AND finished IS NULL AND prepared IS NULL""",
+                (row["id"], "follow:" + row["feedback_run"])).fetchone()
+        if scheduled:
+            handoff = json.loads(scheduled["input"])
+            evidence = {**evidence, "version": handoff.get("version"), "delegated_by": handoff.get("delegated_by"),
+                        "build_verification": handoff.get("build_verification", "")}
     # This is the worker's durable job input, never a client-supplied report field.
     delegated = bool(eligible and evidence.get("delegated_by") == row["reporter_user_id"]
                      and evidence.get("version") == row["updated_at"])

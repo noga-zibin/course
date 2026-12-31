@@ -1534,6 +1534,75 @@ def test_platform_change_resumes_delegated_game_on_new_version(worker, tmp_path,
     api.request.assert_called_once_with("/admin/bug-reports/" + identifier + "/build", method="POST",
                                         body={"version": "v2", "approve_game": False, "delegate_game": True})
 
+
+@pytest.mark.parametrize(("version", "delegator", "ready"), [
+    ("v1", "trusted", True), ("v1", "trusted", False), ("stale", "trusted", True), ("v1", "other", True),
+])
+def test_audit_rechecks_build_retry_without_losing_delegated_verification(
+        worker, tmp_path, monkeypatch, version, delegator, ready):
+    identifier = "b" * 32
+    plan = "Open the published game and check that the help panel closes."
+    row = {"id": identifier, "updated_at": "v1", "feedback_run": "previous", "status": "handling",
+           "feedback_state": "pending", "reporter_user_id": "trusted", "resume_game": True,
+           "platform_proposal": {"kind": "bug", "major": False, "summary": "Repair replay validation."}}
+    with worker.queue.database(tmp_path) as db:
+        worker.queue.enqueue(db, identifier, "follow:previous", "followup", {
+            "version": version, "pending_delay": 7200, "retry_build": True,
+            "delegated_by": delegator, "build_verification": plan,
+        }, delay=3600)
+        worker.queue.enqueue(db, identifier, "audit:previous", "audit", {"findings": "Recheck rollout."})
+        audit = db.execute("SELECT * FROM jobs WHERE source='audit'").fetchone()
+    api = Mock()
+    api.get.return_value = row
+    updated = {**row, "updated_at": "v2", "feedback_run": audit["run"]}
+    api.request.return_value = updated
+    monkeypatch.setattr(worker.review, "BugAPI", lambda _: api)
+    monkeypatch.setattr(worker.review, "authorizations", lambda *_: {})
+    monkeypatch.setattr(worker.review, "with_review_policy", lambda *_: {"_review_policy": {
+        "preauthorized": True, "authorization_pending": False, "authorization_declined": False,
+        "explicitly_authorized": False}})
+    repo = tmp_path / "course"
+    repo.mkdir()
+    monkeypatch.setattr(worker.agent, "checkout", lambda *_: nullcontext(repo))
+    review = Mock(return_value=worker.disposition("Checking rollout.", state="pending",
+                  next_steps="Check the prerequisite.", ready_for_build_retry=ready))
+    monkeypatch.setattr(worker, "conversation_turn", review)
+
+    worker.process(tmp_path, {}, audit)
+
+    review.assert_called_once()
+    assert plan not in review.call_args.args[1]
+    api.request.assert_called_once()
+    assert api.request.call_args.args[0].endswith("/status")
+    with worker.queue.database(tmp_path) as db:
+        retry = db.execute("SELECT * FROM jobs WHERE event=?", ("follow:" + audit["run"],)).fetchone()
+    evidence = json.loads(retry["input"])
+    assert evidence.get("retry_build", False) is ready
+    if version == "stale" or delegator != "trusted":
+        assert "delegated_by" not in evidence and "build_verification" not in evidence
+        return
+    assert evidence["delegated_by"] == "trusted" and evidence["build_verification"] == plan
+    if not ready:
+        return
+
+    api.get.return_value = updated
+    api.request.reset_mock()
+    api.request.side_effect = [
+        {"stage": "ready", "version": "v2", "game_id": "board", "published_game_version": 7, "message": "Published."},
+        {"id": identifier, "updated_at": "v3", "feedback_run": retry["run"]},
+    ]
+    worker.process(tmp_path, {}, retry)
+    build, status = api.request.call_args_list
+    assert build.args[0].endswith("/build")
+    assert build.kwargs["body"] == {"version": "v2", "approve_game": False, "delegate_game": True}
+    assert status.kwargs["body"]["feedback"]["state"] == "pending"
+    assert status.kwargs["body"]["resolution"].endswith(plan)
+    with worker.queue.database(tmp_path) as db:
+        check, = db.execute("SELECT input FROM jobs WHERE finished IS NULL")
+    assert json.loads(check["input"]) == {"version": "v3", "pending_delay": 7200,
+                                          "build_publication": {"game_id": "board", "version": 7}}
+
+
 def test_website_verification_uses_platform_session(worker, tmp_path, monkeypatch):
     invoke = Mock(return_value={"state": "verified"})
     monkeypatch.setattr(worker.agent, "invoke", invoke)
