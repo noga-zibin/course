@@ -21,7 +21,7 @@ export function tournamentPath(code: string, edition?: string, tier?:TournamentT
   return '/tournament/' + encodeURIComponent(code) + (suffix?'?'+suffix:'');
 }
 
-export type PlayerLink = PublicPage | CommunityLink | TournamentLink | {kind: 'match'; id: string}
+export type PlayerLink = {kind:'puzzle'; id:string} | PublicPage | CommunityLink | TournamentLink | {kind: 'match'; id: string}
   | {kind: 'game' | 'invite' | 'rematch' | 'chat' | 'friend' | 'feedback' | 'approvals' | 'user' | 'app-login'; id: string}
   | {kind: 'screen'; id: 'games' | 'matches' | 'local' | 'chats' | 'calls' | 'store' | 'daily-seed' | 'streak' | 'leaderboard' | 'record' | 'build' | 'feedback' | 'approvals' | 'analytics'};
 
@@ -51,6 +51,8 @@ export function playerLink(raw: string, baseUrl: string): PlayerLink | null {
       return lang && /^[a-z]{2}([-_][a-z]{2,4})?$/i.test(lang) ? {kind:'public',id,lang} : {kind:'public',id};
     }
   }
+  const puzzle = /^\/puzzle\/[A-Za-z0-9_-]{1,128}\/[1-9]\d{0,8}\/\d{4}-\d{2}-\d{2}\/[012]$/.exec(path);
+  if (puzzle) return {kind:'puzzle', id:path};
   const community = /^\/community\/([a-z0-9]+(?:-[a-z0-9]+)*)(?:\/(10|[1-9]))?\/?$/.exec(path);
   if (community && community[1].length <= 64) {
     return community[2] ? {kind:'community', id:community[1], playerCount:Number(community[2])}

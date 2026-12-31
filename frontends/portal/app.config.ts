@@ -61,6 +61,7 @@ const config: ExpoConfig = {
         {scheme: 'https', host, pathPrefix: '/i/'},
         {scheme: 'https', host, pathPrefix: '/invite/'},
         {scheme: 'https', host, pathPrefix: '/match/'},
+        {scheme: 'https', host, pathPrefix: '/puzzle/'},
         {scheme: 'https', host, pathPrefix: '/user/'},
         {scheme: 'https', host, pathPrefix: '/game/'},
       ])}],

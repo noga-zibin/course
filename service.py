@@ -2239,6 +2239,7 @@ class GamePlatform:
                 (*into.recent_game_ids, *source.recent_game_ids)
             ),
             recent_games_backfilled=into.recent_games_backfilled and source.recent_games_backfilled,
+            started_game_counts=None,  # Rebuild for the merged set of accounts.
             owned_cosmetic_ids=owned_cosmetics,
             claimed_cosmetic_collection_ids=tuple(dict.fromkeys((*into.claimed_cosmetic_collection_ids, *source.claimed_cosmetic_collection_ids))),
             equipped_cosmetic_ids=worn_cosmetics,
@@ -3029,17 +3030,18 @@ class GamePlatform:
         recent = _dedupe((game_id, *user.recent_game_ids))
         # Count one independent start after a verified challenge. A replay
         # of the same seed or a delayed upload of an older match is excluded.
-        replay = False
         if start and user.last_challenge:
             featured, seed, completed = user.last_challenge
             if (featured == game_id and completed < start.created_at <= completed + dt.timedelta(days=7)
                     and (start.single_player_state or {}).get("practiceSeed") != seed):
                 user = replace(user, last_challenge=None)
-                replay = True
                 portal_analytics.after_commit(self._store, "challenge_replay")
-        if replay or recent != user.recent_game_ids:
+        counts = user.started_game_counts
+        if start and counts is not None:
+            counts = {**counts, game_id: counts.get(game_id, 0) + 1}
+        if start or recent != user.recent_game_ids:
             self._store.put_user(
-                replace(user, recent_game_ids=recent, updated_at=occurred_at or self._clock())
+                replace(user, recent_game_ids=recent, started_game_counts=counts, updated_at=occurred_at or self._clock())
             )
 
     def update_game(
@@ -4548,8 +4550,7 @@ class GamePlatform:
                         turn_started_at=self._clock() if turn is not None and saved.turn_seconds else None,
                     )
                 )
-            self._record_recent_game_for_user(caller_id, saved.game_id, occurred_at=saved.updated_at)
-            web_funnel.match_started(self._store, self._require_user(caller_id), saved.updated_at)
+            self._record_recent_game_for_user(caller_id, saved.game_id, occurred_at=saved.updated_at, start=saved)
             self._record_previous_opponents(joined_match.active_human_user_ids, friends=joined_match.matchmaking_elo_floor is None, joining_user_id=caller_id)
             if opening_seat is not None:
                 self.record_match_start(
@@ -6870,6 +6871,10 @@ class GamePlatform:
             games.append(game)
         return Page(games)
 
+    def puzzle_history(self, caller_id: str) -> dict[str, int]:
+        user = self._backfill_recent_games(caller_id)
+        return user.started_game_counts or {}
+
     def _backfill_recent_games(self, caller_id: str) -> User:
         store = self._store
 
@@ -6893,27 +6898,29 @@ class GamePlatform:
 
         while True:
             user = self._plain_read(load_user)
-            if user.recent_games_backfilled:
+            if user.recent_games_backfilled and user.started_game_counts is not None:
                 return user
             accounts = (user.id, *user.replaced_user_ids)
 
             def read_history():
+                counts: collections.Counter[str] = collections.Counter()
                 latest: dict[str, dt.datetime] = {}
                 for user_id in accounts:
                     for game_id, played_at in game_activity(user_id):
+                        counts[game_id] += 1
                         if game_id not in latest or latest[game_id] < played_at:
                             latest[game_id] = played_at
-                return sorted(latest, key=lambda game_id: (latest[game_id], game_id), reverse=True)
+                return dict(counts), sorted(latest, key=lambda game_id: (latest[game_id], game_id), reverse=True)
 
-            historical_ids = self._plain_read(read_history)
+            counts, historical_ids = self._plain_read(read_history)
 
             def merge_history() -> User | None:
                 current = load_user()
-                if current.recent_games_backfilled:
+                if current.recent_games_backfilled and current.started_game_counts is not None:
                     return current
-                if accounts != (current.id, *current.replaced_user_ids):
+                if accounts != (current.id, *current.replaced_user_ids) or current.updated_at != user.updated_at:
                     return None
-                updated = replace(current, recent_games_backfilled=True,
+                updated = replace(current, recent_games_backfilled=True, started_game_counts=counts,
                                   recent_game_ids=_dedupe((*current.recent_game_ids, *historical_ids)))
                 store.put_user(updated)
                 return updated

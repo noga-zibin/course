@@ -8,6 +8,7 @@ import {ComputerDifficultyDialog} from './ComputerDifficulty';
 import {PassAndPlayDialog} from './PassAndPlay';
 import {useNearViewport,PageBoundary} from './PagedScrollView';
 import {removalExplanation} from './match-removal';
+import {DailyPuzzleCard} from './DailyPuzzle';
 import {DailySeedCard} from './DailySeed';
 import {useReadVisibleTurns,type TurnLabels} from './useReadNotifications';
 import {PresenceDot} from './Presence';
@@ -237,6 +238,7 @@ export function Catalog({viewport,onAgent}: {viewport: CatalogViewport;onAgent?:
     {favorites&&<GameCarouselRow viewport={viewport} rowIndex={0} kind="savedGames" title={favoritesTitle}/>}
     {recent&&<GameCarouselRow viewport={viewport} rowIndex={favorites?1:0} kind="recentGames" title={recentTitle}/>}
     {/* The challenge changes height as it loads. Keep the personal actions above it. */}
+    {p.account && p.network && <DailyPuzzleCard key={p.account.id}/>}
     {p.account && p.network && <DailySeedCard key={p.account.id} covers={covers}/>}
     {publicRowsReady ? <>
       {categories.map((row,index) =>
@@ -487,6 +489,7 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
     <Button disabled={Boolean(starting)} onPress={()=>start('online')}>{copyText('Create invite')}</Button>
   </>;
   return <>
+    {p.network && <DailyPuzzleCard key={game.id} gameId={game.id}/>}
     <Card style={{borderTopWidth:3,borderTopColor:colors.purple,
       ...(compactHeader?{paddingVertical:14,gap:10}:{})}}>
       {game.cover_url&&<GameDetailCover uri={new URL(game.cover_url,p.baseUrl).href}

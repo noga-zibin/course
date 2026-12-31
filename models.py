@@ -366,6 +366,8 @@ class User:
     # Defaults to empty so older account records load unchanged.
     recent_game_ids: tuple[str, ...] = ()
     recent_games_backfilled: bool = False
+    # None until the account's historical match headers have been counted.
+    started_game_counts: dict[str, int] | None = None
     user_code: str = ""
     friend_ids: frozenset[str] = frozenset()
     badge_dates: dict[str, str] = field(default_factory=dict)

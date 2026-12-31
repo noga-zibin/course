@@ -29,6 +29,7 @@
           {"/": "/delete-account"},
           {"/": "/delete-account/"},
           {"/": "/match/*"},
+          {"/": "/puzzle/*"},
           {"/": "/user/*"},
           {"/": "/game/*"}
         ]

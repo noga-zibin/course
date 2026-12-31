@@ -105,13 +105,14 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
   const insets=useSafeAreaInsets();
   const fittedBoard=boardVisible&&!p.selectedMatch?.awaitingHandoff;
   const [feedbackId,setFeedbackId]=useState('');
+  const [puzzle,setPuzzle]=useState('');
   const [tournament,setTournament]=useState<TournamentLink|null>(null);
   const [loadedTournament,setLoadedTournament]=useState<{target:TournamentLink;id?:string}>();
   const tournamentId=tournament?.edition??(loadedTournament?.target===tournament?loadedTournament?.id:undefined);
   const browserTarget=Platform.OS==='web'&&typeof window!=='undefined'
     ?playerLink(window.location.href,window.location.origin):null;
   const promotion=Boolean(tournament?.facebookGroup||browserTarget?.kind==='tournament'&&browserTarget.facebookGroup);
-  const loginRequired=promotion&&!hasVerifiedPlayerLogin(p.account)||sessionRequired&&!tournament&&!p.selectedMatch?.tournament_id;
+  const loginRequired=promotion&&!hasVerifiedPlayerLogin(p.account)||sessionRequired&&!puzzle&&!tournament&&!p.selectedMatch?.tournament_id;
   // A board link can briefly render the cached Matches list during loading.
   // Only a visit to the list itself should acknowledge those turn labels.
   const [requestedScreen, setScreen] = useState<Screen|'match'>('games');
@@ -232,6 +233,7 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
     setInvitePreview(null);
     setPendingCommunity(null);
     setTournament(null);
+    setPuzzle('');
   };
   const showScreen = (next: Screen) => {
     onCloseMatchMenu();closeMatchChat();history.stopPlayback();clearInvite();
@@ -461,7 +463,7 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
       return;
     }
     const encoded=encodeURIComponent(id);
-    const path=kind==='community'?communityMatchPath(id,target.playerCount)
+    const path=kind==='puzzle'?id:kind==='community'?communityMatchPath(id,target.playerCount)
       :kind==='tournament'?tournamentPath(id,target.edition,target.tier,target.facebookGroup)
       :kind==='invite'?matchInvitePath(id)||'/invite/'+encoded
       :kind==='user'?'/user/'+encoded
@@ -469,7 +471,10 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
       :kind==='rematch'?matchPath(id):portalPath(kind+'='+encoded);
     if(kind!=='game'&&(mode==='push'||mode==='initial'&&Platform.OS!=='web'))pageHistory.write(path,mode==='initial');
 
-    if(kind==='community'){
+    if(kind==='puzzle'){
+      showScreen('games');
+      setPuzzle(id);
+    }else if(kind==='community'){
       clearInvite();
       p.actions.clearGame();
       setScreen('match');
@@ -806,7 +811,7 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
     },250);
     return ()=>clearTimeout(timer);
   },[p.ready,p.analyticsAvailable,chatScope,localOnly,loginRequired,pageName,pageId]);
-  const contentKey = gameVisible ? `match:${p.selectedMatch!.id}` : tournament
+  const contentKey = gameVisible ? `match:${p.selectedMatch!.id}` : puzzle ? puzzle : tournament
     ? tournamentPath(tournament.id,tournament.edition,tournament.tier)
     : screen === 'games' && p.selectedGameId ? `game:${p.selectedGameId}` : screen;
   // Signing out replaces the scroll surface even if both accounts land
@@ -851,7 +856,8 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
     onAccount={()=>{setPublicPage(null);setAccount(true);}}/>:null;
   const accountVisible=loginRequired?p.ready:!!account||!!p.pendingLink;
   const AccountDialog=(accountVisible||account!==null)?(require('./ui/AccountDialog') as typeof import('./ui/AccountDialog')).AccountDialog:null;
-  const context:AppContext={p,openTournament:(code,tier,edition)=>void receiveLink(new URL(tournamentPath(code,edition,tier),routeBase).href),
+  const context:AppContext={p,openPuzzle:path=>void receiveLink(new URL(path,routeBase).href),
+    openTournament:(code,tier,edition)=>void receiveLink(new URL(tournamentPath(code,edition,tier),routeBase).href),
     openAgent:p.personalAgent&&p.account&&!p.selectedMatch?.tournament_id?room=>setAgent({scope:chatScope,discovery:false,room}):undefined,openPlayerUrl,notificationDelivery,notify:setNotice,notifyStatus,run,openAccount:()=>openHeaderDialog('account'),navigate,openGame,openMatch,showSelectedMatch,scrollContentTo:y=>content.current?.scrollTo({x:0,y:Math.max(0,y),animated:false})};
   const loginDialogs=<>
       {AccountDialog&&<AccountDialog visible={accountVisible} required={loginRequired} verifiedOnly={promotion&&loginRequired}
@@ -987,7 +993,7 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
   const loadingInvite=!!pendingInvite&&requestedScreen==='match'&&!p.selectedMatch&&!p.error&&!matchWarning;
   const loadingMatchLink=(openingLink||p.matchLinkLoading||!!pendingCommunity)&&requestedScreen==='match'&&!p.selectedMatch&&!p.error&&!matchWarning;
   const conversation=!!((Build||Approvals)&&feedbackId&&p.account&&!gameVisible);
-  const page=loginRequired||!p.ready||loadingInvite||loadingMatchLink||gameVisible||gameDetails||conversation||screen==='local'
+  const page=loginRequired||puzzle||!p.ready||loadingInvite||loadingMatchLink||gameVisible||gameDetails||conversation||screen==='local'
     ? null : screen==='feedback'?'build':screen;
   const PersonalAgent=agent?destinations?.PersonalAgent:null;
   const contentBody=<>
@@ -1005,6 +1011,7 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
     {pendingInvite&&!p.account&&invitePreview?.usable&&<Card><Title small>{copyText('You’re invited to play')}</Title><Copy muted>{copyText('Log in or continue as a guest to join this match.')}</Copy><Row><Button onPress={()=>setAccount(true)}>{copyText('Log in to join')}</Button><Button secondary onPress={()=>{p.actions.watchInvite();clearInvite();replaceMatchRoute(invitePreview.match);}}>{copyText('Watch match')}</Button></Row></Card>}
     {!destinations || !p.ready || loadingInvite || loadingMatchLink ? <View style={s.loading}><ActivityIndicator size="large" color={colors.accent}/><Copy muted>{loadingInvite?copyText('Loading match invitation…'):copyText("Loading BuildPlay…")}</Copy></View>
       : MatchStage ? <MatchStage boardPendingCueVisible={boardPendingCueVisible&&!loginRequired} focused={Platform.OS==='web'&&matchFocused} openChat={openMatchChat} chat={matchChat} chatFullscreen={Boolean(matchChat)&&matchChatFullscreen} closeChat={closeMatchChat} invitePrompt={Boolean(pendingInvite&&invitePreview?.usable)} menuOpen={boardVisible&&matchMenuOpen} onCloseMenu={onCloseMatchMenu} detailsOpen={matchDetailsOpen} onCloseDetails={onCloseMatchDetails} menuHeader={drawerItems} menuExtras={extras} menuFooter={trustedItems} history={history} onMenuDismissed={menuDismissed}/>
+      : puzzle ? <destinations.PuzzlePage key={puzzle} path={puzzle}/>
       : tournament ? <TournamentPage key={JSON.stringify([tournamentPath(tournament.id,tournament.edition,tournament.tier,tournament.facebookGroup),
           tournament.facebookGroup?p.accountGeneration:undefined])} target={tournament}
           watch={code=>void run(()=>openInvite(code))} onChange={personalTournaments.refresh} onEdition={setLoadedTournament}/>

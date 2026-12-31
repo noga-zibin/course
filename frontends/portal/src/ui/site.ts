@@ -14,6 +14,7 @@ export const destinations = {
   get Matches() { return (require('./screens') as typeof import('./screens')).Matches; },
   get LocalMatches() { return (require('./screens') as typeof import('./screens')).LocalMatches; },
   get GameDetail() { return (require('./screens') as typeof import('./screens')).GameDetail; },
+  get PuzzlePage() { return (require('./DailyPuzzle') as typeof import('./DailyPuzzle')).PuzzlePage; },
   get DailySeedPage() { return (require('./DailySeed') as typeof import('./DailySeed')).DailySeedPage; },
   get DailyPanel() { return (require('./DailyPanel') as typeof import('./DailyPanel')).DailyPanel; },
   get PersonalAgent() { return (require('./PersonalAgent') as typeof import('./PersonalAgent')).PersonalAgent; },

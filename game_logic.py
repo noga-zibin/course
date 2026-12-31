@@ -827,6 +827,56 @@ class GameLogic:
             self._drop_context()
             raise error from cause
 
+    def puzzle_tail(self, ctx: dict[str, Any], seed: int, vary: bool,
+                    script: list[Any] | None) -> list[dict[str, Any]]:
+        """Probe one synthetic game in one disposable, time-limited VM.
+
+        The probe never receives account or match data. Keep only a short
+        tail, which the caller must independently replay with call().
+        """
+        with self._lock:
+            try:
+                context = self._new_context()
+                context.set_time_limit(0.45)
+                walk = context.eval("""(function(input) {
+                    const {ctx, seed, vary, script} = JSON.parse(input);
+                    function call(name, args, value) {
+                        const out = JSON.parse(__invoke(name, JSON.stringify({args, ctx}), value, 0));
+                        if (!out.ok) throw new Error("probe failed");
+                        return out.result;
+                    }
+                    const choose = typeof game.randomMove === "function" ? "randomMove" : "computerMove";
+                    let current = call("newMatch", [], seed);
+                    const tail = [];
+                    for (let i = 0; i < (script ? script.length : 512); i++) {
+                        ctx.move_count = i;
+                        const actor = current.turn[0];
+                        const move = script ? script[i] :
+                            call(choose, [current.state, actor], (seed + 10000 + i) >>> 0);
+                        tail.push({state: current.state, turn: current.turn, move, index: i});
+                        if (tail.length > 32) tail.shift();
+                        current = call("applyMove", [current.state, actor, move],
+                            vary ? (seed + i + 1) >>> 0 : seed);
+                        if (current.turn === null) {
+                            if (current.outcome?.kind !== "win") return "[]";
+                            const winner = current.outcome.winner_ids[0];
+                            const starts = tail.filter(t => t.turn[0] === winner);
+                            if (starts.length < 2) return "[]";
+                            const first = starts[Math.max(0, starts.length - 4)];
+                            return JSON.stringify(tail.slice(tail.indexOf(first)));
+                        }
+                    }
+                    return "[]";
+                })""")
+                raw = walk(json.dumps(dict(ctx=ctx, seed=seed, vary=vary, script=script)))
+                if not isinstance(raw, str) or len(raw) > 1_000_000:
+                    return []
+                return json.loads(raw)
+            except quickjs.JSException as error:
+                raise GameLogicError("puzzle simulation unavailable") from error
+            finally:
+                self._drop_context()
+
     def call(
         self,
         function: str,

@@ -40,7 +40,12 @@ def board_image(platform: GamePlatform, match: Match, revision: str,
     spec = (game.import_package or {}).get("declarative_ui")
     if not isinstance(spec, dict):
         return None
-    key = (match.id, revision)
+    return render_board(spec, (match.id, revision), lambda: platform.spectator_board_message(match),
+                        background_pressure)
+
+
+def render_board(spec: dict, key: tuple[str, str], message_for: Callable[[], dict | None],
+                 background_pressure: Callable[[], tuple[str, int] | None]) -> bytes | None:
     if (image := _cached_image(key)) is not None:
         return image
     # Crawler bursts must not launch unbounded Chromium processes or occupy
@@ -53,13 +58,13 @@ def board_image(platform: GamePlatform, match: Match, revision: str,
         if background_pressure() is not None:
             limit_hit("match_preview_pressure")
             raise BoardPreviewUnavailable
-        message = platform.spectator_board_message(match)
+        message = message_for()
         if message is None:
             return None
         message["strings"] = spec.get("strings", {})
         scene = DeclarativeLogic(spec).reduce(message)["scene"]
-        frame = {"type": "state_changed", "status": match.status,
-                 "acting_for_player_index": None, "view": scene}
+        frame = {"type": "state_changed", "status": message["status"],
+                 "acting_for_player_index": message.get("acting_for_player_index"), "view": scene}
         picture, = render_scenes(spec, [frame], (SIZE,), runtime_seconds=12)
         image = base64.b64decode(picture["jpeg"], validate=True)
         if len(image) > _MAX_BYTES or not (image.startswith(b"\xff\xd8") and image.endswith(b"\xff\xd9")):

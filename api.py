@@ -1,6 +1,8 @@
 """FastAPI routes for the game platform."""
 
 import asyncio
+import datetime as dt
+import itertools
 import hashlib
 import html
 import json
@@ -19,7 +21,7 @@ from pathlib import Path
 from typing import Annotated, Final, Literal, cast
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
-from game_platform import core_rewards, tournament, tournament_campaign
+from game_platform import core_rewards, daily_puzzle, daily_seed, tournament, tournament_campaign
 from game_platform.query_store import QueryStore, retry_transaction
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request
@@ -826,6 +828,54 @@ def dismiss_notification(platform: Platform, caller_id: CallerId, notification_i
         caller_id=caller_id, notification_id=notification_id, acknowledge_message=False,
     )
     return list(dismissed_ids)
+
+
+@router.get("/daily-puzzles/today")
+def todays_puzzle(platform: Platform, caller_id: OptionalCallerId, game_id: str | None = None):
+    day = daily_seed.day_of(platform.now()).isoformat()
+    if game_id:
+        candidates = [game_id]
+    elif caller_id:
+        history = platform.puzzle_history(caller_id)
+        catalog = platform.game_catalog()
+        candidates = list(itertools.islice(
+            daily_puzzle.weighted_order({k: n for k, n in history.items() if k in catalog.games},
+                                        caller_id, day), 3))
+    else:
+        return None
+    for candidate in candidates:
+        try:
+            puzzle = daily_puzzle.puzzle_for(platform.get_game(candidate), day)
+        except NotFoundError:
+            continue
+        except daily_puzzle.Busy:
+            raise HTTPException(503, headers={"Retry-After": "1"})
+        if puzzle:
+            return {k: puzzle[k] for k in ("game_id", "game_name", "date", "limit", "path", "reset_at")}
+    return None
+
+
+def _pinned_puzzle(platform: GamePlatform, game_id: str, version: int, day: str, source: int):
+    try:
+        date = dt.date.fromisoformat(day)
+    except ValueError:
+        raise HTTPException(404)
+    if (date.isoformat() != day or date > daily_seed.day_of(platform.now())
+            or source not in (0, 1, 2) or version < 1):
+        raise HTTPException(404)
+    game = platform.get_game_version(game_id, version)
+    try:
+        puzzle = daily_puzzle.puzzle_for(game, day, source)
+    except daily_puzzle.Busy:
+        raise HTTPException(503, headers={"Retry-After": "1"})
+    if not puzzle:
+        raise HTTPException(404, "puzzle unavailable")
+    return game, puzzle
+
+
+@router.get("/daily-puzzles/{game_id}/{version}/{day}/{source}")
+def puzzle_position(platform: Platform, game_id: str, version: int, day: str, source: int):
+    return _pinned_puzzle(platform, game_id, version, day, source)[1]
 
 
 @router.get("/daily-seed/today")
@@ -3425,6 +3475,7 @@ _PORTAL_LINK_ICON = "/static/portal-icon-512.png"
 
 def _portal_link_page(
     request: Request, title: str, description: str, *, board_image_path: str | None = None,
+    board_alt: str = "Public match board on BuildPlay",
 ) -> HTMLResponse:
     base_url = _public_base_url(request).rstrip("/")
     properties = {
@@ -3434,7 +3485,7 @@ def _portal_link_page(
         "og:site_name": "BuildPlay",
         "og:url": base_url + request.url.path,
         "og:image": base_url + (board_image_path or _PORTAL_LINK_ICON),
-        "og:image:alt": "Public match board on BuildPlay" if board_image_path else "BuildPlay logo",
+        "og:image:alt": board_alt if board_image_path else "BuildPlay logo",
     }
     if board_image_path:
         width, height = match_board_preview.SIZE
@@ -3449,6 +3500,36 @@ def _portal_link_page(
     document = (_STATIC_DIR / "app/index.html").read_text(encoding="utf-8")
     document = document.replace("<head>", "<head>\n" + "\n".join(tags) + "\n", 1)
     return HTMLResponse(document, headers={"Cache-Control": "no-store"})
+
+
+@debug_router.api_route("/puzzle/{game_id}/{version}/{day}/{source}", methods=["GET", "HEAD"])
+def puzzle_page(request: Request, platform: Platform, game_id: str, version: int, day: str, source: int):
+    game, puzzle = _pinned_puzzle(platform, game_id, version, day, source)
+    return _portal_link_page(
+        request, f"{game.name} · Daily Puzzle on BuildPlay",
+        f"Can you win in {puzzle['limit']} moves? Play the puzzle for {day}.",
+        board_image_path=puzzle["path"] + "/preview.jpg", board_alt="Daily puzzle starting board",
+    )
+
+
+@debug_router.api_route("/puzzle/{game_id}/{version}/{day}/{source}/preview.jpg", methods=["GET", "HEAD"])
+def puzzle_image(request: Request, platform: Platform, game_id: str, version: int, day: str, source: int):
+    game, puzzle = _pinned_puzzle(platform, game_id, version, day, source)
+    spec = (game.import_package or {}).get("declarative_ui")
+    if not isinstance(spec, dict):
+        raise HTTPException(404)
+    try:
+        image = match_board_preview.render_board(
+            spec, ("daily-puzzle", puzzle["path"]), lambda: daily_puzzle.board_message(puzzle),
+            request.app.state.game_validation_rate.background_pressure,
+        )
+    except match_board_preview.BoardPreviewUnavailable:
+        raise HTTPException(503, headers={"Retry-After": "2", "Cache-Control": "no-store"})
+    if not image:
+        raise HTTPException(404)
+    return Response(image if request.method != "HEAD" else b"", media_type="image/jpeg",
+                    headers={"Cache-Control": "no-store", "Content-Length": str(len(image)),
+                             "X-Content-Type-Options": "nosniff"})
 
 
 @debug_router.api_route("/community/{game_code}", methods=["GET", "HEAD"], include_in_schema=False)

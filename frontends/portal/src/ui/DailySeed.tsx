@@ -2,6 +2,7 @@ import type {ComputerDifficulty} from '../core/computer-difficulty';
 import {ComputerDifficultyChoices, ComputerDifficultyDialog} from './ComputerDifficulty';
 import {visibleErrorMessage} from '../core/account-scope';
 import {shareInvite} from '../platform/share';
+import {DailyPuzzleCard} from './DailyPuzzle';
 import {Countdown} from './Countdown';
 import {PlayerIdentity} from './PlayerIdentity';
 import React, {useEffect, useMemo, useState} from 'react';
@@ -57,6 +58,7 @@ export function DailySeedPage() {
   const covers = useMemo(() => new CatalogCovers(), [p.baseUrl, p.account?.id, p.network, p.locale]);
   useEffect(() => () => covers.close(), [covers]);
   return <CoversContext.Provider value={covers}>
+    <DailyPuzzleCard key={p.account?.id}/>
     <DailySeedCard key={p.account?.id} covers={covers}/>
   </CoversContext.Provider>;
 }
