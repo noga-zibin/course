@@ -782,47 +782,66 @@ test('browser Back from a local match restores its game detail screen and play c
   await page.screenshot({path:info.outputPath('history-restored-recently-played.png')});
 });
 
-test('tutorial retries a real move and resumes independently of the walkthrough', async({page,request})=>{
+test('tutorial retries a real move and resumes independently of the walkthrough', async({page,request},info)=>{
   await loginAs(page,await account(request,'Learner'));
   const id=await submitGameFixture(request,{...fixture,name:uniqueName('Practice'),
     interactive_tutorial:{examples:[1,3]}});
-  await page.goto(`/portal#game=${id}`);
   const openWalk=page.getByTestId('game-detail-walkthrough');
   const openLesson=page.getByTestId('game-detail-tutorial');
+  const overview=()=>expect(openLesson).toBeEnabled().then(()=>expectCompactPuzzle(page,'→','overview'));
+  await page.goto(`/portal#game=${id}`).then(overview);
+  const stage=page.getByTestId('tutorial-stage');
+  const feedback=page.getByTestId('tutorial-feedback');
+  const success=page.getByTestId('tutorial-success');
   const next=page.getByTestId('tutorial-next');
-  await openWalk.click();
+  const opening=()=>expect(next).toBeEnabled()
+    .then(()=>stage.locator('svg').first().waitFor())
+    .then(()=>expect(stage.getByLabel('Loading game board')).toHaveCount(0))
+    .then(()=>expectPaintedMarks(page,0,stage));
+  await openWalk.click().then(()=>expect(page.getByTestId('walkthrough-next')).toBeEnabled());
   await page.getByTestId('walkthrough-next').click();
   const caption=page.getByTestId('walkthrough-text');
   await expect(caption).toContainText('X takes the center');
-  await page.getByTestId('walkthrough-exit').click();
-  await openLesson.click();
-  await next.click();
+  await page.getByTestId('walkthrough-exit').click().then(overview);
+  await openLesson.click().then(opening);
+  await next.click().then(()=>expectPaintedMarks(page,1,stage));
   await expect(page.getByTestId('tutorial-text')).toContainText('X takes the center');
-  await next.click();
+  await page.screenshot({path:info.outputPath('tutorial-demonstration.png')});
+  await next.click().then(()=>expect(feedback).toContainText('Your turn · Cell 5'));
   await expect(next).toBeDisabled();
-  const stage=page.getByTestId('tutorial-stage');
+  await expect(stage.getByRole('button')).toHaveCount(9);
+  await page.screenshot({path:info.outputPath('tutorial-practice.png')});
   await stage.getByRole('button',{name:'Cell 1',exact:true}).click();
-  await expect(page.getByTestId('tutorial-feedback')).toContainText('Try again');
+  await expect(feedback).toContainText('Try again');
+  await expect(feedback).toBeInViewport({ratio:1});
+  await expect(stage.getByRole('button',{name:'Cell 5',exact:true})).toBeEnabled();
   await expect(next).toBeDisabled();
-  await page.getByTestId('tutorial-exit').click();
-  await openWalk.click();
-  await expect(caption).toContainText('X takes the center');
-  await page.getByTestId('walkthrough-start').click();
+  await page.screenshot({path:info.outputPath('tutorial-retry.png')});
+  await page.getByTestId('tutorial-exit').click().then(overview);
+  await openWalk.click().then(()=>expect(caption).toContainText('X takes the center'));
+  await page.screenshot({path:info.outputPath('walkthrough-resumed-caption.png')});
+  await page.getByTestId('walkthrough-start').click().then(()=>expect(page.getByTestId('walkthrough-next')).toBeEnabled());
   await expect(page.getByTestId('walkthrough-back')).toBeDisabled();
-  await page.getByTestId('walkthrough-exit').click();
-  await openLesson.click();
-  await stage.getByRole('button',{name:'Cell 5',exact:true}).click();
-  await expect(page.getByTestId('tutorial-success')).toBeVisible();
-  await page.getByTestId('tutorial-exit').click();
-  await openLesson.click();
-  await expect(page.getByTestId('tutorial-success')).toBeVisible();
-  await next.click();
+  await page.getByTestId('walkthrough-exit').click().then(overview);
+  await openLesson.click().then(()=>expect(feedback).toContainText('Cell 5'));
+  await stage.getByRole('button',{name:'Cell 5',exact:true}).click()
+    .then(()=>expectPaintedMarks(page,1,stage));
+  await expect(success).toBeVisible();
+  await page.getByTestId('tutorial-exit').click().then(overview);
+  await openLesson.click().then(()=>expect(success).toBeVisible())
+    .then(()=>expectPaintedMarks(page,1,stage));
+  await expect(success).toBeInViewport({ratio:1});
+  await expect(next).toBeEnabled();
+  await page.screenshot({path:info.outputPath('tutorial-resumed-success.png')});
+  await next.click().then(()=>expectPaintedMarks(page,3,stage));
   await expect(page.getByTestId('tutorial-position')).toHaveText('Step 4 of 5');
-  await page.getByTestId('tutorial-start').click();
+  await page.screenshot({path:info.outputPath('tutorial-next-example.png')});
+  await page.getByTestId('tutorial-start').click().then(opening);
   await expect(page.getByTestId('tutorial-position')).toHaveText('Step 1 of 5');
+  await page.screenshot({path:info.outputPath('tutorial-restarted.png')});
 });
 
-test('a game can teach with independent positions and its own feedback', async({page,request})=>{
+test('a game can teach with independent positions and its own feedback', async({page,request},info)=>{
   await loginAs(page,await account(request,'Learner'));
   const lesson={
     declarative_ui: {
@@ -844,15 +863,25 @@ test('a game can teach with independent positions and its own feedback', async({
     ],
   };
   const id=await submitGameFixture(request,{...fixture,name:uniqueName('One row'),interactive_tutorial:lesson});
-  await page.goto(`/portal#game=${id}`);
-  await page.getByTestId('game-detail-tutorial').click();
+  const open=page.getByTestId('game-detail-tutorial');
+  await page.goto(`/portal#game=${id}`).then(()=>expect(open).toBeEnabled())
+    .then(()=>expectCompactPuzzle(page,'→','overview'));
+  const squares=page.getByTestId('tutorial-stage').locator('g[aria-label^="Square "] text');
+  await open.click().then(()=>expect(squares).toHaveText(['X','X','X']));
   await expect(page.getByTestId('tutorial-text')).toHaveText('Three marks form a line.');
-  await page.getByTestId('tutorial-next').click();
+  await page.screenshot({path:info.outputPath('authored-tutorial-example.png')});
+  await page.getByTestId('tutorial-next').click().then(()=>expect(squares).toHaveText(['X','?','X']));
+  await expect(page.getByTestId('tutorial-text')).toHaveText('Find the gap.');
+  await page.screenshot({path:info.outputPath('authored-tutorial-gap.png')});
   await page.getByRole('button',{name:/^Square 1/}).click();
   await expect(page.getByTestId('tutorial-feedback')).toContainText('Look between the marks.');
-  await page.getByRole('button',{name:/^Square 2/}).click();
+  await expect(squares).toHaveText(['X','?','X']);
+  await page.screenshot({path:info.outputPath('authored-tutorial-hint.png')});
+  await page.getByRole('button',{name:/^Square 2/}).click().then(()=>expect(squares).toHaveText(['X','X','X']));
   await expect(page.getByTestId('tutorial-success')).toContainText('You completed the row.');
   await expect(page.getByTestId('tutorial-finish')).toBeEnabled();
+  await expect(page.getByTestId('tutorial-finish')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('authored-tutorial-complete.png')});
 });
 
 test('walkthrough remote autoplays silent moves and waits before the winning move',async({page,request},info)=>{
@@ -1950,6 +1979,12 @@ test('Daily Challenge lets players learn and practice before reserving the ranke
   // The first move ends its one-move segment. Playback is available
   // during the later silent replies, not at this stopping point.
   const progress=page.getByTestId('walkthrough-move-progress');
+  if(info.project.name==='mobile'){
+    // Check the unscrolled dialog before centering any controls.
+    await expect(page.getByTestId('walkthrough-start')).toBeInViewport({ratio:1});
+    await expect(page.getByTestId('walkthrough-exit')).toBeInViewport({ratio:1});
+    await expect(next).toBeInViewport({ratio:1});
+  }
   await showFully(progress);
   await expect(progress).toHaveText('Move 1 of 7');
   await expect(page.getByTestId('history-play')).toHaveCount(0);

@@ -125,6 +125,10 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
       void savePosition(key, revision, {index: current.index, solved: false});
   }, [key, revision, current, paintedMove]);
   const starting = !error && (!current || (current.isFirst && !positionReady));
+  const showReplay = current && !current.isFirst && !current.isLast;
+  // In the daily dialog a second header row pushes Next below the fold
+  // when the replay button appears. Keep wrapping available for long labels.
+  const compactHeader = showReplay && viewportHeight === 0 && width < 430;
   const openingCaption = positionReady && current?.isFirst && !current.isLast && !range;
   const showBodyCaption = starting || !range;
   const message = current
@@ -200,13 +204,13 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
       </Row>;
 
   return <View testID="walkthrough" style={[{gap: 16, minWidth: 0}, dockNavigation && {height:viewportHeight}]}>
-    <Row>
+    <Row style={compactHeader ? {gap: 4} : undefined}>
       <Title small>{t('ui.portal.walkthrough', 'Walkthrough')}</Title>
       <View style={{flex: 1}}/>
-      {current && !current.isFirst && !current.isLast &&
+      {showReplay &&
         <Button compact secondary icon={<HistoryGlyph kind="start"/>} label={copyText('Replay walkthrough')}
           testID="walkthrough-start" disabled={busy} onPress={() => skipTo(0)}>{null}</Button>}
-      <Button compact secondary testID="walkthrough-exit" onPress={onExit}>{t('ui.walkthrough.exit', 'Exit walkthrough')}</Button>
+      <Button compact={compactHeader ? 'narrow' : true} secondary testID="walkthrough-exit" onPress={onExit}>{t('ui.walkthrough.exit', 'Exit walkthrough')}</Button>
     </Row>
     {error ? <Notice error>{error}</Notice> : null}
     {!dockNavigation && openingCaption && caption}
