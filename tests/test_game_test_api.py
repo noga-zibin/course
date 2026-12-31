@@ -2,12 +2,15 @@
 server-check run, move rows, match verification, status, and the POST
 /games gate, over a fake-Firestore QueryStore."""
 
+import asyncio
 import json
 import pathlib
 
 import pytest
+from starlette.requests import Request
 
 from game_platform import game_traces as gt
+from game_platform import request_limits as limits
 from game_platform.scaling_service import ScalablePlatform
 from game_platform.tests.fake_firestore import FakeClient, query_store
 from game_platform.tests.helpers import Api
@@ -87,6 +90,87 @@ def test_authoring_retries_share_rate_and_cpu_budget(api, monkeypatch):
     now += 0.25
     assert api.builder.post(javascript, json={"source": "1 + 1"}).json() == {"ok": True, "result": 2}
     assert api.builder.post(play_path, json=candidate).status_code == 429
+
+
+def test_play_wait_requires_one_explicit_local_header(api, monkeypatch):
+    path = "/game-test/play"
+    body = {"submission_id": "missing"}
+    header = "X-BuildPlay-Wait-For-Authoring"
+    calls = []
+
+    async def wait():
+        calls.append("wait")
+
+    def missing(store, submission_id):
+        calls.append(submission_id)
+
+    monkeypatch.setattr(api.client.app.state.game_validation_rate, "wait_for_authoring", wait)
+    monkeypatch.setattr(gt, "submission_by_id", missing)
+    assert api.client.post(path, json=body, headers={header: "1"}).status_code == 401
+    assert calls == []
+    for headers in ({}, {header: "0"}, [(header, "1"), (header, "1")]):
+        assert api.builder.post(path, json=body, headers=headers).status_code == 404
+    assert calls == ["missing"] * 3
+    calls.clear()
+    assert api.builder.post(path, json=body, headers={header: "1"}).status_code == 404
+    assert calls == ["wait", "missing"]
+
+
+def test_play_wait_observes_one_author_and_releases_on_cancellation(api, monkeypatch):
+    request = Request({"type": "http", "app": api.client.app})
+    rate = request.app.state.game_validation_rate
+    monkeypatch.setattr(limits, "AUTHORING_WAIT_SECONDS", 30)
+
+    async def check():
+        with limits.acquire_game_validation(request):
+            first = asyncio.create_task(rate.wait_for_authoring())
+            await asyncio.sleep(0)
+            second = asyncio.create_task(rate.wait_for_authoring())
+            await asyncio.sleep(0)
+            assert second.done() and not first.done()
+            await second
+            # The waiter leaves the shared permit available to a public probe.
+            with limits.acquire_game_validation(request, public_probe=True):
+                pass
+            await asyncio.sleep(0)
+            assert not first.done()
+            first.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await first
+            replacement = asyncio.create_task(rate.wait_for_authoring())
+            await asyncio.sleep(0)
+            assert not replacement.done()
+        # Release is a notification only. Another author may still win the slot.
+        with limits.acquire_game_validation(request):
+            await asyncio.wait_for(replacement, timeout=2)
+        assert rate.authoring_waiter is None
+
+    asyncio.run(check())
+
+
+def test_play_wait_expiry_preserves_admission_and_busy_headers(api, monkeypatch):
+    request = Request({"type": "http", "app": api.client.app})
+    rate = request.app.state.game_validation_rate
+    monkeypatch.setattr(limits, "AUTHORING_WAIT_SECONDS", 0)
+    monkeypatch.setattr(rate.buckets, "clock", lambda: 0.)
+
+    def play():
+        return api.builder.post("/game-test/play", headers={"X-BuildPlay-Wait-For-Authoring": "1"},
+                                json={"submission_id": "missing"})
+
+    with limits.acquire_game_validation(request):
+        busy = play()
+        assert busy.status_code == 429 and busy.headers["Retry-After"] == "15"
+        assert busy.headers["X-BuildPlay-Busy"] == "1"
+        assert rate.authoring_waiter is None
+    monkeypatch.setattr(rate, "cpu_pressure", lambda: True)
+    pressured = play()
+    assert pressured.status_code == 503 and pressured.headers["Retry-After"] == "30"
+    monkeypatch.setattr(rate, "cpu_pressure", lambda: False)
+    for _ in range(5):
+        assert play().status_code == 404
+    limited = play()
+    assert limited.status_code == 429 and limited.headers["Retry-After"] == "1"
 
 
 @pytest.mark.parametrize(("source", "profile", "error"), [

@@ -31,6 +31,7 @@ GAMEPLAY_GUEST_RESERVE = 8
 GAMEPLAY_IDENTITY_RESERVE = 4
 GAMEPLAY_PRESSURE_ACTIVE = 8
 BACKGROUND_RETRY_SECONDS = 30
+AUTHORING_WAIT_SECONDS = 1.0
 GAMEPLAY_RETRY_ALERT_MS = 5000
 GAMEPLAY_RETRY_WINDOW = 60
 MAX_GAMEPLAY_REFUSALS = 4096
@@ -100,6 +101,24 @@ class GameValidationRate:
         self.gameplay_busy_until = 0.
         self.authoring_slot = threading.BoundedSemaphore(1)
         self.public_slot = threading.BoundedSemaphore(1)
+        self.authoring_active = False
+        self.authoring_waiter: tuple[asyncio.AbstractEventLoop, asyncio.Event] | None = None
+
+    async def wait_for_authoring(self):
+        """Let one local play request observe a current holder's release without reserving a slot."""
+        with self.lock:
+            if not self.authoring_active or self.authoring_waiter is not None:
+                return
+            ready = asyncio.Event()
+            self.authoring_waiter = asyncio.get_running_loop(), ready
+        try:
+            async with asyncio.timeout(AUTHORING_WAIT_SECONDS):
+                await ready.wait()
+        except TimeoutError:
+            pass  # Normal admission decides whether capacity is available.
+        finally:
+            with self.lock:
+                self.authoring_waiter = None
 
     def note_gameplay_pressure(self):
         with self.lock:
@@ -158,9 +177,29 @@ def _validation_slot(slot: threading.BoundedSemaphore):
 def acquire_game_validation(request: Request, *, public_probe=False):
     rate = request.app.state.game_validation_rate
     slot = rate.public_slot if public_probe else rate.authoring_slot
-    with _validation_slot(request.app.state.import_slots), _validation_slot(slot):
-        rate.check(public_probe=public_probe)
-        yield
+    wake = None
+    try:
+        with _validation_slot(request.app.state.import_slots), _validation_slot(slot):
+            rate.check(public_probe=public_probe)
+            if public_probe:
+                yield
+                return
+            with rate.lock:
+                rate.authoring_active = True
+            try:
+                yield
+            finally:
+                with rate.lock:
+                    rate.authoring_active = False
+                    wake = rate.authoring_waiter
+    finally:
+        # Release both permits before waking the event loop from the handler thread.
+        if wake is not None:
+            loop, ready = wake
+            try:
+                loop.call_soon_threadsafe(ready.set)
+            except RuntimeError:
+                pass  # The waiting request's loop closed during shutdown.
 
 
 @dataclass(eq=False)

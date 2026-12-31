@@ -1346,8 +1346,15 @@ def make_router(platform_dependency, require_local):
 
     from game_platform.ui_authoring import PlayIn
 
-    @router.post("/game-test/play", dependencies=[Depends(validation_slot)])
+    async def wait_for_authoring(request: Request):
+        if request.headers.getlist("X-BuildPlay-Wait-For-Authoring") == ["1"]:
+            await request.app.state.game_validation_rate.wait_for_authoring()
+
+    @router.post("/game-test/play", dependencies=[Depends(wait_for_authoring), Depends(validation_slot)])
     def play_candidate(request: Request, payload: PlayIn, platform=Depends(platform_dependency)):
+        """Local callers can send X-BuildPlay-Wait-For-Authoring: 1 to wait up to one second
+        for an active author before the usual single admission check.
+        """
         return play_or_publish(platform, payload)
 
     @router.post("/game-test/publish", dependencies=[Depends(validation_slot)])
