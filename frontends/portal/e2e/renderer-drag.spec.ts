@@ -4,7 +4,8 @@ const state=(extra:Record<string,unknown>={})=>({type:'state_changed',status:'on
   my_player_index:0,acting_for_player_index:0,view:{},...extra});
 const spec=(code:string)=>({format:'buildplay-ui',version:1,viewport:{width:400,height:400},
   boards:[{id:'board',kind:'grid',x:0,y:0,width:400,height:400,rows:4,columns:4}],
-  piece_types:{token:{shape:'circle',width:50,height:50,color:'#ffcc11'},cover:{shape:'rect',width:80,height:80,color:'#253242'}},
+  piece_types:{token:{shape:'circle',width:50,height:50,color:'#ffcc11'},cover:{shape:'rect',width:80,height:80,color:'#253242'},
+    score:{shape:'rect',width:96,height:32,font_size:16,color:'#ffcc11'}},
   motion:{move_ms:900},ui_code:code});
 
 async function mount(page:Page,request:APIRequestContext,pkg:object=spec(`const gameUI={reduce(m){return {scene:{
@@ -26,14 +27,14 @@ async function mount(page:Page,request:APIRequestContext,pkg:object=spec(`const 
   await page.evaluate(message=>window.postMessage(message,'*'),initial);
 }
 
-test('group artwork shares one keyboard action and reports authored selection',async({page,request})=>{
+test('group artwork shares one keyboard action and reports authored selection',async({page,request},info)=>{
   await mount(page,request,spec(`const gameUI={reduce(m,previous){
     const selected=m.type==='ui_event'&&m.event.id==='root'?!previous?.selected:!!previous?.selected;
     return {local_state:{selected},scene:{pieces:[
       {id:'root',type:'cover',board:'board',position:{cell:'5'},actions:['tap'],aria_label:'Blue token',selected},
       {id:'badge',type:'token',board:'board',parent:'root',position:{x:0,y:0},actions:[],text:'5',z:2},
       {id:'marker',type:'token',board:'board',position:{cell:'6'},actions:[],aria_label:'Start'},
-      {id:'score',type:'token',board:'board',parent:'marker',position:{x:0,y:40},actions:[],text:'12 points'}
+      {id:'score',type:'score',board:'board',parent:'marker',position:{x:0,y:48},actions:[],text:'12 points'}
     ]}};
   }};`));
   const root=page.getByRole('button',{name:/Blue token/});
@@ -41,13 +42,16 @@ test('group artwork shares one keyboard action and reports authored selection',a
   await expect(page.getByRole('img',{name:'Start'})).not.toHaveAttribute('tabindex','0');
   await expect(page.getByRole('img',{name:'12 points'})).toBeVisible();
   await expect(page.locator('svg g[role="button"][tabindex="0"]')).toHaveCount(1);
+  await page.screenshot({path:info.outputPath('group-unselected.png')});
   await root.press('Enter');
   await expect(root).toHaveAttribute('aria-pressed','true');
   await expect(root).toBeFocused();
+  await page.screenshot({path:info.outputPath('group-keyboard-selected.png')});
   const box=(await root.locator('rect').first().boundingBox())!;
   await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
   await expect(root).toHaveAttribute('aria-pressed','false');
   await expect(root).toHaveAttribute('aria-selected','false');
+  await page.screenshot({path:info.outputPath('group-pointer-cleared.png')});
 });
 
 test('pointer taps activate an explicit target over a legacy tappable piece',async({page,request},info)=>{
