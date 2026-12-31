@@ -39,7 +39,7 @@
 #buildplay-home a:focus-visible { outline: 3px solid white; outline-offset: 4px; }
 #buildplay-home section { margin: 2rem 0 1rem; border-block: 1px solid #3b495e; padding: 1.5rem 0 .5rem; }
 
-#buildplay-home[data-game-path] { overflow-wrap: anywhere; }
+#buildplay-home section nav a, #buildplay-home[data-game-path] { overflow-wrap: anywhere; }
 #buildplay-home[data-game-path] header {
   margin: clamp(1.5rem, 5vw, 3rem) 0;
   gap: 1.5rem;

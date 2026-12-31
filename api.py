@@ -3353,7 +3353,7 @@ def _public_player_page(locale: str, head: str, content: str) -> HTMLResponse:
     shell = (_STATIC_DIR / "app/index.html").read_text(encoding="utf-8")
     shell = shell.replace('<html lang="en">', f'<html lang="{locale}">', 1)
     shell = shell.replace("<title>BuildPlay</title>", head, 1)
-    shell = shell.replace("</head>", '<link rel="stylesheet" href="/static/home.css?v=2"></head>', 1)
+    shell = shell.replace("</head>", '<link rel="stylesheet" href="/static/home.css?v=3"></head>', 1)
     shell = re.sub(r"<noscript>.*?</noscript>", "", shell, count=1, flags=re.S)
     return HTMLResponse(shell.replace("<body>", "<body>" + content, 1), headers={
         "Content-Language": locale, "Vary": "Accept-Language, X-User-Id", "Cache-Control": "no-cache",

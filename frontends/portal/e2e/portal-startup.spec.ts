@@ -15,14 +15,17 @@ test('a saved session opens the catalog directly from the public homepage', asyn
   await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveAccessibleDescription(player.display_name));
 });
 
-test('the homepage works without JavaScript or an account', async ({browser,baseURL})=>{
+test('the homepage works without JavaScript or an account', {tag:'@public-home'}, async ({browser,baseURL})=>{
   const page=await browser.newPage({baseURL,javaScriptEnabled:false});
   try {
     await page.goto('/');
     await expect(page.getByRole('heading',{name:'BuildPlay',exact:true})).toBeVisible();
     await expect(page.getByText(/BuildPlay is an online multiplayer gaming platform/)).toBeVisible();
     await expect(page.getByRole('heading',{name:'How we use your data'})).toBeVisible();
-    await page.getByRole('link',{name:'Privacy Policy'}).click();
+    const privacy=page.getByRole('link',{name:'Privacy Policy'});
+    await privacy.scrollIntoViewIfNeeded();
+    await expect(privacy).toBeInViewport({ratio:1});
+    await privacy.click();
     await expect(page).toHaveURL(/\/privacy$/);
   } finally {await page.close();}
 });

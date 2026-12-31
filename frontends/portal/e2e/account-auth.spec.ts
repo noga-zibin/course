@@ -272,7 +272,7 @@ test('a sign-in link confirmation belongs only to the address that requested it'
   await page.screenshot({path:info.outputPath('link-address-changed.png')});
 });
 
-test('the public homepage leads to login with language before providers and guest signup',async({page,request},info)=>{
+test('the public homepage leads to login with language before providers and guest signup',{tag:'@public-home'},async({page,request},info)=>{
   await verifiedSignInFixtures(page,[]);
   await page.route('**/auth/config',route=>route.fulfill({
     json:{google_client_id:'fixture-google-client',oauth_providers:['discord','github'],email_login_enabled:true,phone_login_enabled:true},

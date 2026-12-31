@@ -10,11 +10,24 @@ test('a game deep link requires login and resumes at the requested game',async({
   const {game_code}=await response.json();
   const gamePath='/game/'+game_code;
   const login=page.getByRole('dialog',{name:'Log in',exact:true});
-  await page.goto(gamePath);
   const preview=page.locator('#buildplay-home');
+  // The server renders Play immediately. This fixture also has a daily
+  // puzzle link which arrives after bootstrap and can change the header height.
+  const puzzle=preview.locator('a[data-daily-puzzle]');
+  await page.goto(gamePath).then(()=>Promise.all([
+    puzzle.waitFor({state:'visible'}),
+    preview.locator('img.game-cover').evaluate((image:HTMLImageElement)=>image.decode()),
+  ]));
   await expect(preview.getByRole('heading',{name:gameName,exact:true})).toBeVisible();
   await expect(login).toBeHidden();
-  await preview.getByRole('link',{name:'Play',exact:true}).click();
+  expect(await preview.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+  await page.screenshot({path:info.outputPath('game-link-preview.png')});
+  const play=preview.getByRole('link',{name:'Play',exact:true});
+  await puzzle.scrollIntoViewIfNeeded();
+  await expect(puzzle).toBeInViewport({ratio:1});
+  await expect(play).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('game-link-actions.png')});
+  await play.click();
   await expect(login).toBeVisible();
   await expect(preview).toBeHidden();
   for(const mode of ['play-computer','play-online','play-pass']){

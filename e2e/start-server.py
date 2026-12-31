@@ -84,6 +84,12 @@ with tempfile.TemporaryDirectory() as tmp:
                                 allows_join_mid_match=False),
                 created_at=now, updated_at=now,
             ), requested_game_code=f"directory-example-{index:02}")
+            # Rank six known titles on the public homepage independently of
+            # matches created by concurrent journeys on the main test server.
+            if index < 6:
+                store.put_weekly_players(f"directory-{index:02}", {
+                    now.date().isoformat(): [f"reader-{n}" for n in range(6 - index)],
+                })
     store.close()
     if catalog_path := os.environ.get("E2E_GAME_CATALOG"):
         import json

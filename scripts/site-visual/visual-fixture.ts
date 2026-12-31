@@ -24,6 +24,11 @@ function accumulate(report:any){
   }
 }
 export const test=base.extend<{evidence:void}>({
+  // Keep the page, its API requests and any no-JS contexts on one origin.
+  // Only these read-only catalog journeys use the ranked directory fixture.
+  baseURL:async({baseURL},use,info)=>{
+    await use(info.tags.includes('@public-home')?'http://127.0.0.1:8130':baseURL);
+  },
   evidence:[async({page,browser},use,info)=>{
     const primary=page.context();
     // Admission happens before API request logging. Record only the
