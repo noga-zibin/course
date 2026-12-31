@@ -88,6 +88,8 @@ test('Random opponent plays and rematches in viewable matches', async ({page, re
   await expect(page.getByTestId('match-menu-button')).toBeVisible();
   await expectTurnName(page,second.display_name);
   await expectPaintedMarks(page,1);
+  // Joining changes the waiting label while the opening mark stays put.
+  await page.screenshot({path:info.outputPath('random-opponent-joined.png')});
   for (const [index, cell] of [3, 1, 4, 2].entries()) {
     const player = index % 2 ? first : second;
     const moved = await request.post(`/matches/${lobby.id}/moves`, {
