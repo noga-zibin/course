@@ -1,5 +1,5 @@
 import {test,expect,type APIRequestContext} from '@playwright/test';
-import {ensureMatchDetailsOpen,createGame,createUser,loginAs,showFully,uniqueName} from './helpers';
+import {currentMatchId,ensureMatchDetailsOpen,createGame,createUser,loginAs,showFully,uniqueName} from './helpers';
 
 const headers=(user:any)=>({'X-User-Id':user.id,'X-User-Password':user.password});
 
@@ -74,7 +74,7 @@ for(const ending of ['played','left'] as const)test(`a guest can leave a finishe
   await expect(page.getByTestId(`match-card-${match.id}`)).toHaveCount(0);
 });
 
-test('an old board opens the live rematch and starts a new round once it ends',async({page,request})=>{
+test('an old board opens the live rematch and starts a new round once it ends',async({page,request},info)=>{
   const {host,guest,match}=await sharedLobby(request);
   const resign=async(id:string)=>{
     const path=`/matches/${id}`;
@@ -89,10 +89,12 @@ test('an old board opens the live rematch and starts a new round once it ends',a
   expect(first.status).toBe('ongoing');
   const original=`/portal#match=${match.id}`;
   const spectator=await page.context().newPage();
+  await loginAs(spectator,await createUser(request,uniqueName('Rematch spectator')));
   await spectator.goto(original);
   await spectator.getByTestId('finished-board-actions').getByRole('button',{name:'Open rematch',exact:true}).click();
-  await expect(spectator.getByTestId('game-stage')).toBeVisible();
   await expect(spectator.getByTestId('finished-board-actions')).toHaveCount(0);
+  await expect(spectator.getByTestId('game-stage')).toBeVisible();
+  expect(await currentMatchId(spectator)).toBe(first.id);
   await spectator.close();
 
   const actions=page.getByTestId('finished-board-actions');
@@ -101,6 +103,7 @@ test('an old board opens the live rematch and starts a new round once it ends',a
     await page.goto(original);
     const button=actions.getByRole('button',{name:'Rematch',exact:true});
     await expect(button).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('rematch-from-finished-board.png')});
     const response=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname===path);
     await button.click();
     const next=await (await response).json();
