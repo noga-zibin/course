@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 import base64
+from collections.abc import Callable
 import contextlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 import os
 from pathlib import Path
@@ -41,6 +42,8 @@ class ToolImage:
     """Only host-rendered data may become an inputImage item."""
     info: dict
     url: str
+    # Host-only receipt hook. content_items projects only info and url.
+    on_flushed: Callable[[int], None] | None = field(default=None, repr=False, compare=False)
 
 
 def content_items(content):
@@ -130,12 +133,16 @@ class Session:
         self.selector = selectors.DefaultSelector()
         self.selector.register(process.stdout, selectors.EVENT_READ)
 
-    def send(self, event):
+    def send(self, event, *, on_flushed=None):
+        frame = json.dumps(event, ensure_ascii=False).encode() + b"\n"
         try:
-            self.process.stdin.write(json.dumps(event, ensure_ascii=False).encode() + b"\n")
+            if self.process.stdin.write(frame) != len(frame):
+                raise CodexSessionLost("The game builder could not write a complete Codex frame.")
             self.process.stdin.flush()
         except BrokenPipeError as exc:
             raise CodexSessionLost("The game builder lost its Codex session.") from exc
+        if on_flushed is not None:
+            on_flushed(time.monotonic_ns())
 
     def read(self, deadline):
         while True:
@@ -293,8 +300,12 @@ class Session:
                     continue
                 content = call_tool(params["tool"], params["arguments"])
                 success = not isinstance(content, dict) or "error" not in content
-                self.send({"id": event["id"], "result": {"success": success,
-                           "contentItems": content_items(content)}})
+                reply = {"id": event["id"], "result": {"success": success,
+                         "contentItems": content_items(content)}}
+                if isinstance(content, ToolImage) and content.on_flushed is not None:
+                    self.send(reply, on_flushed=content.on_flushed)
+                else:
+                    self.send(reply)
                 generation_deadline = min(turn_deadline, time.monotonic() + 360)
                 deadline = min(generation_deadline, time.monotonic() + IDLE_SECONDS)
             elif method and "id" in event:

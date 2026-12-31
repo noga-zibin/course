@@ -2,6 +2,7 @@
 import base64
 from hashlib import sha256
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -48,6 +49,7 @@ def test_only_player_actions_and_observations_pass_the_boundary():
     assert commands == []
 
     screenshot = controls.call("observe", {})
+    assert screenshot.on_flushed is None
     assert screenshot.info == {
         "observation": 1, "viewport": {"width": 390, "height": 844},
         "visible_text": "Rules. Choose how to play.", "view": 1, "views": 3,
@@ -251,7 +253,7 @@ def test_opening_requires_long_fixed_wait_and_trusted_callback(monkeypatch, over
 @pytest.mark.parametrize("read,grade", [("observe", 5), ("wait_for_turn", None)])
 def test_opening_is_private_and_bound_to_the_next_flushed_read(monkeypatch, read, grade):
     events, commands, usage = [], [], {}
-    opening = {"grade": grade, "observations": [1], "evidence": "Private assessment"}
+    opening = {"grade": grade, "observations": [1], "evidence": "Private assessment \U0001f3b2"}
     digest = sha256(b"\xff\xd8\xffframe").hexdigest()
     following = b"\xff\xd8\xffnext"
 
@@ -270,16 +272,20 @@ def test_opening_is_private_and_bound_to_the_next_flushed_read(monkeypatch, read
         assert tools["observe"] == tools["wait_for_turn"]
         assert tools["observe"]["required"] == ["opening"]
         call = options["call_tool"]
-        call("observe", {"opening": None})
+        call("observe", {"opening": None}).on_flushed(100)
         call("tap", {"x": 1, "y": 1})
         image = call(read, {"opening": opening})
         assert image.info["observation"] == 2 and "Private" not in repr(image)
         assert len(events) == 1
+        image.on_flushed(player_playtest.time.monotonic_ns())
+        assert len(events) == 2
+        with pytest.raises(player_playtest.PlaytestError, match="Unexpected opening"):
+            image.on_flushed(player_playtest.time.monotonic_ns())
         if grade is None:
             rejected = call("observe", {"opening": {**opening, "grade": 4}})
             assert "error" in rejected and "Private" not in repr(rejected)
             assert len(events) == 2
-            call("observe", {"opening": None})
+            assert call("observe", {"opening": None}).on_flushed is None
         return json.dumps(report())
 
     monkeypatch.setattr(player_playtest, "run_codex", run)
@@ -291,7 +297,8 @@ def test_opening_is_private_and_bound_to_the_next_flushed_read(monkeypatch, read
     assert submitted.pop("monotonic_ns") <= delivered.pop("monotonic_ns")
     binding = {"seat": 2, "players": 3, "action": 3, "tool": read}
     assert submitted == {**binding, "kind": "submitted", "opening": opening, "observations_before": 1,
-                         "citations": [{"observation": 1, "image_sha256": digest}]}
+                         "citations": [{"observation": 1, "image_sha256": digest, "action": 1,
+                                        "tool": "observe", "monotonic_ns": 100}]}
     assert delivered == {**binding, "kind": "delivered", "observation": 2,
                          "image_sha256": sha256(following).hexdigest()}
 
@@ -300,7 +307,7 @@ def test_opening_cannot_be_submitted_after_the_action_cap(monkeypatch):
     events, usage = [], {}
 
     def run(*args, call_tool, **kwargs):
-        call_tool("observe", {"opening": None})
+        call_tool("observe", {"opening": None}).on_flushed(100)
         opening = {"grade": 4, "observations": [1], "evidence": "Private"}
         assert "action limit" in call_tool("wait_for_turn", {"opening": opening})["error"]
         return json.dumps(report())
@@ -315,14 +322,14 @@ def test_opening_cannot_be_submitted_after_the_action_cap(monkeypatch):
 @pytest.mark.parametrize("invalid", [
     {"grade": True}, {"grade": 1.0}, {"grade": 6}, {"evidence": " "}, {"evidence": "x" * 601},
     {"observations": []}, {"observations": [1.0]}, {"observations": [1, 1]}, {"observations": [2]},
-    {"seat": 1},
+    {"seat": 1}, {"evidence": "invalid \ud800"}, {"evidence": "\udfff"},
 ])
 def test_opening_rejects_invalid_attempt_without_retry_or_browser_dispatch(monkeypatch, invalid):
     events, usage = [], {}
 
     def run(*args, call_tool, **kwargs):
         opening = {"grade": 4, "observations": [1], "evidence": "Private assessment"}
-        call_tool("observe", {"opening": None})
+        call_tool("observe", {"opening": None}).on_flushed(100)
         for entry in ({**opening, **invalid}, opening):
             assert "error" in call_tool("wait_for_turn", {"opening": entry})
         return json.dumps(report())
@@ -332,7 +339,7 @@ def test_opening_rejects_invalid_attempt_without_retry_or_browser_dispatch(monke
     assert events == [] and usage["actions_dispatched"] == 1
 
 
-@pytest.mark.parametrize("failure", ["interrupted", "wrong_seat", "rejected", "recorder"])
+@pytest.mark.parametrize("failure", ["interrupted", "wrong_seat", "rejected", "recorder", "unsent"])
 def test_opening_never_confirms_an_unflushed_or_failed_read(monkeypatch, failure):
     events, usage = [], {}
 
@@ -347,14 +354,14 @@ def test_opening_never_confirms_an_unflushed_or_failed_read(monkeypatch, failure
         return observation(seat=1 if events and failure == "wrong_seat" else 2)
 
     def run(*args, call_tool, **kwargs):
-        call_tool("observe", {"opening": None})
+        call_tool("observe", {"opening": None}).on_flushed(100)
         call_tool("observe", {"opening": {"grade": 3, "observations": [1], "evidence": "Private"}})
         if failure == "interrupted":
             raise player_playtest.PlaytestError("Transport interrupted")
         return json.dumps(report())
 
     monkeypatch.setattr(player_playtest, "run_codex", run)
-    if failure == "rejected":
+    if failure in {"rejected", "unsent"}:
         opening_review(browser, record, usage)
     else:
         with pytest.raises(player_playtest.PlaytestError) as error:
@@ -362,6 +369,81 @@ def test_opening_never_confirms_an_unflushed_or_failed_read(monkeypatch, failure
         assert "diagnostic" not in str(error.value)
     assert [event["kind"] for event in events] == ["submitted"]
     assert usage["actions_dispatched"] == (1 if failure == "recorder" else 2)
+
+
+@pytest.mark.parametrize("failure_at,failure", [
+    (10, "short"), (10, "flush"), (13, "short"), (13, "flush"), (13, "no_write"), (None, None),
+])
+def test_opening_transport_confirms_each_full_flush_before_next_rpc(monkeypatch, failure_at, failure):
+    from game_platform import game_builder_codex as transport
+
+    events, usage, flushed = [], {}, []
+    clock = 0
+
+    class Pipe:
+        def write(self, frame):
+            assert frame.endswith(b"\n")
+            assert not any(private in frame for private in (
+                b"Private", b"on_flushed", b"opening", b"monotonic_ns", b"image_sha256", b"private_state",
+            ))
+            self.identifier = json.loads(frame)["id"]
+            if self.identifier == failure_at:
+                if failure == "short":
+                    return len(frame) - 1
+                if failure == "no_write":
+                    return None
+            return len(frame)
+
+        def flush(self):
+            nonlocal clock
+            if self.identifier == failure_at and failure == "flush":
+                raise BrokenPipeError
+            if self.identifier == 13:
+                assert [event["kind"] for event in events] == ["submitted"]
+            clock += 10
+            flushed.append(self.identifier)
+
+    def run(user, instructions, prompt, **options):
+        calls = iter([
+            ("observe", {"opening": None}), ("tap", {"x": 1, "y": 1}),
+            ("wait_for_turn", {"opening": None}),
+            ("observe", {"opening": {"grade": 4, "observations": [2, 1], "evidence": "Private"}}),
+        ])
+
+        def read(deadline):
+            nonlocal clock
+            clock += 1
+            if len(flushed) == 5:
+                assert [event["kind"] for event in events] == ["submitted", "delivered"]
+                raise transport.CodexSessionLost("Interrupted immediately after flush")
+            tool, args = next(calls)
+            return {"method": "item/tool/call", "id": 9 + len(flushed),
+                    "params": {"threadId": "t", "tool": tool, "arguments": args}}
+
+        session = transport.Session.__new__(transport.Session)
+        session.process = SimpleNamespace(stdin=Pipe())
+        session.allowed_tools = {tool["name"] for tool in options["tools"]}
+        session.read = read
+        return session.run_turn("t", 3, prompt, None, "medium", options["call_tool"], False,
+                                transport.time.monotonic() + 2400)
+
+    monkeypatch.setattr(transport.time, "monotonic_ns", lambda: clock)
+    monkeypatch.setattr(player_playtest, "run_codex", run)
+    with pytest.raises(transport.CodexSessionLost):
+        opening_review(lambda _: observation(seat=2), events.append, usage)
+    assert usage["review_action_limit"] == 1600
+    assert usage["actions_dispatched"] == (1 if failure_at == 10 else 4)
+    if failure_at == 10:
+        assert not events and flushed == [3]
+        return
+    assert [row["kind"] for row in events] == (["submitted"] if failure else ["submitted", "delivered"])
+    assert events[0]["monotonic_ns"] == 44
+    assert [(row["observation"], row["action"], row["tool"], row["monotonic_ns"])
+            for row in events[0]["citations"]] == [(2, 3, "wait_for_turn", 43), (1, 1, "observe", 21)]
+    if failure:
+        assert flushed == [3, 10, 11, 12]
+    else:
+        assert events[1]["monotonic_ns"] == 54
 
 
 @pytest.mark.parametrize("assignment", [(2, 3), (1, 4)])

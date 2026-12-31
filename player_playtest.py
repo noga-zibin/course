@@ -225,7 +225,7 @@ class _OpeningCapture:
     def __init__(self, controls, record_opening):
         self.controls = controls
         self.record = record_opening
-        self.images = []
+        self.receipts = []
         self.attempted = False
         self.pending = None
         score = deepcopy(SCORE)
@@ -243,20 +243,31 @@ class _OpeningCapture:
     def emit(self, kind, **fields):
         seat, players = self.controls.fixed_online
         try:
-            self.record({"kind": kind, "seat": seat, "players": players,
-                         "monotonic_ns": time.monotonic_ns(), **fields})
+            self.record({"kind": kind, "seat": seat, "players": players, **fields})
         except Exception:
             raise PlaytestError("Private opening evidence could not be recorded.") from None
 
-    def acknowledge(self):
-        # Session.run_turn dispatches serially. Only the next call or a clean
-        # return proves that Session.send flushed the preceding tool response.
-        if self.pending is not None:
-            receipt, self.pending = self.pending, None
-            self.emit("delivered", **receipt)
+    def track_read(self, image, tool, submitted):
+        digest = sha256(base64.b64decode(image.url.partition(",")[2], validate=True)).hexdigest()
+        receipt = {"tool": tool, "action": self.controls.actions,
+                   "observation": self.controls.observations, "image_sha256": digest}
+        self.pending = receipt
+
+        def flushed(monotonic_ns):
+            if self.pending is not receipt:
+                raise PlaytestError("Unexpected opening delivery receipt.")
+            self.pending = None
+            receipt["monotonic_ns"] = monotonic_ns
+            if submitted:
+                self.emit("delivered", **receipt)
+            else:
+                self.receipts.append(receipt)
+
+        return ToolImage(image.info, image.url, on_flushed=flushed)
 
     def call(self, name, args):
-        self.acknowledge()
+        if self.pending is not None:
+            raise PlaytestError("Missing opening delivery receipt.")
         if name not in {"observe", "wait_for_turn"}:
             return self.controls.call(name, args)
         invalid = {"error": "Choose one of the listed Portal actions and its supported arguments."}
@@ -271,22 +282,21 @@ class _OpeningCapture:
             return self.controls.call(name, {})
         if opening is not None:
             grade, refs = opening["grade"], opening["observations"]
-            if (not self.images or not opening["evidence"].strip()
+            try:
+                opening["evidence"].encode("utf-8")
+            except UnicodeEncodeError:
+                return invalid
+            if (not self.receipts or not opening["evidence"].strip()
                     or (grade is not None and (type(grade) is not int or not refs))
-                    or any(type(i) is not int or i > len(self.images) for i in refs)
+                    or any(type(i) is not int or i > len(self.receipts) for i in refs)
                     or len(set(refs)) != len(refs)):
                 return invalid
             self.emit("submitted", tool=name, action=self.controls.actions + 1,
-                      observations_before=len(self.images), opening=deepcopy(opening),
-                      citations=[{"observation": i, "image_sha256": self.images[i - 1]} for i in refs])
+                      monotonic_ns=time.monotonic_ns(), observations_before=len(self.receipts),
+                      opening=deepcopy(opening), citations=[self.receipts[i - 1].copy() for i in refs])
         result = self.controls.call(name, {})
         if isinstance(result, ToolImage) and (opening is not None or not self.attempted):
-            digest = sha256(base64.b64decode(result.url.partition(",")[2], validate=True)).hexdigest()
-            if opening is None:
-                self.images.append(digest)
-            else:
-                self.pending = {"tool": name, "action": self.controls.actions,
-                                "observation": self.controls.observations, "image_sha256": digest}
+            return self.track_read(result, name, opening is not None)
         return result
 
 
@@ -309,7 +319,9 @@ def review_lane(codex_user, browser, *, mode, players, instructions, allow_seat_
     null. One non-null attempt submits onboarding with prior local citations.
     A null grade inside that object is a final abstention. Persist submitted
     before the read and require a matching delivered event for the same action
-    and seat. Delivery confirms a flushed tool response only.
+    and seat. Each citation and the delivery receipt bind the tool, dispatched
+    action, local observation index, image SHA-256 and monotonic_ns sampled
+    immediately after the complete response was flushed to the CLI.
     The operator binds both events to its run, verifies the opening window,
     seat map and image digests, and holds missing or unconfirmed evidence.
     These events never modify the reviewer's independent terminal report.
@@ -349,8 +361,6 @@ def review_lane(codex_user, browser, *, mode, players, instructions, allow_seat_
             long_fixed_online_seat=long_fixed_online_seat,
             long_fixed_online_wait=fixed_online is not None and wait_for_turn,
         )
-        if capture is not None:
-            capture.acknowledge()
     finally:
         if record_action_usage is not None:
             record_action_usage({
