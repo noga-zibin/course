@@ -1043,6 +1043,7 @@ def investigate(state, config, job, row, evidence, api):
     manual = bool(policy["preauthorized"] and row.get("reporter_user_id") and not row.get("automatic"))
     eligible = manual and not policy.get("authorization_pending") and not policy.get("authorization_declined")
     direct = eligible and not row.get("platform_proposal") and not row.get("game_approval")
+    verification_seq = None
     if (eligible and row.get("feedback_state") in ("pending", "pending_verification")
             and row.get("platform_proposal")
             and row.get("resume_game") and row.get("feedback_run") and job["source"] == "audit"):
@@ -1050,7 +1051,7 @@ def investigate(state, config, job, row, evidence, api):
         # identifies a prerequisite. Preserve the matching handoff across
         # that transition, but always reassess Build readiness.
         with queue.database(state) as db:
-            scheduled = db.execute("""SELECT input FROM jobs WHERE report=? AND event=?
+            scheduled = db.execute("""SELECT seq, input FROM jobs WHERE report=? AND event=?
                 AND source='followup' AND finished IS NULL AND prepared IS NULL""",
                 (row["id"], "follow:" + row["feedback_run"])).fetchone()
         if scheduled:
@@ -1059,6 +1060,8 @@ def investigate(state, config, job, row, evidence, api):
                     row.get("commit") and handoff.get("verification_commit") == row["commit"]):
                 evidence = {**evidence, "version": handoff.get("version"), "delegated_by": handoff.get("delegated_by"),
                             "build_verification": handoff.get("build_verification", "")}
+                if row["feedback_state"] == "pending_verification":
+                    verification_seq = scheduled["seq"]
     # This is the worker's durable job input, never a client-supplied report field.
     delegated = bool(eligible and evidence.get("delegated_by") == row["reporter_user_id"]
                      and evidence.get("version") == row["updated_at"])
@@ -1093,6 +1096,9 @@ def investigate(state, config, job, row, evidence, api):
     prepared = {"result": result, "expected": row["updated_at"], "status": row["status"], "trusted": direct}
     if delegated:
         prepared["delegated_by"] = row["reporter_user_id"]
+        if verification_seq is not None and result["state"] == "pending":
+            # Keep the exact predecessor across recovery after the status write.
+            prepared["replaced_verification"] = verification_seq
         if evidence.get("build_verification"):
             prepared["build_verification"] = evidence["build_verification"]
     return prepared
@@ -1325,7 +1331,14 @@ def process(state, config, job):
                     and evidence.get("verification_commit") == followup.get("verification_commit")):
                 priority = 10
             followup[delay_key] = delay
-            if job["source"] == "audit":
+            if job["source"] == "audit" and saved.get("replaced_verification"):
+                # A Build prerequisite starts a new phase. Retire the matching
+                # verification without inheriting its deadline or priority.
+                scheduled = db.execute("""SELECT seq, prepared FROM jobs
+                    WHERE seq=? AND report=? AND source='followup' AND finished IS NULL
+                        AND json_extract(input, '$.version')=?""",
+                    (saved["replaced_verification"], row["id"], saved["expected"])).fetchone()
+            elif job["source"] == "audit":
                 # An audit changes the version even when it only repairs the handoff.
                 # Carry over the live schedule for the same phase and fix.
                 delay_path = "$." + delay_key

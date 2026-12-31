@@ -1544,6 +1544,7 @@ def test_platform_change_resumes_delegated_game_on_new_version(worker, tmp_path,
 def test_audit_rechecks_build_retry_without_losing_delegated_verification(
         worker, tmp_path, monkeypatch, phase, tracked, version, delegator, ready):
     identifier = "b" * 32
+    monkeypatch.setattr(worker.time, "time", lambda: 1000)
     plan = "Open the published game and check that the help panel closes."
     row = {"id": identifier, "updated_at": "v1", "feedback_run": "previous", "status": "handling",
            "feedback_state": "pending", "reporter_user_id": "trusted", "resume_game": True,
@@ -1584,6 +1585,14 @@ def test_audit_rechecks_build_retry_without_losing_delegated_verification(
     assert api.request.call_args.args[0].endswith("/status")
     with worker.queue.database(tmp_path) as db:
         retry = db.execute("SELECT * FROM jobs WHERE event=?", ("follow:" + audit["run"],)).fetchone()
+        if phase == "pending_verification":
+            previous = db.execute("SELECT * FROM jobs WHERE event='follow:previous'").fetchone()
+            events = [r["kind"] for r in db.execute(
+                "SELECT kind FROM activity WHERE job=? ORDER BY id", (previous["seq"],))]
+            replaced = version == "v1" and delegator == "trusted" and tracked == row["commit"]
+            assert previous["finished"] == (1000 if replaced else None)
+            assert events == (["queued", "review superseded"] if replaced else ["queued"])
+            assert retry["due"] == 8200 and retry["priority"] == 5
     evidence = json.loads(retry["input"])
     assert evidence.get("retry_build", False) is ready
     if version == "stale" or delegator != "trusted" or tracked != row.get("commit"):
