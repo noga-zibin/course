@@ -727,7 +727,9 @@ def publish_game_update(platform, target, body, changed, verified):
     schemas = body.game_schemas() if changed & LOGIC_FIELDS else target.game_schemas
     if 'interactive_tutorial' in changed and body.interactive_tutorial is not None:
         package['interactive_tutorial'] = body.interactive_tutorial.model_dump(exclude_defaults=True)
-    if verified is not None:
+    # Keep all unrelated stored fields byte-for-byte on a lesson-only patch.
+    # The verifier also reconstructs older translation and walkthrough defaults.
+    if verified is not None and changed != {'interactive_tutorial'}:
         if verified.get('public_rules_state'):
             package['public_rules_state'] = True
         elif not body.all_state_public:

@@ -437,6 +437,7 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
   };
   // Reserve space for the first play action even when a phone title wraps to four lines.
   const compactHeader=width<600&&Boolean(game.cover_url)&&counts.length===1&&!solo&&passAllowed;
+  const lessonButton=width<430?'narrow':true;
   const coverHeight=compactHeader?120:width<600?144:200;
   const modeShortcut=(mode:'pass'|'computer',label:string)=>(
     <Pressable testID={mode==='pass'?'game-detail-pass':'game-detail-solo-computer'}
@@ -533,12 +534,12 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
         </View>
         {game.renderer_type!=='html'&&<Pressable testID="game-favorite-toggle" accessibilityRole="button" accessibilityLabel={favoriteLabel} accessibilityState={{checked:isFavorite,busy:favoriteSaving,disabled:favoriteSaving}} disabled={favoriteSaving} onPress={toggleFavorite} style={({pressed})=>[s.favoriteButton,pressed&&{opacity:0.7}]}><Copy style={{fontSize:32,lineHeight:38,fontWeight:'700',color:isFavorite?'#ffd43b':'#fff',textShadowColor:'#000',textShadowOffset:{width:0,height:1},textShadowRadius:2}}>{isFavorite?'★':'☆'}</Copy></Pressable>}
       </Row>
-      <Row>
-        <Button secondary compact testID="game-detail-rules" expanded={rulesExpanded}
+      <Row style={width<430?{gap:6}:undefined}>
+        <Button secondary compact={lessonButton} testID="game-detail-rules" expanded={rulesExpanded}
           onPress={()=>setRulesExpanded(value=>!value)}>{rulesExpanded?copyText('Hide rules'):copyText('Read rules')}</Button>
-        <Button secondary compact testID="game-detail-walkthrough"
+        <Button secondary compact={lessonButton} testID="game-detail-walkthrough"
           onPress={()=>setLessonOpen('walkthrough')}>{t('ui.portal.walkthrough','Walkthrough')}</Button>
-        <Button compact testID="game-detail-tutorial"
+        <Button compact={lessonButton} testID="game-detail-tutorial"
           onPress={()=>setLessonOpen('tutorial')}>{copyText('Start tutorial')}</Button>
       </Row>
       {rulesExpanded&&<GameInstructions game={game} descriptionShown

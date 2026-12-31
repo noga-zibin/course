@@ -822,6 +822,38 @@ test('tutorial retries a real move and resumes independently of the walkthrough'
   await expect(page.getByTestId('tutorial-position')).toHaveText('Step 1 of 5');
 });
 
+test('a game can teach with independent positions and its own feedback', async({page,request})=>{
+  const lesson={
+    declarative_ui: {
+      format:'buildplay-ui',version:1,viewport:{width:300,height:140},
+      boards:[{id:'row',kind:'zone',x:0,y:0,width:300,height:140}],
+      piece_types:{cell:{shape:'rect',width:72,height:72}},
+      ui_code:`const gameUI={reduce(m){
+        const s=m.state_changed||m;
+        const pieces=s.view.row.map((text,i)=>({id:'cell'+i,board:'row',type:'cell',
+          position:{x:60+i*90,y:70},text:s.tutorial.solved?'X':text,aria_label:'Square '+(i+1),
+          actions:s.acting_for_player_index===0?['tap']:[]}));
+        return {scene:{pieces},...(m.event?{make_move:{cell:m.event.id}}:{})};
+      }};`,
+    },
+    steps:[
+      {text:'Three marks form a line.',view:{row:['X','X','X']}},
+      {text:'Find the gap.',view:{row:['X','?','X']},answer:{cell:'cell1'},events:[{type:'tap',id:'cell1'}],
+        hint:'Look between the marks.',success:'You completed the row.'},
+    ],
+  };
+  const id=await submitGameFixture(request,{...fixture,name:uniqueName('One row'),interactive_tutorial:lesson});
+  await page.goto(`/portal#game=${id}`);
+  await page.getByTestId('game-detail-tutorial').click();
+  await expect(page.getByTestId('tutorial-text')).toHaveText('Three marks form a line.');
+  await page.getByTestId('tutorial-next').click();
+  await page.getByRole('button',{name:/^Square 1/}).click();
+  await expect(page.getByTestId('tutorial-feedback')).toContainText('Look between the marks.');
+  await page.getByRole('button',{name:/^Square 2/}).click();
+  await expect(page.getByTestId('tutorial-success')).toContainText('You completed the row.');
+  await expect(page.getByTestId('tutorial-finish')).toBeEnabled();
+});
+
 test('walkthrough remote autoplays silent moves and waits before the winning move',async({page,request},info)=>{
   // This journey finishes three times with real pulses, a pause and replay.
   // Keep the shorter per-action timeouts for detecting stuck transitions.
