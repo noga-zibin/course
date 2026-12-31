@@ -45,7 +45,8 @@ try {
         setTimeout(() => {
           stage.hidden = false;
           setTimeout(() => {
-            stage.innerHTML = '<button aria-label="Preparing turn">Board ready</button>';
+            stage.innerHTML = '<button aria-label="Preparing turn">Board ready</button>' +
+              '<span data-testid="history-status" aria-label="Current turn · Player 1" style="display:block;height:20px"></span>';
             // The stage and painted text stay fixed while the control changes.
             setTimeout(() => stage.firstChild.setAttribute('aria-label', 'Choose piece'), 180);
           }, 250);
@@ -76,6 +77,33 @@ try {
   assert.equal(session.waitForOpening, false);
   await perform(session, {action: 'tap', x: medium.x, y: medium.y});
   assert.equal(session.waitForOpening, false, 'A board tap cannot reuse picker geometry');
+
+  // Play again can leave the old result visible, then hold the new board
+  // on the computer's turn before unlocking the human controls.
+  await picker.setContent(`<section data-testid="finished-match">
+    <div data-testid="finished-board-actions">Play again</div>
+    <main data-testid="game-stage" style="height:300px">Old board</main></section>
+    <aside><h2>Computer difficulty</h2><button>Easy</button><button>Medium</button><button>Hard</button></aside>
+    <script>
+      document.querySelector('button').onclick = () => {
+        document.querySelector('aside').remove();
+        setTimeout(() => {
+          document.body.innerHTML = '<span data-testid="history-status">Current turn · Computer 1</span>' +
+            '<main data-testid="game-stage" style="height:300px">Opening</main>';
+          setTimeout(() => {
+            document.querySelector('span').textContent = 'Current turn · Player 1';
+            document.querySelector('main').innerHTML = '<button>Choose piece</button>';
+          }, 420);
+        }, 320);
+      };
+    </script>`);
+  session.difficultyTargets = computerDifficultyTargets(await observePage(picker));
+  const [easy] = session.difficultyTargets;
+  assert.equal(easy?.label, 'Easy');
+  await perform(session, {action: 'tap', x: easy.x, y: easy.y});
+  const rematch = await observeSession(session);
+  assert(rematch.synchronized);
+  assert.deepEqual(rematch.controls.map(control => control.label), ['Choose piece']);
 
   await picker.setContent('<h2>Computer difficulty</h2><button>Easy</button><button>Medium</button><button>Hard</button>');
   session.difficultyTargets = computerDifficultyTargets(await observePage(picker));

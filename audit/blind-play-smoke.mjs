@@ -263,6 +263,17 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, waitFo
       await delay(250);
     }
     assert(settled, `No acknowledged result and settled Portal frame for ${mode}`);
+    if (mode === 'computer' && !archived) {
+      stage = 'open a Computer rematch from the finished board';
+      await tap(await waitControl(/^Play again$/));
+      await tap(await waitControl(/^Easy$/));
+      const rematch = await observe();
+      const events = await eventsFrom();
+      const opening = events.find(event => event.kind === 'observation' && event.ordinal === rematch.ordinal);
+      assert.equal(opening.sequence, events.findLast(event => event.kind === 'gesture').sequence + 1);
+      assert(opening.metadata_synchronized && rematch.controls.some(control =>
+        !control.disabled && /^Cell [1-9]$/.test(control.label)), 'First rematch observation must show a playable board');
+    }
     child.stdin.end();
     assert.equal(await ended, 0);
     const events = await eventsFrom();

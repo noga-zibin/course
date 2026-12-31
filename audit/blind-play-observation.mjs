@@ -74,6 +74,8 @@ export async function waitForComputerStage(page) {
   const paint = page.evaluate(async timeout => {
     function visibleBounds(stage) {
       if (!stage?.checkVisibility({opacityProperty: true, visibilityProperty: true})) return null;
+      // Play again dismisses the picker before replacing the finished board.
+      if (stage.closest('[data-testid="finished-match"]')) return null;
       // The stage can keep its final size while the canvas is still loading.
       const spinner = stage.querySelector('[aria-label="Loading game board"]');
       if (spinner?.checkVisibility({opacityProperty: true, visibilityProperty: true})) return null;
@@ -107,7 +109,10 @@ export async function waitForComputerStage(page) {
       const current = await page.evaluate(visibleFrame, {offsetX: 0, offsetY: 0, width, height});
       const now = performance.now();
       if (!isDeepStrictEqual(current, previous)) unchangedSince = now;
-      else if (now - unchangedSince >= 150) return;
+      // A rematch can hold move zero for 420 ms, then show Preparing turn
+      // during the computer's animation. The host's sole human is Player 1
+      // even when the Portal randomly assigns them the second seat.
+      else if (now - unchangedSince >= 150 && await page.evaluate(visibleTurnReady, 'Player 1')) return;
       previous = current;
       await delay(50);
     }

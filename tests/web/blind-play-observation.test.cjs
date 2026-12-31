@@ -21,6 +21,10 @@ async function turnProbe(ariaLabel) {
   });
   return {
     check,
+    setTurn(label, pending) {
+      ariaLabel = label;
+      nodes['[data-testid="board-input-pending"]'] = pending ? visible : null;
+    },
     setSending(active) {
       children['[data-testid="sending-move"]'] = active ? visible : null;
     },
@@ -43,6 +47,25 @@ test('the readiness probe recognizes each simultaneous turn by full player name'
   assert.equal(check('Player 2'), true);
   assert.equal(check('Player 10'), true);
   assert.equal(check('Player 1'), false);
+});
+
+test('a stable Computer opening waits through the computer turn and the input lock', async () => {
+  const {visibleFrame, visibleTurnReady, waitForComputerStage} = await import('../../audit/blind-play-observation.mjs');
+  const {check, setTurn} = await turnProbe('Current turn · Computer 1');
+  const readiness = [];
+  await waitForComputerStage({
+    viewportSize: () => ({width: 390, height: 844}),
+    async evaluate(probe, arg) {
+      if (probe === visibleFrame) return {text: 'Board', controls: []};
+      if (probe !== visibleTurnReady) return true; // Stable stage bounds.
+      const ready = check(arg);
+      readiness.push(ready);
+      // The human account is Player 1 even when seated second.
+      setTurn('Current turn · Player 1', readiness.length === 1);
+      return ready;
+    },
+  });
+  assert.deepEqual(readiness, [false, false, true]);
 });
 
 test('an online board remains unavailable until its move submission clears', async () => {
