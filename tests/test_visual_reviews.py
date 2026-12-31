@@ -346,6 +346,39 @@ def test_superseded_push_keeps_its_diagnostic_in_the_review_list(review, tmp_pat
     assert "check" not in q and not q["history"]
 
 
+def test_recheck_recovers_diagnostic_omitted_by_an_older_monitor(review, tmp_path, monkeypatch):
+    q = pending(review, ready=False, source=run(5, "push"))
+    report = dict(status="recheck", bugs="", fixes="", open="need device evidence", revision="a"*40)
+    q["report"] = report
+    diagnostic = review.record(run(2, "workflow_dispatch", "success"))
+    blocked = dict(review.record(run(1, "push")), benchmark=diagnostic)
+    q["last_web_review"] = [blocked, review.record(run(3, "push"))]
+    check = q["check"].copy()
+
+    review.coalesce(q)
+    assert q["earlier_web"] == [blocked]
+    newer = review.record(run(4, "push"))
+    q["earlier_web"] = [newer]
+    for _ in range(2):
+        review.coalesce(q)
+        assert q["earlier_web"] == [blocked, newer]
+        assert q["check"] == check and q["open"] == [review.record(run(5, "push"))]
+    evidence = "\n".join(review.earlier_web_evidence(q))
+    assert (evidence.index(review.url(blocked)) < evidence.index(review.url(diagnostic))
+            < evidence.index(review.url(newer)))
+
+    q["last_check"] = q.pop("check")
+    review.accept_result(q, dict(report, status="continue"), tmp_path)
+    review.coalesce(q)
+    assert q["earlier_web"] == [blocked, newer]
+    monkeypatch.setattr(review, "git", Mock(side_effect=["", "a"*40, ""]))
+    monkeypatch.setattr(review, "includes", lambda *args: True)
+    review.accept_result(q, report, tmp_path)
+    review.coalesce(q)
+    assert "earlier_web" not in q and q["last_web_review"][0]["benchmark"] == diagnostic
+    assert not q["check"]["ready"] and not q["history"]
+
+
 def test_benchmark_cannot_supersede_verification_or_a_newer_push(review):
     blocked = run(1, "push")
     benchmark = run(2, "workflow_dispatch", "success",

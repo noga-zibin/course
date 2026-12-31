@@ -83,6 +83,17 @@ def run_order(item):
 
 def coalesce(queue):
     # Migrate older state without changing the meaning of an in-flight check.
+    # Older workers archived the whole push on recheck, even though the
+    # prompt listed only its web run. Restore those pairs for the next
+    # review without waking the worker or making a benchmark a verifier.
+    if queue["open"] and (queue.get("report") or {}).get("status") == "recheck":
+        pending = queue.get("earlier_web", [])
+        missed = [item for item in queue.get("last_web_review", [])
+                  if item.get("benchmark") and not item.get("benchmark_listed")
+                  and item not in pending]
+        if missed:
+            queue["earlier_web"] = sorted(missed + pending, key=run_order)
+
     if len(queue["open"]) <= 1:
         return
     check = queue.get("check")
@@ -435,7 +446,10 @@ def accept_result(queue, result, checkout):
         if late:
             queue["requires_devices"] = True
         if queue.get("earlier_web"):
-            queue["last_web_review"] = queue.pop("earlier_web")
+            queue["last_web_review"] = [
+                dict(item, benchmark_listed=True) if item.get("benchmark") else item
+                for item in queue.pop("earlier_web")
+            ]
     queue["report"] = result
     queue.pop("session", None)
     queue.pop("notice", None)
