@@ -520,8 +520,17 @@ test('tapping a selected board piece again clears its highlight and no host sele
 const replaySpec=()=>spec(`const gameUI={reduce(m){const s=m.type==='ui_event'?m.state_changed:m;return {scene:{pieces:s.view.n===0||s.view.n===3?[]:[{id:'counter',type:'token',board:'board',position:{x:50+s.view.n*80,y:150},text:s.view.secret||String(s.view.n),aria_label:'Recorded counter',actions:['tap']}]},...(m.type==='ui_event'?{make_move:{forged:true}}:{})}}};`);
 
 test('adjacent replay animates placements, counter changes, reversals and inert removal ghosts',async({page,request},info)=>{
+  await page.clock.install();
   await mount(page,request,replaySpec(),state({move_count:0,view:{n:0},replay:{index:0,total:3}}));
+  const counter=page.getByRole('button',{name:/Recorded counter/});
+  const center=()=>counter.evaluate(node=>{
+    const {left,width}=node.getBoundingClientRect();
+    return left+width/2;
+  });
+  const positions:number[]=[];
   for(const [step,count] of [1,2,3,2,1,0].entries()){
+    const reversing=step===4;
+    if(reversing)await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+1000)));
     await send(page,state({move_count:count,view:{n:count},last_move_player_index:0,replay:{index:count,total:3}}));
     if(count===0||count===3){
       const ghost=page.getByTestId('history-ghost');await expect(ghost).toHaveCount(1);
@@ -529,12 +538,23 @@ test('adjacent replay animates placements, counter changes, reversals and inert 
       await expect(ghost).not.toHaveAttribute('role','button');
       await expect(ghost).toHaveCount(0,{timeout:5000});
     }else{
-      const counter=page.getByRole('button',{name:/Recorded counter/});await expect(counter).toBeVisible();
+      await expect(counter).toBeVisible();
       await expect(counter.locator('text').first()).toHaveText(String(count));
       await expect(counter).toHaveAttribute('aria-disabled','true');
       await counter.focus();await page.keyboard.press('Enter');
+      if(reversing){
+        // Keep the in-flight reversal as well as its destination. Compare
+        // against actual cell centers to allow for both browser viewports.
+        await page.clock.runFor(144);
+        await expect.poll(center).toBeLessThan(positions[2]);
+        expect(await center()).toBeGreaterThan(positions[1]);
+        await page.screenshot({path:info.outputPath('replay-reversing.png')});
+        await page.clock.resume();
+      }
       // Wait for the actual replay transition instead of cutting it short.
       await expect.poll(()=>counter.getAttribute('opacity')).toBe('1');
+      if(step<3)positions[count]=await center();
+      else expect(await center()).toBeCloseTo(positions[count],1);
     }
     // The gallery keys explicit checkpoints by source line. Keep the
     // forward and reverse trips distinct even when they paint the same cell.
