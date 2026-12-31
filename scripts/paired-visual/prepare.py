@@ -107,7 +107,7 @@ for name in ['components','Daily','Badges','ContactSelection','AccountDialog','P
         data=data.replace(invite_dialog,invite_dialog+' scrollRef={globalThis.reviewInviteScroll}')
         # A resting horizontal match row can still flash its Android thumb
         # during deletion updates, independently of the outer scroll view.
-        carousel='testID={testID} horizontal '
+        carousel='testID={testID} '
         assert data.count(carousel)==1
         data=data.replace(carousel,carousel+"showsHorizontalScrollIndicator={Platform.OS!=='android'} ")
     if name=='Badges':
