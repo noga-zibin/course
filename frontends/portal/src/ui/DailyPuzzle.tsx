@@ -69,7 +69,7 @@ export function DailyPuzzleCard({gameId, height}: {gameId?:string; height?:numbe
     return () => {live = false; clearTimeout(timer);};
   }, [gameId, p.accountGeneration, p.baseUrl, p.network, revision]);
   if (!card || (gameId && card.game_id !== gameId)) return null;
-  if (gameId) return <Pressable testID="daily-puzzle-card" accessibilityRole="button"
+  if (gameId && height) return <Pressable testID="daily-puzzle-card" accessibilityRole="button"
     accessibilityLabel={[copyText('Daily Puzzle'), goal(card), copyText('Play puzzle')].join(', ')}
     onPress={() => openPuzzle?.(card.path)}
     style={({pressed}) => ({flex:1, minWidth:0, minHeight:height, gap:3, alignItems:'center', padding:6,

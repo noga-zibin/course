@@ -491,13 +491,15 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
   return <>
     <Card style={{borderTopWidth:3,borderTopColor:colors.purple,
       ...(compactHeader?{paddingVertical:14,gap:10}:{})}}>
-      <Row style={{flexWrap:'nowrap',alignItems:'stretch'}}>
-        {game.cover_url&&<View style={{flex:1,minWidth:0}}>
-          <GameDetailCover uri={new URL(game.cover_url,p.baseUrl).href}
-            label={playerText(game.name)} height={coverHeight}/>
-        </View>}
-        {p.network && <DailyPuzzleCard key={game.id} gameId={game.id} height={coverHeight}/>}
-      </Row>
+      {game.cover_url
+        ? <Row style={{flexWrap:'nowrap',alignItems:'stretch'}}>
+            <View style={{flex:1,minWidth:0}}>
+              <GameDetailCover uri={new URL(game.cover_url,p.baseUrl).href}
+                label={playerText(game.name)} height={coverHeight}/>
+            </View>
+            {p.network && <DailyPuzzleCard key={game.id} gameId={game.id} height={coverHeight}/>}
+          </Row>
+        : p.network && <DailyPuzzleCard key={game.id} gameId={game.id}/>}
       <Row style={{justifyContent:'space-between',alignItems:'flex-start',flexWrap:'nowrap'}}>
         <View style={{flex:1,minWidth:0,gap:8}}>
           <Title>{game.name}</Title>

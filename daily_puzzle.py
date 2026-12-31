@@ -74,9 +74,17 @@ def _generate(game: Game, day: str, source: int) -> Puzzle | None:
         walkthrough = (game.import_package or {}).get("walkthrough")
         if not isinstance(walkthrough, dict):
             return None
-        script = [step["move"] for step in walkthrough["steps"] if step.get("move") is not None]
-        count = walkthrough.get("player_count") or count
-        seed = walkthrough.get("seed", 0)
+        steps = walkthrough.get("steps")
+        seats = walkthrough.get("player_count") or count
+        opening_seed = walkthrough.get("seed", 0)
+        if (not isinstance(steps, list) or type(opening_seed) is not int
+                or type(seats) is not int or seats not in game.rules.allowed_player_counts):
+            return None
+        script = [step["move"] for step in steps if isinstance(step, dict) and step.get("move") is not None]
+        if not script:
+            return None
+        count = seats
+        seed = opening_seed
         vary = bool(walkthrough.get("vary_seed"))
 
     players = game_walkthrough._players(count)
