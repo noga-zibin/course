@@ -670,6 +670,7 @@ final class ChatTests: XCTestCase {
     }
 
     private func showVideoControls() {
+        let matchedPortraitPad = !standalone && profile == "ipad"
         if standalone || profile == "ipad" || profile == "iphone" {
             // Brief taps left AVKit's controls hidden after playback ended
             // on iPad (51475136510, 52063871638) and iPhone (52315646364).
@@ -680,13 +681,24 @@ final class ChatTests: XCTestCase {
             let target = CGPoint(x: frame.minX + frame.width * 0.35,
                                  y: frame.minY + frame.height * 0.35)
             print("CHAT_VIDEO_TRANSPORT frame=\(frame) target=\(target)")
-            pressScreen(target, duration: 0.2)
+            // In 52892315963 the portrait iPad returned the unchanged
+            // ended frame after a 0.2s press. Use the longer single press
+            // used for other iPad controls. A second touch can hide them.
+            pressScreen(target, duration: matchedPortraitPad ? 0.35 : 0.2)
+            if matchedPortraitPad {
+                // As in flow.yaml, wait for AVKit's Play, excluding the
+                // transcript's "Play video". Always save the actual frame
+                // for timeline validation even if AVKit omits the label.
+                let play = app.buttons.matching(NSPredicate(format: "label == %@", "Play")).firstMatch
+                let appeared = play.waitForExistence(timeout: 3)
+                print("CHAT_VIDEO_TRANSPORT playExists=\(appeared)")
+            }
         } else {
             point(0.50, 0.41).tap()
         }
-        // The landscape iPad can paint the transport buttons and the
+        // The iPad can paint the transport buttons and the
         // timeline track in separate frames after the same touch.
-        capture("06-video-controls", settle: profile == "wide" ? 1.35 : 0.65)
+        capture("06-video-controls", settle: matchedPortraitPad || profile == "wide" ? 1.35 : 0.65)
     }
 
     private func sendAudio() {
