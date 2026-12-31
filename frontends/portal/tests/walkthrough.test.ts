@@ -411,3 +411,12 @@ test('the first diagram introduces the goal without adding a page', async () => 
   assert.equal(session.total, 3);
   assert.equal((await session.frame(0, false, () => true)).text, 'Welcome\n\nLook here.');
 });
+
+test('a lesson can replace the entire move log with instructions about visible pieces', async () => {
+  const {call} = fakeGame();
+  const source = 'Player 1 · Cell 5\nTake the center.';
+  const copy = 'Tap the middle square. It belongs to four lines.';
+  const session = tutorialSession({examples:[1], translations:{en:{[source]:copy}}},
+    {steps:[{text:source, move:{cell:4}}]}, 2, {} as GameSpec, call, 'en', 'ltr', {}, () => copy);
+  assert.equal((await session.frame(1, false, () => true)).text, copy);
+});

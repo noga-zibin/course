@@ -68,7 +68,11 @@ export function tutorialSession(lesson: TutorialData | undefined, walk: Walkthro
   for (const n of examples) {
     const step = moves[n - 1];
     if (!step?.text || !step.move) continue;
-    const sample = {before: n - 1, text: exampleCaption(step.text, translate(step.text)), move: step.move};
+    // A lesson may supply its own teaching copy for a walkthrough move.
+    // That copy has no generated prefix, even if the original log did.
+    const translated = translate(step.text);
+    const text = lesson?.translations?.[locale]?.[step.text] ? translated : exampleCaption(step.text, translated);
+    const sample = {before: n - 1, text, move: step.move};
     if (!pages.length && goal) pages.push({...sample, kind: 'goal', text: translate(goal)});
     pages.push({...sample, kind: 'demo'}, {...sample, kind: 'practice'});
   }

@@ -70,7 +70,7 @@ export function Tutorial({game, data, viewportHeight, onExit, onBeginPlay}: {
 
   // Resolve each gesture against the current scene. A tap may reveal new
   // options, and a slow hint must never mark a later selection or exercise.
-  const guideScene = (scene: Scene, message: unknown, local_state: Json, submitted: boolean) => {
+  const guideScene = (scene: Scene, message: unknown, local_state: Json = null, submitted = false) => {
     const request = ++guideRequest.current;
     if (!exercise || frame?.kind !== 'practice' || !frame.answer || submitted || wrong) return;
     setGuide(null);

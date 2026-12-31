@@ -42,7 +42,7 @@ export type GameRendererProps = {
   deliveryKey?: number;
   onAnimationStateChange?: (busy:boolean)=>void;
   onInputPendingChange?: (pending:boolean)=>void;
-  onScene?: (scene:Scene,message:StateMessage,localState:Json,submitted:boolean)=>void;
+  onScene?: (scene:Scene,message:StateMessage,localState?:Json,submitted?:boolean)=>void;
   practiceGesture?: UIEvent;
   movePreview?: boolean;
   showToolbar?: boolean;
