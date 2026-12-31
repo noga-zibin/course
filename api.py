@@ -187,7 +187,8 @@ _STATUS_OF_ERROR: Final[tuple[tuple[type[PlatformError], HTTPStatus], ...]] = (
 )
 
 
-def _get_platform(request: Request) -> GamePlatform:
+async def _get_platform(request: Request) -> GamePlatform:
+    """Read app state on the event loop to avoid a worker handoff per dependency lookup."""
     platform = request.app.state.platform
     assert isinstance(platform, GamePlatform)
     return platform
