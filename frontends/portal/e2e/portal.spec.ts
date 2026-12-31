@@ -1071,7 +1071,15 @@ test('full localized instructions remain available between public turns, at game
     await expect(action).toBeInViewport({ratio:1});
   }
   await page.screenshot({path:info.outputPath('arabic-walkthrough-end.png')});
-  await page.getByTestId('walkthrough-exit').click();
+  // The drawer can replace the return view before the gallery sees the rules.
+  await page.getByTestId('walkthrough-exit').click()
+    .then(()=>expect(walkthrough).toBeHidden())
+    .then(()=>expect(detailInstructions).toBeVisible());
+  await expect(detailRules).toHaveAttribute('aria-expanded','true');
+  await expect(detailInstructions).toContainText(created.translations.ar.game_logic_rules);
+  await expect(detailInstructions).toContainText(created.translations.ar.game_ui_rules);
+  await expect(detailInstructions).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('arabic-walkthrough-return.png')});
   await selectDrawerItem(page,'account');
   await page.getByTestId('login-language').click();
   await page.getByRole('button').filter({hasText:'English'}).last().click();
