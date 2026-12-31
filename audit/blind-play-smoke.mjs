@@ -10,6 +10,10 @@ import {pathToFileURL} from 'node:url';
 import {perform} from './blind-play-host.mjs';
 
 const [catalog, output] = process.argv.slice(2);
+// Archived builds predate the game detail button renames. Keep current smoke labels strict.
+const archived = process.env.BLIND_PLAY_ARCHIVED_PORTAL === '1';
+const rulesLabel = archived ? /^(?:Read rules|How to play)$/ : /^Read rules$/;
+const tutorialLabel = archived ? /^(?:Start tutorial|Walkthrough)$/ : /^Start tutorial$/;
 
 export async function checkObservationOrdinal(previous, view, eventsFrom) {
   assert(Number.isSafeInteger(view.ordinal) && view.ordinal > previous, 'Observation ordinals must increase');
@@ -110,7 +114,7 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, waitFo
     assert.equal((await act({action: 'tap', x: -2, y: 30})).ok, false);
     if (rosterCatalog) {
       stage = 'select the below-fold four-player roster immediately after a touch scroll';
-      await tap(await waitControl(/^Read rules$/));
+      await tap(await waitControl(rulesLabel));
       const firstScreen = await observe();
       assert(!firstScreen.controls.some(control => control.label === 'Players: 4'));
       assert.equal((await act({action: 'scroll', x: 209, y: 733, deltaX: 0, deltaY: 540})).ok, true);
@@ -136,7 +140,7 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, waitFo
     }
     if (scrollOnly) {
       stage = 'reveal the below-fold pass and play button by touch scrolling';
-      await waitControl(/^Start tutorial$/);
+      await waitControl(tutorialLabel);
       const firstScreen = await observe();
       assert(!firstScreen.controls.some(control => control.label === 'Pass and play'));
       assert.equal((await act({action: 'scroll', x: 195, y: firstScreen.height - 104,
@@ -148,7 +152,7 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, waitFo
     }
     if (mode === 'pass_and_play') {
       stage = 'walkthrough';
-      await tap(await waitControl(/^Start tutorial$/));
+      await tap(await waitControl(tutorialLabel));
       let complete = false;
       for (let attempt = 0; attempt < 48; attempt++) {
         const view = await observe();

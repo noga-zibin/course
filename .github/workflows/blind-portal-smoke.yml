@@ -6,9 +6,16 @@ on:
         description: Check resuming an interrupted blind Tic-tac-toe match
         type: boolean
         default: false
+      host_ci_run_id:
+        description: Optional successful main CI run for the observer. Supply both run IDs or neither.
+        type: string
+      portal_ci_run_id:
+        description: Optional successful main CI run supplying the archived BuildPlay-web artifact.
+        type: string
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   smoke:
@@ -18,8 +25,27 @@ jobs:
       run:
         working-directory: game_platform
     steps:
+      - name: Check out the archive verifier
+        if: inputs.host_ci_run_id != '' || inputs.portal_ci_run_id != ''
+        uses: actions/checkout@v4
+        with:
+          path: verifier
+          sparse-checkout: |
+            .github/scripts
+            audit
+          persist-credentials: false
+      - name: Verify both CI runs and prepare the archived Portal
+        id: archive
+        if: inputs.host_ci_run_id != '' || inputs.portal_ci_run_id != ''
+        working-directory: verifier
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HOST_CI_RUN_ID: ${{ inputs.host_ci_run_id }}
+          PORTAL_CI_RUN_ID: ${{ inputs.portal_ci_run_id }}
+        run: python3 -IB .github/scripts/blind-smoke-builds.py
       - uses: actions/checkout@v4
         with:
+          ref: ${{ steps.archive.outputs.host_sha || github.sha }}
           path: game_platform
           persist-credentials: false
       - uses: actions/setup-python@v5
@@ -32,15 +58,29 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: game_platform/frontends/portal/package-lock.json
-      - run: |
+      - name: Install browser dependencies
+        run: |
           pip install -r requirements.txt
           npm ci
           npm --prefix frontends/portal ci
-          npm run build:portal
           npx playwright install --with-deps chromium
+      - name: Build Portal from the workflow revision
+        if: steps.archive.outcome == 'skipped'
+        run: npm run build:portal
+      - name: Install only the verified Portal
+        if: steps.archive.outcome == 'success'
+        env:
+          HOST_SHA: ${{ steps.archive.outputs.host_sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$HOST_SHA"
+          test ! -e static/app
+          test ! -L static/app
+          mv -T "$RUNNER_TEMP/app" static/app
+          # Use the dispatch revision's test driver with the selected observer and host.
+          cp ../verifier/audit/blind-play-smoke.mjs audit/blind-play-smoke.mjs
       - name: Load a disposable Tic-tac-toe catalog
         run: |
-          mkdir "$RUNNER_TEMP/blind-portal"
+          mkdir -p "$RUNNER_TEMP/blind-portal"
           PYTHONPATH=.. python - <<'PY'
           import json
           import os
@@ -58,6 +98,7 @@ jobs:
         run: node audit/blind-play-observation-smoke.mjs
       - env:
           BLIND_PLAY_CI_DIAGNOSTICS: '1'
+          BLIND_PLAY_ARCHIVED_PORTAL: ${{ steps.archive.outcome == 'success' && '1' || '0' }}
         run: node audit/blind-play-smoke.mjs "$RUNNER_TEMP/blind-portal/catalog.json" "$RUNNER_TEMP/blind-portal"
       - name: Check interrupted blind match resume
         if: ${{ inputs.checkpoint_resume }}
@@ -69,6 +110,7 @@ jobs:
         with:
           name: blind-portal-tictactoe
           path: |
+            ${{ runner.temp }}/blind-portal/identity.json
             ${{ runner.temp }}/blind-portal/*/events.jsonl
             ${{ runner.temp }}/blind-portal/*/startup.json
             ${{ runner.temp }}/blind-portal/*/startup.jpg
