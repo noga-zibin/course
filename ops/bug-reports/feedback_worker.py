@@ -290,6 +290,8 @@ FIX_REVISION_TRACKING_INSTRUCTIONS = (
     "For a Git-backed fix, use pending_verification while the worker is checking for a release "
     "that contains the fix or verifying the behavior after rollout. Record the next check. "
     "Use the commit field for the revision that changes the shipped behavior. "
+    "Never use closed with a commit. Use verified only after live website checks "
+    "confirm the reported behavior for that fix. "
     "For pending_verification, retain the fix's authorized implementation scope even when "
     "this follow-up only checks the release. A no_change result can carry a commit only "
     "in verified. Never change scope to bypass approval or claim verification prematurely. "
@@ -664,10 +666,13 @@ def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, imag
                    + CLOSURE_ASSESSMENT_INSTRUCTIONS)
     elif job["error"] == f"review: ReviewResultError: {PUBLISHED_CLOSURE_ERROR}":
         prompt += (
-            " The worker rejected closed with a published commit. Keep the full published commit "
-            "in the result. Use verified only with live evidence covering the reported behavior "
-            "on the website. Otherwise use pending_verification and record the missing "
-            "evidence and the next internal check. " + CLOSURE_ASSESSMENT_INSTRUCTIONS
+            " The worker rejected closed with a published commit. Recheck the diff against the "
+            "requested behavior. Keep the full revision only for a behavior fix. For that fix, "
+            "use verified only with live website evidence covering the reported behavior. "
+            "Otherwise use pending_verification and record the missing evidence and next check. "
+            "If the revision only enables Build or verification, record it in the investigation "
+            "and restore the actual fix revision if known. Without a tracked fix, leave commit "
+            "empty and use pending while internal work remains. " + CLOSURE_ASSESSMENT_INSTRUCTIONS
         )
     elif job["error"] == f"review: ReviewResultError: {REPORTER_MESSAGE_ERROR}":
         prompt += (

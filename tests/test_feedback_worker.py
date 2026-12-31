@@ -826,7 +826,9 @@ def test_private_review_uses_run_and_verification_instructions(worker, tmp_path,
 @pytest.mark.parametrize("fields, guidance", [
     ({"score": None}, ("its score or changes_summary was missing",)),
     ({"commit": "a" * 40}, ("Otherwise use pending_verification",
-                           "Keep the full published commit", "Use verified only with live evidence")),
+                           "Keep the full revision only for a behavior fix",
+                           "use verified only with live website evidence",
+                           "Without a tracked fix, leave commit empty")),
     ({"investigation": " "}, ("investigation or rationale was blank",
                              "Fill both fields even when the phase is unchanged")),
     ({"rationale": ""}, ("investigation or rationale was blank",
@@ -1727,4 +1729,5 @@ def test_website_verification_uses_platform_session(worker, tmp_path, monkeypatc
     prompt = invoke.call_args.args[1]
     assert "check only the live BuildPlay website" in prompt
     assert "Skip TestFlight" in prompt and "two hours" in prompt
+    assert "Never use closed with a commit" in prompt
     assert prompt.count(worker.CLOSURE_ASSESSMENT_INSTRUCTIONS) == int(trusted)
