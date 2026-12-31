@@ -984,6 +984,48 @@ def test_platform_game_verification_requires_matching_effect(worker, tmp_path, m
         verify.assert_not_called()
 
 
+@pytest.mark.parametrize(("effect", "commit"), [
+    ("build_or_verification_only", ""),
+    ("player_behavior", "b" * 40),
+])
+def test_game_clarification_without_reply_channel_tracks_only_reviewed_fix(
+        worker, tmp_path, monkeypatch, effect, commit):
+    row = {"id": "a" * 32, "updated_at": "v1", "status": "handling", "automatic": True,
+           "feedback_state": "pending_verification", "commit": "a" * 40, "resume_game": True,
+           "platform_proposal": {"kind": "bug", "major": False, "summary": "Check replay handling."}}
+    with worker.queue.database(tmp_path) as db:
+        worker.queue.enqueue(db, row["id"], "verify", "followup", {"version": row["updated_at"]})
+        job = db.execute("SELECT * FROM jobs").fetchone()
+    api = Mock()
+    api.get.return_value = row
+    api.request.return_value = {**row, "updated_at": "v2", "feedback_run": job["run"]}
+    monkeypatch.setattr(worker.review, "BugAPI", lambda *_: api)
+    policy = dict.fromkeys(
+        ("authorization_declined", "authorization_pending", "explicitly_authorized", "preauthorized"), False,
+    )
+    monkeypatch.setattr(worker.review, "authorizations", lambda *_: {})
+    monkeypatch.setattr(worker.review, "with_review_policy", lambda *_: {"_review_policy": policy})
+    repo = tmp_path / "course"
+    repo.mkdir()
+    monkeypatch.setattr(worker.agent, "checkout", lambda *_: nullcontext(repo))
+    outcome = worker.disposition("Which replay failed?", state="pending_user", next_steps="Confirm the replay.",
+                                 same_game_effect=effect, ready_for_build_retry=False)
+    outcome.update(commit=commit, scope="routine" if commit else "no_change")
+    monkeypatch.setattr(worker.agent, "invoke", Mock(return_value=outcome))
+    monkeypatch.setattr(worker, "verify_publication", Mock())
+
+    worker.process(tmp_path, {}, job)
+
+    change = api.request.call_args.kwargs["body"]
+    assert change["feedback"]["state"] == ("pending_verification" if commit else "pending")
+    assert change["commit"] == (commit or None)
+    with worker.queue.database(tmp_path) as db:
+        followup, = db.execute("SELECT input FROM jobs WHERE finished IS NULL")
+    evidence = json.loads(followup["input"])
+    assert evidence.get("verification_commit") == (commit or None)
+    assert ("pending_delay" in evidence) == (not commit)
+
+
 @pytest.mark.parametrize(("trusted", "snapshot_id", "expected"), [
     (True, "reporter", "closed"),
     (False, "reporter", "pending_owner"),
