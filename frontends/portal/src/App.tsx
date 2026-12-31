@@ -1113,6 +1113,20 @@ export function usePublicHome(browser:Window|null,sessionRequired:boolean,p:Retu
   );
   useLayoutEffect(()=>{if(home)home.hidden=!showHome;},[home,showHome]);
   useEffect(()=>{
+    if(!showHome || !gamePath || !p.ready || !p.network)return;
+    const link=home.querySelector<HTMLAnchorElement>('[data-daily-puzzle]');
+    if(!link?.dataset.dailyPuzzle)return;
+    let active=true;
+    const path='/daily-puzzles/today?game_id='+encodeURIComponent(link.dataset.dailyPuzzle);
+    void p.actions.request('GET',path,undefined,'inline').then(card=>{
+      if(!active || !card || playerLink(card.path,p.baseUrl)?.kind!=='puzzle')return;
+      link.href=card.path;
+      link.textContent=copyText('Daily Puzzle')+' · '+copyText('Win in {count} moves',{count:card.limit});
+      link.hidden=false;
+    }).catch(()=>{});
+    return ()=>{active=false;link.hidden=true;};
+  },[showHome,gamePath,home,p.ready,p.network,p.baseUrl,p.actions]);
+  useEffect(()=>{
     if(!browser||!showHome)return;
     // The store shares this bootstrap with PortalApp when a saved login is found.
     if(!p.ready)void p.actions.bootstrap(undefined,false,browser.location.href).catch(()=>{});

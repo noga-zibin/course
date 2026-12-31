@@ -4312,7 +4312,7 @@ async def _revalidate_pages(
     endpoint = request.scope.get("endpoint")
     if endpoint in (user_link, match_invite_link) and response.status_code == HTTPStatus.OK:
         return response
-    if endpoint is match_board_image:
+    if endpoint in (match_board_image, puzzle_image, puzzle_page):
         return response
     if request.url.path.startswith("/v2/offline-copy/") or endpoint is avatar_png:
         # These routes explicitly set their caching policy by content digest.
@@ -4322,7 +4322,7 @@ async def _revalidate_pages(
         # The cover endpoint explicitly chooses public caching or private
         # no-store after checking visibility. Other game data stays private.
         return response
-    if request.url.path.startswith(("/games/", "/legacy/", "/matches/", "/users/me/")):
+    if request.url.path.startswith(("/games/", "/legacy/", "/matches/", "/users/me/", "/daily-puzzles/")):
         response.headers["Cache-Control"] = "private, no-store"
     elif request.method == "GET" and not response.headers.get(
         "content-type", ""

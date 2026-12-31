@@ -828,7 +828,7 @@ class GameLogic:
             raise error from cause
 
     def puzzle_tail(self, ctx: dict[str, Any], seed: int, vary: bool,
-                    script: list[Any] | None) -> list[dict[str, Any]]:
+                    script: list[Any] | None, *, prefer_bot: bool, offset: int) -> list[dict[str, Any]]:
         """Probe one synthetic game in one disposable, time-limited VM.
 
         The probe never receives account or match data. Keep only a short
@@ -839,13 +839,42 @@ class GameLogic:
                 context = self._new_context()
                 context.set_time_limit(0.45)
                 walk = context.eval("""(function(input) {
-                    const {ctx, seed, vary, script} = JSON.parse(input);
+                    const {ctx, seed, vary, script, preferBot, offset} = JSON.parse(input);
                     function call(name, args, value) {
                         const out = JSON.parse(__invoke(name, JSON.stringify({args, ctx}), value, 0));
                         if (!out.ok) throw new Error("probe failed");
                         return out.result;
                     }
-                    const choose = typeof game.randomMove === "function" ? "randomMove" : "computerMove";
+                    const bot = typeof game.computerMove === "function";
+                    const choose = (preferBot && bot) || typeof game.randomMove !== "function"
+                        ? "computerMove" : "randomMove";
+                    // Reject immediate wins where the rules expose legal moves.
+                    // Otherwise probe the bot and a bounded sample of choices.
+                    function immediate(row, actor) {
+                        ctx.move_count = row.index;
+                        const args = [row.state, actor];
+                        const options = row.state?.legal_moves;
+                        const choices = Array.isArray(options) ? options.slice(0, 32) : [];
+                        if (!choices.length || options.length > choices.length) {
+                            if (bot) choices.push(call("computerMove", args, seed));
+                            if (typeof game.randomMove === "function") {
+                                for (let i = 0; i < 12; i++)
+                                    choices.push(call("randomMove", args, (seed + i) >>> 0));
+                            }
+                        }
+                        const seen = new Set();
+                        for (const choice of choices) {
+                            const key = JSON.stringify(choice);
+                            if (!choice || seen.has(key)) continue;
+                            seen.add(key);
+                            const attempt = __invoke("applyMove", JSON.stringify({args: [...args, choice], ctx}),
+                                vary ? (seed + row.index + 1) >>> 0 : seed, 0);
+                            const {ok, result} = JSON.parse(attempt);
+                            if (!ok) continue;
+                            if (result.turn === null && result.outcome?.winner_ids?.includes(actor)) return true;
+                        }
+                        return false;
+                    }
                     let current = call("newMatch", [], seed);
                     const tail = [];
                     for (let i = 0; i < (script ? script.length : 512); i++) {
@@ -862,13 +891,19 @@ class GameLogic:
                             const winner = current.outcome.winner_ids[0];
                             const starts = tail.filter(t => t.turn[0] === winner);
                             if (starts.length < 2) return "[]";
-                            const first = starts[Math.max(0, starts.length - 4)];
-                            return JSON.stringify(tail.slice(tail.indexOf(first)));
+                            const choices = starts.slice(-4, -1);
+                            for (let j = 0; j < choices.length; j++) {
+                                const first = choices[(offset + j) % choices.length];
+                                if (!immediate(first, winner))
+                                    return JSON.stringify(tail.slice(tail.indexOf(first)));
+                            }
+                            return "[]";
                         }
                     }
                     return "[]";
                 })""")
-                raw = walk(json.dumps(dict(ctx=ctx, seed=seed, vary=vary, script=script)))
+                raw = walk(json.dumps(dict(ctx=ctx, seed=seed, vary=vary, script=script,
+                                           preferBot=prefer_bot, offset=offset)))
                 if not isinstance(raw, str) or len(raw) > 1_000_000:
                     return []
                 return json.loads(raw)

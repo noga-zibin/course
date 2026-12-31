@@ -58,3 +58,7 @@
 }
 #buildplay-home .rules { white-space: pre-line; }
 #buildplay-home[data-game-path] footer { margin-top: 2rem; border-top: 1px solid #3b495e; }
+#buildplay-home [data-daily-puzzle]:not([hidden]) {
+  display: inline-block;
+  margin-inline-start: .75rem;
+}

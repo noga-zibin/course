@@ -222,3 +222,29 @@ test('Play at 1/2 different games opens a previous title and the first move comp
   await expect(row.getByRole('button', {name: 'Play', exact: true})).toHaveCount(0);
   await page.screenshot({path: info.outputPath('different-games-complete.png')});
 });
+
+test('a dated puzzle opens on the real board without a login and can be retried', async ({page,request},info)=>{
+  const name=uniqueName('Daily finish');
+  const id=await createGame(request,name);
+  const response=await request.get('/daily-puzzles/today',{params:{game_id:id}});
+  expect(response.ok()).toBeTruthy();
+  const card=await response.json();
+  expect(card.limit).toBeGreaterThanOrEqual(2);
+  expect(card.limit).toBeLessThanOrEqual(4);
+  await page.goto('/game/'+id);
+  const teaser=page.locator('a[data-daily-puzzle]');
+  await expect(teaser).toHaveAttribute('href',card.path);
+  await teaser.click();
+  await expect(page).toHaveURL(new RegExp(card.path+'$'));
+  await expect(page.getByTestId('share-puzzle')).toBeVisible();
+  const cells=page.getByRole('button',{name:/^Cell \d+$/});
+  await expect(cells.first()).toBeEnabled();
+  const count=await cells.count();
+  await page.screenshot({path:info.outputPath('puzzle-opening.png')});
+  await cells.first().click();
+  await expect(page.getByText('1 move',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Try again',exact:true}).click();
+  await expect(cells).toHaveCount(count);
+  await page.reload();
+  await expect(cells).toHaveCount(count);
+});

@@ -83,16 +83,14 @@ def _generate(game: Game, day: str, source: int) -> Puzzle | None:
     ctx = {"players": players, "pot": 0, "move_count": 0}
     logic = GameLogic(game.server_code or "", game_schemas=game.game_schemas or {},
                       game_id=game.id, game_version=game.version)
-    tail = logic.puzzle_tail(ctx, seed, vary, script)
-    if not tail or len(tail) > 32:
+    line = logic.puzzle_tail(ctx, seed, vary, script, prefer_bot=source == 1, offset=digest[4])
+    if not line or len(line) > 32:
         return None
-    actor = tail[0]["turn"][0]
+    actor = line[0]["turn"][0]
     seat = [p["id"] for p in players].index(actor)
-    starts = [i for i, row in enumerate(tail) if row["turn"][0] == actor]
-    if len(starts) < 2:
+    limit = sum(row["turn"][0] == actor for row in line)
+    if not 2 <= limit <= 4:
         return None
-    limit = 2 + digest[4] % (min(4, len(starts)) - 1)
-    line = tail[starts[-limit]:]
     first = line[0]
     state, turn = first["state"], first["turn"]
     replies = {}

@@ -1,8 +1,9 @@
 import React, {useEffect, useState} from 'react';
-import {AppState, Image, View, useWindowDimensions} from 'react-native';
+import {AppState, Image, Pressable, View, useWindowDimensions} from 'react-native';
 import {copyText, gameTexts, getDirection, getLocale, moveCountLabel} from '../platform/i18n';
 import {shareInvite} from '../platform/share';
 import type {PuzzleCard, Puzzle, Attempt} from '../game/puzzle';
+import {matchBoardPresentation} from '../game/matchBoardLayout';
 import {advance, opening, puzzleMessage} from '../game/puzzle';
 import type {Game} from '../core/types';
 import {Button, Card, Copy, Notice, Row, Title, colors} from './components';
@@ -22,7 +23,7 @@ function SharePuzzle({card, solved}: {card: PuzzleCard; solved?: number}) {
   })}>{copyText(copied ? 'Link copied' : 'Share')}</Button>;
 }
 
-function Preview({path}: {path:string}) {
+function Preview({path, compact}: {path:string; compact?:boolean}) {
   const {p} = useApp();
   const [retry, setRetry] = useState(0);
   const [failed, fail] = useState(false);
@@ -31,13 +32,14 @@ function Preview({path}: {path:string}) {
     const timer = setTimeout(() => {fail(false); setRetry(n => n+1);}, 2000 * (retry+1));
     return () => clearTimeout(timer);
   }, [failed, retry]);
-  if (failed && retry >= 3) return null;
+  if (failed && retry >= 3) return compact
+    ? <Copy style={{color:colors.accent, fontWeight:'800'}}>{copyText('Play puzzle')}</Copy> : null;
   return <Image key={retry} source={{uri:new URL(path + '/preview.jpg?try=' + retry, p.baseUrl).href}}
     accessibilityLabel={copyText('Puzzle starting board')} resizeMode="contain" onError={() => fail(true)}
-    style={{width:'37%', maxWidth:224, aspectRatio:1200/630, borderRadius:8, backgroundColor:colors.background}}/>;
+    style={compact ? {flex:1,width:'100%', minHeight:0} : {width:'37%', maxWidth:224, aspectRatio:1200/630, borderRadius:8, backgroundColor:colors.background}}/>;
 }
 
-export function DailyPuzzleCard({gameId}: {gameId?:string}) {
+export function DailyPuzzleCard({gameId, height}: {gameId?:string; height?:number}) {
   const {p, openPuzzle} = useApp();
   const [card, setCard] = useState<PuzzleCard | null>(null);
   const [revision, refresh] = React.useReducer((n: number) => n+1, 0);
@@ -67,6 +69,15 @@ export function DailyPuzzleCard({gameId}: {gameId?:string}) {
     return () => {live = false; clearTimeout(timer);};
   }, [gameId, p.accountGeneration, p.baseUrl, p.network, revision]);
   if (!card || (gameId && card.game_id !== gameId)) return null;
+  if (gameId) return <Pressable testID="daily-puzzle-card" accessibilityRole="button"
+    accessibilityLabel={[copyText('Daily Puzzle'), goal(card), copyText('Play puzzle')].join(', ')}
+    onPress={() => openPuzzle?.(card.path)}
+    style={({pressed}) => ({flex:1, minWidth:0, minHeight:height, gap:3, alignItems:'center', padding:6,
+      backgroundColor:colors.raised, borderRadius:8, opacity:pressed?0.75:1})}>
+    <Copy small style={{fontWeight:'800',color:colors.accent}}>{copyText('Daily Puzzle')}</Copy>
+    <Preview compact key={card.path} path={card.path}/>
+    <Copy small style={{color:colors.blue}}>{goal(card)} →</Copy>
+  </Pressable>;
   return <Card testID="daily-puzzle-card" style={{padding:14, gap:10}}>
     <Row style={{flexWrap:'nowrap', alignItems:'center'}}>
       <Preview key={card.path} path={card.path}/>
@@ -117,6 +128,7 @@ function PuzzleBoard({puzzle, game, restart}: {puzzle:Puzzle; game:Game; restart
   const {height} = useWindowDimensions();
   const call = React.useCallback((name:string, args:unknown[], ctx:unknown, seed:number) =>
     executeGame({server_code:game.server_code!, game_schemas:game.game_schemas}, name, args, ctx, seed, 0), [game]);
+  const presentation = React.useMemo(() => matchBoardPresentation(game.match_display, false), [game]);
   const message = puzzleMessage(puzzle, current);
   const waiting = !current.result && message.acting_for_player_index == null;
   useEffect(() => {
@@ -148,6 +160,9 @@ function PuzzleBoard({puzzle, game, restart}: {puzzle:Puzzle; game:Game; restart
     </Card>
     {error ? <Notice error>{error}</Notice> : null}
     <GameRenderer identity={game} spec={game.declarative_ui} movePulse={game.match_display?.move_pulse}
+      boardPresentation={presentation} publicView={game.all_state_public === true}
+      showDestinationsAfterSelection={!!game.match_display?.show_destinations &&
+        game.version >= (game.match_display.destinations_from_version ?? 1)}
       contextKey={puzzle.path} showToolbar={false} frameHeight={Math.max(320, height-320)}
       message={{...message, locale:getLocale(), direction:getDirection(),
         strings:gameTexts(game)?.strings || game.declarative_ui?.strings || {}}}

@@ -489,11 +489,15 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
     <Button disabled={Boolean(starting)} onPress={()=>start('online')}>{copyText('Create invite')}</Button>
   </>;
   return <>
-    {p.network && <DailyPuzzleCard key={game.id} gameId={game.id}/>}
     <Card style={{borderTopWidth:3,borderTopColor:colors.purple,
       ...(compactHeader?{paddingVertical:14,gap:10}:{})}}>
-      {game.cover_url&&<GameDetailCover uri={new URL(game.cover_url,p.baseUrl).href}
-        label={playerText(game.name)} height={coverHeight}/>}
+      <Row style={{flexWrap:'nowrap',alignItems:'stretch'}}>
+        {game.cover_url&&<View style={{flex:1,minWidth:0}}>
+          <GameDetailCover uri={new URL(game.cover_url,p.baseUrl).href}
+            label={playerText(game.name)} height={coverHeight}/>
+        </View>}
+        {p.network && <DailyPuzzleCard key={game.id} gameId={game.id} height={coverHeight}/>}
+      </Row>
       <Row style={{justifyContent:'space-between',alignItems:'flex-start',flexWrap:'nowrap'}}>
         <View style={{flex:1,minWidth:0,gap:8}}>
           <Title>{game.name}</Title>

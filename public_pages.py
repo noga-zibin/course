@@ -102,6 +102,7 @@ def game_document(base: str, game: Game, catalog: GameCatalog, requested: str | 
     <header>{cover}<div><h1>{escape(name)}</h1>
       <p>{escape(i18n.translate("ui.match.players", locale))} · {players}</p>
       <a class="play" href="#play">{play}</a>
+      <a data-daily-puzzle="{escape(game.id)}" hidden></a>
     </div></header>
     <p class="purpose">{escape(description)}</p>"""
     if instructions and instructions.strip() != description.strip():
