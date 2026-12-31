@@ -20,10 +20,21 @@ def install():
     simulation = threading.Lock()
 
     def position(game, day, source=None):
+        simulation_day = "2026-01-01"
+        if game.name.startswith("Puzzle hints ") and source in (None, 2):
+            # The archive journey needs two replies before the winning hint.
+            # Source 2 replays a walkthrough. This date selects the position
+            # after X1, O2. X5 forces O9, then X7 threatens both 4 and 3.
+            # Only seed the simulation. The normal proof, hints and solve
+            # checks still run against the imported Tic-tac-toe rules.
+            steps = [{"move": {"cell": n - 1}} for n in (1, 2, 5, 9, 7, 4, 3)]
+            game = replace(game, import_package={"walkthrough": {"steps": steps}})
+            simulation_day = "2026-01-02"
+            source = 2
         identity = fingerprint(game.server_code, game.game_schemas, game.rules.allowed_player_counts,
                                game.all_state_public, (game.import_package or {}).get("walkthrough"))
         with simulation:
-            puzzle = generate(replace(game, id=identity), "2026-01-01", source)
+            puzzle = generate(replace(game, id=identity), simulation_day, source)
         if puzzle is None:
             return None
         selected = puzzle["path"].rsplit("/", 1)[1]

@@ -286,6 +286,8 @@ test('puzzle archive and bulb advance a verified line one decision at a time',as
   const response=await request.get('/daily-puzzles/today',{params:{game_id:game}});
   expect(response.ok()).toBeTruthy();
   const card=await response.json();
+  // The gallery fixture must exercise both intermediate hints and replies.
+  if(info.config.metadata.visualPuzzles)expect(card.limit).toBe(3);
   // Hold only the position request so the first frame always shows the
   // puzzle loader, independent of how fast the application starts.
   await page.clock.install();

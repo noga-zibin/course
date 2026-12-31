@@ -1,5 +1,5 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
-import {capturePassAndPlaySetup,confirmPassAndPlay,showFully,selectDrawerItem,createGame,createUser,loginAs,uniqueName} from './helpers';
+import {capturePassAndPlaySetup,confirmPassAndPlay,expectCompactPuzzle,showFully,selectDrawerItem,createGame,createUser,loginAs,uniqueName} from './helpers';
 import {test,expect} from '@playwright/test';
 
 test('destination navigation resets scrolling after a long saved-game list without a footer',async({page,request,baseURL},info)=>{
@@ -83,7 +83,8 @@ test('game details keep all play options reachable at tablet widths',async({page
   // The leaderboard loads independently of the play options. Include it
   // in the first tall-tablet capture before testing the shorter viewport.
   const ranking=page.getByText('No ranked players yet.',{exact:true});
-  await page.goto(`/portal#game=${game}`).then(()=>ranking.waitFor({state:'visible'}));
+  await page.goto(`/portal#game=${game}`).then(()=>ranking.waitFor({state:'visible'}))
+    .then(()=>expectCompactPuzzle(page,'→','overview'));
   const scroll=page.getByTestId('game-detail-scroll');
   const pass=page.getByTestId('play-pass').getByRole('button');
   const random=page.getByTestId('play-random').getByRole('button');
@@ -100,7 +101,7 @@ test('game details keep all play options reachable at tablet widths',async({page
   expect(second!.y-first!.y).toBeLessThan(285);
 
   // A shorter viewport still has to scroll all the way past the second row.
-  await page.setViewportSize({width:820,height:390});
+  await page.setViewportSize({width:820,height:390}).then(()=>expectCompactPuzzle(page,'→','overview'));
   await expect(random).not.toBeInViewport({ratio:1});
   await showFully(pass);
   await expect(random).toBeInViewport({ratio:1});
