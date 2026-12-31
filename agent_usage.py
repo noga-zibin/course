@@ -1,4 +1,4 @@
-"""Monthly player budgets and private per-response usage records."""
+"""Monthly player spending alerts and private per-response usage records."""
 from dataclasses import dataclass
 from datetime import datetime
 import logging
@@ -16,11 +16,9 @@ from game_platform.query_store import retry_transaction
 LOG = logging.getLogger(__name__)
 ET = ZoneInfo("America/New_York")
 DOLLAR = 1_000_000_000  # Nanodollars.
-ALERT = 20 * DOLLAR
-CAP = 40 * DOLLAR
+ALERT = 100 * DOLLAR
 SEARCH_FEE = 10_000_000
 MAX_INPUT = 922_000
-MIN_OUTPUT = 16
 MONTHS = "agent_usage_months"
 CALLS = "agent_usage_calls"
 UNAVAILABLE = "The website agent is temporarily unavailable. Please try again later."
@@ -82,17 +80,6 @@ def response_usage(response):
             "web_search_calls": searches, "tools_used": tools, "cost_nanodollars": cost}
 
 
-class BudgetExceeded(BuildError):
-    def __init__(self, now):
-        current = datetime.fromtimestamp(now, ET)
-        year, month = divmod(current.year * 12 + current.month, 12)
-        reset = current.replace(year=year, month=month + 1, day=1)
-        super().__init__(
-            f"This request would exceed your ${CAP // DOLLAR} monthly agent budget. Your budget resets "
-            f"on {reset:%B 1} at midnight ET."
-        )
-
-
 @dataclass(frozen=True)
 class UsageContext:
     ledger: "AgentUsage"
@@ -104,10 +91,9 @@ class UsageContext:
 
 
 @dataclass(frozen=True)
-class Reservation:
+class UsageCall:
     month_ref: object
     call_ref: object
-    max_output_tokens: int
 
 
 class AgentUsage:
@@ -134,60 +120,21 @@ class AgentUsage:
             raise BuildError("This account can no longer run the website agent.")
         return user
 
-    def account_budget(self, user, month):
+    def account_month(self, user, month):
         month_ref = self.store.ref(MONTHS, f"{user.id}/{month}")
-        totals = self.store.raw_get(month_ref) or {
+        totals = self.store.raw_get(month_ref)
+        if totals:
+            return month_ref, totals
+        totals = {
             "user_id": user.id, "month": month, "spent_nanodollars": 0,
             "reserved_nanodollars": 0, "input_tokens": 0, "output_tokens": 0,
         }
-        months = [totals, *self.previous_accounts(user, month)]
-        available = CAP - sum(row.get("spent_nanodollars", 0) + row.get("reserved_nanodollars", 0)
-                              for row in months)
-        return month_ref, months, available
+        self.store.raw_put(month_ref, totals)
+        return month_ref, totals
 
-    def _blocked(self, user, months, now, context):
-        # Commit a separate outbox event for each denied request. Raising inside
-        # the transaction would roll back the notification along with admission.
-        call_id = uuid.uuid4().hex
-        # A merged account can exhaust the budget before its first reservation.
-        # The admin view linked from the alert requires a month record.
-        month_ref = self.store.ref(MONTHS, f"{user.id}/{months[0]['month']}")
-        if not self.store.raw_get(month_ref):
-            self.store.raw_put(month_ref, months[0])
-        self.store.raw_put(self.store.ref(CALLS, call_id), {
-            "id": call_id, "user_id": user.id, "month": months[0]["month"],
-            "account_month": month_ref.id,
-            "started_at": now, "finished_at": now, "state": "blocked", "reserved_nanodollars": 0,
-            "feature": context.feature, "activity": context.activity, "reference": context.reference,
-            "alert_pending": True, "alert": {
-                "spent_nanodollars": sum(m.get("spent_nanodollars", 0) for m in months),
-                "reserved_nanodollars": sum(m.get("reserved_nanodollars", 0) for m in months),
-                "account_details": alert_account_text(feedback_account_details(user)),
-            },
-        })
-        return BudgetExceeded(now)
-
-    def require_codex_budget(self, user_id, context=None):
-        def check():
-            user = self.active_account(user_id)
-            if (context and context.platform_paid) or can_review_feedback(user, self.feedback_settings):
-                return
-            now = time.time()
-            _, months, available = self.account_budget(user, month_at(now))
-            if available <= 0:
-                return self._blocked(user, months, now, context or self.context(user_id, "codex", "", "request"))
-
-        blocked = retry_transaction(self.store, check)
-        if blocked:
-            raise blocked
-
-    def reserve(self, context, model, inputs, max_output, *, web_search, optional_search=False):
-        # A single hosted search can add a second model pass with provider-supplied
-        # input. Reserve both full input windows. The request limits hosted tool
-        # calls to one and applies a single output cap across reasoning and text.
-        billable_inputs = 2 * MAX_INPUT if web_search else inputs
-        input_rate, _, output_rate = rates(billable_inputs)
-        fixed = billable_inputs * (input_rate * 5 // 4) + (SEARCH_FEE if web_search else 0)
+    def start_call(self, context, model):
+        # Record in-flight work for auditing. An interrupted request has no
+        # known cost, so it never ties up funds or affects later requests.
         call_id = uuid.uuid4().hex
         call_ref = self.store.ref(CALLS, call_id)
 
@@ -195,37 +142,21 @@ class AgentUsage:
             user = self.active_account(context.user_id)
             now = time.time()
             month = month_at(now)
-            month_ref, months, available = self.account_budget(user, month)
-            totals = months[0]
+            month_ref, _ = self.account_month(user, month)
             exempt = context.platform_paid or can_review_feedback(user, self.feedback_settings)
-            max_tokens = max_output if exempt else min(max_output, (available - fixed) // output_rate)
-            if max_tokens < MIN_OUTPUT:
-                if optional_search:
-                    # The caller will retry without the hosted search tool.
-                    raise BudgetExceeded(now)
-                return self._blocked(user, months, now, context)
-            reserved = fixed + max_tokens * output_rate
-            if not context.platform_paid:
-                self.store.raw_put(month_ref, {**totals, "reserved_nanodollars":
-                                              totals["reserved_nanodollars"] + reserved})
-            elif not self.store.raw_get(month_ref):
-                self.store.raw_put(month_ref, totals)
             self.store.raw_put(call_ref, {
                 "id": call_id, "user_id": user.id, "account_month": month_ref.id,
                 "month": month, "started_at": now, "feature": context.feature,
                 "activity": context.activity, "reference": context.reference, "model": model,
-                "reserved_nanodollars": reserved, "state": "reserved", "budget_exempt": exempt,
+                "reserved_nanodollars": 0, "state": "started", "budget_exempt": exempt,
                 "platform_paid": context.platform_paid,
             })
-            return Reservation(month_ref, call_ref, max_tokens)
+            return UsageCall(month_ref, call_ref)
 
-        result = retry_transaction(self.store, admit)
-        if isinstance(result, BudgetExceeded):
-            raise result
-        return result
+        return retry_transaction(self.store, admit)
 
-    def settle(self, reservation, *, response=None, rejected=False):
-        """Retain the reservation if the provider might have billed without reporting usage."""
+    def settle(self, entry, *, response=None, rejected=False):
+        """Count only reported usage, retaining uncertain calls for review."""
         usage = {}
         if response is not None and response.get("usage"):
             try:
@@ -235,49 +166,42 @@ class AgentUsage:
         state = "settled" if usage else "rejected" if rejected else "unconfirmed"
 
         def record():
-            call = self.store.raw_get(reservation.call_ref)
-            totals = self.store.raw_get(reservation.month_ref)
-            if not call or call.get("state") != "reserved" or not totals or totals.get("tombstone"):
+            call = self.store.raw_get(entry.call_ref)
+            totals = self.store.raw_get(entry.month_ref)
+            if not call or call.get("state") != "started" or not totals or totals.get("tombstone"):
                 return
-            self.store.raw_put(reservation.call_ref, {
+            self.store.raw_put(entry.call_ref, {
                 **call, **usage, "state": state, "finished_at": time.time(),
                 "response_id": response.get("id") if response else None,
             })
-            if state == "unconfirmed":
+            if not usage:
                 return
-            # Background verification keeps provider evidence, including uncertain
-            # calls, without taking a hold on the reporter's balance.
             totals = dict(totals)
             platform = call.get("platform_paid", False)
+            spent = usage["cost_nanodollars"]
+            prefix = "platform_" if platform else ""
+            for field, value in (("spent_nanodollars", spent), ("input_tokens", usage["input_tokens"]),
+                                 ("output_tokens", usage["output_tokens"])):
+                totals[prefix + field] = totals.get(prefix + field, 0) + value
+            self.store.raw_put(entry.month_ref, totals)
             if not platform:
-                totals["reserved_nanodollars"] -= call["reserved_nanodollars"]
-            if usage:
-                spent = usage["cost_nanodollars"]
-                if spent > call["reserved_nanodollars"]:
-                    LOG.error("Provider usage exceeded a website agent reservation")
-                prefix = "platform_" if platform else ""
-                for field, value in (("spent_nanodollars", spent), ("input_tokens", usage["input_tokens"]),
-                                     ("output_tokens", usage["output_tokens"])):
-                    totals[prefix + field] = totals.get(prefix + field, 0) + value
-            self.store.raw_put(reservation.month_ref, totals)
-            if usage and not platform:
                 self._queue_alert(call)
 
         retry_transaction(self.store, record)
 
     def _queue_alert(self, call):
-        # A response can arrive after the account that reserved it was merged.
-        # Settle the original reservation, then check the surviving account's
+        # A response can arrive after the original account was merged.
+        # Record the original cost, then check the surviving account's
         # combined spending and alert history in the same transaction.
         user = self.resolve_account(call["user_id"])
         if (not user or user.deletion_started_at or call.get("budget_exempt")
                 or can_review_feedback(user, self.feedback_settings)):
             return
         month = call["month"]
-        ref, months, _ = self.account_budget(user, month)
-        totals = months[0]
+        ref, totals = self.account_month(user, month)
+        months = [totals, *self.previous_accounts(user, month)]
         spent = sum(row.get("spent_nanodollars", 0) for row in months)
-        if spent > ALERT and not any(row.get("alert", {}).get("threshold_nanodollars") == ALERT for row in months):
+        if spent >= ALERT and not any(row.get("alert", {}).get("threshold_nanodollars") == ALERT for row in months):
             self.store.raw_put(ref, {**totals, "alert_pending": True, "alert": {
                 "threshold_nanodollars": ALERT,
                 "spent_nanodollars": spent, "feature": call["feature"],
@@ -338,18 +262,13 @@ class AgentUsage:
         }
 
     def send_alerts(self, sender, recipient):
-        self._send_pending(CALLS, sender, recipient)
-        self._send_pending(MONTHS, sender, recipient)
-
-    def _send_pending(self, collection, sender, recipient):
-        blocked = collection == CALLS
-        for doc in self.store._query(collection, [("alert_pending", "==", True)], limit=50):
+        for doc in self.store._query(MONTHS, [("alert_pending", "==", True)], limit=50):
             def pending_account():
                 row = self.store.raw_get(doc.reference)
                 if not row or not row.get("alert_pending"):
                     return None
                 user = self.resolve_account(row["user_id"])
-                if ((not blocked and row["alert"].get("threshold_nanodollars") != ALERT) or not user
+                if (row["alert"].get("threshold_nanodollars") != ALERT or not user
                         or user.deletion_started_at or can_review_feedback(user, self.feedback_settings)):
                     self.store.raw_put(doc.reference, {**row, "alert_pending": False})
                     return None
@@ -360,23 +279,14 @@ class AgentUsage:
                 continue
             alert = row["alert"]
             user, month = row["user_id"], row["month"]
-            details = row if blocked else alert
-            if blocked:
-                subject = f"BuildPlay user blocked by the ${CAP // DOLLAR} monthly agent limit"
-                when = datetime.fromtimestamp(row["started_at"], ET)
-                summary = (f"Account {user} was blocked at {when:%Y-%m-%d %H:%M:%S %Z}.\n"
-                           f"Estimated spend: ${alert['spent_nanodollars'] / DOLLAR:.2f}\n"
-                           f"Outstanding reservations: ${alert['reserved_nanodollars'] / DOLLAR:.2f}\n")
-                dedupe = f"agent-block/{doc.id}"
-            else:
-                subject = f"BuildPlay user passed ${ALERT // DOLLAR} in monthly agent usage"
-                summary = (f"Account {user} used ${alert['spent_nanodollars'] / DOLLAR:.2f} in {month} ET.\n"
-                           "Estimated API spend at standard rates.\n")
-                dedupe = f"agent-usage/{ALERT // DOLLAR}/{doc.id}"
+            subject = f"BuildPlay user reached ${ALERT // DOLLAR} in monthly agent usage"
+            summary = (f"Account {user} used ${alert['spent_nanodollars'] / DOLLAR:.2f} in {month} ET.\n"
+                       "Estimated API spend at standard rates.\n")
+            dedupe = f"agent-usage/{ALERT // DOLLAR}/{doc.id}"
             sender.send_message(
                 recipient, subject, f"{summary}\n{alert['account_details']}"
-                f"Activity: {details['feature']} / {details['activity']}\n"
-                f"Reference: {details['reference']}\n"
+                f"Activity: {alert['feature']} / {alert['activity']}\n"
+                f"Reference: {alert['reference']}\n"
                 f"Review usage on the admin listener at /admin/agent-usage/{user}?month={month}\n",
                 dedupe=dedupe,
             )

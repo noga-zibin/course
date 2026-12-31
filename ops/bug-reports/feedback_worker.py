@@ -1271,13 +1271,7 @@ def process(state, config, job):
         if row.get("reporter_user_id") and not row.get("automatic") and row["status"] == "open" and not row.get("feedback_state"):
             api.request("/admin/bug-reports/" + row["id"] + "/investigation",
                         method="POST", body={"version": row["updated_at"]})
-        try:
-            saved = investigate(state, config, job, row, evidence, api)
-        except agent.MonthlyBudgetExceeded:
-            message = ("This request would exceed your monthly agent budget. "
-                       "Your budget resets at midnight ET on the first of next month.")
-            saved = {"result": disposition(message, state="pending_user", next_steps=message),
-                     "expected": row["updated_at"], "status": row["status"]}
+        saved = investigate(state, config, job, row, evidence, api)
         if saved is None:
             return
         # Anchor only after a full review that started with this fix live.

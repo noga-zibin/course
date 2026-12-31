@@ -85,10 +85,6 @@ class ReviewCodexTimeout(CodexTimeout):
         self.stage = stage
 
 
-class MonthlyBudgetExceeded(RuntimeError):
-    """The website model connection rejected a turn on the player's budget."""
-
-
 def git(directory, *args):
     return subprocess.run(["git", "-C", str(directory), *args], check=True, capture_output=True,
                           timeout=90, text=True).stdout.strip()
@@ -192,10 +188,6 @@ def invoke(repo, prompt, contract, *, thread_file=None, run=None, images=(), sec
                 elif method == "turn/completed":
                     status = params["turn"]["status"]
                     if status != "completed":
-                        error = json.dumps(params["turn"].get("error"))
-                        if model_connection and ("buildplay_monthly_budget" in error or
-                                                 ("would exceed your $" in error and "monthly agent budget" in error)):
-                            raise MonthlyBudgetExceeded()
                         raise ReviewTurnIncomplete(status)
                     if len(answer.encode()) > 128_000:
                         raise ReviewResultTooLarge("Review result exceeded the size limit")

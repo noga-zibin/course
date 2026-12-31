@@ -7,7 +7,7 @@ import time
 import httpx
 from jsonschema import ValidationError, validate
 
-from game_platform.agent_usage import BudgetExceeded, MAX_INPUT
+from game_platform.agent_usage import MAX_INPUT
 from game_platform.build_policy import BuildError, CompactedReview, TransientBuildError
 from game_platform.game_builder_codex import (
     CATALOG_SECONDS, CREATION_SECONDS, EDIT_SECONDS, IDLE_SECONDS, MODEL, REVIEW_SECONDS,
@@ -86,7 +86,7 @@ def api_error_code(response):
         return None
 
 
-def reserve_response(client, payload, deadline, context, web_search_required):
+def prepare_response(client, payload, deadline, context):
     payload = dict(payload)
     web_types = {"web_search", "web_search_preview"}
     web_search = any(tool["type"] in web_types for tool in payload["tools"])
@@ -102,29 +102,17 @@ def reserve_response(client, payload, deadline, context, web_search_required):
         inputs = count.json()["input_tokens"]
         if type(inputs) is not int or not 0 <= inputs <= MAX_INPUT:
             raise BuildError("The agent request is too large to process.")
-    try:
-        reservation = context.ledger.reserve(context, payload["model"], 0 if web_search else inputs,
-                                             payload["max_output_tokens"], web_search=web_search,
-                                             optional_search=web_search and not web_search_required)
-    except BudgetExceeded:
-        if not web_search or web_search_required:
-            raise
-        # Build's catalog and authoring tools can continue when an optional
-        # hosted search no longer fits in the remaining budget.
-        payload["tools"] = [tool for tool in payload["tools"] if tool["type"] not in web_types]
-        payload.pop("max_tool_calls")
-        return reserve_response(client, payload, deadline, context, False)
-    payload["max_output_tokens"] = reservation.max_output_tokens
+    entry = context.ledger.start_call(context, payload["model"])
     payload["prompt_cache_options"] = {"ttl": "30m"}
-    return payload, reservation
+    return payload, entry
 
 
 def request_rejected(status):
     return status in {400, 401, 403, 404, 413, 422, 429}
 
 
-def budgeted_response(client, payload, deadline, renew, context, web_search_required):
-    payload, reservation = reserve_response(client, payload, deadline, context, web_search_required)
+def tracked_response(client, payload, deadline, renew, context):
+    payload, entry = prepare_response(client, payload, deadline, context)
     result = None
     rejected = False
     try:
@@ -134,13 +122,13 @@ def budgeted_response(client, payload, deadline, renew, context, web_search_requ
         rejected = request_rejected(exc.response.status_code)
         raise
     finally:
-        context.ledger.settle(reservation, response=result, rejected=rejected)
+        context.ledger.settle(entry, response=result, rejected=rejected)
 
 
 def run_responses(key, instructions, prompt, *, schema=None, tools=(), call_tool=None, web_search=False,
                   effort="medium", timeout_seconds=None, creation_deadline=None, renew_creation=None,
                   advance=None, inputs=(), security_review=False, initial_effort=None, paired_specialist=False,
-                  usage_context=None, web_search_required=False):
+                  usage_context=None):
     allowed = {tool["name"]: tool["inputSchema"] for tool in tools}
     functions = [
         {"type": "function", "name": tool["name"], "description": tool["description"],
@@ -184,7 +172,7 @@ def run_responses(key, instructions, prompt, *, schema=None, tools=(), call_tool
                                                    "schema": schema, "strict": True}}
                 text = run_turn(client, payload, allowed, call_tool, schema, deadline,
                                 renew if renew_creation else None, security_review,
-                                usage_context, web_search_required)
+                                usage_context)
                 before_advance = time.monotonic()
                 following = advance(text) if advance else None
                 if following is None:
@@ -218,13 +206,13 @@ def run_responses(key, instructions, prompt, *, schema=None, tools=(), call_tool
 
 
 def run_turn(client, payload, allowed, call_tool, schema, deadline, renew, security_review,
-             usage_context, web_search_required):
+             usage_context):
     items = payload["input"]
     for round_number in range(MAX_TOOL_ROUNDS + 1):
         try:
             request_deadline = min(deadline, time.monotonic() + 360)
             if usage_context is not None:
-                result = budgeted_response(client, payload, request_deadline, renew, usage_context, web_search_required)
+                result = tracked_response(client, payload, request_deadline, renew, usage_context)
             else:
                 result = stream_response(client, payload, request_deadline, renew)
             if result["status"] != "completed":

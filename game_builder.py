@@ -848,7 +848,7 @@ class BuildAgent:
             if self.usage_context is not None:
                 if use_api or not self.codex_user:
                     raise BuildError(UNAVAILABLE)
-                self.usage_context.ledger.require_codex_budget(self.usage_context.user_id, self.usage_context)
+                self.usage_context.ledger.active_account(self.usage_context.user_id)
             return run_codex(self.codex_user, instructions, prompt, **options)
         except CodexInterrupted as exc:
             raise TransientBuildError(str(exc)) from None

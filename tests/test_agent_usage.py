@@ -42,7 +42,7 @@ def test_astra_standard_usage_includes_cache_reads_and_writes(inputs, input_rate
     assert usage["cost_nanodollars"] == (inputs - 16 + 5 + 5) * input_rate + 10 * cache_rate + 3 * output_rate
 
 
-def test_calendar_month_and_shared_reservations(monkeypatch):
+def test_calendar_month_and_shared_usage_above_alert_threshold(monkeypatch):
     platform, user, ledger = account()
     old = datetime.fromisoformat("2027-03-01T04:59:59+00:00").timestamp()
     monkeypatch.setattr(agent_usage.time, "time", lambda: old)
@@ -50,42 +50,38 @@ def test_calendar_month_and_shared_reservations(monkeypatch):
     assert isinstance(store, QueryStore)
     feb = store.ref(agent_usage.MONTHS, f"{user}/2027-02")
     store.raw_put(feb, {
-        "user_id": user, "month": "2027-02", "spent_nanodollars": agent_usage.CAP - 100_000_000,
+        "user_id": user, "month": "2027-02", "spent_nanodollars": agent_usage.ALERT,
         "reserved_nanodollars": 0, "input_tokens": 0, "output_tokens": 0,
     })
     build = ledger.context(user, "game_build", "report-1", "review")
     personal = ledger.context(user, "personal_agent", "assistant-1", "match assistance")
     feedback = ledger.context(user, "feedback", "report-2", "trusted review")
-    first = ledger.reserve(build, MODEL, 1_000, 24_000, web_search=False)
+    first = ledger.start_call(build, MODEL)
     assert first is not None
     assert first.month_ref.id == feb.id
-    assert first.max_output_tokens == 2_250
-    with pytest.raises(agent_usage.BudgetExceeded, match="March 1 at midnight ET"):
-        ledger.reserve(personal, MODEL, 1, 100, web_search=False)
+    lost = ledger.start_call(personal, MODEL)
     ledger.settle(first, response={"id": "one", "usage": {"input_tokens": 1_000, "output_tokens": 2_250}})
     ledger.settle(first, response={"id": "one", "usage": {"input_tokens": 1_000, "output_tokens": 2_250}})
-    assert store.raw_get(feb)["spent_nanodollars"] == agent_usage.CAP - 2_000_000
-    retained = ledger.reserve(personal, MODEL, 1, 100, web_search=False)
-    ledger.settle(retained)  # A lost response might still be billed.
-    with pytest.raises(agent_usage.BudgetExceeded):
-        ledger.reserve(feedback, MODEL, 1, 100, web_search=False)
-    other = platform.create_user(display_name="Other").id
-    other_booking = ledger.reserve(ledger.context(other, "feedback", "report-3", "review"), MODEL,
-                                   1_000, 24_000, web_search=False)
-    assert other_booking is not None and other_booking.max_output_tokens == 24_000
+    assert store.raw_get(feb)["spent_nanodollars"] == agent_usage.ALERT + 98_000_000
+    ledger.settle(lost)
+    ledger.settle(ledger.start_call(feedback, MODEL), rejected=True)
+    ledger.start_call(personal, MODEL)
+    assert store.raw_get(feb)["reserved_nanodollars"] == 0
 
     monkeypatch.setattr(agent_usage.time, "time", lambda: old + 1)
-    next_month = ledger.reserve(feedback, MODEL, 1_000, 24_000, web_search=False)
-    assert next_month is not None and next_month.max_output_tokens == 24_000
+    next_month = ledger.start_call(feedback, MODEL)
+    assert next_month is not None
+    assert store.raw_get(next_month.month_ref)["month"] == "2027-03"
+    assert store.raw_get(next_month.month_ref)["spent_nanodollars"] == 0
     records = ledger.inspect(user, "2027-02", 2, None)
     assert records["next_cursor"]
     second = ledger.inspect(user, "2027-02", 2, records["next_cursor"])
     assert sorted(r["state"] for r in records["items"] + second["items"]) == [
-        "blocked", "blocked", "settled", "unconfirmed"]
+        "rejected", "settled", "started", "unconfirmed"]
     assert not second["next_cursor"]
 
 
-def test_switched_builder_uses_codex_for_accounts_with_budget(monkeypatch):
+def test_switched_builder_uses_codex_regardless_of_monthly_spending(monkeypatch):
     from game_platform import game_builder
 
     platform, user, ledger = account()
@@ -103,18 +99,16 @@ def test_switched_builder_uses_codex_for_accounts_with_budget(monkeypatch):
     store = platform._store
     assert isinstance(store, QueryStore)
     store.raw_put(store.ref(agent_usage.MONTHS, f"{user}/{month}"), {
-        "user_id": user, "month": month, "spent_nanodollars": agent_usage.CAP, "reserved_nanodollars": 0,
+        "user_id": user, "month": month, "spent_nanodollars": agent_usage.ALERT, "reserved_nanodollars": 0,
     })
-    with pytest.raises(agent_usage.BudgetExceeded):
-        builder.respond("instructions", "prompt")
-    assert codex.call_count == 1
+    assert builder.respond("instructions", "prompt") == "answer"
+    assert codex.call_count == 2
 
 
-def test_alert_over_threshold_is_retried_and_deduplicated(tmp_path, monkeypatch):
+def test_alert_at_threshold_is_retried_and_deduplicated(tmp_path, monkeypatch):
     platform, user, ledger = account()
     month = agent_usage.month_at(time.time())
     store = platform._store
-    assert isinstance(store, QueryStore)
     assert isinstance(store, QueryStore)
     owner = store.get_user(user)
     assert owner is not None
@@ -126,13 +120,13 @@ def test_alert_over_threshold_is_retried_and_deduplicated(tmp_path, monkeypatch)
         LinkedAccount(kind="apple", identifier="private-apple", linked_at=owner.created_at),
     )))
     month_ref = store.ref(agent_usage.MONTHS, f"{user}/{month}")
-    store.raw_put(month_ref, {"user_id": user, "month": month, "spent_nanodollars": agent_usage.ALERT - 40_000,
+    store.raw_put(month_ref, {"user_id": user, "month": month, "spent_nanodollars": agent_usage.ALERT - 80_000,
                              "reserved_nanodollars": 0, "input_tokens": 0, "output_tokens": 0,
-                             "alert": {"spent_nanodollars": 10 * agent_usage.DOLLAR + 1},
+                             "alert": {"threshold_nanodollars": 20 * agent_usage.DOLLAR},
                              "alert_pending": False})
     context = ledger.context(user, "feedback", "report-1", "review")
     for expect_alert in (False, True, True):
-        booking = ledger.reserve(context, MODEL, 0, 100, web_search=False)
+        booking = ledger.start_call(context, MODEL)
         assert booking is not None
         ledger.settle(booking, response={"id": booking.call_ref.id, "usage": {"input_tokens": 0, "output_tokens": 1}})
         assert bool(store.raw_get(month_ref).get("alert_pending")) is expect_alert
@@ -148,7 +142,7 @@ def test_alert_over_threshold_is_retried_and_deduplicated(tmp_path, monkeypatch)
     store.put_user(replace(renamed, display_name="Renamed after alert"))
 
     refreshed = ledger.context(user, "personal_agent", "request-2", "chat")
-    booking = ledger.reserve(refreshed, MODEL, 0, 100, web_search=False)
+    booking = ledger.start_call(refreshed, MODEL)
     assert booking is not None
     ledger.settle(booking, response={"id": booking.call_ref.id, "usage": {"input_tokens": 0, "output_tokens": 1}})
     enqueue.side_effect = box.enqueue
@@ -165,8 +159,8 @@ def test_alert_over_threshold_is_retried_and_deduplicated(tmp_path, monkeypatch)
     for detail in ("Display name: Player", "player@example.test", "+15550100123", "player-github", "- apple"):
         assert detail in payload["text"]
     assert "private-" not in payload["text"] and "Renamed after alert" not in payload["text"]
-    assert payload["subject"] == "BuildPlay user passed $20 in monthly agent usage"
-    assert job["dedupe"] == f"agent-usage/20/{month_ref.id}"
+    assert payload["subject"] == "BuildPlay user reached $100 in monthly agent usage"
+    assert job["dedupe"] == f"agent-usage/100/{month_ref.id}"
 
 
 @pytest.mark.parametrize("owner_pin", [False, True])
@@ -185,16 +179,14 @@ def test_trusted_accounts_keep_accounting_without_budget_or_alerts(owner_pin):
 
     month = agent_usage.month_at(time.time())
     month_ref = store.ref(agent_usage.MONTHS, f"{user_id}/{month}")
-    store.raw_put(month_ref, {"user_id": user_id, "month": month, "spent_nanodollars": agent_usage.CAP,
+    store.raw_put(month_ref, {"user_id": user_id, "month": month, "spent_nanodollars": agent_usage.ALERT,
                              "reserved_nanodollars": 0, "input_tokens": 0, "output_tokens": 0})
     context = ledger.context(user_id, "feedback", "report-1", "trusted review")
-    ledger.require_codex_budget(user_id)
-    booking = ledger.reserve(context, MODEL, 1_000, 24_000, web_search=True)
+    booking = ledger.start_call(context, MODEL)
     assert booking is not None
-    assert booking.max_output_tokens == 24_000
     ledger.settle(booking, response={"id": "resp", "usage": {"input_tokens": 1_000, "output_tokens": 100}})
     summary = ledger.inspect(user_id, month, 50, None)
-    assert summary["summary"]["spent_nanodollars"] == agent_usage.CAP + 12_000_000
+    assert summary["summary"]["spent_nanodollars"] == agent_usage.ALERT + 12_000_000
     assert "alert" not in summary["summary"] and summary["items"][0]["budget_exempt"] is True
 
 
@@ -225,7 +217,7 @@ def test_alert_counts_a_response_settled_after_account_merge(already_alerted):
     source = store.get_user(source_id)
     assert source is not None
     context = ledger.context(source_id, "feedback", "report-in-flight", "review")
-    booking = ledger.reserve(context, MODEL, 0, 100, web_search=False)
+    booking = ledger.start_call(context, MODEL)
     assert booking is not None
     month = store.raw_get(booking.month_ref)["month"]
     survivor_ref = store.ref(agent_usage.MONTHS, f"{survivor.id}/{month}")
@@ -274,7 +266,9 @@ def test_responses_counts_and_settles_each_tool_round(monkeypatch):
             return httpx.Response(200, json={"input_tokens": 1_000})
         assert payload["prompt_cache_options"] == {"ttl": "30m"}
         month = agent_usage.month_at(time.time())
-        assert ledger.inspect(user, month, 50, None)["summary"]["reserved_nanodollars"] > 0
+        audit = ledger.inspect(user, month, 50, None)
+        assert audit["summary"]["reserved_nanodollars"] == 0
+        assert sum(call["state"] == "started" for call in audit["items"]) == 1
         rounds.append(payload)
         output = [{"type": "message", "content": [{"type": "output_text", "text": "answer"}]}]
         if len(rounds) == 1:
@@ -320,10 +314,10 @@ def test_report_attribution_and_trusted_session_is_bound_to_report_version(monke
     assert local.get(f"/admin/agent-usage/{user}", headers=headers).status_code == 401
     assert local.get(f"/admin/agent-usage/{user}", headers=admin).status_code == 200
 
-    relay = Mock(return_value=feedback_agent_model.model_error(402, "Budget exceeded", "buildplay_monthly_budget"))
+    relay = Mock(return_value=feedback_agent_model.model_error(502, "Unavailable", "buildplay_provider_connection"))
     monkeypatch.setattr(feedback_agent_model, "relay", relay)
     body = {"model": MODEL, "input": [{"role": "user", "content": "feedback"}], "max_output_tokens": 600_000}
-    assert local.post(proxy, headers=headers, json=body).status_code == 402
+    assert local.post(proxy, headers=headers, json=body).status_code == 502
     args = relay.call_args.args
     assert args[1]["max_output_tokens"] == 24_000 and args[1]["store"] is False
     assert args[2].user_id == user and args[2].reference == report
@@ -333,105 +327,81 @@ def test_report_attribution_and_trusted_session_is_bound_to_report_version(monke
     assert local.post(proxy, headers=forged, json=body).status_code == 401
     signed = local.post(path + "&verification=true", headers=admin).json()["token"]
     verification = {"Authorization": "Bearer " + signed}
-    assert local.post(proxy, headers=verification, json=body).status_code == 402
+    assert local.post(proxy, headers=verification, json=body).status_code == 502
     assert relay.call_args.args[2].platform_paid
 
     store.raw_put(header, {**row, "updated_at": "v2"})
     assert local.post(proxy, headers=verification, json=body).status_code == 401
     assert local.post(proxy, headers=headers, json=body).status_code == 401
 
-def test_block_alerts_include_holds_below_spend_threshold_and_skip_optional_search():
-    _, user, ledger = account()
-    ctx = ledger.context(user, "feedback", "ref", "trusted review")
-    ledger.settle(ledger.reserve(ctx, MODEL, 0, 24000, web_search=True))
-    mail = Mock()
-    client = Mock()
-    client.post.return_value.json.return_value = {"input_tokens": 1000}
-    payload = {"tools": [{"type": "web_search"}], "model": MODEL, "max_output_tokens": 24000}
-    stripped, reservation = game_builder_responses.reserve_response(
-        client, payload, time.monotonic() + 30, ctx, False)
-    assert stripped["tools"] == []
-    ledger.settle(reservation, rejected=True)
-    ledger.send_alerts(mail, "owner@example.test")
-    mail.send_message.assert_not_called()
-    with pytest.raises(agent_usage.BudgetExceeded):
-        game_builder_responses.reserve_response(client, payload, time.monotonic() + 30, ctx, True)
-    mail.send_message.side_effect = [RuntimeError("outbox offline"), None]
-    with pytest.raises(RuntimeError):
-        ledger.send_alerts(mail, "owner@example.test")
-    ledger.send_alerts(mail, "owner@example.test")
-    ledger.send_alerts(mail, "owner@example.test")
-    first, retry = mail.send_message.call_args_list
-    assert first == retry and first.kwargs["dedupe"].startswith("agent-block/")
-    assert "blocked" in first.args[1] and "$40" in first.args[1]
-    assert "$38.33" in first.args[2] and "$0.00" in first.args[2] and "ref" in first.args[2]
 
-
-@pytest.mark.parametrize("retry", [False, True])
-def test_first_block_after_merge_is_visible_at_the_alert_link_and_survives_released_holds(retry):
-    platform, source, ledger = account()
-    store = platform._store
-    assert isinstance(store, QueryStore)
-    store.raw_put(store.collection("meta").document("account_lookups"), {"ready": True})
-    context = ledger.context(source, "feedback", "report", "trusted review")
-    hold = ledger.reserve(context, MODEL, 0, 24000, web_search=True)
-    survivor = platform.create_user(display_name="Survivor")
-    platform.merge_users(caller_id=source, from_user_id=source, into_user_id=survivor.id,
-                         into_password=survivor.password)
-    merged = ledger.context(survivor.id, "feedback", "new-report", "trusted review")
-    with pytest.raises(agent_usage.BudgetExceeded):
-        ledger.reserve(merged, MODEL, 0, 24000, web_search=True)
-    month = agent_usage.month_at(time.time())
-    blocked, = ledger.inspect(survivor.id, month, 50, None)["items"]
-    assert blocked["state"] == "blocked" and blocked["alert_pending"]
-    mail = Mock()
-    if retry:
-        mail.send_message.side_effect = [RuntimeError("outbox offline"), None]
-        with pytest.raises(RuntimeError):
-            ledger.send_alerts(mail, "owner@example.test")
-        ledger.settle(hold, rejected=True)
-        ledger.settle(ledger.reserve(merged, MODEL, 0, 24000, web_search=True), rejected=True)
-    ledger.send_alerts(mail, "owner@example.test")
-    ledger.send_alerts(mail, "owner@example.test")
-    attempts = mail.send_message.call_args_list
-    assert len(attempts) == (2 if retry else 1) and attempts[0] == attempts[-1]
-    blocked_ref = store.ref(agent_usage.CALLS, blocked["id"])
-    assert attempts[0].kwargs["dedupe"] == f"agent-block/{blocked_ref.id}"
-    assert f"/admin/agent-usage/{survivor.id}?month={month}" in attempts[0].args[2]
-    assert "$38.33" in attempts[0].args[2] and "new-report" in attempts[0].args[2]
-    assert store.raw_get(blocked_ref)["alert_pending"] is False
-
-
-def test_background_checks_never_consume_reporter_budget_even_when_unconfirmed():
+@pytest.mark.parametrize("spent", [1_452_712_400, 125 * agent_usage.DOLLAR])
+def test_legacy_holds_and_spending_never_disable_search_or_shorten_responses(spent):
     platform, user, ledger = account()
     store = platform._store
     assert isinstance(store, QueryStore)
     month = agent_usage.month_at(time.time())
     ref = store.ref(agent_usage.MONTHS, f"{user}/{month}")
-    store.raw_put(ref, {"user_id": user, "month": month, "reserved_nanodollars": agent_usage.CAP,
+    store.raw_put(ref, {"user_id": user, "month": month, "spent_nanodollars": spent,
+                        "reserved_nanodollars": 38_330_000_000, "input_tokens": 0, "output_tokens": 0})
+    ctx = ledger.context(user, "feedback", "ref", "game authoring")
+    payload = {"tools": [{"type": "web_search"}], "model": MODEL, "max_output_tokens": 24_000}
+    for _ in range(2):
+        request, entry = game_builder_responses.prepare_response(Mock(), payload, time.monotonic() + 30, ctx)
+        assert request["tools"] == payload["tools"] and request["max_tool_calls"] == 1
+        assert request["max_output_tokens"] == 24_000
+        ledger.settle(entry)
+    mail = Mock()
+    ledger.send_alerts(mail, "owner@example.test")
+    mail.send_message.assert_not_called()
+    audit = ledger.inspect(user, month, 50, None)
+    assert audit["summary"]["reserved_nanodollars"] == 38_330_000_000
+    assert [call["state"] for call in audit["items"]] == ["unconfirmed", "unconfirmed"]
+
+
+def test_obsolete_pending_alerts_are_not_sent():
+    platform, user, ledger = account()
+    store = platform._store
+    assert isinstance(store, QueryStore)
+    month = agent_usage.month_at(time.time())
+    ref = store.ref(agent_usage.MONTHS, f"{user}/{month}")
+    store.raw_put(ref, {"user_id": user, "month": month, "alert_pending": True,
+                        "alert": {"threshold_nanodollars": 20 * agent_usage.DOLLAR}})
+    store.raw_put(store.ref(agent_usage.CALLS, "old-block"), {
+        "user_id": user, "month": month, "state": "blocked", "alert_pending": True,
+    })
+    mail = Mock()
+    ledger.send_alerts(mail, "owner@example.test")
+    mail.send_message.assert_not_called()
+    assert store.raw_get(ref)["alert_pending"] is False
+
+
+def test_background_checks_never_count_toward_reporter_spend_even_when_unconfirmed():
+    platform, user, ledger = account()
+    store = platform._store
+    assert isinstance(store, QueryStore)
+    month = agent_usage.month_at(time.time())
+    ref = store.ref(agent_usage.MONTHS, f"{user}/{month}")
+    store.raw_put(ref, {"user_id": user, "month": month, "reserved_nanodollars": agent_usage.ALERT,
                         "spent_nanodollars": 0, "input_tokens": 0, "output_tokens": 0})
     ctx = ledger.context(user, "feedback", "report", "website verification", platform_paid=True)
-    ledger.settle(ledger.reserve(ctx, MODEL, 0, 24000, web_search=True))
-    ledger.settle(ledger.reserve(ctx, MODEL, 0, 24000, web_search=True),
+    ledger.settle(ledger.start_call(ctx, MODEL))
+    ledger.settle(ledger.start_call(ctx, MODEL),
                   response={"usage": {"input_tokens": 1000, "output_tokens": 100}})
     summary = store.raw_get(ref)
-    assert summary["spent_nanodollars"] == 0 and summary["reserved_nanodollars"] == agent_usage.CAP
+    assert summary["spent_nanodollars"] == 0 and summary["reserved_nanodollars"] == agent_usage.ALERT
     assert summary["platform_spent_nanodollars"] == 12_000_000
     mail = Mock()
     ledger.send_alerts(mail, "owner@example.test")
     mail.send_message.assert_not_called()
-    with pytest.raises(agent_usage.BudgetExceeded):
-        ledger.require_codex_budget(user)
-    ledger.send_alerts(mail, "owner@example.test")
-    mail.send_message.assert_called_once()
 
 
 def test_verification_credit_is_atomic_scoped_and_idempotent():
     _, user, ledger = account()
     month = agent_usage.month_at(time.time())
     ctx = ledger.context(user, "feedback", "report", "trusted review")
-    ledger.settle(ledger.reserve(ctx, MODEL, 0, 24000, web_search=True))
-    ledger.settle(ledger.reserve(ctx, MODEL, 1000, 24000, web_search=False),
+    ledger.settle(ledger.start_call(ctx, MODEL))
+    ledger.settle(ledger.start_call(ctx, MODEL),
                   response={"usage": {"input_tokens": 1000, "output_tokens": 100}})
     before = ledger.inspect(user, month, 50, None)
     ids = [c["id"] for c in before["items"]]

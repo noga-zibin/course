@@ -12,10 +12,10 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
-from game_platform.agent_usage import BudgetExceeded, UNAVAILABLE
+from game_platform.agent_usage import UNAVAILABLE
 from game_platform.build_policy import BuildError
 from game_platform.game_builder_codex import MODEL
-from game_platform.game_builder_responses import RESPONSES, request_rejected, reserve_response
+from game_platform.game_builder_responses import RESPONSES, request_rejected, prepare_response
 from game_platform.report_build import current
 
 
@@ -71,19 +71,16 @@ def relay(api_key, payload, context):
     deadline = time.monotonic() + 360
     client = httpx.Client(headers={"Authorization": f"Bearer {api_key}"}, trust_env=False,
                           timeout=httpx.Timeout(120, connect=10))
-    reservation = None
+    entry = None
     try:
-        search_required = payload.get("tool_choice") not in (None, "auto")
-        payload, reservation = reserve_response(client, payload, deadline, context, search_required)
+        payload, entry = prepare_response(client, payload, deadline, context)
         remote = client.send(client.build_request("POST", RESPONSES, json=payload), stream=True)
         remote.raise_for_status()
     except BaseException as exc:
         client.close()
-        if reservation is not None:
+        if entry is not None:
             rejected = isinstance(exc, httpx.HTTPStatusError) and request_rejected(exc.response.status_code)
-            context.ledger.settle(reservation, rejected=rejected)
-        if isinstance(exc, BudgetExceeded):
-            return model_error(402, str(exc), "buildplay_monthly_budget")
+            context.ledger.settle(entry, rejected=rejected)
         if isinstance(exc, httpx.HTTPStatusError):
             return model_error(exc.response.status_code, UNAVAILABLE, "buildplay_provider_request")
         if isinstance(exc, httpx.TransportError):
@@ -97,9 +94,8 @@ def relay(api_key, payload, context):
         if closed.acquire(blocking=False):
             remote.close()
             client.close()
-            # If no terminal event set actual usage, keep the reserved amount.
             if not accounted:
-                context.ledger.settle(reservation)
+                context.ledger.settle(entry)
 
     def read():
         nonlocal accounted
@@ -111,7 +107,7 @@ def relay(api_key, payload, context):
                     event = json.loads(line[6:])
                     if event.get("type") in TERMINAL:
                         response = event["response"]
-                        context.ledger.settle(reservation, response=response)
+                        context.ledger.settle(entry, response=response)
                         accounted = True
                 yield (line + "\n").encode()
         finally:
