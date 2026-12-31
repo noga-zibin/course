@@ -336,6 +336,7 @@ def test_superseded_push_keeps_its_diagnostic_in_the_review_list(review, tmp_pat
     review.reviewer(tmp_path, q, review.GATE, checkout)
     review.summary(tmp_path, {review.GATE: q})
 
+    assert review.DEVICE_WAIT in worker.call_args.args[0][-1]
     original, following = q["earlier_web"]
     diagnostic = original["benchmark"]
     for text in (worker.call_args.args[0][-1], (tmp_path / "summary.md").read_text()):
@@ -869,6 +870,57 @@ def test_web_recheck_waits_for_new_evidence_after_a_pass(review, tmp_path, monke
     fresh = poll()
     assert fresh["last_check"]["run"] == review.record(pushes[0]) and "check" not in fresh
     assert fresh["open"] == [review.record(failed)] and not fresh["history"]
+
+
+@pytest.mark.parametrize("next_evidence", ["devices", "web failure", "web advisory", "other CI failure"])
+def test_device_only_recheck_skips_clean_pushes_but_keeps_new_evidence(
+        review, tmp_path, monkeypatch, next_evidence):
+    monkeypatch.setattr(review, "fetch_objects", Mock())
+    monkeypatch.setattr(review, "includes", lambda *args: True)
+    folder = tmp_path / "reviews/ci"
+    folder.mkdir(parents=True)
+    original = run(1, "push")
+    revision = original["head_sha"]
+    state = pending(review, ready=False, source=original)
+    verified = run(2, "push", "success")
+    state["last_check"] = dict(state.pop("check"), run=review.record(verified), result="success")
+    monkeypatch.setattr(review, "git", Mock(side_effect=["", revision, ""]))
+    review.accept_result(state, dict(status="recheck", bugs="", fixes="", revision=revision,
+                                     open=review.DEVICE_WAIT + " Inspect the iPad timeline."), tmp_path)
+    review.save(folder, state)
+    runs = {review.GATE: [run(3, "push", "success"), verified, original], review.RELEASE: []}
+
+    def api(path, **kwargs):
+        if path.endswith("/jobs"):
+            job: dict[str, Any] = {"name": "Visual expectations", "conclusion": "success"}
+            if path == "actions/runs/4/attempts/1/jobs":
+                if next_evidence == "web failure":
+                    job["conclusion"] = "failure"
+                if next_evidence == "web advisory":
+                    job["steps"] = [{"name": "Report-only screenshot differences", "conclusion": "success"}]
+            return {"jobs": [job]}
+        return {"workflow_runs": runs.get(path.split("/")[2], [])}
+
+    def poll():
+        review.tick(tmp_path, tmp_path, api, poll_only=True)
+        return json.loads((folder / "queue.json").read_text())
+
+    waiting = poll()
+    assert waiting["check"] == state["check"] and waiting["last_check"] == state["last_check"]
+    assert waiting["open"] == [review.record(original)] and not waiting["history"]
+    if next_evidence == "devices":
+        fresh = run(4, "workflow_dispatch", "success", display_title="Daily screenshots " + revision)
+        runs[review.RELEASE].append(fresh)
+    else:
+        fresh = run(4, "push", "success" if next_evidence == "web advisory" else "failure")
+        runs[review.GATE].insert(0, fresh)
+    received = poll()
+    assert "check" not in received and not received["history"]
+    if next_evidence == "other CI failure":
+        assert received["last_check"]["run"] == review.record(fresh)
+        assert received["open"] == waiting["open"]
+    else:
+        assert received["open"] == [review.record(fresh)]
 
 
 def test_partial_web_rerun_cannot_hide_new_full_device_verification(review, tmp_path, monkeypatch):

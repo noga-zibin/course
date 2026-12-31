@@ -19,6 +19,7 @@ from agent_content import prompt as agent_text, require_reference
 REPO = "yoav-zibin/course"
 GATE = "ci.yml"  # Preserve the existing queue and historical reviews.
 RELEASE = "post-release-visuals.yml"
+DEVICE_WAIT = f"Waiting for {RELEASE}."
 SITE = "site-visual.yml"
 CHAT = "chat-visual.yml"
 GUIDES = {
@@ -505,6 +506,12 @@ def reviewer(folder, queue, workflow, workspace):
     if queue.get("earlier_web"):
         prompt += "\nAlso investigate differences in these earlier web runs, oldest first. Record each in the journal:\n"
         prompt += "\n".join(earlier_web_evidence(queue))
+    if workflow == GATE:
+        prompt += (
+            '\nIf only fresh device captures remain after verifying web and deployment, '
+            f'return recheck and begin the open field with "{DEVICE_WAIT}" '
+            'so a successful web push does not repeat the same review.'
+        )
     if "benchmark" in current:
         prompt += (
             f"\nThe current run is a diagnostic benchmark for blocked CI run {current['id']} "
@@ -719,6 +726,12 @@ def gate_verification(queue, pushes, devices):
         return devices
     completed = [r for r in pushes if r["event"] == "push" and r["status"] == "completed"
                  and r["conclusion"] != "cancelled" and new_web_evidence(queue, r["id"], r["run_attempt"])]
+    # A diagnostic can leave native work pending on a web review. Skip
+    # redundant green pushes only for this explicit recheck. Keep failed
+    # CI visible, and gate_evidence still inspects green runs for advisories.
+    report = queue.get("report") or {}
+    if not check["ready"] and report.get("open", "").startswith(DEVICE_WAIT):
+        completed = [r for r in completed if r["conclusion"] != "success"]
     if completed and check["ready"] and completed[0]["run_attempt"] > 1:
         # A partial web rerun cannot certify the repair or hide a full capture.
         return devices
