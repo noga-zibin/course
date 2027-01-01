@@ -252,7 +252,7 @@ def manage_event(platform, club, member, role, body, now):
                      repeat=body.repeat, zone=body.zone, day=dt.datetime.fromtimestamp(body.start, zone).day,
                      entrants=[], groups=[], status="open")
         club["events"][event["id"]] = event
-        return
+        return event["id"]
     event = club["events"].get(body.target)
     require(event, "Competition has ended.")
     if body.action == "cancel" and event["status"] == "playing":
@@ -297,6 +297,7 @@ def change(platform, user, slug, body):
     member = member_id(club, user)
     role = club["members"].get(member, {}).get("role")
     action = body.action
+    result = {"id": slug}
     club["offers"] = {i: o for i, o in club["offers"].items() if o["expires"] > now}
     if action == "join":
         require(not role, "You already joined this club.")
@@ -333,12 +334,14 @@ def change(platform, user, slug, body):
         elif action in ("offer", "find", "cancel_table", "accept"):
             play.offer(platform, club, member, body, now)
         else:
-            manage_event(platform, club, member, role, body, now)
+            created = manage_event(platform, club, member, role, body, now)
+            if created:
+                result["event_id"] = created
             if action in ("start", "event"):
                 play.advance(platform, club, now)
     track(club, action, now)
     save(store, club)
-    return {"id": slug}
+    return result
 
 
 def standings(club, game=""):

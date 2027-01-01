@@ -238,6 +238,26 @@ test('Play shows private challenges on refresh without losing a draft',async({pa
   await page.screenshot({path:info.outputPath('club-challenge-cleared.png')});
 });
 
+test('opening registration focuses the new event even when names repeat',async({page,request})=>{
+  const {owner,game,slug,post}=await createClubWithPlayer(request);
+  const start=Math.floor(Date.now()/1000)+86400;
+  for(const text of ['Cup','League A','League B','League C']){
+    await post(owner,{action:'event',game,start,text,format:'knockout'});
+  }
+  await loginAs(page,owner);
+  await page.goto('/clubs/'+slug);
+  await page.getByRole('button',{name:'Events',exact:true}).click();
+  await page.getByRole('button',{name:'Schedule competition'}).click();
+  await page.getByLabel('Event name').fill('Cup');
+  await page.getByRole('combobox',{name:'Format',exact:true}).selectOption('round');
+  await page.getByRole('button',{name:'Open registration'}).click();
+  const created=page.locator('section.card').filter({has:page.getByRole('heading',{name:'Cup',exact:true})})
+    .filter({hasText:'Round robin'});
+  await expect(created).toBeFocused();
+  await expect(created.getByRole('button',{name:'Register',exact:true})).toBeInViewport();
+  await expect(page.getByRole('status')).toHaveText('Registration opened.');
+});
+
 test('a member can find the selected competition and open their long-clock game after an early start',async({page,request},info)=>{
   const {owner,player,game,slug,post,read}=await createClubWithPlayer(request);
   const start=Math.floor(Date.now()/1000)+86400;

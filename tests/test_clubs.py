@@ -69,7 +69,8 @@ def test_private_club_rotation_and_permissions(api):
     for action in ("rotate", "game", "event", "notice", "role"):
         assert api.request("POST", PATH, as_user=bob, json=dict(action=action, target=data["member"])).status_code == 403
     post(api, owner, "role", target=data["member"], role="director")
-    post(api, bob, "event", game=game, text="Cup", start=int(api.platform.now().timestamp())+86400)
+    created = post(api, bob, "event", game=game, text="Cup", start=int(api.platform.now().timestamp())+86400)
+    assert created["event_id"] == read(api, owner)["events"][0]["id"]
     post(api, owner, "remove", target=data["member"])
     assert api.request("GET", PATH, as_user=bob).status_code == 404
     assert not api.ok("GET", ROOT, as_user=bob)["clubs"]

@@ -47,6 +47,27 @@ test('cancelled knockout history preserves draws without promising a replay', as
   assert.match(render('cancelled', {winner:'b', result:'win'}), /Ben won the replay after a draw/);
 });
 
+test('trophies explain the deciding tiebreak only for tied points leaders', async () => {
+  const context = await clubsContext();
+  const trophy = vm.runInContext(`
+    club = {members:{a:{name:'Ava'}, b:{name:'Ben'}, c:{name:'Cam'}}};
+    trophy
+  `, context);
+  const scores = {
+    a:{points:6, wins:2, seed:1},
+    b:{points:6, wins:1, seed:0},
+    c:{points:5, wins:1, seed:2},
+  };
+  const group = {champion:'a', scores};
+  assert.equal(trophy({...group, champion:''}, 'round'), '');
+  assert.match(trophy(group, 'league'), /🏆 Ava.*More wins decided the title/);
+  scores.c = {points:6, wins:2, seed:2};
+  assert.match(trophy(group, 'round'), /🏆 Ava.*higher starting seed \(No\. 2\) won/);
+  assert.doesNotMatch(trophy(group, 'knockout'), /Tied/);
+  scores.a.points = 7;
+  assert.doesNotMatch(trophy(group, 'league'), /Tied/);
+});
+
 async function playPage() {
   const game = {value:'a'}, size = {value:'2'};
   const app = {querySelector:selector => selector==='nav' || selector==='form:focus-within'};

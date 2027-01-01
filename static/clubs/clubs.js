@@ -235,6 +235,17 @@ function pairingStatus(pair, cancelled) {
 function pairings(pairs, cancelled=false) {
   return pairs.map(pair=>line(pair.players.map(person).join(' vs '),pairingStatus(pair,cancelled))).join('');
 }
+function trophy(group, format) {
+  if (!group.champion) return '';
+  const title='<h3>🏆 '+esc(person(group.champion))+'</h3>';
+  if (format==='knockout') return title;
+  const winner=group.scores[group.champion];
+  const tied=Object.values(group.scores).filter(score=>score.points===winner.points);
+  if (tied.length===1) return title;
+  return title+hint(tied.some(score=>score!==winner && score.wins===winner.wins)
+    ? 'Tied on points and wins. The higher starting seed (No. '+(winner.seed+1)+') won.'
+    : 'Tied on points. More wins decided the title.');
+}
 function competition(e, archive=false) {
   const open=e.status==='open', entered=e.entrants.includes(club.member);
   const controls = [];
@@ -257,7 +268,7 @@ function competition(e, archive=false) {
     <p>${esc(e.game.name)} · v${e.game.version} · ${formats[e.format]}${league} · ${times[e.clock]}<br>${date}${esc(repeat)}${e.entrants.length}${open?'/32':''} ${!open && e.entrants.length===1?'player':'players'}</p>` +
     actions(controls.join('')) + (open && e.entrants.length ? hint(people(e.entrants)) : '') +
     e.groups.map((g,index)=>`<details open><summary>${e.groups.length>1?'Division '+(index+1)+' · ':''}Round ${g.round}</summary>
-      ${g.champion ? '<h3>🏆 '+esc(person(g.champion))+'</h3>':''}
+      ${trophy(g,e.format)}
       ${pairings(g.pairs,e.status==='cancelled')}
       ${(g.history||[]).filter(r=>r.round<g.round).map(r=>
         `<details><summary>Round ${r.round}</summary>${pairings(r.pairs)}</details>`).join('')}
@@ -364,7 +375,7 @@ async function run(fn) {
 async function update(body) {
   const active=await login();
   if (active?.id!==account?.id) {await refresh(); throw Error('Account changed. Please try again.');}
-  await api(endpoint,body);
+  const result=await api(endpoint,body);
   modal.close();
   if (body.action==='leave') {location.assign('/clubs');return;}
   if (body.action==='join') window.history.replaceState(null,'',location.pathname);
@@ -373,8 +384,9 @@ async function update(body) {
   await refresh();
   // A submission near the bottom of Play can leave the new game above the viewport.
   if (returnHome) app.querySelector('nav')?.scrollIntoView({block:'start'});
+  if (body.action==='event') focusEvent(result.event_id);
   if (['start','register','withdraw'].includes(body.action)) focusEvent(body.target);
-  notify(({start:'Competition started.',find:'Matched or waiting at an open table.',
+  notify(({event:'Registration opened.',start:'Competition started.',find:'Matched or waiting at an open table.',
     offer:body.target?'Challenge sent.':'Table opened.',register:'Registered.',game:'Club game saved.'})[body.action] || 'Saved');
 }
 
