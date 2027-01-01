@@ -62,10 +62,10 @@ test('account settings omit the player code while profile editing and notificati
   await expect(picker).toHaveCount(0);
   await expect(picture).toHaveAttribute('aria-expanded','false');
   await expect(field).toHaveValue(nextName);
-  await save.click();
-  await expect(dialog.getByRole('heading',{name:nextName,exact:true})).toBeVisible();
-  await expect(dialog).not.toContainText('Your player code');
   const identity=dialog.getByRole('heading',{name:nextName,exact:true});
+  // Keep the automatic click checkpoint out of the pending Save state.
+  await save.click().then(()=>expect(identity).toBeVisible()).then(()=>expect(field).toBeHidden());
+  await expect(dialog).not.toContainText('Your player code');
   await identity.scrollIntoViewIfNeeded();
   await expect(identity).toBeInViewport({ratio:1});
   const push=dialog.getByRole('switch',{name:'Account push notifications',exact:true});
