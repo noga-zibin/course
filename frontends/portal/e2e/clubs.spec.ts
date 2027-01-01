@@ -247,24 +247,35 @@ test('Play shows private challenges on refresh without losing a draft',async({pa
   await page.screenshot({path:info.outputPath('club-challenge-cleared.png')});
 });
 
-test('opening registration focuses the new event even when names repeat',async({page,request})=>{
+test('opening registration focuses the new event even when names repeat',async({page,request},info)=>{
   const {owner,game,slug,post}=await createClubWithPlayer(request);
   const start=Math.floor(Date.now()/1000)+86400;
   for(const text of ['Cup','League A','League B','League C']){
     await post(owner,{action:'event',game,start,text,format:'knockout'});
   }
   await loginAs(page,owner);
-  await page.goto('/clubs/'+slug);
-  await page.getByRole('button',{name:'Events',exact:true}).click();
-  await page.getByRole('button',{name:'Schedule competition'}).click();
-  await page.getByLabel('Event name').fill('Cup');
+  const events=page.getByRole('button',{name:'Events',exact:true});
+  const schedule=page.getByRole('button',{name:'Schedule competition',exact:true});
+  const name=page.getByLabel('Event name');
+  await page.goto('/clubs/'+slug).then(()=>expect(events).toBeVisible());
+  await events.click().then(()=>expect(schedule).toBeVisible());
+  await schedule.click().then(()=>expect(name).toBeVisible());
+  await name.fill('Cup');
   await page.getByRole('combobox',{name:'Format',exact:true}).selectOption('round');
-  await page.getByRole('button',{name:'Open registration'}).click();
+  // Check the whole form before Playwright can scroll the submit button into view.
+  const open=page.getByRole('button',{name:'Open registration',exact:true});
+  await expect(name).toBeInViewport({ratio:1});
+  await expect(open).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('club-registration-ready.png')});
   const created=page.locator('section.card').filter({has:page.getByRole('heading',{name:'Cup',exact:true})})
     .filter({hasText:'Round robin'});
-  await expect(created).toBeFocused();
-  await expect(created.getByRole('button',{name:'Register',exact:true})).toBeInViewport();
+  await open.click().then(()=>expect(created).toBeFocused());
+  await expect(created.getByRole('button',{name:'Register',exact:true})).toBeInViewport({ratio:1});
   await expect(page.getByRole('status')).toHaveText('Registration opened.');
+  await page.screenshot({path:info.outputPath('club-registration-confirmation.png')});
+  await expect(page.locator('#message')).toBeHidden({timeout:7000});
+  await expect(created).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('club-registration-open.png')});
 });
 
 test('a member can find the selected competition and open their long-clock game after an early start',async({page,request},info)=>{
