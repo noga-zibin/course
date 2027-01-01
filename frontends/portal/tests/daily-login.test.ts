@@ -104,22 +104,37 @@ for(const survivor of ['poll','claim'])test(`daily login keeps the merged identi
     await f.store.actions.refreshProfile();
     release();
     await refresh;
-    const state=f.store.getSnapshot(),saved=await new AccountRepository('https://local.test').read('alice');
-    for(const login of [state.account,state.accounts.find(item=>item.id==='alice')]){
-      assert.equal(login?.id,'alice');
-      assert.equal(login?.canonical_user_id,'primary');
-      assert.equal(login?.display_name,merged.display_name);
-      assert.equal(login?.picture_url,merged.picture_url);
-      assert.equal(login?.theme,merged.theme);
-      assert.equal(login?.token_balance,merged.token_balance);
-    }
-    for(const profile of [state.profile,saved.responses['/users/alice']]){
-      assert.equal(profile.id,'primary');
-      assert.equal(profile.display_name,merged.display_name);
-      assert.equal(profile.theme,merged.theme);
-      assert.equal(profile.token_balance,merged.token_balance);
-      assert.equal(profile.free_tokens_granted,merged.free_tokens_granted);
-    }
+    const checkMerged=async(store:PortalStore,expected:typeof merged)=>{
+      const state=store.getSnapshot(),saved=await new AccountRepository('https://local.test').read('alice');
+      const logins=[state.account,state.accounts.find(item=>item.id==='alice')];
+      for(const login of logins){
+        assert.equal(login?.id,'alice');
+        assert.equal(login?.canonical_user_id,'primary');
+        assert.equal(login?.password,account('alice').password);
+      }
+      const cached=saved.responses['/users/alice'];
+      assert.equal(state.profile.id,'primary');
+      assert.equal(cached.id,'primary');
+      for(const item of [...logins,state.profile,cached]){
+        assert.equal(item.display_name,expected.display_name);
+        assert.equal(item.picture_url,expected.picture_url);
+        assert.equal(item.theme,expected.theme);
+        assert.equal(item.token_balance,expected.token_balance);
+        assert.equal(item.free_tokens_granted,expected.free_tokens_granted);
+        assert.equal(item.last_token_grant_day,tomorrow);
+      }
+    };
+    await checkMerged(f.store,merged);
+    const offline=new PortalStore();
+    await offline.bootstrap('https://local.test',true);
+    await checkMerged(offline,merged);
+    // A same-day poll can have newer survivor details than the cached claim.
+    const latest={...merged,display_name:'Updated',picture_url:'/updated.png',theme:'',token_balance:45};
+    Object.assign(f.profiles.alice,latest);
+    const online=new PortalStore();
+    await online.bootstrap('https://local.test');
+    await checkMerged(online,latest);
+    assert.deepEqual(f.claims,['alice']);
   }finally{release();f.restore();}
 });
 
@@ -129,7 +144,7 @@ for(const change of ['unchanged poll','confirmed edit'] as const)test(`a delayed
   const gate=new Promise<void>(resolve=>{release=resolve;});
   const started=new Promise<void>(resolve=>{entered=resolve;});
   const f=fixture([{...account('alice'),last_token_grant_day:today}],async(_id,profile)=>{
-    const granted={...profile,display_name:'Remote',picture_url:'/remote.png',
+    const granted={...profile,display_name:'Remote',picture_url:'/remote.png',theme:'fun',
       token_balance:20,free_tokens_granted:20,last_token_grant_day:tomorrow};
     entered();
     await gate;
@@ -141,7 +156,7 @@ for(const change of ['unchanged poll','confirmed edit'] as const)test(`a delayed
     const refresh=f.store.actions.refresh();
     await started;
     if(change==='confirmed edit'){
-      await f.store.actions.updateProfile({display_name:'Edited',picture_url:'/edited.png'});
+      await f.store.actions.updateProfile({display_name:'Edited',picture_url:'/edited.png',theme:''});
     }else{
       // The poll still has the pre-claim snapshot from before the remote edit.
       const before=f.store.getSnapshot().profile;
@@ -152,11 +167,17 @@ for(const change of ['unchanged poll','confirmed edit'] as const)test(`a delayed
     await refresh;
     const saved=await new AccountRepository('https://local.test').read('alice');
     const picture=change==='confirmed edit'?'/edited.png':'/remote.png';
-    assert.equal(f.store.getSnapshot().account?.picture_url,picture);
-    for(const profile of [f.store.getSnapshot().profile,saved.responses['/users/alice']]){
+    const state=f.store.getSnapshot();
+    const logins=[state.account,state.accounts.find(item=>item.id==='alice')];
+    for(const login of logins)assert.equal(login?.canonical_user_id,'alice');
+    for(const profile of [...logins,state.profile,saved.responses['/users/alice']]){
+      assert.equal(profile.id,'alice');
       assert.equal(profile.display_name,change==='confirmed edit'?'Edited':'Remote');
       assert.equal(profile.picture_url,picture);
+      assert.equal(profile.theme,change==='confirmed edit'?'':'fun');
       assert.equal(profile.token_balance,20);
+      assert.equal(profile.free_tokens_granted,20);
+      assert.equal(profile.last_token_grant_day,tomorrow);
     }
   }finally{release();f.restore();}
 });

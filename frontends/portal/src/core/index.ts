@@ -461,7 +461,7 @@ export class PortalStore {
     const blockedSaves = blockedMatchSaves.reduce((total, save) => total + save.count, 0);
     this.patch({chatDrafts:data.chatDrafts??[],matchGames:this.downloadedGameNames(),profiles:{...profiles,...this.state.profiles},
       ...(this.state.storageError===this.turnSaveError&&!this.repository.deviceTurns(this.identity())?.hasPending?{storageError:null}:{}),
-      ...(ownProfile && !this.state.profile && !this.state.deletionUpdating ? {profile: ownProfile, account: {...this.state.account!, canonical_user_id: ownProfile.id}} : {}), ...(retired ? {history:null,replayIndex:null} : {}), localMatches: Object.values(data.local).map(match => this.decorate(match) as LocalMatch), conflicts: {...Object.fromEntries(this.unknownOnlineMoves),...data.conflicts}, pending, blockedSaves, blockedMatchSaves, ...(!pending ? {saveSyncIssue: null} : {}), selectedMatch: this.decorate(next), myMatches: equal(myMatches,this.state.myMatches) ? this.state.myMatches : myMatches });
+      ...(ownProfile && !this.state.profile && !this.state.deletionUpdating ? this.loginProfile(ownProfile, 'cache') : {}), ...(retired ? {history:null,replayIndex:null} : {}), localMatches: Object.values(data.local).map(match => this.decorate(match) as LocalMatch), conflicts: {...Object.fromEntries(this.unknownOnlineMoves),...data.conflicts}, pending, blockedSaves, blockedMatchSaves, ...(!pending ? {saveSyncIssue: null} : {}), selectedMatch: this.decorate(next), myMatches: equal(myMatches,this.state.myMatches) ? this.state.myMatches : myMatches });
   }
   private mergeVolatile(data: AccountData) {
     const pending=this.volatileResponses.get(this.identity());if(!pending)return;
@@ -1292,6 +1292,24 @@ export class PortalStore {
     })().finally(() => { if (this.refreshPromise === pending) this.refreshPromise = null; });
     this.refreshPromise = pending; return pending;
   }
+  private loginProfile(profile: any, source: 'cache' | 'poll' | 'claim') {
+    const active = this.state.account!;
+    const canonical_user_id = profile?.id;
+    // The saved credentials still belong to the alias. On a same-day
+    // restart there may be no new claim to publish the survivor's details.
+    const merged = Array.isArray(profile?.replaced_user_ids) && profile.replaced_user_ids.includes(active.id);
+    if (source !== 'claim' && !merged) {
+      return {profile, account: {...active, canonical_user_id, ...(source === 'poll' && {
+        picture_url: profile?.picture_url ?? active.picture_url, theme: profile?.theme ?? active.theme,
+      })}};
+    }
+    const {token_balance, free_tokens_granted, last_token_grant_day, is_verified} = profile;
+    const updated = {canonical_user_id, token_balance, free_tokens_granted, last_token_grant_day, is_verified,
+      display_name: profile.display_name ?? active.display_name, picture_url: profile.picture_url ?? active.picture_url,
+      theme: profile.theme ?? active.theme};
+    return {profile, account: {...active, ...updated},
+      accounts: this.state.accounts.map(item => item.id === active.id ? {...item, ...updated} : item)};
+  }
   private async claimDailyLogin(): Promise<void> {
     const account=this.state.account;
     if(this.localOnly||!account||!isOnline())return;
@@ -1324,13 +1342,7 @@ export class PortalStore {
         // A startup poll can still be saving the pre-credit balance when
         // the daily claim completes. Retire that read before publishing.
         ++this.profileRevision;
-        const active=this.state.account!;
-        const updated={...fields,canonical_user_id:own.id,display_name:own.display_name??active.display_name,
-          picture_url:own.picture_url??active.picture_url,theme:own.theme??active.theme};
-        this.patch({
-          profile:own,account:{...active,...updated},
-          accounts:this.state.accounts.map(item=>item.id===account.id?{...item,...updated}:item),
-        });
+        this.patch(this.loginProfile(own, 'claim'));
         await this.cache(`/users/${encodeURIComponent(account.id)}`,own);guard();
         this.dailyLoginDays.set(scope,day);this.dailyLoginRetryAfter.delete(scope);
       }catch(error){guard();this.dailyLoginRetryAfter.set(scope,Date.now()+60000);throw error;}
@@ -2192,11 +2204,7 @@ export class PortalStore {
     const guard = this.capture(), revision = this.profileRevision;
     const profile = await this.read(`/users/${encodeURIComponent(account.id)}`);
     guard();
-    if (revision === this.profileRevision) this.patch({profile, account: {
-      ...this.state.account!, canonical_user_id: profile?.id,
-      picture_url: profile?.picture_url ?? this.state.account!.picture_url,
-      theme: profile?.theme ?? this.state.account!.theme,
-    }});
+    if (revision === this.profileRevision) this.patch(this.loginProfile(profile, 'poll'));
   }
   async changeAccountDeletion(schedule: boolean) {
     const account = this.state.account, guard = this.capture(), canonicalId = this.state.profile?.id || this.state.account?.canonical_user_id || this.state.account?.id;
