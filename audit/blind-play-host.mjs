@@ -770,6 +770,7 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
     await browser.close();
     await Promise.allSettled([...pending]);
     if ([...native.values()].includes(null)) fail();
+    await record({kind: 'host_pipe_closed', commands: sequence, seats, deadline_ns: setup.native_deadline_ns});
   }
   if (evidenceError) fail();
   const current = lobby && observedMatches.get(lobby.id);

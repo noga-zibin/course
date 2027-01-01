@@ -133,6 +133,53 @@ def test_deadline_pipe_pairs_exact_private_frames_even_on_refusal(broker_wire):
         verify(wire.rows[:-1], [host], deadline_ns=cutoff)
 
 
+@pytest.mark.parametrize("broker_wire", [True], indirect=True)
+def test_private_transport_requires_independent_final_counts(broker_wire):
+    wire = broker_wire
+    host = []
+    for seat, action, ok in [(3, "switch_seat", False), (1, "switch_seat", True), (1, "tap", True)]:
+        wire.reply = json.dumps({"ok": ok}).encode() + b"\n"
+        command = {"action": action, "seat": seat} if action == "switch_seat" else {"action": action, "x": 1, "y": 2}
+        assert wire.pipe(command) == {"ok": ok}
+        written, reply = wire.rows[-2:]
+        host.append({"kind": "host_reply", "sequence": len(host) + 1, "command_seat": seat, "command": action,
+                     "active": False, "ok": ok, "ordinal": None, "command_sha256": reply["command_sha256"],
+                     "reply_sha256": reply["reply_sha256"], "received_ns": str(written["monotonic_ns"]),
+                     "written_ns": str(reply["monotonic_ns"])})
+    final = wire.pipe.finish_wire()
+    deadline = final["deadline_ns"]
+    footer = {"kind": "host_pipe_closed", "commands": 3, "seats": 3, "deadline_ns": str(deadline)}
+
+    def verify(rows, events):
+        return player_playtest.verify_closed_transport(rows, events, final, players=3, deadline_ns=deadline)
+
+    assert verify(wire.rows, host + [footer]) == 3
+    for events in (host, host + [footer, footer], [footer] + host, host + [{**footer, "commands": 2}]):
+        with pytest.raises(player_playtest.PlaytestError):
+            verify(wire.rows, events)
+    with pytest.raises(player_playtest.PlaytestError):
+        verify(wire.rows[:-3], host[:-1] + [footer])
+    with pytest.raises(player_playtest.PlaytestError):
+        wire.pipe.finish_wire()
+    with pytest.raises(player_playtest.PlaytestError):
+        wire.pipe(command)
+    assert len(wire.commands) == 3
+
+
+@pytest.mark.parametrize("broker_wire", [True], indirect=True)
+def test_private_transport_cannot_certify_partial_recording(broker_wire):
+    def fail_after_append(row):
+        if row["kind"] == "replied":
+            raise OSError
+
+    broker_wire.on_record = fail_after_append
+    with pytest.raises(player_playtest.PlaytestError):
+        broker_wire.pipe({"action": "switch_seat", "seat": 1})
+    assert broker_wire.rows[-1]["kind"] == "replied"
+    with pytest.raises(player_playtest.PlaytestError):
+        broker_wire.pipe.finish_wire()
+
+
 @pytest.mark.parametrize("recover", [False, True])
 def test_deadline_pipe_failed_switch_requires_explicit_selection(broker_wire, recover):
     wire = broker_wire

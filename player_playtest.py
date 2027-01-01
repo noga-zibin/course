@@ -305,6 +305,19 @@ class DeadlineBrowserPipe:
         self._blocked = False
         return reply
 
+    def finish_wire(self):
+        """Retire a quiescent timed pipe once, after joining all callers.
+
+        Keep the returned receipt separately from the recorded rows. A
+        callback that appends a row and then fails cannot produce a receipt.
+        The owner still closes the descriptors and witnesses process exit.
+        """
+        if self._blocked or not self._record_wire or not self._sequence:
+            raise PlaytestError("Browser transport cannot be certified.")
+        self._blocked = True
+        return {"kind": "broker_pipe_closed", "commands": self._sequence, "seats": self._players,
+                "deadline_ns": self._deadline}
+
 
 def verify_timed_replies(dispatches, host_replies, *, deadline_ns: int) -> int:
     """Pair a complete private broker stream with the host_reply subset in file order.
@@ -320,7 +333,9 @@ def verify_timed_replies(dispatches, host_replies, *, deadline_ns: int) -> int:
     require(type(deadline_ns) is int and deadline_ns > 0)
     rows, replies = list(dispatches), list(host_replies)
     require(replies and len(rows) == 3 * len(replies))
-    last_reply = last_host = 0
+    last_reply = last_host = last_ordinal = 0
+    selected = 1
+    counts = {}
     for index, host in enumerate(replies):
         admitted, written, reply = rows[index * 3:index * 3 + 3]
         for row, kind in zip((admitted, written, reply, host), ("admitted", "written", "replied", "host_reply")):
@@ -331,6 +346,16 @@ def verify_timed_replies(dispatches, host_replies, *, deadline_ns: int) -> int:
         for row in (admitted, written, reply):
             require(type(row.get("seat")) is int and row["seat"] == host["command_seat"])
             require(row.get("action") == host["command"] and type(row.get("monotonic_ns")) is int)
+        seat = host["command_seat"]
+        if host["command"] in ("switch_seat", "probe_waiting_seat"):
+            require(all("dispatch" not in row for row in (admitted, written, reply)))
+            if host["command"] == "switch_seat":
+                selected = seat if host.get("ok") else None
+        else:
+            require(selected == seat)
+            counts[seat] = counts.get(seat, 0) + 1
+            for row in (admitted, written, reply):
+                require(type(row.get("dispatch")) is int and row["dispatch"] == counts[seat])
         for key in ("command_sha256", "reply_sha256"):
             require(isinstance(host.get(key), str) and re.fullmatch("[a-f0-9]{64}", host[key]))
             require(host[key] == reply.get(key))
@@ -339,7 +364,8 @@ def verify_timed_replies(dispatches, host_replies, *, deadline_ns: int) -> int:
         require(type(host.get("ok")) is bool and reply.get("ok") is host["ok"])
         ordinal = host["ordinal"]
         if host["ok"] and host["command"] == "observe":
-            require(type(ordinal) is int and ordinal > 0 and type(reply.get("ordinal")) is int)
+            require(type(ordinal) is int and ordinal > last_ordinal and type(reply.get("ordinal")) is int)
+            last_ordinal = ordinal
         else:
             require(ordinal is None)
         require(reply.get("ordinal") == ordinal)
@@ -353,6 +379,37 @@ def verify_timed_replies(dispatches, host_replies, *, deadline_ns: int) -> int:
         require(last_host <= start <= end < deadline_ns and written["write_ns"] <= start <= reply["monotonic_ns"])
         last_reply, last_host = reply["monotonic_ns"], end
     return len(replies)
+
+
+def verify_closed_transport(dispatches, host_events, broker_close, *, players: int, deadline_ns: int) -> int:
+    """Require both independent counts, even when both logs lost the same tail.
+
+    Pass the complete private host events in order and the returned finish_wire
+    receipt. Bind the invocation, successful exits and delivery logs separately.
+    """
+    if (type(players) is not int or not 2 <= players <= 10 or type(deadline_ns) is not int
+            or not isinstance(broker_close, dict) or type(broker_close.get("commands")) is not int
+            or type(broker_close.get("deadline_ns")) is not int or type(broker_close.get("seats")) is not int
+            or broker_close != {"kind": "broker_pipe_closed", "commands": broker_close["commands"],
+                                "seats": players, "deadline_ns": deadline_ns}):
+        raise PlaytestError("Missing or inconsistent broker closure.")
+    replies = []
+    closed = False
+    for row in host_events:
+        if not isinstance(row, dict):
+            raise PlaytestError("Invalid host event.")
+        if row.get("kind") == "host_reply":
+            if closed or type(row.get("command_seat")) is not int or not 1 <= row["command_seat"] <= players:
+                raise PlaytestError("Unexpected host reply.")
+            replies.append(row)
+        elif row.get("kind") == "host_pipe_closed":
+            if (closed or type(row.get("commands")) is not int or type(row.get("seats")) is not int
+                    or row != {**broker_close, "kind": "host_pipe_closed", "deadline_ns": str(deadline_ns)}):
+                raise PlaytestError("Unexpected host closure.")
+            closed = True
+    if not closed or broker_close["commands"] != len(replies):
+        raise PlaytestError("Missing host closure or replies.")
+    return verify_timed_replies(dispatches, replies, deadline_ns=deadline_ns)
 
 
 @dataclass(frozen=True)

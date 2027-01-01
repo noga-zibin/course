@@ -165,6 +165,9 @@ async function rejectResume(name, checkpoint, options) {
 function verifyTiming(host, events, accounts, operations) {
   const replies = events.filter(event => event.kind === 'host_reply');
   assert.equal(replies.length, host.receipts.length);
+  const endings = events.filter(event => event.kind === 'host_pipe_closed');
+  assert.deepEqual(endings, [{kind: 'host_pipe_closed', commands: replies.length, seats: 2, deadline_ns: host.deadline}]);
+  assert(events.indexOf(endings[0]) > events.indexOf(replies.at(-1)));
   let previous = host.opened;
   for (const [index, {received_ns, written_ns, ...receipt}] of replies.entries()) {
     assert.deepEqual(receipt, host.receipts[index]);
@@ -200,7 +203,7 @@ async function verifyResume() {
   // The ordinary workflow step ran without the opt-in on the same product.
   const ordinary = path.join(output, 'multiplayer');
   assert(!(await eventsFrom(ordinary)).some(event => event.kind.startsWith('checkpoint_') ||
-    ['native_timing', 'host_reply'].includes(event.kind) ||
+    ['native_timing', 'host_reply', 'host_pipe_closed'].includes(event.kind) ||
     Object.hasOwn(event, 'native_id') || Object.hasOwn(event, 'native_deadline_ns')));
   await assert.rejects(lstat(path.join(ordinary, 'checkpoint.json')), {code: 'ENOENT'});
 
