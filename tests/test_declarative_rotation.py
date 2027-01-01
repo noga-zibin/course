@@ -174,9 +174,11 @@ def test_planner_checkpoints_are_json_whitespace_and_ignore_unexpected_output(mo
     output, = outputs
     assert output.startswith(b"\t" * 5 + b'"')
     assert json.loads(output) == "null"
-    for raw in (b"", b"\tprivate", b"\t" * 6, output):
+    assert output.endswith(b"\n\t")
+    for raw, expected in ((b"", "no_checkpoint"), (output, "after_reply"),
+                          (b"\tprivate", None), (b"\t" * 6, None), (output[:-1], None)):
         failure = subprocess.CalledProcessError(-signal.SIGABRT, ["private"], output=raw)
-        assert game_builder_javascript.aborted_planner_phase(failure) is None
+        assert game_builder_javascript.aborted_planner_phase(failure) == expected
 
 
 def test_planner_does_not_inherit_the_service_environment_on_macos(monkeypatch):

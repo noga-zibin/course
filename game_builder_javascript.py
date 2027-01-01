@@ -102,9 +102,15 @@ def aborted_planner_phase(cause):
     """Return only a fixed category. Never interpret a failed worker's result."""
     if not isinstance(cause, subprocess.CalledProcessError) or not isinstance(cause.output, bytes):
         return None
+    if not cause.output:
+        return "no_checkpoint"
     for count, phase in enumerate(("context", "source", "invocation", "cleanup", "reply"), 1):
         if cause.output == b"\t" * count:
             return phase
+    # A native abort can also occur during interpreter shutdown. A literal
+    # tab after the newline is outside the JSON and emitted only by Python.
+    if cause.output.startswith(b"\t\t") and cause.output.endswith(b"\n\t"):
+        return "after_reply"
     return None
 
 
@@ -188,7 +194,7 @@ if __name__ == "__main__":
             _planner_checkpoint()
         except _PlannerPhaseError as exc:
             reply = {"failure": exc.phase}
-        print(json.dumps(reply))
+        print(json.dumps(reply), end="\n\t", flush=True)
     else:
         source = sys.stdin.buffer.read(MAX_SOURCE_BYTES).decode("utf-8")
         print(evaluate_in_worker(source, *limits))
