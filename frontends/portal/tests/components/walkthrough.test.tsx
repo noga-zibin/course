@@ -53,7 +53,7 @@ test('opening guidance names Show move when the first caption describes a move',
   await render(<Context.Provider value={context}>
     <Walkthrough game={game} data={data} viewportHeight={0} onExit={jest.fn()}/>
   </Context.Provider>);
-  expect(await screen.findByTestId('walkthrough-guidance')).toHaveTextContent('Select “Show move”');
+  expect(await screen.findByTestId('walkthrough-guidance')).toHaveTextContent('This demo plays the moves for you. Select “Show move” to continue.');
   expect(screen.getByTestId('walkthrough-next')).toHaveTextContent('Show move');
 });
 
