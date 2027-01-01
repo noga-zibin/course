@@ -20,8 +20,9 @@ test('standalone club and invitation use no Portal assets', async ({page,browser
   await page.getByLabel('Display name').fill('Club host');
   await page.getByText('Continue as guest').click().then(()=>expect(page.getByLabel('Club name')).toBeVisible());
   await expect(page.getByLabel(/Meetings/)).toHaveCount(0);
-  await page.getByLabel('Club name').fill(name);
   const create=page.getByRole('button',{name:'Create club',exact:true});
+  if(info.project.name==='mobile')await expect(create).toBeInViewport({ratio:1});
+  await page.getByLabel('Club name').fill(name);
   await showFully(create);
   await page.screenshot({path:info.outputPath('club-create-ready.png')});
   await create.click().then(()=>expect(page.getByText('1 member',{exact:true})).toBeVisible());

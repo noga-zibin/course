@@ -68,6 +68,8 @@ th{color:var(--muted);font-size:13px}tr:first-child td{font-weight:700}
 main.wrap{padding-top:16px}.hero{align-items:start;flex-direction:column;border-radius:18px;padding:22px}
 .hero>img{width:min(75%,260px);align-self:center;order:-1;margin:-7px auto 0}
 .split{grid-template-columns:minmax(0,1fr)}.card,dialog{padding:18px}.card h2{font-size:25px}
+/* Keep the Create club action in view on tall phones without shrinking inputs. */
+dialog form[data-form="create"]{gap:9px}
 nav{gap:3px}nav button{padding:7px 9px;font-size:14px}td,th{padding:9px 3px;font-size:13px}
 .hero p{font-size:16px}.actions button{font-size:14px;padding:8px 11px}
 }
