@@ -3401,3 +3401,30 @@ def test_tournament_prefers_largest_supported_table_through_four(counts, chosen)
                 rules=GameRules(allowed_player_counts=counts, allows_join_mid_match=False, allows_leave_mid_match=False),
                 created_at=now, updated_at=now)
     assert tournament.table_size(game) == chosen
+
+
+def test_club_worker_starts_and_scores_without_visits(store, monkeypatch):
+    import datetime as dt
+    from game_platform.tests.test_clubs import setup_club, post, read
+
+    api = api_for(store)
+    platform = api.client.app.state.platform
+    now = dt.datetime(2027, 1, 1, tzinfo=dt.UTC)
+    monkeypatch.setattr(platform, "_clock", lambda: now)
+    monkeypatch.setattr(platform, "_wake_after", lambda *_: None)
+    owner, other, game = setup_club(api, "public")
+    post(api, other, "join")
+    post(api, owner, "event", game=game, text="League", start=int(now.timestamp())+3600,
+         format="league", clock=60, repeat="monthly")
+    event, = read(api, owner)["events"]
+    for uid in [owner, other]:
+        post(api, uid, "register", target=event["id"])
+    now += dt.timedelta(hours=1)
+    platform.run_due_jobs()
+    now += dt.timedelta(minutes=2)
+    platform.run_due_jobs()
+    platform.run_due_jobs()
+    result = read(api, owner)
+    assert result["analytics"]["completed"] == 1
+    assert result["rankings"][game][0]["wins"] == 1
+    assert result["events"][0]["start"] > now.timestamp()

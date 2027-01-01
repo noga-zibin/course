@@ -3568,13 +3568,15 @@ class GamePlatform:
 
     @staticmethod
     def _check_match_viewer(match: Match, caller_id: str | None) -> None:
-        if match.matchmaking_elo_floor is not None and (caller_id is None or match.seat_of(caller_id) is None):
+        if (match.club_id or match.matchmaking_elo_floor is not None) and (caller_id is None or match.seat_of(caller_id) is None):
             raise NotFoundError("match not found")
         if match.effective_match_kind != "multiplayer" and caller_id != match.owner_user_id:
             raise NotFoundError("match not found")
 
     def _check_test_match_viewer(self, match: Match, caller_id: str | None) -> None:
         players = set(match.human_user_ids) | {match.owner_user_id}
+        if match.club_id and caller_id not in players:
+            raise NotFoundError("match not found")
         if caller_id in players or match.community_match or match.tournament_id:
             return
         if any((user := self._store.get_user(uid)) and not self.can_view_profile(user, caller_id)
@@ -4416,7 +4418,7 @@ class GamePlatform:
         added_by_owner: bool = False, random_opponent: bool = False,
     ) -> Match:
         """Seats [caller_id] in [match]. The caller holds the lock."""
-        if match.tournament_id or match.ready_by is not None or (
+        if match.club_id or match.tournament_id or match.ready_by is not None or (
                 match.timing is not None and match.status == "ongoing"
         ):
             raise ForbiddenError("this match is view only")
@@ -4719,6 +4721,8 @@ class GamePlatform:
     def request_rematch(self, *, caller_id: str, match_id: str) -> Match:
         with self._lock:
             match = self._get_match(match_id)
+            if match.club_id:
+                raise ForbiddenError("Start another game from your club.")
             if match.tournament_id:
                 raise ForbiddenError("this match is view only")
             self._check_match_viewer(match, caller_id)
@@ -5884,7 +5888,7 @@ class GamePlatform:
     ) -> Match:
         with self._lock:
             match = self._get_owned_match(caller_id=caller_id, match_id=match_id)
-            if match.tournament_id or match.ready_by is not None:
+            if match.club_id or match.tournament_id or match.ready_by is not None:
                 raise ForbiddenError("this match is view only")
             if match.status != "waiting_for_players":
                 raise ConflictError("the match has already started")
@@ -6080,7 +6084,7 @@ class GamePlatform:
             saved = self._replace_tournament_players(match, {seat.player_index})
             self._notify_leave(saved, caller_id=caller_id)
             return saved
-        if match.tournament_id:
+        if match.tournament_id or (match.club_id and len(match.seats) == 2):
             remaining = [player.player_index for player in match.seats
                          if player.active and player.player_index != seat.player_index]
             saved = self._save(replace(
@@ -6503,6 +6507,8 @@ class GamePlatform:
                 self._delete_match_and_invites(match_id)
                 return
             if match.status != "over" and caller_id in match.active_human_user_ids:
+                if match.club_id:
+                    raise ConflictError("Resign from an active club match before removing it.")
                 if match.matchmaking_elo_floor is not None and match.status == "waiting_for_players":
                     self._leave_random_lobby(match, caller_id)
                     return
@@ -6797,7 +6803,7 @@ class GamePlatform:
 
     def _check_invite_usable(self, invite: Invite, match: Match, *, caller_id: str | None = None) -> None:
         """Raises unless someone new could take a seat with [invite] now."""
-        if match.tournament_id or match.ready_by is not None or (
+        if match.club_id or match.tournament_id or match.ready_by is not None or (
                 match.timing is not None and match.status == "ongoing"
         ):
             raise ConflictError("this match is view only")
@@ -8296,7 +8302,7 @@ class GamePlatform:
         return saved
 
     def _ended_by_timeout(self, match: Match, late: set[int]) -> Match:
-        if match.tournament_id or match.timing is not None:
+        if match.club_id or match.tournament_id or match.timing is not None:
             waiting = [seat.player_index for seat in match.seats if seat.active and seat.player_index not in late]
             outcome = {"kind": "win", "winner_indices": waiting} if waiting else {"kind": "draw"}
             match = replace(match, outcome=outcome)

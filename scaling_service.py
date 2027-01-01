@@ -408,6 +408,9 @@ class ScalablePlatform(GamePlatform):
 
     def _save(self, match, *, payout_order=None):
         saved = super()._save(match, payout_order=payout_order)
+        if saved.club_id and saved.status == "over":
+            from game_platform.club_play import queue
+            queue(self, saved.club_id, self.now())
         self._schedule_match(saved)
         return saved
 
@@ -621,7 +624,11 @@ class ScalablePlatform(GamePlatform):
             current = store.raw_get(ref)
             if not current or current.get("lease") != token:
                 return
-            tournament.advance(self, job["tournament_id"])
+            if job["kind"] == "club":
+                from game_platform.clubs import advance_job
+                advance_job(self, job["club_id"])
+            else:
+                tournament.advance(self, job["tournament_id"])
             final = store.raw_get(ref)
             if final and final.get("lease") == token:
                 store.raw_put(ref, None)
@@ -664,7 +671,7 @@ class ScalablePlatform(GamePlatform):
                 if job.get("kind") == "tournament_review":
                     tournament.finish_review(self, job["tournament_id"], token, doc.reference)
                     continue
-                if job.get("kind") == "tournament":
+                if job.get("kind") in ("tournament", "club"):
                     self._advance_tournament_job(job, doc.reference, token)
                     continue
                 with self._store.atomic():

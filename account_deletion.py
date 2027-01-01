@@ -334,6 +334,9 @@ def _query_step(platform, ref, revoked=None):
         account_id = ordered[final_index]
         from game_platform.messenger_media import owner_directory
         import shutil
+        from game_platform.clubs import forget_account
+        if forget_account(store, account_id):
+            return True
         media_directory = owner_directory(store, account_id)
         if media_directory.exists():
             shutil.rmtree(media_directory)
@@ -420,6 +423,9 @@ def _memory_run(platform, now, limit, max_steps):
             if processed >= max_steps:
                 continue
             for account_id in accounts:
+                from game_platform.clubs import forget_account
+                while forget_account(store, account_id):
+                    pass
                 for subscription in store.list_push_subscriptions(user_id=account_id):
                     store.delete_push_subscription(subscription.id)
                 for invite in store.list_invites():

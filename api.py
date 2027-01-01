@@ -4618,6 +4618,8 @@ def create_app(
             except ValueError as exc:
                 raise HTTPException(400, "Invalid usage cursor") from exc
     app.include_router(router)
+    from game_platform.clubs import make_router as make_club_router
+    app.include_router(make_club_router(_get_platform, _get_authenticated_user, _get_caller_id_or_none))
     from game_platform.scaling_api import install as install_scaling_api
     install_scaling_api(app)
     from game_platform.messenger import install as install_messenger

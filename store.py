@@ -43,7 +43,7 @@ from game_platform.paging import Page, decode_cursor, encode_cursor, page_size
 
 
 ANALYTICS_KINDS = frozenset({"recruitment_nodes", "invite_history", "funnel_events", "web_funnel",
-                             "puzzle_books", "puzzle_positions"})
+                             "puzzle_books", "puzzle_positions", "clubs", "club_accounts", "club_seasons"})
 
 
 def analytics_query(kind, filters=()):
@@ -451,6 +451,9 @@ class Snapshot:
     web_funnel: tuple[dict[str, Any], ...] = ()
     puzzle_positions: tuple[dict[str, Any], ...] = ()
     puzzle_books: tuple[dict[str, Any], ...] = ()
+    clubs: tuple[dict[str, Any], ...] = ()
+    club_accounts: tuple[dict[str, Any], ...] = ()
+    club_seasons: tuple[dict[str, Any], ...] = ()
     retired_user_codes: tuple[str, ...] = ()
     retired_match_codes: tuple[str, ...] = ()
 
@@ -601,6 +604,9 @@ class InMemoryStore:
             funnel_events=tuple(copy.deepcopy(list(self._analytics["funnel_events"].values()))),
             web_funnel=tuple(copy.deepcopy(list(self._analytics["web_funnel"].values()))),
             puzzle_positions=tuple(copy.deepcopy(list(self._analytics["puzzle_positions"].values()))),
+            clubs=tuple(copy.deepcopy(list(self._analytics["clubs"].values()))),
+            club_accounts=tuple(copy.deepcopy(list(self._analytics["club_accounts"].values()))),
+            club_seasons=tuple(copy.deepcopy(list(self._analytics["club_seasons"].values()))),
             puzzle_books=tuple(copy.deepcopy(list(self._analytics["puzzle_books"].values()))),
             users=tuple(self._users.values()),
             token_movements=tuple(self._token_movements.values()),

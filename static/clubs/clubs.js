@@ -1,0 +1,427 @@
+// The Portal is only opened by ordinary links. No Portal bundles, fonts or game code here.
+const $ = s => document.querySelector(s);
+const app = $('#app'), modal = $('#dialog'), panel = $('#panel');
+const storage = window.BuildPlayStorage;
+const accountsKey = 'game-platform.accounts.v1', currentKey = 'game-platform.current-account.v1';
+const slug = location.pathname.split('/')[2] || '';
+const endpoint = '/api/clubs' + (slug ? '/' + encodeURIComponent(slug) : '');
+const invite = new URLSearchParams(location.hash.slice(1)).get('invite') || '';
+const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => (
+  {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const when = time => new Date(typeof time === 'number' ? time * 1000 : time).toLocaleString([], {
+  month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit'
+});
+const times = {60:'Live · 1 min per move',3600:'1 hour per move',86400:'1 day per move',259200:'3 days per move',0:'No clock'};
+const formats = {round:'Round robin',knockout:'Knockout',league:'League'};
+const privacy = {private:'Invite only',approval:'Approval required',public:'Open to anyone with the URL'};
+const btn = (label, action, id='', cls='') => `<button type="button" class="${cls}" data-action="${action}" data-id="${esc(id)}">${esc(label)}</button>`;
+const options = (items, selected='') => Object.entries(items).map(([id,name]) =>
+  `<option value="${esc(id)}" ${String(selected) === id ? 'selected' : ''}>${esc(name)}</option>`).join('');
+const select = (title, field, items, selected) => `<label>${title}<select name="${field}">${options(items, selected)}</select></label>`;
+const input = (title, field, max, value='', attrs='') =>
+  `<label>${title}<input name="${field}" maxlength="${max}" value="${esc(value)}" ${attrs}></label>`;
+const area = (title, field, max, value='') =>
+  `<label>${title}<textarea name="${field}" maxlength="${max}">${esc(value)}</textarea></label>`;
+const form = (action, fields, label) => `<form data-form="${action}">${fields}${label ? `<button>${label}</button>` : ""}</form>`;
+const card = (title, content) => `<section class="card"><h2>${esc(title)}</h2>${content}</section>`;
+const line = (title, subtitle, actions='') =>
+  `<div class="line row"><div><b>${esc(title)}</b><p class="hint">${esc(subtitle)}</p></div><span class="actions">${actions}</span></div>`;
+const actions = buttons => `<div class="actions">${buttons}</div>`;
+const hint = text => `<p class="hint">${esc(text)}</p>`;
+const portal = '<a href="/portal" target="_blank" rel="noopener">Sign in or switch accounts on BuildPlay ↗</a>';
+let account, club, tab = 'Home', admin, director, pending = false, sequence = 0, timer;
+let history = [], gameFilter = 'all';
+
+async function login() {
+  const [id, saved] = await Promise.all([storage.getItem(currentKey), storage.getItem(accountsKey)]);
+  const list = JSON.parse(saved || '[]');
+  if (!Array.isArray(list)) throw Error('Check your saved BuildPlay accounts.');
+  return id === null ? list[0] : list.find(a => a.id === id);
+}
+
+async function api(url, body, extra={}) {
+  const headers = {Accept:'application/json', ...extra};
+  if (account) {
+    headers['X-User-Id'] = account.id;
+    headers['X-User-Password'] = account.password;
+  }
+  if (body) headers['Content-Type'] = 'application/json';
+  const response = await fetch(url, {headers, method:body ? 'POST' : 'GET',
+    body:body ? JSON.stringify(body) : undefined, cache:'no-store', redirect:'error'});
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    const message = data?.detail || data?.error || data?.message;
+    throw Error(typeof message === 'string' ? message : message?.[0]?.msg || 'Unable to complete that request.');
+  }
+  return data;
+}
+
+function notify(text) {
+  if (modal.open) {
+    $('#feedback').textContent = text;
+    $('#feedback').scrollIntoView({block:'nearest'});
+    return;
+  }
+  clearTimeout(timer);
+  $('#message').hidden = false;
+  $('#message').textContent = text;
+  timer = setTimeout(() => $('#message').hidden = true, 4500);
+}
+function dialog(title, body) {
+  panel.innerHTML = `<h2>${esc(title)}</h2><div class="stack">${body}</div><div class="error" role="alert" id="feedback"></div>`;
+  modal.showModal();
+}
+$('#close').onclick = () => modal.close();
+
+function profile(p={}) {
+  return input('Club name','name',70,p.name,'required minlength="2"') +
+    (!slug ? input('Club address · /clubs/','slug',48,'','required minlength="3" pattern="[a-z0-9][a-z0-9\\-]{1,46}[a-z0-9]" placeholder="brooklyn-board-games"') : '') +
+    select('Membership','privacy',privacy,p.privacy) +
+    area('Welcome and club rules','description',600,p.description) +
+    input('Meetings · members only','meeting',160,p.meeting) +
+    input('WhatsApp, Facebook or other group link · members only','group',500,p.group,'type="url" placeholder="https://"') +
+    select('Club color','color',{pine:'Pine',blue:'Ocean',wine:'Burgundy',plum:'Plum'},p.color) +
+    `<label class="check"><input type="checkbox" name="publish" ${p.publish?'checked':''}>Publish player names and standings for embedding</label>`;
+}
+function guest() {
+  return form('guest',input('Display name','display_name',30,'','required autocomplete="nickname"') +
+    hint('A free guest account is saved on this browser. Link a login in BuildPlay to play on other devices.'),'Continue as guest') + portal;
+}
+function landing(data) {
+  return `<section class="hero"><div><small class="kicker">Free for every member</small>
+    <h1>Keep playing between club nights.</h1>
+    <p>Bring your group together for private games, friendly leagues and tournaments. Play live or take a turn when you have time.</p>
+    ${btn('Create a club','create')}</div><img src="/static/clubs/board.svg" alt=""></section>
+    ${data?.clubs.length ? `<h2 class="lead">My clubs</h2><div class="grid">${data.clubs.map(c =>
+      `<a class="card" href="/clubs/${esc(c.id)}"><small class="kicker">${esc(c.role)}</small><h3>${esc(c.name)} →</h3></a>`).join('')}</div>` : ''}
+    <div class="grid">${card('Invite your group','<p>Pick your games and share one link or a QR code at your next meetup.</p>')}
+    ${card('Find a table','<p>Challenge a friend or get paired with a clubmate. Only seated players can see the board.</p>')}
+    ${card('Run a season','<p>Choose a schedule. BuildPlay handles pairings, results and standings. No entry fees.</p>')}</div>`;
+}
+
+const person = id => id ? club.members[id]?.name || 'Former member' : 'Bye';
+const people = ids => ids.map(person).join(' · ');
+const games = (duel=false) => Object.fromEntries(Object.values(club.games).filter(g => !duel || g.sizes.includes(2)).map(g => [g.id,g.name]));
+function dashboard() {
+  const p = club.profile;
+  admin = ['owner','admin'].includes(club.role);
+  director = admin || club.role === 'director';
+  const hero = `<section class="hero compact ${esc(p.color)}"><div><small class="kicker">${privacy[p.privacy]}</small>
+    <h1>${esc(p.name)}</h1>${p.description ? `<p>${esc(p.description)}</p>` : ''}</div>
+    ${club.member && (admin || p.privacy !== 'private') ? btn('Invite members','invite') : ''}</section>`;
+  if (!club.member) {
+    return hero + `<div class="grid">${club.role === 'pending' ? card('Request sent',hint('Your organizer needs to approve your membership.')+btn('Withdraw request','leave','','quiet')) :
+      card('Join this club', account ? btn(p.privacy === 'approval' ? 'Request to join' : 'Join club','join') :
+        '<div class="stack">'+guest()+'</div>')}</div>`;
+  }
+  const views = {Home:home, Play:play, Events:events, Standings:rankings, Members:members};
+  if (admin) views.Manage = manage;
+  if (!views[tab]) tab='Home';
+  return hero + '<nav aria-label="Club sections">' + Object.keys(views).map(name =>
+    `<button data-action="tab" data-id="${name}" ${tab===name ? 'aria-current="page"' : ''}>${name}</button>`).join('') +
+    '</nav>' + views[tab]();
+}
+function boards() {
+  return [...club.tables].sort((a,b)=>Number(b.turn)-Number(a.turn)).map(t =>
+    line(t.game.name + ' · ' + people(t.players.filter(i=>i!==club.member)),
+      (t.turn ? 'Your turn' : 'Waiting') + ' · ' + (t.deadline ? 'Move due '+when(t.deadline) : 'No clock'),
+      `<a class="btn ${t.turn?'':'quiet'}" target="_blank" rel="noopener" href="/portal#match=${esc(t.id)}">Open game ↗</a>`)).join('') ||
+    hint('No games underway. Open a table or join a competition.');
+}
+function offers() {
+  return club.offers.map(t => line(t.game.name + ' · ' + people(t.players) + (t.target ? ' → '+person(t.target) : ''),
+    times[t.clock]+' · '+t.players.length+'/'+t.size+' seats · closes '+when(t.expires),
+    t.host === club.member || t.target === club.member ?
+      (t.host === club.member ? '' : btn('Accept','accept',t.id)) + btn(t.host === club.member ? 'Close' : 'Decline','cancel_table',t.id,'quiet') :
+      t.players.includes(club.member) ? 'Joined' : btn('Join table','accept',t.id))).join('') || hint('No open tables right now.');
+}
+function home() {
+  const p = club.profile, w=club.week;
+  return `<div class="split"><div class="stack">
+    ${club.notice ? '<div class="note">'+esc(club.notice)+'</div>' : ''}
+    ${card('Your games',boards()+actions(btn('Find a game','tab','Play')+btn('Refresh','refresh','','quiet')))}
+    ${card('Open tables',offers())}
+    ${card('Competitions',club.events.map(e=>line(e.name,e.status==='open' ? when(e.start) : 'In progress',btn('View','tab','Events','quiet'))).join('') || hint('No scheduled competitions.'))}
+    </div><div class="stack">
+    ${card('Your last 7 days',`<div class="big">${w.played} played · ${w.wins} won</div>`+hint(club.tables.filter(t=>t.turn).length+' games need your move.')+btn('View standings','tab','Standings','quiet'))}
+    ${card('Club details',hint(p.meeting || Object.keys(club.members).length+' members')+
+      (p.group ? `<a class="btn quiet" href="${esc(p.group)}" target="_blank" rel="noopener noreferrer">Open group ↗</a>` : ''))}
+    ${card('Quick notes',club.chat.map(m=>line(person(m.author),m.text)).join('') +
+       form('chat',input('Last 10 notes only','text',200,'','required placeholder="Anyone up for a game?"'),'Post') +
+       (admin && club.chat.length ? btn('Clear notes','clear','','quiet') : ''))}
+    </div></div>`;
+}
+function play() {
+  const opponents = Object.fromEntries(Object.entries(club.members).filter(([i,m])=>i!==club.member && m.role!=='pending').map(([i,m])=>[i,m.name]));
+  const available = Object.values(club.games);
+  return `<div class="split"><div class="stack">${card('Play a clubmate',available.length ?
+    form('offer',select('Game','game',games())+select('Seats','size',Object.fromEntries(available[0].sizes.map(s=>[s,s])))+
+      select('Pace','clock',times,86400)+select('Opponent','target',{'':'Any member',...opponents})+
+      hint('Find pairs you with an open table, preferring similar ratings. If none fits, your table stays open.')+
+      '<div class="actions"><button name="find" value="1">Find opponent</button><button class="quiet">Open table</button></div>', '') :
+    hint('An organizer can add games under Manage.'))}
+    ${card('Open tables',offers())}</div>
+    <div class="stack">${card('Your games',boards())}${card('Club games',available.map(g => line(g.name, g.original+' · version '+g.version+'\n'+g.rules)).join('') || hint('No games selected yet.'))}</div></div>`;
+}
+function competition(e, archive=false) {
+  const open=e.status==='open', entered=e.entrants.includes(club.member);
+  const controls = [];
+  if (open) {
+    if (entered || e.entrants.length<32) controls.push(btn(entered?'Withdraw':'Register',entered?'withdraw':'register',e.id));
+    if (director) controls.push(btn('Start now','start',e.id,'quiet'),btn('Cancel event','cancel',e.id,'danger'));
+  }
+  if (!archive && director && e.repeat!=='once') controls.push(btn('Stop repeating','stop_repeat',e.id,'quiet'));
+  return card(e.name, `<span class="badge">${archive ? esc(e.status) : open ? 'Registration open' : 'In progress'}</span>
+    <p>${esc(e.game.name)} · v${e.game.version} · ${formats[e.format]} · ${times[e.clock]}<br>${when(e.start)} · ${esc(e.repeat)} · ${e.entrants.length}/32 players</p>` +
+    (open ? hint(people(e.entrants)) : '') + actions(controls.join('')) +
+    e.groups.map((g,index)=>`<details open><summary>${e.groups.length>1?'Division '+(index+1)+' · ':''}Round ${g.round}</summary>
+      ${g.champion ? '<h3>🏆 '+esc(person(g.champion))+'</h3>':''}
+      ${g.pairs.map(pair=>line(pair.players.map(person).join(' vs '),
+        pair.winner ? person(pair.winner)+(pair.tiebreak?' advances on seed':' · '+pair.result) : pair.result || (pair.replay?'Replay':'Playing'))).join('')}
+      ${e.format==='knockout'?'':Object.entries(g.scores).sort(([,a],[,b])=>b.points-a.points || b.wins-a.wins || a.seed-b.seed)
+        .map(([id,r],i)=>hint((i+1)+'. '+person(id)+' · '+r.points+' pts')).join('')}</details>`).join(''));
+}
+function events() {
+  return `<div class="stack">${director?actions(btn('Schedule competition','schedule')):''}
+    ${hint('Free entry. Two players per board. Open your games from Home. A new round starts when all games in the group finish.')}
+    ${club.events.map(e=>competition(e)).join('') || card('Events',hint('No upcoming events yet.'))}
+    ${card('Scoring',hint('Win 3 points, draw 1, loss 0. Ties use wins, then starting seed. Seeding follows club Elo, then sign-up order. A knockout draw is replayed with seats reversed. A second draw advances the higher seed. Leagues group players by rating.'))}
+    </div>`;
+}
+function rankings() {
+  const rows = club.rankings[gameFilter] || [];
+  const previous = history.length ? history.at(-1).previous : club.latest;
+  return `<div class="stack">${card('Club standings', select('Game','filter',{all:'All games',...games()},gameFilter) +
+    (rows.length ? '<table><thead><tr><th>#</th><th>Member</th><th>W</th><th>D</th><th>L</th><th>'+(gameFilter==='all'?'Pts':'Elo')+'</th></tr></thead><tbody>'+
+      rows.map((r,i)=>`<tr><td>${i+1}</td><td>${esc(r.name)}</td><td>${r.wins}</td><td>${r.draws}</td><td>${r.losses}</td><td>${r.elo??r.points}</td></tr>`).join('')+'</tbody></table>' : hint('Complete a club match to appear here.')) +
+    hint('All games use 3 points for a win and 1 for a draw. Elo changes only for two-player results.'))}
+    <h2>Season history & trophies</h2>${history.map(e=>competition(e,true)).join('')}
+    ${previous ? btn(history.length?'Earlier season':'Show latest season','history',previous,'quiet') : hint('No earlier seasons.')}</div>`;
+}
+function members() {
+  return card('Members',Object.entries(club.members).map(([id,m])=>{
+    const owner=club.role==='owner', pending=m.role==='pending', me=id===club.member;
+    let buttons='';
+    if (!me && m.role!=='owner' && admin) {
+      if (pending) buttons+=btn('Approve','approve',id);
+      else if (owner) buttons+=btn('Role','role',id,'quiet');
+      if (owner || pending || m.role==='member') buttons+=btn(pending?'Decline':'Remove','remove',id,'danger');
+    }
+    return line(m.name+(me?' (you)':''),m.role+' · joined '+when(m.joined),buttons);
+  }).join('') + (club.role!=='owner' ? btn('Leave club','leave','','danger') : ''));
+}
+function manage() {
+  const p=club.profile,a=club.analytics;
+  const embed=`<iframe title="Club standings" src="${location.origin}/clubs/${slug}/standings" width="100%" height="420"></iframe>`;
+  return `<div class="split"><div class="stack">
+    ${card('Club games', Object.values(club.games).map(g=>line(g.name,g.original+' · v'+g.version,btn('Update','edit_game',g.id,'quiet')+btn('Remove','drop',g.id,'danger'))).join('') +
+      actions(btn('Add game','add')+btn('Request variant','variant','','quiet')))}
+    ${card('Pinned announcement',form('notice',area('Members only','text',500,club.notice),'Save notice'))}
+    ${card('Settings',form('profile',profile(p),'Save changes'))}
+    </div><div class="stack">
+    ${card('Participation',line(a.last_week+' active players','Finished a game in the last 7 days')+line(a.completed+' completed games',a.active+' active tables')+
+      hint('Recent play')+Object.values(club.members).filter(m=>m.role!=='pending').map(m=>hint(m.name+' · '+(m.played?when(m.played):'No completed games'))).join(''))}
+    ${card('Invitations',actions(btn('Invite','invite')+btn('Reset link','rotate','','quiet'))+hint('Resetting revokes the previous private link.'))}
+    ${card('Embed rankings',p.publish ? input('Copy this HTML to your website','embed',512,embed,'readonly')+btn('Copy HTML','copy_embed','','quiet') :
+      hint('Enable public standings in Settings to create an embeddable table.'))}
+    </div></div>`;
+}
+
+async function refresh(quiet=false) {
+  const current=++sequence;
+  const active=await login();
+  const changed=account?.id!==active?.id;
+  if (current!==sequence) return;
+  if (changed) {club=null; modal.close(); history=[]; tab='Home'; gameFilter='all'; app.innerHTML='';}
+  account=active;
+  $('#login').innerHTML=account ? `<a href="/portal" target="_blank" rel="noopener">${esc(account.display_name)} ↗</a>` : portal;
+  const data=slug || account ? await api(endpoint,null,invite && slug ? {'X-Club-Invite':invite} : {}) : null;
+  if (current!==sequence) return;
+  if (!slug) {app.innerHTML=landing(data); return;}
+  if (!data.member || club?.latest!==data.latest) history=[];
+  club=data;
+  if (club.member && invite) window.history.replaceState(null,'',location.pathname);
+  if (!quiet || changed || !data.member || !app.querySelector('nav')) app.innerHTML=dashboard();
+}
+function fail(error) {
+  app.innerHTML=card('Unable to open this page',hint(error.message)+actions(btn('Try again','refresh')+'<a href="/clubs">My clubs</a>'));
+}
+async function run(fn) {
+  if (pending) return;
+  pending=true;
+  const controls=[...document.querySelectorAll('button:enabled')];
+  controls.forEach(b=>b.disabled=true);
+  try { await fn(); } catch(error) {notify(error.message);}
+  finally {pending=false; controls.forEach(b=>b.disabled=false);}
+}
+async function update(body) {
+  const active=await login();
+  if (active?.id!==account?.id) {await refresh(); throw Error('Account changed. Please try again.');}
+  await api(endpoint,body);
+  modal.close();
+  if (body.action==='leave') {location.assign('/clubs');return;}
+  if (body.action==='join') window.history.replaceState(null,'',location.pathname);
+  if (['accept','offer','find','start'].includes(body.action)) tab='Home';
+  await refresh();
+  notify(({find:'Matched or waiting at an open table.',offer:'Table opened.',register:'Registered.',game:'Club game saved.'})[body.action] || 'Saved');
+}
+
+function schedule() {
+  if (!Object.keys(games(true)).length) throw Error('Add a two-player game first.');
+  const date=new Date(Date.now()+86400000);
+  const local=new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,16);
+  dialog('Schedule competition',form('event',
+    input('Event name','text',80,'','required')+select('Game','game',games(true))+
+    select('Format','format',formats)+select('League divisions','divisions',{1:'1',2:'2',3:'3',4:'4'})+
+    input('Starts in your local time','start',25,local,'required type="datetime-local"')+
+    select('Repeat','repeat',{once:'Once',weekly:'Weekly',monthly:'Monthly'})+
+    select('Pace','clock',times,86400)+
+    hint('2–32 players. Registration closes at the start. Fewer than two cancels the event. Repeats open after the previous event ends.'),'Open registration'));
+  $('[name=divisions]').parentElement.hidden=true;
+}
+async function invitation() {
+  const link=location.origin+'/clubs/'+slug+(club.profile.privacy==='private'?'#invite='+club.invite:'');
+  dialog('Invite to '+club.profile.name,input('Share link','link',500,link,'readonly')+
+    actions(btn('Copy link','copy')+btn('Print QR','print','','quiet'))+
+    '<div id="qr"></div>'+hint('Anyone with a private link can join. Share it only with your group.'));
+  const {default:QR}=await import('./qr.js?v=1');
+  if ($('#qr')) QR.render({text:link,ecLevel:'M',radius:0,size:240,background:'#fff',fill:'#102e29'},$('#qr'));
+}
+function gameEditor(g) {
+  dialog(g?'Update club game':'Add a game',form('game',
+    (g ? `<input type="hidden" name="game" value="${esc(g.id)}"><strong>${esc(g.original)}</strong>` :
+    input('Find a game','search',100,'','placeholder="Type a game name" autocomplete="off"')+
+    '<label>Choose a game<select name="game" required><option value="">Search above</option></select></label>')+
+    input('Club nickname (optional)','variant',70,g?.name)+area('House rules and notes','rules',500,g?.rules)+
+    hint('Saving pins the current published version for new tables. Notes do not change the rules engine. Request a variant for different mechanics.'),'Save game'));
+}
+function variant() {
+  dialog('Request a playable variant',form('proposal',
+    input('Variant name','game_name',120,'','required')+area('Base game and rule changes','description',2000)+
+    input('Rules link (optional)','rules_url',500,'','type="url"')+
+    hint('Submit to BuildPlay for review. Leave out private information. Once published, test the game and add it to the club.'),
+    'Submit proposal'));
+}
+document.addEventListener('click',event=>{
+  const b=event.target.closest('[data-action]');
+  if (!b) return;
+  const {action,id}=b.dataset;
+  run(async()=>{
+    if (action==='tab') {tab=id;app.innerHTML=dashboard();return;}
+    if (action==='refresh') return refresh();
+    if (action==='create') return dialog('Create a club',account ? form('create',profile(),'Create club') : guest());
+    if (action==='invite') return invitation();
+    if (action==='schedule') return schedule();
+    if (action==='add' || action==='edit_game') return gameEditor(club.games[id]);
+    if (action==='variant') return variant();
+    if (action==='role') return dialog(person(id),form('role',
+      `<input type="hidden" name="target" value="${esc(id)}">`+
+      select('Role','role',{member:'Member',director:'Tournament director',admin:'Administrator'},club.members[id].role),'Save role')+
+      btn('Transfer ownership','transfer',id,'danger'));
+    if (action==='copy' || action==='copy_embed') {
+      const field=$(action==='copy'?'[name=link]':'[name=embed]');
+      field.select();
+      await navigator.clipboard.writeText(field.value);
+      notify('Copied');return;
+    }
+    if (action==='print') return window.print();
+    if (action==='history') {
+      history.push(await api(endpoint+'/season/'+id));
+      app.innerHTML=dashboard();return;
+    }
+    const prompts={remove:'Remove this member? Private invitation links will reset.',rotate:'Revoke the current private invite?',
+      transfer:'Transfer ownership? You will become an admin.',cancel:'Cancel this competition and future repeats?',
+      leave:'Leave this club?',start:'Close registration and start now?',clear:'Remove all quick notes?',
+      drop:'Remove this game and close its open tables?'};
+    if (prompts[action] && !confirm(prompts[action])) return;
+    await update({action,target:id,...(action==='join'?{invite}:{})});
+  });
+});
+let searchTimer,searchVersion=0;
+document.addEventListener('input',event=>{
+  const el=event.target;
+  if (el.name==='name' && !slug) {
+    const slugField=panel.querySelector('[name=slug]');
+    if (slugField && !slugField.dataset.edited) slugField.value=el.value.toLowerCase().replace(/[^a-z0-9]+/g,'-').slice(0,48).replace(/^-|-$/g,'');
+  }
+  if (el.name==='slug') el.dataset.edited='1';
+  if (el.name!=='search') return;
+  const version=++searchVersion, field=panel.querySelector('select[name=game]');
+  field.innerHTML='<option value="">Searching…</option>';
+  clearTimeout(searchTimer);
+  searchTimer=setTimeout(async()=>{
+    try {
+      const data=await api('/games/suggestions?q='+encodeURIComponent(el.value.trim()));
+      if (version!==searchVersion || !field.isConnected) return;
+      const choices=data.filter(g=>g.allowed_player_counts.some(s=>s>=2 && s<=12)
+        && (!g.supported_match_kinds || g.supported_match_kinds.includes('multiplayer')));
+      field.innerHTML=choices.length ? options(Object.fromEntries(choices.map(g=>[g.id,g.name]))) : '<option value="">No matching multiplayer games</option>';
+    } catch(error) {notify(error.message);}
+  },200);
+});
+document.addEventListener('change',event=>{
+  const el=event.target;
+  if (el.name==='filter') {gameFilter=el.value; app.innerHTML=dashboard();}
+  if (el.name==='format') $('[name=divisions]').parentElement.hidden=el.value!=='league';
+  if (el.closest('[data-form=offer]')) {
+    const f=el.form, size=f.elements.namedItem('size');
+    if (el.name==='game') size.innerHTML=options(Object.fromEntries(club.games[el.value].sizes.map(s=>[s,s])));
+    const opponent=f.elements.namedItem('target');
+    if (size.value!=='2') opponent.value='';
+    opponent.disabled=size.value!=='2';
+    f.querySelector('[name=find]').hidden=!!opponent.value;
+    f.querySelector('button.quiet').textContent=opponent.value?'Challenge':'Open table';
+  }
+});
+document.addEventListener('submit',event=>{
+  event.preventDefault();
+  const f=event.target, action=f.dataset.form;
+  const data=Object.fromEntries(new FormData(f));
+  run(async()=>{
+    if (action==='guest') {
+      const create=async()=>{
+        if (await login()) throw Error('Already signed in. Reload to continue.');
+        const user=await api('/users',data);
+        const saved=JSON.parse(await storage.getItem(accountsKey)||'[]');
+        saved.push({...user,linked:user.linked_accounts||[]});
+        await storage.setItem(accountsKey,JSON.stringify(saved));
+        await storage.setItem(currentKey,user.id);
+      };
+      if (navigator.locks) await navigator.locks.request('playroom-portal',create);
+      else await create();
+      modal.close();
+      await refresh();
+      if (!slug) dialog('Create a club',form('create',profile(),'Create club'));
+      return;
+    }
+    if (action==='create' || action==='profile') {
+      data.publish=data.publish==='on';
+      if (action==='create') {
+        const result=await api('/api/clubs',data);
+        location.assign('/clubs/'+result.id);return;
+      }
+      return update({action,profile:data});
+    }
+    if (action==='proposal') {
+      await api('/game-proposals',data);modal.close();notify('Submitted for review.');return;
+    }
+    if (action==='game') delete data.search;
+    for (const field of ['clock','size','divisions']) if (field in data) data[field]=Number(data[field]);
+    if (action==='event') {
+      data.start=Math.floor(new Date(data.start).valueOf()/1000);
+      data.zone=Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    }
+    await update({action:event.submitter?.name==='find'?'find':action,...data});
+  });
+});
+window.addEventListener('storage',event=>{
+  if (!event.key || [currentKey,accountsKey].includes(event.key)) refresh(true).catch(fail);
+});
+window.addEventListener('focus',()=>{
+  if (!pending && !modal.open && !app.querySelector('form:focus-within')) refresh(tab!=='Home').catch(fail);
+});
+setInterval(()=>{
+  if (club?.member && !document.hidden && !pending && !modal.open && ['Home','Events'].includes(tab)
+      && !app.querySelector('form:focus-within,details[open]') && !$('[name=text]')?.value) refresh().catch(()=>{});
+},30000);
+refresh().catch(fail);

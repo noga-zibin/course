@@ -826,6 +826,7 @@ class Match:
     tester_matchmaking: bool = False
     # Community seats belong to a stable bucket of accounts, with no roster or host.
     community_match: bool = False
+    club_id: str | None = None
     tournament_id: str | None = None
     tournament_bots: bool = False
     cloud_revision: int = 0
