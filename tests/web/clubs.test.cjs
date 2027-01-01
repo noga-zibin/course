@@ -121,6 +121,22 @@ test('Play refresh removes dropped games and keeps supported draft choices', asy
   assert.equal(size.innerHTML, '');
 });
 
+test('a truncated successful response keeps the Play draft until a complete refresh', async () => {
+  const {context, focus, app, message, game, data} = await playPage();
+  const draft = app.innerHTML;
+  const fetch = context.fetch;
+  context.fetch = async () => new Response('{"member":', {status:200});
+  await focus();
+  assert.equal(app.innerHTML, draft);
+  assert.match(message.textContent, /Could not refresh/);
+
+  context.fetch = fetch;
+  data.games.a.name = 'Updated';
+  await focus();
+  assert.match(game.innerHTML, /value="a" selected>Updated/);
+  assert.equal(app.innerHTML, draft);
+});
+
 test('focused Play draft survives a failed refresh but access denial still clears it', async () => {
   const {context, focus, app, message} = await playPage();
   const draft = app.innerHTML;

@@ -338,6 +338,8 @@ async function refresh({quiet=false, keepPlayDraft=false}={}) {
   let data;
   try {
     data=slug || account ? await api(endpoint,null,invite && slug ? {'X-Club-Invite':invite} : {}) : null;
+    // The connection can drop while reading the body after a successful status.
+    if (slug && data===null) throw Error('Unable to read the club response.');
   } catch (error) {
     if (current!==sequence) return;
     if (quiet && tab==='Play' && club?.member && (!error.status || error.status>=500)) {

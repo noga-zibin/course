@@ -10,6 +10,10 @@ export function onlinePlayerIndex(match: Match, userId?: string): number | null 
 type LabelContext = Pick<PortalState,'account'|'profiles'|'network'>;
 
 export function matchPlayerLabel(player: Player, portal: LabelContext): string {
+  return resolvedPlayerLabel(player,portal) ?? t('ui.state.loading',{},'Loading…');
+}
+
+function resolvedPlayerLabel(player: Player, portal: LabelContext): string | undefined {
   if(player.name)return player.name;
   const userId=player.user_id;
   if(userId){
@@ -17,7 +21,7 @@ export function matchPlayerLabel(player: Player, portal: LabelContext): string {
       userId===portal.account?.id||userId===portal.account?.canonical_user_id?portal.account?.display_name:undefined
     );
     if(name)return name;
-    if(portal.network&&player.kind==='human'&&player.active!==false)return t('ui.state.loading',{},'Loading…');
+    if(portal.network&&player.kind==='human'&&player.active!==false)return;
   }
   return copyText(player.kind==='computer'?'Computer {v0}':'Player {v0}',{v0:player.player_index+1});
 }
@@ -33,9 +37,14 @@ const nameKey = (name:string) => name.normalize('NFC').trim().replace(/\s+/g,' '
 type Roster = {players: readonly Player[]; portal: LabelContext};
 export function seatForName(name:string, index:number, roster?:Roster): string | undefined {
   const key=nameKey(name);
-  if(roster && name!==t('ui.state.loading',{},'Loading…') &&
-    roster.players.some(other=>other.player_index!==index && !other.vacant &&
-      nameKey(matchPlayerLabel(other,roster.portal))===key))return matchSeatLabel(index);
+  if(roster && roster.players.some(other=>{
+    if(other.player_index===index || other.vacant)return false;
+    const label=resolvedPlayerLabel(other,roster.portal);
+    if(label===undefined)return false;
+    // A typed name can also match the label generated for another seat.
+    return nameKey(label)===key || (key.endsWith(')') &&
+      nameKey(`${label} (${matchSeatLabel(other.player_index)})`)===key);
+  }))return matchSeatLabel(index);
   const number=key.match(/\d+/)?.[0];
   if(!number || Number(number)===index+1)return;
   if(key===`player ${number}` || key===nameKey(copyText('Player {v0}',{v0:number})) ||

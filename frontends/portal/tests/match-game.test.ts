@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import type {Game} from '../src/core/types';
+import {matchPlayerLabel,qualifiedPlayerName} from '../src/core/player-label';
 import {handoffRoster,matchGameName,matchHandoffNotice,recordGameNames} from '../src/ui/match-game';
 
 const game = (id: string, name: string, version = 1): Game => ({id, name, version, description: '', allowed_player_counts: [2]});
@@ -58,6 +59,29 @@ test('handoff notice uses only the game-authored public outcome', () => {
   assert.equal(matchHandoffNotice(result, strings, players), 'Lee asked Robin for 4 and drew a card.');
   assert.equal(matchHandoffNotice({key: 'draw', values: {from: 0, to: 1}}, strings, players), undefined);
   assert.equal(matchHandoffNotice({...result, key: 'toString'}, strings, players), undefined);
+});
+
+test('turn and result labels distinguish typed names from generated seat labels', () => {
+  const players = ['Sam', 'Sam', 'Sam (Seat 1)', 'Lee'].map((name, player_index) => ({
+    name, player_index, id: String(player_index), user_id: null, kind: 'human' as const,
+  }));
+  const roster = {players, portal: {account: null, profiles: {}, network: false}};
+  const labels = () => players.map(p => qualifiedPlayerName(p.name, p.player_index, roster));
+  assert.deepEqual(labels(), ['Sam (Seat 1)', 'Sam (Seat 2)', 'Sam (Seat 1) (Seat 3)', 'Lee']);
+  players[0].name = 'Player 2';
+  players[2].name = 'Player 2 (Seat 1)';
+  assert.deepEqual(labels(), ['Player 2 (Seat 1)', 'Sam', 'Player 2 (Seat 1) (Seat 3)', 'Lee']);
+});
+
+test('matching player names are distinct even when they spell the loading placeholder', () => {
+  const players = ['a', 'b'].map((id, player_index) => ({id, player_index, user_id: id, kind: 'human' as const}));
+  const labels = (profiles: Record<string, {display_name: string}>) => {
+    const portal = {account: null, profiles, network: true};
+    return players.map(p => qualifiedPlayerName(matchPlayerLabel(p, portal), p.player_index, {players, portal}));
+  };
+  assert.deepEqual(labels({}), ['Loading…', 'Loading…']);
+  assert.deepEqual(labels({a: {display_name: 'Loading…'}, b: {display_name: 'Loading…'}}),
+    ['Loading… (Seat 1)', 'Loading… (Seat 2)']);
 });
 
 test('handoff titles and public transfers distinguish matching names by seat, even in a rotated roster', () => {
