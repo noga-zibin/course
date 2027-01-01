@@ -109,7 +109,7 @@ def offer(platform, club, member, body, now):
             offer["players"].remove(member)
         else:
             del offers[body.target]
-        return
+        return {}
     if body.action == "accept":
         offer = offers.get(body.target)
         require(offer and offer["target"] in ("", member) and member not in offer["players"],
@@ -138,15 +138,17 @@ def offer(platform, club, member, body, now):
             offer = dict(id=key(), host=member, target=target, players=[member], clock=body.clock,
                          size=body.size, game=game, expires=now + (900 if body.clock == 60 else WEEK))
             offers[offer["id"]] = offer
-            return
+            return {"offer_id": offer["id"]}
     players = offer["players"] + [member]
     require(roster(platform, club, players), "These players cannot be seated together.")
     if len(players) < offer["size"]:
         offer["players"] = players
-        return
+        return {"offer_id": offer["id"]}
     require(len(club["tables"]) < MAX_TABLES, "All tables are occupied.")
-    require(start_table(platform, club, offer, players), "Unable to start this table.")
+    match_id = start_table(platform, club, offer, players)
+    require(match_id, "Unable to start this table.")
     del offers[offer["id"]]
+    return {"match_id": match_id}
 
 
 def next_date(event, now):

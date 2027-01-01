@@ -85,7 +85,12 @@ test('standalone club and invitation use no Portal assets', async ({page,browser
       const row=member.locator('.line').filter({has:result});
       await expect(row).toContainText(title);
       await expect(row).toBeInViewport({ratio:1});
-      await expectConfirmation(member,'Matched or waiting at an open table.');
+      await expect(row).toBeFocused();
+      const notice=member.locator('#message');
+      await expect(notice).toBeVisible();
+      expect(await row.evaluate(el=>el.getBoundingClientRect().bottom))
+        .toBeLessThanOrEqual(await notice.evaluate(el=>el.getBoundingClientRect().top));
+      await expectConfirmation(member,member===page?'Waiting for more players.':'Game started.');
       await expect(row).toBeInViewport({ratio:1});
       await member.screenshot({path:info.outputPath(`club-${seat}-result.png`)});
       await showFully(member.getByText('2 members',{exact:true}));

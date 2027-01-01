@@ -145,9 +145,12 @@ def test_private_pairing_results_and_embed(api):
     owner, bob, game = setup_club(api, "public")
     outsider = api.new_user("Chris")
     post(api, bob, "join")
-    post(api, owner, "find", game=game, clock=259200)
-    post(api, bob, "find", game=game, clock=259200)
+    waiting = post(api, owner, "find", game=game, clock=259200)
+    offer, = read(api, owner)["offers"]
+    assert waiting == {"id": "game-night", "offer_id": offer["id"]}
+    matched = post(api, bob, "find", game=game, clock=259200)
     table, = read(api, bob)["tables"]
+    assert matched == {"id": "game-night", "match_id": table["id"]}
     assert bob not in api.platform.get_user(owner).friend_ids
     path = "/matches/"+table["id"]
     assert api.ok("GET", path, as_user=owner)["turn_seconds"] == 259200
@@ -207,9 +210,11 @@ def test_three_seat_timeout_credits_both_waiting_players(api, monkeypatch):
     chris = api.new_user("Chris")
     for uid in (bob, chris):
         post(api, uid, "join")
-    for uid in (owner, bob, chris):
-        post(api, uid, "find", game=game, size=3, clock=60)
+    waiting = post(api, owner, "find", game=game, size=3, clock=60)
+    assert post(api, bob, "find", game=game, size=3, clock=60) == waiting
+    started = post(api, chris, "accept", target=waiting["offer_id"])
     table, = read(api, owner)["tables"]
+    assert started["match_id"] == table["id"]
     now += dt.timedelta(minutes=2)
     match = api.ok("GET", "/matches/" + table["id"], as_user=owner)
     assert match["outcome"] == {"kind": "win", "winner_indices": [1, 2]}

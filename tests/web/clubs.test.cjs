@@ -149,3 +149,22 @@ test('focused Play draft survives a failed refresh but access denial still clear
   assert.match(app.innerHTML, /Access denied/);
   assert.doesNotMatch(app.innerHTML, /Play a clubmate/);
 });
+
+test('Find brings the returned table above the notice on a busy phone dashboard', async () => {
+  const {context, message} = await playPage();
+  const actions = [];
+  message.getBoundingClientRect = () => ({top:520});
+  context.document.getElementById = id => id==='offer-new' ? {
+    focus() { actions.push('focus'); },
+    getBoundingClientRect:() => ({top:492,bottom:602}),
+    scrollIntoView({block}) { actions.push(block); },
+  } : null;
+  context.showTableResult({action:'find'}, {offer_id:'new'});
+  assert.equal(message.textContent, 'Waiting for more players.');
+  assert.deepEqual(actions, ['focus','center']);
+
+  // A player can fill the last seat between the POST and the dashboard read.
+  context.showTableResult({action:'find'}, {offer_id:'gone'});
+  assert.equal(message.textContent, 'Table updated. Check Your games.');
+  assert.equal(actions.length, 2);
+});

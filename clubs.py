@@ -332,7 +332,7 @@ def change(platform, user, slug, body):
                     "Please wait before posting again.", 429)
             club["chat"] = [*club["chat"][-9:], dict(text=body.text, author=member, at=now)]
         elif action in ("offer", "find", "cancel_table", "accept"):
-            play.offer(platform, club, member, body, now)
+            result.update(play.offer(platform, club, member, body, now))
         else:
             created = manage_event(platform, club, member, role, body, now)
             if created:

@@ -24,8 +24,8 @@ const area = (title, field, max, value='') =>
   `<label>${title}<textarea name="${field}" maxlength="${max}">${esc(value)}</textarea></label>`;
 const form = (action, fields, label) => `<form data-form="${action}">${fields}${label ? `<button>${label}</button>` : ""}</form>`;
 const card = (title, content, id='') => `<section class="card"${id ? ` id="${esc(id)}" tabindex="-1"` : ''}><h2>${esc(title)}</h2>${content}</section>`;
-const line = (title, subtitle, actions='') =>
-  `<div class="line row"><div><b>${esc(title)}</b><p class="hint">${esc(subtitle)}</p></div><span class="actions">${actions}</span></div>`;
+const line = (title, subtitle, actions='', id='') =>
+  `<div class="line row"${id ? ` id="${esc(id)}" tabindex="-1"` : ''}><div><b>${esc(title)}</b><p class="hint">${esc(subtitle)}</p></div><span class="actions">${actions}</span></div>`;
 const actions = buttons => `<div class="actions">${buttons}</div>`;
 const hint = text => `<p class="hint">${esc(text)}</p>`;
 const portal = '<a href="/portal" target="_blank" rel="noopener">Sign in or switch accounts on BuildPlay ↗</a>';
@@ -162,7 +162,7 @@ function boards() {
     const event=club.events.find(e=>e.id===t.event);
     return line((event ? event.name+' · ' : '') + t.game.name + ' · ' + people(t.players.filter(i=>i!==club.member)),
       (t.turn ? 'Your turn' : 'Waiting') + ' · ' + (t.deadline ? 'Move due '+when(t.deadline) : 'No clock'),
-      boardLink(t));
+      boardLink(t), 'board-'+t.id);
   }).join('') ||
     hint('No games underway. Open a table or join a competition.');
 }
@@ -171,7 +171,7 @@ function offers() {
     times[t.clock]+' · '+t.players.length+'/'+t.size+' seats · closes '+when(t.expires),
     t.host === club.member || t.target === club.member ?
       (t.host === club.member ? '' : btn('Accept','accept',t.id)) + btn(t.host === club.member ? 'Close' : 'Decline','cancel_table',t.id,'quiet') :
-      t.players.includes(club.member) ? btn('Leave table','cancel_table',t.id,'quiet') : btn('Join table','accept',t.id))).join('') || hint('No open tables right now.');
+      t.players.includes(club.member) ? btn('Leave table','cancel_table',t.id,'quiet') : btn('Join table','accept',t.id), 'offer-'+t.id)).join('') || hint('No open tables right now.');
 }
 function home() {
   const p = club.profile, w=club.week;
@@ -375,6 +375,19 @@ async function run(fn) {
   try { await fn(); } catch(error) {notify(error.message);}
   finally {pending=false; controls.forEach(b=>b.disabled=false);}
 }
+function showTableResult(body, result) {
+  const row=document.getElementById(result?.match_id ? 'board-'+result.match_id : 'offer-'+result?.offer_id);
+  // Another player may have filled the last seat before the dashboard refreshed.
+  if (!row) return notify('Table updated. Check Your games.');
+  if (result.match_id) notify('Game started.');
+  else if (body.action==='offer') notify(body.target ? 'Challenge sent.' : 'Table opened.');
+  else notify('Waiting for more players.');
+  row.focus({preventScroll:true});
+  const bounds=row.getBoundingClientRect();
+  if (bounds.top<0 || bounds.bottom>$('#message').getBoundingClientRect().top) {
+    row.scrollIntoView({block:'center'});
+  }
+}
 async function update(body) {
   const active=await login();
   if (active?.id!==account?.id) {await refresh(); throw Error('Account changed. Please try again.');}
@@ -388,11 +401,14 @@ async function update(body) {
   // Keep its choices, but still surface refresh failures instead of saying Saved.
   await refresh({keepPlayDraft:body.action==='cancel_table'});
   // A submission near the bottom of Play can leave the new game above the viewport.
-  if (returnHome) app.querySelector('nav')?.scrollIntoView({block:'start'});
+  if (returnHome) {
+    app.querySelector('nav')?.scrollIntoView({block:'start'});
+    return showTableResult(body,result);
+  }
   if (body.action==='event') focusEvent(result.event_id);
   if (['start','register','withdraw'].includes(body.action)) focusEvent(body.target);
-  notify(({event:'Registration opened.',start:'Competition started.',find:'Matched or waiting at an open table.',
-    offer:body.target?'Challenge sent.':'Table opened.',register:'Registered.',game:'Club game saved.'})[body.action] || 'Saved');
+  notify(({event:'Registration opened.',start:'Competition started.',
+    register:'Registered.',game:'Club game saved.'})[body.action] || 'Saved');
 }
 
 function schedule() {
