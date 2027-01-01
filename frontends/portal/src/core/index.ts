@@ -1324,10 +1324,12 @@ export class PortalStore {
         // A startup poll can still be saving the pre-credit balance when
         // the daily claim completes. Retire that read before publishing.
         ++this.profileRevision;
+        const active=this.state.account!;
+        const updated={...fields,canonical_user_id:own.id,display_name:own.display_name??active.display_name,
+          picture_url:own.picture_url??active.picture_url,theme:own.theme??active.theme};
         this.patch({
-          profile:own,
-          account:{...this.state.account!,...fields,canonical_user_id:own.id,picture_url:own.picture_url??this.state.account!.picture_url},
-          accounts:this.state.accounts.map(item=>item.id===account.id?{...item,...fields}:item),
+          profile:own,account:{...active,...updated},
+          accounts:this.state.accounts.map(item=>item.id===account.id?{...item,...updated}:item),
         });
         await this.cache(`/users/${encodeURIComponent(account.id)}`,own);guard();
         this.dailyLoginDays.set(scope,day);this.dailyLoginRetryAfter.delete(scope);

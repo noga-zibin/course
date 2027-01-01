@@ -339,6 +339,26 @@ def test_club_activity_counts_finished_tables_before_and_after_processing(query)
     assert read(api, owner)["analytics"]["completed"] == 1
 
 
+def test_legacy_preview_reservation_is_not_an_issued_owner_invitation(api):
+    from fastapi import HTTPException
+
+    from game_platform import club_invitations
+
+    store = api.platform._store
+    club = clubs.new_club(store, clubs.Create(slug="game-night", name="Game Night"))
+    now = int(api.platform.now().timestamp())
+    key = "x" * 43
+    club.update(prepared=now, activity={}, reservation=dict(
+        email="ava@example.com", organizer="Ava", digest=club_invitations.digest(key),
+        expires=now + 30 * club_invitations.DAY))
+    clubs.track(club, "sign_in_requested", now)
+    clubs.save(store, club)
+
+    with pytest.raises(HTTPException) as denied:
+        club_invitations.reserved(api.platform, "game-night", key)
+    assert denied.value.status_code == 404
+
+
 def test_owner_invitation_preview_claim_revoke_and_activity():
     from urllib.parse import parse_qs, urlparse
 
@@ -359,6 +379,8 @@ def test_owner_invitation_preview_claim_revoke_and_activity():
     data = dict(slug="game-night", name="Game Night", email="Ava@example.com", organizer="Ava",
                 notice="Try it", games=[dict(game=game, rules="Two players")])
     assert api.client.post(admin, json=data).status_code == 401
+    # A pasted address with a trailing separator would fail at the mail queue.
+    assert api.request("POST", admin, json=dict(data, email="ava@example.com,")).status_code == 422
     assert api.ok("POST", admin, json=data) == {"id": "game-night"}
     assert api.request("POST", admin, json=data).status_code == 409
     assert api.request("GET", PATH, as_user=bob).status_code == 404

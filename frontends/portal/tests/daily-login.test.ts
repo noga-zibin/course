@@ -87,7 +87,7 @@ for(const survivor of ['poll','claim'])test(`daily login keeps the merged identi
   let release!:()=>void,entered!:()=>void;
   const gate=new Promise<void>(resolve=>{release=resolve;});
   const started=new Promise<void>(resolve=>{entered=resolve;});
-  const merged={id:'primary',replaced_user_ids:['alice'],display_name:'Primary',picture_url:'/primary.png',
+  const merged={id:'primary',replaced_user_ids:['alice'],display_name:'Primary',picture_url:'/primary.png',theme:'fun',
     token_balance:50,free_tokens_granted:40,last_token_grant_day:tomorrow,is_verified:true};
   const f=fixture([{...account('alice'),last_token_grant_day:today}],async(_id,profile)=>{
     const response=survivor==='claim'?merged:{...profile,token_balance:20,free_tokens_granted:20,last_token_grant_day:tomorrow};
@@ -105,13 +105,18 @@ for(const survivor of ['poll','claim'])test(`daily login keeps the merged identi
     release();
     await refresh;
     const state=f.store.getSnapshot(),saved=await new AccountRepository('https://local.test').read('alice');
-    assert.equal(state.account?.id,'alice');
-    assert.equal(state.account?.canonical_user_id,'primary');
-    assert.equal(state.account?.picture_url,merged.picture_url);
-    assert.equal(state.account?.token_balance,merged.token_balance);
+    for(const login of [state.account,state.accounts.find(item=>item.id==='alice')]){
+      assert.equal(login?.id,'alice');
+      assert.equal(login?.canonical_user_id,'primary');
+      assert.equal(login?.display_name,merged.display_name);
+      assert.equal(login?.picture_url,merged.picture_url);
+      assert.equal(login?.theme,merged.theme);
+      assert.equal(login?.token_balance,merged.token_balance);
+    }
     for(const profile of [state.profile,saved.responses['/users/alice']]){
       assert.equal(profile.id,'primary');
       assert.equal(profile.display_name,merged.display_name);
+      assert.equal(profile.theme,merged.theme);
       assert.equal(profile.token_balance,merged.token_balance);
       assert.equal(profile.free_tokens_granted,merged.free_tokens_granted);
     }

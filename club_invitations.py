@@ -8,6 +8,7 @@ from pydantic import Field
 
 from game_platform import clubs
 from game_platform.club_play import DAY, require
+from game_platform.outbound_mail import addresses
 from game_platform.senders import SenderError
 from game_platform.review_accounts import DOMAIN
 from game_platform.schemas import AuthResponse
@@ -35,6 +36,11 @@ class Claim(clubs.Fields):
 
 
 def new_organizer(platform, email):
+    # Reject undeliverable recipient syntax before reserving the slug or issuing a key.
+    try:
+        addresses({"to": [email]})
+    except ValueError:
+        raise HTTPException(422, "Invalid organizer email address.") from None
     # Never let a forwarded club invitation grant access to an existing identity.
     require(not email.endswith(DOMAIN) and email not in platform._trusted_reporter_contacts
             and not platform._find_by_linked_account("email", email),
@@ -75,7 +81,10 @@ def issue(platform, slug, key):
 def reserved(platform, slug, key):
     club = clubs.lookup(platform._store, slug)
     item = club.get("reservation")
-    require(item and not club["members"] and secrets.compare_digest(item["digest"], digest(key)),
+    # Legacy reservations held an operator-visible preview key. Only email
+    # dispatch records "issued" in the same transaction as the owner digest.
+    require(item and "issued" in club.get("activity", {}) and not club["members"]
+            and secrets.compare_digest(item["digest"], digest(key)),
             "Invitation unavailable. If already accepted, open My clubs.", 404)
     require(item["expires"] > platform.now().timestamp(), "Invitation expired. Ask for a new invitation.", 410)
     return club
