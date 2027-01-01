@@ -104,6 +104,9 @@ def main():
             "--property=TemporaryFileSystem=/opt/game-platform:ro /tmp:size=512M,mode=1777 /dev/shm:size=64M,mode=1777",
             "--property=InaccessiblePaths=-/run/credentials -/run/user -/run/systemd/private "
             "-/run/dbus/system_bus_socket -/run/docker.sock /etc/game-platform",
+            # The audit slice has half a core. Leave half of that budget for
+            # public board previews, including their sandbox startup time.
+            "--property=CPUQuota=25%",
             "--property=RuntimeMaxSec=10800", "--property=MemoryMax=1536M", "--property=MemorySwapMax=0",
             "--property=TasksMax=192", "--property=Nice=15", "--property=IOSchedulingClass=idle",
             f"--property=BindPaths={outgoing}:/run/blind/output",
