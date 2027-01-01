@@ -789,6 +789,7 @@ test('catalog shows categories before personal rows and reserves carousel height
     {id:'new',title:'New Games',has_games:false},
     {id:'board',title:'Classical Board Games',has_games:true},
     {id:'cards',title:'Card Games',has_games:true},
+    {id:'empty',title:'Empty Games',has_games:true},
   ]}));
   let showFavorites!:()=>void,showRecent!:()=>void,showCards!:()=>void;
   const favoritesGate=new Promise<void>(resolve=>{showFavorites=resolve;});
@@ -807,6 +808,10 @@ test('catalog shows categories before personal rows and reserves carousel height
     await route.fulfill({json:{items:games.slice(0,4),next_cursor:null}});
   });
   await page.route('**/v2/games/carousels/cards?*',route=>route.fulfill({json:{items:[games[0]],next_cursor:null}}));
+  await page.route('**/v2/games/carousels/empty?*',async route=>{
+    await cardsGate;
+    await route.fulfill({json:{items:[],next_cursor:null}});
+  });
   try {
     const manifest=page.waitForResponse(response=>new URL(response.url()).pathname==='/v2/games/carousels');
     await page.goto('/portal#games').then(()=>waitForChallengeCover(page));
@@ -825,6 +830,11 @@ test('catalog shows categories before personal rows and reserves carousel height
     await expect(page.getByRole('heading',{name:'New Games',exact:true})).toHaveCount(0);
     const boardHeading=page.getByRole('heading',{name:'Classical Board Games',exact:true});
     await expect(boardHeading).toBeInViewport({ratio:1});
+    const rowLoading=page.getByTestId('catalog-loading-category-board');
+    await expect(rowLoading).toHaveText('Loading games…');
+    await showFully(rowLoading);
+    const emptyHeading=page.getByRole('heading',{name:'Empty Games',exact:true});
+    await expect(emptyHeading).toBeVisible();
     await page.screenshot({path:info.outputPath('public-categories-before-personal-rows.png')});
     const offset=(element:Element)=>element.getBoundingClientRect().top-
       document.querySelector('[data-testid="page-content"]')!.getBoundingClientRect().top;
@@ -838,6 +848,8 @@ test('catalog shows categories before personal rows and reserves carousel height
     showCards();
     await boardHeading.scrollIntoViewIfNeeded();
     await expect(page.getByTestId('catalog-next-category-board')).toBeVisible();
+    await expect(rowLoading).toHaveCount(0);
+    await expect(emptyHeading).toHaveCount(0);
     const finalTop=await lowerHeading.evaluate(offset);
     expect(finalTop).toBeCloseTo(top,0);
     // Preserve the offset comparison before scrolling to inspect both rows.

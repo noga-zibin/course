@@ -235,7 +235,9 @@ function GameCarouselRow({kind, title, viewport, rowIndex, onlyPersonalRow}: {ro
       ItemSeparatorComponent={GameCardSeparator} getItemLayout={gameCardLayout}
       viewabilityConfig={viewabilityConfig} onViewableItemsChanged={onViewableItemsChanged}
       onEndReachedThreshold={0.35} onEndReached={loadMore}/>
-      : <View style={{height:cardHeight}} accessibilityState={{busy:near}} />}</>}
+      : <View style={{height:cardHeight}} accessibilityState={{busy:near}}>
+          {revealed && !games.length && <Copy muted testID={`catalog-loading-${kind}`}>{text(p,'ui.action.loading','Loading games…')}</Copy>}
+        </View>}</>}
   </View>;
 }
 
