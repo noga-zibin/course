@@ -768,7 +768,7 @@ test('verified link asks before merging and lets the player stay or switch witho
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('game-platform.accounts.v1')!).map((user:any)=>user.id))).toEqual([bob.id]);
 });
 
-test('the phone-width Account menu shows native language names and lets players select them',async({page,request})=>{
+test('the phone-width Account menu shows native language names and lets players select them',async({page,request},info)=>{
   await page.setViewportSize({width:390,height:844});
   const user=await createUser(request,'Language picker fixture');
   await seedAccounts(page,[user]);
@@ -784,12 +784,15 @@ test('the phone-width Account menu shows native language names and lets players 
     await expect(option).toContainText(script);
     await expect(option).toBeInViewport({ratio:1});
   }
-  await dialog.getByRole('button',{name:/^Language: Chinese · 中文/}).click();
-  await expect(page.locator('html')).toHaveAttribute('lang','zh');
-  // Changing the locale translates the dialog's accessible name too.
+  // The dialog name is translated before the language preference finishes saving.
   const translated=page.getByRole('dialog').getByTestId('login-language');
+  await dialog.getByRole('button',{name:/^Language: Chinese · 中文/}).click()
+    .then(()=>expect(page.locator('html')).toHaveAttribute('lang','zh'))
+    .then(()=>expect(translated).toBeEnabled());
   await expect(translated).toHaveAttribute('aria-expanded','false');
   await expect(translated).toContainText('中文');
+  await expect(translated.getByTestId('loading-spinner')).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('account-language-zh.png')});
 });
 
 test('switching saved accounts requires logout and explicit signed-out state survives reload',async({page,request},info)=>{

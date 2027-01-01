@@ -163,13 +163,17 @@ for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline t
 
 test('a spectator can watch a cloud-saved computer match via its share button',async({page,request,browser,isMobile,hasTouch},info)=>{
   const owner=await createUser(request,uniqueName('Cloud computer owner'));
-  await loginAs(page,owner);await page.goto('/portal#local');
+  await loginAs(page,owner);
+  const start=page.getByRole('button',{name:'Practice with a computer',exact:true});
+  // The gallery records navigation before the first click waits for its target.
+  await page.goto('/portal#local').then(()=>expect(start).toBeInViewport({ratio:1}));
+  await expect(page.getByRole('button',{name:'Pass and play',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('cloud-computer-start.png')});
   // Give the computer the first move with a repeatable practice seed.
   // Verify the spectator receives the played position, even on a cold load.
   const random=await page.evaluateHandle(()=>Math.random);
   await page.evaluate(()=>{Math.random=()=>0.75;});
   const mark=page.getByTestId('game-stage').getByRole('img',{name:'X',exact:true});
-  const start=page.getByRole('button',{name:'Practice with a computer',exact:true});
   await start.click();
   const difficulty=page.getByRole('dialog',{name:'Computer difficulty',exact:true});
   for(const name of ['Easy','Medium','Hard'])await expect(difficulty.getByRole('button',{name,exact:true})).toBeInViewport({ratio:1});
