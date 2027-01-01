@@ -2055,26 +2055,12 @@ def magic_link_start(
     normalized = body.email.strip().lower()
     if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", normalized):
         raise HTTPException(HTTPStatus.BAD_REQUEST, "email doesn't look like an email address")
-    return _send_sign_in(request, normalized, caller_id)
-
-
-def _send_club_sign_in(request: Request, email: str, slug: str, key: str):
-    from game_platform.club_invitations import digest
-    if _auth_config_of(request).email.provider == "log":
-        raise HTTPException(HTTPStatus.NOT_IMPLEMENTED, "email login is not configured")
-    return _send_sign_in(request, email, "club:" + digest(key), club_path=f"/clubs/{slug}#setup={key}")
-
-
-def _send_sign_in(request: Request, normalized: str, caller_id: str | None, *, club_path: str = "") -> MagicLinkStarted:
     store: MagicLinkStore = request.app.state.magic_link_store
     try:
         token = store.issue(normalized, client=_client_address(request), link_user_id=caller_id)
     except MagicLinkRateLimitError as error:
         raise HTTPException(HTTPStatus.TOO_MANY_REQUESTS, str(error)) from error
-    if club_path:
-        link = f"{_site_origin(request)}{club_path}&proof={token}"
-        instruction = "Use this private link to sign in and accept your club. Do not forward it."
-    elif caller_id is None:
+    if caller_id is None:
         link = f"{_public_base(request)}/auth/email/magic/consume?token={token}"
         instruction = "Use this link to sign in to BuildPlay."
     else:
@@ -4675,7 +4661,7 @@ def create_app(
     if debug_tools:
         app.include_router(debug_router)
         from game_platform.club_invitations import make_router as make_club_invitations
-        app.include_router(make_club_invitations(_get_platform, _require_admin_automation, _send_club_sign_in),
+        app.include_router(make_club_invitations(_get_platform, _require_admin_automation, _site_origin),
                            include_in_schema=False)
         from game_platform.clubs import make_router as make_club_router
         app.include_router(make_club_router(_get_platform, _get_authenticated_user, _get_caller_id_or_none, _site_origin),

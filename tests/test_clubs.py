@@ -316,14 +316,16 @@ def test_close_unfinished_event_preserves_private_games(api):
     assert api.ok("GET", PATH + "/season/" + data["latest"], as_user=bob)["status"] == "cancelled"
 
 
-def test_private_club_setup_requires_bound_email_and_reports_activity():
+def test_owner_invitation_preview_claim_revoke_and_activity():
     from urllib.parse import parse_qs, urlparse
 
     from game_platform.config import AuthConfig, EmailAuthConfig
+    from game_platform.senders import QueuedEmailSender
 
-    class Inbox:
-        def send_login_code(self, destination, code):
-            self.to, self.url = destination, code
+    class Inbox(QueuedEmailSender):
+        def enqueue(self, destination, subject, body, reason, ttl=None, *, dedupe=None):
+            assert reason == "Sign-in link" and ttl and dedupe
+            self.to, self.url = destination, body
 
     inbox = Inbox()
     api = Api(store=cast(Store, query_store("club_setup")), email_sender=inbox,
@@ -334,27 +336,29 @@ def test_private_club_setup_requires_bound_email_and_reports_activity():
     data = dict(slug="game-night", name="Game Night", email="Ava@example.com", organizer="Ava",
                 notice="Try it", games=[dict(game=game, rules="Two players")])
     assert api.client.post(admin, json=data).status_code == 401
-    setup = api.ok("POST", admin, json=data)
-    key = {"key": setup["key"]}
+    assert api.ok("POST", admin, json=data) == {"id": "game-night"}
     assert api.request("POST", admin, json=data).status_code == 409
     assert api.request("GET", PATH, as_user=bob).status_code == 404
     assert api.request("POST", PATH + "/preview", json={"key": "x"*43}).status_code == 404
-    preview = api.ok("POST", PATH + "/preview", json=key)
-    assert "example.com" not in str(preview) and "secret" not in str(preview)
-    assert preview["games"][0]["rules"] == "Two players"
     assert not hasattr(inbox, "url")
-    api.ok("POST", PATH + "/request-access", json=key)
+    message = {"subject": "Club invitation", "text": "{owner_link}"}
+    send = admin + "/game-night/send"
+    assert api.client.post(send, json=message).status_code == 401
+    assert api.ok("POST", send, json=message) == {"queued": True}
+    assert api.request("POST", send, json=message).status_code == 409
     assert inbox.to == "ava@example.com"
     link = urlparse(inbox.url)
     assert link.path == "/clubs/game-night" and not link.query
-    token = parse_qs(link.fragment)["proof"][0]
-    assert api.request("POST", "/auth/email/magic/consume", json={"token": token}).status_code == 400
-    other = api.client.app.state.magic_link_store.issue("ava@example.com")
-    assert api.request("POST", PATH + "/claim", json=dict(key, token=other)).status_code == 400
-    claim = dict(key, token=token)
-    auth = api.ok("POST", PATH + "/claim", json=claim)
+    key = {"key": parse_qs(link.fragment)["claim"][0]}
+    assert api.client.get(link.path).is_success
+    for _ in range(2):
+        preview = api.ok("POST", PATH + "/preview", json=key)
+        assert "ava@example.com" not in str(preview) and "secret" not in str(preview)
+        assert preview["games"][0]["rules"] == "Two players"
+    assert api.ok("GET", admin + "/game-night")["members"] == 0
+    auth = api.ok("POST", PATH + "/claim", json=key)
     assert auth["is_verified"] and auth["email"] == inbox.to
-    assert api.request("POST", PATH + "/claim", json=claim).status_code == 404
+    assert api.request("POST", PATH + "/claim", json=key).status_code == 404
     assert api.request("POST", PATH + "/preview", json=key).status_code == 404
     api.passwords_by_user_id[auth["user_id"]] = auth["password"]
     owner = read(api, auth["user_id"])
@@ -364,8 +368,12 @@ def test_private_club_setup_requires_bound_email_and_reports_activity():
     info = api.ok("GET", admin + "/game-night")
     assert "example.com" not in str(info) and "secret" not in str(info)
     assert info["members"] == 2 and info["actions"]["join"]["count"] == 1
-    assert info["actions"]["claimed"]["count"] == info["actions"]["preview"]["count"] == 1
+    assert info["actions"]["claimed"]["count"] == 1 and info["actions"]["preview"]["count"] == 2
     assert api.request("POST", admin + "/game-night/revoke").status_code == 409
-    fresh = api.ok("POST", admin, json=dict(data, slug="game-day"))
+    assert api.request("POST", admin, json=dict(data, slug="second-club")).status_code == 409
+    api.ok("POST", admin, json=dict(data, slug="game-day", email="example@example.com"))
+    api.ok("POST", admin + "/game-day/send", json=message)
+    fresh = {"key": parse_qs(urlparse(inbox.url).fragment)["claim"][0]}
+    assert api.request("POST", ROOT + "/game-day/claim", json=key).status_code == 404
     api.ok("POST", admin + "/game-day/revoke")
-    assert api.request("POST", ROOT + "/game-day/preview", json={"key": fresh["key"]}).status_code == 404
+    assert api.request("POST", ROOT + "/game-day/claim", json=fresh).status_code == 404

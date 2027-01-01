@@ -1,5 +1,5 @@
 import {test,expect,type Page} from '@playwright/test';
-import {createGame,showFully,uniqueName} from './helpers';
+import {createGame,createUser,showFully,uniqueName} from './helpers';
 
 // Keep the confirmation in the gallery, then capture the headings and
 // controls beneath it after the club page dismisses it on its own.
@@ -97,4 +97,39 @@ test('standalone club and invitation use no Portal assets', async ({page,browser
     await page.screenshot({path:info.outputPath('club-host-paired.png')});
     expect(assets.some(url=>url.includes('/static/app/'))).toBe(false);
   } finally {await guest.close();}
+});
+
+test('an organizer can review a club before claiming and stays signed in', async ({page,request}) => {
+  const organizer=await createUser(request,'Practice host');
+  const slug='setup-'+crypto.randomUUID();
+  const endpoint='/api/clubs/'+slug;
+  const profile={name:'Practice group',description:'Pair up for friendly games.',color:'blue'};
+  const created=await request.post('/api/clubs',{
+    headers:{'X-User-Id':organizer.id,'X-User-Password':organizer.password},
+    data:{...profile,slug}
+  });
+  expect(created.ok()).toBeTruthy();
+  const key='x'.repeat(43);
+  let claims=0;
+  await page.route('**'+endpoint+'/preview',async route=>{
+    expect(route.request().postDataJSON()).toEqual({key});
+    await route.fulfill({json:{profile,games:[{name:'Practice',sizes:[2],rules:'Play in pairs.'}],
+      notice:'Welcome to the club.',expires:2000000000,recipient:'a…@example.org'}});
+  });
+  await page.route('**'+endpoint+'/claim',async route=>{
+    expect(route.request().postDataJSON()).toEqual({key});
+    claims++;
+    await route.fulfill({json:{user_id:organizer.id,display_name:organizer.display_name,
+      password:organizer.password,linked_accounts:[]}});
+  });
+  await page.goto('/clubs/'+slug+'#claim='+key);
+  await expect(page.getByText('Welcome to the club.',{exact:true})).toBeVisible();
+  await expect(page.getByText('Play in pairs.',{exact:true})).toBeVisible();
+  expect(page.url()).not.toContain(key);
+  expect(claims).toBe(0);
+  await page.getByRole('button',{name:'Claim club'}).click();
+  await expect(page.getByRole('button',{name:'Invite members'})).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('button',{name:'Manage',exact:true})).toBeVisible();
+  expect(claims).toBe(1);
 });
