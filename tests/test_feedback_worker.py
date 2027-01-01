@@ -1826,8 +1826,10 @@ def test_trusted_verification_rechecks_inherited_revision(
     api = Mock(local_origin="http://localhost")
     api.request.return_value = {"token": "token", "state": "investigating"}
     job = {"source": source, "run": "job", "error": None}
-    row = {"id": "a" * 32, "status": "handling", "updated_at": "v1", "reporter_user_id": "user",
-           "feedback_state": "pending_verification", "commit": "a" * 40}
+    row: dict[str, str | None] = {
+        "id": "a" * 32, "status": "handling", "updated_at": "v1", "reporter_user_id": "user",
+        "feedback_state": "pending_verification", "commit": "a" * 40,
+    }
     candidate = row["commit"]
     if source == "followup":
         row.update(feedback_state="pending", commit=None)
