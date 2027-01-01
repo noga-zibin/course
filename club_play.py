@@ -63,8 +63,7 @@ def roster(platform, club, players):
             user = platform.get_user(row["uid"])
         except NotFoundError:
             return None
-        if any(other.id == user.id or other.id in user.blocked_user_ids or
-               user.id in other.blocked_user_ids for other in users):
+        if any(other.id == user.id or user.has_block_with(other) for other in users):
             return None
         users.append(user)
     return users
@@ -88,8 +87,14 @@ def start_table(platform, club, spec, players, event=""):
         turn_seconds=spec["clock"] or None, seed=platform._new_seed(), seed_version=3,
     )
     match = platform._begin_match(platform._assign_match_invite(match), game)
-    platform._notify_match_event("notify.tournament_started" if event else "notify.turn",
-                                 match=match, recipient_ids=match.human_user_ids, tag_suffix="club")
+    if event:
+        platform._notify_match_event("notify.tournament_started", match=match,
+                                     recipient_ids=match.human_user_ids, tag_suffix="club")
+    else:
+        # Only the last joiner is already looking at the new board.
+        platform._notify_match_event("notify.player_joined", match=match,
+                                     recipient_ids=[u.id for u in users[:-1]], actor_id=users[-1].id,
+                                     actor_name=users[-1].display_name, tag_suffix="club")
     club["tables"][match.id] = dict(game=spec["game"], players=players, event=event,
                                     clock=spec["clock"], code=match.invite_code, started=int(now.timestamp()))
     return match.id
@@ -99,8 +104,11 @@ def offer(platform, club, member, body, now):
     offers = club["offers"]
     if body.action == "cancel_table":
         offer = offers.get(body.target)
-        require(offer and member in [offer["host"], offer["target"]], "Table unavailable.")
-        del offers[body.target]
+        require(offer and member in [*offer["players"], offer["target"]], "Table unavailable.")
+        if member != offer["host"] and member in offer["players"]:
+            offer["players"].remove(member)
+        else:
+            del offers[body.target]
         return
     if body.action == "accept":
         offer = offers.get(body.target)
@@ -113,6 +121,9 @@ def offer(platform, club, member, body, now):
         require(not target or (body.size == 2 and target != member and target in club["members"]),
                 "Choose another member for a two-player challenge.")
         offer = None
+        if target:
+            require(club["members"][target]["role"] != "pending" and roster(platform, club, [member, target]),
+                    "This member is unavailable.")
         if body.action == "find":
             candidates = [o for o in offers.values() if o["game"] == game and o["clock"] == body.clock
                           and o["size"] == body.size and not o["target"] and member not in o["players"]]
@@ -141,7 +152,7 @@ def offer(platform, club, member, body, now):
 def next_date(event, now):
     zone = ZoneInfo(event["zone"])
     start = dt.datetime.fromtimestamp(event["start"], zone)
-    while start.timestamp() <= now:
+    while start.timestamp() <= max(now, event["start"]):
         if event["repeat"] == "weekly":
             start += dt.timedelta(days=7)
         else:
@@ -154,10 +165,20 @@ def next_date(event, now):
 def pair_round(group, knockout):
     """Circle method fixes the first seat and rotates the others, including a bye."""
     seats = group["seats"]
+    if group["round"]:
+        # Keep a compact, ordered result log. Never copy live board state or
+        # private match codes into either the club or its season archives.
+        group.setdefault("history", []).append({
+            "round": group["round"],
+            "pairs": [{k: v for k, v in pair.items() if k != "match"} for pair in group["pairs"]],
+        })
     if knockout and group["round"]:
         seats = [p["winner"] for p in group["pairs"] if p.get("winner")]
     if len(seats) < 2 or (not knockout and group["round"] >= len(seats) - 1):
         group["done"] = True
+        # The final pairings remain in "pairs" for the results view.
+        if group.get("history"):
+            group["history"].pop()
         group["champion"] = (seats[0] if seats else "") if knockout else order(group["scores"])[0]
         return
     if knockout and len(seats) % 2:
@@ -167,7 +188,7 @@ def pair_round(group, knockout):
         a, b = seats[i], seats[-1-i]
         if (i + group["round"]) % 2:
             a, b = b, a
-        pair = {"players": [a, b]}
+        pair: dict = {"players": [a, b]}
         if not (a and b):
             pair.update(winner=a or b, result="bye")
         pairs.append(pair)
@@ -228,9 +249,19 @@ def record(club, table, match, now):
                 points = float(winner == i) if winner else .5
                 stat["elo"] += round(24 * (points - (expected if i == players[0] else 1 - expected)))
             if i in club["members"]:
-                club["members"][i]["played"] = now
+                m = club["members"][i]
+                m["played"] = now
+                day = now // DAY
+                # Daily totals keep the seven-day digest accurate even if a busy
+                # club plays hundreds of games between two visits.
+                days = {d: totals for d, totals in m.get("days", {}).items() if int(d) > day - 7}
+                totals = days.setdefault(str(day), {"played": 0, "wins": 0, "draws": 0})
+                totals["played"] += 1
+                totals["wins"] += int(winner == i)
+                totals["draws"] += int(not winner)
+                m["days"] = days
         club["finished"] += 1
-        club["recent"] = [dict(players=players, winner=winner, game=game, at=now), *club["recent"][:99]]
+
     event = club["events"].get(table["event"])
     if event:
         for group in event["groups"]:
@@ -257,6 +288,8 @@ def advance(platform, club, now):
     """Consume only server outcomes. Limit new boards per transaction and resume via job."""
     for mid, table in list(club["tables"].items()):
         match = platform._store.get_match(mid)
+        if match and not getattr(platform._store, "scalable", False):
+            match = platform._enforce_clock(match)
         if match and match.status != "over":
             continue
         record(club, dict(table, id=mid), match, now)

@@ -1,9 +1,10 @@
 import {test,expect} from '@playwright/test';
+import {createGame,uniqueName} from './helpers';
 
-test('standalone club and invitation use no Portal assets', async ({page,browser,baseURL}) => {
+test('standalone club and invitation use no Portal assets', async ({page,browser,baseURL,request}) => {
   const assets:string[]=[];
   page.on('request',request=>assets.push(request.url()));
-  const name='Table '+Date.now()+'-'+Math.floor(Math.random()*100000);
+  const name=uniqueName('Table');
   await page.goto('/clubs');
   await page.getByRole('button',{name:'Create a club'}).click();
   await page.getByLabel('Display name').fill('Club host');
@@ -27,5 +28,24 @@ test('standalone club and invitation use no Portal assets', async ({page,browser
     await page.getByRole('button',{name:'Members',exact:true}).click();
     await expect(page.getByText('Club guest',{exact:true})).toBeVisible();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    const title=uniqueName('Club fixture');
+    const game=await createGame(request,title);
+    await page.getByRole('button',{name:'Manage',exact:true}).click();
+    await page.getByRole('button',{name:'Add game'}).click();
+    await page.getByLabel('Find a game').fill(title);
+    await expect(page.getByLabel('Choose a game')).toHaveValue(game);
+    await page.getByRole('button',{name:'Save game'}).click();
+    await expect(page.getByText(title,{exact:true})).toBeVisible();
+    for(const member of [page,guest]){
+      await member.reload();
+      await member.getByRole('button',{name:'Play',exact:true}).click();
+      await member.getByRole('button',{name:'Find opponent'}).click();
+      await expect(member.getByRole('button',{name:'Refresh',exact:true})).toBeVisible();
+    }
+    await page.reload();
+    const board=page.getByRole('link',{name:'Open game'});
+    await expect(board).toHaveAttribute('href',/^\/portal#match=/);
+    await expect(guest.getByRole('link',{name:'Open game'})).toHaveAttribute('href',(await board.getAttribute('href'))!);
+    expect(assets.some(url=>url.includes('/static/app/'))).toBe(false);
   } finally {await guest.close();}
 });

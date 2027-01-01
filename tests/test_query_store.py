@@ -3405,10 +3405,12 @@ def test_tournament_prefers_largest_supported_table_through_four(counts, chosen)
 
 def test_club_worker_starts_and_scores_without_visits(store, monkeypatch):
     import datetime as dt
+    from typing import cast
+    from fastapi import FastAPI
     from game_platform.tests.test_clubs import setup_club, post, read
 
     api = api_for(store)
-    platform = api.client.app.state.platform
+    platform = cast(FastAPI, api.client.app).state.platform
     now = dt.datetime(2027, 1, 1, tzinfo=dt.UTC)
     monkeypatch.setattr(platform, "_clock", lambda: now)
     monkeypatch.setattr(platform, "_wake_after", lambda *_: None)

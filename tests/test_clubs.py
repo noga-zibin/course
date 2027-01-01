@@ -78,6 +78,7 @@ def test_private_pairing_results_and_embed(api):
     post(api, owner, "find", game=game, clock=259200)
     post(api, bob, "find", game=game, clock=259200)
     table, = read(api, bob)["tables"]
+    assert bob not in api.platform.get_user(owner).friend_ids
     path = "/matches/"+table["id"]
     assert api.ok("GET", path, as_user=owner)["turn_seconds"] == 259200
     for url in (path, path+"/history", "/invites/"+table["code"]):
@@ -86,7 +87,7 @@ def test_private_pairing_results_and_embed(api):
     api.ok("POST", path+"/leave", as_user=bob)
     for _ in range(2):
         result = read(api, owner)
-        assert result["week"] == {"played":1, "wins":1}
+        assert result["week"] == {"played": 1, "wins": 1, "draws": 0}
         assert result["rankings"][game][0]["elo"] == 1212
     url = "/clubs/game-night/standings"
     assert api.client.get(url).status_code == 404
@@ -118,7 +119,7 @@ def test_event_season_recurs_with_empty_signup(api, kind):
 def test_round_robin_play_once_and_knockout_byes(count):
     members = list(map(str, range(count)))
     for kind in ("round", "knockout"):
-        event = dict(format=kind, entrants=members, divisions=1, game={"id":"g"})
+        event: dict = dict(format=kind, entrants=members, divisions=1, game={"id":"g"})
         begin(event, {"members":members, "stats":{}})
         group = event["groups"][0]
         pairs = set()
@@ -139,3 +140,19 @@ def test_monthly_repeat_preserves_local_date_through_short_month():
     event = dict(start=start, repeat="monthly", day=31, zone="America/New_York")
     result = next_date(event, start+30*86400)
     assert dt.datetime.fromtimestamp(result, dt.UTC) == dt.datetime(2027,3,31,19,tzinfo=dt.UTC)
+
+
+def test_close_unfinished_event_preserves_private_games(api):
+    owner, bob, game = setup_club(api, "public")
+    post(api, bob, "join")
+    post(api, owner, "event", text="Cup", game=game, clock=0,
+         start=int(api.platform.now().timestamp()) + 86400)
+    event, = read(api, owner)["events"]
+    for player in (owner, bob):
+        post(api, player, "register", target=event["id"])
+    post(api, owner, "start", target=event["id"])
+    post(api, owner, "cancel", target=event["id"])
+    data = read(api, bob)
+    assert data["events"] == []
+    assert data["tables"][0]["event"] == ""
+    assert api.ok("GET", PATH + "/season/" + data["latest"], as_user=bob)["status"] == "cancelled"

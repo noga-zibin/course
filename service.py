@@ -2993,7 +2993,10 @@ class GamePlatform:
         for user_id in match.human_user_ids:
             self._record_recent_game_for_user(user_id, match.game_id, occurred_at=match.updated_at, start=match)
         if match.effective_match_kind == "multiplayer":
-            self._record_previous_opponents(match.active_human_user_ids, friends=match.matchmaking_elo_floor is None and not match.tournament_id)
+            self._record_previous_opponents(
+                match.active_human_user_ids,
+                friends=match.matchmaking_elo_floor is None and not match.tournament_id and not match.club_id,
+            )
 
     def _opponent_account(self, user_id: str) -> User | None:
         user = self._store.get_user(user_id)
@@ -6050,7 +6053,7 @@ class GamePlatform:
         # The rules see the full roster. An unfilled opening with only one
         # other account ends when either account leaves.
         ends_opening = bool(match.vacant_random_seats and len(match.active_human_user_ids) < 3)
-        if match.tournament_id:
+        if match.tournament_id or (match.club_id and len(match.seats) == 2):
             return {"player_id": caller_id, "payout": 0, "end": not match.tournament_bots,
                     "move_count": len(match.moves)}
         has_leave_hook = not ends_opening and self._has_logic_function(game, match, "playerLeft")
@@ -7061,7 +7064,7 @@ class GamePlatform:
                             continue
                         players = {seat["user_id"] for seat in seats if seat["kind"] == "human" and seat.get("user_id")}
                         if user_id in players:
-                            group = friends if row.get("matchmaking_elo_floor") is None and not tournament else opponents
+                            group = friends if row.get("matchmaking_elo_floor") is None and not tournament and not row.get("club_id") else opponents
                             group.update(players)
                 else:
                     for match in store.list_matches_involving(user_id):
@@ -7072,7 +7075,7 @@ class GamePlatform:
                                     or match.initial_turn_player_indices is not None
                                     or match.end_reason == "finished"
                                 ))):
-                            group = friends if match.matchmaking_elo_floor is None else opponents
+                            group = friends if match.matchmaking_elo_floor is None and not match.club_id else opponents
                             group.update(match.human_user_ids)
             return friends.difference(user_ids), opponents.difference(user_ids)
 
@@ -8361,7 +8364,7 @@ class GamePlatform:
     def _update_match_ratings(
         self, match: Match, payout_order: dict[int, int | Fraction] | None,
     ) -> None:
-        if match.vacant_random_seats or (match.tournament_bots and match.num_computer_opponents):
+        if match.club_id or match.vacant_random_seats or (match.tournament_bots and match.num_computer_opponents):
             return
         if match.end_reason == "timed_out" and not self._enough_mission_moves(match):
             return

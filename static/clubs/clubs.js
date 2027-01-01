@@ -68,6 +68,7 @@ function notify(text) {
   timer = setTimeout(() => $('#message').hidden = true, 4500);
 }
 function dialog(title, body) {
+  delete panel.dataset.private;
   panel.innerHTML = `<h2>${esc(title)}</h2><div class="stack">${body}</div><div class="error" role="alert" id="feedback"></div>`;
   modal.showModal();
 }
@@ -133,7 +134,7 @@ function offers() {
     times[t.clock]+' · '+t.players.length+'/'+t.size+' seats · closes '+when(t.expires),
     t.host === club.member || t.target === club.member ?
       (t.host === club.member ? '' : btn('Accept','accept',t.id)) + btn(t.host === club.member ? 'Close' : 'Decline','cancel_table',t.id,'quiet') :
-      t.players.includes(club.member) ? 'Joined' : btn('Join table','accept',t.id))).join('') || hint('No open tables right now.');
+      t.players.includes(club.member) ? btn('Leave table','cancel_table',t.id,'quiet') : btn('Join table','accept',t.id))).join('') || hint('No open tables right now.');
 }
 function home() {
   const p = club.profile, w=club.week;
@@ -143,7 +144,7 @@ function home() {
     ${card('Open tables',offers())}
     ${card('Competitions',club.events.map(e=>line(e.name,e.status==='open' ? when(e.start) : 'In progress',btn('View','tab','Events','quiet'))).join('') || hint('No scheduled competitions.'))}
     </div><div class="stack">
-    ${card('Your last 7 days',`<div class="big">${w.played} played · ${w.wins} won</div>`+hint(club.tables.filter(t=>t.turn).length+' games need your move.')+btn('View standings','tab','Standings','quiet'))}
+    ${card('Your last 7 days',`<div class="big">${w.played} played · ${w.wins} won</div><p>${w.draws} drawn · ${w.played-w.wins-w.draws} lost</p>`+hint(club.tables.filter(t=>t.turn).length+' games need your move.')+btn('View standings','tab','Standings','quiet'))}
     ${card('Club details',hint(p.meeting || Object.keys(club.members).length+' members')+
       (p.group ? `<a class="btn quiet" href="${esc(p.group)}" target="_blank" rel="noopener noreferrer">Open group ↗</a>` : ''))}
     ${card('Quick notes',club.chat.map(m=>line(person(m.author),m.text)).join('') +
@@ -163,6 +164,11 @@ function play() {
     ${card('Open tables',offers())}</div>
     <div class="stack">${card('Your games',boards())}${card('Club games',available.map(g => line(g.name, g.original+' · version '+g.version+'\n'+g.rules)).join('') || hint('No games selected yet.'))}</div></div>`;
 }
+function pairings(pairs) {
+  return pairs.map(pair=>line(pair.players.map(person).join(' vs '),
+    pair.winner ? person(pair.winner)+(pair.tiebreak?' advances on seed':' · '+pair.result) :
+    pair.result || (pair.replay?'Replay':pair.match?'Playing':'Preparing board'))).join('');
+}
 function competition(e, archive=false) {
   const open=e.status==='open', entered=e.entrants.includes(club.member);
   const controls = [];
@@ -170,14 +176,16 @@ function competition(e, archive=false) {
     if (entered || e.entrants.length<32) controls.push(btn(entered?'Withdraw':'Register',entered?'withdraw':'register',e.id));
     if (director) controls.push(btn('Start now','start',e.id,'quiet'),btn('Cancel event','cancel',e.id,'danger'));
   }
+  if (!archive && director && !open) controls.push(btn('End event','cancel',e.id,'danger'));
   if (!archive && director && e.repeat!=='once') controls.push(btn('Stop repeating','stop_repeat',e.id,'quiet'));
   return card(e.name, `<span class="badge">${archive ? esc(e.status) : open ? 'Registration open' : 'In progress'}</span>
     <p>${esc(e.game.name)} · v${e.game.version} · ${formats[e.format]} · ${times[e.clock]}<br>${when(e.start)} · ${esc(e.repeat)} · ${e.entrants.length}/32 players</p>` +
     (open ? hint(people(e.entrants)) : '') + actions(controls.join('')) +
     e.groups.map((g,index)=>`<details open><summary>${e.groups.length>1?'Division '+(index+1)+' · ':''}Round ${g.round}</summary>
       ${g.champion ? '<h3>🏆 '+esc(person(g.champion))+'</h3>':''}
-      ${g.pairs.map(pair=>line(pair.players.map(person).join(' vs '),
-        pair.winner ? person(pair.winner)+(pair.tiebreak?' advances on seed':' · '+pair.result) : pair.result || (pair.replay?'Replay':'Playing'))).join('')}
+      ${pairings(g.pairs)}
+      ${(g.history||[]).filter(r=>r.round<g.round).map(r=>
+        `<details><summary>Round ${r.round}</summary>${pairings(r.pairs)}</details>`).join('')}
       ${e.format==='knockout'?'':Object.entries(g.scores).sort(([,a],[,b])=>b.points-a.points || b.wins-a.wins || a.seed-b.seed)
         .map(([id,r],i)=>hint((i+1)+'. '+person(id)+' · '+r.points+' pts')).join('')}</details>`).join(''));
 }
@@ -215,7 +223,7 @@ function manage() {
   const embed=`<iframe title="Club standings" src="${location.origin}/clubs/${slug}/standings" width="100%" height="420"></iframe>`;
   return `<div class="split"><div class="stack">
     ${card('Club games', Object.values(club.games).map(g=>line(g.name,g.original+' · v'+g.version,btn('Update','edit_game',g.id,'quiet')+btn('Remove','drop',g.id,'danger'))).join('') +
-      actions(btn('Add game','add')+btn('Request variant','variant','','quiet')))}
+      actions(btn('Add game','add')+btn('Request variant','variant','','quiet')+btn('My variants','builds','','quiet')))}
     ${card('Pinned announcement',form('notice',area('Members only','text',500,club.notice),'Save notice'))}
     ${card('Settings',form('profile',profile(p),'Save changes'))}
     </div><div class="stack">
@@ -284,6 +292,7 @@ async function invitation() {
   dialog('Invite to '+club.profile.name,input('Share link','link',500,link,'readonly')+
     actions(btn('Copy link','copy')+btn('Print QR','print','','quiet'))+
     '<div id="qr"></div>'+hint('Anyone with a private link can join. Share it only with your group.'));
+  panel.dataset.private='true';
   const {default:QR}=await import('./qr.js?v=1');
   if ($('#qr')) QR.render({text:link,ecLevel:'M',radius:0,size:240,background:'#fff',fill:'#102e29'},$('#qr'));
 }
@@ -295,12 +304,27 @@ function gameEditor(g) {
     input('Club nickname (optional)','variant',70,g?.name)+area('House rules and notes','rules',500,g?.rules)+
     hint('Saving pins the current published version for new tables. Notes do not change the rules engine. Request a variant for different mechanics.'),'Save game'));
 }
+function buildKey() { return 'buildplay.clubs.builds.'+account.id+'.'+slug; }
 function variant() {
   dialog('Request a playable variant',form('proposal',
-    input('Variant name','game_name',120,'','required')+area('Base game and rule changes','description',2000)+
+    input('Variant name','game_name',70,'','required')+area('Base game and rule changes','description',3000)+
     input('Rules link (optional)','rules_url',500,'','type="url"')+
-    hint('Submit to BuildPlay for review. Leave out private information. Once published, test the game and add it to the club.'),
-    'Submit proposal'));
+    hint('Your finished game can become public. Leave out private information. You can answer questions and attach files in Build.')+
+    '<label class="check"><input type="checkbox" name="consent" required>Allow BuildPlay to share this Build request with OpenAI to make the game.</label>',
+    'Allow and send'));
+}
+async function builds() {
+  const list=JSON.parse(await storage.getItem(buildKey())||'[]');
+  const rows=await Promise.all(list.map(async item=>{
+    const id=encodeURIComponent(item.id);
+    const thread=await api('/me/feedback/'+id).catch(()=>null);
+    const open=`<a class="btn quiet" href="/portal#feedback=${id}" target="_blank" rel="noopener">Conversation ↗</a>`;
+    const add=thread?.game_id ? btn('Add to club','approve_game',thread.game_id) : '';
+    const test=thread?.game_code ? `<a class="btn quiet" href="/game/${encodeURIComponent(thread.game_code)}" target="_blank" rel="noopener">Test ↗</a>` : '';
+    return line(item.name,(thread?.build_stage||thread?.state||'Open Build for details').replaceAll('_',' '),open+test+add);
+  }));
+  dialog('My variants',hint('Recent requests for this club on this browser. Review the game before adding it. Only published versions can be added.')+
+    rows.join('')+'<a target="_blank" rel="noopener" href="/portal#build">All Build conversations ↗</a>');
 }
 document.addEventListener('click',event=>{
   const b=event.target.closest('[data-action]');
@@ -314,6 +338,8 @@ document.addEventListener('click',event=>{
     if (action==='schedule') return schedule();
     if (action==='add' || action==='edit_game') return gameEditor(club.games[id]);
     if (action==='variant') return variant();
+    if (action==='builds') return builds();
+    if (action==='approve_game') return update({action:'game',game:id});
     if (action==='role') return dialog(person(id),form('role',
       `<input type="hidden" name="target" value="${esc(id)}">`+
       select('Role','role',{member:'Member',director:'Tournament director',admin:'Administrator'},club.members[id].role),'Save role')+
@@ -330,7 +356,7 @@ document.addEventListener('click',event=>{
       app.innerHTML=dashboard();return;
     }
     const prompts={remove:'Remove this member? Private invitation links will reset.',rotate:'Revoke the current private invite?',
-      transfer:'Transfer ownership? You will become an admin.',cancel:'Cancel this competition and future repeats?',
+      transfer:'Transfer ownership? You will become an admin.',cancel:'Cancel this competition and future repeats? Existing games will stay open as private club games.',
       leave:'Leave this club?',start:'Close registration and start now?',clear:'Remove all quick notes?',
       drop:'Remove this game and close its open tables?'};
     if (prompts[action] && !confirm(prompts[action])) return;
@@ -403,7 +429,17 @@ document.addEventListener('submit',event=>{
       return update({action,profile:data});
     }
     if (action==='proposal') {
-      await api('/game-proposals',data);modal.close();notify('Submitted for review.');return;
+      const text=['Please build a new, separate playable variant called '+data.game_name+
+        '. Preserve the original game.',data.description,data.rules_url].filter(Boolean).join('\n');
+      const key=buildKey();
+      const saved=JSON.parse(await storage.getItem(key)||'[]');
+      if (f.dataset.requestText!==text) {
+        f.dataset.requestText=text;
+        f.dataset.requestId=crypto.randomUUID();
+      }
+      const receipt=await api('/bug-reports',{build:true,text},{'Idempotency-Key':f.dataset.requestId});
+      await storage.setItem(key,JSON.stringify([{name:data.game_name,id:receipt.id},...saved].slice(0,5)));
+      return builds();
     }
     if (action==='game') delete data.search;
     for (const field of ['clock','size','divisions']) if (field in data) data[field]=Number(data[field]);
@@ -418,10 +454,11 @@ window.addEventListener('storage',event=>{
   if (!event.key || [currentKey,accountsKey].includes(event.key)) refresh(true).catch(fail);
 });
 window.addEventListener('focus',()=>{
-  if (!pending && !modal.open && !app.querySelector('form:focus-within')) refresh(tab!=='Home').catch(fail);
+  if (!pending && !modal.open && !app.querySelector('form:focus-within') && !$('[name=text]')?.value)
+    refresh(!['Home','Events','Standings'].includes(tab)).catch(fail);
 });
 setInterval(()=>{
   if (club?.member && !document.hidden && !pending && !modal.open && ['Home','Events'].includes(tab)
-      && !app.querySelector('form:focus-within,details[open]') && !$('[name=text]')?.value) refresh().catch(()=>{});
+      && !app.querySelector('form:focus-within,details details[open]') && !$('[name=text]')?.value) refresh().catch(()=>{});
 },30000);
 refresh().catch(fail);

@@ -170,7 +170,7 @@ def create(platform, user, body):
     require(not store.get_analytics("clubs", body.slug), "That club address is taken.")
     club = dict(id=body.slug, profile=profile(body), secret=secrets.token_urlsafe(24), members={},
                 chat=[], notice="", games={}, stats={}, tables={}, offers={}, events={}, latest="",
-                recent=[], finished=0)
+                finished=0)
     add(store, club, platform.get_user(user.id), "owner", int(platform.now().timestamp()))
     save(store, club)
     return {"id": body.slug}
@@ -221,7 +221,7 @@ def manage_game(platform, club, body):
                                   code=game.game_code, version=game.version, sizes=sizes, rules=body.rules)
 
 
-def manage_event(club, member, role, body, now):
+def manage_event(platform, club, member, role, body, now):
     if body.action not in ("register", "withdraw"):
         require(role in DIRECTORS, "Director required.", 403)
     if body.action == "event":
@@ -242,6 +242,15 @@ def manage_event(club, member, role, body, now):
         return
     event = club["events"].get(body.target)
     require(event, "Competition has ended.")
+    if body.action == "cancel" and event["status"] == "playing":
+        # Never delete a board or declare a winner just because a host closes
+        # an event. Existing games remain private, independent club matches.
+        for table in club["tables"].values():
+            if table["event"] == event["id"]:
+                table["event"] = ""
+        event.update(status="cancelled", repeat="once")
+        play.archive(platform, club, event, now)
+        return
     if body.action == "stop_repeat":
         event["repeat"] = "once"
         return
@@ -304,7 +313,7 @@ def change(platform, user, slug, body):
         elif action in ("offer", "find", "cancel_table", "accept"):
             play.offer(platform, club, member, body, now)
         else:
-            manage_event(club, member, role, body, now)
+            manage_event(platform, club, member, role, body, now)
             if action in ("start", "event"):
                 play.advance(platform, club, now)
     save(store, club)
@@ -342,7 +351,7 @@ def dashboard(platform, user, slug, invite):
     if not getattr(store, "scalable", False) and (club["events"] or club["tables"]):
         play.advance(platform, club, now)
         save(store, club)
-    members = {i: {k: v for k, v in m.items() if k != "uid" and (role in MANAGERS or k != "played")}
+    members = {i: {k: v for k, v in m.items() if k not in ("uid", "days") and (role in MANAGERS or k != "played")}
                for i, m in club["members"].items() if m["role"] != "pending" or role in MANAGERS}
     blocked = {i for i, m in club["members"].items() if m["uid"] in user.blocked_user_ids}
     tables = []
@@ -354,7 +363,9 @@ def dashboard(platform, user, slug, invite):
             tables.append(dict(table, id=mid, turn=any(match.seats[i].user_id == user.id
                                                for i in match.turn_of_player_indices or ()),
                                deadline=match.turn_deadline))
-    recent = [r for r in club["recent"] if member in r["players"] and r["at"] >= now - play.WEEK]
+    daily = club["members"][member].get("days", {})
+    week = {field: sum(d[field] for day, d in daily.items() if int(day) > now // play.DAY - 7)
+            for field in ("played", "wins", "draws")}
     return dict(id=slug, profile=p, member=member, role=role, members=members, notice=club["notice"],
                 invite=club["secret"] if role in MANAGERS else None, games=club["games"],
                 offers=[o for o in club["offers"].values() if o["expires"] > now and o["host"] not in blocked
@@ -362,7 +373,7 @@ def dashboard(platform, user, slug, invite):
                 chat=[m for m in club["chat"] if m["author"] not in blocked],
                 tables=tables, events=list(club["events"].values()), latest=club["latest"],
                 rankings={"all": standings(club), **{gid: standings(club, gid) for gid in club["games"]}},
-                week=dict(played=len(recent), wins=sum(r["winner"] == member for r in recent)),
+                week=week,
                 analytics=dict(completed=club["finished"], active=len(club["tables"]),
                                last_week=sum(m["played"] >= now-play.WEEK for m in members.values()))
                 if role in MANAGERS else None)
