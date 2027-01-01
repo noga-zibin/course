@@ -505,6 +505,10 @@ test('older group calls, participants and muting an unread room from the inbox',
   await expect(button('Call info for Book club')).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('older-group-call.png')});
   await button('Call info for Friday club').click();
+  // The tablet call detail can look like the list at gallery thumbnail size.
+  await expect(page.getByText('Answered',{exact:true})).toBeInViewport({ratio:1});
+  await expect(page.getByText(/Duration.*01:09/)).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('group-call-info.png')});
   await button('Profile').click();
   const dialog=page.getByRole('dialog').last();
   await expect(dialog.getByText('Ada',{exact:true})).toBeVisible();
