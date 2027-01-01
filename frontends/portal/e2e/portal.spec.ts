@@ -795,6 +795,34 @@ test('Read rules opens from a catalog summary while the game package is download
     await soloComputer.click();
     const difficulty=page.getByRole('dialog',{name:'Computer difficulty',exact:true});
     await expect(difficulty.getByRole('button',{name:'Easy',exact:true})).toBeVisible();
+    // Practice requests fresh rules even after the instructions have loaded.
+    // Hold just that read so the selected difficulty and the error are distinct.
+    const message='This game is unavailable for practice.';
+    let respond!:()=>void;
+    const pending=new Promise<void>(resolve=>{respond=resolve;});
+    await page.route(url=>url.pathname==='/games/'+created.id,async route=>{
+      await pending;
+      await route.fulfill({status:400,json:{detail:message}});
+    },{times:1});
+    const opening=difficulty.getByRole('status');
+    try {
+      await difficulty.getByRole('button',{name:'Medium',exact:true}).click()
+        .then(()=>expect(opening).toHaveText('Medium · Opening match…'));
+      await expect(opening).toBeInViewport({ratio:1});
+      await expect(opening.getByTestId('loading-spinner')).toBeInViewport({ratio:1});
+      await expect(difficulty.getByRole('button')).toHaveCount(0);
+      await page.screenshot({path:info.outputPath('computer-practice-opening.png')});
+    } finally {respond();}
+    const error=difficulty.getByRole('alert');
+    await expect(error).toHaveText(message);
+    await expect(error).toBeInViewport({ratio:1});
+    await expect(opening).toHaveCount(0);
+    for(const name of ['Easy','Medium','Hard','Close dialog']){
+      const button=difficulty.getByRole('button',{name,exact:true});
+      await expect(button).toBeEnabled();
+      await expect(button).toBeInViewport({ratio:1});
+    }
+    await page.screenshot({path:info.outputPath('computer-practice-error.png')});
   } finally {release();}
 });
 
