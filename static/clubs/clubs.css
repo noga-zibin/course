@@ -39,7 +39,7 @@ button.danger{color:#98362a;background:white;border-color:#efd3cf}
 .card{border-radius:18px;background:white;border:1px solid var(--line);padding:24px;min-width:0}
 a.card{text-decoration:none}a.card:hover{border-color:var(--green)}
 .card p+*,.card .actions+*,p+form,details[open]>summary+*{margin-top:14px}
-.lead{padding-top:32px}.row h2,.row h3{margin:0}
+.my-clubs{margin-bottom:22px}.row h2,.row h3{margin:0}
 .row>div{min-width:0;flex:1 1 150px}
 .line{padding:15px 0;border-top:1px solid var(--line)}.line:last-child{padding-bottom:0}
 .note{background:#fff3cf;border:1px solid #f6df9f;padding:15px 18px;border-radius:14px;white-space:pre-line}

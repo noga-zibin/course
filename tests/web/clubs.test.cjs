@@ -3,13 +3,29 @@ const {readFileSync} = require('node:fs');
 const {test} = require('node:test');
 const vm = require('node:vm');
 
-test('cancelled knockout history preserves draws without promising a replay', async () => {
+async function clubsContext() {
   const context = vm.createContext({
     location: {pathname:'/clubs', hash:''}, URLSearchParams, setInterval() {},
     window: {addEventListener() {}, BuildPlayStorage:{getItem:async () => null}},
     document: {addEventListener() {}, querySelector:() => ({addEventListener() {}})},
   });
   await vm.runInContext(readFileSync(require.resolve('../../static/clubs/clubs.js'), 'utf8'), context);
+  return context;
+}
+
+test('My clubs appears above the creation card only when there are clubs', async () => {
+  const {landing} = await clubsContext();
+  for (const data of [null, {clubs:[]}]) {
+    const html = landing(data);
+    assert.doesNotMatch(html, /My clubs|my-clubs/);
+    assert.match(html, /Create a club/);
+  }
+  const html = landing({clubs:[{id:'river', name:'River Club', role:'owner'}]});
+  assert.match(html, /My clubs.*href="\/clubs\/river".*River Club.*<section class="hero">.*Create a club/s);
+});
+
+test('cancelled knockout history preserves draws without promising a replay', async () => {
+  const context = await clubsContext();
   const competition = vm.runInContext(`
     club = {member:'a', members:{a:{name:'Ava'}, b:{name:'Ben'}}, tables:[]};
     competition

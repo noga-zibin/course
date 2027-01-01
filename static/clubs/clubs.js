@@ -120,12 +120,13 @@ function guest() {
     hint('A free guest account is saved on this browser. Link a login in BuildPlay to play on other devices.'),'Continue as guest') + portal;
 }
 function landing(data) {
-  return `<section class="hero"><div><small class="kicker">Free for every member</small>
+  const myClubs = data?.clubs.length ? `<section class="my-clubs"><h2>My clubs</h2>
+    <div class="grid">${data.clubs.map(c =>
+      `<a class="card" href="/clubs/${esc(c.id)}"><small class="kicker">${esc(c.role)}</small><h3>${esc(c.name)} →</h3></a>`).join('')}</div></section>` : '';
+  return myClubs + `<section class="hero"><div><small class="kicker">Free for every member</small>
     <h1>Keep playing between club nights.</h1>
     <p>Bring your group together for private games, friendly leagues and tournaments. Play live or take a turn when you have time.</p>
     ${btn('Create a club','create')}</div><img src="/static/clubs/board.svg" alt=""></section>
-    ${data?.clubs.length ? `<h2 class="lead">My clubs</h2><div class="grid">${data.clubs.map(c =>
-      `<a class="card" href="/clubs/${esc(c.id)}"><small class="kicker">${esc(c.role)}</small><h3>${esc(c.name)} →</h3></a>`).join('')}</div>` : ''}
     <div class="grid">${card('Invite your group','<p>Pick your games and share one link or a QR code at your next meetup.</p>')}
     ${card('Find a table','<p>Challenge a friend or get paired with a clubmate. Only seated players can see the board.</p>')}
     ${card('Run a season','<p>Choose a schedule. BuildPlay handles pairings, results and standings. No entry fees.</p>')}</div>`;
