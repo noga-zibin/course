@@ -366,6 +366,27 @@ export function liveFinishedPosition({moves, requirePaintedCount}) {
       '[data-testid="history-next"], [data-testid^="history-"][aria-busy="true"]');
 }
 
+// Local play can paint the final shell before the sync response is recorded.
+// Wait inside the screenshot bracket, once per match. A later receipt cannot
+// certify an already delivered frame, even if its pixels stay identical.
+export function verifiedFinishReader(mode, verifiedFinishes, visibleFinish) {
+  const waited = new Set();
+  return async page => {
+    const id = await visibleFinish(page);
+    if (!gameId(id)) return null;
+    if (verifiedFinishes.has(id)) return id;
+    if (mode === 'multiplayer' || waited.has(id)) return null;
+    waited.add(id);
+    const deadline = performance.now() + 600;
+    while (!verifiedFinishes.has(id)) {
+      const remaining = deadline - performance.now();
+      if (remaining <= 0) return null;
+      await delay(Math.min(20, remaining));
+    }
+    return await visibleFinish(page) === id ? id : null;
+  };
+}
+
 async function run({browser, origin, setup, game, record, evidence, checkpoint, resumed, native}) {
   const {width, height, mobile, seats, allowed, wait_for_turn} = setup;
   const sessions = new Map();
@@ -497,7 +518,7 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
     return code ? [...observedMatches].find(([, match]) => match.code === code)?.[0] : null;
   }
 
-  async function settledMatch(page) {
+  const verifiedFinish = verifiedFinishReader(setup.mode, verifiedFinishes, async page => {
     const shell = page.getByTestId('finished-match');
     // Remember support across captures and seats. A replay suppresses the
     // count on current bundles and must never enable the legacy fallback.
@@ -509,7 +530,11 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
     const board = await shell.getByTestId('game-stage').boundingBox();
     if (!board || board.x + board.width <= 0 || board.x >= width ||
         board.y + board.height <= 0 || board.y >= height) return null;
-    const id = await displayedMatch(page);
+    return displayedMatch(page);
+  });
+
+  async function settledMatch(page) {
+    const id = await verifiedFinish(page);
     const match = observedMatches.get(id);
     if (match?.status !== 'over' || !verifiedFinishes.has(id)) return null;
     return await page.evaluate(liveFinishedPosition, {moves: match.count, requirePaintedCount: hasPaintedCounts})

@@ -6,7 +6,9 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {chromium} from 'playwright';
 import {verifyCapturedFrames} from './blind-play-evidence.mjs';
-import {computerDifficultyTargets, liveFinishedPosition, observeSession, perform} from './blind-play-host.mjs';
+import {
+  computerDifficultyTargets, liveFinishedPosition, observeSession, perform, verifiedFinishReader,
+} from './blind-play-host.mjs';
 import {
   observePage, recheckTerminalObservation, recheckTurnObservation, recheckWalkthroughObservation,
   visibleFrame, visibleTurnReady, visibleWalkthroughEnd,
@@ -95,6 +97,36 @@ try {
   assert.equal(await finalPosition(true), false);
   await paint('9');
   assert.equal(await finalPosition(true), true);
+
+  // Model a sync that is only recorded after the first visible result read.
+  // Both samples of the first screenshot must already agree on the finish.
+  const finishes = new Set(['other-match']);
+  let reads = 0;
+  const readFinish = verifiedFinishReader('pass_and_play', finishes, async page => {
+    assert.equal(page, history);
+    if (++reads === 1) setImmediate(() => finishes.add('local-match'));
+    return 'local-match';
+  });
+  const localResult = await observePage(history, undefined, async () => ({
+    finishedMatch: await readFinish(history),
+  }));
+  assert(localResult.synchronized);
+  assert.equal(localResult.milestones.finishedMatch, 'local-match');
+  assert.equal(reads, 3, 'Reconfirm the visible match after waiting, then sample again after capture');
+
+  const missing = verifiedFinishReader('computer', finishes, () => 'missing-match');
+  assert.equal(await missing(history), null, 'Another result cannot certify this board');
+  setImmediate(() => finishes.add('missing-match'));
+  assert.equal(await missing(history), null, 'The next sample must not start another wait');
+  const online = verifiedFinishReader('multiplayer', finishes, () => 'online-match');
+  setImmediate(() => finishes.add('online-match'));
+  assert.equal(await online(history), null, 'Multiplayer must not wait for local sync');
+  const changed = verifiedFinishReader('pass_and_play', finishes, () => {
+    if (finishes.has('departed-match')) return 'other-match';
+    setImmediate(() => finishes.add('departed-match'));
+    return 'departed-match';
+  });
+  assert.equal(await changed(history), null, 'A different visible match invalidates the wait');
   await history.context().close();
 
   const first = await reviewerPage('Act as seat one');
