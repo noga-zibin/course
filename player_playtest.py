@@ -300,6 +300,41 @@ class _OpeningCapture:
         return result
 
 
+class _ToolReceipts:
+    """One serial stream per reviewer, separate from the reviewer-visible tools."""
+
+    def __init__(self, controls, record):
+        self.controls = controls
+        self.record = record
+        self.calls = 0
+        self.pending = None
+
+    def emit(self, kind, stamp, **fields):
+        try:
+            self.record({"kind": kind, "monotonic_ns": stamp, "actions_dispatched": self.controls.actions,
+                         "observations": self.controls.observations, **fields})
+        except Exception:
+            raise PlaytestError("Private tool evidence could not be recorded.") from None
+
+    def admit(self, tool, stamp):
+        if self.pending is not None:
+            raise PlaytestError("Missing tool reply receipt.")
+        self.calls += 1
+        index = self.pending = self.calls
+        self.emit("admitted", stamp, call=index, tool=tool)
+
+        def complete(outcome, flushed_ns, image_sha256):
+            if self.pending != index:
+                raise PlaytestError("Unexpected tool reply receipt.")
+            self.emit("flushed", flushed_ns, call=index, outcome=outcome, image_sha256=image_sha256)
+            self.pending = None
+
+        return complete
+
+    def finish(self, returned):
+        self.emit("final", time.monotonic_ns(), calls=self.calls, pending=self.pending, returned=returned)
+
+
 @dataclass(frozen=True)
 class PlayerReview:
     mode: str
@@ -311,8 +346,18 @@ class PlayerReview:
 def review_lane(codex_user, browser, *, mode, players, instructions, allow_seat_switch=False,
                 wait_for_turn=False, long_same_device=False, record_action_usage=None,
                 long_fixed_online_role: str | None = None, long_fixed_online_seat: int | None = None,
-                record_opening=None):
+                record_opening=None, record_tool_event=None):
     """Assess one lane. The host independently verifies completed real play.
+
+    Optional record_tool_event(event) receives private metadata for each
+    item/tool/call. Pair admitted and flushed by one-based call number.
+    A denied RPC has tool=None. Compare cumulative counters to distinguish
+    a local refusal from an error after dispatch. Only an image flush binds
+    a local observation to its image digest. Flush confirms a full pipe
+    write, not model consumption, host acceptance or a safe pause.
+    The final row covers run_codex exit before assessment validation.
+    A pending call, recorder failure or missing final row leaves incomplete
+    evidence. The caller must bind each stream to its own run and seat.
 
     A trusted first-segment operator may supply record_opening(event) for a
     long fixed-seat wait review. Both reads then require opening, normally
@@ -349,9 +394,13 @@ def review_lane(codex_user, browser, *, mode, players, instructions, allow_seat_
             raise ValueError("Opening evidence requires a private callback and a long fixed online wait review.")
         capture = _OpeningCapture(controls, record_opening)
     interface = capture or controls
+    if record_tool_event is not None and not callable(record_tool_event):
+        raise ValueError("Tool evidence requires a private callback.")
+    receipts = _ToolReceipts(controls, record_tool_event) if record_tool_event is not None else None
     extended = long_same_device or fixed_online is not None
     schema = extended_report(controls.action_limit) if extended else REPORT
     validator = Draft202012Validator(schema) if extended else REPORT_VALIDATOR
+    returned = False
     try:
         text = run_codex(
             codex_user, instructions, json.dumps({"mode": mode, "players": players}),
@@ -360,14 +409,20 @@ def review_lane(codex_user, browser, *, mode, players, instructions, allow_seat_
             long_same_device_review=long_same_device, long_fixed_online_role=long_fixed_online_role,
             long_fixed_online_seat=long_fixed_online_seat,
             long_fixed_online_wait=fixed_online is not None and wait_for_turn,
+            **({"on_tool_call": receipts.admit} if receipts is not None else {}),
         )
+        returned = True
     finally:
-        if record_action_usage is not None:
-            record_action_usage({
-                "review_action_limit": controls.action_limit,
-                "actions_dispatched": controls.actions,
-                "action_limit_reached": controls.action_limit_reached,
-            })
+        try:
+            if receipts is not None:
+                receipts.finish(returned)
+        finally:
+            if record_action_usage is not None:
+                record_action_usage({
+                    "review_action_limit": controls.action_limit,
+                    "actions_dispatched": controls.actions,
+                    "action_limit_reached": controls.action_limit_reached,
+                })
     try:
         assessment = json.loads(text)
     except (TypeError, ValueError) as exc:

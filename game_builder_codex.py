@@ -5,6 +5,7 @@ import base64
 from collections.abc import Callable
 import contextlib
 from dataclasses import dataclass, field
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -126,6 +127,9 @@ class Session:
     """Read only the JSON-RPC events needed for an ephemeral authoring thread."""
 
     security_review = False
+    # The host returns one completion callback per call. Never pass RPC IDs,
+    # arguments, unregistered names or reply bodies across this boundary.
+    on_tool_call: Callable[[str | None, int], Callable[[str, int, str | None], None]] | None = None
 
     def __init__(self, process):
         self.process = process
@@ -175,11 +179,54 @@ class Session:
                 if "error" in event:
                     raise CodexError("The game builder could not start its Codex session.")
                 return event["result"]
+            complete = self._admit_tool(event)
             if "id" in event and "method" in event:
-                self.deny(event)
+                self.deny(event, complete)
 
-    def deny(self, event):
-        self.send({"id": event["id"], "error": {"code": -32601, "message": "Unavailable in the game builder."}})
+    def _admit_tool(self, event, thread_id=None):
+        if self.on_tool_call is None or event.get("method") != "item/tool/call":
+            return None
+        # Open a pending receipt even if dispatch will fail parsing the request.
+        params = event.get("params")
+        name = params.get("tool") if isinstance(params, dict) else None
+        current = thread_id is not None and isinstance(params, dict) and params.get("threadId") == thread_id
+        offered = current and isinstance(name, str) and name in self.allowed_tools
+        complete = self.on_tool_call(name if offered else None, time.monotonic_ns())
+        if type(event.get("id")) not in (int, str) or not callable(complete):
+            raise CodexFrameError("Incomplete tool request or receipt callback.")
+        if (thread_id is not None and not isinstance(params, dict)
+                or current and not isinstance(name, str) or offered and "arguments" not in params):
+            raise CodexFrameError("Malformed tool request.")
+        return complete
+
+    def deny(self, event, complete=None):
+        reply = {"id": event["id"], "error": {"code": -32601, "message": "Unavailable in the game builder."}}
+        if complete is not None:
+            self.send(reply, on_flushed=lambda stamp: complete("denied", stamp, None))
+        else:
+            self.send(reply)
+
+    def send_tool_reply(self, reply, content, complete):
+        image = content if isinstance(content, ToolImage) else None
+        if complete is None:
+            if image is not None and image.on_flushed is not None:
+                self.send(reply, on_flushed=image.on_flushed)
+            else:
+                self.send(reply)
+            return
+
+        outcome = "text" if reply["result"]["success"] else "error"
+        digest = None
+        if image is not None:
+            outcome = "image"
+            digest = sha256(base64.b64decode(image.url.partition(",")[2], validate=True)).hexdigest()
+
+        def flushed(stamp):
+            complete(outcome, stamp, digest)
+            if image is not None and image.on_flushed is not None:
+                image.on_flushed(stamp)
+
+        self.send(reply, on_flushed=flushed)
 
     def initialize(self):
         self.request(1, "initialize", {
@@ -192,8 +239,10 @@ class Session:
             web_search=False, effort="medium", advance=None, inputs=(), login=None, timeout_seconds=None,
             security_review=False, creation_deadline=None, renew_creation=None, initial_effort=None,
             long_same_device_review=False, long_fixed_online_role: str | None = None,
-            long_fixed_online_seat: int | None = None, long_fixed_online_wait: bool = False):
+            long_fixed_online_seat: int | None = None, long_fixed_online_wait: bool = False,
+            on_tool_call=None):
         self.security_review = security_review
+        self.on_tool_call = on_tool_call
         tools = list(tools)
         self.allowed_tools = {tool["name"] for tool in tools}
         long_fixed_online = long_fixed_online_role is not None or long_fixed_online_seat is not None
@@ -294,18 +343,20 @@ class Session:
                 continue
             if method is None and event.get("id") == request_id and "error" in event:
                 raise CodexError("Codex could not start the build turn. Try again in this chat.")
-            if method == "item/tool/call" and call_tool and params.get("threadId") == thread_id:
+            if method == "item/tool/call":
+                complete = self._admit_tool(event, thread_id if call_tool else None)
+                if not call_tool or params.get("threadId") != thread_id:
+                    if "id" in event:
+                        self.deny(event, complete)
+                    continue
                 if params["tool"] not in self.allowed_tools:
-                    self.deny(event)
+                    self.deny(event, complete)
                     continue
                 content = call_tool(params["tool"], params["arguments"])
                 success = not isinstance(content, dict) or "error" not in content
                 reply = {"id": event["id"], "result": {"success": success,
                          "contentItems": content_items(content)}}
-                if isinstance(content, ToolImage) and content.on_flushed is not None:
-                    self.send(reply, on_flushed=content.on_flushed)
-                else:
-                    self.send(reply)
+                self.send_tool_reply(reply, content, complete)
                 generation_deadline = min(turn_deadline, time.monotonic() + 360)
                 deadline = min(generation_deadline, time.monotonic() + IDLE_SECONDS)
             elif method and "id" in event:

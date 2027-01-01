@@ -379,7 +379,7 @@ def test_opening_never_confirms_an_unflushed_or_failed_read(monkeypatch, failure
 def test_opening_transport_confirms_each_full_flush_before_next_rpc(monkeypatch, failure_at, failure):
     from game_platform import game_builder_codex as transport
 
-    events, usage, flushed = [], {}, []
+    events, usage, flushed, receipts = [], {}, [], []
     clock = 0
 
     class Pipe:
@@ -424,6 +424,7 @@ def test_opening_transport_confirms_each_full_flush_before_next_rpc(monkeypatch,
 
         session = transport.Session.__new__(transport.Session)
         session.process = SimpleNamespace(stdin=Pipe())
+        session.on_tool_call = options["on_tool_call"]
         session.allowed_tools = {tool["name"] for tool in options["tools"]}
         session.read = read
         return session.run_turn("t", 3, prompt, None, "medium", options["call_tool"], False,
@@ -432,7 +433,12 @@ def test_opening_transport_confirms_each_full_flush_before_next_rpc(monkeypatch,
     monkeypatch.setattr(transport.time, "monotonic_ns", lambda: clock)
     monkeypatch.setattr(player_playtest, "run_codex", run)
     with pytest.raises(transport.CodexSessionLost):
-        opening_review(lambda _: observation(seat=2), events.append, usage)
+        opening_review(lambda _: observation(seat=2), events.append, usage, record_tool_event=receipts.append)
+    assert receipts[-1]["kind"] == "final" and not receipts[-1]["returned"]
+    assert receipts[-1]["pending"] == (failure_at - 9 if failure else None)
+    assert [row["monotonic_ns"] for row in receipts if row["kind"] == "flushed"] == [
+        21, 32, 43, 54,
+    ][:len(flushed) - 1]
     assert usage["review_action_limit"] == 1600
     assert usage["actions_dispatched"] == (1 if failure_at == 10 else 4)
     if failure_at == 10:
@@ -446,6 +452,140 @@ def test_opening_transport_confirms_each_full_flush_before_next_rpc(monkeypatch,
         assert flushed == [3, 10, 11, 12]
     else:
         assert events[1]["monotonic_ns"] == 54
+
+
+def test_private_tool_receipts_pair_all_replies_without_changing_frames(monkeypatch):
+    from game_platform import game_builder_codex as transport
+
+    class Pipe:
+        def __init__(self):
+            self.frames = []
+
+        def write(self, frame):
+            self.frames.append(frame)
+            return len(frame)
+
+        def flush(self):
+            pass
+
+    def run(user, instructions, prompt, **options):
+        calls = [
+            ("private-unregistered", {}), ("tap", {"x": 1, "y": 2}), ("observe", {}),
+            ("tap", {"x": 2, "y": 1}), ("key", {"key": "Enter"}),
+        ]
+        events = iter([
+            *[{"method": "item/tool/call", "id": f"private-{index}",
+               "params": {"threadId": "private-thread", "tool": tool, "arguments": args}}
+              for index, (tool, args) in enumerate(calls)],
+            {"method": "item/completed", "params": {"item": {"type": "agentMessage", "text": json.dumps(report())}}},
+            {"method": "turn/completed", "params": {"turn": {"status": "completed"}}},
+        ])
+        session = transport.Session.__new__(transport.Session)
+        session.process = SimpleNamespace(stdin=pipe)
+        session.read = lambda deadline: next(events)
+        session.request = lambda *_: {
+            "thread": {"id": "private-thread"}, "model": transport.MODEL, "approvalPolicy": "never",
+            "sandbox": {"type": "readOnly"}, "runtimeWorkspaceRoots": [],
+        }
+        return session.run(instructions, prompt, **options)
+
+    def browser(command):
+        return observation() if command["action"] == "observe" else {"ok": command["action"] == "key"}
+
+    monkeypatch.setattr(player_playtest, "run_codex", run)
+    rows = []
+    messages = []
+    for recorder in (None, rows.append):
+        pipe = Pipe()
+        result = player_playtest.review_lane("test", browser, mode="multiplayer", players=3,
+                                             instructions="Private", record_tool_event=recorder)
+        assert result.observations == 1
+        messages.append(pipe.frames)
+    assert messages[0] == messages[1]
+    assert [row["kind"] for row in rows] == ["admitted", "flushed"] * 5 + ["final"]
+    assert [row["call"] for row in rows[:-1]] == [i for i in range(1, 6) for _ in range(2)]
+    assert [row["tool"] for row in rows[:-1:2]] == [None, "tap", "observe", "tap", "key"]
+    assert [(row["outcome"], row["actions_dispatched"], row["observations"]) for row in rows[1::2]] == [
+        ("denied", 0, 0), ("error", 0, 0), ("image", 1, 1), ("error", 2, 1), ("text", 3, 1),
+    ]
+    assert rows[5]["image_sha256"] == sha256(b"\xff\xd8\xffframe").hexdigest()
+    assert rows[-1]["returned"] and rows[-1]["pending"] is None and rows[-1]["calls"] == 5
+    assert all(value is None or type(value) in (bool, int) or value in {
+        "admitted", "flushed", "final", "tap", "observe", "key", "denied", "error", "image", "text",
+        rows[5]["image_sha256"],
+    } for row in rows for value in row.values())
+
+
+@pytest.mark.parametrize("params,failure,actions,observations", [
+    ({"threadId": "t", "tool": "unavailable", "arguments": {}}, "interrupt", 0, 0),
+    ({"threadId": "t", "tool": "tap", "arguments": {}}, "interrupt", 0, 0),
+    ({"threadId": "t", "tool": "observe", "arguments": {}}, "interrupt", 1, 1),
+    ({"threadId": "t", "tool": "observe", "arguments": {}}, "recorder", 1, 1),
+    ([], "malformed", 0, 0),
+    ({"threadId": "t", "arguments": {}}, "malformed", 0, 0),
+    ({"threadId": "t", "tool": []}, "malformed", 0, 0),
+    ({"threadId": "t", "tool": "observe"}, "malformed", 0, 0),
+])
+def test_unconfirmed_tool_reply_remains_pending(monkeypatch, params, failure, actions, observations):
+    from game_platform import game_builder_codex as transport
+
+    rows, usage = [], {}
+
+    def record(row):
+        if failure == "recorder" and row["kind"] == "flushed":
+            raise ValueError("private diagnostic")
+        rows.append(row)
+
+    class Pipe:
+        def write(self, frame):
+            self.identifier = json.loads(frame)["id"]
+            return len(frame)
+
+        def flush(self):
+            if self.identifier == 10 and failure == "interrupt":
+                raise KeyboardInterrupt
+
+    def run(user, instructions, prompt, **options):
+        session = transport.Session.__new__(transport.Session)
+        session.process = SimpleNamespace(stdin=Pipe())
+        session.on_tool_call = options["on_tool_call"]
+        session.allowed_tools = {item["name"] for item in options["tools"]}
+        messages = iter([{"method": "item/tool/call", "id": 10, "params": params}])
+        session.read = lambda _: next(messages)
+        return session.run_turn("t", 3, prompt, None, "medium", options["call_tool"], False,
+                                transport.time.monotonic() + 900)
+
+    monkeypatch.setattr(player_playtest, "run_codex", run)
+    expected = {"interrupt": KeyboardInterrupt, "malformed": transport.CodexFrameError,
+                "recorder": player_playtest.PlaytestError}
+    with pytest.raises(expected[failure]) as error:
+        player_playtest.review_lane("test", lambda _: observation(), mode="computer", players=3,
+                                    instructions="Private", record_tool_event=record,
+                                    record_action_usage=usage.update)
+    assert "private diagnostic" not in str(error.value)
+    assert [row["kind"] for row in rows] == ["admitted", "final"]
+    assert rows[-1]["pending"] == rows[0]["call"] == 1 and not rows[-1]["returned"]
+    assert rows[-1]["actions_dispatched"] == usage["actions_dispatched"] == actions
+    assert rows[-1]["observations"] == observations
+
+
+@pytest.mark.parametrize("identity", [{}, {"id": True}, {"id": None}, {"id": {}}, {"id": []}, {"id": 1.5}])
+def test_malformed_rpc_id_records_admission_before_rejecting_dispatch(identity, monkeypatch):
+    from game_platform import game_builder_codex as transport
+
+    session = transport.Session.__new__(transport.Session)
+    session.allowed_tools = {"observe"}
+    rows = []
+    controls = player_playtest.PlayerControls(lambda _: pytest.fail("Dispatched malformed RPC"), "computer")
+    session.on_tool_call = player_playtest._ToolReceipts(controls, rows.append).admit
+    request = {**identity, "method": "item/tool/call",
+               "params": {"threadId": "t", "tool": "observe", "arguments": {}}}
+    monkeypatch.setattr(session, "read", lambda _: request)
+    monkeypatch.setattr(session, "send", lambda event: None)
+    with pytest.raises(transport.CodexFrameError):
+        session.run_turn("t", 3, "prompt", None, "medium", controls.call, False, transport.time.monotonic() + 900)
+    assert [row["kind"] for row in rows] == ["admitted"]
+    assert controls.actions == 0
 
 
 @pytest.mark.parametrize("assignment", [(2, 3), (1, 4)])
