@@ -1,4 +1,4 @@
-import {confirmPassAndPlay,expectPaintedMarks,showFully,selectDrawerItem,currentMatchId,ensureMatchMenuOpen,ensureMatchDetailsOpen,ensureMatchDetailsClosed,createGame,createUser,loginAs,uniqueName,chooseComputerDifficulty} from './helpers';
+import {confirmPassAndPlay,expectPaintedMarks,expectRewardBadge,showFully,selectDrawerItem,currentMatchId,ensureMatchMenuOpen,ensureMatchDetailsOpen,ensureMatchDetailsClosed,createGame,createUser,loginAs,uniqueName,chooseComputerDifficulty} from './helpers';
 import {test,expect,type APIRequestContext,type Locator,type Page} from '@playwright/test';
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 
@@ -213,7 +213,12 @@ test('list Leave previews settlement before confirmation and finished Delete pre
   await row.getByRole('button',{name:'Leave',exact:true}).click();
   const secondPreview=page.waitForResponse(response=>new URL(response.url()).pathname===`/matches/${match.id}/maybeLeave`&&response.request().method()==='POST');
   await page.getByRole('button',{name:'Preview leaving',exact:true}).click();const previewResponse=await secondPreview;expect(previewResponse.ok()).toBeTruthy();const preview=await previewResponse.json();
-  await page.getByRole('button',{name:'Confirm leaving',exact:true}).click();await expect(row.getByRole('button',{name:'Delete',exact:true})).toBeVisible();await expect(row.getByRole('button',{name:'Leave',exact:true})).toHaveCount(0);
+  expect(preview.pending_leave_payout).toBe(1);
+  await page.getByRole('button',{name:'Confirm leaving',exact:true}).click().then(()=>expectRewardBadge(page,'+1 token'));
+  await expect(row.getByRole('button',{name:'Delete',exact:true})).toBeVisible();
+  await expect(row.getByRole('button',{name:'Leave',exact:true})).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('leave-reward.png')});
+  await expect(page.getByTestId('token-reward')).toHaveCount(0);
   await frameCard(row);
   await expect(select).toBeEnabled();
   await page.screenshot({path:info.outputPath('left-match.png')});

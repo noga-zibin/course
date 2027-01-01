@@ -4,6 +4,18 @@ import path from 'node:path';
 import {expect,test,type APIRequestContext,type Locator,type Page} from '@playwright/test';
 import type {MatchDisplay} from '../src/game/matchBoardLayout';
 
+// React Native drives the reward pop in JS. A visible label can still be
+// translucent or scaled when the gallery takes its first screenshot.
+export async function expectRewardBadge(page:Page,label:string) {
+  const reward=page.getByTestId('token-reward');
+  await expect(reward).toHaveText(label);
+  await expect(reward).toBeInViewport({ratio:1});
+  await expect.poll(()=>reward.evaluate(el=>{
+    const style=getComputedStyle(el.parentElement!);
+    return style.opacity==='1' && (style.transform==='none' || new DOMMatrixReadOnly(style.transform).isIdentity);
+  })).toBe(true);
+}
+
 // Check the card itself as well as its board. A missing card has no image
 // to check, and the text fallback can leave the rest of the layout intact.
 export async function expectCompactPuzzle(page:Page,arrow:'→'|'←',position:'overview'|'scrolled') {
