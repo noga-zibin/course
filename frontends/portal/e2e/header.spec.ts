@@ -535,6 +535,9 @@ for(const locale of ['en','ar'])test(`menu header keeps controls readable with l
   const title=locale==='ar'?'لقاء الأصدقاء':'Friends meetup';
   const body=messages['notify.turn'].replace('{name}',messages['notify.opponent']).replace('{game}',title);
   const inbox=notificationPage(150,{title,body});
+  const timestamp=await page.evaluate(({stamp,locale})=>
+    new Date(stamp).toLocaleDateString(locale,{month:'short',day:'numeric',year:'numeric'}),
+    {stamp:inbox.items[0].created_at,locale});
   await page.route('**/users/me/notifications?*',route=>route.fulfill({json:inbox}));
   const pass=page.getByRole('button',{name:'Pass and play',exact:true});
   await page.goto('/portal#local').then(()=>pass.waitFor());
@@ -564,7 +567,7 @@ for(const locale of ['en','ar'])test(`menu header keeps controls readable with l
     await expect(page.getByRole('heading',{name:translated('Notifications',locale),exact:true})).toBeVisible();
     await refreshed;
     const action=translated('Open match',locale);
-    const alerts=page.getByRole('button',{name:title+'. '+body+' '+action,exact:true});
+    const alerts=page.getByRole('button',{name:title+'. '+body+' '+timestamp+' '+action,exact:true});
     await expect(alerts.first().getByText(action,{exact:true})).toBeVisible();
     await expect(alerts.first()).toBeInViewport({ratio:1});
     await expect(alerts.nth(1)).toBeInViewport({ratio:1});
