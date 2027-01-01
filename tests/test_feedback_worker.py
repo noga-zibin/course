@@ -1731,3 +1731,41 @@ def test_website_verification_uses_platform_session(worker, tmp_path, monkeypatc
     assert "Skip TestFlight" in prompt and "two hours" in prompt
     assert "Never use closed with a commit" in prompt
     assert prompt.count(worker.CLOSURE_ASSESSMENT_INSTRUCTIONS) == int(trusted)
+
+
+@pytest.mark.parametrize(("effect", "after", "track", "accepted"), [
+    ("build_or_verification_only", "Visible", True, False),
+    ("unconfirmed", "Visible", True, False),
+    ("player_behavior", " hidden ", True, False),
+    ("player_behavior", "Visible", True, True),
+    ("build_or_verification_only", "", False, True),
+])
+def test_trusted_verification_rechecks_inherited_revision(worker, tmp_path, monkeypatch, effect, after, track, accepted):
+    repo = tmp_path / "course"
+    repo.mkdir()
+    monkeypatch.setattr(worker.agent, "checkout", lambda *_: nullcontext(repo))
+    api = Mock(local_origin="http://localhost")
+    api.request.return_value = {"token": "token"}
+    job = {"source": "audit", "run": "job", "error": None}
+    row = {"id": "a" * 32, "status": "handling", "updated_at": "v1", "reporter_user_id": "user",
+           "feedback_state": "pending_verification", "commit": "a" * 40}
+    policy = {"preauthorized": True, "authorization_pending": False, "authorization_declined": False}
+    response = worker.disposition("Check the visible result.", state="pending_verification" if track else "pending",
+                                  next_steps="Repeat the operation.", revision_effect=effect,
+                                  player_result_before="Hidden" if track else "", player_result_after=after)
+    if track:
+        response.update(commit=row["commit"], scope="routine")
+    invoke = Mock(return_value=response)
+    monkeypatch.setattr(worker.agent, "invoke", invoke)
+    verify = Mock()
+    monkeypatch.setattr(worker, "verify_publication", verify)
+    if accepted:
+        result = worker.trusted_turn(tmp_path, {}, job, row, {}, api, policy)
+        assert ("After the revision" in result["investigation"]) == track
+        assert not {"revision_effect", "player_result_before", "player_result_after"} & result.keys()
+        verify.assert_called_once()
+    else:
+        with pytest.raises(worker.ReviewResultError, match=worker.REVISION_EFFECT_ERROR):
+            worker.trusted_turn(tmp_path, {}, job, row, {}, api, policy)
+        verify.assert_not_called()
+    assert invoke.call_args.args[2] is worker.agent.TRUSTED_VERIFICATION_REPORT

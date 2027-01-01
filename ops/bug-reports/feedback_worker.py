@@ -252,6 +252,7 @@ CLOSURE_ASSESSMENT_ERROR = "Closure requires assessed changes"
 CLOSURE_ASSESSMENT_INSTRUCTIONS = agent.agent_text("feedback/closure")
 PUBLISHED_CLOSURE_ERROR = "A published fix requires live verification before closure"
 REPORTER_MESSAGE_ERROR = "Reporter message is required"
+REVISION_EFFECT_ERROR = "Tracked verification requires a behavior change"
 GAME_EFFECT_ERROR = "Game verification requires a player behavior change"
 INVESTIGATION_LIMIT = 11000
 IMPLEMENTATION_COMMIT_ERROR = "Unexpected implementation commit"
@@ -690,6 +691,12 @@ def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, imag
             "In investigation, record the evidence examined, the checks actually performed and "
             "any limits. In rationale, explain why that evidence supports the selected state."
         )
+    elif job["error"] == f"review: ReviewResultError: {REVISION_EFFECT_ERROR}":
+        prompt += (
+            " The previous review retained a revision without distinct results for the "
+            "reported operation. Recheck its diff. If it only enables verification, record "
+            "it in the investigation and clear commit unless you identify the actual fix."
+        )
     elif job["error"] == f"review: ReviewResultError: {GAME_EFFECT_ERROR}":
         prompt += (
             " The previous proposal result lacked distinct player results before and after the fix "
@@ -716,6 +723,18 @@ def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, imag
                             security_review=security_review)
     if allow_delegation and not security_review:
         contract = agent.TRUSTED_REPORT
+        if row.get("feedback_state") == "pending_verification":
+            contract = agent.TRUSTED_VERIFICATION_REPORT
+            prompt += (
+                " Inspect the diff of the revision you propose to track. Set revision_effect "
+                "to player_behavior only when that diff changes the reported operation. "
+                "Give distinct player_result_before and player_result_after for the same "
+                "action, holding any separately published content constant. The worker appends "
+                "these to the investigation. Separate expected results from observed checks. "
+                "For build_or_verification_only or unconfirmed, clear commit and use pending "
+                "with a reporter explanation if internal work remains. Use not_applicable "
+                "when no revision applies. Leave both results empty without a commit."
+            )
         if job["source"] == "followup" and not job["error"]:
             prompt += "\n\n" + CLOSURE_ASSESSMENT_INSTRUCTIONS
     path = repo.parent / "public-analysis.txt"
@@ -819,6 +838,22 @@ def disposition(message, *, state="closed", next_steps="", **details):
                 commit="", reproduced=False, **details)
 
 
+def record_revision_effect(result, effect, *, game=False):
+    before = result.pop("player_result_before", "").strip()
+    after = result.pop("player_result_after", "").strip()
+    if not result["commit"]:
+        return
+    if (effect != "player_behavior" or not before or not after
+            or before.casefold().split() == after.casefold().split()):
+        raise ReviewResultError(GAME_EFFECT_ERROR if game else REVISION_EFFECT_ERROR)
+    label = "Same published game before the revision" if game else "Before the revision"
+    comparison = f"\n\n{label} — {before}\nAfter the revision — {after}"
+    if not result["investigation"].endswith(comparison):
+        if len(result["investigation"]) + len(comparison) > INVESTIGATION_LIMIT:
+            raise ReviewResultError("Invalid result field investigation")
+        result["investigation"] += comparison
+
+
 def platform_review(state, config, job, row, api, policy, proposal, resume_game, *, delegated=False):
     # Never put the report, reporter identity, ledger, transcript or attachments
     # in this checkout. A reviewer only needs the small, independently validated file.
@@ -908,16 +943,11 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
                                   "authorization_pending": policy["authorization_pending"] and not automatic_approval})
         effect = result.pop("same_game_effect", None)
         retry_requested = result.pop("ready_for_build_retry", False) is True
-        before = result.pop("player_result_before", "").strip()
-        after = result.pop("player_result_after", "").strip()
-        if resume_game and result["commit"]:
-            if (effect != "player_behavior" or not before or not after
-                    or before.casefold().split() == after.casefold().split()):
-                raise ReviewResultError(GAME_EFFECT_ERROR)
-            comparison = f"\n\nSame published game before the revision — {before}\nAfter the revision — {after}"
-            if len(result["investigation"]) + len(comparison) > INVESTIGATION_LIMIT:
-                raise ReviewResultError("Invalid result field investigation")
-            result["investigation"] += comparison
+        if resume_game:
+            record_revision_effect(result, effect, game=True)
+        else:
+            result.pop("player_result_before", None)
+            result.pop("player_result_after", None)
         if resume_game and retry_requested and (result["state"] != "pending" or result["commit"]):
             raise ReviewResultError(GAME_EFFECT_ERROR)
         if delegated and result["state"] == "pending_owner":
@@ -1199,6 +1229,8 @@ def trusted_turn(state, config, job, row, evidence, api, policy):
         if result.get("game_id") or result["scope"] == "game_change":
             raise ReviewResultError("Game changes require the isolated handoff")
         verify_authority(result, policy)
+        if row.get("feedback_state") == "pending_verification":
+            record_revision_effect(result, result.pop("revision_effect", None))
         verify_publication(repo, result, api)
         return result
 
