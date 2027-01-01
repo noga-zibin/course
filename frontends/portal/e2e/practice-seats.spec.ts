@@ -384,6 +384,10 @@ test('game details show a shared player count and align play actions',async({pag
   Object.assign(table,{status:'over',end_reason:'finished',outcome:{kind:'win',winner_indices:[0]},
     turn_of_player_indices:null,move_count:1,last_move_player_index:0,
     state:{turn:1,winner:0,done:true,private_for:host.id}});
+  // Opening by ID replaces the URL with the public invite route. This
+  // finished table is readable by its host but no longer accepts new seats.
+  await page.route(url=>url.pathname===`/invites/${table.invite_code}`,route=>
+    route.fulfill({json:{token:table.invite_code,match:table,usable:false}}));
   await page.reload();
   await expect(page.getByTestId('finished-board-outcome')).toHaveText('You lost · Player 3 (Seat 1) won');
   await info.attach('shared-count-outcome.png',{body:await page.screenshot(),contentType:'image/png'});
