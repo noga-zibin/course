@@ -653,6 +653,46 @@ def random_selector(public):
             "return choices[Math.floor(ctx.random() * choices.length)];")
 
 
+def revision_cases(existing, generated):
+    """Keep the author's examples and add distinct assertions from the new rehearsal."""
+    if not isinstance(existing, list) or not all(isinstance(case, dict) for case in existing):
+        raise BuildError("Save unit_tests.cases as a list of example objects and rehearse again.")
+
+    def assertions(case):
+        return digest({k: v for k, v in case.items() if k not in ("name", "description", "images")})
+
+    cases = list(existing)
+    covered = {assertions(case) for case in cases}
+    if any(not isinstance(case.get("name"), str) for case in cases):
+        raise BuildError("Give every retained example a text name before regenerating materials.")
+    names = {case["name"] for case in cases}
+    for case in generated:
+        key = assertions(case)
+        if key in covered:
+            continue
+        name = case["name"]
+        suffix = 1
+        while name in names:
+            name = f"{case['name']} (rehearsal {suffix})"
+            suffix += 1
+        cases.append({**case, "name": name})
+        names.add(name)
+        covered.add(key)
+
+    # Match game_artifacts.validate_artifact without executing schemas in the authoring worker.
+    kinds = [case.get("kind") for case in cases]
+    excess = [f"{kind} ({kinds.count(kind)}/{limit})"
+              for kind, limit in (("initial", 2), ("intermediate", 4), ("terminal", 4))
+              if kinds.count(kind) > limit]
+    if len(cases) > 10:
+        excess.append(f"total ({len(cases)}/10)")
+    if excess:
+        raise BuildError("Rehearsal examples would exceed case limits for " + ", ".join(excess) +
+                         ". Draft unchanged. Save unit_tests with an explicit cases list, consolidating "
+                         "only redundant or obsolete examples, then rehearse and regenerate materials.")
+    return cases
+
+
 def translation_captions(draft):
     return list(dict.fromkeys(step["text"] for step in draft["walkthrough"]["steps"] if step.get("text")))
 
@@ -1444,6 +1484,12 @@ class BuildAgent:
                         raise BuildError(f"Unsupported package fields {sorted(unknown)[:5]}. No changes saved. "
                                          "Read the draft first. Helpers belong inside server_code or declarative_ui.")
                     updated = {**draft, **args["fields"]}
+                    # A schema-only edit keeps the latest examples, including any draft replacements.
+                    tests = args["fields"].get("unit_tests")
+                    if game_id and delegated and isinstance(tests, dict) and "cases" not in tests:
+                        previous = working_package().get("unit_tests")
+                        if isinstance(previous, dict) and "cases" in previous:
+                            updated["unit_tests"] = {**tests, "cases": previous["cases"]}
                     self.check_candidate_fields(updated)
                     replace_draft(updated)
                     if game_id:
@@ -1497,6 +1543,13 @@ class BuildAgent:
                     additions = self.draft_materials("complete", input_draft, rehearsal=rehearsal,
                                                      captions=args["captions"], cover_svg=args["cover_svg"],
                                                      action_paths=args.get("action_paths"))
+                    feedback = {}
+                    if game_id and delegated:
+                        retained = package["unit_tests"].get("cases", [])
+                        examples = additions["unit_tests"]
+                        examples["cases"] = revision_cases(retained, examples["cases"])
+                        feedback["example_cases"] = {"retained": len(retained),
+                                                     "added": len(examples["cases"]) - len(retained)}
                     snapshots = additions.pop("_review_scenes")
                     updated = {**draft, **additions}
                     self.check_candidate_fields(updated)
@@ -1510,7 +1563,7 @@ class BuildAgent:
                     team.frames = None
                     tested = None
                     draft = updated
-                    return {"saved": sorted(additions), "tutorial_strings": args["captions"],
+                    return {**feedback, "saved": sorted(additions), "tutorial_strings": args["captions"],
                             "client_strings": list(package["declarative_ui"].get("strings", {}).items())}
                 if name == "save_game_localizations":
                     package = working_package()

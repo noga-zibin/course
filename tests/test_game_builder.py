@@ -2406,13 +2406,18 @@ def test_only_host_delegation_can_skip_owner_decision_for_same_game(monkeypatch,
     assert observed == (["Square Game"] if delegated and not other else [])
 
 
-@pytest.mark.parametrize("delegated", [False, True])
-def test_revision_rehearses_merged_package_and_keeps_patch_minimal(monkeypatch, delegated):
+@pytest.mark.parametrize("delegated,edit", [(False, None), (True, None), (True, "schemas"), (True, "cases")])
+def test_revision_rehearses_merged_package_and_keeps_patch_minimal(monkeypatch, delegated, edit):
     agent = BuildAgent("builder", "http://127.0.0.1")
+    original = {"name": "Initial move", "kind": "initial", "move": {"x": 1}, "expected_error": "InvalidMove"}
+    revised = {**original, "move": {"x": 2}}
+    retained = revised if edit == "cases" else original
+    generated = [{"name": kind.title() + " move", "kind": kind, "move": {"x": 1}}
+                 for kind in ("initial", "intermediate", "terminal")]
     existing = {"name": "Example", "description": "Play Former Example.", "rules": "", "ui_instructions": "",
                 "alternative_names": ["Public Example", "Former Example Deluxe"],
                 "hidden_alternative_names": ("Former Example",),
-                "server_code": "before", "allowed_player_counts": [2], "unit_tests": {"cases": []},
+                "server_code": "before", "allowed_player_counts": [2], "unit_tests": {"cases": [original]},
                 "declarative_ui": {"strings": {}}, "walkthrough": {"steps": []}}
 
     def model_dump(*, exclude, exclude_none):
@@ -2424,13 +2429,14 @@ def test_revision_rehearses_merged_package_and_keeps_patch_minimal(monkeypatch, 
 
     def materials(operation, package, **options):
         assert package["server_code"] == "after"
-        assert package["unit_tests"] == existing["unit_tests"]
         if operation == "rehearse":
+            assert package["unit_tests"]["cases"] == [retained]
             assert package["allowed_player_counts"] == [2]
             return {"turns": [{"player": "first", "move": {}, "after": {"outcome": "win"}}],
                     "initial_view": {}, "caption_move_numbers": [1], "caption_evidence": [["finished"]]}
         assert delegated and operation == "complete" and package["declarative_ui"] == existing["declarative_ui"]
-        return {"_review_scenes": {}, "walkthrough": {"steps": [{"text": "revised"}]}}
+        return {"_review_scenes": {}, "walkthrough": {"steps": [{"text": "revised"}]},
+                "unit_tests": {**package["unit_tests"], "cases": generated}}
 
     def respond(_instructions, _prompt, **options):
         call = options["call_tool"]
@@ -2439,13 +2445,26 @@ def test_revision_rehearses_merged_package_and_keeps_patch_minimal(monkeypatch, 
         assert package["alternative_names"] == ["Public Example"]
         assert package["description"] == "Play Example."
         assert ("make_game_materials" in {t["name"] for t in options["tools"]}) == delegated
-        assert not call("save_game_draft", {"fields": {"server_code": "after"}})["published"]
+        fields = {"server_code": "after"}
+        if edit:
+            fields["unit_tests"] = {"move_schema": {"type": "object"}}
+            if edit == "cases":
+                assert not call("save_game_draft", {"fields": {"unit_tests": {"cases": [revised]}}})["published"]
+        assert not call("save_game_draft", {"fields": fields})["published"]
         assert call("rehearse_game_draft", {})["move_count"] == 1
         if delegated:
-            result = call("make_game_materials", {"captions": ["Start", "Finish"], "cover_svg": ""})
-            assert result["saved"] == ["walkthrough"]
+            args = {"captions": ["Start", "Finish"], "cover_svg": ""}
+            result = call("make_game_materials", args)
+            assert result["saved"] == ["unit_tests", "walkthrough"]
+            assert result["example_cases"] == {"retained": 1, "added": 3}
+            assert call("make_game_materials", args)["example_cases"] == {"retained": 4, "added": 0}
         changes = call("read_game_draft", {"fields": list(existing)})
-        assert set(changes) == ({"server_code", "walkthrough"} if delegated else {"server_code"})
+        assert set(changes) == ({"server_code", "walkthrough", "unit_tests"} if delegated else {"server_code"})
+        if delegated:
+            cases = changes["unit_tests"]["cases"]
+            assert cases == [retained, {**generated[0], "name": "Initial move (rehearsal 1)"}, *generated[1:]]
+            if edit:
+                assert changes["unit_tests"]["move_schema"] == fields["unit_tests"]["move_schema"]
         return json.dumps({"outcome": "clarification", "message": "Which option?"})
 
     monkeypatch.setattr(agent, "draft_materials", materials)
@@ -2454,6 +2473,25 @@ def test_revision_rehearses_merged_package_and_keeps_patch_minimal(monkeypatch, 
     agent.author(row, [{"role": "user", "text": "Revise the rules"}], platform,
                  lambda *a, **kw: None, lambda *a: pytest.fail("Unexpected publication"))
     assert existing["server_code"] == "before"
+    assert existing["unit_tests"]["cases"] == [original]
+
+
+@pytest.mark.parametrize("kind,limit", [("initial", 2), ("intermediate", 4), ("terminal", 4)])
+def test_revision_cases_keep_authored_details_and_reject_overflow(kind, limit):
+    existing = [{"name": str(i), "description": "Custom", "images": [{"caption": "Original"}],
+                 "kind": kind, "move": {"x": i}} for i in range(limit)]
+    sample = {"name": "Sample", "description": "Rehearsal", "kind": kind, "move": {"x": 0}}
+    assert game_builder.revision_cases(existing, [sample]) == existing
+    with pytest.raises(game_builder.BuildError, match=rf"{kind} .*Save unit_tests"):
+        game_builder.revision_cases(existing, [{**sample, "move": {"x": limit}}])
+    assert len(existing) == limit
+
+
+def test_revision_cases_enforce_total_limit_with_extra_examples():
+    existing = [{"name": str(i), "kind": "extra", "move": {"x": i}} for i in range(8)]
+    generated = [{"name": kind, "kind": kind} for kind in ("initial", "intermediate", "terminal")]
+    with pytest.raises(game_builder.BuildError, match="total .*11/10"):
+        game_builder.revision_cases(existing, generated)
 
 
 def test_later_trust_cannot_auto_approve_an_earlier_build_proposal():
