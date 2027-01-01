@@ -147,7 +147,7 @@ async function capture(page:Page,line:number,explicit:boolean){
   if(loginFading)await page.waitForFunction(()=>
     Array.from(document.querySelectorAll('[data-testid="login-method-panel"]'))
       .every(panel=>getComputedStyle(panel).opacity==='1'),undefined,{timeout:3000});
-  const shot=await page.evaluate(()=>{
+  const shot=await page.evaluate(sequence=>{
     const sites=new Set<string>(),visited=new Set<any>(),elements:string[]=[];
     const overflow:string[]=[];
     const controls=new Set<string>();
@@ -267,11 +267,14 @@ async function capture(page:Page,line:number,explicit:boolean){
         else el.setAttribute('style',prev);
       }
     }
+    // Playwright's installed clock can give successive reloads the same
+    // timeOrigin. Keep the first capture number on the actual document.
+    const documentId=(document as any).__bpDocumentId??=sequence;
     return {sites:[...sites].sort(),elements,graphics,overflow,labels:[...controls],text:document.body.innerText,width:innerWidth,height:innerHeight,y:scrollY,
-      documentStart:performance.timeOrigin};
-  }).catch(()=>null);
+      documentId};
+  },number).catch(()=>null);
   if(!shot||(!shot.text&&!shot.elements.length))return;
-  const {documentStart,...layout}=shot;
+  const {documentId,...layout}=shot;
   const signatureHash=createHash('sha256').update(JSON.stringify(layout));
   if(info.file.endsWith('compat.spec.ts')){
     for(const frame of page.frames().filter(frame=>frame.url()==='about:srcdoc')){
@@ -282,7 +285,7 @@ async function capture(page:Page,line:number,explicit:boolean){
   // Separate explicit screenshots can intentionally prove that different
   // inputs paint the same result, even across a document reload.
   const baseSignature=signatureHash.digest('hex');
-  const signature=explicit?`${baseSignature}:screenshot:${documentStart}:${line}`:baseSignature;
+  const signature=explicit?`${baseSignature}:screenshot:${documentId}:${line}`:baseSignature;
   const seen=captured.get(page)??new Set<string>();
   if(seen.has(signature))return;
 
