@@ -1,7 +1,7 @@
 // Deterministic real-browser capture boundaries for the trusted observation host.
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
-import {computerDifficultyTargets, observeSession, perform} from './blind-play-host.mjs';
+import {computerDifficultyTargets, liveFinishedPosition, observeSession, perform} from './blind-play-host.mjs';
 import {
   observePage, recheckTerminalObservation, recheckTurnObservation, recheckWalkthroughObservation,
   visibleFrame, visibleTurnReady, visibleWalkthroughEnd,
@@ -15,6 +15,35 @@ try {
     await page.setContent(`<p id="turn">Your turn</p><button aria-label="${label}">Act</button>`);
     return page;
   }
+
+  // A replay in a finished shell must not consume the one final-board
+  // milestone. The banner remains visible even one move before the end.
+  const history = await reviewerPage('Share match');
+  await history.setContent(`
+    <div data-testid="finished-match"><button>Share match</button><div data-testid="game-stage"></div></div>
+    <button data-testid="history-previous">Previous move</button>
+    <span data-testid="history-status">Move 8 of 9</span>
+    <button data-testid="history-end">Go to end</button>`);
+  const finalPosition = requirePaintedCount =>
+    history.evaluate(liveFinishedPosition, {moves: 9, requirePaintedCount});
+  assert.equal(await finalPosition(false), false);
+  assert.equal(await finalPosition(true), false);
+  await history.getByTestId('history-end').evaluate(node => node.remove());
+  await history.getByTestId('history-status').evaluate(node => { node.textContent = 'Move 9 of 9'; });
+  assert.equal(await finalPosition(false), false);
+  await history.getByTestId('history-status').evaluate(node => node.remove());
+  assert.equal(await finalPosition(false), true);
+  assert.equal(await finalPosition(true), false);
+  await history.getByTestId('history-previous').evaluate(node => node.remove());
+  assert.equal(await finalPosition(false), false);
+  const paint = count => history.getByTestId('game-stage').evaluate((node, value) => {
+    node.setAttribute('data-painted-move-count', value);
+  }, count);
+  await paint('8');
+  assert.equal(await finalPosition(true), false);
+  await paint('9');
+  assert.equal(await finalPosition(true), true);
+  await history.context().close();
 
   const first = await reviewerPage('Act as seat one');
   const second = await reviewerPage('Act as seat two');

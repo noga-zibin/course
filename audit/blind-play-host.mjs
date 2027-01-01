@@ -304,11 +304,26 @@ export async function observeSession(session, readMilestones) {
   return observePage(session.page, session.scrollPoint, readMilestones);
 }
 
+// Evaluated only in the outer Portal. The result banner and Share action
+// stay mounted while the player steps through earlier positions.
+export function liveFinishedPosition({moves, requirePaintedCount}) {
+  const stage = document.querySelector('[data-testid="finished-match"] [data-testid="game-stage"]');
+  if (!stage || !Number.isSafeInteger(moves) || moves < 1) return false;
+  const painted = stage.getAttribute('data-painted-move-count');
+  if (painted !== null) return painted === String(moves);
+  // Older Portal bundles predate painted counts. Require positive evidence
+  // of a live toolbar. A missing or focused toolbar cannot rule out replay.
+  return !requirePaintedCount && Boolean(document.querySelector('button[data-testid="history-previous"]:enabled')) &&
+    !document.querySelector('[data-testid="history-status"], [data-testid="history-end"], ' +
+      '[data-testid="history-next"], [data-testid^="history-"][aria-busy="true"]');
+}
+
 async function run({browser, origin, setup, game, record, evidence, checkpoint, resumed}) {
   const {width, height, mobile, seats, allowed, wait_for_turn} = setup;
   const sessions = new Map();
   const observedMatches = new Map();
   const verifiedFinishes = new Set();
+  let hasPaintedCounts = false;
   const savedMoves = new Set();
   const uiMilestones = new Set();
   const pending = new Set();
@@ -406,14 +421,21 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
 
   async function settledMatch(page) {
     const shell = page.getByTestId('finished-match');
-    // This action is mounted in the settled final-outcome row after Portal
-    // finishes presenting the last move, in both current and retained bundles.
+    // Remember support across captures and seats. A replay suppresses the
+    // count on current bundles and must never enable the legacy fallback.
+    if (!hasPaintedCounts && await page.locator('[data-testid="game-stage"][data-painted-move-count]').count() > 0) {
+      hasPaintedCounts = true;
+    }
     const finalActions = shell.getByRole('button', {name: 'Share match', exact: true});
     if (!await finalActions.first().isVisible()) return null;
     const board = await shell.getByTestId('game-stage').boundingBox();
     if (!board || board.x + board.width <= 0 || board.x >= width ||
         board.y + board.height <= 0 || board.y >= height) return null;
-    return displayedMatch(page);
+    const id = await displayedMatch(page);
+    const match = observedMatches.get(id);
+    if (match?.status !== 'over' || !verifiedFinishes.has(id)) return null;
+    return await page.evaluate(liveFinishedPosition, {moves: match.count, requirePaintedCount: hasPaintedCounts})
+      ? id : null;
   }
 
   async function saveObservation(observation, delivered = true) {
