@@ -257,6 +257,16 @@ GAME_EFFECT_ERROR = "Game verification requires a player behavior change"
 INVESTIGATION_LIMIT = 11000
 IMPLEMENTATION_COMMIT_ERROR = "Unexpected implementation commit"
 REVIEW_EXPLANATION_ERROR = "Missing investigation or rationale"
+REVISION_EFFECT_INSTRUCTIONS = (
+    " Inspect the diff of the revision you propose to track. Set {effect_field} "
+    "to player_behavior only when that diff changes the reported operation. "
+    "Give distinct player_result_before and player_result_after for the same "
+    "action, holding any separately published content constant. The worker appends "
+    "these to the investigation. Separate expected results from observed checks. "
+    "For build_or_verification_only or unconfirmed, clear commit and use pending "
+    "with a reporter explanation if internal work remains. Use not_applicable "
+    "when no revision applies. Leave both results empty without a commit."
+)
 BUILD_PREREQUISITE_TRACKING_INSTRUCTIONS = (
     "A source change that only restores the ability to Build or publish is a prerequisite. "
     "Record its revision and rollout check in the investigation. If no revision yet changes "
@@ -730,16 +740,7 @@ def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, imag
         contract = agent.TRUSTED_REPORT
         if requires_revision_effect(row):
             contract = agent.TRUSTED_VERIFICATION_REPORT
-            prompt += (
-                " Inspect the diff of the revision you propose to track. Set revision_effect "
-                "to player_behavior only when that diff changes the reported operation. "
-                "Give distinct player_result_before and player_result_after for the same "
-                "action, holding any separately published content constant. The worker appends "
-                "these to the investigation. Separate expected results from observed checks. "
-                "For build_or_verification_only or unconfirmed, clear commit and use pending "
-                "with a reporter explanation if internal work remains. Use not_applicable "
-                "when no revision applies. Leave both results empty without a commit."
-            )
+            prompt += REVISION_EFFECT_INSTRUCTIONS.format(effect_field="revision_effect")
         if job["source"] == "followup" and not job["error"]:
             prompt += "\n\n" + CLOSURE_ASSESSMENT_INSTRUCTIONS
     path = repo.parent / "public-analysis.txt"
@@ -906,7 +907,11 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
                        " this scope, explain the remaining work without requesting approval.")
             if not resume_game:
                 prompt += " Keep any published fix pending verification until its live checks pass."
-        if not resume_game:
+        # The proposal schema uses same_game_effect even for standalone platform fixes.
+        check_platform_effect = not resume_game and requires_revision_effect(row)
+        if check_platform_effect:
+            prompt += REVISION_EFFECT_INSTRUCTIONS.format(effect_field="same_game_effect")
+        elif not resume_game:
             prompt += " Set same_game_effect to not_applicable and leave both player_result fields empty."
         if resume_game:
             # Convey the handoff without exposing the report or the game plan.
@@ -948,8 +953,8 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
                                   "authorization_pending": policy["authorization_pending"] and not automatic_approval})
         effect = result.pop("same_game_effect", None)
         retry_requested = result.pop("ready_for_build_retry", False) is True
-        if resume_game:
-            record_revision_effect(result, effect, game=True)
+        if resume_game or check_platform_effect:
+            record_revision_effect(result, effect, game=resume_game)
         else:
             result.pop("player_result_before", None)
             result.pop("player_result_after", None)

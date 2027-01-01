@@ -951,6 +951,25 @@ def test_platform_reviewer_gets_only_bounded_file_and_no_session(worker, tmp_pat
     assert review(proposal)["retry_build"] is True
 
 
+@pytest.mark.parametrize("phase", ["pending_verification", "pending_owner"])
+def test_standalone_proposal_cannot_retain_tooling_revision(worker, tmp_path, monkeypatch, phase):
+    repo = tmp_path / "course"
+    repo.mkdir()
+    monkeypatch.setattr(worker.agent, "checkout", lambda *_: nullcontext(repo))
+    proposal = {"kind": "bug", "major": True, "summary": "Check the shared renderer."}
+    row = {"id": "a" * 32, "platform_proposal": proposal, "feedback_state": phase, "commit": "a" * 40}
+    policy = {"explicitly_authorized": True, "authorization_declined": False, "authorization_pending": False}
+    outcome = worker.disposition("Added diagnostics.", state="pending_verification",
+                                 next_steps="Check rendering.", same_game_effect="build_or_verification_only",
+                                 player_result_before="No trace", player_result_after="Trace recorded")
+    outcome.update(commit=row["commit"], scope="substantial")
+    turn = Mock(return_value=outcome)
+    monkeypatch.setattr(worker, "conversation_turn", turn)
+    with pytest.raises(worker.ReviewResultError, match=worker.REVISION_EFFECT_ERROR):
+        worker.platform_review(tmp_path, {}, {"source": "audit"}, row, Mock(), policy, proposal, False)
+    assert "Set same_game_effect to player_behavior" in turn.call_args.args[1]
+
+
 @pytest.mark.parametrize(("effect", "retry", "after", "accepted"), [
     ("build_or_verification_only", False, "Input accepted", False),
     ("unconfirmed", False, "Input accepted", False),
@@ -1080,7 +1099,8 @@ def test_automatic_proposal_tracks_only_confirmed_fix_when_reviewer_requests_mor
     monkeypatch.setattr(worker.agent, "checkout", lambda *_: nullcontext(repo))
     outcome = worker.disposition("Found an unrelated issue.", state="pending_owner",
                                  next_steps="Approve a separate renderer change.")
-    outcome.update(scope="substantial", commit=reported_commit)
+    outcome.update(scope="substantial", commit=reported_commit, same_game_effect="player_behavior",
+                   player_result_before="Content clipped", player_result_after="Content visible")
     monkeypatch.setattr(worker, "conversation_turn", Mock(return_value=outcome))
     verify = Mock()
     monkeypatch.setattr(worker, "verify_publication", verify)
@@ -1128,7 +1148,9 @@ def test_approved_platform_verification_keeps_runner_prerequisite_pending(
     monkeypatch.setattr(worker.agent, "checkout", lambda *_: nullcontext(repo))
     result = worker.disposition("The test runner is unavailable.", state="pending_owner",
                                 next_steps="Provision a disposable browser test runner.")
-    result.update(commit=reported_commit, scope="substantial", reproduced=True)
+    result.update(commit=reported_commit, scope="substantial", reproduced=True,
+                  same_game_effect="player_behavior", player_result_before="Input ignored",
+                  player_result_after="Input accepted")
     monkeypatch.setattr(worker, "conversation_turn", Mock(return_value=result))
     verify = Mock()
     monkeypatch.setattr(worker, "verify_publication", verify)
@@ -1136,8 +1158,8 @@ def test_approved_platform_verification_keeps_runner_prerequisite_pending(
            "authorization": {"decided_at": "2026-12-27T18:00:00Z"},
            "approval_requested_at": "2026-12-27T19:00:00Z",
            "commit": "a" * 40, "feedback_state": "pending_verification",
-           "changes_summary": "Added browser tests for exact points.",
-           "platform_proposal": {"kind": "feature", "major": True, "summary": "Add exact-point checks."}}
+           "changes_summary": "Fixed input handling.",
+           "platform_proposal": {"kind": "feature", "major": True, "summary": "Fix input handling."}}
     policy = {"explicitly_authorized": True, "authorization_declined": False, "authorization_pending": False,
               "preauthorized": False}
     monkeypatch.setattr(worker.review, "authorizations", Mock(return_value={}))
