@@ -1540,9 +1540,11 @@ test('a full legacy browser cache is evicted while saved games can still be play
       write.call(this,key,value);
     };
   });
+  const login=page.getByRole('dialog',{name:'Log in',exact:true});
+  const storageWarning=page.getByText(/Could not save downloaded data|Saved data needs attention/);
   await page.goto(`/portal#game=${created.id}`);
-  await expect(page.getByRole('dialog',{name:'Log in',exact:true})).toBeVisible();
-  await expect(page.getByText(/Could not save downloaded data|Saved data needs attention/)).toHaveCount(0);
+  await expect(login).toBeVisible();
+  await expect(storageWarning).toHaveCount(0);
   await expect.poll(()=>page.evaluate(()=>{
     const legacy=localStorage.getItem('game-platform.portal.v1.visitor');
     return legacy!==null&&!Object.hasOwn(JSON.parse(legacy).responses,'/old-unused-download');
@@ -1560,6 +1562,11 @@ test('a full legacy browser cache is evicted while saved games can still be play
   expect(preserved.legacy.unknownRecovery).toEqual({keep:true});
   expect(preserved.saved.responses['/games/preserved/versions/7']).toBeUndefined();
   expect(preserved.credentials).toBe('[]');expect(preserved.selection).toBe('visitor');expect(preserved.other).toBe('protected other account bytes');
+  // Login can paint before eviction finishes. Capture the recovered document
+  // explicitly so the reload cannot discard its cache recovery coverage.
+  await expect(login.getByRole('button',{name:'Play as guest',exact:true})).toBeInViewport({ratio:1});
+  await expect(storageWarning).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('legacy-quota-recovered-login.png')});
   const owner=await createUser(request,'Player 1');await loginAs(page,owner);
   const title=page.getByRole('heading',{name:created.name,exact:true});
   await page.reload().then(async()=>{
