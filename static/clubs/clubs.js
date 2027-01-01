@@ -32,6 +32,35 @@ const portal = '<a href="/portal" target="_blank" rel="noopener">Sign in or swit
 let account, club, tab = 'Home', admin, director, pending = false, sequence = 0, timer;
 let history = [], gameFilter = 'all';
 
+const setupKey = slug && new URLSearchParams(location.hash.slice(1)).get('setup');
+const proof = setupKey && new URLSearchParams(location.hash.slice(1)).get('proof');
+if (proof) window.history.replaceState(null,'',location.pathname+'#setup='+encodeURIComponent(setupKey));
+
+async function previewClub() {
+  const data=await api(endpoint+'/preview',{key:setupKey});
+  const p=data.profile;
+  const next=proof ? btn('Sign in and accept ownership','claim_club') : btn('Email me a sign-in link','request_access');
+  const explanation=proof ? 'Accept to sign in with the invited email on this device and become the club owner.' :
+    'We’ll send a private 15-minute sign-in link to the invited organizer. No forms or codes to fill in.';
+  app.innerHTML=`<section class="hero compact ${esc(p.color)}"><div><small class="kicker">Private preview · ${esc(slug)}</small>
+    <h1>${esc(p.name)}</h1><p>${esc(p.description)}</p></div></section>
+    <div class="grid">${card('Your club',hint(explanation)+actions(next)+
+      (proof ? btn('Send a fresh link','request_access','','quiet') : '')+
+      hint('After signing in, use Invite members to share a separate link. Keep your own link private.'))}
+    ${card('Ready to play',data.games.map(game=>line(game.name+' · '+game.sizes.join(' / ')+' players',game.rules)).join(''))}
+    ${card('Pinned note',hint(data.notice)+hint('You can change the note, games and club rules at any time.'))}</div>`;
+}
+
+async function acceptClub() {
+  const saved=JSON.parse(await storage.getItem(accountsKey)||'[]');
+  if (!Array.isArray(saved)) throw Error('Check your saved BuildPlay accounts.');
+  const auth=await api(endpoint+'/claim',{key:setupKey,token:proof});
+  const user={...auth,id:auth.user_id,linked:auth.linked_accounts};
+  await storage.setItem(accountsKey,JSON.stringify([...saved.filter(a=>a.id!==user.id),user]));
+  await storage.setItem(currentKey,user.id);
+  location.replace(location.pathname);
+}
+
 async function login() {
   const [id, saved] = await Promise.all([storage.getItem(currentKey), storage.getItem(accountsKey)]);
   const list = JSON.parse(saved || '[]');
@@ -238,6 +267,7 @@ function manage() {
 }
 
 async function refresh(quiet=false) {
+  if (setupKey) return;
   const current=++sequence;
   const active=await login();
   const changed=account?.id!==active?.id;
@@ -336,8 +366,18 @@ document.addEventListener('click',event=>{
   if (!b) return;
   const {action,id}=b.dataset;
   run(async()=>{
+    if (action==='request_access') {
+      await api(endpoint+'/request-access',{key:setupKey});
+      app.innerHTML=card('Check your inbox',hint('Open the sign-in email from admin@buildplay.fun within 15 minutes to accept your club.')+
+        btn('Send another link','request_access','','quiet'));
+      return;
+    }
+    if (action==='claim_club') {
+      if (navigator.locks) return navigator.locks.request('playroom-portal',acceptClub);
+      return acceptClub();
+    }
     if (action==='tab') {tab=id;app.innerHTML=dashboard();return;}
-    if (action==='refresh') return refresh();
+    if (action==='refresh') return setupKey ? previewClub() : refresh();
     if (action==='create') return dialog('Create a club',account ? form('create',profile(),'Create club') : guest());
     if (action==='invite') return invitation();
     if (action==='schedule') return schedule();
@@ -466,4 +506,4 @@ setInterval(()=>{
   if (club?.member && !document.hidden && !pending && !modal.open && ['Home','Events'].includes(tab)
       && !app.querySelector('form:focus-within,details details[open]') && !$('[name=text]')?.value) refresh().catch(()=>{});
 },30000);
-refresh().catch(fail);
+(setupKey ? previewClub() : refresh()).catch(fail);

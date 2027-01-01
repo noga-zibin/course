@@ -71,7 +71,7 @@ def profile(body):
                     "Use a full https group link.", 422)
         except ValueError:
             raise HTTPException(422, "Invalid link.") from None
-    return body.model_dump(exclude={"slug"})
+    return body.model_dump(include=set(Profile.model_fields))
 
 
 def lookup(store, slug):
@@ -172,12 +172,16 @@ def forget_account(store, uid):
     return True
 
 
-def create(platform, user, body):
-    store = platform._store
+def new_club(store, body):
     require(not store.get_analytics("clubs", body.slug), "That club address is taken.")
-    club = dict(id=body.slug, profile=profile(body), secret=secrets.token_urlsafe(24), members={},
+    return dict(id=body.slug, profile=profile(body), secret=secrets.token_urlsafe(24), members={},
                 chat=[], notice="", games={}, stats={}, tables={}, offers={}, events={}, latest="",
                 finished=0)
+
+
+def create(platform, user, body):
+    store = platform._store
+    club = new_club(store, body)
     add(store, club, platform.get_user(user.id), "owner", int(platform.now().timestamp()))
     save(store, club)
     return {"id": body.slug}
@@ -278,6 +282,13 @@ def manage_event(platform, club, member, role, body, now):
         play.begin(event, club)
 
 
+def track(club, action, now):
+    # Bounded counters only. Never record chats, names, credentials or request bodies.
+    if "activity" in club:
+        entry = club["activity"].setdefault(action, {"count": 0, "first": now})
+        entry.update(count=entry["count"] + 1, last=now)
+
+
 def change(platform, user, slug, body):
     store = platform._store
     club = lookup(store, slug)
@@ -325,6 +336,7 @@ def change(platform, user, slug, body):
             manage_event(platform, club, member, role, body, now)
             if action in ("start", "event"):
                 play.advance(platform, club, now)
+    track(club, action, now)
     save(store, club)
     return {"id": slug}
 
