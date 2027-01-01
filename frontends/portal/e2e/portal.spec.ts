@@ -1547,8 +1547,7 @@ test('guest identity survives reload, shared navigation stays responsive, and bu
   const allow=page.getByRole('button',{name:'Allow and send',exact:true});
   await expect(allow).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('guest-report-consent.png')});
-  await allow.click();
-  await expect(page.getByText('Thanks! Your report was sent.')).toBeInViewport({ratio:1});
+  await allow.click().then(()=>expect(page.getByText('Thanks! Your report was sent.')).toBeInViewport({ratio:1}));
   await page.screenshot({path:info.outputPath('guest-report-sent.png')});
   await page.getByRole('button',{name:'Close',exact:true}).click();
   await selectDrawerItem(page,'matches');

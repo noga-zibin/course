@@ -606,7 +606,10 @@ test('the inbox updates automatically, keeps one named opponent update per match
     if(!refused){refused=true;return route.fulfill({status:503,json:{detail:'Please try opening this notification again.'}});}
     return route.continue();
   });
-  await notification.click();await expect(notification).toContainText('Please try opening this notification again.');
+  // Record the rejected read with its error, after the row stops showing progress.
+  await notification.click()
+    .then(()=>expect(notification).toContainText('Please try opening this notification again.'))
+    .then(()=>expect(notification).toBeEnabled());
   await expect(page.getByText('Please try opening this notification again.',{exact:true})).toHaveCount(1);
   expect((await inbox(request,bob)).items.map((item:any)=>item.id)).toEqual([latest.id]);
   await expect(page.getByRole('button',{name:'Don’t send',exact:true})).toHaveCount(0);
@@ -998,8 +1001,8 @@ test('opening feedback and chat clears only notifications for the loaded destina
     return route.fallback();
   });
   await loginAs(page,user);
-  await page.goto('/portal#feedback');
-  await expect(page.getByText('Feedback fixture',{exact:true})).toBeVisible();
+  await page.goto('/portal#feedback')
+    .then(()=>expect(page.getByText('Feedback fixture',{exact:true})).toBeVisible());
   const bell=page.getByTestId('toolbar-notifications');
   await expect(bell).toContainText('Unread notifications: 3');
   expect(items.map(entry=>entry.id)).toEqual(['Chat update','Other chat','Call']);

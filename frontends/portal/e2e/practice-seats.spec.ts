@@ -222,8 +222,7 @@ test('a fixed focus board keeps its exact fit when a match menu action becomes a
   };
   await expectSeatClear(1);
   await page.screenshot({path:info.outputPath('fixed-board-opening.png')});
-  await token.click();
-  await expect(stage.getByText('Painted move 1',{exact:true})).toBeVisible();
+  await token.click().then(()=>expect(stage.getByText('Painted move 1',{exact:true})).toBeVisible());
   await expect(stage.getByRole('button',{name:'Advance',exact:true})).toHaveCount(0);
   expect(await canvas.boundingBox()).toEqual(bounds);
   expect(await canvas.getAttribute('viewBox')).toBe(viewBox);
@@ -455,9 +454,10 @@ test('clicking a scene action submits edits made in browser text fields',async({
   const send=page.getByRole('button',{name:'Send answers'});
   await expect(send).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('scene-input-filled.png')});
-  await send.click();
-  await expect.poll(async()=> (await savedMatch(page,id))?.move_count).toBe(1);
-  await expect(page.getByRole('heading',{name:'Player 2 should hold the device',exact:true})).toBeInViewport({ratio:1});
+  const handoff=page.getByRole('heading',{name:'Player 2 should hold the device',exact:true});
+  await send.click()
+    .then(()=>expect.poll(async()=> (await savedMatch(page,id))?.move_count).toBe(1))
+    .then(()=>expect(handoff).toBeInViewport({ratio:1}));
   await expect(ready).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('scene-input-next-player-handoff.png')});
   await selectDrawerItem(page,'matches');

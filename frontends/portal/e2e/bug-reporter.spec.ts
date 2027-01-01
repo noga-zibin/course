@@ -278,18 +278,18 @@ test('switching accounts keeps an earlier private report and diagnostics out of 
   await page.getByRole('combobox',{name:'Search games'}).evaluate(node=>node.scrollIntoView({block:'center'}));
   await waitForAccountCatalog(page);
   await expect(bug).toBeInViewport({ratio:1});
-  await bug.click();await expect(input).toHaveValue('');
+  await bug.click().then(()=>expect(input).toHaveValue(''));
   expect(await page.getByRole('img',{name:'Screenshot captured before opening this report'}).getAttribute('src')).not.toBe(earlierScreenshot);
   await input.fill('Bob has a different report for his own session.');
   const sent=page.waitForRequest(request=>request.method()==='POST'&&new URL(request.url()).pathname==='/bug-reports');
   await page.getByRole('button',{name:'Send report',exact:true}).click();
-  await page.getByRole('button',{name:'Allow and send',exact:true}).click();
+  await page.getByRole('button',{name:'Allow and send',exact:true}).click()
+    .then(()=>expect(page.getByText('Thanks! Your report was sent.')).toBeVisible());
   const submitted=await sent,body=submitted.postDataJSON();
   expect(submitted.headers()['x-user-id']).toBe(bob.id);
   expect(body.diagnostics.context.user.id).toBe(bob.id);
   expect(JSON.stringify(body.diagnostics)).not.toContain('private-account-alice-diagnostic-marker');
   expect(JSON.stringify(body)).not.toContain('Alice private match report');
-  await expect(page.getByText('Thanks! Your report was sent.')).toBeVisible();
   await page.getByRole('button',{name:'Close',exact:true}).click();
   await logoutAndSignIn(page,alice);
   await waitForAccountCatalog(page);
@@ -329,8 +329,7 @@ test('an account change cancels a screenshot captured for the previous account',
   const input=page.getByRole('textbox',{name:'Bug or feature request'});
   await expect(input).toHaveCount(0);
   // Releasing the previous capture must also leave the next account free to report.
-  await page.getByRole('button',{name:label,exact:true}).click();
-  await expect(input).toHaveValue('');
+  await page.getByRole('button',{name:label,exact:true}).click().then(()=>expect(input).toHaveValue(''));
   await expect(page.getByRole('img',{name:'Screenshot captured before opening this report'})).toBeVisible();
 });
 
@@ -411,7 +410,8 @@ test('a late report success preserves a newer reopened draft',async({page,reques
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   const bug=page.getByRole('button',{name:label,exact:true});
   const input=page.getByRole('textbox',{name:'Bug or feature request'});
-  await bug.click();await input.fill('The first report is still being sent.');
+  await bug.click().then(()=>expect(input).toBeVisible());
+  await input.fill('The first report is still being sent.');
   const finished=page.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname==='/bug-reports');
   await page.getByRole('button',{name:'Send report',exact:true}).click();
   await page.getByRole('button',{name:'Allow and send',exact:true}).click();
@@ -427,8 +427,8 @@ test('a late report success preserves a newer reopened draft',async({page,reques
   respond=undefined;await page.getByRole('button',{name:'Send report',exact:true}).click();
   await expect.poll(()=>Boolean(respond)).toBe(true);await respond!();
   await expect(page.getByText('Thanks! Your report was sent.')).toBeVisible();
-  await page.getByRole('button',{name:'Close',exact:true}).click();await bug.click();
-  await expect(input).toHaveValue('');
+  await page.getByRole('button',{name:'Close',exact:true}).click();
+  await bug.click().then(()=>expect(input).toHaveValue(''));
   await page.screenshot({path:info.outputPath('cleared-sent-draft.png')});
 });
 
@@ -513,7 +513,8 @@ test('captures the match and header before opening and sends real screenshot wit
   expect(toolbarColor[2]).toBeGreaterThan(220);
   await page.evaluate(()=>document.getElementById('scroll-screenshot-proof')?.remove());
   await page.getByRole('textbox',{name:'Bug or feature request'}).fill('The game board needs a clearer turn marker.');await page.getByRole('button',{name:'Send report',exact:true}).click();
-  await page.getByRole('button',{name:'Allow and send',exact:true}).click();
+  await page.getByRole('button',{name:'Allow and send',exact:true}).click()
+    .then(()=>expect(page.getByText('Thanks! Your report was sent.')).toBeVisible());
   const submitted=(await capture).postDataJSON();expect(submitted.screenshot).toBe(uri);expect(submitted.diagnostics.context.matchId).toBeTruthy();expect(submitted.diagnostics.pages.some((row:any)=>row.page.matchMenuOpen)).toBe(true);expect(submitted.diagnostics.apiCalls.length).toBeGreaterThan(0);
   const reportLayout=submitted.diagnostics.events.find((row:any)=>row.name==='bug_form_laid_out');
   expect(reportLayout.metadata.capture_ms).toBeGreaterThanOrEqual(0);
@@ -521,7 +522,6 @@ test('captures the match and header before opening and sends real screenshot wit
   expect(submitted.diagnostics.apiCalls.some((row:any)=>row.fetchMs>=0 && row.readMs>=0 && /^app;dur=/.test(row.serverTiming))).toBe(true);
   expect(submitted.diagnostics.context.webAssets.some((asset:string)=>asset.startsWith('/static/app/_expo/static/js/web/index-'))).toBe(true);
   expect(JSON.stringify(submitted.diagnostics)).toContain('Visible diagnostic marker');expect(JSON.stringify(submitted.diagnostics)).not.toContain('do-not-copy');
-  await expect(page.getByText('Thanks! Your report was sent.')).toBeVisible();
   const listed=await request.get('/admin/bug-reports?status=open',{headers:E2E_ADMIN_HEADERS});expect(listed.ok()).toBe(true);const rows=await listed.json();const reports=rows.items||rows.reports||rows.bug_reports;expect(reports.some((row:any)=>row.text===submitted.text)).toBe(true);
 });
 
@@ -573,7 +573,8 @@ test('capture failure still allows a report, and reconnect retries a lost upload
   await loginAs(page,await createUser(request,uniqueName('Report player')));
   await stubAccountCatalog(page.context());
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));await page.evaluate(()=>{HTMLCanvasElement.prototype.toDataURL=()=>{throw new Error('Screenshot test failure');};});
-  await page.getByRole('button',{name:label,exact:true}).click();await expect(page.getByText(/Screenshot unavailable:/)).toBeVisible();
+  await page.getByRole('button',{name:label,exact:true}).click()
+    .then(()=>expect(page.getByText(/Screenshot unavailable:/)).toBeVisible());
   const dialog=page.getByRole('dialog',{name:'Report a bug or feature request',exact:true});
   const heading=await dialog.getByText('Report a bug or feature request',{exact:true}).boundingBox();
   const close=dialog.getByRole('button',{name:'Close dialog',exact:true});

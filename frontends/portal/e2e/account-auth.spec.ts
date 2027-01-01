@@ -729,10 +729,10 @@ test('verified link asks before merging and lets the player stay or switch witho
       if(label==='Sign out and switch accounts'){
         // saveLogin publishes the account before the menu closes and Games reloads.
         // Capture the switched account only after its catalog has painted.
-        await expect(accountDialog).toBeHidden();
-        await expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveAccessibleDescription(bob.display_name);
-        await expect(page.getByTestId('daily-seed-card')).toBeVisible();
-        await waitForAccountCatalog(page);
+        await expect(accountDialog).toBeHidden()
+          .then(()=>expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveAccessibleDescription(bob.display_name))
+          .then(()=>expect(page.getByTestId('daily-seed-card')).toBeVisible())
+          .then(()=>waitForAccountCatalog(page));
       }
     });
     await expect(dialog).toHaveCount(0);

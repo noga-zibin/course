@@ -896,14 +896,13 @@ test('chat media opens full screen and a report screenshot retains a photo',asyn
       }});
     });
   }
+  const screenshot=page.getByRole('img',{name:'Screenshot captured before opening this report'});
   if(page.viewportSize()!.width>=820){
-    await page.getByTestId('bug-report-button').click();
+    await page.getByTestId('bug-report-button').click().then(()=>expect(screenshot).toBeVisible());
   }else{
     await page.getByTestId('chat-bar').getByRole('button',{name:'Menu',exact:true}).click();
-    await page.getByRole('button',{name:'Report a bug',exact:true}).click();
+    await page.getByRole('button',{name:'Report a bug',exact:true}).click().then(()=>expect(screenshot).toBeVisible());
   }
-  const screenshot=page.getByRole('img',{name:'Screenshot captured before opening this report'});
-  await expect(screenshot).toBeVisible();
   const [red,green,blue]=await screenshot.evaluate(async(node,{x,y})=>{
     const image=node as HTMLImageElement;
     await image.decode();
