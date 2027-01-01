@@ -1856,6 +1856,14 @@ test('retrying a match invitation clears the admission error',async({page,reques
   expect(response.ok()).toBeTruthy();
   const match=await response.json();
   await loginAs(page,guest);
+  // An invitation is the first destination, even if admission falls back
+  // to the lobby. A transient catalog and account socket compete with it.
+  const catalogRequests:string[]=[],subscriptions:(string|undefined)[]=[];
+  page.on('request',request=>{
+    const path=new URL(request.url()).pathname;
+    if(path==='/daily-puzzles/today'||path==='/daily-seed/today'||path==='/games/ratings')catalogRequests.push(path);
+    if(path==='/v2/live-ticket')subscriptions.push(request.postDataJSON()?.match_id);
+  });
   const notice=page.getByText('Something went wrong',{exact:true});
   await page.route(`**/invites/${match.invite_code}/accept`,route=>route.fulfill({
     status:409,json:{code:'unknown',detail:'concurrent update; reload and retry'},
@@ -1865,6 +1873,8 @@ test('retrying a match invitation clears the admission error',async({page,reques
     .then(()=>expect(notice).toBeVisible())
     .then(()=>expect(page.getByText(host.display_name,{exact:true})).toBeVisible())
     .then(()=>expect(consent).toBeVisible());
+  await expect.poll(()=>subscriptions[0]).toBe(match.id);
+  expect(catalogRequests).toEqual([]);
   await page.screenshot({path:info.outputPath('invite-admission-report-consent.png')});
   await consent.getByRole('button',{name:'Don’t send',exact:true}).click();
   await expect(consent).toBeHidden();

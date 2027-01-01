@@ -198,6 +198,10 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
   const observedNotifications = useRef(new NotificationHistory());
   const [appSession,setAppSession] = useState('');
   const [pendingInvite,setPendingInvite]=useState(''),[invitePreview,setInvitePreview]=useState<any>(null);
+  // The first ready render precedes receiveLink. Don't mount the catalog
+  // or start an account-only socket just to replace both with the match.
+  const [initialInvite,setInitialInvite]=useState(()=>browserTarget?.kind==='invite');
+  const openingInitialInvite=initialInvite&&browserTarget?.kind==='invite'&&p.ready&&!p.selectedMatch&&!p.error;
   const [pendingCommunity,setPendingCommunity]=useState<CommunityLink|null>(null);
   const navigation = useRef(0), acceptingInvite = useRef('');
   const knownPasswords=useRef(new Set<string>());
@@ -584,7 +588,7 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
     setInbox(false); setNotificationBanner(null);setCallInvite(null);
     observedNotifications.current = new NotificationHistory();
   }, [p.baseUrl,p.account?.id]);
-  useLiveUpdates(p, localOnly);
+  useLiveUpdates(p, localOnly||openingInitialInvite);
   const personalTournaments=usePersonalTournaments(p,requestedScreen==='matches'&&!tournament&&!p.selectedMatch,localOnly);
   useEffect(() => {
     if (!p.ready || !p.account || localOnly) return;
@@ -659,7 +663,8 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
     if(!launchLink)return;
     if(!p.ready&&playerLink(launchLink.url,routeBase)?.kind!=='public')return;
     setLaunchLink(null);
-    void run(()=>receiveLink(launchLink.url,launchLink.attributed,launchLink.initial?'initial':'push'));
+    void run(()=>receiveLink(launchLink.url,launchLink.attributed,launchLink.initial?'initial':'push'))
+      .finally(()=>setInitialInvite(false));
   },[p.ready,launchLink]);
   useEffect(() => {
     const subscription = Linking.addEventListener('url', ({url}) => {
@@ -814,14 +819,14 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
   const pageName=account?'account':inbox?'notifications':matchChatFullscreen?'chats':gameVisible?'match':gameDetails?'game':screen;
   const pageId=pageName==='match'?p.selectedMatch?.id:pageName==='game'?p.selectedGameId:undefined;
   useEffect(()=>{
-    if(!p.ready||!p.analyticsAvailable||!p.account||localOnly||loginRequired)return;
+    if(!p.ready||!p.analyticsAvailable||!p.account||localOnly||loginRequired||openingInitialInvite)return;
     // Send only the page type. Ignore transient screens during navigation.
     const timer=setTimeout(()=>{
       if(AppState.currentState==='active'&&(Platform.OS!=='web'||!document.hidden))
         void p.actions.analyticsRequest('POST','/page/'+pageName).catch(()=>{});
     },250);
     return ()=>clearTimeout(timer);
-  },[p.ready,p.analyticsAvailable,chatScope,localOnly,loginRequired,pageName,pageId]);
+  },[p.ready,p.analyticsAvailable,chatScope,localOnly,loginRequired,pageName,pageId,openingInitialInvite]);
   const contentKey = gameVisible ? `match:${p.selectedMatch!.id}` : puzzle ? puzzle : tournament
     ? tournamentPath(tournament.id,tournament.edition,tournament.tier)
     : screen === 'games' && p.selectedGameId ? `game:${p.selectedGameId}` : screen;
@@ -1001,7 +1006,7 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
   const Record=screen==='record'?destinations?.Record:null;
   const CallOverlay=call?destinations?.CallOverlay:null;
   const matchWarning=requestedScreen==='match'?p.missingMatchWarning?.message:undefined;
-  const loadingInvite=!!pendingInvite&&requestedScreen==='match'&&!p.selectedMatch&&!p.error&&!matchWarning;
+  const loadingInvite=openingInitialInvite||!!pendingInvite&&requestedScreen==='match'&&!p.selectedMatch&&!p.error&&!matchWarning;
   const loadingMatchLink=(openingLink||p.matchLinkLoading||!!pendingCommunity)&&requestedScreen==='match'&&!p.selectedMatch&&!p.error&&!matchWarning;
   const conversation=!!((Build||Approvals)&&feedbackId&&p.account&&!gameVisible);
   const page=loginRequired||puzzle||!p.ready||loadingInvite||loadingMatchLink||gameVisible||gameDetails||conversation||screen==='local'
