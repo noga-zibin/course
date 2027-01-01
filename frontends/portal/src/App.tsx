@@ -7,7 +7,7 @@ import {live} from './core/live';
 import {foreground, useLiveUpdates} from './ui/useLiveUpdates';
 import {PageLayout} from './ui/PageLayout';
 import {randomUUID} from 'expo-crypto';
-import {matchPlayerLabel,onlinePlayerIndex} from './core/player-label';
+import {matchPlayerLabel,matchSeatLabel,onlinePlayerIndex,qualifiedPlayerName} from './core/player-label';
 import {AccountScopeChangedError,hasVerifiedPlayerLogin,visibleErrorMessage} from './core/account-scope';
 import {InviteAcceptConflict,UnrecognizedInviteAcceptConflict} from './core/api';
 import {prepareAlertSounds,playAlertSound} from './platform/alert-sound';
@@ -1248,7 +1248,8 @@ export default function App() {
   const hintReady=paintedTurn?.key===matchKey&&paintedTurn.move===match?.move_count;
   const turnNames=turnSeats?.map(index=>{
     const player=match?.players.find(seat=>seat.player_index===index);
-    return player?matchPlayerLabel(player,p):copyText('Player {v0}',{v0:index+1});
+    if(!player||!match)return copyText('Player {v0}',{v0:index+1});
+    return qualifiedPlayerName(matchPlayerLabel(player,p),index,{players:match.players,portal:p});
   })?.join(', ');
   const turnPlayer=turnSeats?.length===1?match?.players.find(player=>player.player_index===turnSeats[0]):undefined;
   const turnUserId=turnPlayer?.user_id;
@@ -1266,7 +1267,7 @@ export default function App() {
   const waitingSeat=waitingForPlayer&&match&&match.players.length>2&&!match.community_match&&!match.turn_deadline
     ?onlinePlayerIndex(match,p.account?.id):null;
   // A display name like "Player 3" can belong to someone in a different seat.
-  const seatLabel=waitingSeat===null?undefined:copyText('Seat {v0}',{v0:waitingSeat+1},p.locale==='en'?undefined:'#{v0}');
+  const seatLabel=waitingSeat===null?undefined:matchSeatLabel(waitingSeat);
   // Older offline dictionaries only translate the current-turn heading.
   const waitingLabel=waitingForPlayer&&turnNames?copyText('Waiting for {v0}',{v0:turnNames},
     p.locale==='en'?undefined:`${copyText('Current turn')} · {v0}`):undefined;

@@ -5,7 +5,7 @@ import {usePlayerProfiles} from './usePlayerProfiles';
 import {PlayerIdentity} from './PlayerIdentity';
 import {NavigationGlyph} from './NavigationGlyph';
 import {CosmeticName} from './CosmeticName';
-import {matchPlayerLabel, onlinePlayerIndex} from '../core/player-label';
+import {matchPlayerLabel, onlinePlayerIndex, qualifiedPlayerName, seatForName} from '../core/player-label';
 import type {LocalMatch} from '../core/types';
 import {matchOutcome} from '../core/results';
 import {copyText,getDirection,moveCountLabel,playerCountLabel,rematchCostLabel,tokenCountLabel} from '../platform/i18n';
@@ -174,7 +174,9 @@ export function MatchStage({boardPendingCueVisible=false,focused=false,openChat,
   const message=preview??p.actions.presentationMessage();
   const feedbackText = p.actions.localTurnFeedback();
   const handoffPlayers=match.awaitingHandoff?handoffRoster(
-    match.players.map(player=>({player_index:player.player_index,name:matchPlayerLabel(player,p)})),
+    // The handoff roster already prefixes repeated names with the seat.
+    match.players.map(player=>({player_index:player.player_index,
+      name:qualifiedPlayerName(matchPlayerLabel(player,p),player.player_index)})),
     index=>copyText('Player {v0}',{v0:index+1}),
   ):[];
   const handoffPlayer=handoffPlayers.find(player=>player.player_index===turns[0]);
@@ -325,9 +327,14 @@ export function MatchStage({boardPendingCueVisible=false,focused=false,openChat,
     </Notice>}
     {singlePlayer&&<Copy small muted>{match.saving_on_device?copyText('Saving on this device…'):match.cloud_pending?copyText('Saved locally · waiting to sync'):copyText('Saved in the cloud')}</Copy>}
     {showJoinAboveRoster&&termsAndActions}
-    <Row>{match.players.map(player=>{const profile=profileFor(player.user_id??undefined);const label=player.vacant?copyText('Waiting for players'):matchPlayerLabel(player,p);return <Card key={player.player_index} style={{padding:12,flexGrow:1,flexBasis:150,borderColor:turns.includes(player.player_index)?colors.accent:colors.border}}>
+    <Row>{match.players.map(player=>{
+      const profile=profileFor(player.user_id??undefined);
+      const label=player.vacant?copyText('Waiting for players'):matchPlayerLabel(player,p);
+      const seatLabel=!player.vacant&&seatForName(label,player.player_index,{players:match.players,portal:p});
+      return <Card key={player.player_index} style={{padding:12,flexGrow:1,flexBasis:150,borderColor:turns.includes(player.player_index)?colors.accent:colors.border}}>
       {player.user_id?<PlayerIdentity profile={profile} presence={player.user_id} label={label} size={32} stacked={detailsOpen&&width<400&&label.length>40}/>
         :<CosmeticName>{player.kind==='computer'?'◈ ':''}{label}</CosmeticName>}
+      {seatLabel&&<Copy small muted>{seatLabel}</Copy>}
       {player.rating!=null&&<Copy small muted>{copyText('{v0} Elo',{v0:player.rating})}</Copy>}
       {!waiting&&!over&&match.time_banks_ms?.[player.player_index]!==undefined&&
         <Copy small muted><TurnClock deadline={match.bank_deadlines?.[player.player_index]} serverTime={match.server_time}

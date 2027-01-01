@@ -1,5 +1,6 @@
 import React from 'react';
 import {matchOutcome} from '../core/results';
+import {qualifiedPlayerName} from '../core/player-label';
 import type {Match} from '../core/types';
 import {copyText} from '../platform/i18n';
 import {Copy,colors} from './components';
@@ -19,7 +20,8 @@ export function MatchOutcome({match,testID='match-outcome',compact=false}:{match
   const winners=outcome.winners??(outcome.winner===undefined?[]:[outcome.winner]);
   const names=winners.map(index=>{
     const player=match.players.find(seat=>seat.player_index===index);
-    return player?.name||(player?.user_id?p.profiles[player.user_id]?.display_name:null)||text(p,'ui.match.player_n','Player {number}',{number:index+1});
+    const name=player?.name||(player?.user_id?p.profiles[player.user_id]?.display_name:null)||text(p,'ui.match.player_n','Player {number}',{number:index+1});
+    return qualifiedPlayerName(name,index,{players:match.players,portal:p});
   });
   const name=names.join(', ');
   // A long shared-player name can use both lines of the compact result.

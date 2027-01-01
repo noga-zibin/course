@@ -1,4 +1,4 @@
-import {copyText,t} from '../platform/i18n';
+import {copyText,getLocale,t} from '../platform/i18n';
 import type {Match,Player,PortalState} from './types';
 
 export function onlinePlayerIndex(match: Match, userId?: string): number | null {
@@ -7,7 +7,9 @@ export function onlinePlayerIndex(match: Match, userId?: string): number | null 
   return match.players.find(player => player.user_id === userId && player.active !== false)?.player_index ?? null;
 }
 
-export function matchPlayerLabel(player: Player, portal: Pick<PortalState,'account'|'profiles'|'network'>): string {
+type LabelContext = Pick<PortalState,'account'|'profiles'|'network'>;
+
+export function matchPlayerLabel(player: Player, portal: LabelContext): string {
   if(player.name)return player.name;
   const userId=player.user_id;
   if(userId){
@@ -18,4 +20,29 @@ export function matchPlayerLabel(player: Player, portal: Pick<PortalState,'accou
     if(portal.network&&player.kind==='human'&&player.active!==false)return t('ui.state.loading',{},'Loading…');
   }
   return copyText(player.kind==='computer'?'Computer {v0}':'Player {v0}',{v0:player.player_index+1});
+}
+
+export function matchSeatLabel(index: number): string {
+  return copyText('Seat {v0}',{v0:index+1},getLocale()==='en'?undefined:'#{v0}');
+}
+
+const nameKey = (name:string) => name.normalize('NFC').trim().replace(/\s+/g,' ').toLowerCase();
+
+// An invite or rematch can put someone named "Player 1" in seat two.
+// Only qualify Portal copy. Games and profiles still receive the original name.
+type Roster = {players: readonly Player[]; portal: LabelContext};
+export function seatForName(name:string, index:number, roster?:Roster): string | undefined {
+  const key=nameKey(name);
+  if(roster && name!==t('ui.state.loading',{},'Loading…') &&
+    roster.players.some(other=>other.player_index!==index && !other.vacant &&
+      nameKey(matchPlayerLabel(other,roster.portal))===key))return matchSeatLabel(index);
+  const number=key.match(/\d+/)?.[0];
+  if(!number || Number(number)===index+1)return;
+  if(key===`player ${number}` || key===nameKey(copyText('Player {v0}',{v0:number})) ||
+    key===nameKey(t('ui.match.player_n',{number},'Player {number}')))return matchSeatLabel(index);
+}
+
+export function qualifiedPlayerName(name:string, index:number, roster?:Roster): string {
+  const seat=seatForName(name,index,roster);
+  return seat?`${name} (${seat})`:name;
 }

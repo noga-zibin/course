@@ -362,11 +362,31 @@ test('game details show a shared player count and align play actions',async({pag
   await page.goto(`/portal#match=${id}`).then(()=>expect(page.getByText('Your seat 3',{exact:true})).toBeVisible());
   await expect(page.getByText(`Hand belongs to ${host.id}`,{exact:true})).toBeInViewport({ratio:1});
   const status=page.getByTestId('history-status');
-  await expect(status).toHaveText('Waiting for Player 3 · You (Seat 3)');
+  await expect(status).toHaveText('Waiting for Player 3 (Seat 1) · You (Seat 3)');
   await expect(status).toBeInViewport({ratio:1});
   await expect.poll(()=>status.evaluate(node=>node.scrollHeight<=node.clientHeight+1&&node.scrollWidth<=node.clientWidth+1)).toBe(true);
   const waiting='shared-count-waiting-seat.png';
   await info.attach(waiting,{body:await page.screenshot({path:info.outputPath(waiting)}),contentType:'image/png'});
+  await ensureMatchDetailsOpen(page);
+  const details=page.getByTestId('match-details');
+  await expect(details.getByText('Seat 1',{exact:true})).toBeVisible();
+  await expect(details.getByText('Seat 3',{exact:true})).toBeVisible();
+  await expect(details.getByText('Seat 2',{exact:true})).toHaveCount(0);
+  await info.attach('shared-count-roster.png',{body:await page.screenshot(),contentType:'image/png'});
+  await ensureMatchDetailsClosed(page);
+
+  const initial=table.state;
+  await page.route(url=>url.pathname===`/v2/matches/${id}/history`||url.pathname===`/matches/${id}/moves`,route=>{
+    const items=[{move_number:1,player_index:0,new_state:table.state,next_turn_player_indices:null}];
+    return route.fulfill({json:route.request().url().includes('/v2/')?
+      {items,total:1,initial_state:initial,initial_turn_player_indices:[0]}:items});
+  });
+  Object.assign(table,{status:'over',end_reason:'finished',outcome:{kind:'win',winner_indices:[0]},
+    turn_of_player_indices:null,move_count:1,last_move_player_index:0,
+    state:{turn:1,winner:0,done:true,private_for:host.id}});
+  await page.reload();
+  await expect(page.getByTestId('finished-board-outcome')).toHaveText('You lost · Player 3 (Seat 1) won');
+  await info.attach('shared-count-outcome.png',{body:await page.screenshot(),contentType:'image/png'});
 });
 
 test('phone game details keep the rules and all play modes reachable',async({page},info)=>{
@@ -990,10 +1010,12 @@ test('shared-device handoffs distinguish equal names without changing the saved 
     const shot=`same-name-handoff-${number}.png`;
     await info.attach(shot,{body:await page.screenshot({path:info.outputPath(shot)}),contentType:'image/png'});
     await ready.click().then(()=>expect(page.getByText(`Your seat ${number}`,{exact:true})).toBeVisible());
+    await expect(page.getByTestId('history-status')).toHaveText(`Current turn · Sam (Seat ${number})`);
     await expect(page.getByText(`Hand belongs to local-player-${number-1}`,{exact:true})).toBeInViewport({ratio:1});
     await expect(page.getByText(`Painted move ${number-1}`,{exact:true})).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath(`same-name-seat-${number}.png`)});
-    if(number===1)await page.getByRole('button',{name:'Advance',exact:true}).click();
+    await page.getByRole('button',{name:'Advance',exact:true}).click();
   }
+  await expect(page.getByTestId('finished-board-outcome')).toHaveText('Winner: Sam (Seat 2)');
   await expect.poll(()=>savedMatch(page,id)).toMatchObject({players:[{name:'Sam'},{name:'Sam'}]});
 });
