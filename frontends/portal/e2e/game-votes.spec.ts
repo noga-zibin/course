@@ -133,8 +133,8 @@ test('rate a game after a match, edit the vote and see the public rating on its 
   await expect(rating.getByRole('button', {name: 'Send', exact: true})).toBeInViewport({ratio: 1});
   await page.screenshot({path: info.outputPath('rating-comment-ready-to-send.png')});
   await shot(page, 'comment-box', info.project.name);
-  await rating.getByRole('button', {name: 'Send', exact: true}).click();
-  await expect(rating).toContainText('You rated this 👎');
+  await rating.getByRole('button', {name: 'Send', exact: true}).click()
+    .then(() => expect(rating).toContainText('You rated this 👎'));
   expect(await mine()).toMatchObject({my_vote: 'down', my_comment: 'The computer is too easy to beat.'});
 
   // The saved vote and its selection ring can look like the earlier thumbs-up
@@ -157,16 +157,22 @@ test('rate a game after a match, edit the vote and see the public rating on its 
   expect(await mine()).toMatchObject({my_vote: 'down', my_comment: 'The computer is too easy to beat.'});
   await rating.getByTestId('game-vote-change').click();
   await rating.getByTestId('game-vote-down').click();
-  await rating.getByRole('button', {name: 'Remove comment', exact: true}).click();
-  await expect(rating).toContainText('You rated this 👎');
+  await rating.getByRole('button', {name: 'Remove comment', exact: true}).click()
+    .then(() => expect(rating).toContainText('You rated this 👎'));
   expect(await mine()).toMatchObject({my_vote: 'down', my_comment: ''});
 
   await rating.getByTestId('game-vote-change').click();
   await rating.getByTestId('game-vote-down').click();
   await expect(comment).toHaveValue('');
+  // The editor now has no saved comment. Its control signature can match
+  // the first empty editor even though we just removed a persisted comment.
+  await expect(rating.getByRole('button', {name: 'Remove comment', exact: true})).toHaveCount(0);
+  await comment.scrollIntoViewIfNeeded();
+  await expect(comment).toBeInViewport({ratio: 1});
+  await page.screenshot({path: info.outputPath('rating-after-comment-removal.png')});
   await comment.fill('The computer is too easy to beat.');
-  await rating.getByRole('button', {name: 'Send', exact: true}).click();
-  await expect(rating).toContainText('You rated this 👎');
+  await rating.getByRole('button', {name: 'Send', exact: true}).click()
+    .then(() => expect(rating).toContainText('You rated this 👎'));
 
   // Four more players (two finished online matches) bring the game to 5 votes: 2 👍, 3 👎.
   const others = await Promise.all(['Ana', 'Ben', 'Chloe', 'Dev'].map(n => createUser(request, n)));
