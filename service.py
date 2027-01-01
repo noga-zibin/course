@@ -4719,9 +4719,7 @@ class GamePlatform:
     def request_rematch(self, *, caller_id: str, match_id: str) -> Match:
         with self._lock:
             match = self._get_match(match_id)
-            if match.club_id:
-                raise ForbiddenError("Start another game from your club.")
-            if match.tournament_id:
+            if match.club_id or match.tournament_id:
                 raise ForbiddenError("this match is view only")
             self._check_match_viewer(match, caller_id)
             if match.community_match:
@@ -6523,7 +6521,7 @@ class GamePlatform:
                 return
             if match.status != "over" and caller_id in match.active_human_user_ids:
                 if match.club_id:
-                    raise ConflictError("Resign from an active club match before removing it.")
+                    raise ConflictError("ongoing multiplayer matches require the normal leave action")
                 if match.matchmaking_elo_floor is not None and match.status == "waiting_for_players":
                     self._leave_random_lobby(match, caller_id)
                     return

@@ -15,6 +15,8 @@ from game_platform.schemas import (
 from game_platform.tests.helpers import Api
 
 DEBUG_PATHS = (
+    "/clubs",
+    "/clubs/game-night",
     "/portal",
     "/static/welcome.html",
     "/static/app/entry.json",
