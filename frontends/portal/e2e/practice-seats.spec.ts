@@ -155,8 +155,8 @@ test('an authored live match action fits in the menu without resizing the board'
   await focus.click();
   await expect(boardAction).toHaveCount(0);
   await ensureMatchMenuOpen(page);
-  await action.click();
-  await expect(ready).toBeInViewport({ratio:1});
+  // The menu closes before the private turn finishes. Capture the actual handoff.
+  await action.click().then(()=>expect(ready).toBeInViewport({ratio:1}));
   await expect(page.getByText('Player 2 should hold the device',{exact:true})).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('live-match-action-handoff.png')});
   await ensureMatchMenuOpen(page);

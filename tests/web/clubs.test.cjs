@@ -85,7 +85,7 @@ async function playPage() {
   };
   const context = vm.createContext({
     location:{pathname:'/clubs/demo',hash:''}, URLSearchParams, setInterval() {}, setTimeout() {}, clearTimeout() {},
-    window:{addEventListener(name,handler) { listeners[name]=handler; },
+    window:{matchMedia:() => ({matches:false}), addEventListener(name,handler) { listeners[name]=handler; },
       BuildPlayStorage:{getItem:async key => key.includes('accounts.')?'[{"id":"user"}]':'user'}},
     document:{addEventListener(name, handler) { listeners[name]=handler; },querySelector:selector => nodes[selector]},
     fetch:async (_url, init) => Response.json(init.method==='POST' ? {id:'demo'} : data),
@@ -186,7 +186,7 @@ test('focused Play draft survives a failed refresh but access denial still clear
   assert.doesNotMatch(app.innerHTML, /Play a clubmate/);
 });
 
-test('Find brings the returned table above the notice on a busy phone dashboard', async () => {
+test('Find brings the returned table above a floating notice on a busy dashboard', async () => {
   const {context, message} = await playPage();
   const actions = [];
   message.getBoundingClientRect = () => ({top:520});
@@ -203,4 +203,29 @@ test('Find brings the returned table above the notice on a busy phone dashboard'
   context.showTableResult({action:'find'}, {offer_id:'gone'});
   assert.equal(message.textContent, 'Table updated. Check Your games.');
   assert.equal(actions.length, 2);
+});
+
+test('Phone matchmaking keeps the notice with the row and restores it after a refresh', async () => {
+  const {context, app, message} = await playPage();
+  const card = {}, root = {};
+  app.parentNode = root;
+  app.before = node => { node.parentNode = root; };
+  context.window.matchMedia = () => ({matches:true});
+  context.window.innerHeight = 600;
+  let centered = false;
+  context.document.getElementById = id => id==='offer-new' ? {
+    after(node) { node.parentNode = card; },
+    focus() {},
+    getBoundingClientRect:() => ({top:472,bottom:580}),
+    scrollIntoView({block}) { centered = block==='center'; },
+  } : null;
+  message.getBoundingClientRect = () => ({top:580,bottom:620});
+  context.showTableResult({action:'find'}, {offer_id:'new'});
+  assert.equal(message.parentNode, card);
+  assert.equal(message.textContent, 'Waiting for more players.');
+  assert.equal(centered, true);
+  message.parentNode = null;
+  context.showTableResult({action:'find'}, {offer_id:'gone'});
+  assert.equal(message.parentNode, root);
+  assert.equal(message.textContent, 'Table updated. Check Your games.');
 });

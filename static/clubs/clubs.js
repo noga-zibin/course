@@ -1,6 +1,6 @@
 // The Portal is only opened by ordinary links. No Portal bundles, fonts or game code here.
 const $ = s => document.querySelector(s);
-const app = $('#app'), modal = $('#dialog'), panel = $('#panel');
+const app = $('#app'), modal = $('#dialog'), panel = $('#panel'), message = $('#message');
 const storage = window.BuildPlayStorage;
 const accountsKey = 'game-platform.accounts.v1', currentKey = 'game-platform.current-account.v1';
 const slug = location.pathname.split('/')[2] || '';
@@ -87,16 +87,30 @@ async function api(url, body, extra={}) {
   return data;
 }
 
-function notify(text) {
+function notify(text, row) {
   if (modal.open) {
     $('#feedback').textContent = text;
     $('#feedback').scrollIntoView({block:'nearest'});
     return;
   }
   clearTimeout(timer);
-  $('#message').hidden = false;
-  $('#message').textContent = text;
-  timer = setTimeout(() => $('#message').hidden = true, 4500);
+  // On phones a floating notice can cover the turn count or the next form.
+  // Keep the status node even if a refresh replaces the dashboard.
+  if (row && window.matchMedia('(max-width:730px)').matches) row.after(message);
+  else if (message.parentNode!==app.parentNode) app.before(message);
+  message.hidden = false;
+  message.textContent = text;
+  timer = setTimeout(() => {
+    message.hidden = true;
+    if (message.parentNode!==app.parentNode) app.before(message);
+  }, 4500);
+  if (row) {
+    row.focus({preventScroll:true});
+    const bounds=row.getBoundingClientRect(), notice=message.getBoundingClientRect();
+    if (bounds.top<0 || bounds.bottom>notice.top || notice.bottom>window.innerHeight) {
+      row.scrollIntoView({block:'center'});
+    }
+  }
 }
 function dialog(title, body) {
   delete panel.dataset.private;
@@ -316,7 +330,7 @@ function manage() {
   const p=club.profile,a=club.analytics;
   const embed=`<iframe title="Club standings" src="${location.origin}/clubs/${slug}/standings" width="100%" height="420"></iframe>`;
   return `<div class="split"><div class="stack">
-    ${card('Club games', Object.values(club.games).map(g=>line(g.name,g.original+' · v'+g.version,btn('Update','edit_game',g.id,'quiet')+btn('Remove','drop',g.id,'danger'))).join('') +
+    ${card('Club games', Object.values(club.games).map(g=>line(g.name,g.original+' · v'+g.version,btn('Update','edit_game',g.id,'quiet')+btn('Remove','drop',g.id,'danger'),'game-'+g.id)).join('') +
       actions(btn('Add game','add')+btn('Request variant','variant','','quiet')+btn('My variants','builds','','quiet')))}
     ${card('Pinned announcement',form('notice',area('Members only','text',500,club.notice),'Save notice'))}
     ${card('Settings',form('profile',profile(p),'Save changes'))}
@@ -390,14 +404,9 @@ function showTableResult(body, result) {
   const row=document.getElementById(result?.match_id ? 'board-'+result.match_id : 'offer-'+result?.offer_id);
   // Another player may have filled the last seat before the dashboard refreshed.
   if (!row) return notify('Table updated. Check Your games.');
-  if (result.match_id) notify('Game started.');
-  else if (body.action==='offer') notify(body.target ? 'Challenge sent.' : 'Table opened.');
-  else notify('Waiting for more players.');
-  row.focus({preventScroll:true});
-  const bounds=row.getBoundingClientRect();
-  if (bounds.top<0 || bounds.bottom>$('#message').getBoundingClientRect().top) {
-    row.scrollIntoView({block:'center'});
-  }
+  if (result.match_id) notify('Game started.',row);
+  else if (body.action==='offer') notify(body.target ? 'Challenge sent.' : 'Table opened.',row);
+  else notify('Waiting for more players.',row);
 }
 async function update(body) {
   const active=await login();
@@ -418,8 +427,9 @@ async function update(body) {
   }
   if (body.action==='event') focusEvent(result.event_id);
   if (['start','register','withdraw'].includes(body.action)) focusEvent(body.target);
+  if (body.action==='game') return notify('Club game saved.',document.getElementById('game-'+body.game));
   notify(({event:'Registration opened.',start:'Competition started.',
-    register:'Registered.',game:'Club game saved.'})[body.action] || 'Saved');
+    register:'Registered.'})[body.action] || 'Saved');
 }
 
 function schedule() {

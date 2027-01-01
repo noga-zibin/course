@@ -1,4 +1,4 @@
-import {test,expect,type APIRequestContext,type Page} from '@playwright/test';
+import {test,expect,type APIRequestContext,type Locator,type Page,type TestInfo} from '@playwright/test';
 import {createGame,createUser,loginAs,showFully,uniqueName} from './helpers';
 
 // Keep the confirmation in the gallery, then capture the headings and
@@ -8,6 +8,19 @@ async function expectConfirmation(page:Page,text:string){
   await expect(message).toBeVisible();
   await expect(message).toHaveText(text);
   await expect(message).toBeHidden({timeout:7000});
+}
+
+async function captureRowConfirmation(page:Page,row:Locator,info:TestInfo,text:string,file:string){
+  const notice=page.locator('#message');
+  await expect(row).toBeFocused();
+  await expect(row).toBeInViewport({ratio:1});
+  await expect(notice).toBeVisible();
+  await expect(notice).toHaveText(text);
+  await expect(notice).toBeInViewport({ratio:1});
+  expect(await row.evaluate(el=>el.getBoundingClientRect().bottom))
+    .toBeLessThanOrEqual(await notice.evaluate(el=>el.getBoundingClientRect().top));
+  if(info.project.name==='mobile')await expect(page.locator('.line:focus + #message')).toBeVisible();
+  await page.screenshot({path:info.outputPath(file)});
 }
 
 test('standalone club and invitation use no Portal assets', async ({page,browser,baseURL,request},info) => {
@@ -55,6 +68,8 @@ test('standalone club and invitation use no Portal assets', async ({page,browser
     await page.screenshot({path:info.outputPath('club-game-selected.png')});
     await page.getByRole('button',{name:'Save game'}).click()
       .then(()=>expect(page.getByRole('main').getByText(title,{exact:true})).toBeVisible());
+    const savedGame=page.locator('.line').filter({has:page.getByText(title,{exact:true})});
+    await captureRowConfirmation(page,savedGame,info,'Club game saved.','club-game-confirmation.png');
     await expectConfirmation(page,'Club game saved.');
     await page.screenshot({path:info.outputPath('club-game-saved.png')});
     for(const member of [page,guest]){
@@ -84,13 +99,9 @@ test('standalone club and invitation use no Portal assets', async ({page,browser
         : member.getByRole('link',{name:'Open game'});
       const row=member.locator('.line').filter({has:result});
       await expect(row).toContainText(title);
-      await expect(row).toBeInViewport({ratio:1});
-      await expect(row).toBeFocused();
-      const notice=member.locator('#message');
-      await expect(notice).toBeVisible();
-      expect(await row.evaluate(el=>el.getBoundingClientRect().bottom))
-        .toBeLessThanOrEqual(await notice.evaluate(el=>el.getBoundingClientRect().top));
-      await expectConfirmation(member,member===page?'Waiting for more players.':'Game started.');
+      const resultText=member===page?'Waiting for more players.':'Game started.';
+      await captureRowConfirmation(member,row,info,resultText,`club-${seat}-confirmation.png`);
+      await expectConfirmation(member,resultText);
       await expect(row).toBeInViewport({ratio:1});
       await member.screenshot({path:info.outputPath(`club-${seat}-result.png`)});
       await showFully(member.getByText('2 members',{exact:true}));
@@ -231,6 +242,8 @@ test('Play shows private challenges on refresh without losing a draft',async({pa
   await showFully(draft);
   await page.screenshot({path:info.outputPath('club-challenge-after-decline.png')});
   await challenge.click().then(()=>expect(status).toHaveText('Challenge sent.'));
+  const sent=page.locator('.line').filter({has:page.getByRole('button',{name:'Close',exact:true})});
+  await captureRowConfirmation(page,sent,info,'Challenge sent.','club-challenge-confirmation.png');
   await page.clock.fastForward(5000);
   await expect(status).toBeHidden();
   const close=page.getByRole('main').getByRole('button',{name:'Close',exact:true});
