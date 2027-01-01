@@ -16,9 +16,12 @@ from starlette.requests import ClientDisconnect, Request
 from game_platform.bug_reports import (
     MAX_REPORT_BYTES,
     REPORTS_PER_DAY,
+    BugReportStatusChange,
     _ReportArrivals,
+    changed_report,
     prepare_report_limits,
     report_diagnostics,
+    reviewed_report,
 )
 from game_platform.json_file_store import JsonFileStore
 from game_platform.query_store import QueryStore
@@ -449,6 +452,29 @@ def test_report_lifecycle_persists_approval_release_and_verified_rollout(api):
     detail = api.local.get(path, headers={"X-Automation-Name": "codex-reviewer"}).json()
     assert detail["authorization"] == approved["authorization"]
     assert detail["screenshot"] == original["screenshot"] and detail["diagnostics"] == original["diagnostics"]
+
+
+def test_platform_review_discards_unverified_release_after_reporter_reply():
+    def review(report, state, commit, now):
+        change = BugReportStatusChange.model_validate({
+            "status": "handling", "resolution": "Check the replay.", "commit": commit,
+            "expected_status": report["status"], "expected_updated_at": report["updated_at"],
+            "feedback": {"run": str(uuid.uuid4()), "state": state, "score": None,
+                         "rationale": "Replay still needs verification.",
+                         "platform_proposal": {"kind": "bug", "major": False, "summary": "Check replay handling."}},
+        })
+        return changed_report(report, change.model_dump(), changed_by="worker", now=now)
+
+    revision = "a" * 40
+    released = review(row(reporter_user_id="player"), "pending_verification", revision, "v1")
+    reopened = changed_report(released, {"portal_reply": "Replay still stops.", "author_id": "player",
+                                         "event_id": "reply-1"}, changed_by="reporter", now="v2")
+    current = changed_report(reopened, {"start_investigation": True}, changed_by="worker", now="v2")
+    assert current["feedback_state"] == "investigating"
+    assert current["commit"] == current["release_commit"] == revision
+    pending = reviewed_report(review(current, "pending", None, "v3"))
+    assert pending["workflow_stage"] == "in_progress"
+    assert pending["commit"] is pending["release_commit"] is pending["released_at"] is None
 
 
 def test_bounded_pagination_excludes_evidence_and_scopes_cursors(api):
