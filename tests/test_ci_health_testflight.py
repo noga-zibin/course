@@ -336,13 +336,54 @@ def test_daily_apk_uses_scheduled_revision_even_after_newer_push_and_manual_buil
     uploaded = Mock(return_value=(True, "available"))
     monkeypatch.setattr(monitor, "testflight_version", Mock(return_value="426.1"))
     monkeypatch.setattr(monitor, "check_testflight", uploaded)
-    monitor.check_daily_native(newer, problems, "credentials")
-    check.assert_not_called()
-    uploaded.assert_not_called()
     monitor.check_daily_native([*newer, daily], problems, "credentials")
     uploaded.assert_called_once_with("426.1", "credentials")
     check.assert_called_once_with(daily["head_sha"])
     assert not problems
+
+
+def test_missing_daily_checks_schedule_history_before_reporting(monitor, monkeypatch):
+    daily = dict(event="schedule", id=10, run_attempt=1, html_url="daily",
+                 status="completed", conclusion="success")
+    lookup = Mock(side_effect=[{"workflow_runs": [daily]}, {"workflow_runs": []}])
+    monkeypatch.setattr(monitor, "github", lookup)
+    monkeypatch.setattr(monitor, "age", lambda *_: monitor.timedelta(hours=31))
+    problems = {}
+    monitor.check_daily_native([{"event": "workflow_dispatch"}], problems, None)
+    lookup.assert_called_once_with("actions/workflows/portal-apps.yml/runs", branch="main",
+                                   event="schedule", per_page=1)
+    assert list(problems) == ["daily-10-1"]
+    problems.clear()
+    monitor.check_daily_native([], problems, None)
+    assert list(problems) == ["daily-missing"]
+
+
+def test_daily_apk_verification_survives_ios_failure(monitor, monkeypatch):
+    daily = dict(event="schedule", id=10, run_attempt=2, head_sha="a" * 40, html_url="daily",
+                 status="completed", conclusion="failure")
+    monkeypatch.setattr(monitor, "age", lambda *_: monitor.timedelta(hours=1))
+    monkeypatch.setattr(monitor, "job", lambda run, name: (
+        {"conclusion": "success"} if name == "Update rolling APK download" else None))
+    monkeypatch.setattr(monitor, "testflight_version", lambda run: None)
+    check = Mock(return_value=(False, "stale"))
+    monkeypatch.setattr(monitor, "check_apk", check)
+    problems = {}
+    monitor.check_daily_native([daily], problems, None)
+    check.assert_called_once_with(daily["head_sha"])
+    assert set(problems) == {"daily-10-2", "apk-daily-10-2"}
+
+
+def test_fresh_daily_retry_does_not_mask_a_missed_schedule(monitor, monkeypatch):
+    daily = dict(event="schedule", id=10, run_attempt=3, html_url="daily",
+                 status="in_progress", conclusion=None, run_started_at="new")
+    hours = {"created_at": 14, "run_started_at": 1}
+    monkeypatch.setattr(monitor, "age", lambda run, field: monitor.timedelta(hours=hours[field]))
+    problems = {}
+    monitor.check_daily_native([daily], problems, None)
+    assert not problems
+    hours["created_at"] = 31
+    monitor.check_daily_native([daily], problems, None)
+    assert list(problems) == ["daily-10-3"]
 
 
 @pytest.mark.parametrize("conclusion,hours", [("failure", 2), ("success", 31), (None, 6)])

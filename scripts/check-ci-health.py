@@ -488,7 +488,14 @@ def check_daily_native(runs, problems, credentials):
     # Pushes and manual releases can both be newer than the scheduled build.
     daily = next((run for run in runs if run["event"] == "schedule"), None)
     if not daily:
-        print("Daily native checks: awaiting first scheduled run.", flush=True)
+        # A burst of manual runs can push the daily build off the first page.
+        scheduled = github("actions/workflows/portal-apps.yml/runs", branch="main",
+                           event="schedule", per_page=1)["workflow_runs"]
+        daily = next(iter(scheduled), None)
+    if not daily:
+        message = "No scheduled Portal apps run found on main. Check the daily trigger."
+        print(message, flush=True)
+        problems["daily-missing"] = message
         return
     key = f"daily-{daily['id']}-{daily['run_attempt']}"
     status = daily["conclusion"] or daily["status"]
@@ -498,13 +505,21 @@ def check_daily_native(runs, problems, credentials):
         problems[key] = f"No daily native checks in over 30 hours. Last run: {daily['html_url']}."
         return
     if daily["status"] != "completed":
-        if elapsed > timedelta(hours=5):
+        # A targeted retry keeps the original schedule date. Measure its own
+        # running time without letting reruns reset the 30-hour freshness check.
+        running = age(daily, "run_started_at") if daily.get("run_started_at") else elapsed
+        if running > timedelta(hours=5):
             problems[key] = f"Daily native checks stalled: {daily['html_url']}."
     elif status != "success":
         problems[key] = f"Daily native checks ended with {status}: {daily['html_url']}."
     if daily["status"] == "completed" and age(daily) > timedelta(minutes=20):
-        if daily["conclusion"] == "success" and not report("Standalone Android", lambda: check_apk(daily["head_sha"])):
-            problems[key] = f"The rolling standalone APK is stale after {daily['html_url']}."
+        # The APK may already be live when a separate iOS job loses its runner.
+        published = status == "success"
+        if not published:
+            apk = job(daily, "Update rolling APK download")
+            published = apk and apk["conclusion"] == "success"
+        if published and not report("Standalone Android", lambda: check_apk(daily["head_sha"])):
+            problems[f"apk-{key}"] = f"The rolling standalone APK is stale after {daily['html_url']}."
         # A successful upload can outlive a failed Android or OTA job.
         if report_testflight("Daily TestFlight", daily, credentials) is False:
             problems[f"delivery-{key}"] = f"TestFlight failed verification after {daily['html_url']}."
