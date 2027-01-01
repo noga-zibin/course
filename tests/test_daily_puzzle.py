@@ -396,7 +396,7 @@ def test_editorial_archive_rotation_and_one_hint_per_decision(api: Api):
     assert api.ok("GET", archive, params={**params, "batch":"1"}) == page
     store.put_analytics("puzzle_positions", f"{game}/archive/1", {"cards": cards})
     assert api.ok("GET", archive, params=params)["previous"] is None
-    assert cards[0]["path"] not in api.client.get("/sitemap.xml").text
+    assert cards[0]["path"] + "</loc>" not in api.client.get("/sitemap.xml").text
     assert api.ok("GET", cards[0]["path"].replace("/puzzle/", "/daily-puzzles/"))["view"]["marker"] == 0
     assert not api.ok("GET", requests)["items"]
 
