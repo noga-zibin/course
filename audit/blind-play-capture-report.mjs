@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFile, writeFile} from 'node:fs/promises';
 import path from 'node:path';
-import {verifyCapturedFrames} from './blind-play-evidence.mjs';
+import {verifySmokeCapture} from './blind-play-evidence.mjs';
 
 const root = process.argv[2];
 const lanes = [
@@ -30,14 +30,7 @@ for (const [name, mode, expectResult] of lanes) {
   assert.equal(setup.kind, 'setup');
   assert.equal(setup.mode, mode);
   assert.equal(setup.players, name === 'mobile-scroll-roster' ? 4 : 2);
-  const capture = await verifyCapturedFrames(directory, events);
-  assert(capture.delivered > 0, 'Missing delivered observations');
-  const boards = capture.milestones.filter(item => item.kind === 'finished_board');
-  // A closed browser, successful setup or saved segment cannot stand in
-  // for a result. The final board must be for the match that ended.
-  const results = new Set(events.filter(item => item.kind === 'match_finished').map(item => item.match));
-  assert.equal(results.size, Number(expectResult), 'Unexpected number of finished matches');
-  assert.deepEqual(new Set(boards.map(item => item.match)), results, 'Missing final board');
+  const capture = await verifySmokeCapture(directory, events, expectResult);
   if (name === 'pass_and_play') {
     assert(capture.milestones.some(item => item.kind === 'walkthrough_finished'), 'Missing walkthrough frame');
   }

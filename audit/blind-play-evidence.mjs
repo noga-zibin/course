@@ -115,3 +115,35 @@ export async function verifyCapturedFrames(evidence, events) {
   check(files.size === 0, 'Unaccounted capture file');
   return {observations, delivered, milestones};
 }
+
+// Only the disposable smoke lanes promise a specific number of finishes.
+// Count raw receipts before the frame checker indexes them by match. Several
+// browsers can each witness the same finish, including a different seat from
+// the one that made the last move.
+export async function verifySmokeCapture(evidence, events, expectResult) {
+  const results = events.filter(event => event.kind === 'match_finished');
+  check(results.length === Number(expectResult), 'Unexpected number of finish receipts');
+  const updates = events.filter(event => event.kind === 'match_update');
+  check(!updates.some(event => event.status === 'over' || Object.hasOwn(event, 'outcome')),
+    'Unexpected terminal match update');
+  const capture = await verifyCapturedFrames(evidence, events);
+  check(capture.delivered > 0, 'Missing delivered observations');
+  if (!expectResult) return capture;
+
+  const [result] = results;
+  const boards = capture.milestones.filter(item => item.kind === 'finished_board');
+  check(boards.length > 0 && boards.every(board => board.match === result.match), 'Missing final board');
+  const online = events[0].mode === 'multiplayer';
+  check(result.operation === (online ? 'move' : 'sync') &&
+    ['win', 'draw', 'loss', 'finished'].includes(result.outcome), 'Invalid finish receipt');
+  // Invited play follows one lobby. Computer smoke also opens a new rematch.
+  if (online) {
+    check(updates.every(event => event.match === result.match), 'Mismatched multiplayer match');
+    const resumed = events.find(event => event.kind === 'checkpoint_resumed');
+    if (resumed) {
+      check(resumed.match === result.match && Number.isSafeInteger(resumed.moves) &&
+        resumed.moves > 0 && resumed.moves < result.moves, 'Mismatched resumed finish');
+    }
+  }
+  return capture;
+}
