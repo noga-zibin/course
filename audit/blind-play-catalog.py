@@ -27,6 +27,9 @@ def read(origin, path, *, limit=MAX_BYTES):
     if origin == AUTHORING:
         handlers.append(ProxyHandler({}))
     with build_opener(*handlers).open(origin + path, timeout=30) as response:
+        # Older authoring servers can silently ignore the strict query.
+        if origin == AUTHORING and response.headers.get_all("X-BuildPlay-Current-Public-Base") != ["verified"]:
+            raise ValueError("The authoring server did not verify the current public base")
         data = response.read(limit + 1)
     if len(data) > limit:
         raise ValueError("Response exceeds the playtest package limit")
@@ -57,6 +60,18 @@ def saved_game(path, game_id, version):
     return {**game, "snapshot_source_sha256": hashlib.sha256(original).hexdigest()}
 
 
+def read_staged_edit(game_id, submission_id, inputs_hash, *, base_version=None, base_updated_at=None):
+    from game_platform.game_traces import verify_deferred_edit_readback
+
+    query = urlencode({"submission_id": submission_id, "require_current_public_base": "true"})
+    package = json.loads(read(AUTHORING, "/game-test/submission?" + query))
+    stored = verify_deferred_edit_readback(
+        package, submission_id=submission_id, inputs_hash=inputs_hash, game_id=game_id,
+        base_version=base_version, base_updated_at=base_updated_at,
+    )
+    return stored, package["created_at"]
+
+
 def staged_game(game_id, version, submission_id, inputs_hash, *, base_version=None, base_updated_at=None):
     # Task worktrees need not be named game_platform.
     checkout = Path(__file__).resolve().parents[1]
@@ -68,13 +83,10 @@ def staged_game(game_id, version, submission_id, inputs_hash, *, base_version=No
 
     from game_platform.agent_import import GameImport, prepare
     from game_platform.e2e.catalog import catalog_game
-    from game_platform.game_traces import verify_deferred_edit_readback
     from game_platform.schemas import GameOut
 
-    package = json.loads(read(AUTHORING, "/game-test/submission?" + urlencode({"submission_id": submission_id})))
-    stored = verify_deferred_edit_readback(
-        package, submission_id=submission_id, inputs_hash=inputs_hash, game_id=game_id,
-        base_version=base_version, base_updated_at=base_updated_at,
+    stored, created_at = read_staged_edit(
+        game_id, submission_id, inputs_hash, base_version=base_version, base_updated_at=base_updated_at,
     )
     body = GameImport.model_validate(stored)
     # Compute the same canonical localization and display fields from the
@@ -94,7 +106,7 @@ def staged_game(game_id, version, submission_id, inputs_hash, *, base_version=No
         "declarative_ui": body.declarative_ui, "game_logic_rules": body.rules, "game_ui_rules": body.ui_instructions,
         "tutorial_html": body.tutorial["html"], "tutorial_text": body.tutorial["text"],
         "translations": rendered["translations"], "images": body.images,
-        "created_at": package["created_at"], "updated_at": package["created_at"],
+        "created_at": created_at, "updated_at": created_at,
     }
     output = GameOut.of(replace(catalog_game(package_game), import_package={
         **rendered, "public_rules_state": body.all_state_public,
@@ -109,7 +121,11 @@ def main():
     parser.add_argument("game_id")
     parser.add_argument("version", type=int, help="Game version to emit in the catalog")
     parser.add_argument("output", type=Path)
-    parser.add_argument("--submission-id")
+    parser.add_argument("--submission-id", help=(
+        "Read a staged edit with --inputs-hash. Even without base pins, the single loopback GET must "
+        "confirm the base is currently public with exactly one X-BuildPlay-Current-Public-Base header "
+        "set to 'verified'. No retry on older servers."
+    ))
     parser.add_argument("--inputs-hash")
     parser.add_argument("--base-version", type=int, help="Verify the stage against this pinned base version")
     parser.add_argument("--base-updated-at", help="Verify the stage against this pinned base update time (ISO 8601)")
