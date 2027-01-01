@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from starlette.responses import Response
 
 from game_platform import game_traces
+from game_platform.interactive_tutorial import InteractiveTutorial
 from game_platform.pointer_scenarios import PointerRun
 from game_platform.service import InvalidRequestError
 
@@ -90,6 +91,10 @@ def candidate(store, job):
     body = game_traces.load_submission_body(
         store, {**row, "id": job["submission_id"]},
     )
+    lesson = body.get("interactive_tutorial")
+    if lesson is not None:
+        # Submission traces include defaults. Match the sparse published lesson.
+        lesson = InteractiveTutorial.model_validate(lesson).model_dump(exclude_defaults=True)
     return {
         "submission_id": job["submission_id"], "inputs_hash": job["inputs_hash"],
         "pointer_scenarios": json.loads(job.get("pointer_plan", "[]")),
@@ -111,6 +116,7 @@ def candidate(store, job):
             "game_logic_rules": body["rules"], "game_ui_rules": body["ui_instructions"],
             "tutorial_html": body["tutorial"]["html"], "tutorial_text": body["tutorial"]["text"],
             "walkthrough": body.get("walkthrough"),
+            **({"interactive_tutorial": lesson} if lesson is not None else {}),
             "translations": body["translations"], "created_at": row["created_at"].isoformat(),
             "updated_at": row["created_at"].isoformat(),
         },

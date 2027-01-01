@@ -46,6 +46,30 @@ def test_invalid_development_package_does_not_print_private_payload(tmp_path, mo
     assert credential not in output.err + output.out
 
 
+@pytest.mark.parametrize('lesson', [
+    None,
+    {'examples': [1]},
+    {'examples': [1], 'translations': {'es': {'Select': 'Elige'}},
+     'declarative_ui': {'strings': {'prompt': 'Select'}},
+     'steps': [{'text': 'Select', 'view': {'id': 'left'}, 'answer': {'pick': 'left'},
+                'events': [{'type': 'tap', 'id': 'left'}]}]},
+])
+def test_disposable_catalog_preserves_interactive_lesson(lesson):
+    from game_platform.e2e.catalog import catalog_game
+    from game_platform.schemas import GameOut
+
+    repo = Path(__file__).resolve().parents[1]
+    payload = json.loads((repo / 'examples/agent-game.json').read_text())
+    payload['interactive_tutorial'] = lesson
+    builder = runpy.run_path(str(repo / 'audit/submission-browser.py'))['development_candidate']
+    row = builder(GameImport.model_validate(payload))['game']
+
+    assert row.get('interactive_tutorial') == lesson
+    assert GameOut.of(catalog_game(row)).interactive_tutorial == lesson
+    if lesson is None:
+        assert 'interactive_tutorial' not in row
+
+
 def test_disposable_catalog_preserves_verified_views_and_board_settings():
     from game_platform.e2e.catalog import catalog_game
     from game_platform.schemas import GameOut

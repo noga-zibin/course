@@ -174,7 +174,7 @@ function startDisposableServer(catalog, directory, checkpoint) {
   return {origin, stop, checkpointAfterDrain};
 }
 
-async function validateLoadedGame(origin, game) {
+export async function validateLoadedGame(origin, game) {
   const response = await fetch(`${origin}/games/${game.id}/versions/${game.version}`, {
     signal: AbortSignal.timeout(10_000), redirect: 'error',
   });
@@ -184,7 +184,7 @@ async function validateLoadedGame(origin, game) {
     'id', 'version', 'name', 'description', 'server_code', 'code', 'game_schemas',
     'declarative_ui', 'allowed_player_counts', 'supported_match_kinds', 'all_state_public',
     'pass_and_play_handoff', 'walkthrough', 'translations', 'game_logic_rules',
-    'game_ui_rules', 'tutorial_html', 'tutorial_text', 'match_display',
+    'game_ui_rules', 'tutorial_html', 'tutorial_text', 'interactive_tutorial', 'match_display',
   ];
   const mismatches = fields.filter(field => !isDeepStrictEqual(loaded[field] ?? null, game[field] ?? null));
   if (mismatches.length) {

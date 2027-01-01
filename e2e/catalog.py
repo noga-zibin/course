@@ -24,6 +24,7 @@ def catalog_game(game: dict) -> Game:
         import_package={
             # Older public games can still require a viewFor projection.
             "public_rules_state": game.get("public_rules_state", False),
+            "interactive_tutorial": game.get("interactive_tutorial"),
             "walkthrough": game.get("walkthrough"),
             "declarative_ui": game.get("declarative_ui"),
             "rules_text": game["game_logic_rules"], "ui_text": game["game_ui_rules"],

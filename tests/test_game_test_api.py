@@ -723,6 +723,19 @@ def test_remote_credentials_cannot_record_or_read_traces(api, password):
         assert api.client.get(path, auth=auth, params={"submission_id": "0" * 32}).status_code == 401
 
 
+def test_queued_browser_candidate_carries_the_recorded_lesson(api):
+    from game_platform import game_browser_audit as browser
+
+    lesson = {"examples": [1]}
+    body = {**BODY, "interactive_tutorial": lesson}
+    submission = submit(api, body)
+    store = api.client.app.state.platform._store
+    row = store.raw_get(store.ref(gt.TRACE_KIND, submission))
+    browser.enqueue(store, row, body=body, version=1, runtime_schemas=None)
+    job = store.raw_get(browser.audit_ref(store, submission))
+    assert browser.candidate(store, job)["game"]["interactive_tutorial"] == lesson
+
+
 def test_optional_browser_audit_binds_worker_evidence_to_exact_candidate(api, monkeypatch):
     from game_platform import agent_import, game_browser_audit as browser
 

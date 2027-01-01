@@ -2,6 +2,28 @@ const assert = require('node:assert/strict');
 const {test} = require('node:test');
 const {runInNewContext} = require('node:vm');
 
+test('disposable review refuses a missing or altered interactive lesson', async t => {
+  const {validateLoadedGame} = await import('../../audit/blind-play-host.mjs');
+  const game = {id: 'fixture', version: 1};
+  const lesson = {examples: [1, 2], translations: {es: {Select: 'Elige'}}};
+  const expected = {...game, interactive_tutorial: lesson};
+  let loaded = {...game, interactive_tutorial: null};
+  t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(url, 'https://fixture.invalid/games/fixture/versions/1');
+    return Response.json(loaded);
+  });
+  const check = candidate => validateLoadedGame('https://fixture.invalid', candidate);
+  await check(game);
+  await assert.rejects(check(expected), /Blind play request unavailable/);
+  loaded = expected;
+  await check(expected);
+  await assert.rejects(check(game), /Blind play request unavailable/);
+  loaded = {...expected, version: 2};
+  await assert.rejects(check(expected), /Blind play request unavailable/);
+  loaded = {...game, interactive_tutorial: {...lesson, examples: [2, 1]}};
+  await assert.rejects(check(expected), /Blind play request unavailable/);
+});
+
 async function turnProbe(ariaLabel) {
   const {visibleTurnReady} = await import('../../audit/blind-play-observation.mjs');
   const box = {left: 0, top: 0, right: 100, bottom: 20, width: 100, height: 20};
