@@ -35,7 +35,7 @@ test('standalone club and invitation use no Portal assets', async ({page,browser
     await page.getByLabel('Find a game').fill(title);
     await expect(page.getByLabel('Choose a game')).toHaveValue(game);
     await page.getByRole('button',{name:'Save game'}).click();
-    await expect(page.getByText(title,{exact:true})).toBeVisible();
+    await expect(page.getByRole('main').getByText(title,{exact:true})).toBeVisible();
     for(const member of [page,guest]){
       await member.reload();
       await member.getByRole('button',{name:'Play',exact:true}).click();

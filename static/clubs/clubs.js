@@ -73,6 +73,7 @@ function dialog(title, body) {
   modal.showModal();
 }
 $('#close').onclick = () => modal.close();
+modal.addEventListener('close',()=>{if (!modal.open) panel.replaceChildren();});
 
 function profile(p={}) {
   return input('Club name','name',70,p.name,'required minlength="2"') +
@@ -198,7 +199,7 @@ function events() {
 }
 function rankings() {
   const rows = club.rankings[gameFilter] || [];
-  const previous = history.length ? history.at(-1).previous : club.latest;
+  const previous = history.length ? history[history.length-1].previous : club.latest;
   return `<div class="stack">${card('Club standings', select('Game','filter',{all:'All games',...games()},gameFilter) +
     (rows.length ? '<table><thead><tr><th>#</th><th>Member</th><th>W</th><th>D</th><th>L</th><th>'+(gameFilter==='all'?'Pts':'Elo')+'</th></tr></thead><tbody>'+
       rows.map((r,i)=>`<tr><td>${i+1}</td><td>${esc(r.name)}</td><td>${r.wins}</td><td>${r.draws}</td><td>${r.losses}</td><td>${r.elo??r.points}</td></tr>`).join('')+'</tbody></table>' : hint('Complete a club match to appear here.')) +
