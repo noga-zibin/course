@@ -34,6 +34,7 @@ from google.api_core.exceptions import DeadlineExceeded, ServiceUnavailable
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, StrictBool, TypeAdapter, ValidationError
@@ -4317,12 +4318,26 @@ def _error_page_content(status_code: int, locale: str = i18n.DEFAULT_LOCALE) -> 
 </html>"""
 
 
+class _BrowserNavigationMiddleware:
+    """Only browser navigations need the response stream used to render branded pages."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+        self.browser = BaseHTTPMiddleware(app, dispatch=_branded_browser_responses)
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and _is_html_navigation(Request(scope)):
+            await self.browser(scope, receive, send)
+        else:
+            await self.app(scope, receive, send)
+
+
 async def _branded_browser_responses(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
     """Show a friendly HTML page instead of raw response data during navigation."""
     response = await call_next(request)
-    if not _is_html_navigation(request) or _wants_raw_reply(request):
+    if _wants_raw_reply(request):
         return response
 
     content_type = response.headers.get("content-type", "").lower()
@@ -4670,7 +4685,7 @@ def create_app(
         static_files = _PortalStaticFiles(_STATIC_DIR, portal_asset_archive)
         app.mount("/static", static_files, name="static")
         app.middleware("http")(_revalidate_pages)
-    app.middleware("http")(_branded_browser_responses)
+    app.add_middleware(_BrowserNavigationMiddleware)
     from game_platform.site_pages import SitePagesMiddleware
     app.add_middleware(SitePagesMiddleware)
     @app.exception_handler(RequestValidationError)

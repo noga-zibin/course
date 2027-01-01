@@ -38,3 +38,16 @@ def test_raw_in_the_address_keeps_the_json_for_any_route(api: Api) -> None:
     assert response.status_code == 200 and response.json()["id"] == user
     missing = _get(api, "/games/nope/versions/1", params={"raw": "1"})
     assert missing.status_code == 404 and missing.headers["content-type"].startswith("application/json")
+
+
+def test_fetch_destination_distinguishes_navigation_from_an_api_read(api: Api) -> None:
+    user = api.new_user("alice")
+    path = f"/users/{user}"
+    for destination, status in (("document", 303), ("empty", 200)):
+        response = api.client.get(path, headers={"Accept": "*/*", "Sec-Fetch-Dest": destination},
+                                  follow_redirects=False)
+        assert response.status_code == status
+        if destination == "document":
+            assert response.headers["location"] == "/portal"
+        else:
+            assert response.json()["id"] == user
