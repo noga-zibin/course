@@ -49,12 +49,23 @@ async function start(name, checkpoint, {game = catalog, players = 2, prior, with
   const lines = createInterface({input: child.stdout})[Symbol.asyncIterator]();
   let ordinal = 0;
   let seat = 1;
+  const receipts = [];
 
   async function act(command) {
     child.stdin.write(json(command));
     const response = await lines.next();
     assert(!response.done, `${name} host exited at ${command.action}`);
-    return JSON.parse(response.value);
+    const reply = JSON.parse(response.value);
+    if (checkTiming) {
+      const known = ['switch_seat', 'probe_waiting_seat', 'observe', 'tap', 'drag', 'scroll', 'key'].includes(command.action);
+      receipts.push({
+        kind: 'host_reply', sequence: receipts.length + 1, active: false,
+        command: known ? command.action : null, command_seat: known ? command.seat ?? seat : null,
+        ok: reply.ok, ordinal: reply.view?.ordinal ?? null,
+        command_sha256: sha256(json(command)), reply_sha256: sha256(response.value + '\n'),
+      });
+    }
+    return reply;
   }
 
   async function observe() {
@@ -75,7 +86,7 @@ async function start(name, checkpoint, {game = catalog, players = 2, prior, with
   }
 
   return {
-    child, ended, evidence, lines, act, observe, opened, deadline,
+    child, ended, evidence, lines, act, observe, opened, deadline, receipts,
     tap: async ({x, y}) => assert.deepEqual(await act({action: 'tap', x, y}), {ok: true}),
     switchTo: async next => {
       const result = await act({action: 'switch_seat', seat: next});
@@ -152,6 +163,15 @@ async function rejectResume(name, checkpoint, options) {
 }
 
 function verifyTiming(host, events, accounts, operations) {
+  const replies = events.filter(event => event.kind === 'host_reply');
+  assert.equal(replies.length, host.receipts.length);
+  let previous = host.opened;
+  for (const [index, {received_ns, written_ns, ...receipt}] of replies.entries()) {
+    assert.deepEqual(receipt, host.receipts[index]);
+    assert(previous <= BigInt(received_ns) && BigInt(received_ns) <= BigInt(written_ns));
+    assert(BigInt(written_ns) < BigInt(host.deadline));
+    previous = BigInt(written_ns);
+  }
   const updates = events.filter(event => ['match_update', 'match_finished'].includes(event.kind));
   const rows = events.filter(event => event.kind === 'native_timing');
   assert.equal(events[0].native_deadline_ns, host.deadline);
@@ -180,7 +200,8 @@ async function verifyResume() {
   // The ordinary workflow step ran without the opt-in on the same product.
   const ordinary = path.join(output, 'multiplayer');
   assert(!(await eventsFrom(ordinary)).some(event => event.kind.startsWith('checkpoint_') ||
-    event.kind === 'native_timing' || Object.hasOwn(event, 'native_id') || Object.hasOwn(event, 'native_deadline_ns')));
+    ['native_timing', 'host_reply'].includes(event.kind) ||
+    Object.hasOwn(event, 'native_id') || Object.hasOwn(event, 'native_deadline_ns')));
   await assert.rejects(lstat(path.join(ordinary, 'checkpoint.json')), {code: 'ENOENT'});
 
   const [fixture] = JSON.parse(await readFile(catalog, 'utf8'));
@@ -195,6 +216,10 @@ async function verifyResume() {
   let prefix;
   try {
     await noCheckpointTool(first);
+    if (checkTiming) {
+      assert.equal(await first.switchTo(2), false, 'No invitation yet');
+      assert.deepEqual(await first.act({action: 'probe_waiting_seat', seat: 2}), {ok: false});
+    }
     await first.tap(await control(first, /^Players: 2$/));
     await first.tap(await control(first, /^Invite your friends to play$/, true));
     await first.tap(await control(first, /^Create invite$/));

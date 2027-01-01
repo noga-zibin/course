@@ -662,9 +662,13 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
   } finally {
     recordStartup = false;
   }
+  const deadline = native && BigInt(setup.native_deadline_ns);
   for await (const line of createInterface({input: process.stdin, crlfDelay: Infinity})) {
+    const received = native && process.hrtime.bigint();
+    if (native && received >= deadline) fail();
     sequence++;
     hostCommand = null;
+    let reply;
     try {
       if (line.length > 4096 || evidenceError) fail();
       const command = JSON.parse(line);
@@ -674,7 +678,7 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
         const session = sessions.get(command.seat);
         if (!session || new URL(session.page.url()).origin !== origin) fail();
         const ready = await probeWaitingSeat(session, command.seat);
-        process.stdout.write(JSON.stringify({ok: true, ready}) + '\n');
+        reply = {ok: true, ready};
       } else if (command.action === 'switch_seat') {
         const next = command.seat;
         if (!allowed.includes(next)) fail();
@@ -688,7 +692,7 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
         seat = next;
         await sessions.get(seat).page.bringToFront();
         await record({kind: 'switch_seat', seat, sequence});
-        process.stdout.write('{"ok":true}\n');
+        reply = {ok: true};
       } else if (command.action === 'observe') {
         noteCommand('observe', seat);
         const participant = seat;
@@ -724,7 +728,7 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
         if (new URL(page.url()).origin !== origin) fail();
         if (settled) await saveObservation(observation, false);
         const view = await saveObservation(settled ?? observation);
-        process.stdout.write(JSON.stringify({ok: true, view}) + '\n');
+        reply = {ok: true, view};
       } else {
         const session = sessions.get(seat);
         if (new URL(session.page.url()).origin !== origin) fail();
@@ -732,14 +736,32 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
         noteCommand(input.action, seat);
         await record({kind: 'gesture', seat, sequence, input});
         await perform(session, input);
-        process.stdout.write('{"ok":true}\n');
+        reply = {ok: true};
       }
     } catch (error) {
       if (diagnostics) process.stderr.write(`Smoke browser command failed: ${error.stack || error}\n`);
-      process.stdout.write('{"ok":false}\n');
+      reply = {ok: false};
     } finally {
       if (hostCommand) hostCommand.active = false;
     }
+    const frame = JSON.stringify(reply) + '\n';
+    if (!native) {
+      process.stdout.write(frame);
+      continue;
+    }
+    // One private receipt for every line, including denied tools, readiness
+    // probes and failed switches. A pipe write is not a reviewer delivery.
+    // Keep output errors outside the command handler: never send a second reply.
+    if (process.hrtime.bigint() >= deadline) fail();
+    const written = await new Promise((resolve, reject) => {
+      process.stdout.write(frame, error => error ? reject(error) : resolve(process.hrtime.bigint()));
+    });
+    await record({
+      kind: 'host_reply', ...commandSnapshot(), ok: reply.ok, ordinal: reply.view?.ordinal ?? null,
+      received_ns: String(received), written_ns: String(written),
+      command_sha256: digest(line + '\n'), reply_sha256: digest(frame),
+    });
+    if (written >= deadline) fail();
   }
   await Promise.allSettled([...pending]);
   if (native) {

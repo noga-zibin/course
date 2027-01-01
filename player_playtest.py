@@ -8,6 +8,7 @@ from hashlib import sha256
 import json
 import math
 import os
+import re
 import selectors
 import stat
 import time
@@ -142,18 +143,26 @@ class DeadlineBrowserPipe:
     A reply cannot certify server acceptance, reviewer delivery or a pause.
     Callbacks must be prompt. Any exception or missing completion invalidates
     the stream, even if a previous event was already recorded.
+
+    record_wire adds private SHA-256 digests of both LF-terminated frames.
+    Pair replied rows with timed host_reply records by sequence and both
+    hashes, including unsuccessful switches. Never publish these digests
+    to players. A command may contain a single guessable key.
     """
 
-    def __init__(self, reader, writer, *, players, deadline_ns, stop_requested, timeout=30, record_dispatch=None):
+    def __init__(self, reader, writer, *, players, deadline_ns, stop_requested, timeout=30, record_dispatch=None,
+                 record_wire=False):
         if (type(players) is not int or not 2 <= players <= 10 or type(deadline_ns) is not int
                 or type(timeout) not in (float, int) or not 0 < timeout < float("inf")
-                or not callable(stop_requested) or record_dispatch is not None and not callable(record_dispatch)):
+                or not callable(stop_requested) or record_dispatch is not None and not callable(record_dispatch)
+                or type(record_wire) is not bool or record_wire and record_dispatch is None):
             raise ValueError("Expected a bounded broker pipe and stop predicate.")
         self.reader, self.writer = reader, writer
         self._deadline = deadline_ns
         self._timeout = int(timeout * 1_000_000_000)
         self._stop = stop_requested
         self._record = record_dispatch
+        self._record_wire = record_wire
         self._players = players
         self._active: int | None = 1
         self._dispatches = {seat: 0 for seat in range(1, players + 1)}
@@ -201,6 +210,8 @@ class DeadlineBrowserPipe:
                     written = self._check(deadline)
                     if size != len(frame):
                         raise PlaytestError("Incomplete browser command.")
+                    if self._record_wire:
+                        row["command_sha256"] = sha256(frame).hexdigest()
                     self._emit("written", row, written)
                     selector.unregister(writer)
                     continue
@@ -213,6 +224,10 @@ class DeadlineBrowserPipe:
                 if b"\n" in chunk:
                     if data.find(b"\n") != len(data) - 1 or selector.select(0):
                         raise PlaytestError("Unexpected trailing browser output.")
+                    if self._record_wire:
+                        # Match the timed host's exact LF-terminated frame. Do
+                        # not reserialize the JSON or expose it to other seats.
+                        row["reply_sha256"] = sha256(data).hexdigest()
                     return json.loads(data.decode(), object_pairs_hook=self._unique_fields,
                                       parse_constant=self._finite_float, parse_float=self._finite_float)
 
@@ -289,6 +304,55 @@ class DeadlineBrowserPipe:
             raise
         self._blocked = False
         return reply
+
+
+def verify_timed_replies(dispatches, host_replies, *, deadline_ns: int) -> int:
+    """Pair a complete private broker stream with the host_reply subset in file order.
+
+    The caller binds both logs to the same invocation, clock and clean exit.
+    This checks transport only. The host's write callback can run after the
+    broker reads the reply, so their completion timestamps are independent.
+    """
+    def require(condition):
+        if not condition:
+            raise PlaytestError("Incomplete or inconsistent browser transport receipts.")
+
+    require(type(deadline_ns) is int and deadline_ns > 0)
+    rows, replies = list(dispatches), list(host_replies)
+    require(replies and len(rows) == 3 * len(replies))
+    last_reply = last_host = 0
+    for index, host in enumerate(replies):
+        admitted, written, reply = rows[index * 3:index * 3 + 3]
+        for row, kind in zip((admitted, written, reply, host), ("admitted", "written", "replied", "host_reply")):
+            require(isinstance(row, dict) and row.get("kind") == kind)
+            require(type(row.get("sequence")) is int and row["sequence"] == index + 1)
+        require(type(host.get("command_seat")) is int and 1 <= host["command_seat"] <= 10)
+        require(host.get("command") in ("observe", "tap", "drag", "scroll", "key", "switch_seat", "probe_waiting_seat"))
+        for row in (admitted, written, reply):
+            require(type(row.get("seat")) is int and row["seat"] == host["command_seat"])
+            require(row.get("action") == host["command"] and type(row.get("monotonic_ns")) is int)
+        for key in ("command_sha256", "reply_sha256"):
+            require(isinstance(host.get(key), str) and re.fullmatch("[a-f0-9]{64}", host[key]))
+            require(host[key] == reply.get(key))
+        require(written.get("command_sha256") == host["command_sha256"])
+        require(host.get("active") is False and "ordinal" in host)
+        require(type(host.get("ok")) is bool and reply.get("ok") is host["ok"])
+        ordinal = host["ordinal"]
+        if host["ok"] and host["command"] == "observe":
+            require(type(ordinal) is int and ordinal > 0 and type(reply.get("ordinal")) is int)
+        else:
+            require(ordinal is None)
+        require(reply.get("ordinal") == ordinal)
+        for key in ("received_ns", "written_ns"):
+            require(isinstance(host.get(key), str) and re.fullmatch("[1-9][0-9]{0,19}", host[key]))
+        start, end = int(host["received_ns"]), int(host["written_ns"])
+        require(type(written.get("write_ns")) is int and type(reply.get("write_ns")) is int
+                and written["write_ns"] == reply["write_ns"])
+        require(last_reply <= admitted["monotonic_ns"] <= written["write_ns"] <= written["monotonic_ns"]
+                <= reply["monotonic_ns"] < deadline_ns)
+        require(last_host <= start <= end < deadline_ns and written["write_ns"] <= start <= reply["monotonic_ns"])
+        last_reply, last_host = reply["monotonic_ns"], end
+    return len(replies)
 
 
 @dataclass(frozen=True)

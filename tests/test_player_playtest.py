@@ -36,7 +36,7 @@ def report():
 
 
 @pytest.fixture
-def broker_wire(monkeypatch):
+def broker_wire(monkeypatch, request):
     """Two real pipes with a synchronous synthetic host at the raw write."""
     with ExitStack() as stack:
         def pair():
@@ -71,7 +71,8 @@ def broker_wire(monkeypatch):
             monotonic_ns=lambda: time.monotonic_ns() + wire.offset))
         wire.pipe = player_playtest.DeadlineBrowserPipe(
             reader, writer, players=3, timeout=2, deadline_ns=time.monotonic_ns() + 10_000_000_000,
-            stop_requested=lambda: wire.stopped, record_dispatch=record)
+            stop_requested=lambda: wire.stopped, record_dispatch=record,
+            record_wire=getattr(request, "param", False))
         assert not os.get_blocking(reader.fileno()) and not os.get_blocking(writer.fileno())
         yield wire
 
@@ -102,6 +103,34 @@ def test_deadline_pipe_orders_probes_switches_and_actions_privately(broker_wire)
                            "write_ns", "ok", "ordinal"} for row in wire.rows)
     for admitted, written, reply in zip(wire.rows[::3], wire.rows[1::3], wire.rows[2::3]):
         assert admitted["monotonic_ns"] <= written["write_ns"] <= written["monotonic_ns"] <= reply["monotonic_ns"]
+
+
+@pytest.mark.parametrize("broker_wire", [True], indirect=True)
+def test_deadline_pipe_pairs_exact_private_frames_even_on_refusal(broker_wire):
+    wire = broker_wire
+    wire.reply = b'{ "ok" : false }\n'
+    command = {"action": "switch_seat", "seat": 2}
+    assert wire.pipe(command) == {"ok": False}
+    admitted, written, reply = wire.rows
+    assert "command_sha256" not in admitted and "reply_sha256" not in written
+    assert reply["command_sha256"] == written["command_sha256"] == sha256(
+        json.dumps(command).encode() + b"\n").hexdigest()
+    assert reply["reply_sha256"] == sha256(wire.reply).hexdigest()
+    assert reply["ok"] is False
+    # The browser's callback can run later than our read of the same reply.
+    host = {"kind": "host_reply", "sequence": 1, "command_seat": 2, "command": "switch_seat",
+            "active": False, "ok": False, "ordinal": None, "command_sha256": reply["command_sha256"],
+            "reply_sha256": reply["reply_sha256"], "received_ns": str(written["monotonic_ns"]),
+            "written_ns": str(reply["monotonic_ns"] + 1)}
+    cutoff = reply["monotonic_ns"] + 2
+    verify = player_playtest.verify_timed_replies
+    assert verify(wire.rows, [host], deadline_ns=cutoff) == 1
+    for change in ({"ok": True}, {"reply_sha256": "0" * 64}, {"sequence": 2}, {"command_seat": 1},
+                   {"written_ns": str(cutoff)}, {"received_ns": "1"}):
+        with pytest.raises(player_playtest.PlaytestError):
+            verify(wire.rows, [{**host, **change}], deadline_ns=cutoff)
+    with pytest.raises(player_playtest.PlaytestError):
+        verify(wire.rows[:-1], [host], deadline_ns=cutoff)
 
 
 @pytest.mark.parametrize("recover", [False, True])
