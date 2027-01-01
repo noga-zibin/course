@@ -111,9 +111,10 @@ def test_sitemap_tracks_public_games_and_canonical_links(api):
     base = "https://play.example.org"
     api.client.app.state.public_base_url = base + "/"
     owner = api.new_user("Player")
-    game = api.new_game(owner=owner)
+    game = api.new_game(owner=owner, allowed_player_counts=(2, 3, 4))
     path = "/game/amber"
     tournament = "/tournament/amber"
+    community = "/community/amber"
     api.create_game({"name": "Solo", "code": "fixture", "allowed_player_counts": [1]}, owner)
     api.create_game({"name": "Local", "code": "fixture", "allowed_player_counts": [2],
                      "supported_match_kinds": ["pass_and_play"]}, owner)
@@ -129,7 +130,14 @@ def test_sitemap_tracks_public_games_and_canonical_links(api):
 
     assert sorted(urls()) == sorted(base + page for page in (
         "/", "/game-index", "/terms", "/privacy", "/child-safety", "/support", "/delete-account",
-        path, tournament, "/game/solo", "/game/local"))
+        path, tournament, "/game/solo", "/game/local",
+        community, community + "/3", community + "/4", "/community/solo"))
+    for alias, canonical in [("", ""), ("/2", ""), ("/3", "/3")]:
+        table = api.client.get(community + alias + "?utm_source=example")
+        assert table.status_code == 200 and "x-robots-tag" not in table.headers
+        assert f'<link rel="canonical" href="{base}{community}{canonical}">' in table.text
+        assert f'<meta property="og:url" content="{base}{community}{canonical}">' in table.text
+    assert api.platform._store.list_all_matches() == []
     event = api.client.get(tournament + "?tier=regular&utm_source=example")
     assert event.status_code == 200 and "x-robots-tag" not in event.headers
     assert f'<link rel="canonical" href="{base}{tournament}">' in event.text
@@ -144,6 +152,7 @@ def test_sitemap_tracks_public_games_and_canonical_links(api):
         assert api.client.get(url).headers["x-robots-tag"] == "noindex"
     assert api.client.get("/game/does-not-exist").status_code == 404
     api.platform.unpublish_game(game_id=game)
+    assert all(not link.startswith(base + community) for link in urls())
     assert {base + path, base + tournament}.isdisjoint(urls())
     for url in [path, "/game/" + game]:
         assert api.client.get(url).status_code == 404

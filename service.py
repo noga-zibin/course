@@ -3280,13 +3280,10 @@ class GamePlatform:
 
     def community_game(self, game_code: str, player_count: int | None = None) -> tuple[Game, int]:
         game = self.get_game_by_code(game_code, include_code=False, backfill=True)
-        supported = [
-            count for count in game.rules.allowed_player_counts
-            if game.rules.supports_match_kind("pass_and_play" if count == 1 else "multiplayer")
-        ]
+        supported = game.rules.community_player_counts
         if not supported or (player_count is not None and player_count not in supported):
             raise NotFoundError("the target player count must be supported by the game")
-        return game, player_count if player_count is not None else min(supported)
+        return game, player_count if player_count is not None else supported[0]
 
     def match_community(self, *, caller_id: str, game_id: str, target_player_count: int) -> Match:
         with self._lock:

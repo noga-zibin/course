@@ -6,7 +6,7 @@ from html import escape
 from urllib.parse import quote
 
 from game_platform import i18n
-from game_platform.game_catalog import GameCatalog, public_game_text, public_tournament_path
+from game_platform.game_catalog import GameCatalog, public_community_paths, public_game_text, public_tournament_path
 from game_platform.models import Game
 from game_platform.schemas import GameSummaryOut
 
@@ -19,6 +19,7 @@ def sitemap(base: str, games: dict[str, Game]) -> str:
     pages = ["/", "/game-index", "/support", "/terms", "/child-safety", "/privacy", "/delete-account"]
     pages.extend(sorted(game_path(game) for game in games.values()))
     pages.extend(sorted(path for game in games.values() if (path := public_tournament_path(game))))
+    pages.extend(sorted(path for game in games.values() for path in public_community_paths(game).values()))
     urls = "".join(f"<url><loc>{escape(base + path)}</loc></url>\n" for path in pages)
     return ('<?xml version="1.0" encoding="UTF-8"?>\n'
             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + urls + '</urlset>\n')

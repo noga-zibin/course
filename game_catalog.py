@@ -30,6 +30,15 @@ def public_tournament_path(game: Game) -> str | None:
     return None
 
 
+def public_community_paths(game: Game) -> dict[int, str]:
+    """Use the short link for the default table and one URL per other player count."""
+    if not game.game_code:
+        return {}
+    base = "/community/" + quote(game.game_code, safe="")
+    counts = game.rules.community_player_counts
+    return {count: base if count == counts[0] else f"{base}/{count}" for count in counts}
+
+
 @lru_cache(maxsize=1024)
 def _hidden_titles(name: str, aliases: tuple[str, ...]):
     titles = set()

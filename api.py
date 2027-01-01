@@ -49,7 +49,7 @@ from game_platform.deploy.retain_portal_entry_scripts import ENTRY_PREFIX, HASHE
 from game_platform.game_input_metrics import game_input_metrics
 from game_platform.public_payload import PublicPayload, cached_public_payload
 from game_platform.models import Match, MatchStatus, User
-from game_platform.game_catalog import public_game_text
+from game_platform.game_catalog import public_community_paths, public_game_text
 from game_platform.read_cache import paced_rows
 from game_platform.schemas import (
     BatchSubRequest,
@@ -3654,9 +3654,13 @@ def community_match_page(
     game_code: str, request: Request, platform: Platform, player_count: int | None = None,
 ) -> HTMLResponse:
     game, count = _community_game(platform, game_code, player_count)
+    title = f"{game.name} Community Match on BuildPlay"
+    if count != game.rules.community_player_counts[0]:
+        title = f"{game.name} {count}-Player Community Match on BuildPlay"
     return _portal_link_page(
-        request, f"{game.name} Community Match on BuildPlay",
+        request, title,
         f"Join the shared {count}-player game of {game.name} and play your next move with the community.",
+        canonical=_site_origin(request) + public_community_paths(game)[count],
     )
 
 

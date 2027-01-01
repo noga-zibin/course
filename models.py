@@ -513,6 +513,14 @@ class GameRules:
         return self.supported_match_kinds is None or kind in self.supported_match_kinds
 
     @property
+    def community_player_counts(self) -> tuple[int, ...]:
+        """Supported community tables, with the default table first."""
+        return tuple(sorted(
+            count for count in self.allowed_player_counts
+            if self.supports_match_kind("pass_and_play" if count == 1 else "multiplayer")
+        ))
+
+    @property
     def max_players(self) -> int:
         return max(self.allowed_player_counts)
 
