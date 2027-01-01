@@ -131,10 +131,13 @@ test('an invited turn arriving during frame enumeration gets a fresh observation
   assert.equal(settled.milestones.activeTurn, 2);
 });
 
-test('a stable Computer opening waits through the computer turn and the input lock', async () => {
+test('a stable Computer opening waits through the computer turn and the input lock', async t => {
   const {visibleFrame, visibleTurnReady, waitForComputerStage} = await import('../../audit/blind-play-observation.mjs');
   const {check, setTurn} = await turnProbe('Current turn · Computer 1');
   const readiness = [], samples = [], targets = [];
+  // At 100 ms per probe the lock interrupts the 150 ms stability window.
+  // Identical samples on either side of the lock must not settle the board.
+  t.mock.method(performance, 'now', () => readiness.length * 100);
   await waitForComputerStage({
     viewportSize: () => ({width: 390, height: 844}),
     async evaluate(probe, arg) {
@@ -156,8 +159,7 @@ test('a stable Computer opening waits through the computer turn and the input lo
   });
   assert.deepEqual(readiness.slice(0, 5), [false, false, true, false, true]);
   assert(targets.every(arg => arg.player === 'Guest A' && arg.activeOnly));
-  assert.deepEqual(samples.slice(0, 2), [3, 5]);
-  assert(samples.length >= 3, 'The unlocked board must settle again');
+  assert.deepEqual(samples, [3, 5, 6, 7]);
   assert.equal(readiness.length, samples.at(-1) + 1, 'Recheck the lock after sampling');
 });
 
