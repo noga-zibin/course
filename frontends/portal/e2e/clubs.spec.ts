@@ -181,8 +181,8 @@ test('Play shows private challenges on refresh without losing a draft',async({pa
   await loginAs(page,player);
   await page.goto('/clubs/'+slug);
   await page.getByRole('button',{name:'Play',exact:true}).click();
-  const opponent=page.getByLabel('Opponent',{exact:true});
-  const pace=page.getByLabel('Pace',{exact:true});
+  const opponent=page.getByRole('combobox',{name:'Opponent',exact:true});
+  const pace=page.getByRole('combobox',{name:'Pace',exact:true});
   await pace.selectOption('3600');
   await opponent.selectOption(host);
   await opponent.focus();
