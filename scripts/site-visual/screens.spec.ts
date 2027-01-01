@@ -618,7 +618,10 @@ test('avatar picker loads distinct artwork, saves a choice and shows it after re
     return route.fulfill({response,json:{...panel,catalog}});
   });
   const picker=page.getByTestId('avatar-picker');
-  const portrait=page.getByRole('button',{name:'Change profile picture',exact:true});
+  // The portrait can mount before the Account menu exposes its dialog role.
+  // Wait for both before recording the collapsed picker, including on reload.
+  const account=page.getByRole('dialog',{name:'Account menu',exact:true});
+  const portrait=account.getByRole('button',{name:'Change profile picture',exact:true});
   const expectPortrait=async(url:string)=>{
     const picture=portrait.locator('img');
     await expect(picture).toHaveAttribute('src',new URL(url,page.url()).href);
