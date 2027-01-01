@@ -175,9 +175,18 @@ async function capture(page:Page,line:number,explicit:boolean){
       }
       return currentHosts.get(el);
     };
+    const dialogBounds=new Map<Element,DOMRect>();
+    for(const scroll of document.querySelectorAll('[data-testid="portal-dialog-scroll"]')){
+      dialogBounds.set(scroll,scroll.getBoundingClientRect());
+    }
     const visible=(el:Element,decoration=false)=>{
       const rect=el.getBoundingClientRect();
-      const l=Math.max(0,rect.x),r=Math.min(innerWidth,rect.right),t=Math.max(0,rect.y),b=Math.min(innerHeight,rect.bottom);
+      // A hit on the dialog itself can otherwise count controls scrolled behind
+      // its header. Probe the visible part of rows that straddle the scroll edge.
+      const scroll=dialogBounds.size&&el.closest('[data-testid="portal-dialog-scroll"]');
+      const clip=scroll?dialogBounds.get(scroll):undefined;
+      const l=Math.max(0,rect.x,clip?.left??0),r=Math.min(innerWidth,rect.right,clip?.right??innerWidth);
+      const t=Math.max(0,rect.y,clip?.top??0),b=Math.min(innerHeight,rect.bottom,clip?.bottom??innerHeight);
       if(r<l||b<t||!el.checkVisibility({opacityProperty:true,visibilityProperty:true}))return false;
       const hit=(x:number,y:number)=>{
         const at=document.elementFromPoint(x,y);

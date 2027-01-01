@@ -78,33 +78,52 @@ test('Fun theme restores its party and rainbow logo from the account and switche
   await stubAccountCatalog(page.context());
   await loginAs(page,await account(request,'Theme player'));
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
-  const choose=async(label:string)=>{
+  const party=page.getByTestId('fun-party');
+  const preview=page.getByTestId('fun-preview');
+  const mark=page.getByTestId('toolbar-brand').locator('svg');
+  const decodeStickers=async(container:Locator)=>{
+    const stickers=container.locator('img');
+    await stickers.nth(2).waitFor({state:'attached'});
+    await stickers.evaluateAll(images=>Promise.all(images.map(image=>(image as HTMLImageElement).decode())));
+    await expect(stickers).toHaveCount(3);
+  };
+  const choose=async(label:'Fun'|'Game Night')=>{
     await selectDrawerItem(page,'account');
     const option=page.getByRole('button',{name:'Theme: '+label,exact:true});
-    await option.click();
-    await expect(option).toHaveAttribute('aria-pressed','true');
-    if(label==='Fun')await expect(page.getByTestId('fun-preview')).toBeVisible();
-    else await expect(page.getByTestId('fun-preview')).toHaveCount(0);
+    await option.click().then(async()=>{
+      await expect(option).toHaveAttribute('aria-pressed','true');
+      if(label==='Fun')await decodeStickers(preview);
+      else await preview.waitFor({state:'detached'});
+    });
+    if(label==='Fun'){
+      await expect(preview).toBeVisible();
+      await expect(preview).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath('fun-theme-preview.png')});
+    }else{
+      await expect(preview).toHaveCount(0);
+      await page.screenshot({path:info.outputPath('game-night-selected.png')});
+    }
     await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   };
-  const party=page.getByTestId('fun-party');
-  const mark=page.getByTestId('toolbar-brand').locator('svg');
   await choose('Fun');
   await expect(party).toBeInViewport({ratio:1});
   await expect(mark).toBeVisible();
   // loginAs restores the original login on reload, so the server must supply the theme.
   await page.emulateMedia({reducedMotion:'reduce'});
-  await page.reload();
+  await page.reload().then(async()=>{
+    await waitForAccountCatalog(page);
+    await decodeStickers(party);
+  });
   await expect(party).toBeVisible();
   await expect(mark).toBeVisible();
-  const stickers=party.locator('img');
-  await expect(stickers).toHaveCount(3);
-  await stickers.evaluateAll(images=>Promise.all(images.map(image=>(image as HTMLImageElement).decode())));
   await page.screenshot({path:info.outputPath('fun-theme.png')});
   await choose('Game Night');
   await expect(page.getByTestId('toolbar-brand')).toBeVisible();
   await expect(party).toHaveCount(0);
   await expect(mark).toHaveCount(0);
+  // The ordinary catalog has the same controls as the initial default theme.
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('game-night-catalog.png')});
 });
 
 test('host controls and the offline starter game retain all eight languages without changing saves',async({page,request},info)=>{

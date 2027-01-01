@@ -378,16 +378,30 @@ test('local carousels are newest first, show opponent labels and disappear indep
   await expect(oldComputerCheckbox).toBeChecked();
   await expect(page.getByRole('button',{name:'Delete selected (1)',exact:true})).toBeEnabled();
   await page.getByRole('button',{name:'Cancel',exact:true}).click();
-  for(const id of [newComputer,oldComputer]){await card(page,id).getByRole('button',{name:'Delete',exact:true}).click();await expect(page.getByText('This deletes your match from your account and this device.',{exact:true})).toBeVisible();await page.getByRole('button',{name:'Delete',exact:true}).last().click();await expect(card(page,id)).toHaveCount(0);}
+  async function deleteLocalCard(id:string){
+    const target=card(page,id);
+    const dialog=page.getByRole('dialog',{name:'Delete this match?',exact:true});
+    await target.getByRole('button',{name:'Delete',exact:true}).click();
+    await expect(dialog.getByText('This deletes your match from your account and this device.',{exact:true})).toBeVisible();
+    // Finish the removal before the post-click checkpoint reads the dialog's controls.
+    await dialog.getByRole('button',{name:'Delete',exact:true}).click().then(async()=>{
+      await dialog.waitFor({state:'detached'});
+      await target.waitFor({state:'detached'});
+    });
+    await expect(target).toHaveCount(0);
+  }
+  for(const id of [newComputer,oldComputer])await deleteLocalCard(id);
   await expect(computers).toHaveCount(0);await expect(passes).toBeVisible();
   await frameCard(card(page,newPass));
   await page.screenshot({path:info.outputPath('local-carousels-pass-and-play-remains.png')});
-  await card(page,newPass).getByRole('button',{name:'Delete',exact:true}).click();await page.getByRole('button',{name:'Delete',exact:true}).last().click();await expect(card(page,newPass)).toHaveCount(0);await expect(card(page,oldPass)).toBeVisible();
+  await deleteLocalCard(newPass);
+  await expect(card(page,oldPass)).toBeVisible();
   // Keep the single card distinct from a row with a partially visible neighbor.
   await frameCard(card(page,oldPass));
   await expect(card(page,oldPass).getByRole('button',{name:'Delete',exact:true})).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('last-pass-and-play.png')});
-  await card(page,oldPass).getByRole('button',{name:'Delete',exact:true}).click();await page.getByRole('button',{name:'Delete',exact:true}).last().click();await expect(passes).toHaveCount(0);
+  await deleteLocalCard(oldPass);
+  await expect(passes).toHaveCount(0);
   const empty=page.getByText('Choose a game to start your first match, or enter an invite code above.',{exact:true});
   await page.reload().then(()=>expect(empty).toBeInViewport({ratio:1}));
   await expect(page.getByTestId('computer-local-matches')).toHaveCount(0);await expect(page.getByTestId('pass-local-matches')).toHaveCount(0);

@@ -670,7 +670,12 @@ test('linked logins omit unused providers and unlink only the selected identity'
   await expect(confirm).toBeVisible();
   const linkConfirmation=await clickLinkLogin(page);
   await expect(confirm).toHaveCount(0);
-  await linkConfirmation.getByRole('button',{name:'Cancel',exact:true}).click();
+  await linkConfirmation.getByRole('button',{name:'Cancel',exact:true}).click()
+    .then(()=>linkConfirmation.waitFor({state:'detached'}));
+  // Keep the return to the link action distinct from the later unlink success.
+  await expect(add).toBeInViewport({ratio:1});
+  await expect(page.getByText('microsoft-fixture',{exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('replacement-link-cancelled.png')});
   await showFully(remove);
   expect(removed).toEqual([]);
   await remove.click().then(()=>showFully(confirm));
