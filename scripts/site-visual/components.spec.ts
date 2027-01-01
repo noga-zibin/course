@@ -366,8 +366,10 @@ for(const [mode,text] of Object.entries({
       // Expand the profile picture and finish decoding both choices before
       // checking the scroll position of Linked logins underneath it.
       await page.goto('/portal?visual-case=platform-edge-'+mode).then(async()=>{
-        const picker=page.getByTestId('avatar-picker');
-        const portrait=page.getByRole('button',{name:'Change profile picture',exact:true});
+        // The portrait can receive clicks before the modal has its dialog role.
+        const account=page.getByRole('dialog',{name:'Account menu',exact:true});
+        const picker=account.getByTestId('avatar-picker');
+        const portrait=account.getByRole('button',{name:'Change profile picture',exact:true});
         await expect(portrait).toHaveAttribute('aria-expanded','false');
         await portrait.click();
         await expect(portrait).toHaveAttribute('aria-expanded','true');

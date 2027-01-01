@@ -815,6 +815,14 @@ test('Read rules opens from a catalog summary while the game package is download
       await expect(difficulty.getByRole('button')).toHaveCount(0);
       await page.screenshot({path:info.outputPath('computer-practice-opening.png')});
     } finally {respond();}
+    // The failed package read opens report consent over the difficulty picker.
+    // Check the inline error only once the picker is accessible again.
+    const consent=page.getByRole('dialog',{name:'Send automatic error reports?',exact:true});
+    const decline=consent.getByRole('button',{name:'Don’t send',exact:true});
+    await expect(decline).toBeInViewport({ratio:1});
+    await expect(consent.getByRole('button',{name:'Allow automatic reports',exact:true})).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('computer-practice-report-consent.png')});
+    await decline.click().then(()=>expect(consent).toBeHidden());
     const error=difficulty.getByRole('alert');
     await expect(error).toHaveText(message);
     await expect(error).toBeInViewport({ratio:1});
