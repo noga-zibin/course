@@ -30,3 +30,69 @@ test('cancelled knockout history preserves draws without promising a replay', as
   }
   assert.match(render('cancelled', {winner:'b', result:'win'}), /Ben won the replay after a draw/);
 });
+
+async function playPage() {
+  const game = {value:'a'}, size = {value:'2'};
+  const app = {querySelector:selector => selector==='nav' || selector==='form:focus-within'};
+  const message = {}, listeners = {};
+  const nodes = {
+    '#app':app, '#message':message, '#dialog':{close() {}, addEventListener() {}},
+    '#login':{}, '#panel':{}, '#close':{}, '#play-offers':{}, '#play-boards':{}, '#play-games':{},
+    '[data-form=offer] [name=game]':game, '[data-form=offer] [name=size]':size,
+  };
+  const data = {
+    member:'me', members:{me:{name:'Me'},other:{name:'Other'}}, profile:{}, week:{},
+    tables:[], offers:[], chat:[], events:[],
+    games:{a:{id:'a',name:'First',sizes:[2,4]}, b:{id:'b',name:'Second',sizes:[2]}},
+  };
+  const context = vm.createContext({
+    location:{pathname:'/clubs/demo',hash:''}, URLSearchParams, setInterval() {}, setTimeout() {}, clearTimeout() {},
+    window:{addEventListener(name,handler) { listeners[name]=handler; },
+      BuildPlayStorage:{getItem:async key => key.includes('accounts.')?'[{"id":"user"}]':'user'}},
+    document:{addEventListener() {},querySelector:selector => nodes[selector]},
+    fetch:async () => Response.json(data),
+  });
+  await vm.runInContext(readFileSync(require.resolve('../../static/clubs/clubs.js'), 'utf8'), context);
+  vm.runInContext("tab='Play'; app.innerHTML=dashboard()", context);
+  assert.match(app.innerHTML, /Play a clubmate/);
+  game.innerHTML = app.innerHTML.match(/<select name="game">([\s\S]*?)<\/select>/)[1];
+  async function focus() {
+    listeners.focus();
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  return {focus, data, context, game, size, app, message};
+}
+
+test('Play refresh removes dropped games and keeps supported draft choices', async () => {
+  const {focus, data, game, size, app} = await playPage();
+  const draft = app.innerHTML;
+  assert.match(game.innerHTML, /Second/);
+  delete data.games.b;
+  data.games.c = {id:'c', name:'Third', sizes:[2]};
+  await focus();
+  assert.doesNotMatch(game.innerHTML, /Second/);
+  assert.match(game.innerHTML, /value="a" selected>First/);
+  assert.match(game.innerHTML, /Third/);
+  assert.match(size.innerHTML, /value="2" selected/);
+  assert.equal(app.innerHTML, draft);
+
+  delete data.games.a;
+  await focus();
+  assert.doesNotMatch(game.innerHTML, /First/);
+  assert.match(game.innerHTML, /value="" disabled selected/);
+  assert.equal(game.required, true);
+  assert.equal(size.innerHTML, '');
+});
+
+test('focused Play draft survives a failed refresh but access denial still clears it', async () => {
+  const {context, focus, app, message} = await playPage();
+  const draft = app.innerHTML;
+  context.fetch = async () => { throw new TypeError('Offline'); };
+  await focus();
+  assert.equal(app.innerHTML, draft);
+  assert.match(message.textContent, /Could not refresh/);
+  context.fetch = async () => Response.json({detail:'Access denied'}, {status:403});
+  await focus();
+  assert.match(app.innerHTML, /Access denied/);
+  assert.doesNotMatch(app.innerHTML, /Play a clubmate/);
+});

@@ -80,7 +80,9 @@ async function api(url, body, extra={}) {
   const data = await response.json().catch(() => null);
   if (!response.ok) {
     const message = data?.detail || data?.error || data?.message;
-    throw Error(typeof message === 'string' ? message : message?.[0]?.msg || 'Unable to complete that request.');
+    const error=Error(typeof message === 'string' ? message : message?.[0]?.msg || 'Unable to complete that request.');
+    error.status=response.status;
+    throw error;
   }
   return data;
 }
@@ -189,6 +191,9 @@ function home() {
     </div></div>`;
 }
 const findHint='Find pairs you with an open table, preferring similar ratings. If none fits, your table stays open.';
+function clubGames() {
+  return Object.values(club.games).map(g => line(g.name, g.original+' · version '+g.version+'\n'+g.rules)).join('') || hint('No games selected yet.');
+}
 function play() {
   const opponents = Object.fromEntries(Object.entries(club.members).filter(([i,m])=>i!==club.member && m.role!=='pending').map(([i,m])=>[i,m.name]));
   const available = Object.values(club.games);
@@ -199,7 +204,21 @@ function play() {
       '<div class="actions"><button name="find" value="1">Find opponent</button><button class="quiet">Open table</button></div>', '') :
     hint('An organizer can add games under Manage.'))}
     ${card('Open tables',`<div id="play-offers" aria-live="polite">${offers()}</div>`)}</div>
-    <div class="stack">${card('Your games',`<div id="play-boards">${boards()}</div>`)}${card('Club games',available.map(g => line(g.name, g.original+' · version '+g.version+'\n'+g.rules)).join('') || hint('No games selected yet.'))}</div></div>`;
+    <div class="stack">${card('Your games',`<div id="play-boards">${boards()}</div>`)}${card('Club games',`<div id="play-games">${clubGames()}</div>`)}</div></div>`;
+}
+function refreshPlayGames() {
+  const game=$('[data-form=offer] [name=game]'), size=$('[data-form=offer] [name=size]');
+  if (!game || !Object.keys(club.games).length) {
+    app.innerHTML=dashboard();
+    return;
+  }
+  // A removed game or seat count must not silently switch a draft to another table.
+  const selected=club.games[game.value];
+  const valid=selected?.sizes.includes(Number(size.value));
+  game.required=true;
+  game.innerHTML=(valid?'':'<option value="" disabled selected>Choose a game</option>')+options(games(),valid?game.value:'');
+  size.innerHTML=valid?options(Object.fromEntries(selected.sizes.map(s=>[s,s])),size.value):'';
+  $('#play-games').innerHTML=clubGames();
 }
 function pairingStatus(pair, cancelled) {
   if (pair.tiebreak) return 'Two draws. '+person(pair.winner)+' advances as the higher seed.';
@@ -304,16 +323,27 @@ async function refresh(quiet=false) {
   if (changed) {club=null; modal.close(); history=[]; tab='Home'; gameFilter='all'; app.innerHTML='';}
   account=active;
   $('#login').innerHTML=account ? `<a href="/portal" target="_blank" rel="noopener">${esc(account.display_name)} ↗</a>` : portal;
-  const data=slug || account ? await api(endpoint,null,invite && slug ? {'X-Club-Invite':invite} : {}) : null;
+  let data;
+  try {
+    data=slug || account ? await api(endpoint,null,invite && slug ? {'X-Club-Invite':invite} : {}) : null;
+  } catch (error) {
+    if (current!==sequence) return;
+    if (quiet && tab==='Play' && club?.member && (!error.status || error.status>=500)) {
+      return notify('Could not refresh the club. Retrying automatically.');
+    }
+    throw error;
+  }
   if (current!==sequence) return;
   if (!slug) {app.innerHTML=landing(data); return;}
   if (!data.member || club?.latest!==data.latest) history=[];
+  const previous=club;
   club=data;
   if (club.member && invite) window.history.replaceState(null,'',location.pathname);
   if (!quiet || changed || !data.member || !app.querySelector('nav')) app.innerHTML=dashboard();
   else if (tab==='Play') {
     // Update incoming challenges and turns without resetting the opponent,
     // pace or focus while someone is filling out the Play form.
+    if (JSON.stringify(previous.games)!==JSON.stringify(club.games)) refreshPlayGames();
     for (const [list,html] of [[$('#play-offers'),offers()],[$('#play-boards'),boards()]]) {
       if (list.innerHTML!==html) list.innerHTML=html;
     }
