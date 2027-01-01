@@ -1,7 +1,7 @@
 import {test,expect,type Page,type TestInfo} from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import {createGame,createUser,createUserWithFixedAvatar,loginAs,showFully,uniqueName} from './helpers';
+import {createGame,createUser,createUserWithFixedAvatar,expectCompactPuzzle,loginAs,showFully,uniqueName} from './helpers';
 import {stubAccountCatalog} from './account-catalog';
 import {challengeGame,stubDailyChallenge} from './daily-challenge';
 
@@ -21,13 +21,31 @@ test.beforeEach(async({baseURL})=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Catalog checks require a disposable loopback server.');
 });
 
-test('a direct game link shows cached play options before the rules download',async({page,request})=>{
+test('a direct game link shows cached play options before the rules download',async({page,request},info)=>{
   const name=uniqueName('Linked catalog game');
   const id=await createGame(request,name);
   await loginAs(page,await createUser(request,uniqueName('Catalog player')));
   await stubAccountCatalog(page.context(),{id,name});
-  await page.goto('/portal');
-  await expect(page.getByTestId('category-new').getByRole('link',{name,exact:true})).toBeVisible();
+  // Keep the challenge and artwork from arriving between the gallery's
+  // control inventory and screenshot. Let the catalog rows load normally.
+  const link=page.getByTestId('category-new').getByRole('link',{name,exact:true});
+  let releasePreview!:()=>void;
+  const previewGate=new Promise<void>(resolve=>{releasePreview=resolve;});
+  await page.route(url=>url.pathname==='/daily-seed/today'||url.pathname.endsWith('/cover'),async route=>{
+    await previewGate;
+    await route.fallback();
+  });
+  try{
+    await page.goto('/portal').then(()=>link.waitFor());
+    await expect(link).toBeVisible();
+    await expect(page.getByTestId('daily-seed-card')).toContainText('Loading today’s challenge…');
+    await page.screenshot({path:info.outputPath('linked-catalog-pending.png')});
+  }finally{releasePreview();}
+  await waitForChallengeCover(page);
+  await expectDecodedCover(page,'category-new',packageFixture.name);
+  await page.screenshot({path:info.outputPath('linked-catalog-ready.png')});
+  await showFully(link);
+  await page.screenshot({path:info.outputPath('linked-catalog-card.png')});
   // The carousel paints before its cache write completes.
   await expect.poll(()=>page.evaluate(id=>Object.keys(localStorage).some(key=>
     key.startsWith('buildplay.shared.v1.') && JSON.parse(localStorage.getItem(key)!)
@@ -40,17 +58,32 @@ test('a direct game link shows cached play options before the rules download',as
     await route.continue();
   });
   try {
-    await page.goto('/game/'+id,{waitUntil:'domcontentloaded'});
+    // The cached summary, puzzle and cover paint independently of the rules.
+    await page.goto('/game/'+id,{waitUntil:'domcontentloaded'})
+      .then(()=>expectCompactPuzzle(page,'→','overview'))
+      .then(()=>expectDecodedCover(page,'game-detail-scroll',name));
     await expect(page).not.toHaveURL('/game/'+id);
     await expect(page.getByRole('heading',{name,exact:true})).toBeVisible();
+    await page.screenshot({path:info.outputPath('linked-game-cached.png')});
     for(const mode of ['play-pass','play-community']){
-      await expect(page.getByTestId(mode).getByRole('button')).toBeEnabled();
+      const card=page.getByTestId(mode);
+      const action=card.getByRole('button');
+      await showFully(card);
+      await expect(action).toBeEnabled();
+      await expect(action).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath(`linked-game-${mode}.png`)});
     }
+    const detail=page.getByTestId('game-detail-scroll');
+    await detail.evaluate(node=>node.scrollTo({top:0,behavior:'instant'}));
     const rules=page.getByTestId('game-detail-rules');
     await rules.click();
     await expect(rules).toHaveAttribute('aria-expanded','true');
+    await expect(detail.getByText('Loading…',{exact:true})).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('linked-rules-pending.png')});
     release();
     await expect(page.getByTestId('game-instructions')).toBeVisible();
+    await expect(page.getByTestId('game-instructions')).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('linked-rules-ready.png')});
   } finally {release();}
 });
 
