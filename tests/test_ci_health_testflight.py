@@ -192,7 +192,7 @@ def test_play_negative_evidence_is_reused_only_for_recent_completed_snapshots(
     clock = Mock(return_value=1000)
     jobs = Mock(return_value=[])
     monkeypatch.setattr(monitor.time, "time", clock)
-    monkeypatch.setattr(monitor, "play_upload_jobs", jobs)
+    monkeypatch.setattr(monitor, "upload_jobs", jobs)
 
     assert monitor.play_upload_evidence([running, run], cache) is None
     assert monitor.play_upload_evidence([running, run], cache) is None
@@ -329,6 +329,9 @@ def test_daily_apk_uses_scheduled_revision_even_after_newer_push_and_manual_buil
     daily = dict(event="schedule", head_sha="a" * 40, id=10, run_attempt=1,
                  html_url="daily", status="completed", conclusion="success")
     newer = [dict(event=event, head_sha="b" * 40) for event in ("push", "workflow_dispatch")]
+    receipt = dict(status="published", source=daily["head_sha"], digest="sha256:" + "1" * 64)
+    publication = Mock(return_value=receipt)
+    monkeypatch.setattr(monitor, "published_apk", publication)
     check = Mock(return_value=(True, "published"))
     monkeypatch.setattr(monitor, "check_apk", check)
     monkeypatch.setattr(monitor, "age", lambda *_: monitor.timedelta(hours=1))
@@ -338,7 +341,8 @@ def test_daily_apk_uses_scheduled_revision_even_after_newer_push_and_manual_buil
     monkeypatch.setattr(monitor, "check_testflight", uploaded)
     monitor.check_daily_native([*newer, daily], problems, "credentials")
     uploaded.assert_called_once_with("426.1", "credentials")
-    check.assert_called_once_with(daily["head_sha"])
+    publication.assert_called_once_with(daily)
+    check.assert_called_once_with(receipt)
     assert not problems
 
 
@@ -358,19 +362,67 @@ def test_missing_daily_checks_schedule_history_before_reporting(monitor, monkeyp
     assert list(problems) == ["daily-missing"]
 
 
-def test_daily_apk_verification_survives_ios_failure(monitor, monkeypatch):
-    daily = dict(event="schedule", id=10, run_attempt=2, head_sha="a" * 40, html_url="daily",
-                 status="completed", conclusion="failure")
+@pytest.mark.parametrize("case", [
+    "superseded", "ios failure", "failed rerun", "replaced asset", "republished", "missing log",
+])
+def test_daily_apk_verifies_the_publishing_attempt(monitor, monkeypatch, capsys, case):
+    rerun = case in ("failed rerun", "replaced asset", "republished")
+    failed = case in ("ios failure", "failed rerun", "replaced asset")
+    daily = dict(event="schedule", id=10, run_attempt=2 if rerun else 1, head_sha="a" * 40, html_url="daily",
+                 status="completed", conclusion="failure" if failed else "success")
+    upload = dict(id=100, name="Update rolling APK download", run_attempt=1, conclusion="success",
+                  steps=[dict(name="Publish without replacing a newer source revision", conclusion="success")])
+    jobs = [upload]
+    if case == "republished":
+        jobs.append(dict(upload, id=101, run_attempt=2))
+    elif rerun:
+        jobs.append(dict(upload, id=101, run_attempt=2, conclusion="failure",
+                         steps=[dict(upload["steps"][0], conclusion="failure")]))
+    digest = "sha256:" + "1" * 64
+    second_digest = "sha256:" + "2" * 64
+    receipt = dict(status="superseded" if case == "superseded" else "published", source=daily["head_sha"])
+    if case != "superseded":
+        receipt["digest"] = digest
+
+    def log(*args):
+        if case == "missing log":
+            raise OSError
+        if args[-1].endswith("/101/logs"):
+            if case == "republished":
+                return f"2026-12-24T11:20:00Z {json.dumps(dict(receipt, digest=second_digest))}\n"
+            return "2026-12-24T11:20:00Z Android publication failed\n"
+        assert args[-1].endswith("/100/logs")
+        return f"2026-12-24T10:20:00Z {json.dumps(receipt)}\n"
+
+    release = Mock(return_value={
+        "body": f"Source: [{daily['head_sha']}]",
+        "assets": [dict(name="BuildPlay.apk", state="uploaded", size=123,
+                        digest=second_digest if case in ("replaced asset", "republished") else digest)],
+    })
+
+    def github(path, **query):
+        if path == "actions/runs/10/jobs":
+            listed = jobs if query.get("filter") == "all" else jobs[-1:]
+            return {"jobs": listed, "total_count": len(listed)}
+        return release(path)
+
+    monkeypatch.setattr(monitor, "github", github)
+    monkeypatch.setattr(monitor, "command", log)
     monkeypatch.setattr(monitor, "age", lambda *_: monitor.timedelta(hours=1))
-    monkeypatch.setattr(monitor, "job", lambda run, name: (
-        {"conclusion": "success"} if name == "Update rolling APK download" else None))
-    monkeypatch.setattr(monitor, "testflight_version", lambda run: None)
-    check = Mock(return_value=(False, "stale"))
-    monkeypatch.setattr(monitor, "check_apk", check)
+    ios = Mock(return_value=None)
+    monkeypatch.setattr(monitor, "testflight_version", ios)
     problems = {}
     monitor.check_daily_native([daily], problems, None)
-    check.assert_called_once_with(daily["head_sha"])
-    assert set(problems) == {"daily-10-2", "apk-daily-10-2"}
+    ios.assert_called_once_with(daily)
+    if case in ("superseded", "missing log"):
+        release.assert_not_called()
+    else:
+        release.assert_called_once_with("releases/tags/portal-apps")
+    assert ("publication evidence unavailable" in capsys.readouterr().out) == (case == "missing log")
+    expected = {f"daily-10-{daily['run_attempt']}"} if failed else set()
+    if case == "replaced asset":
+        expected.add("apk-daily-10-2")
+    assert set(problems) == expected
 
 
 def test_fresh_daily_retry_does_not_mask_a_missed_schedule(monitor, monkeypatch):
@@ -433,7 +485,7 @@ def test_testflight_verifies_only_the_attempt_that_uploaded(monitor, monkeypatch
     latest = published if case == "failed cleanup" else dict(
         published, conclusion=run["conclusion"], steps=[dict(name="Upload to TestFlight", conclusion="skipped")])
     responses = {
-        "actions/runs/42/jobs": {"jobs": [latest]},
+        "actions/runs/42/jobs": {"jobs": [latest], "total_count": 1},
         "actions/runs/42/attempts/1": dict(run, run_attempt=1, run_started_at="2026-12-24T10:00:00Z"),
         "actions/runs/42/attempts/1/jobs": {"jobs": [published]},
     }

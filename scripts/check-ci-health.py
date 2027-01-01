@@ -27,6 +27,8 @@ WEB_LINK = Path("/opt/game-platform/game_platform/static/app")
 ASC = "https://api.appstoreconnect.apple.com/v1/"
 PLAY = "https://androidpublisher.googleapis.com/androidpublisher/v3/applications/fun.buildplay"
 TESTFLIGHT_JOB = "BuildPlay iOS (TestFlight upload)"
+APK_JOB = "Update rolling APK download"
+APK_PUBLISH_STEP = "Publish without replacing a newer source revision"
 PLAY_UPLOAD_JOB = "Upload BuildPlay to Play internal testing"
 PLAY_PUBLISH_STEP = "Publish internal testing release"
 PLAY_PRODUCTION_BLOCK = (
@@ -198,8 +200,7 @@ def job(run, name):
                  if item["name"] == name), None)
 
 
-def play_upload_jobs(run):
-    name = PLAY_UPLOAD_JOB
+def upload_jobs(run, name):
     if run["run_attempt"] == 1:
         upload = job(run, name)
         if upload:
@@ -217,6 +218,22 @@ def play_upload_jobs(run):
     yield from sorted(uploads, key=lambda item: item["run_attempt"], reverse=True)
 
 
+def publication_results(run, upload):
+    log = command("gh", "api", "--allow-escape-sequences",
+                  f"repos/{REPO}/actions/jobs/{upload['id']}/logs")
+    for line in reversed(log.splitlines()):
+        _, _, output = line.partition(" ")
+        # GitHub can mask the result's outer braces when those lines
+        # also appear on their own in the service-account secret.
+        if output.startswith('***"status":') and output.endswith("***"):
+            output = "{" + output[3:-3] + "}"
+        if not output.startswith('{"status":'):
+            continue
+        result = json.loads(output)
+        if result.get("source") == run["head_sha"]:
+            yield result
+
+
 def play_run_snapshot(run):
     return f"{run['id']}-{run['run_attempt']}-{run.get('updated_at')}"
 
@@ -227,7 +244,7 @@ def latest_play_upload(runs, *, no_upload=None):
         completed = run.get("status") == "completed"
         if completed and no_upload is not None and snapshot in no_upload:
             continue
-        for upload in play_upload_jobs(run):
+        for upload in upload_jobs(run, PLAY_UPLOAD_JOB):
             published_at = upload.get("completed_at")
             if not published_at:
                 continue
@@ -236,19 +253,7 @@ def latest_play_upload(runs, *, no_upload=None):
                 continue
             # The publisher can exit successfully without publishing, or
             # record publication before a summary write or job cleanup fails.
-            log = command("gh", "api", "--allow-escape-sequences",
-                          f"repos/{REPO}/actions/jobs/{upload['id']}/logs")
-            for line in reversed(log.splitlines()):
-                _, _, output = line.partition(" ")
-                # GitHub can mask the result's outer braces when those lines
-                # also appear on their own in the service-account secret.
-                if output.startswith('***"status":') and output.endswith("***"):
-                    output = "{" + output[3:-3] + "}"
-                if not output.startswith('{"status":'):
-                    continue
-                result = json.loads(output)
-                if result.get("source") != run["head_sha"]:
-                    continue
+            for result in publication_results(run, upload):
                 if result["status"] in ("committed", "already_committed"):
                     version = result.get("versionCode")
                     if type(version) is not int or not 2 < version <= 2_100_000_000:
@@ -369,14 +374,36 @@ def check_testflight(version, credentials):
     return False, f"expected build {version}, latest upload {observed}"
 
 
-def check_apk(main):
+def published_apk(run):
+    # The publisher exits successfully for superseded builds, and a rerun
+    # can fail after an earlier attempt already replaced the rolling asset.
+    for upload in upload_jobs(run, APK_JOB):
+        step = next((s for s in upload.get("steps") or () if s["name"] == APK_PUBLISH_STEP), None)
+        if not step or step["conclusion"] in (None, "skipped"):
+            continue
+        for result in publication_results(run, upload):
+            if result["status"] == "superseded":
+                break
+            if result["status"] == "published":
+                if not re.fullmatch(r"sha256:[0-9a-f]{64}", result["digest"]):
+                    raise ValueError("Invalid published APK digest")
+                return result
+        else:
+            if step["conclusion"] == "success":
+                raise RuntimeError("APK publication result missing")
+    return None
+
+
+def check_apk(publication):
     release = github("releases/tags/portal-apps")
     # The watermark can advance before upload. The visible Source is updated only after verification.
     match = re.search(r"Source: \[([0-9a-f]{40})\]", release["body"] or "")
     apk = next((asset for asset in release["assets"]
                 if asset["name"] == "BuildPlay.apk" and asset["state"] == "uploaded" and asset["size"] > 0), None)
     if match and apk:
-        equivalent_source = equivalent(match[1], main, PORTAL_INPUTS)
+        if apk.get("digest") != publication["digest"]:
+            return False, "rolling APK differs from the published artifact"
+        equivalent_source = equivalent(match[1], publication["source"], PORTAL_INPUTS)
         return equivalent_source, f"published APK source {match[1][:12]}"
     return False, "no verified source and uploaded standalone APK"
 
@@ -514,11 +541,12 @@ def check_daily_native(runs, problems, credentials):
         problems[key] = f"Daily native checks ended with {status}: {daily['html_url']}."
     if daily["status"] == "completed" and age(daily) > timedelta(minutes=20):
         # The APK may already be live when a separate iOS job loses its runner.
-        published = status == "success"
-        if not published:
-            apk = job(daily, "Update rolling APK download")
-            published = apk and apk["conclusion"] == "success"
-        if published and not report("Standalone Android", lambda: check_apk(daily["head_sha"])):
+        try:
+            published = published_apk(daily)
+        except (OSError, subprocess.SubprocessError, ValueError, RuntimeError, KeyError, TypeError) as error:
+            print(f"Standalone Android: publication evidence unavailable ({type(error).__name__}).", flush=True)
+            published = None
+        if published and not report("Standalone Android", lambda: check_apk(published)):
             problems[f"apk-{key}"] = f"The rolling standalone APK is stale after {daily['html_url']}."
         # A successful upload can outlive a failed Android or OTA job.
         if report_testflight("Daily TestFlight", daily, credentials) is False:
