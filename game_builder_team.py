@@ -1147,7 +1147,7 @@ class BuildTeam:
             else:
                 instructions += agent_text("team/limited-change")
             instructions += agent_text("team/inspect-change")
-            if "practice_impact" in self.revision:
+            if self.revision and "practice_impact" in self.revision:
                 instructions += ("\nCheck practice_impact against the requested edit. Each existing example "
                                  "practices the numbered walkthrough move (1-based, skipping narration). "
                                  "Fallback examples use the first three captioned moves among the first six. "

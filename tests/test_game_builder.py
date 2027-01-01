@@ -2445,9 +2445,10 @@ def test_revision_rehearses_merged_package_and_keeps_patch_minimal(monkeypatch, 
         assert package["alternative_names"] == ["Public Example"]
         assert package["description"] == "Play Example."
         assert ("make_game_materials" in {t["name"] for t in options["tools"]}) == delegated
-        fields = {"server_code": "after"}
+        fields: dict[str, object] = {"server_code": "after"}
+        move_schema = {"type": "object"}
         if edit:
-            fields["unit_tests"] = {"move_schema": {"type": "object"}}
+            fields["unit_tests"] = {"move_schema": move_schema}
             if edit == "cases":
                 assert not call("save_game_draft", {"fields": {"unit_tests": {"cases": [revised]}}})["published"]
         assert not call("save_game_draft", {"fields": fields})["published"]
@@ -2464,7 +2465,7 @@ def test_revision_rehearses_merged_package_and_keeps_patch_minimal(monkeypatch, 
             cases = changes["unit_tests"]["cases"]
             assert cases == [retained, {**generated[0], "name": "Initial move (rehearsal 1)"}, *generated[1:]]
             if edit:
-                assert changes["unit_tests"]["move_schema"] == fields["unit_tests"]["move_schema"]
+                assert changes["unit_tests"]["move_schema"] == move_schema
         return json.dumps({"outcome": "clarification", "message": "Which option?"})
 
     monkeypatch.setattr(agent, "draft_materials", materials)

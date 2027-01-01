@@ -875,6 +875,7 @@ def test_practice_impact_counts_silent_moves_and_reports_lost_examples():
     after = {"walkthrough": {"player_count": 2, "steps": [
         {"move": {"to": 0}}, *steps[1:3], {"move": {"to": 4}}]}}
     impact = team.practice_impact(before, after)
+    assert impact is not None
     assert not impact["player_count_changed"]
     assert impact["prior_moves_changed"] == [4, 5]
     assert impact["move_changed"] == []
@@ -889,6 +890,7 @@ def test_revision_tracks_fallback_examples_only_for_an_existing_walkthrough_with
         {"move": s["move"]} if i < 4 else s for i, s in enumerate(steps)]}}
     build = host(None)
     build.set_revision(original, revised)
+    assert build.revision is not None
     impact = build.revision["practice_impact"]
     assert impact["original_examples"] == [1, 2, 3]
     assert impact["candidate_fallback_examples"] == [5, 6]
@@ -896,14 +898,18 @@ def test_revision_tracks_fallback_examples_only_for_an_existing_walkthrough_with
 
     single = {**original, "allowed_player_counts": [1, 2]}
     build.set_revision(single, {**single, "allowed_player_counts": [2]}, delegated=True)
+    assert build.revision is not None
     assert build.revision["practice_impact"]["player_count_changed"]
 
     build.set_revision({"declarative_ui": {}}, original)
+    assert build.revision is not None
     assert "practice_impact" not in build.revision
     build.set_revision(original, {**original, "declarative_ui": {"v": 2}})
+    assert build.revision is not None
     assert "practice_impact" not in build.revision
     lesson = {"examples": []}
     build.set_revision(dict(original, interactive_tutorial=lesson), dict(revised, interactive_tutorial=lesson))
+    assert build.revision is not None
     assert "practice_impact" not in build.revision
 
 
