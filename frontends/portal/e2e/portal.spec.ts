@@ -61,9 +61,10 @@ test('Pass and play names can be edited before starting and survive a reload',as
   await page.screenshot({path:info.outputPath('local-match-edited-names.png')});
   await confirmPassAndPlay(page);
   await expectTurnName(page,'Lex');
-  await page.getByRole('button',{name:'Cell 1',exact:true}).click();
-  await expectPaintedMarks(page,1);
-  await expectTurnName(page,'Sam');
+  await page.getByRole('button',{name:'Cell 1',exact:true}).click()
+    .then(()=>expectPaintedMarks(page,1))
+    .then(()=>expectTurnName(page,'Sam'))
+    .then(()=>expect(page.getByTestId('board-input-pending')).toHaveCount(0));
   await ensureMatchDetailsOpen(page);
   await expect(page.getByText('Saved in the cloud',{exact:true})).toBeVisible();
   await ensureMatchDetailsClosed(page);
@@ -99,10 +100,13 @@ test('host controls and the offline starter game retain all eight languages with
     const entry=locales.find((item:any)=>item.code===locale),endonym=entry.native_name||entry.name||locale;
     await page.getByTestId('login-language').click();
     const language=page.getByRole('dialog').getByRole('button',{name:endonym});
-    await language.click();
-    await expect(page.locator('html')).toHaveAttribute('lang',locale);await expect(page.locator('html')).toHaveAttribute('dir',locale==='ar'?'rtl':'ltr');
-    await expect(page.getByTestId('login-language')).toHaveAttribute('aria-expanded','false');
-    await expect(page.getByTestId('login-language')).toBeEnabled();
+    // The translated labels can appear while the language button is still busy.
+    await language.click().then(async()=>{
+      await expect(page.locator('html')).toHaveAttribute('lang',locale);
+      await expect(page.locator('html')).toHaveAttribute('dir',locale==='ar'?'rtl':'ltr');
+      await expect(page.getByTestId('login-language')).toHaveAttribute('aria-expanded','false');
+      await expect(page.getByTestId('login-language')).toBeEnabled();
+    });
     // The menu sweep ends at 1180x820. Preserve that view and also check
     // each translation at the original phone width, including after Spanish.
     const accountViewport=page.viewportSize()!;

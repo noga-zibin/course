@@ -402,7 +402,8 @@ async function showLinkMethod(page:Page,label:'Email'|'Phone number'){
 }
 
 for(const method of ['email','phone'] as const)test(`linking ${method} confirms first, stays on the same account, and shows the verified balance`,async({page,request},info)=>{
-  const user=await createUser(request,`Auth ${method} fixture`);await seedAccounts(page,[user]);await verifiedSignInFixtures(page,[user]);
+  const user=await createUserWithFixedAvatar(request,`Auth ${method} fixture`);
+  await seedAccounts(page,[user]);await verifiedSignInFixtures(page,[user]);
   const identifier=method==='email'?'player@example.test':'+12025550123';
   let balance=0;const authCalls:{path:string;caller:string|undefined}[]=[];
   page.on('request',request=>{if(/^\/auth\/(email|phone)\/(start|verify)$/.test(new URL(request.url()).pathname))authCalls.push({path:new URL(request.url()).pathname,caller:request.headers()['x-user-id']});});
@@ -430,6 +431,7 @@ for(const method of ['email','phone'] as const)test(`linking ${method} confirms 
     await expect(page.getByRole('button',{name:'Continue as guest',exact:true})).toHaveCount(0);
     const label=method==='email'?'Email':'Phone number';
     await showLinkMethod(page,label);
+    const send=page.getByRole('button',{name:'Send code',exact:true});
     if(method==='phone'&&attempt===0){
       const number=page.getByRole('textbox',{name:label,exact:true});
       const search=page.getByRole('textbox',{name:'Search countries or regions',exact:true});
@@ -440,10 +442,9 @@ for(const method of ['email','phone'] as const)test(`linking ${method} confirms 
       await expect(page.getByText('Local numbers use +1. For another country, include + and the country code.')).toBeVisible();
       await number.fill('123');
       const error=page.getByTestId('verification-request-error');
-      const retry=page.getByRole('button',{name:'Send code',exact:true});
-      await retry.click().then(async()=>{
+      await send.click().then(async()=>{
         await error.waitFor({state:'visible'});
-        await showFully(retry);
+        await showFully(send);
       });
       await expect(error).toBeInViewport({ratio:1});
       await expect(error).toHaveText('Enter a valid phone number. For another country, include + and the country code.');
@@ -452,11 +453,19 @@ for(const method of ['email','phone'] as const)test(`linking ${method} confirms 
       await number.fill('(202) 555-0123');
       await expect(error).toHaveCount(0);
     }else{
-      await page.getByRole('textbox',{name:label,exact:true}).fill(identifier);
+      const field=page.getByRole('textbox',{name:label,exact:true});
+      if(method==='email')await expect(send).toBeDisabled();
+      await field.fill(identifier).then(()=>expect(send).toBeEnabled());
+      if(method==='email'){
+        // The filled form can otherwise share a gallery sample with the empty field.
+        await expect(field).toHaveValue(identifier);
+        await expect(send).toBeInViewport({ratio:1});
+        await page.screenshot({path:info.outputPath(`link-email-ready-${attempt}.png`)});
+      }
     }
     const started=page.waitForRequest(req=>new URL(req.url()).pathname===`/auth/${method}/start`);
     const resend=page.getByRole('button',{name:method==='phone'?'Phone number · Change':'Use another address or resend',exact:true});
-    await page.getByRole('button',{name:'Send code',exact:true}).click().then(()=>showFully(resend));
+    await send.click().then(()=>showFully(resend));
     expect((await started).postDataJSON()).toEqual(method==='phone'?{phone_number:identifier,delivery_method:'sms'}:{email:identifier});
     const code=page.getByRole('textbox',{name:'Verification code',exact:true});
     await expect(code).toHaveJSProperty('type','text');

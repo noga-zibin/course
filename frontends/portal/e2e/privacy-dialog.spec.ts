@@ -73,9 +73,11 @@ test('players can read Privacy offline from the translated account dialog',async
   const saved=page.waitForResponse(response=>response.request().method()==='PATCH'&&
     new URL(response.url()).pathname===`/users/${player.id}`&&response.request().postDataJSON()?.locale==='fr');
   await page.getByTestId('login-language').click();
-  await page.getByRole('button').filter({hasText:'Français'}).last().click();
-  expect((await saved).ok()).toBeTruthy();
-  await expect(page.locator('html')).toHaveAttribute('lang','fr');
+  await page.getByRole('button').filter({hasText:'Français'}).last().click().then(async()=>{
+    expect((await saved).ok()).toBeTruthy();
+    await expect(page.locator('html')).toHaveAttribute('lang','fr');
+    await expect(page.getByTestId('login-language')).toBeEnabled();
+  });
   const picker=page.getByTestId('avatar-picker');
   await page.getByTestId('account-avatar-button').click().then(()=>expectPickerPictures(page));
   await expect(picker.getByRole('button').first()).toBeVisible();
