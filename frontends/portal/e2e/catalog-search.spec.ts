@@ -655,6 +655,28 @@ test('phone catalog keeps recent game details in view below the agent prompt',as
   await page.screenshot({path:info.outputPath('phone-recent-return.png')});
 });
 
+test('a lone recent game leaves the next discovery section in view on a laptop',async({page,request},info)=>{
+  await page.setViewportSize({width:1366,height:900});
+  await loginAs(page,await createUserWithFixedAvatar(request,uniqueName('Recently played laptop')));
+  await catalog(page);
+  await page.route('**/storage/capabilities',route=>route.fulfill({json:{pagination:true,personal_agent:true}}));
+  await page.route('**/v2/users/me/saved-games?*',route=>route.fulfill({json:{items:[],next_cursor:null}}));
+  await page.route('**/daily-puzzles/today',route=>route.fulfill({json:null}));
+  await page.route('**/games/ratings?*',route=>route.fulfill({json:{ratings:{[games[0].id]:{ratings:5,percent_up:80}}}}));
+  await page.goto('/portal#games').then(()=>waitForChallengeCover(page));
+  const row=page.getByTestId('recentGames');
+  const details=row.getByRole('button',{name:'Game details: '+games[0].name,exact:true});
+  await expect(page.getByTestId('agent-teaser')).toBeInViewport({ratio:1});
+  await expect(row.getByRole('link',{name:games[0].name,exact:true})).toBeInViewport({ratio:1});
+  await expect(row.getByTestId('game-card-rating')).toBeInViewport({ratio:1});
+  await expect(details).toBeInViewport({ratio:1});
+  await expect(page.getByTestId('daily-seed-card')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('laptop-recent-discovery.png')});
+  await page.setViewportSize({width:390,height:844});
+  await expect(details).toBeInViewport({ratio:1});
+  await expect.poll(()=>row.evaluate(el=>el.scrollWidth-el.clientWidth)).toBe(0);
+});
+
 test('tablet catalog pages show three complete recently played cards',async({page,request},info)=>{
   await page.setViewportSize({width:820,height:1024});
   await loginAs(page,await createUserWithFixedAvatar(request,uniqueName('Tablet carousel')));

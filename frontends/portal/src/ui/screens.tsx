@@ -45,18 +45,26 @@ const regularCard = {cover:132, padding:18, gap:12, actionGap:16, justifyContent
 const compactCard = {cover:108, padding:12, gap:6, actionGap:8, justifyContent:'space-between'} as const;
 type CardLayout = typeof regularCard | typeof compactCard;
 
-function GameCard({game, width, height, layout}: {game: Game; width: number; height: number; layout: CardLayout}) {
+function GameCard({game, width, height, layout, wide}: {game: Game; width: number; height: number; layout: CardLayout; wide: boolean}) {
   const {p,openGame,run} = useApp();
   const details = copyText('Game details');
   const showDetails = () => run(() => openGame(game.id,game.game_code));
-  return <Card style={[s.gameCard,{width,height,paddingVertical:layout.padding,gap:layout.actionGap}]}>
+  const cover = <GameCover uri={game.cover_url?new URL(game.cover_url,p.baseUrl).href:undefined} label={playerText(game.name)} height={layout.cover}/>;
+  const summary = <>
+    <Copy accessibilityRole="header" numberOfLines={2} style={s.gameCardTitle}>{game.name}</Copy>
+    <Copy small muted numberOfLines={3}>{game.description}</Copy>
+    {Boolean(game.allowed_player_counts?.length)&&<Copy small numberOfLines={1} style={{color:colors.blue}}>{playerCountLabel(game.allowed_player_counts.length===1?game.allowed_player_counts[0]:[...game.allowed_player_counts].sort((a,b)=>a-b).join(', '))}</Copy>}
+    <GameCardRating gameId={game.id} ratable={game.renderer_type!=='html'}/>
+  </>;
+  return <Card style={wide ? {width,flexDirection:'row',alignItems:'center',padding:layout.padding}
+    : [s.gameCard,{width,height,paddingVertical:layout.padding,gap:layout.actionGap}]}>
     <Pressable android_ripple={{color:'#465572'}} accessibilityRole="link" accessibilityLabel={playerText(game.name)} onPress={showDetails}
-      style={({pressed})=>({flex:1,gap:layout.gap,justifyContent:layout.justifyContent,opacity:pressed?.75:1})}>
-      <GameCover uri={game.cover_url?new URL(game.cover_url,p.baseUrl).href:undefined} label={playerText(game.name)} height={layout.cover}/>
-      <Copy accessibilityRole="header" numberOfLines={2} style={s.gameCardTitle}>{game.name}</Copy>
-      <Copy small muted numberOfLines={3}>{game.description}</Copy>
-      {Boolean(game.allowed_player_counts?.length)&&<Copy small numberOfLines={1} style={{color:colors.blue}}>{playerCountLabel(game.allowed_player_counts.length===1?game.allowed_player_counts[0]:[...game.allowed_player_counts].sort((a,b)=>a-b).join(', '))}</Copy>}
-      <GameCardRating gameId={game.id} ratable={game.renderer_type!=='html'}/>
+      style={({pressed})=>[wide ? {flex:1,flexDirection:'row',alignItems:'center',gap:18}
+        : {flex:1,gap:layout.gap,justifyContent:layout.justifyContent},{opacity:pressed?.75:1}]}>
+      {wide ? <>
+        <View style={{width:224}}>{cover}</View>
+        <View style={{flex:1,minWidth:0,gap:6}}>{summary}</View>
+      </> : <>{cover}{summary}</>}
     </Pressable>
     <Row><Button compact label={`${details}: ${game.name}`} onPress={showDetails}>{details}</Button></Row>
   </Card>;
@@ -74,7 +82,7 @@ const CATALOG_COVER_RETRY_DELAYS = [2500, 5000, 10000];
 
 type GameRowKind = GameCarousel | 'savedGames';
 
-function GameCarouselRow({kind, title, viewport, rowIndex}: {rowIndex: number; kind: GameRowKind; title: string; viewport: CatalogViewport}) {
+function GameCarouselRow({kind, title, viewport, rowIndex, onlyPersonalRow}: {rowIndex: number; kind: GameRowKind; title: string; viewport: CatalogViewport; onlyPersonalRow?: boolean}) {
   const {p}=useApp();
   const savedGamesRow = kind === 'savedGames';
   const element = useRef<React.ComponentRef<typeof View>>(null);
@@ -123,10 +131,11 @@ function GameCarouselRow({kind, title, viewport, rowIndex}: {rowIndex: number; k
   }, [near, p.network, p.account?.id, p.actions, kind, savedGamesRow]);
   const games = kind === 'savedGames' ? p.savedGames
     : kind === 'recentGames' || kind === 'popularGames' ? p[kind] : p.categoryGames[kind] ?? [];
-  // Fit whole cards across each page of a web carousel. Keep the usual card
-  // size for short rows, single-card phone previews and unmeasured native lists.
+  // A lone personal game can share its row with its details, leaving the next
+  // section in view. Keep stacked personal rows aligned as a grid.
   const cardsPerPage = Math.max(1, Math.floor((rowWidth + GAME_CARD_GAP) / (MIN_GAME_CARD_WIDTH + GAME_CARD_GAP)));
-  const cardWidth = cardsPerPage > 1 && games.length >= cardsPerPage
+  const wide = !!onlyPersonalRow && games.length === 1 && !p.cursors[kind] && cardsPerPage >= 3;
+  const cardWidth = wide ? rowWidth : cardsPerPage > 1 && games.length >= cardsPerPage
     ? (rowWidth + GAME_CARD_GAP) / cardsPerPage - GAME_CARD_GAP : GAME_CARD_WIDTH;
   const cardStep = cardWidth + GAME_CARD_GAP;
   const gameCardLayout = useCallback((_: ArrayLike<Game> | null | undefined, index: number) =>
@@ -222,7 +231,7 @@ function GameCarouselRow({kind, title, viewport, rowIndex}: {rowIndex: number; k
         covers.schedule();
       }}
       data={games} keyExtractor={game=>game.id}
-      renderItem={({item})=><GameCard game={item} width={cardWidth} height={cardHeight} layout={cardLayout}/>}
+      renderItem={({item})=><GameCard game={item} width={cardWidth} height={cardHeight} layout={cardLayout} wide={wide}/>}
       ItemSeparatorComponent={GameCardSeparator} getItemLayout={gameCardLayout}
       viewabilityConfig={viewabilityConfig} onViewableItemsChanged={onViewableItemsChanged}
       onEndReachedThreshold={0.35} onEndReached={loadMore}/>
@@ -253,8 +262,8 @@ export function Catalog({viewport,onAgent}: {viewport: CatalogViewport;onAgent?:
     <Copy muted>{copyText('Play against computers, pass the device, or invite friends.')}</Copy>
     {settings?.showSearch!==false&&<GameSearch/>}
     {!p.account && settings?.showWelcome!==false && <Card><Title small>{t('ui.auth.welcome','Make yourself at home')}</Title><Copy muted>{t('ui.portal.login_note','Log in or continue as a guest to create and join matches.')}</Copy><Row><Button onPress={openAccount}>{t('ui.auth.log_in','Log in / continue as guest')}</Button><Copy small muted>{copyText('Your account keeps every match saved in the cloud.')}</Copy></Row></Card>}
-    {favorites&&<GameCarouselRow viewport={viewport} rowIndex={0} kind="savedGames" title={favoritesTitle}/>}
-    {recent&&<GameCarouselRow viewport={viewport} rowIndex={favorites?1:0} kind="recentGames" title={recentTitle}/>}
+    {favorites&&<GameCarouselRow viewport={viewport} rowIndex={0} kind="savedGames" title={favoritesTitle} onlyPersonalRow={!recent}/>}
+    {recent&&<GameCarouselRow viewport={viewport} rowIndex={favorites?1:0} kind="recentGames" title={recentTitle} onlyPersonalRow={!favorites}/>}
     {/* The challenge changes height as it loads. Keep the personal actions above it. */}
     {p.account && p.network && <DailyPuzzleCard key={`puzzle-${p.account.id}`}/>}
     {p.account && p.network && <DailySeedCard key={`challenge-${p.account.id}`} covers={covers}/>}
