@@ -599,8 +599,13 @@ test('capture failure still allows a report, and reconnect retries a lost upload
   await expect(dialog.getByRole('button',{name:'Cancel',exact:true})).toBeInViewport({ratio:1});
   await expect(dialog.getByText('This applies across devices. You can change it in Account.',{exact:true})).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('retry-report-consent.png')});
-  await allow.click();
-  await expect(page.getByText('Report saved on this device. It will send when you reconnect.')).toBeVisible();
+  // Wait for the receipt before the click checkpoint can record the outgoing form.
+  await allow.click().then(()=>expect(dialog.getByText(
+    'Report saved on this device. It will send when you reconnect.',{exact:true}
+  )).toBeVisible());
+  await expect(dialog.getByRole('button',{name:'View conversation',exact:true})).toBeInViewport({ratio:1});
+  await expect(dialog.getByRole('button',{name:'Close',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('retry-report-saved.png')});
   expect(attempts).toHaveLength(1);
   await context.setOffline(true);
   await expect(page.getByText(/^Offline ·/)).toBeVisible();
