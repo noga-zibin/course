@@ -193,12 +193,15 @@ def main():
     parser.add_argument("--capture-sha256", action="append", metavar="SHA256",
                         help="Lowercase SHA-256 of the exact raw UTF-8 body.json, required with --capture")
     args = parser.parse_args()
+    capture = None
     if args.capture is not None or args.capture_sha256 is not None:
-        if (len(args.capture or []) != 1 or len(args.capture_sha256 or []) != 1
-                or not re.fullmatch(r"[a-f0-9]{64}", args.capture_sha256[0])
+        directories, digests = args.capture or [], args.capture_sha256 or []
+        if (len(directories) != 1 or len(digests) != 1
+                or not re.fullmatch(r"[a-f0-9]{64}", digests[0])
                 or any(value is not None for value in (args.snapshot, args.submission_id, args.inputs_hash,
                                                        args.base_version, args.base_updated_at))):
             parser.error("Use --capture and --capture-sha256 once together, without snapshot or stage options")
+        capture = (directories[0], digests[0])
     if (not re.fullmatch(r"[A-Za-z0-9_-]{1,96}", args.game_id) or args.version < 1 or
             bool(args.submission_id) != bool(args.inputs_hash) or (args.snapshot and args.submission_id) or
             args.submission_id and (not re.fullmatch(r"[a-f0-9]{32}", args.submission_id) or
@@ -209,8 +212,8 @@ def main():
         parser.error("Base revision pins require a staged package and a positive base version if given")
     expectations = None
     try:
-        if args.capture:
-            game, expectations = captured_game(args.capture[0], args.capture_sha256[0], args.game_id, args.version)
+        if capture is not None:
+            game, expectations = captured_game(*capture, args.game_id, args.version)
         elif args.snapshot:
             game = saved_game(args.snapshot, args.game_id, args.version)
         elif args.submission_id:
