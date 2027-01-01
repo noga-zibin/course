@@ -1,5 +1,14 @@
-import {test,expect} from '@playwright/test';
+import {test,expect,type Page} from '@playwright/test';
 import {createGame,showFully,uniqueName} from './helpers';
+
+// Keep the confirmation in the gallery, then capture the headings and
+// controls beneath it after the club page dismisses it on its own.
+async function expectConfirmation(page:Page,text:string){
+  const message=page.locator('#message');
+  await expect(message).toBeVisible();
+  await expect(message).toHaveText(text);
+  await expect(message).toBeHidden({timeout:7000});
+}
 
 test('standalone club and invitation use no Portal assets', async ({page,browser,baseURL,request},info) => {
   const assets:string[]=[];
@@ -30,6 +39,8 @@ test('standalone club and invitation use no Portal assets', async ({page,browser
     await guest.getByText('Continue as guest').click().then(()=>expect(guest.getByRole('button',{name:'Join club'})).toBeVisible());
     await guest.getByRole('button',{name:'Join club'}).click()
       .then(()=>expect(guest.getByRole('button',{name:'Play',exact:true})).toBeVisible());
+    await expectConfirmation(guest,'Saved');
+    await guest.screenshot({path:info.outputPath('club-joined.png')});
     await page.reload().then(()=>expect(page.getByText('2 members',{exact:true})).toBeVisible());
     await page.getByRole('button',{name:'Members',exact:true}).click();
     await expect(page.getByText('Club guest',{exact:true})).toBeVisible();
@@ -43,6 +54,8 @@ test('standalone club and invitation use no Portal assets', async ({page,browser
     await page.screenshot({path:info.outputPath('club-game-selected.png')});
     await page.getByRole('button',{name:'Save game'}).click()
       .then(()=>expect(page.getByRole('main').getByText(title,{exact:true})).toBeVisible());
+    await expectConfirmation(page,'Club game saved.');
+    await page.screenshot({path:info.outputPath('club-game-saved.png')});
     for(const member of [page,guest]){
       const seat=member===page?'host':'guest';
       const play=member.getByRole('button',{name:'Play',exact:true});
@@ -58,6 +71,8 @@ test('standalone club and invitation use no Portal assets', async ({page,browser
         : member.getByRole('link',{name:'Open game'});
       const row=member.locator('.line').filter({has:result});
       await expect(row).toContainText(title);
+      await expect(row).toBeInViewport({ratio:1});
+      await expectConfirmation(member,'Matched or waiting at an open table.');
       await expect(row).toBeInViewport({ratio:1});
       await member.screenshot({path:info.outputPath(`club-${seat}-result.png`)});
       await showFully(member.getByText('2 members',{exact:true}));
