@@ -45,6 +45,18 @@ test.each([true, false])('tutorial restores solved progress only when the page o
   else expect(screen.queryByTestId('tutorial-success')).toBeNull();
 });
 
+test('opening guidance names Show move when the first caption describes a move', async () => {
+  const data = {steps: [{text: 'Take the center.', move: {cell: 4}}]};
+  const game = {id: 'tictactoe', version: 1, name: 'Tic-tac-toe', description: '', allowed_player_counts: [2],
+    all_state_public: true, public_rules_state: true, walkthrough: data};
+  const context = {p: {locale: 'en'}} as unknown as AppContext;
+  await render(<Context.Provider value={context}>
+    <Walkthrough game={game} data={data} viewportHeight={0} onExit={jest.fn()}/>
+  </Context.Provider>);
+  expect(await screen.findByTestId('walkthrough-guidance')).toHaveTextContent('Select “Show move”');
+  expect(screen.getByTestId('walkthrough-next')).toHaveTextContent('Show move');
+});
+
 test('a tall opening rule scrolls above the board while navigation stays docked', async () => {
   const opening = 'Make a line of three. '.repeat(75).trim();
   const data = {steps: [{text: opening}, {text: 'Take the center.', move: {cell: 4}}]};

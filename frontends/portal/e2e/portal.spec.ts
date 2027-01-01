@@ -935,6 +935,9 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
   const openingBounds=await caption.boundingBox(),stageBounds=await stage.boundingBox();
   expect(openingBounds!.y+openingBounds!.height).toBeLessThanOrEqual(stageBounds!.y);
   await expect(page.getByTestId('walkthrough-position')).toHaveText('Step 1 of 6');
+  const guidance=page.getByTestId('walkthrough-guidance');
+  await expect(guidance).toHaveText('This demo plays the moves for you. Select “Next →” to continue.');
+  await expect(guidance).toBeInViewport({ratio:1});
   await expect(next).toHaveAccessibleName('Next →');
   await expect(next).toBeEnabled();
   expect((await openingStatus.jsonValue()).text).toMatch(/\S/);
@@ -956,6 +959,7 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
   await expect(caption).toHaveText('Make a line of three.');
   await next.click().then(()=>painted(0));
   await expect(page.getByTestId('walkthrough-position')).toHaveText('Step 2 of 6');
+  await expect(guidance).toHaveCount(0);
   for(const [index,text] of captions.slice(0,3).entries()){
     // Read the caption on the pre-move position before playing its move.
     await expect(caption).toHaveText(text!);
@@ -1054,6 +1058,7 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
   await expect(caption).toBeInViewport({ratio:1});
   await replay.click().then(()=>painted(0));
   await expect(caption).toHaveText('Make a line of three.');
+  await expect(guidance).toBeInViewport({ratio:1});
   await expect(page.getByTestId('walkthrough-back')).toBeDisabled();
   await page.screenshot({path:info.outputPath('walkthrough-restarted.png')});
   // Follow the chapter skips on replay, including the silent replies.

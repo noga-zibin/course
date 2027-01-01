@@ -130,6 +130,7 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
   // when the replay button appears. Keep wrapping available for long labels.
   const compactHeader = showReplay && viewportHeight === 0 && width < 430;
   const openingCaption = positionReady && current?.isFirst && !current.isLast && !range;
+  const nextLabel = current?.nextPlaysMove ? copyText('Show move') : t('ui.walkthrough.next', 'Next →');
   const showBodyCaption = starting || !range;
   const message = current
     ? walkthroughMessage(players, current,
@@ -153,9 +154,14 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
     : null;
   const caption = starting
     ? <Copy muted accessibilityLiveRegion="polite" testID="walkthrough-loading">{t('ui.state.loading', 'Loading…')}</Copy>
-    : !range && current && positionReady && <Copy accessibilityLiveRegion="polite" testID="walkthrough-text">
-        {finished ? t('ui.match.finished', 'Match finished') : current.text}
-      </Copy>;
+    : !range && current && positionReady && <View style={{gap: 6}}>
+        {openingCaption && <Copy testID="walkthrough-guidance" style={{color: colors.accent}}>
+          {copyText('This demo plays the moves for you. Select “{action}” to continue.', {action: nextLabel})}
+        </Copy>}
+        <Copy accessibilityLiveRegion="polite" testID="walkthrough-text">
+          {finished ? t('ui.match.finished', 'Match finished') : current.text}
+        </Copy>
+      </View>;
   // Keep even a long opening rule in the scrollable body so it cannot
   // squeeze the board out of the viewport. Paint the gap as the board shrinks.
   // React Native Web registers onLayout observation when the view mounts.
@@ -199,7 +205,7 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
           </Button>
         </> : <Button compact testID="walkthrough-next" disabled={busy || !positionReady}
           onPress={() => stepBy(1)}>
-          {current?.nextPlaysMove ? copyText('Show move') : t('ui.walkthrough.next', 'Next →')}
+          {nextLabel}
         </Button>}
       </Row>;
 
