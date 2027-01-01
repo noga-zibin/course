@@ -1312,6 +1312,9 @@ export class PortalStore {
         if(typeof saved?.id!=='string'||typeof saved.token_balance!=='number'||typeof saved.free_tokens_granted!=='number')throw new Error('Invalid daily login response');
         const fields={token_balance:saved.token_balance,free_tokens_granted:saved.free_tokens_granted,last_token_grant_day:saved.last_token_grant_day,is_verified:saved.is_verified};
         const own={...saved,...this.state.profile,id:saved.id,...fields};
+        // A startup poll can still be saving the pre-credit balance when
+        // the daily claim completes. Retire that read before publishing.
+        ++this.profileRevision;
         this.patch({profile:own,account:{...this.state.account!,...fields},accounts:this.state.accounts.map(item=>item.id===account.id?{...item,...fields}:item)});
         await this.cache(`/users/${encodeURIComponent(account.id)}`,own);guard();
         this.dailyLoginDays.set(scope,day);this.dailyLoginRetryAfter.delete(scope);

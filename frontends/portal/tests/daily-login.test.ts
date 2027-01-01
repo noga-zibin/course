@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {PortalStore} from '../src/core';
+import {AccountRepository} from '../src/core/repository';
 import type {Account} from '../src/core/types';
 
 const today='2026-11-20',tomorrow='2026-11-21';
@@ -37,6 +38,38 @@ test('retained verified sessions claim once per visit day, including nonconsecut
     t.mock.timers.setTime(Date.parse('2026-11-25T12:00:00Z'));await f.store.actions.refresh();
     assert.deepEqual(f.claims,['alice','alice']);assert.equal(f.store.getSnapshot().profile.token_balance,30);assert.equal(f.store.getSnapshot().account!.last_token_grant_day,'2026-11-25');
   }finally{f.restore();}
+});
+
+test('a late profile poll cannot undo a confirmed daily credit',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.parse(`${today}T12:00:00Z`)});
+  const f=fixture([{...account('alice'),last_token_grant_day:today}]);
+  let release!:()=>void,entered!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  const started=new Promise<void>(resolve=>{entered=resolve;});
+  try{
+    await f.store.bootstrap('https://local.test');
+    const store=f.store as any,cache=store.cache.bind(store);
+    store.cache=async(path:string,value:any)=>{
+      const saved=await cache(path,value);
+      if(path==='/users/alice'){
+        store.cache=cache;
+        entered();
+        await gate;
+      }
+      return saved;
+    };
+    const poll=f.store.actions.refreshProfile();
+    await started;
+    t.mock.timers.setTime(Date.parse(`${tomorrow}T12:00:00Z`));
+    await f.store.actions.refresh();
+    assert.deepEqual(f.claims,['alice']);
+    release();
+    await poll;
+    assert.equal(f.store.getSnapshot().profile.token_balance,20);
+    assert.equal(f.store.getSnapshot().profile.last_token_grant_day,tomorrow);
+    const saved=await new AccountRepository('https://local.test').read('alice');
+    assert.equal(saved.responses['/users/alice'].token_balance,20);
+  }finally{release();f.restore();}
 });
 
 test('guests, offline launches, already claimed days and lifetime cap skip daily claims',async t=>{
