@@ -1,13 +1,17 @@
 """Boundary checks for independent player review, without a model or browser."""
 import base64
+from contextlib import ExitStack
 from hashlib import sha256
 import json
+import os
+import time
 from types import SimpleNamespace
 
 import pytest
 
 from game_platform import player_playtest
 from game_platform.game_builder_codex import ToolImage
+from game_platform.player_playtest_seats import SeatBrowserBroker
 
 
 def observation(*, seat: int = 1, seats: int = 3):
@@ -29,6 +33,229 @@ def report():
         "findings": [], "rules": "used", "walkthrough": "finished",
         "result": "The terminal screen announced a winner.", "incomplete_reason": "",
     }
+
+
+@pytest.fixture
+def broker_wire(monkeypatch):
+    """Two real pipes with a synchronous synthetic host at the raw write."""
+    with ExitStack() as stack:
+        def pair():
+            read, write = os.pipe()
+            return (stack.enter_context(os.fdopen(read, "rb", buffering=0)),
+                    stack.enter_context(os.fdopen(write, "wb", buffering=0)))
+
+        reader, replies = pair()
+        commands, writer = pair()
+        wire = SimpleNamespace(rows=[], commands=[], stopped=False, offset=0, reply=b'{"ok":true}\n',
+                               on_record=None, on_write=None, short=False, writer=writer, replies=replies)
+        write = os.write
+
+        def respond(fd, data):
+            if fd != writer.fileno():
+                return write(fd, data)
+            size = write(fd, data)
+            wire.commands.append(json.loads(commands.read(size)))
+            if wire.on_write:
+                wire.on_write()
+            if wire.reply:
+                replies.write(wire.reply)
+            return size - 1 if wire.short else size
+
+        def record(row):
+            wire.rows.append(row)
+            if wire.on_record:
+                wire.on_record(row)
+
+        monkeypatch.setattr(player_playtest, "os", SimpleNamespace(**{**vars(os), "write": respond}))
+        monkeypatch.setattr(player_playtest, "time", SimpleNamespace(
+            monotonic_ns=lambda: time.monotonic_ns() + wire.offset))
+        wire.pipe = player_playtest.DeadlineBrowserPipe(
+            reader, writer, players=3, timeout=2, deadline_ns=time.monotonic_ns() + 10_000_000_000,
+            stop_requested=lambda: wire.stopped, record_dispatch=record)
+        assert not os.get_blocking(reader.fileno()) and not os.get_blocking(writer.fileno())
+        yield wire
+
+
+def test_deadline_pipe_orders_probes_switches_and_actions_privately(broker_wire):
+    wire = broker_wire
+    broker = SeatBrowserBroker(wire.pipe, 3, wait_for_turn=True)
+    first, _ = broker.bind(1, "first")
+    second, receipt = broker.bind(2, "second")
+    view = observation(seat=2)
+    del view["private_state"]
+    view["view"]["ordinal"] = 7
+    replies = iter([b'{"ok":true,"ready":true}\n', b'{"ok":true}\n', json.dumps(view).encode() + b"\n",
+                    b'{"ok":false}\n', b'{"ok":true}\n', b'{"ok":true}\n'])
+    wire.on_write = lambda: setattr(wire, "reply", next(replies))
+    assert second({"action": "wait_for_turn"})["view"]["seat"] == 2
+    assert receipt()["ordinals"] == [7]
+    assert second({"action": "tap", "x": 123, "y": 456}) == {"ok": False}
+    assert first({"action": "key", "key": "Enter"}) == {"ok": True}
+    assert [row["kind"] for row in wire.rows] == ["admitted", "written", "replied"] * 6
+    assert [(row["sequence"], row["seat"], row["action"], row.get("dispatch")) for row in wire.rows[::3]] == [
+        (1, 2, "probe_waiting_seat", None), (2, 2, "switch_seat", None), (3, 2, "observe", 1),
+        (4, 2, "tap", 2), (5, 1, "switch_seat", None), (6, 1, "key", 1),
+    ]
+    assert wire.rows[8]["ordinal"] == 7 and wire.rows[11]["ok"] is False
+    assert all(set(row) <= {"sequence", "seat", "action", "dispatch", "kind", "monotonic_ns",
+                           "write_ns", "ok", "ordinal"} for row in wire.rows)
+    for admitted, written, reply in zip(wire.rows[::3], wire.rows[1::3], wire.rows[2::3]):
+        assert admitted["monotonic_ns"] <= written["write_ns"] <= written["monotonic_ns"] <= reply["monotonic_ns"]
+
+
+@pytest.mark.parametrize("recover", [False, True])
+def test_deadline_pipe_failed_switch_requires_explicit_selection(broker_wire, recover):
+    wire = broker_wire
+    broker = SeatBrowserBroker(wire.pipe, 3)
+    first, _ = broker.bind(1, "one")
+    second, _ = broker.bind(2, "two")
+    wire.reply = b'{"ok":false}\n'
+    assert not broker.ready(2)
+    wire.reply = b'{"ok":true}\n'
+    if recover:
+        assert broker.ready(2)
+        assert second({"action": "tap", "x": 1, "y": 2}) == {"ok": True}
+        assert wire.rows[-1]["seat"] == 2
+    else:
+        with pytest.raises(player_playtest.PlaytestError):
+            first({"action": "tap", "x": 1, "y": 2})
+        assert len(wire.commands) == 1
+
+
+def test_deadline_pipe_rechecks_followup_inside_broker_lock(broker_wire, monkeypatch):
+    wire = broker_wire
+    broker = SeatBrowserBroker(wire.pipe, 3)
+    second, _ = broker.bind(2, "two")
+    select = broker._select
+
+    def switch_then_expire(seat):
+        assert broker._lock.locked() and select(seat)
+        wire.offset = 11_000_000_000
+        return True
+
+    monkeypatch.setattr(broker, "_select", switch_then_expire)
+    with pytest.raises(player_playtest.PlaytestError):
+        second({"action": "observe"})
+    assert wire.commands == [{"action": "switch_seat", "seat": 2}]
+    assert wire.rows[-1]["kind"] == "refused" and wire.rows[-1]["sequence"] == 2
+
+
+@pytest.mark.parametrize("failure", ["stop", "expiry", "timeout", "postwrite", "short", "callback", "postreply"])
+def test_deadline_pipe_latches_cutoff_and_incomplete_io(broker_wire, failure):
+    wire = broker_wire
+    wire.reply = b'{"ok":true,"ready":false}\n'
+
+    def transition(row):
+        if row["kind"] == "admitted":
+            if failure == "stop":
+                wire.stopped = True
+            elif failure == "expiry":
+                wire.offset = 11_000_000_000
+            elif failure == "timeout":
+                wire.offset = 3_000_000_000
+            elif failure == "callback":
+                raise RuntimeError("private recorder")
+        if row["kind"] == "replied" and failure == "postreply":
+            wire.stopped = True
+
+    wire.on_record = transition
+    wire.short = failure == "short"
+    if failure == "postwrite":
+        wire.on_write = lambda: setattr(wire, "stopped", True)
+    with pytest.raises(player_playtest.PlaytestError) as error:
+        wire.pipe({"action": "probe_waiting_seat", "seat": 3})
+    assert "private" not in str(error.value)
+    wire.stopped, wire.offset = False, 0
+    with pytest.raises(player_playtest.PlaytestError):
+        wire.pipe({"action": "observe"})
+    assert len(wire.commands) == int(failure in {"postwrite", "short", "postreply"})
+    if failure == "postreply":
+        assert [row["kind"] for row in wire.rows] == ["admitted", "written", "replied", "incomplete"]
+
+
+@pytest.mark.parametrize("blocked", ["writer", "partial_reply", "late_ready"])
+def test_deadline_pipe_bounds_waits_on_both_descriptors(monkeypatch, broker_wire, blocked):
+    wire = broker_wire
+    if blocked == "writer":
+        while wire.writer.write(b"x" * 4096):
+            pass
+    elif blocked == "partial_reply":
+        wire.reply = b'{"ok":'
+    selector = player_playtest.selectors.DefaultSelector()
+    select = selector.select
+    waits = []
+
+    def advance(timeout):
+        waits.append(timeout)
+        ready = select(0)
+        if not ready or blocked == "late_ready":
+            wire.offset = 3_000_000_000
+        return ready
+
+    monkeypatch.setattr(selector, "select", advance)
+    monkeypatch.setattr(player_playtest.selectors, "DefaultSelector", lambda: selector)
+    with pytest.raises(player_playtest.PlaytestError):
+        wire.pipe({"action": "observe"})
+    assert waits and all(0 < delay <= 0.1 for delay in waits)
+    assert len(wire.commands) == int(blocked == "partial_reply")
+    assert wire.rows[-1]["kind"] == ("incomplete" if blocked == "partial_reply" else "refused")
+
+
+@pytest.mark.parametrize("reply", [b'{"ok":true}\n{}\n', b'{"ok":false,"ok":true}\n', b'{"ok":1}\n',
+                                   b'{"ok":true,"ready":false}\n', b'{"ok":true,"view":{}}\n',
+                                   b'{"ok":false,"ready":true}\n', b'broken\n'])
+def test_deadline_pipe_rejects_ambiguous_replies(broker_wire, reply):
+    broker_wire.reply = reply
+    broker = SeatBrowserBroker(broker_wire.pipe, 3)
+    second, _ = broker.bind(2, "second")
+    with pytest.raises(player_playtest.PlaytestError):
+        second({"action": "key", "key": "Space"})
+    assert broker_wire.rows[-1]["kind"] == "incomplete"
+    assert broker_wire.commands == [{"action": "switch_seat", "seat": 2}]
+
+
+@pytest.mark.parametrize("number", [b"NaN", b"1e999"])
+def test_deadline_pipe_rejects_nonfinite_frame_metadata(broker_wire, number):
+    view = observation()["view"]
+    view.update(ordinal=1, extra="bad_number")
+    frame = json.dumps({"ok": True, "view": view}).encode()
+    broker_wire.reply = frame.replace(b'"bad_number"', number) + b"\n"
+    with pytest.raises(player_playtest.PlaytestError):
+        broker_wire.pipe({"action": "observe"})
+    assert broker_wire.rows[-1]["kind"] == "incomplete"
+
+
+@pytest.mark.parametrize("command", [{"action": "private"}, {"action": "tap", "x": float("nan")},
+                                     {"action": "key", "key": "x" * 4096}])
+def test_deadline_pipe_refuses_unknown_or_unsafe_commands(broker_wire, command):
+    with pytest.raises(player_playtest.PlaytestError):
+        broker_wire.pipe(command)
+    assert not broker_wire.commands and "private" not in json.dumps(broker_wire.rows)
+
+
+@pytest.mark.parametrize("seat,ordinal", [(2, 8), (1, 7)])
+def test_deadline_pipe_never_delivers_misattributed_or_repeated_frame(broker_wire, seat, ordinal):
+    broker = SeatBrowserBroker(broker_wire.pipe, 3)
+    first, receipt = broker.bind(1, "first")
+    for who, number in [(1, 7), (seat, ordinal)]:
+        view = observation(seat=who)["view"]
+        view["ordinal"] = number
+        broker_wire.reply = json.dumps({"ok": True, "view": view}).encode() + b"\n"
+        if not broker_wire.commands:
+            assert first({"action": "observe"})["ok"]
+        else:
+            with pytest.raises(player_playtest.PlaytestError):
+                first({"action": "observe"})
+    assert receipt()["ordinals"] == [7]
+    assert broker_wire.rows[-1]["kind"] == "incomplete"
+
+
+def test_deadline_pipe_refuses_unsolicited_data_before_writing(broker_wire):
+    broker_wire.replies.write(b'{"ok":true}\n')
+    with pytest.raises(player_playtest.PlaytestError):
+        broker_wire.pipe({"action": "key", "key": "Enter"})
+    assert not broker_wire.commands
+    assert broker_wire.rows[-1]["kind"] == "refused"
 
 
 def test_only_player_actions_and_observations_pass_the_boundary():

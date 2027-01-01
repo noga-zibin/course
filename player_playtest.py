@@ -6,8 +6,10 @@ from copy import deepcopy
 from dataclasses import dataclass
 from hashlib import sha256
 import json
+import math
 import os
 import selectors
+import stat
 import time
 
 from jsonschema import Draft202012Validator
@@ -122,6 +124,171 @@ class BrowserPipe:
                     self.buffer.extend(chunk)
         except (OSError, UnicodeError, ValueError) as exc:
             raise PlaytestError("Browser protocol failed.") from exc
+
+
+class DeadlineBrowserPipe:
+    """Optional exclusive host callable for one SeatBrowserBroker.
+
+    Supply fresh binary subprocess pipes. The broker lock serializes every
+    call, including switches and probes. Never mix buffered I/O with this
+    callable. A failed switch leaves the active seat unknown until another
+    explicit switch succeeds. The caller must handle a blocked action if
+    the broker still considers the old seat selected. A cached broker.ready()
+    result makes no host call and cannot establish authority to dispatch.
+
+    Bind private dispatch events to the run independently. Sequence counts
+    attempts, dispatch numbers count seat actions only (including the final
+    observe after waiting). Only a written event confirms a full pipe write.
+    A reply cannot certify server acceptance, reviewer delivery or a pause.
+    Callbacks must be prompt. Any exception or missing completion invalidates
+    the stream, even if a previous event was already recorded.
+    """
+
+    def __init__(self, reader, writer, *, players, deadline_ns, stop_requested, timeout=30, record_dispatch=None):
+        if (type(players) is not int or not 2 <= players <= 10 or type(deadline_ns) is not int
+                or type(timeout) not in (float, int) or not 0 < timeout < float("inf")
+                or not callable(stop_requested) or record_dispatch is not None and not callable(record_dispatch)):
+            raise ValueError("Expected a bounded broker pipe and stop predicate.")
+        self.reader, self.writer = reader, writer
+        self._deadline = deadline_ns
+        self._timeout = int(timeout * 1_000_000_000)
+        self._stop = stop_requested
+        self._record = record_dispatch
+        self._players = players
+        self._active: int | None = 1
+        self._dispatches = {seat: 0 for seat in range(1, players + 1)}
+        self._sequence = self._ordinal = 0
+        self._blocked = False
+        if not all(stat.S_ISFIFO(os.fstat(pipe.fileno()).st_mode) for pipe in (reader, writer)):
+            raise ValueError("The broker requires two dedicated pipes.")
+        self._limit = min(4096, os.fpathconf(writer.fileno(), "PC_PIPE_BUF"))
+        os.set_blocking(reader.fileno(), False)
+        os.set_blocking(writer.fileno(), False)
+
+    def _check(self, deadline):
+        stopped = self._stop()
+        now = time.monotonic_ns()
+        if stopped is not False or now >= deadline:
+            raise PlaytestError("Browser dispatch stopped or expired.")
+        return now
+
+    def _emit(self, kind, row, stamp, **extra):
+        if self._record is not None:
+            try:
+                self._record({**row, "kind": kind, "monotonic_ns": stamp, **extra})
+            except Exception:
+                self._record = None
+                raise PlaytestError("Private browser dispatch recording failed.") from None
+
+    def _exchange(self, frame, deadline, row):
+        reader, writer = self.reader.fileno(), self.writer.fileno()
+        data = bytearray()
+        with selectors.DefaultSelector() as selector:
+            selector.register(reader, selectors.EVENT_READ)
+            selector.register(writer, selectors.EVENT_WRITE)
+            while True:
+                remaining = (deadline - self._check(deadline)) / 1_000_000_000
+                ready = selector.select(min(remaining, 0.1))
+                if not ready:
+                    continue
+                if "write_ns" not in row:
+                    if any(key.fd == reader for key, _ in ready):
+                        raise PlaytestError("Unexpected data before browser command.")
+                    # No buffered flush or retries. A nonblocking pipe write
+                    # within PIPE_BUF must send the entire frame atomically.
+                    row["write_ns"] = self._check(deadline)
+                    size = os.write(writer, frame)
+                    written = self._check(deadline)
+                    if size != len(frame):
+                        raise PlaytestError("Incomplete browser command.")
+                    self._emit("written", row, written)
+                    selector.unregister(writer)
+                    continue
+                self._check(deadline)
+                chunk = os.read(reader, 65536)
+                self._check(deadline)
+                if not chunk or len(data) + len(chunk) > MAX_REPLY_BYTES:
+                    raise PlaytestError("Incomplete or oversized browser reply.")
+                data.extend(chunk)
+                if b"\n" in chunk:
+                    if data.find(b"\n") != len(data) - 1 or selector.select(0):
+                        raise PlaytestError("Unexpected trailing browser output.")
+                    return json.loads(data.decode(), object_pairs_hook=self._unique_fields,
+                                      parse_constant=self._finite_float, parse_float=self._finite_float)
+
+    @staticmethod
+    def _finite_float(token):
+        number = float(token)
+        if not math.isfinite(number):
+            raise PlaytestError("Invalid browser number.")
+        return number
+
+    @staticmethod
+    def _unique_fields(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise PlaytestError("Ambiguous browser reply.")
+        return result
+
+    def _validate(self, reply, action, seat):
+        if not isinstance(reply, dict) or type(reply.get("ok")) is not bool:
+            raise PlaytestError("Invalid browser reply.")
+        expected = {"ok"}
+        if reply["ok"] and action in ("probe_waiting_seat", "observe"):
+            expected.add("ready" if action == "probe_waiting_seat" else "view")
+        if reply.keys() != expected:
+            raise PlaytestError("Mismatched browser reply.")
+        if action == "switch_seat":
+            self._active = seat if reply["ok"] else None
+        if not reply["ok"]:
+            return
+        if action == "probe_waiting_seat" and type(reply.get("ready")) is not bool:
+            raise PlaytestError("Invalid seat probe.")
+        if action == "observe":
+            view = BrowserObservation.from_reply(reply)
+            ordinal = reply["view"].get("ordinal")
+            if ((view.seat, view.seats) != (seat, self._players)
+                    or type(ordinal) is not int or ordinal <= self._ordinal):
+                raise PlaytestError("Unexpected browser frame.")
+            self._ordinal = ordinal
+
+    def __call__(self, command):
+        if self._blocked:
+            raise PlaytestError("Browser pipe is no longer available.")
+        # A partial request, recorder failure or interrupt must never let a
+        # later request consume this request's reply.
+        self._blocked = True
+        deadline = min(self._deadline, time.monotonic_ns() + self._timeout)
+        self._sequence += 1
+        row: dict[str, str | int] = {"sequence": self._sequence}
+        try:
+            action = command["action"]
+            explicit = action in ("switch_seat", "probe_waiting_seat")
+            seat = command["seat"] if explicit else self._active
+            if (type(action) is not str or type(seat) is not int or seat not in self._dispatches
+                    or not explicit and action not in ("observe", "tap", "drag", "scroll", "key")):
+                raise PlaytestError("Unknown browser action or seat.")
+            row.update(action=action, seat=seat)
+            if not explicit:
+                self._dispatches[seat] += 1
+                row["dispatch"] = self._dispatches[seat]
+            frame = json.dumps(command, allow_nan=False).encode() + b"\n"
+            if len(frame) > self._limit:
+                raise PlaytestError("Oversized browser command.")
+            self._emit("admitted", row, self._check(deadline))
+            reply = self._exchange(frame, deadline, row)
+            self._validate(reply, action, seat)
+            if action == "observe" and reply["ok"]:
+                row["ordinal"] = self._ordinal
+            self._emit("replied", row, self._check(deadline), ok=reply["ok"])
+            self._check(deadline)
+        except BaseException as exc:
+            self._emit("incomplete" if "write_ns" in row else "refused", row, time.monotonic_ns())
+            if isinstance(exc, Exception):
+                raise PlaytestError("Browser dispatch could not be confirmed.") from None
+            raise
+        self._blocked = False
+        return reply
 
 
 @dataclass(frozen=True)
