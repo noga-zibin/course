@@ -485,14 +485,16 @@ final class ChatTests: XCTestCase {
         // On a cold simulator the first tap can be lost. Only restore
         // focus if both the app and iOS still report a closed keyboard.
         let opened = element("chat-keyboard-open")
-        if !standalone, !opened.waitForExistence(timeout: 4),
+        let focusDeadline = ProcessInfo.processInfo.systemUptime + 180
+        if !opened.waitForExistence(timeout: standalone ? 12 : 4),
            element("chat-keyboard-closed").exists, !app.keyboards.firstMatch.exists {
             print("Restoring composer focus after missed tap")
             tap(message)
         }
         if standalone {
-            XCTAssertTrue(opened.exists || opened.waitForExistence(timeout: 180),
-                          "Composer keyboard did not open after the initial press")
+            let remaining = max(0, focusDeadline - ProcessInfo.processInfo.systemUptime)
+            XCTAssertTrue(opened.exists || opened.waitForExistence(timeout: remaining),
+                          "Composer keyboard did not open")
         } else {
             require(opened)
         }
@@ -738,7 +740,7 @@ final class ChatTests: XCTestCase {
     }
 
     private func pressCenter(_ identifier: String) {
-        pressCenter(element(identifier))
+        pressCenter(element(identifier), useScreen: standalone && !split && identifier == "Menu")
     }
 
     private func pressScreen(_ target: CGPoint, duration: TimeInterval) {
@@ -749,10 +751,18 @@ final class ChatTests: XCTestCase {
                                    dy: target.y - screenOrigin.y)).press(forDuration: duration)
     }
 
-    private func pressCenter(_ control: XCUIElement) {
+    private func pressCenter(_ control: XCUIElement, useScreen: Bool = false) {
         require(control)
         XCTAssertTrue(control.wait(for: \.isEnabled, toEqual: true, timeout: 15))
         XCTAssertTrue(control.isHittable)
+        if useScreen {
+            // In 53167744711 the element-relative press after photo dismissal
+            // left the iPhone on the transcript. Target the visible button
+            // once. Repeating Menu could advance past the video fixture.
+            let frame = control.frame
+            pressScreen(CGPoint(x: frame.midX, y: frame.midY), duration: 0.35)
+            return
+        }
         // On busy iPads a brief tap can complete without opening the
         // emoji tray or advancing the Menu fixture. Press once, since a
         // second gesture could undo the action or skip a checkpoint.
