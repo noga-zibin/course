@@ -37,8 +37,12 @@ async function openWithRecentGame(page:Page){
   await expect(cover).toBeInViewport({ratio:1});
 }
 async function visibleInboxEntry(page:Page,id:string){
-  const entry=page.getByTestId('notification-'+id);
-  await entry.scrollIntoViewIfNeeded();
+  // Cards can paint before the web modal exposes its dialog role.
+  const testId='notification-'+id;
+  const dialog=page.getByRole('dialog',{name:'Notifications',exact:true});
+  await dialog.getByTestId(testId).scrollIntoViewIfNeeded();
+  // Keep checking the card itself as the inbox closes during navigation.
+  const entry=page.getByTestId(testId);
   await expect(entry).toBeVisible();
   await expect(entry).toBeInViewport({ratio:1});
   return entry;
