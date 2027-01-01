@@ -93,6 +93,41 @@ def test_audit_can_revisit_a_review_that_finishes_after_packet_snapshot(
         assert json.loads(correction["input"]) == {"findings": "Carry forward the missing check."}
 
 
+@pytest.mark.parametrize("case", ["scheduled", "other run", "prepared", "started", "build", "pending"])
+def test_repeated_audit_uses_only_its_undispatched_verification(worker, tmp_path, case):
+    identifier = "a" * 32
+    with worker.queue.database(tmp_path) as db:
+        worker.queue.enqueue(db, identifier, "audit:original", "audit")
+        audit = db.execute("SELECT * FROM jobs").fetchone()
+        worker.finish_job(db, audit["seq"])
+        run = audit["run"]
+        evidence = {"version": "v2", "verification_commit": "b" * 40,
+                    "verification_delay": 7200, "full_review_due": 30000}
+        if case == "pending":
+            evidence = {"version": "v2", "pending_delay": 7200}
+        event = "follow:" + ("other" if case == "other run" else run)
+        worker.queue.enqueue(db, identifier, event, "followup", evidence, priority=10, delay=1800)
+        original = db.execute("SELECT * FROM jobs WHERE event=?", (event,)).fetchone()
+        if case == "started":
+            worker.queue.log_event(db, original["seq"], "worker attempt started")
+        if case == "prepared":
+            db.execute("UPDATE jobs SET prepared='{}' WHERE event=?", (event,))
+        if case == "build":
+            db.execute("UPDATE jobs SET build_poll_due=due WHERE event=?", (event,))
+
+        worker.schedule_audit_revisit(db, run, "Recheck the saved revision.")
+        follow = db.execute("SELECT * FROM jobs WHERE event=?", (event,)).fetchone()
+        assert follow["due"] == original["due"] and follow["priority"] == 10
+        revisit = db.execute("SELECT * FROM jobs WHERE event=?", ("audit:" + run,)).fetchone()
+        if case == "scheduled":
+            assert revisit is None
+            evidence.pop("full_review_due")
+            evidence["findings"] = "Recheck the saved revision."
+        else:
+            assert revisit["source"] == "audit"
+        assert json.loads(follow["input"]) == evidence
+
+
 def test_audit_batches_repeated_activity_without_skipping_interleaved_runs(worker, tmp_path, monkeypatch):
     monkeypatch.setattr(worker, "AUDIT_EVENT_LIMIT", 8)
     with worker.queue.database(tmp_path) as db:
@@ -968,6 +1003,7 @@ def test_standalone_proposal_cannot_retain_tooling_revision(worker, tmp_path, mo
     with pytest.raises(worker.ReviewResultError, match=worker.REVISION_EFFECT_ERROR):
         worker.platform_review(tmp_path, {}, {"source": "audit"}, row, Mock(), policy, proposal, False)
     assert "Set same_game_effect to player_behavior" in turn.call_args.args[1]
+    assert "what the player sees or can do on the same published content" in turn.call_args.args[1]
 
 
 @pytest.mark.parametrize(("effect", "retry", "after", "accepted"), [

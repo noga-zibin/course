@@ -911,6 +911,15 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
         check_platform_effect = not resume_game and requires_revision_effect(row)
         if check_platform_effect:
             prompt += REVISION_EFFECT_INSTRUCTIONS.format(effect_field="same_game_effect")
+            prompt += (
+                " The proposal may describe a test capability needed to investigate a player report. "
+                "Compare what the player sees or can do on the same published content. "
+                "If the difference is which scenarios Build can run, where a test can click, "
+                "what it can observe, or whether a candidate can pass a publication check, "
+                "use build_or_verification_only even when the tooling itself is live. "
+                "Unless the diff also changes the player's interaction, clear the tracked commit "
+                "and record the remaining live check in pending."
+            )
         elif not resume_game:
             prompt += " Set same_game_effect to not_applicable and leave both player_result fields empty."
         if resume_game:
@@ -1541,6 +1550,32 @@ def attach_audit_evidence(api, packet, directory):
           f"{failures} unavailable lookups", flush=True)
 
 
+def schedule_audit_revisit(db, run, finding):
+    # The review may have finished while the evaluator was reading the ledger.
+    completed = db.execute("SELECT report, source FROM jobs WHERE run=? AND finished IS NOT NULL",
+                           (run,)).fetchone()
+    if not completed:
+        return
+    report = completed["report"]
+    if completed["source"] == "audit":
+        # Re-auditing an audit can replace the same verification every hour.
+        # Use its own still-queued follow-up for a full review at the original
+        # deadline. Never turn a Build poll, retry or prepared result into a review.
+        changed = db.execute("""UPDATE jobs
+            SET input=json_set(json_remove(input, '$.full_review_due'), '$.findings', ?)
+            WHERE report=? AND event=? AND source='followup' AND due>?
+              AND finished IS NULL AND prepared IS NULL AND attempts=0
+              AND build_poll_due IS NULL AND retry_due IS NULL
+              AND json_type(input, '$.verification_delay')='integer'
+              AND json_type(input, '$.verification_commit')='text'
+              AND NOT EXISTS (SELECT 1 FROM activity WHERE job=jobs.seq AND kind='worker attempt started')
+            RETURNING seq, due""", (finding, report, "follow:" + run, time.time())).fetchone()
+        if changed:
+            queue.log_event(db, changed["seq"], "audit revisit scheduled", eligible_at=changed["due"])
+            return
+    queue.enqueue(db, report, "audit:" + run, "audit", {"findings": finding}, priority=5)
+
+
 def evaluate(state, config):
     with queue.database(state) as db:
         after = queue.cursor(db, "audit") or 0
@@ -1602,13 +1637,7 @@ def evaluate(state, config):
                 run = review_item["run"]
                 if not review_item["revisit"]:
                     continue
-                # The review can finish while the audit is reading the live ledger.
-                completed = db.execute(
-                    "SELECT report FROM jobs WHERE run=? AND finished IS NOT NULL", (run,)
-                ).fetchone()
-                if completed:
-                    queue.enqueue(db, completed["report"], "audit:" + run, "audit",
-                                  {"findings": review_item["finding"]}, priority=5)
+                schedule_audit_revisit(db, run, review_item["finding"])
             db.execute("INSERT INTO audits VALUES(?,?)", (time.time(), json.dumps(result)))
             after = packet[-1]["event_id"]
             queue.checkpoint(db, "audit", after)
