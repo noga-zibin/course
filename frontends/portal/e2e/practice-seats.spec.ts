@@ -388,8 +388,11 @@ test('game details show a shared player count and align play actions',async({pag
   // finished table is readable by its host but no longer accepts new seats.
   await page.route(url=>url.pathname===`/invites/${table.invite_code}`,route=>
     route.fulfill({json:{token:table.invite_code,match:table,usable:false}}));
-  await page.reload();
+  // The result banner can mount while the reloaded board is still a spinner.
+  await page.reload().then(()=>expect(page.getByText('Painted move 1',{exact:true})).toBeInViewport({ratio:1}))
+    .then(()=>expect(page.getByTestId('finished-board-actions').getByRole('button',{name:'Share match',exact:true})).toBeInViewport({ratio:1}));
   await expect(page.getByTestId('finished-board-outcome')).toHaveText('You lost · Player 3 (Seat 1) won');
+  await expect(page.getByText(`Hand belongs to ${host.id}`,{exact:true})).toBeInViewport({ratio:1});
   await info.attach('shared-count-outcome.png',{body:await page.screenshot(),contentType:'image/png'});
 });
 
@@ -1021,8 +1024,13 @@ test('shared-device handoffs distinguish equal names without changing the saved 
     await expect(page.getByText(`Hand belongs to local-player-${number-1}`,{exact:true})).toBeInViewport({ratio:1});
     await expect(page.getByText(`Painted move ${number-1}`,{exact:true})).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath(`same-name-seat-${number}.png`)});
-    await page.getByRole('button',{name:'Advance',exact:true}).click();
+    // Wait for the next curtain or the acknowledged result before capturing the move.
+    await page.getByRole('button',{name:'Advance',exact:true}).click().then(()=>number===2
+      ? expect(page.getByTestId('game-vote-card')).toBeInViewport({ratio:1})
+      : expect(ready).toBeInViewport({ratio:1}));
   }
   await expect(page.getByTestId('finished-board-outcome')).toHaveText('Winner: Sam (Seat 2)');
+  await expect(page.getByText('Painted move 2',{exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('same-name-outcome.png')});
   await expect.poll(()=>savedMatch(page,id)).toMatchObject({players:[{name:'Sam'},{name:'Sam'}]});
 });

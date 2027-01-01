@@ -276,7 +276,14 @@ test('opening registration focuses the new event even when names repeat',async({
     .filter({hasText:'Round robin'});
   await open.click().then(()=>expect(created).toBeFocused());
   await expect(created.getByRole('button',{name:'Register',exact:true})).toBeInViewport({ratio:1});
-  await expect(page.getByRole('status')).toHaveText('Registration opened.');
+  const confirmation=page.getByRole('status');
+  await expect(confirmation).toHaveText('Registration opened.');
+  await expect(confirmation).toBeInViewport({ratio:1});
+  const privacy=page.getByRole('link',{name:'Privacy',exact:true});
+  await expect(privacy).toBeInViewport({ratio:1});
+  const link=await privacy.boundingBox();
+  const notice=await confirmation.boundingBox();
+  expect(link && notice && (link.x+link.width<=notice.x || link.y+link.height<=notice.y)).toBe(true);
   await page.screenshot({path:info.outputPath('club-registration-confirmation.png')});
   await expect(page.locator('#message')).toBeHidden({timeout:7000});
   await expect(created).toBeInViewport({ratio:1});

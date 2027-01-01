@@ -71,6 +71,8 @@ form[data-form="event"] > :is(label:has([name=text],[name=game]),p,button),
 form[data-form="event"] label:not([hidden]):has([name=divisions]) + label{grid-column:1/-1}
 }
 @media(max-width:730px){
+/* Fit short confirmations in the footer margin, clear of the navigation links. */
+#message{left:auto;right:15px;bottom:8px;transform:none;max-width:calc(100% - 30px);padding:8px 14px;font-size:14px}
 .wrap{padding-inline:15px}.bar{min-height:64px}.brand{font-size:18px}.brand em{font-size:20px}
 main.wrap{padding-top:16px}.hero{align-items:start;flex-direction:column;border-radius:18px;padding:22px}
 .hero>img{width:min(75%,260px);align-self:center;order:-1;margin:-7px auto 0}
