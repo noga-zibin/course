@@ -360,7 +360,7 @@ async function refresh({quiet=false, keepPlayDraft=false}={}) {
   } catch (error) {
     if (current!==sequence) return;
     if (quiet && club?.member && (!error.status || error.status>=500)) {
-      if (tab==='Play') return notify('Could not refresh the club. Retrying automatically.');
+      if (tab==='Play' || tab==='Members') return notify('Could not refresh the club. Retrying automatically.');
       if (tab==='Home' && $('[data-form=chat] input')?.value) return notify('Could not refresh the club. Your draft is still here.');
     }
     throw error;
@@ -373,7 +373,10 @@ async function refresh({quiet=false, keepPlayDraft=false}={}) {
   if (club.member && invite) window.history.replaceState(null,'',location.pathname);
   const preserve=quiet || (keepPlayDraft && tab==='Play');
   const sameMember=!changed && data.member && data.member===previous?.member;
-  if (!preserve || !sameMember || !app.querySelector('nav')) {
+  // Roles affect both the navigation and which members an admin can remove.
+  // Leave keyboard focus alone when a background check finds the same roster.
+  const rosterChanged=tab==='Members' && JSON.stringify(previous?.members)!==JSON.stringify(data.members);
+  if (!preserve || !sameMember || rosterChanged || !app.querySelector('nav')) {
     // Refresh and Clear notes only affect published notes. Read the draft after
     // the request so typing while a previous note was posting survives too.
     const draft=sameMember ? $('[data-form=chat] input') : null;
@@ -659,6 +662,7 @@ window.addEventListener('focus',()=>{
 setInterval(()=>{
   if (!club?.member || document.hidden || pending || modal.open) return;
   if (tab==='Play') refresh({quiet:true}).catch(()=>{});
+  else if (tab==='Members') refresh({quiet:true}).catch(fail);
   else if (['Home','Events'].includes(tab) && !app.querySelector('form:focus-within,details details[open]')
       && !$('[name=text]')?.value) refresh().catch(()=>{});
 },30000);

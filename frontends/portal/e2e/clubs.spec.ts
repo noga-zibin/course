@@ -189,6 +189,40 @@ async function createClubWithPlayer(request:APIRequestContext){
   return {owner,player,game,slug,post,read};
 }
 
+test('Members refreshes role labels and removal controls on focus and while open',async({page,request})=>{
+  const {owner,player,slug,post,read}=await createClubWithPlayer(request);
+  const admin=await createUser(request,'Club admin');
+  await post(admin,{action:'join'});
+  const viewer=(await read(admin)).member;
+  const target=(await read(player)).member;
+  await post(owner,{action:'role',target:viewer,role:'admin'});
+  await page.clock.install();
+  await loginAs(page,admin);
+  await page.goto('/clubs/'+slug);
+  await page.getByRole('button',{name:'Members',exact:true}).click();
+  const row=page.locator('.line').filter({has:page.getByText('Club player',{exact:true})});
+  const remove=row.getByRole('button',{name:'Remove'});
+  const manage=page.getByRole('button',{name:'Manage',exact:true});
+  await expect(manage).toBeVisible();
+  await expect(remove).toBeVisible();
+
+  await post(owner,{action:'role',target,role:'director'});
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await expect(row).toContainText('director · joined');
+  await expect(remove).toHaveCount(0);
+
+  await post(owner,{action:'role',target,role:'member'});
+  await page.clock.fastForward(31000);
+  await expect(row).toContainText('member · joined');
+  await expect(remove).toBeVisible();
+
+  await post(owner,{action:'role',target:viewer,role:'member'});
+  await page.clock.fastForward(31000);
+  await expect(manage).toHaveCount(0);
+  await expect(remove).toHaveCount(0);
+  await expect(row).toBeVisible();
+});
+
 test('refreshing and clearing published Quick notes keep the unsent draft',async({page,request},info)=>{
   const {owner,player,slug,post,read}=await createClubWithPlayer(request);
   await loginAs(page,owner);
