@@ -382,6 +382,9 @@ class User:
     chat_consent_ids: frozenset[str] = frozenset()
     opponent_groups_backfilled: bool = False
     token_balance: int = 0
+    # Monotonic since rollout. Spending and account transfers never advance
+    # this cursor, so a device can catch up on prizes awarded in its absence.
+    token_credit_total: int = 0
     game_ratings: dict[str, int] = field(default_factory=dict)
     # Rated multiplayer matches finished per game; the first few are placement
     # matches before the player appears on that game's leaderboard.

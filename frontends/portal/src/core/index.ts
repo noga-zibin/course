@@ -189,6 +189,39 @@ export class PortalStore {
     if (this.state.account?.id !== accountId || !Number.isSafeInteger(amount) || amount <= 0) return;
     this.patch({tokenRewards: [...(this.state.tokenRewards ?? []), {id: ++this.rewardId, amount}]});
   }
+  private creditTotals = new Map<string, number>();
+  // The same credit can arrive in a move response, a later profile poll or
+  // both. A monotonic total also catches prizes that arrive while away, even
+  // if the player spent some tokens before this device came back online.
+  private observeCredits(accountId: string, amount: number, total?: number, owner = this.turnIdentity()) {
+    if (accountId !== this.state.account?.id) return;
+    if (typeof total !== 'number' || !Number.isSafeInteger(total) || total < amount) {
+      this.enqueueReward(accountId, amount);
+      return;
+    }
+    const key = 'buildplay.token-credits:' + JSON.stringify([this.state.baseUrl, owner]);
+    if ((this.creditTotals.get(key) ?? -1) >= total) return;
+    const generation = this.generation;
+    void storage.exclusive(key, async () => {
+      const saved = await storage.getItem(key).catch(() => null);
+      if (generation !== this.generation) return;
+      const previous = Math.max(this.creditTotals.get(key) ?? -1,
+        saved !== null && Number.isSafeInteger(Number(saved)) ? Number(saved) : -1);
+      if (previous >= total) {
+        this.creditTotals.set(key, previous);
+        return;
+      }
+      this.creditTotals.set(key, total);
+      // First observation establishes a baseline. Keep the current action
+      // separate from earlier earnings so its exact amount stays visible.
+      const unseen = previous < 0 ? amount : total - previous;
+      if (unseen > amount) this.enqueueReward(accountId, unseen - amount);
+      this.enqueueReward(accountId, Math.min(unseen, amount));
+      await storage.setItem(key, String(total)).catch(() => {});
+    }).catch(() => {
+      if (generation === this.generation) this.enqueueReward(accountId, amount);
+    });
+  }
   private matchIndexRevision = 0;
   private randomOpponentRequest?: {scope: string; id: string};
   private selection = 0;
@@ -515,6 +548,7 @@ export class PortalStore {
         result=await this.api.request('GET',path,undefined,this.state.account,undefined,linkOpen,12000);
       }
       guard();
+      if (ownProfile && result?.id) this.observeCredits(this.identity(), 0, result.token_credit_total, result.id);
       if (listFormat && !validList(result, listFormat)) throw new InvalidListResponse();
       if (ownProfile && revision !== this.profileRevision && this.state.profile) return this.state.profile; this.retryAfter = 0;
       const online=isOnline();
@@ -1021,7 +1055,7 @@ export class PortalStore {
       this.localOnly = localOnly;
       this.loginFirst = nativeLaunch || typeof document !== 'undefined';
       this.api = new PortalApi(base, getLocale, localOnly ? async () => { throw new Error('This test launch runs entirely on this device.'); } : fetch, id => this.watchGameplayRetry(id)); this.repository = new AccountRepository(base); this.patch({ baseUrl: base, network: !localOnly && isOnline() });
-      this.api.onTokenCredit = (id, amount) => this.enqueueReward(id, amount);
+      this.api.onTokenCredit = (id, amount, total) => this.observeCredits(id, amount, total);
       // This public read can overlap local account, translation and game
       // restoration. Apply it only after restoring the cached capabilities.
       const fetchCapabilities = () => this.api.request('GET','/storage/capabilities');
@@ -1946,7 +1980,7 @@ export class PortalStore {
     }
     const matchAttribution=await this.attribution();guard();
     const id = response.user_id || response.id; if (!id || !response.password) throw new Error('Invalid account response');
-    const {tokens_credited, ...credentials} = response;
+    const {tokens_credited = 0, token_credit_total, ...credentials} = response;
     const account: Account = { ...withoutPersonalReferral(credentials), id, linked: response.linked_accounts ?? response.linked ?? [] };
     // Switching signs out the previous account without transferring any of
     // its local matches, queued moves or credentials into the new account.
@@ -1971,9 +2005,9 @@ export class PortalStore {
       if (sourceIds.length) { this.patch({ storageError: 'Linked credentials could not be saved. Previous account entries and their saved data remain available.' }); throw error; }
       this.patch({ storageError: 'Credentials could not be saved on this device. Keep the app open to retain this online session.' });
     }
-    guard();this.patch({ accounts });await this.switchAccount(id,undefined,matchAttribution,tokens_credited);
+    guard();this.patch({ accounts });await this.switchAccount(id,undefined,matchAttribution,{amount:tokens_credited,total:token_credit_total});
   }
-  async switchAccount(id: string,intentGuard?:()=>void,loginAttribution?:MatchAttribution,loginCredit = 0) {
+  async switchAccount(id: string,intentGuard?:()=>void,loginAttribution?:MatchAttribution,loginCredit?: {amount: number; total?: number}) {
     intentGuard?.();
     const account = this.state.accounts.find(a => a.id === id); if (!account) throw new Error('Account not found on this device');
     const gameLink=!this.state.account&&this.requestedLink?.kind==='game'?this.requestedLink:null;
@@ -1995,7 +2029,7 @@ export class PortalStore {
     this.patch({ ...initial(), ready, baseUrl, accounts, authConfig, account, accountGeneration: transition, locale, storageError, presentation, missingMatchWarning:undefined, matchRowCounts:undefined,
       network: !this.localOnly && isOnline(), selectedGameId: pendingGame?.id ?? null, selectedGameLoading: !!pendingGame,
       matchLinkLoading: pendingMatch });
-    this.enqueueReward(id, loginCredit);
+    if (loginCredit) this.observeCredits(id, loginCredit.amount, loginCredit.total);
     this.backUpCurrentLogin(account, switching);
     const guard = this.capture();
     try {

@@ -470,3 +470,32 @@ test('login credits and later claims queue once for the active session without p
     assert.deepEqual(store.getSnapshot().tokenRewards,[]);
   }finally{f.restore();}
 });
+
+test('private credit totals reconcile delayed prizes and ignore spending, stale polls and reloads',async()=>{
+  let total=50, balance=20;
+  const f=fixture(url=>{
+    if(url.pathname==='/users/alice')return {id:'alice',token_balance:balance,token_credit_total:total,is_verified:false};
+    if(url.pathname==='/me/pass/claim')return new Response('{}',{headers:{
+      'X-BuildPlay-Tokens-Credited':'80','X-BuildPlay-Token-Credit-Total':'130',
+    }});
+  });
+  try{
+    const store=new PortalStore(runtime);
+    await store.bootstrap(base);
+    await store.actions.refreshProfile();
+    assert.deepEqual(store.getSnapshot().tokenRewards,[]);
+    await store.actions.request('POST','/me/pass/claim',{tier_id:'fourteen-day-streak'});
+    for(const value of [130,50,130]){
+      total=value;
+      await store.actions.refreshProfile();
+    }
+    assert.deepEqual(store.getSnapshot().tokenRewards?.map(item=>item.amount),[80]);
+    total=155;balance=1;
+    await store.actions.refreshProfile();
+    assert.deepEqual(store.getSnapshot().tokenRewards?.map(item=>item.amount),[80,25]);
+    const reopened=new PortalStore(runtime);
+    await reopened.bootstrap(base);
+    await reopened.actions.refreshProfile();
+    assert.deepEqual(reopened.getSnapshot().tokenRewards,[]);
+  }finally{f.restore();}
+});

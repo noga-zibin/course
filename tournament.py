@@ -409,7 +409,7 @@ def leave(platform, code, caller, body):
         for entry in entries:
             fee = entry_fee(row, entry)
             if platform._award_tokens(user, fee, reason="tournament_refund", source=entry_source(row, entry)):
-                user = replace(user, token_balance=user.token_balance + fee)
+                user = platform._credited_user(user, fee)
         if user is not before:
             store.put_user(user)
         row = {**row, "entrants": [entry for entry in row["entrants"] if entry["id"] not in known_ids]}
@@ -1671,7 +1671,7 @@ def award_tokens(platform, row):
     for place, user in zip(places, recipients):
         amount = pot if place == "winner" else pot // 10
         if platform._award_tokens(user, amount, reason="tournament_prize", source=row["id"] + "/" + place):
-            user = replace(user, token_balance=user.token_balance + amount)
+            user = platform._credited_user(user, amount)
         key = "notify.tournament_winner_tokens" if place == "winner" else "notify.tournament_runner_tokens"
         notify_entrant(platform, row, user, key, place, amount=amount)
     row["status"] = "awarded"
@@ -1845,7 +1845,7 @@ def refund_next(platform, ref, row):
             source = entry_source(row, entry)
             fee = entry_fee(row, entry)
             if platform._award_tokens(user, fee, reason="tournament_refund", source=source):
-                store.put_user(replace(user, token_balance=user.token_balance + fee))
+                store.put_user(platform._credited_user(user, fee))
         row["refunded"] = sorted(refunded | {entry["id"]})
         queue(platform, row["id"], platform.now())
     else:

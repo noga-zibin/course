@@ -1356,7 +1356,7 @@ def _login_success(user: User, merged_from: str | None) -> AuthResponse:
     # through browser handoffs with the session it belongs to.
     response = AuthResponse.of(user, merged_from_user_id=merged_from)
     credits = getattr(portal_analytics.request_state.get(), "token_credits", {})
-    response.tokens_credited = credits.pop(user.id, 0)
+    response.tokens_credited = credits.pop(user.id, (0, 0))[0]
     return response
 
 
@@ -3363,7 +3363,7 @@ def grant_tokens(platform: Platform, user_id: str, body: TokenGrant):
                 raise HTTPException(HTTPStatus.CONFLICT, "This reference already has a different amount.")
             return {"credited": False, "token_balance": user.token_balance}
         platform._record_token_movement(user, body.amount, reason="admin_grant", source=body.reference)
-        user = replace(user, token_balance=user.token_balance + body.amount, updated_at=platform.now())
+        user = platform._credited_user(user, body.amount, updated_at=platform.now())
         store.put_user(user)
         return {"credited": True, "token_balance": user.token_balance}
 
@@ -4361,7 +4361,9 @@ async def _choose_locale(
             caller = getattr(request.state, "metrics_user_id", None)
             credited = getattr(request.state, "token_credits", {}).get(caller)
             if credited:
-                response.headers["X-BuildPlay-Tokens-Credited"] = str(credited)
+                amount, total = credited
+                response.headers["X-BuildPlay-Tokens-Credited"] = str(amount)
+                response.headers["X-BuildPlay-Token-Credit-Total"] = str(total)
         # GZip/CORS read a single Vary field when extending it. Consolidate
         # existing fields so they cannot discard the language/cache identity.
         response.headers["Vary"] = ", ".join(
@@ -4697,7 +4699,8 @@ def create_app(
         app.add_middleware(
             CORSMiddleware,
             allow_origins=list(cors_allow_origins),
-            expose_headers=["X-BuildPlay-Tokens-Credited", "X-BuildPlay-Busy", "Retry-After", "X-BuildPlay-Retry-Receipt",
+            expose_headers=["X-BuildPlay-Tokens-Credited", "X-BuildPlay-Token-Credit-Total",
+                            "X-BuildPlay-Busy", "Retry-After", "X-BuildPlay-Retry-Receipt",
                             refresh_versions.VERSION, refresh_versions.CLOCK],
             allow_methods=["*"],
             allow_headers=["*"],

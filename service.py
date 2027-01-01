@@ -1974,8 +1974,7 @@ class GamePlatform:
             # entry id is deterministic, so a replay cannot mint twice.
             amount = user.unminted_reward_tokens
             if self._award_tokens(user, amount, reason="match_win", source=f"backfill:{user.id}"):
-                user = replace(user, token_balance=user.token_balance + amount,
-                               unminted_reward_tokens=0, updated_at=self._clock())
+                user = self._credited_user(user, amount, unminted_reward_tokens=0, updated_at=self._clock())
                 self._store.put_user(user)
         # Shared test wallets can start empty and must stay empty across sign-ins.
         if any(link.kind == "review" for link in user.linked_accounts):
@@ -1989,9 +1988,8 @@ class GamePlatform:
         self._record_token_movement(
             user, amount, reason="sign_in_bonus" if first else "daily_login",
         )
-        user = replace(
-            user,
-            token_balance=user.token_balance + amount,
+        user = self._credited_user(
+            user, amount,
             verified_login_bonus_granted=True,
             free_tokens_granted=issued + amount,
             last_token_grant_day=today,
@@ -4878,13 +4876,16 @@ class GamePlatform:
             created_at=self._clock(),
         ))
 
+    def _credited_user(self, user: User, amount: int, **changes: Any) -> User:
+        """Apply a recorded credit to both the wallet and its private running total."""
+        total = user.token_credit_total + amount
         # One move can pay several players and several rewards per player.
         # Only count committed credits, never an aborted transaction attempt.
         state = portal_analytics.request_state.get()
-        if state is not None and amount > 0 and reason != "account_merged":
+        if state is not None and amount > 0:
             def credit() -> None:
                 credits = getattr(state, "token_credits", {})
-                credits[user.id] = credits.get(user.id, 0) + amount
+                credits[user.id] = (credits.get(user.id, (0, 0))[0] + amount, total)
                 state.token_credits = credits
 
             transaction = getattr(getattr(self._store, "_local", None), "uow", None)
@@ -4892,6 +4893,7 @@ class GamePlatform:
                 transaction["after"].append(credit)
             else:
                 credit()
+        return replace(user, token_balance=user.token_balance + amount, token_credit_total=total, **changes)
 
     def _ledger_entry_exists(self, entry_id: str) -> bool:
         getter = getattr(self._store, "get_token_movement", None)
@@ -4943,9 +4945,7 @@ class GamePlatform:
         user = self._store.get_user(user_id)
         if user is not None:
             self._record_token_movement(user, amount, reason=reason, match_id=match_id)
-            self._store.put_user(
-                replace(user, token_balance=user.token_balance + amount)
-            )
+            self._store.put_user(self._credited_user(user, amount))
 
     def _fund_match_tokens(self, match: Match) -> list[str]:
         humans = [seat.user_id for seat in match.seats if seat.kind == "human"]
@@ -8446,7 +8446,7 @@ class GamePlatform:
             if "challenge_finish" in state["done"] and "challenge_finish" not in before["done"]:
                 portal_analytics.after_commit(self._store, "challenge_mission_finish")
         self._record_token_movement(user, earned, reason="mission_reward", match_id=match_id)
-        self._store.put_user(replace(user, daily=state, token_balance=user.token_balance + earned))
+        self._store.put_user(self._credited_user(user, earned, daily=state))
 
     def _record_match_missions(self, previous: Match, match: Match) -> None:
         """Credit moves and multiplayer finishes for the remaining players."""
@@ -8758,8 +8758,7 @@ class GamePlatform:
                 updated_at=self._clock()))
             return 0
         if self._award_tokens(user, amount, reason=reason, source=source, match_id=match_id):
-            self._store.put_user(replace(
-                user, token_balance=user.token_balance + amount, updated_at=self._clock()))
+            self._store.put_user(self._credited_user(user, amount, updated_at=self._clock()))
             return amount
         return 0
 

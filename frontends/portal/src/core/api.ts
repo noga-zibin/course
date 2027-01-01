@@ -62,7 +62,7 @@ function invitationConflictError(action:string, value:unknown, requestId?:string
 export class PortalApi {
   private cache = new RefreshCache();
   webVisitSource?: string;
-  onTokenCredit?: (accountId: string, amount: number) => void;
+  onTokenCredit?: (accountId: string, amount: number, total?: number) => void;
   clearRefreshCache() { this.cache = new RefreshCache(); }
   constructor(public baseUrl: string, private locale: () => string = () => 'en', public fetcher: typeof fetch = fetch,
     private watchGameplayRetry?: (matchId: string) => ((active: boolean) => void) | undefined) {}
@@ -172,7 +172,10 @@ export class PortalApi {
       // late receipts, including those from a previous login with the same ID.
       if (account && cache === this.cache) {
         const amount = Number(response.headers.get('X-BuildPlay-Tokens-Credited'));
-        if (amount > 0 && Number.isSafeInteger(amount)) this.onTokenCredit?.(account.id, amount);
+        if (amount > 0 && Number.isSafeInteger(amount)) {
+          const total = response.headers.get('X-BuildPlay-Token-Credit-Total');
+          this.onTokenCredit?.(account.id, amount, total === null ? undefined : Number(total));
+        }
       }
       if (path === '/storage/capabilities' && value?.paced_requests === true) enablePacing(fetcher, this.baseUrl);
       return value;

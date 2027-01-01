@@ -46,7 +46,7 @@ def test_paid_matches_only_redistribute_existing_wallets(api: Api, legacy_grant_
     for uid in (alice, bob):
         store.put_user(replace(store.get_user(uid), last_token_grant_day=legacy_grant_day))
     game = api.new_game(owner=alice)
-    for _ in range(2):
+    for round_number in (1, 2):
         match = api.ok("POST", "/matches", as_user=alice,
                        json={"game_id": game, "bet_per_player": 5})
         api.ok("POST", f"/matches/{match['id']}/join", as_user=bob)
@@ -56,6 +56,9 @@ def test_paid_matches_only_redistribute_existing_wallets(api: Api, legacy_grant_
                                json={"move": {"turn_indices": None}, "expected_move_count": 0})
         # Both wallets receive five. Only the caller's share is announced.
         assert response.is_success and response.headers["X-BuildPlay-Tokens-Credited"] == "5"
+        assert response.headers["X-BuildPlay-Token-Credit-Total"] == str(5 * round_number)
+        assert api.ok("GET", f"/users/{bob}", as_user=bob)["token_credit_total"] == 5 * round_number
+        assert api.ok("GET", f"/users/{bob}", as_user=alice)["token_credit_total"] is None
         assert [store.get_user(uid).token_balance for uid in (alice, bob)] == [5, 5]
         assert all(store.get_user(uid).last_token_grant_day == legacy_grant_day
                    for uid in (alice, bob))

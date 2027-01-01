@@ -656,8 +656,9 @@ def test_credit_receipt_combines_deferred_and_daily_tokens_only_when_paid():
     assert deferred.is_success and "X-BuildPlay-Tokens-Credited" not in deferred.headers
     _link(api.platform, alice)
     received = api.request("POST", "/auth/daily-login", as_user=alice)
-    assert received.json()["token_balance"] == 90
+    assert received.json()["token_balance"] == received.json()["token_credit_total"] == 90
     assert received.headers["X-BuildPlay-Tokens-Credited"] == "90"
+    assert received.headers["X-BuildPlay-Token-Credit-Total"] == "90"
     replay = api.request("POST", "/auth/daily-login", as_user=alice)
     assert replay.is_success and "X-BuildPlay-Tokens-Credited" not in replay.headers
 

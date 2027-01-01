@@ -214,6 +214,7 @@ class UserOut(PublicAppearance):
     # The user's token wallet and legacy daily-grant date. Private: only in
     # responses about the caller's own account; None for other users.
     token_balance: int | None = None
+    token_credit_total: int | None = None
     last_token_grant_day: str | None = None
     original_picture_url: str | None = None
     free_tokens_granted: int | None = None
@@ -244,6 +245,7 @@ class UserOut(PublicAppearance):
             locale=user.locale if own else "",
             theme=user.theme if own else "",
             token_balance=user.token_balance if own else None,
+            token_credit_total=user.token_credit_total if own else None,
             last_token_grant_day=user.last_token_grant_day if own else None,
             free_tokens_granted=(user.free_tokens_granted if user.free_tokens_granted is not None else 1000 if user.verified_login_bonus_granted else 0) if own else None,
             is_verified=bool(user.linked_accounts) if own else None,
@@ -458,6 +460,7 @@ class AuthResponse(BaseModel):
     is_verified: bool = False
     merged_from_user_id: str | None = None
     tokens_credited: int = 0
+    token_credit_total: int = 0
 
     @classmethod
     def of(cls, user: User, merged_from_user_id: str | None = None) -> "AuthResponse":
@@ -473,6 +476,7 @@ class AuthResponse(BaseModel):
             last_token_grant_day=user.last_token_grant_day,
             is_verified=bool(user.linked_accounts),
             merged_from_user_id=merged_from_user_id,
+            token_credit_total=user.token_credit_total,
         )
 
 
