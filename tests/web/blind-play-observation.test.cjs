@@ -134,12 +134,19 @@ test('an invited turn arriving during frame enumeration gets a fresh observation
 test('a stable Computer opening waits through the computer turn and the input lock', async () => {
   const {visibleFrame, visibleTurnReady, waitForComputerStage} = await import('../../audit/blind-play-observation.mjs');
   const {check, setTurn} = await turnProbe('Current turn · Computer 1');
-  const readiness = [];
+  const readiness = [], samples = [], targets = [];
   await waitForComputerStage({
     viewportSize: () => ({width: 390, height: 844}),
     async evaluate(probe, arg) {
-      if (probe === visibleFrame) return {text: 'Board', controls: []};
+      if (probe === visibleFrame) {
+        samples.push(readiness.length);
+        // Input locks again just after the first human sample. The rendered
+        // controls stay identical across the interruption.
+        if (samples.length === 1) setTurn('Current turn · Guest A', true);
+        return {text: 'Board', controls: []};
+      }
       if (probe !== visibleTurnReady) return true; // Stable stage bounds.
+      targets.push(arg);
       const ready = check(arg);
       readiness.push(ready);
       // The human account is Guest A even when seated second.
@@ -147,7 +154,11 @@ test('a stable Computer opening waits through the computer turn and the input lo
       return ready;
     },
   });
-  assert.deepEqual(readiness, [false, false, true]);
+  assert.deepEqual(readiness.slice(0, 5), [false, false, true, false, true]);
+  assert(targets.every(arg => arg.player === 'Guest A' && arg.activeOnly));
+  assert.deepEqual(samples.slice(0, 2), [3, 5]);
+  assert(samples.length >= 3, 'The unlocked board must settle again');
+  assert.equal(readiness.length, samples.at(-1) + 1, 'Recheck the lock after sampling');
 });
 
 test('an online board remains unavailable until its move submission clears', async () => {

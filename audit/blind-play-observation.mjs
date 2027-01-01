@@ -119,16 +119,25 @@ export async function waitForComputerStage(page) {
   async function settle() {
     if (!await paint) return;
     const {width, height} = page.viewportSize();
+    const human = {player: participantName(1), activeOnly: true};
     let previous, unchangedSince;
     while (performance.now() < until) {
-      const current = await page.evaluate(visibleFrame, {offsetX: 0, offsetY: 0, width, height});
-      const now = performance.now();
-      if (!isDeepStrictEqual(current, previous)) unchangedSince = now;
-      // A rematch can hold move zero for 420 ms, then show Preparing turn
-      // during the computer's animation. The host's sole human is Guest A
-      // even when the Portal randomly assigns them the second seat.
-      else if (now - unchangedSince >= 150 && await page.evaluate(visibleTurnReady, participantName(1))) return;
-      previous = current;
+      // The turn label and input lock can change without moving any controls.
+      // Count only stable samples from the human turn, never time spent on a
+      // computer animation, a loading board or the previous match's result.
+      if (await page.evaluate(visibleTurnReady, human)) {
+        if (performance.now() >= until) return;
+        const current = await page.evaluate(visibleFrame, {offsetX: 0, offsetY: 0, width, height});
+        const now = performance.now();
+        if (!isDeepStrictEqual(current, previous)) unchangedSince = now;
+        previous = current;
+        if (now - unchangedSince >= 150 && now < until) {
+          if (await page.evaluate(visibleTurnReady, human)) return;
+          previous = undefined;
+        }
+      } else {
+        previous = undefined;
+      }
       await delay(50);
     }
   }
