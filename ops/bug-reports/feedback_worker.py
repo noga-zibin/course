@@ -1332,10 +1332,10 @@ def process(state, config, job):
                    and saved["expected"] == row["updated_at"])
     if unreachable:
         # Also repair a prepared result recovered after a worker restart.
-        # A game proposal may have cleared an inherited tooling revision.
+        # A platform review may have cleared an inherited tooling revision.
         # Only the commit accepted by the player-effect check can be tracked.
         fix = result.get("commit")
-        if not fix and not result.get("resume_game"):
+        if not fix and not result.get("resume_game") and not result.get("platform_proposal"):
             fix = row.get("commit")
         result.update(state="pending_verification" if fix else "pending", commit=fix or "",
                       message="", score=None,
