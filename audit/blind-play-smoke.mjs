@@ -367,14 +367,23 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, lesson
         const turn = /^Current turn · (.+)$/m.exec(view.text)?.[1];
         if (expectedTurn && turn) assert.equal(turn, expectedTurn, 'Outgoing seat returned after Ready');
         if (handoff && /^I.m ready$/.test(handoff.label)) {
-          const incoming = /^(.+) should hold the device$/m.exec(view.text)?.[1];
-          assert(incoming && previousTurn && !expectedTurn && incoming !== previousTurn);
+          // The private board is concealed even before move one. Mobile
+          // wraps the last word of the incoming player's prompt.
+          const incoming = /^(Guest A|Player 2)\s+should\s+hold\s+the\s+device$/m.exec(view.text)?.[1];
+          assert(incoming && incoming !== previousTurn);
+          assert.equal(turn, incoming, 'Turn header disagrees with the concealed board');
           assert(!view.controls.some(control => /^Cell [1-9]$/.test(control.label)));
+          if (expectedTurn) {
+            // A delayed reveal can repeat the same curtain. Never tap twice.
+            assert.equal(incoming, expectedTurn);
+            await delay(325);
+            continue;
+          }
           readyFrames.push(view.ordinal);
           expectedTurn = incoming;
         } else if (next) {
           assert(turn, 'Playable board without current turn');
-          if (previousTurn) assert.equal(turn, expectedTurn, 'Missing or mismatched handoff');
+          assert.equal(turn, expectedTurn, 'Missing or mismatched handoff');
           previousTurn = turn;
           expectedTurn = undefined;
         }
@@ -449,7 +458,7 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, lesson
     if (mode === 'pass_and_play' && !handoffCatalog) assert(events.some(event => event.kind === 'walkthrough_finished'));
     const snapshots = new Map(events.filter(event => event.kind === 'observation').map(event => [event.ordinal, event]));
     if (handoffCatalog) {
-      assert.equal(readyFrames.length, 4, 'Five scripted moves must pass the device four times');
+      assert.equal(readyFrames.length, 5, 'Opening curtain plus four changes of player');
       assert.equal(terminal(events).moves, 5);
       for (const ordinal of readyFrames) assert(snapshots.get(ordinal)?.metadata_synchronized);
     }
