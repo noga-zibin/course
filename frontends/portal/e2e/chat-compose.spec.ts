@@ -1160,9 +1160,12 @@ test('choosing a conversation for a shared photo reveals the draft after the mes
   await page.setViewportSize({width:390,height:844});
   const room={id:'f'.repeat(64),members:{[user.id]:'Photo sender',peer:'Photo recipient'},title:''};
   const thread='/messenger/rooms/'+room.id;
+  // Crossing midnight hides the times on yesterday's messages and changes how many fit above the draft.
+  const now=await page.evaluate(()=>new Date(2026,11,19,10,15).getTime());
+  await page.clock.setFixedTime(now);
   const items=Array.from({length:24},(_,index)=>({
     id:'00000000-0000-4000-8000-'+String(index).padStart(12,'0'),
-    sender:user.id,room,kind:'text',text:'Earlier message '+index,stamp:Date.now()-24000+index,
+    sender:user.id,room,kind:'text',text:'Earlier message '+index,stamp:now-24000+index,
   }));
   await page.route('**/messenger/inbox*',route=>{
     const first=!new URL(route.request().url()).searchParams.has('after');
@@ -1189,6 +1192,7 @@ test('choosing a conversation for a shared photo reveals the draft after the mes
   await expect(page.getByText('Earlier message 23',{exact:true})).toBeAttached();
   await expect(page.getByLabel('Photo attachment preview',{exact:true})).toBeInViewport();
   await expect(page.getByRole('button',{name:'Send to Photo recipient',exact:true})).toBeInViewport();
+  await expect(page.getByTestId('chat-pinned-day').getByRole('heading')).toHaveText('Today');
 });
 
 test('the chat game picker fills with favorites first and paginates past duplicate suggestions',async({page,request})=>{
