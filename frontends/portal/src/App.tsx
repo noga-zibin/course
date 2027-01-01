@@ -1,3 +1,4 @@
+import {TokenRewardProvider} from './ui/TokenReward';
 import {useGameProgressSync} from './ui/GameServices';
 import {TournamentPage} from './ui/Tournament';
 import {TournamentReminder,usePersonalTournaments} from './ui/PersonalTournaments';
@@ -1308,8 +1309,10 @@ export default function App() {
   return <NativeGestureRoot>
     <SafeAreaProvider><PresenceProvider p={p} enabled={!!p.messengerAvailable&&!localOnly} matchId={playingMatch}>
       <ErrorBoundary>
+        <TokenRewardProvider reward={p.ready ? p.tokenRewards?.[0] : undefined} finish={p.actions.finishTokenReward}>
         {embedded?<EmbeddedPreview element={embedded}/>:
           <PortalApp toolbar={toolbar} sessionRequired={sessionRequired} localOnly={localOnly} openMatchChat={openMatchChat} matchChatOpen={matchChatOpen} matchChatFullscreen={matchChatFullscreen} toggleMatchChatFullscreen={toggleMatchChatFullscreen} matchChatRoom={matchChatOpen?chatMatch?.room:undefined} openGroupMatchChat={openGroupMatchChat} closeMatchChat={closeMatchChat} headerNavigation={headerNavigation} p={p} boardVisible={boardVisible} boardPendingCueVisible={boardPendingCueVisible} matchFocused={matchFocused} matchMenuOpen={matchMenuOpen} onOpenMatchMenu={toggleMatchMenu} onCloseMatchMenu={()=>setMatchMenuOpen(false)} matchDetailsOpen={matchDetailsOpen} onCloseMatchDetails={()=>setDetailsMatch(null)} threadHeader={threadHeader} onThreadHeader={setThreadHeader} history={{...history,onScene}}/>}
+        </TokenRewardProvider>
       </ErrorBoundary>
       <BugReporter onFeedback={id=>{
         if(headerNavigation.current)headerNavigation.current.feedback(id);

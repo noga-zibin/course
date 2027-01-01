@@ -4878,6 +4878,21 @@ class GamePlatform:
             created_at=self._clock(),
         ))
 
+        # One move can pay several players and several rewards per player.
+        # Only count committed credits, never an aborted transaction attempt.
+        state = portal_analytics.request_state.get()
+        if state is not None and amount > 0 and reason != "account_merged":
+            def credit() -> None:
+                credits = getattr(state, "token_credits", {})
+                credits[user.id] = credits.get(user.id, 0) + amount
+                state.token_credits = credits
+
+            transaction = getattr(getattr(self._store, "_local", None), "uow", None)
+            if transaction is not None:
+                transaction["after"].append(credit)
+            else:
+                credit()
+
     def _ledger_entry_exists(self, entry_id: str) -> bool:
         getter = getattr(self._store, "get_token_movement", None)
         if getter is not None:

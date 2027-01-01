@@ -6,6 +6,7 @@ let report:{content:ReactNode;onClose:()=>void}|null=null;
 const subscribe=(listener:()=>void)=>{listeners.add(listener);return()=>{listeners.delete(listener);};};
 const reportSubscribe=(listener:()=>void)=>{reportListeners.add(listener);return()=>{reportListeners.delete(listener);};};
 export function registerDialog(id:symbol,target:{current:unknown}){dialogs.set(id,target);listeners.forEach(fn=>fn());return()=>{dialogs.delete(id);listeners.forEach(fn=>fn());};}
+export const useTopDialog=()=>useSyncExternalStore(subscribe,()=>Array.from(dialogs.keys()).at(-1),()=>undefined);
 export const useDialogCount=()=>useSyncExternalStore(subscribe,()=>dialogs.size,()=>0);
 export const useNativeBugReport=()=>useSyncExternalStore(reportSubscribe,()=>report,()=>null);
 export function setNativeBugReport(next:typeof report){report=next;reportListeners.forEach(fn=>fn());}

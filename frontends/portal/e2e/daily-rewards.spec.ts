@@ -40,12 +40,30 @@ test('a retained verified session claims a real daily reward once and retains it
   const granted=page.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname==='/auth/daily-login');
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));const response=await granted;expect(response.ok()).toBeTruthy();
   expect(await response.json()).toMatchObject({token_balance:20,free_tokens_granted:20,is_verified:true});
+  const reward=page.getByTestId('token-reward');
+  await expect(reward).toHaveText('+10 tokens');
+  await expect(reward).toBeInViewport({ratio:1});
+  await expect(page.getByTestId('token-confetti')).toHaveCount(1);
   await expectBalance(page,20,'initial');
   await page.reload().then(()=>waitForAccountCatalog(page));await expectBalance(page,20,'reload');
   await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
   await page.reload().then(()=>waitForAccountCatalog(page));await expectBalance(page,20,'after-focus');
+  await expect(reward).toHaveCount(0);
   expect(claims).toHaveLength(1);
   expect(await profile(request,user)).toMatchObject({token_balance:20,free_tokens_granted:20,last_token_grant_day:new Date().toISOString().slice(0,10)});
+
+  await page.emulateMedia({reducedMotion:info.project.name==='mobile'?'reduce':'no-preference'});
+  await selectDrawerItem(page,'streak');
+  const tier=page.getByTestId('streak-milestone-14');
+  await tier.getByRole('button',{name:'Claim',exact:true}).click();
+  await expect(reward).toHaveText('+80 tokens');
+  await expect(reward).toBeInViewport({ratio:1});
+  await expect(page.getByTestId('token-confetti')).toHaveCount(info.project.name==='mobile'?0:1);
+  await expect(tier).toContainText('Claimed');
+  await expect.poll(()=>reward.evaluate(el=>getComputedStyle(el.parentElement!).opacity)).toBe('1');
+  await info.attach('14-day streak reward',{body:await page.screenshot(),contentType:'image/png'});
+  await expect(reward).toHaveCount(0);
+  expect(await profile(request,user)).toMatchObject({token_balance:100});
 });
 
 test('a retained guest session receives no daily reward or daily claim requests',async({page,request})=>{

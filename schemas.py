@@ -457,6 +457,7 @@ class AuthResponse(BaseModel):
     last_token_grant_day: str | None = None
     is_verified: bool = False
     merged_from_user_id: str | None = None
+    tokens_credited: int = 0
 
     @classmethod
     def of(cls, user: User, merged_from_user_id: str | None = None) -> "AuthResponse":

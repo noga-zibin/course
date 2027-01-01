@@ -1351,10 +1351,19 @@ def daily_login(platform: Platform, caller_id: CallerId) -> UserOut:
     return UserOut.of(platform.claim_daily_login(caller_id=caller_id), own=True)
 
 
+def _login_success(user: User, merged_from: str | None) -> AuthResponse:
+    # A login may start anonymously or change accounts. Carry the receipt
+    # through browser handoffs with the session it belongs to.
+    response = AuthResponse.of(user, merged_from_user_id=merged_from)
+    credits = getattr(portal_analytics.request_state.get(), "token_credits", {})
+    response.tokens_credited = credits.pop(user.id, 0)
+    return response
+
+
 def _login_response(user: User | LinkDecision, merged_from: str | None) -> AuthResponse | LinkDecision:
     if isinstance(user, LinkDecision):
         return user
-    return AuthResponse.of(user, merged_from_user_id=merged_from)
+    return _login_success(user, merged_from)
 
 
 class UnlinkLogin(BaseModel):
@@ -1390,7 +1399,7 @@ def resolve_link(platform: Platform, caller_id: CallerId, body: LinkAction) -> A
     if result is None:
         return None
     user, merged_from = result
-    return AuthResponse.of(user, merged_from_user_id=merged_from)
+    return _login_success(user, merged_from)
 
 
 def _login_or_link(
@@ -4348,6 +4357,11 @@ async def _choose_locale(
         portal_analytics.request_state.reset(token)
     if response.headers.get("content-type", "").startswith("application/json"):
         response.headers["Content-Language"] = request.state.locale
+        if 200 <= response.status_code < 300:
+            caller = getattr(request.state, "metrics_user_id", None)
+            credited = getattr(request.state, "token_credits", {}).get(caller)
+            if credited:
+                response.headers["X-BuildPlay-Tokens-Credited"] = str(credited)
         # GZip/CORS read a single Vary field when extending it. Consolidate
         # existing fields so they cannot discard the language/cache identity.
         response.headers["Vary"] = ", ".join(
@@ -4683,7 +4697,7 @@ def create_app(
         app.add_middleware(
             CORSMiddleware,
             allow_origins=list(cors_allow_origins),
-            expose_headers=["X-BuildPlay-Busy", "Retry-After", "X-BuildPlay-Retry-Receipt",
+            expose_headers=["X-BuildPlay-Tokens-Credited", "X-BuildPlay-Busy", "Retry-After", "X-BuildPlay-Retry-Receipt",
                             refresh_versions.VERSION, refresh_versions.CLOCK],
             allow_methods=["*"],
             allow_headers=["*"],

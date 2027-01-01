@@ -447,3 +447,26 @@ test('Google returning to a restored session cannot link, switch or prompt for l
     assert.deepEqual(authCalls(f.calls), []);
   } finally { f.restore(); }
 });
+
+test('login credits and later claims queue once for the active session without persisting receipts',async()=>{
+  const f=fixture(url=>url.pathname==='/me/pass/claim'
+    ? new Response('{}',{headers:{'X-BuildPlay-Tokens-Credited':'80'}}) : undefined);
+  try{
+    f.saved['game-platform.current-account.v1']='visitor';
+    const store=new PortalStore(runtime);
+    await store.bootstrap(base);
+    await store.actions.importLogin({...accounts[0],tokens_credited:10});
+    assert.equal(store.getSnapshot().account?.tokens_credited,undefined);
+    assert.ok(!f.saved['game-platform.accounts.v1'].includes('tokens_credited'));
+    await store.actions.request('POST','/me/pass/claim',{tier_id:'fourteen-day-streak'});
+    const queue=store.getSnapshot().tokenRewards!;
+    assert.deepEqual(queue.map(item=>item.amount),[10,80]);
+    store.actions.finishTokenReward(queue[0].id);
+    store.actions.finishTokenReward(queue[0].id);
+    assert.deepEqual(store.getSnapshot().tokenRewards,[queue[1]]);
+    await store.actions.switchAccount('bob');
+    assert.deepEqual(store.getSnapshot().tokenRewards,[]);
+    await store.actions.switchAccount('alice');
+    assert.deepEqual(store.getSnapshot().tokenRewards,[]);
+  }finally{f.restore();}
+});

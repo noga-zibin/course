@@ -647,6 +647,21 @@ def test_pass_claim_duplicate_item_pays_its_price():
     assert user.owned_store_item_ids.count("frame-bronze") == 1
 
 
+def test_credit_receipt_combines_deferred_and_daily_tokens_only_when_paid():
+    api = Api()
+    alice = api.new_user("alice")
+    store = api.platform._store
+    store.put_user(replace(api.platform.get_user(alice), daily={"best": 14}))
+    deferred = api.request("POST", "/me/pass/claim", as_user=alice, json={"tier_id": "fourteen-day-streak"})
+    assert deferred.is_success and "X-BuildPlay-Tokens-Credited" not in deferred.headers
+    _link(api.platform, alice)
+    received = api.request("POST", "/auth/daily-login", as_user=alice)
+    assert received.json()["token_balance"] == 90
+    assert received.headers["X-BuildPlay-Tokens-Credited"] == "90"
+    replay = api.request("POST", "/auth/daily-login", as_user=alice)
+    assert replay.is_success and "X-BuildPlay-Tokens-Credited" not in replay.headers
+
+
 def test_streak_milestones_pay_once_at_each_daily_best():
     api = Api()
     alice = api.new_user("alice")
@@ -665,8 +680,10 @@ def test_streak_milestones_pay_once_at_each_daily_best():
         assert tier["reward_tokens"] == tokens and not tier["reward_item_id"]
         assert tier["reward_name"] == f"+{tokens} tokens"
         balance += tokens
-        for _ in range(2):
-            record = api.ok("POST", "/me/pass/claim", as_user=alice, json={"tier_id": tier["id"]})
+        for credited in (str(tokens), None):
+            receipt = api.request("POST", "/me/pass/claim", as_user=alice, json={"tier_id": tier["id"]})
+            assert receipt.is_success and receipt.headers.get("X-BuildPlay-Tokens-Credited") == credited
+            record = receipt.json()
             assert api.platform.get_user(alice).token_balance == record["tokens_earned"] == balance
             assert next(t for t in record["pass"]["tiers"] if t["id"] == tier["id"])["claimed"]
 

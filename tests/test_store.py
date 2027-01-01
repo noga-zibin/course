@@ -307,7 +307,9 @@ def test_collection_reward_checks_ownership_and_pays_once_in_both_stores():
         assert api.request('POST', '/users/me/store/collections/unknown/claim', as_user=alice).status_code == 404
         collection = next(c for c in SHOP_COLLECTIONS if c['id'] == 'blossom')
         store.put_user(replace(before, owned_cosmetic_ids=tuple(collection['items'])))
-        result = api.ok('POST', endpoint, as_user=alice, json={'reward_tokens': 9999})
+        claim = api.request('POST', endpoint, as_user=alice, json={'reward_tokens': 9999})
+        assert claim.headers['X-BuildPlay-Tokens-Credited'] == '25'
+        result = claim.json()
         assert result['token_balance'] == before.token_balance + 25
         assert next(c for c in result['collections'] if c['id'] == 'blossom')['claimed'] is True
         assert api.ok('POST', endpoint, as_user=alice)['token_balance'] == result['token_balance']

@@ -64,7 +64,7 @@ export { t } from '../platform/i18n';
 
 const queuedMoveMessage = 'Action saved on this device. It will sync after reconnecting.';
 const queuedBusyMoveMessage = 'The server is busy. Your move is saved and will retry automatically.';
-const initial = (): PortalState => ({ pendingLink: null, attentionCounts: null, chatDrafts:[], savedAddressBook: undefined, sendingMoveIds: [], retryingMatchIds: [], blockedReactionMatchIds: [], creatingMatchIds: [], deletingMatchIds: [], matchDeletion: null, ready: false, baseUrl: '', account: null, accounts: [], profile: null, deletionUpdating: false, profiles: {}, authConfig: {}, games: [], popularGames: [], recentGames: [], gameCategories: [], categoryGames: {}, myMatches: [], matchGames: {}, savedGames: [], savedGamesReady: false, recentGamesReady: false, catalogRowsReady: false, matchIndexReady: false, matchCursors:undefined, notificationsReady: false, notifications: [], notificationCursor: null, unreadNotifications: 0, notificationPrompt: false, creationReminder: false, notificationPromptReady: false, localMatches: [], selectedMatch: null, matchLinkLoading: false, selected: null, selectedGame: null, game: null, selectedGameId: null, selectedGameLoading: false, history: null, replayIndex: null, pending: 0, blockedSaves: 0, blockedMatchSaves: [], syncingSaves: false, saveSyncIssue: null, conflicts: {}, network: isOnline(), loading: false, statusMessage: '', error: null, storageError: null, locale: 'en', query: '', cursors: {} });
+const initial = (): PortalState => ({ tokenRewards: [], pendingLink: null, attentionCounts: null, chatDrafts:[], savedAddressBook: undefined, sendingMoveIds: [], retryingMatchIds: [], blockedReactionMatchIds: [], creatingMatchIds: [], deletingMatchIds: [], matchDeletion: null, ready: false, baseUrl: '', account: null, accounts: [], profile: null, deletionUpdating: false, profiles: {}, authConfig: {}, games: [], popularGames: [], recentGames: [], gameCategories: [], categoryGames: {}, myMatches: [], matchGames: {}, savedGames: [], savedGamesReady: false, recentGamesReady: false, catalogRowsReady: false, matchIndexReady: false, matchCursors:undefined, notificationsReady: false, notifications: [], notificationCursor: null, unreadNotifications: 0, notificationPrompt: false, creationReminder: false, notificationPromptReady: false, localMatches: [], selectedMatch: null, matchLinkLoading: false, selected: null, selectedGame: null, game: null, selectedGameId: null, selectedGameLoading: false, history: null, replayIndex: null, pending: 0, blockedSaves: 0, blockedMatchSaves: [], syncingSaves: false, saveSyncIssue: null, conflicts: {}, network: isOnline(), loading: false, statusMessage: '', error: null, storageError: null, locale: 'en', query: '', cursors: {} });
 const listPaths: Record<ListKind, string> = { games: '/games', myMatches: '/matches', savedGames: '/users/me/saved-games' };
 type ListFormat = 'paged' | 'array';
 function rulesPosition(result:any,players:Match['players']){
@@ -184,6 +184,11 @@ export class PortalStore {
   private data = emptyAccountData();
   private generation = 0;
   private profileRevision = 0;
+  private rewardId = 0;
+  private enqueueReward(accountId: string, amount: number) {
+    if (this.state.account?.id !== accountId || !Number.isSafeInteger(amount) || amount <= 0) return;
+    this.patch({tokenRewards: [...(this.state.tokenRewards ?? []), {id: ++this.rewardId, amount}]});
+  }
   private matchIndexRevision = 0;
   private randomOpponentRequest?: {scope: string; id: string};
   private selection = 0;
@@ -1016,6 +1021,7 @@ export class PortalStore {
       this.localOnly = localOnly;
       this.loginFirst = nativeLaunch || typeof document !== 'undefined';
       this.api = new PortalApi(base, getLocale, localOnly ? async () => { throw new Error('This test launch runs entirely on this device.'); } : fetch, id => this.watchGameplayRetry(id)); this.repository = new AccountRepository(base); this.patch({ baseUrl: base, network: !localOnly && isOnline() });
+      this.api.onTokenCredit = (id, amount) => this.enqueueReward(id, amount);
       // This public read can overlap local account, translation and game
       // restoration. Apply it only after restoring the cached capabilities.
       const fetchCapabilities = () => this.api.request('GET','/storage/capabilities');
@@ -1940,7 +1946,8 @@ export class PortalStore {
     }
     const matchAttribution=await this.attribution();guard();
     const id = response.user_id || response.id; if (!id || !response.password) throw new Error('Invalid account response');
-    const account: Account = { ...withoutPersonalReferral(response), id, linked: response.linked_accounts ?? response.linked ?? [] };
+    const {tokens_credited, ...credentials} = response;
+    const account: Account = { ...withoutPersonalReferral(credentials), id, linked: response.linked_accounts ?? response.linked ?? [] };
     // Switching signs out the previous account without transferring any of
     // its local matches, queued moves or credentials into the new account.
     const previous = this.state.account;
@@ -1964,9 +1971,9 @@ export class PortalStore {
       if (sourceIds.length) { this.patch({ storageError: 'Linked credentials could not be saved. Previous account entries and their saved data remain available.' }); throw error; }
       this.patch({ storageError: 'Credentials could not be saved on this device. Keep the app open to retain this online session.' });
     }
-    guard();this.patch({ accounts });await this.switchAccount(id,undefined,matchAttribution);
+    guard();this.patch({ accounts });await this.switchAccount(id,undefined,matchAttribution,tokens_credited);
   }
-  async switchAccount(id: string,intentGuard?:()=>void,loginAttribution?:MatchAttribution) {
+  async switchAccount(id: string,intentGuard?:()=>void,loginAttribution?:MatchAttribution,loginCredit = 0) {
     intentGuard?.();
     const account = this.state.accounts.find(a => a.id === id); if (!account) throw new Error('Account not found on this device');
     const gameLink=!this.state.account&&this.requestedLink?.kind==='game'?this.requestedLink:null;
@@ -1988,6 +1995,7 @@ export class PortalStore {
     this.patch({ ...initial(), ready, baseUrl, accounts, authConfig, account, accountGeneration: transition, locale, storageError, presentation, missingMatchWarning:undefined, matchRowCounts:undefined,
       network: !this.localOnly && isOnline(), selectedGameId: pendingGame?.id ?? null, selectedGameLoading: !!pendingGame,
       matchLinkLoading: pendingMatch });
+    this.enqueueReward(id, loginCredit);
     this.backUpCurrentLogin(account, switching);
     const guard = this.capture();
     try {
@@ -3634,6 +3642,10 @@ export class PortalStore {
   }
 
   actions = {
+    finishTokenReward: (id: number) => {
+      const queue = this.state.tokenRewards;
+      if (queue?.[0]?.id === id) this.patch({tokenRewards: queue.slice(1)});
+    },
     deviceStorageBytes: () => this.repository.deviceStorageBytes(),
     clearDownloads: () => this.clearDownloads(),
     flushDeviceTurns: () => this.flushDeviceTurns(),

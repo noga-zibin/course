@@ -52,7 +52,7 @@ with tempfile.TemporaryDirectory() as tmp:
             reward_id = f"daily-reward-{project}-{attempt}"
             store.put_user(User(
                 id=reward_id, display_name="Daily reward player",
-                password="daily-reward-test-wallet", token_balance=10,
+                password="daily-reward-test-wallet", token_balance=10, daily={"best": 14},
                 linked_accounts=(LinkedAccount(
                     kind="email", identifier=f"{reward_id}@example.test", linked_at=now,
                 ),),

@@ -53,7 +53,7 @@ export function Milestones({revision,refresh}:{revision:number;refresh:()=>void}
     {[3,7,14,30].map(target=>{
       const tier=data.pass.tiers.find(t=>t.id.includes('streak')&&t.target===target);
       const progress=Math.min(data.daily.best_streak,target);
-      return <Row key={target} style={{justifyContent:'space-between'}}>
+      return <Row key={target} testID={`streak-milestone-${target}`} style={{justifyContent:'space-between'}}>
         <View style={{gap:4}}>
           <Copy>{progress===target?'✓ ':'🔥 '}{copyText('{count}-day streak',{count:target})}</Copy>
           <Copy muted small>{progress}/{target} {tier ? reward(tier) : ''}</Copy>

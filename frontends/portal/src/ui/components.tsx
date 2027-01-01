@@ -1,3 +1,4 @@
+import {TokenRewardLayer} from './TokenReward';
 import {PagedScrollView} from './PagedScrollView';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {getDirection} from '../platform/i18n';
@@ -260,6 +261,7 @@ export function Dialog({visible,fixedBody,avoidKeyboard,title,children,onClose,o
             avoidKeyboard={avoidKeyboard||fixedBody||reporting||(fullScreen&&hideHeader&&Platform.OS==='ios')} scrollBody={!fixedBody&&!reporting&&!fullScreen}
             fullScreen={fullScreen} hideHeader={hideHeader} bottomClearance={bottomClearance}>{children}</DialogContent>
         </View>
+        {visible&&!reporting&&<TokenRewardLayer dialog={id}/>}
         {Platform.OS!=='web'&&report&&!reporting&&<View style={[StyleSheet.absoluteFill,{zIndex:2147483646,elevation:99}]}>{report.content}</View>}
       </View>
     </NativeGestureRoot>

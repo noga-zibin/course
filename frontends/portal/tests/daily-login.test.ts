@@ -23,7 +23,8 @@ function fixture(accounts:Account[],onClaim?:(id:string,profile:any)=>Promise<an
     else if(url.pathname==='/users/me/notifications')value={items:[],next_cursor:null,unread_count:0};
     else if(url.pathname===`/users/${id}`)value=profiles[id];
     else if(url.pathname==='/matches/m')value={id:'m',game_id:'bundled-tictactoe',game_version:1,status:'ongoing',state:{board:[]},players:[],turn_of_player_indices:[0],move_count:0};
-    return new Response(JSON.stringify(value),{status:200});
+    return new Response(JSON.stringify(value),{status:200,headers:url.pathname==='/auth/daily-login'
+      ? {'X-BuildPlay-Tokens-Credited':id==='alice'?'10':'5'} : undefined});
   }) as typeof fetch;
   return {store:new PortalStore(),profiles,claims,restore:()=>{globalThis.fetch=original;}};
 }
@@ -77,5 +78,6 @@ test('a delayed reward claim cannot overwrite the next account wallet',async t=>
   try{
     await f.store.bootstrap('https://local.test');t.mock.timers.setTime(Date.parse(`${tomorrow}T00:00:01Z`));const old=assert.rejects(f.store.actions.refresh(),/Account changed/);await begin;
     await f.store.actions.switchAccount('bob');release();await old;assert.equal(f.store.getSnapshot().account!.id,'bob');assert.equal(f.store.getSnapshot().profile.token_balance,20);assert.deepEqual(f.claims,['alice','bob']);
+    assert.deepEqual(f.store.getSnapshot().tokenRewards?.map(item=>item.amount),[5]);
   }finally{release();f.restore();}
 });

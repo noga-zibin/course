@@ -52,8 +52,10 @@ def test_paid_matches_only_redistribute_existing_wallets(api: Api, legacy_grant_
         api.ok("POST", f"/matches/{match['id']}/join", as_user=bob)
         assert [store.get_user(uid).token_balance for uid in (alice, bob)] == [0, 0]
         api.ok("POST", f"/matches/{match['id']}/start", as_user=alice)
-        api.ok("POST", f"/matches/{match['id']}/moves", as_user=alice,
-               json={"move": {"turn_indices": None}, "expected_move_count": 0})
+        response = api.request("POST", f"/matches/{match['id']}/moves", as_user=alice,
+                               json={"move": {"turn_indices": None}, "expected_move_count": 0})
+        # Both wallets receive five. Only the caller's share is announced.
+        assert response.is_success and response.headers["X-BuildPlay-Tokens-Credited"] == "5"
         assert [store.get_user(uid).token_balance for uid in (alice, bob)] == [5, 5]
         assert all(store.get_user(uid).last_token_grant_day == legacy_grant_day
                    for uid in (alice, bob))
