@@ -207,7 +207,7 @@
   "tests/test_platform_game_storage.py": {"reportArgumentType": 1},
   "tests/test_play_bundle.py": {"reportArgumentType": 1, "reportOptionalMemberAccess": 2},
   "tests/test_play_publication.py": {"reportArgumentType": 1, "reportAttributeAccessIssue": 1, "reportOptionalMemberAccess": 2},
-  "tests/test_player_playtest.py": {"reportAttributeAccessIssue": 4, "reportIndexIssue": 1, "reportOperatorIssue": 5},
+  "tests/test_player_playtest.py": {"reportAttributeAccessIssue": 4, "reportOperatorIssue": 5},
   "tests/test_player_playtest_wait.py": {"reportAttributeAccessIssue": 13, "reportIndexIssue": 2, "reportOperatorIssue": 1},
   "tests/test_popularity.py": {"reportArgumentType": 4, "reportAttributeAccessIssue": 1, "reportOptionalMemberAccess": 1},
   "tests/test_portal_analytics.py": {"reportArgumentType": 7, "reportAttributeAccessIssue": 5, "reportFunctionMemberAccess": 5, "reportOptionalMemberAccess": 2, "reportOptionalSubscript": 2},

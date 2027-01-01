@@ -87,7 +87,8 @@ def test_deadline_pipe_orders_probes_switches_and_actions_privately(broker_wire)
     replies = iter([b'{"ok":true,"ready":true}\n', b'{"ok":true}\n', json.dumps(view).encode() + b"\n",
                     b'{"ok":false}\n', b'{"ok":true}\n', b'{"ok":true}\n'])
     wire.on_write = lambda: setattr(wire, "reply", next(replies))
-    assert second({"action": "wait_for_turn"})["view"]["seat"] == 2
+    observed = second({"action": "wait_for_turn"})["view"]
+    assert isinstance(observed, dict) and observed["seat"] == 2
     assert receipt()["ordinals"] == [7]
     assert second({"action": "tap", "x": 123, "y": 456}) == {"ok": False}
     assert first({"action": "key", "key": "Enter"}) == {"ok": True}
@@ -287,6 +288,7 @@ def test_only_player_actions_and_observations_pass_the_boundary():
     assert "error" in controls.call("tap", {"x": 390, "y": 1})
     assert "error" in controls.call("tap", {"x": 1, "y": 1, "selector": "body"})
     rejected = controls.call("tap", {"x": 1, "y": 1})
+    assert isinstance(rejected, dict)
     assert "Private" not in rejected["error"]
     assert commands == [{"action": "observe"}, {"action": "tap", "x": 1, "y": 1}]
 
