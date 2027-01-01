@@ -4,29 +4,39 @@ import hashlib
 import json
 from pathlib import Path
 import time
+import urllib.error
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 DIGEST = "1943f8b36427d19531293ec28951a9cc70b6232f709a14897063b4320b409d3d"
 URL = "https://buildplay.fun/v2/offline-copy/" + DIGEST
+DOWNLOAD_TIMEOUT = 25
+DOWNLOAD_BUDGET = 4 * DOWNLOAD_TIMEOUT + 1 + 2 + 4
 
 
 def fetch():
     cache = ROOT / ".offline-copy.gz"
     if cache.exists() and hashlib.sha256(data := cache.read_bytes()).hexdigest() == DIGEST:
         return data
-    for attempt in range(4):
+    # Fast gateway errors can exhaust four tries in seven seconds across
+    # every CI shard. Allow a longer recovery window only for transient HTTP
+    # failures, keeping slow downloads within the original timeout budget.
+    deadline = time.monotonic() + DOWNLOAD_BUDGET
+    delays = (1, 2, 4, 8, 16, 32)
+    for attempt in range(len(delays) + 1):
         try:
-            with urllib.request.urlopen(URL, timeout=25) as response:
+            timeout = max(1, min(DOWNLOAD_TIMEOUT, deadline - time.monotonic()))
+            with urllib.request.urlopen(URL, timeout=timeout) as response:
                 data = response.read(1_000_000)
             if hashlib.sha256(data).hexdigest() != DIGEST:
                 raise ValueError("Offline copy digest mismatch")
             cache.write_bytes(data)
             return data
-        except (OSError, ValueError):
-            if attempt == 3:
+        except (OSError, ValueError) as exc:
+            transient = isinstance(exc, urllib.error.HTTPError) and exc.code in (429, 500, 502, 503, 504)
+            if attempt >= (len(delays) if transient else 3) or time.monotonic() + delays[attempt] >= deadline:
                 raise
-            time.sleep(2 ** attempt)
+            time.sleep(delays[attempt])
 
 
 def restore():

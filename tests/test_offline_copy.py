@@ -1,12 +1,46 @@
 import gzip
 import hashlib
+import importlib.util
 import json
-from unittest.mock import MagicMock
+from pathlib import Path
+from unittest.mock import MagicMock, Mock
+from urllib.error import HTTPError
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from game_platform import offline_copy
+
+
+def test_snapshot_download_survives_gateway_outage_and_still_checks_pin(tmp_path, monkeypatch):
+    path = Path(__file__).resolve().parents[1] / "tools/restore-copy.py"
+    spec = importlib.util.spec_from_file_location("restore_copy", path)
+    assert spec is not None and spec.loader is not None
+    restore = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(restore)
+    restore.ROOT = tmp_path
+    snapshot = b"verified snapshot"
+    restore.DIGEST = hashlib.sha256(snapshot).hexdigest()
+    response = MagicMock()
+    response.__enter__.return_value.read.return_value = snapshot
+    outage = HTTPError(restore.URL, 502, "Bad Gateway", {}, None)
+    download = Mock(side_effect=[outage] * 5 + [response])
+    sleep = Mock()
+    monkeypatch.setattr(restore.urllib.request, "urlopen", download)
+    monkeypatch.setattr(restore.time, "sleep", sleep)
+    assert restore.fetch() == snapshot
+    assert restore.fetch() == snapshot
+    assert download.call_count == 6
+    assert sum(call.args[0] for call in sleep.call_args_list) == 31
+
+    cache = tmp_path / ".offline-copy.gz"
+    cache.write_bytes(b"corrupt cache")
+    response.__enter__.return_value.read.return_value = b"wrong snapshot"
+    download.side_effect = [response] * 4
+    with pytest.raises(ValueError, match="digest mismatch"):
+        restore.fetch()
+    assert cache.read_bytes() == b"corrupt cache"
 
 
 def test_only_verified_offline_dictionaries_are_downloadable():
