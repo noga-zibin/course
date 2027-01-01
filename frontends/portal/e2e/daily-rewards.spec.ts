@@ -1,5 +1,5 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
-import {confirmPassAndPlay,createGame,createUser,expectPaintedMarks,expectRewardBadge,loginAs,selectDrawerItem,showFully,uniqueName} from './helpers';
+import {confirmPassAndPlay,createGame,createUser,expectPaintedMarks,expectRewardBadge,loginAs,pauseForReward,selectDrawerItem,showFully,uniqueName} from './helpers';
 import {test,expect,type Page,type APIRequestContext} from '@playwright/test';
 
 const headers=(user:any)=>({'X-User-Id':user.id,'X-User-Password':user.password});
@@ -9,14 +9,24 @@ async function profile(request:APIRequestContext,user:any){
 }
 
 async function expectBalance(page:Page,amount:number,visit:string){
-  await page.getByTestId('toolbar-account').click();
-  // Keep the transition into the dialog, then expose its language and theme
-  // controls in the balance checkpoint even on the first rewarded visit.
+  const rewarded=visit==='initial'&&amount>0;
+  const dialog=page.getByRole('dialog',{name:'Account menu',exact:true});
+  await page.getByTestId('toolbar-account').click().then(async()=>{
+    if(rewarded)await page.clock.runFor(320);
+    await expect(dialog).toBeVisible();
+  });
   const balance=page.getByTestId('account-logins-toggle').getByText(amount+' tokens',{exact:true});
   await expect(balance).toBeVisible();
   const reward=page.getByTestId('token-reward');
-  if(visit==='initial'&&amount>0)await expect(reward).toHaveCount(0);
-  else expect(await reward.count()).toBe(0);
+  if(rewarded){
+    // Prove the same badge follows the dialog, then let it expire before
+    // checking the controls it temporarily covers.
+    await expect(dialog.getByTestId('token-reward')).toHaveText('+10 tokens');
+    await page.screenshot({path:test.info().outputPath('daily-login-reward-dialog.png')});
+    await page.clock.resume();
+    await expect(reward).toHaveCount(0);
+  }else expect(await reward.count()).toBe(0);
+  await expect(dialog.getByTestId('login-language')).toBeInViewport({ratio:1});
   // Finish loading the profile before closing it and starting another
   // navigation. A balance alone can still be visible after an image failed.
   const portrait=page.getByTestId('account-profile-card').locator('img').first();
@@ -42,8 +52,15 @@ test('a retained verified session claims a real daily reward once and retains it
   expect(before).toMatchObject({token_balance:10,free_tokens_granted:10,is_verified:true});
   const claims:string[]=[];page.on('request',request=>{if(request.method()==='POST'&&new URL(request.url()).pathname==='/auth/daily-login')claims.push(request.url());});
   await loginAs(page,{...before,...user});
+  await page.clock.install();
+  // The first credit is automatic. Stop time at the request boundary
+  // while still sending the original request to the disposable server.
+  await page.route('**/auth/daily-login',async route=>{
+    await pauseForReward(page);
+    await route.continue();
+  },{times:1});
   const granted=page.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname==='/auth/daily-login');
-  await page.goto('/portal').then(()=>waitForAccountCatalog(page)).then(()=>expectRewardBadge(page,'+10 tokens'));
+  await page.goto('/portal').then(()=>expectRewardBadge(page,'+10 tokens')).then(()=>waitForAccountCatalog(page));
   const response=await granted;expect(response.ok()).toBeTruthy();
   expect(await response.json()).toMatchObject({token_balance:20,free_tokens_granted:20,is_verified:true});
   const reward=page.getByTestId('token-reward');
@@ -60,11 +77,15 @@ test('a retained verified session claims a real daily reward once and retains it
   await page.emulateMedia({reducedMotion:info.project.name==='mobile'?'reduce':'no-preference'});
   await selectDrawerItem(page,'streak');
   const tier=page.getByTestId('streak-milestone-14');
-  await tier.getByRole('button',{name:'Claim',exact:true}).click().then(()=>expectRewardBadge(page,'+80 tokens'));
+  const claim=tier.getByRole('button',{name:'Claim',exact:true});
+  await expect(claim).toBeEnabled();
+  await pauseForReward(page);
+  await claim.click().then(()=>expectRewardBadge(page,'+80 tokens'));
   await expect(page.getByTestId('token-confetti')).toHaveCount(info.project.name==='mobile'?0:1);
   await expect(tier).toContainText('Claimed');
   await expect.poll(()=>reward.evaluate(el=>getComputedStyle(el.parentElement!).opacity)).toBe('1');
   await info.attach('14-day streak reward',{body:await page.screenshot(),contentType:'image/png'});
+  await page.clock.resume();
   await expect(reward).toHaveCount(0);
   await page.screenshot({path:info.outputPath('streak-after-reward.png')});
   expect(await profile(request,user)).toMatchObject({token_balance:100});

@@ -1,4 +1,4 @@
-import {confirmPassAndPlay,expectPaintedMarks,expectRewardBadge,showFully,selectDrawerItem,currentMatchId,ensureMatchMenuOpen,ensureMatchDetailsOpen,ensureMatchDetailsClosed,createGame,createUser,loginAs,uniqueName,chooseComputerDifficulty} from './helpers';
+import {confirmPassAndPlay,expectPaintedMarks,expectRewardBadge,pauseForReward,showFully,selectDrawerItem,currentMatchId,ensureMatchMenuOpen,ensureMatchDetailsOpen,ensureMatchDetailsClosed,createGame,createUser,loginAs,uniqueName,chooseComputerDifficulty} from './helpers';
 import {test,expect,type APIRequestContext,type Locator,type Page} from '@playwright/test';
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 
@@ -190,6 +190,7 @@ test('list Leave previews settlement before confirmation and finished Delete pre
   const stakedHost=await profile(request,host),stakedGuest=await profile(request,guest);
   expect(stakedHost.token_balance).toBe(beforeHost.token_balance-1);expect(stakedGuest.token_balance).toBe(beforeGuest.token_balance-1);
   await loginAs(page,{...beforeGuest,...guest});
+  await page.clock.install();
   const row=card(page,match.id);
   await page.goto('/portal#matches').then(()=>
     expect(row.getByRole('heading',{name:`${name} against ${beforeHost.display_name}`,exact:true})).toBeVisible());
@@ -214,10 +215,12 @@ test('list Leave previews settlement before confirmation and finished Delete pre
   const secondPreview=page.waitForResponse(response=>new URL(response.url()).pathname===`/matches/${match.id}/maybeLeave`&&response.request().method()==='POST');
   await page.getByRole('button',{name:'Preview leaving',exact:true}).click();const previewResponse=await secondPreview;expect(previewResponse.ok()).toBeTruthy();const preview=await previewResponse.json();
   expect(preview.pending_leave_payout).toBe(1);
+  await pauseForReward(page);
   await page.getByRole('button',{name:'Confirm leaving',exact:true}).click().then(()=>expectRewardBadge(page,'+1 token'));
   await expect(row.getByRole('button',{name:'Delete',exact:true})).toBeVisible();
   await expect(row.getByRole('button',{name:'Leave',exact:true})).toHaveCount(0);
   await page.screenshot({path:info.outputPath('leave-reward.png')});
+  await page.clock.resume();
   await expect(page.getByTestId('token-reward')).toHaveCount(0);
   await frameCard(row);
   await expect(select).toBeEnabled();

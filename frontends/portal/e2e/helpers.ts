@@ -4,11 +4,17 @@ import path from 'node:path';
 import {expect,test,type APIRequestContext,type Locator,type Page} from '@playwright/test';
 import type {MatchDisplay} from '../src/game/matchBoardLayout';
 
-// React Native drives the reward pop in JS. A visible label can still be
-// translucent or scaled when the gallery takes its first screenshot.
+// Pause before the credit arrives. The real JS animation can then reach
+// the same point for the automatic gallery frame and the named screenshot.
+export async function pauseForReward(page:Page) {
+  await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+1000)));
+}
+
 export async function expectRewardBadge(page:Page,label:string) {
   const reward=page.getByTestId('token-reward');
   await expect(reward).toHaveText(label);
+  // Past the pop at 420 ms, near the top of the confetti arc.
+  await page.clock.runFor(640);
   await expect(reward).toBeInViewport({ratio:1});
   await expect.poll(()=>reward.evaluate(el=>{
     const style=getComputedStyle(el.parentElement!);
