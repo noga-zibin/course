@@ -370,14 +370,15 @@ def test_daily_apk_verifies_the_publishing_attempt(monitor, monkeypatch, capsys,
     failed = case in ("ios failure", "failed rerun", "replaced asset")
     daily = dict(event="schedule", id=10, run_attempt=2 if rerun else 1, head_sha="a" * 40, html_url="daily",
                  status="completed", conclusion="failure" if failed else "success")
+    publish_step = dict(name="Publish without replacing a newer source revision", conclusion="success")
     upload = dict(id=100, name="Update rolling APK download", run_attempt=1, conclusion="success",
-                  steps=[dict(name="Publish without replacing a newer source revision", conclusion="success")])
+                  steps=[publish_step])
     jobs = [upload]
     if case == "republished":
         jobs.append(dict(upload, id=101, run_attempt=2))
     elif rerun:
         jobs.append(dict(upload, id=101, run_attempt=2, conclusion="failure",
-                         steps=[dict(upload["steps"][0], conclusion="failure")]))
+                         steps=[dict(publish_step, conclusion="failure")]))
     digest = "sha256:" + "1" * 64
     second_digest = "sha256:" + "2" * 64
     receipt = dict(status="superseded" if case == "superseded" else "published", source=daily["head_sha"])
