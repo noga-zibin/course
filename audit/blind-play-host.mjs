@@ -81,8 +81,11 @@ function setupOf(settings, game) {
       !Array.isArray(allowed) || !allowed.includes(1) || new Set(allowed).size !== allowed.length ||
       allowed.some(seat => !bounded(seat, 1, seats))) fail();
   if ((settings.wait_for_turn !== undefined && typeof settings.wait_for_turn !== 'boolean') ||
+      (settings.native_request_evidence !== undefined && typeof settings.native_request_evidence !== 'boolean') ||
       (waitForTurn && (mode !== 'multiplayer' || allowed.length !== players))) fail();
-  return {mode, players, width, height, mobile, seats, allowed, ...(waitForTurn ? {wait_for_turn: true} : {})};
+  return {mode, players, width, height, mobile, seats, allowed,
+    ...(waitForTurn ? {wait_for_turn: true} : {}),
+    ...(settings.native_request_evidence ? {native_request_evidence: true} : {})};
 }
 
 async function checkpointSettings(settings, setupPath, setup, game, catalog, asset) {
@@ -341,6 +344,21 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
   let evidenceError;
   let recordStartup = true;
 
+  // Only accepted match rows carry these snapshots. Pair by Playwright object
+  // identity so overlapping POSTs need no stored URL, body or request ID.
+  const requestStarts = setup.native_request_evidence ? new WeakMap() : null;
+  let hostCommand;
+
+  function noteCommand(command, target) {
+    if (requestStarts) hostCommand = {command, command_seat: target, active: true};
+  }
+
+  function commandSnapshot() {
+    // sequence stays on the last command between calls. Its target can differ
+    // from the browser emitting the POST (event.seat). Neither identifies an actor.
+    return {sequence, ...(hostCommand ?? {command: null, command_seat: null, active: false})};
+  }
+
   function captureStartupRequest(request, status) {
     if (!recordStartup) return;
     const url = new URL(request.url());
@@ -354,12 +372,19 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
     startupRequests.set(key, (startupRequests.get(key) || 0) + 1);
   }
 
+  function isMatchPost(request, url) {
+    return url.origin === origin && request.method() === 'POST' &&
+      /^\/(?:matches(?:\/single-player-sync|\/[^/]+\/(?:moves|join))?|invites\/[^/]+\/accept)$/.test(url.pathname);
+  }
+
   function watchMatchResponse(response, participant) {
     const url = new URL(response.url());
-    if (url.origin !== origin || response.request().method() !== 'POST' ||
-        !/^\/(?:matches(?:\/single-player-sync|\/[^/]+\/(?:moves|join))?|invites\/[^/]+\/accept)$/.test(url.pathname) ||
-        !response.ok()) return;
+    if (!isMatchPost(response.request(), url) || !response.ok()) return;
     const actionNumber = sequence;
+    const timing = requestStarts && {
+      request_start: requestStarts.get(response.request()) ?? null,
+      response_observed: commandSnapshot(),
+    };
     const task = (async () => {
       const match = await response.json().catch(() => null);
       if (!match || match.game_id !== game.id || match.game_version !== game.version ||
@@ -399,6 +424,7 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
         kind: finished ? 'match_finished' : 'match_update',
         match: digest(match.id).slice(0, 20), mode: match.match_kind, seats: match.players.length,
         moves: match.move_count, status: match.status, sequence: actionNumber, seat: participant, operation,
+        ...timing,
         ...(finished && typeof match.outcome?.kind === 'string' ? {outcome: match.outcome.kind} : {}),
       });
       if (finished && typeof match.outcome?.kind === 'string') verifiedFinishes.add(match.id);
@@ -531,6 +557,9 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
       await window.BuildPlayStorage.setItem('game-platform.accounts.v1', JSON.stringify([account]));
       await window.BuildPlayStorage.setItem('game-platform.current-account.v1', account.id);
     }, user);
+    if (requestStarts) page.on('request', request => {
+      if (isMatchPost(request, new URL(request.url()))) requestStarts.set(request, commandSnapshot());
+    });
     page.on('response', resp => {
       if (participant === 1) captureStartupRequest(resp.request(), resp.status());
       watchMatchResponse(resp, participant);
@@ -580,11 +609,13 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
   }
   for await (const line of createInterface({input: process.stdin, crlfDelay: Infinity})) {
     sequence++;
+    hostCommand = null;
     try {
       if (line.length > 4096 || evidenceError) fail();
       const command = JSON.parse(line);
       if (command.action === 'probe_waiting_seat') {
         if (!wait_for_turn || !allowed.includes(command.seat)) fail();
+        noteCommand('probe_waiting_seat', command.seat);
         const session = sessions.get(command.seat);
         if (!session || new URL(session.page.url()).origin !== origin) fail();
         const ready = await probeWaitingSeat(session, command.seat);
@@ -592,6 +623,7 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
       } else if (command.action === 'switch_seat') {
         const next = command.seat;
         if (!allowed.includes(next)) fail();
+        noteCommand('switch_seat', next);
         if (!sessions.has(next)) {
           if (!lobby) fail();
           // Use the participant view for the invite. Joining still requires
@@ -603,6 +635,7 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
         await record({kind: 'switch_seat', seat, sequence});
         process.stdout.write('{"ok":true}\n');
       } else if (command.action === 'observe') {
+        noteCommand('observe', seat);
         const participant = seat;
         const session = sessions.get(participant);
         const {page} = session;
@@ -641,6 +674,7 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
         const session = sessions.get(seat);
         if (new URL(session.page.url()).origin !== origin) fail();
         const input = gesture(command, width, height);
+        noteCommand(input.action, seat);
         await record({kind: 'gesture', seat, sequence, input});
         await perform(session, input);
         process.stdout.write('{"ok":true}\n');
@@ -648,6 +682,8 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
     } catch (error) {
       if (diagnostics) process.stderr.write(`Smoke browser command failed: ${error.stack || error}\n`);
       process.stdout.write('{"ok":false}\n');
+    } finally {
+      if (hostCommand) hostCommand.active = false;
     }
   }
   await Promise.allSettled([...pending]);

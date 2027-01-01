@@ -106,6 +106,8 @@ jobs:
         run: node audit/blind-play-observation-smoke.mjs
       - env:
           BLIND_PLAY_CI_DIAGNOSTICS: '1'
+          # The dispatch driver is also copied onto archived hosts, even with current controls.
+          BLIND_PLAY_CHECK_REQUEST_EVIDENCE: ${{ steps.archive.outcome == 'skipped' && '1' || '0' }}
           # Older builds predate the four-person status and rematch checks.
           BLIND_PLAY_ARCHIVED_PORTAL: ${{ steps.archive.outcome == 'success' && !inputs.current_controls && '1' || '0' }}
           BLIND_PLAY_CHECK_LESSON: ${{ inputs.interactive_lesson && '1' || '0' }}

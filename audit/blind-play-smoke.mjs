@@ -55,11 +55,14 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, lesson
     : mobile && mode === 'computer' ? 'mobile-computer' : mode;
   const settings = path.join(output, `${name}.json`);
   const evidence = path.join(output, name);
+  const checkRequests = name === 'multiplayer' && process.env.BLIND_PLAY_CHECK_REQUEST_EVIDENCE === '1';
+  const commands = [];
   const participants = rosterCatalog && !archived ? [1, 2, 3, 4] : mode === 'multiplayer' && !rosterCatalog ? [1, 2] : [1];
   await writeFile(settings, JSON.stringify({
     catalog: path.resolve(lessonCatalog ?? rosterCatalog ?? catalog), mode, players: rosterCatalog ? 4 : 2, width: mobile ? 390 : 1200,
     height: scrollOnly ? 667 : mobile ? 844 : 960, mobile, allowed_seats: participants,
     ...(waitForTurn ? {wait_for_turn: true} : {}),
+    ...(checkRequests ? {native_request_evidence: true} : {}),
   }));
   const child = spawn(process.execPath, ['audit/blind-play-host.mjs', settings, evidence],
     {stdio: ['pipe', 'pipe', 'inherit']});
@@ -74,6 +77,7 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, lesson
   const terminal = events => events.find(event => event.kind === 'match_finished' && event.mode === mode && event.seats === 2);
   function act(command) {
     // One operation at a time is part of the broker protocol.
+    if (checkRequests) commands.push({command: command.action, command_seat: command.seat ?? seat});
     activeCommand = JSON.stringify(command);
     child.stdin.write(activeCommand + '\n');
     return lines.next().then(({value, done}) => {
@@ -386,6 +390,24 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, lesson
     child.stdin.end();
     assert.equal(await ended, 0);
     const events = await eventsFrom();
+    const updates = events.filter(event => ['match_update', 'match_finished'].includes(event.kind));
+    if (checkRequests) {
+      assert.equal(events[0].native_request_evidence, true);
+      for (const operation of ['create', 'join', 'move']) assert(updates.some(event => event.operation === operation));
+      for (const {request_start: start, response_observed: response, sequence} of updates) {
+        assert(start && response && start.sequence > 0 && start.sequence <= sequence);
+        assert.equal(response.sequence, sequence);
+        for (const snapshot of [start, response]) {
+          assert.equal(typeof snapshot.active, 'boolean');
+          const sent = commands[snapshot.sequence - 1];
+          assert(sent);
+          assert.deepEqual(snapshot, {sequence: snapshot.sequence, ...sent, active: snapshot.active});
+        }
+      }
+    } else {
+      assert(!Object.hasOwn(events[0], 'native_request_evidence'));
+      assert(updates.every(event => !Object.hasOwn(event, 'request_start') && !Object.hasOwn(event, 'response_observed')));
+    }
     if (mode === 'pass_and_play') assert(events.some(event => event.kind === 'walkthrough_finished'));
     const snapshots = new Map(events.filter(event => event.kind === 'observation').map(event => [event.ordinal, event]));
     for (const event of events.filter(event => ['finished_board', 'walkthrough_finished'].includes(event.kind))) {
