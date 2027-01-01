@@ -86,6 +86,40 @@ for (const [difficulty, budget] of [['easy', 1000], ['medium', 2000], ['hard', 4
   });
 }
 
+test('a computer opening from game details saves without taking back a newer match selection', async () => {
+  browserStorage();
+  const restore = mockedFetch();
+  try {
+    const base = 'https://local.test';
+    const repository = new AccountRepository(base);
+    const execute = testRuntime();
+    let duringOpening: () => Promise<void>;
+    const store = new PortalStore(async (...args) => {
+      if (args[1] === 'computerMove') await duringOpening();
+      return execute(...args);
+    });
+    await store.bootstrap(base, true);
+    const game = 'bundled-tictactoe';
+    const options = {fromGameDetail: true, computerDifficulty: 'medium'} as const;
+    await store.actions.selectGame(game);
+    const first = await store.actions.startPractice(game, {...options, humanSeat: 0});
+    assert.equal(store.getSnapshot().selectedMatch?.id, first.id);
+    assert.equal((await repository.read('visitor')).selectedId, first.id);
+
+    // Return to the first board while the second match is computing its opening.
+    await store.actions.selectGame(game);
+    duringOpening = () => store.actions.selectMatch(first.id);
+    const second = await store.actions.startPractice(game, {...options, humanSeat: 1});
+    const saved = await repository.read('visitor');
+    assert.notEqual(second.id, first.id);
+    assert.equal(saved.local[first.id].move_count, 0);
+    assert.equal(saved.local[second.id].move_count, 1);
+    assert.ok(store.getSnapshot().localMatches.some(match => match.id === second.id));
+    assert.equal(saved.selectedId, first.id);
+    assert.equal(store.getSnapshot().selectedMatch?.id, first.id);
+  } finally { restore(); }
+});
+
 test('the daily computer mission picks a played title and then resumes it on the human turn', async () => {
   browserStorage(true);
   const fixture = JSON.parse(readFileSync(new URL('../src/core/bundled-tictactoe.json', import.meta.url), 'utf8'));

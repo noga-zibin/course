@@ -1,7 +1,7 @@
 import React from 'react';
 import type {ComputerDifficulty} from '../core/computer-difficulty';
 import {copyText} from '../platform/i18n';
-import {Button, Dialog, Row} from './components';
+import {Button, Dialog, Notice, Row} from './components';
 
 export function ComputerDifficultyChoices({onChoose, disabled}: {
   onChoose: (difficulty: ComputerDifficulty) => void;
@@ -14,11 +14,17 @@ export function ComputerDifficultyChoices({onChoose, disabled}: {
   </Row>;
 }
 
-export function ComputerDifficultyDialog({onChoose,onClose}: {
+export function ComputerDifficultyDialog({onChoose,onClose,opening,error}: {
   onChoose: (difficulty: ComputerDifficulty) => void;
   onClose: () => void;
+  opening?: ComputerDifficulty;
+  error?: string;
 }) {
-  return <Dialog visible compact instant title={copyText('Computer difficulty')} onClose={onClose}>
-    <ComputerDifficultyChoices onChoose={onChoose}/>
+  return <Dialog visible compact instant title={copyText('Computer difficulty')} onClose={opening ? undefined : onClose}>
+    {error && <Notice error>{error}</Notice>}
+    {opening ? <Notice busy role="status">
+      {opening==='easy' ? copyText('Easy') : opening==='medium' ? copyText('Medium') : copyText('Hard')}
+      {' · '}{copyText('Opening match…')}
+    </Notice> : <ComputerDifficultyChoices onChoose={onChoose}/>}
   </Dialog>;
 }

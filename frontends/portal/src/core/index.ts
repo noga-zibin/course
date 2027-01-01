@@ -3079,6 +3079,10 @@ export class PortalStore {
   async startPractice(gameId: string, options: PracticeOptions = {}, preparedGame?: Game) {
     if (!this.state.account && !this.localOnly) throw new Error(copyText('Log in to save your matches in the cloud.'));
     const guard = this.capture();
+    // A slow computer opening still saves if the player leaves the picker.
+    // It must not replace the newer selection on disk or in the Portal.
+    const selection = this.selection;
+    const canSelect = () => !options.fromGameDetail || (selection === this.selection && this.state.selectedGameId === gameId);
     // Starting a catalog match requires a fresh response. Exact packages
     // cached on the device still serve matches that have already started.
     const game = preparedGame ?? await this.latestGame(gameId);
@@ -3109,7 +3113,8 @@ export class PortalStore {
     match.awaitingHandoff=match.localMode==='pass'&&humans>1&&requiresPassAndPlayHandoff(game)&&match.status==='ongoing';
     const gamePackage=this.exactPackage(game.id,game.version);if(!gamePackage)throw new Error('Exact downloaded game rules are unavailable for offline play.');
     const committed=await this.repository.mutate(owner, data => {
-      data.local[id]=match;data.responses[`/games/${game.id}/versions/${game.version}`]=gamePackage;data.selectedId=id;
+      data.local[id]=match;data.responses[`/games/${game.id}/versions/${game.version}`]=gamePackage;
+      if(canSelect())data.selectedId=id;
       return data;
     });
     guard();
@@ -3119,10 +3124,13 @@ export class PortalStore {
       ...match.moves.slice(0,-1).map(move=>({view:move.new_state,move_count:move.move_number,
         last_move_player_index:move.player_index,turn_of_player_indices:move.next_turn_player_indices})),
     ]);
-    this.publishData(committed);++this.selection;
-    this.requestedLink={kind:'match',id};this.selectedInvite=null;this.repository.protectGame(owner,game.id,game.version);
-    this.patch({selectedMatch:this.decorate(match),game,selectedGameId:game.id,history:null,replayIndex:null});
-    if(match.move_count>0&&!presentOpening)await this.recoverPresentation(match);
+    this.publishData(committed);
+    if(canSelect()){
+      ++this.selection;
+      this.requestedLink={kind:'match',id};this.selectedInvite=null;this.repository.protectGame(owner,game.id,game.version);
+      this.patch({selectedMatch:this.decorate(match),game,selectedGameId:game.id,history:null,replayIndex:null});
+      if(match.move_count>0&&!presentOpening)await this.recoverPresentation(match);
+    }
     if (!this.localOnly && this.state.account && isOnline()) void this.sync().catch(() => {}); return match;
   }
   async startDailySeedChallenge(date: string, computerDifficulty?: ComputerDifficulty) {
@@ -3848,7 +3856,8 @@ export class PortalStore {
     playAchievement: (badge: Achievement, record: AchievementRecord) => this.perform(() => this.playAchievement(badge, record)),
     playDailyMission: (mission: MatchMission, playedGameIds?: string[]) => this.perform(() => this.playDailyMission(mission, playedGameIds)),
     startBundledPractice: (options: PracticeOptions) => this.perform(() => this.startPractice(bundled.id, options)),
-    startPractice: (id: string, options?: PracticeOptions) => this.perform(() => this.startPractice(id, options)), practiceMove: (move:any,options?:PracticeMoveOptions) => this.perform(() => this.practiceMove(move,options),false), localTurnFeedback: () => this.currentLocalTurnFeedback(), dismissLocalTurnFeedback: () => this.dismissLocalTurnFeedback(),
+    startPractice: (id: string, options?: PracticeOptions) => this.perform(() => this.startPractice(id, options), true, options?.fromGameDetail ? 'inline' : 'global'),
+    practiceMove: (move:any,options?:PracticeMoveOptions) => this.perform(() => this.practiceMove(move,options),false), localTurnFeedback: () => this.currentLocalTurnFeedback(), dismissLocalTurnFeedback: () => this.dismissLocalTurnFeedback(),
     revealLocal: () => this.perform(() => this.revealLocal()), resignPractice: (id: string) => this.perform(() => this.resignPractice(id)), deleteLocal: (id: string) => this.perform(() => this.deleteSinglePlayer(id)), removeSavedMatch: (id: string, expected: Match) => this.perform(() => this.removeSavedMatch(id,expected)),
     loadHistory: () => this.perform(() => this.loadHistory()), replay: (index: number | null) => this.perform(() => this.replay(index), false), presentationMessage: () => this.presentationMessage(), presentationHistory: () => this.presentationHistory(),
     saveGame: (id: string, saved: boolean, game?: Game) => this.perform(async () => {

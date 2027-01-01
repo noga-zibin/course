@@ -20,7 +20,7 @@ import {ApiError, OfflineReadError} from '../core/api';
 import {copyText,getDirection,getLocale,moveCountLabel,playerCountLabel,playerText,tokenCountLabel} from '../platform/i18n';
 import React, {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState} from 'react';
 import {FlatList, Platform, Pressable, StyleSheet, View, useWindowDimensions} from 'react-native';
-import {categoryKey, CAROUSEL_PAGE_SIZE} from '../core';
+import {categoryKey, CAROUSEL_PAGE_SIZE, portal} from '../core';
 import type {Game, GameCarousel, Match, MatchRow} from '../core/types';
 import {Button, Card, Choices, Copy, Dialog, Empty, LoadingSpinner, Notice, Row, Title, colors, usePendingAction} from './components';
 import {text, useApp} from './context';
@@ -295,7 +295,7 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
   const summary=!p.selectedGame && [p.games,p.popularGames,p.savedGames,p.recentGames,...Object.values(p.categoryGames)]
     .map(games=>games.find(item=>item.id===p.selectedGameId)).find(item=>item?.renderer_type==='declarative'&&item.allowed_player_counts?.length);
   const game=p.selectedGame||summary||null;
-  const creating=useRef(false);
+  const creating=useRef<{mode:PlayMode}|null>(null);
   const favoriteWorking=useRef(false);
   const [favoriteSaving,setFavoriteSaving]=useState(false);
   const [favoriteOverride,setFavoriteOverride]=useState<{scope:string;gameId:string;value:boolean}|null>(null);
@@ -306,7 +306,7 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
   const [selectedPlayers,setSelectedPlayers]=useState<number|null>(null);
   const [optionsOpen,setOptionsOpen]=useState(false);
   const [onlineSetup,setOnlineSetup]=useState(false);
-  const [computerSetup,setComputerSetup]=useState(false);
+  const [computerSetup,setComputerSetup]=useState<'choose'|ComputerDifficulty|null>(null);
   const [passSetup,setPassSetup]=useState(false);
   const [setupError,setSetupError]=useState('');
   const [starting,setStarting]=useState<PlayMode|null>(null);
@@ -335,7 +335,10 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
     const timer=setTimeout(()=>setBeginPlayFocus(false),4000);
     return ()=>{cancelAnimationFrame(frame);clearTimeout(timer);};
   },[beginPlayFocus,lessonOpen]);
-  useEffect(()=>{setOnlineSetup(false);setPassSetup(false);setComputerSetup(false);setSetupError('');},[game?.id,p.account?.id,p.baseUrl]);
+  useEffect(()=>{
+    if(creating.current?.mode==='computer'){creating.current=null;setStarting(null);}
+    setOnlineSetup(false);setPassSetup(false);setComputerSetup(null);setSetupError('');
+  },[game?.id,p.account?.id,p.accountGeneration,p.baseUrl]);
   useEffect(()=>{
     if(Platform.OS==='web')return;
     // A nested dynamic import makes Metro put the board and animation
@@ -410,9 +413,11 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
     if(!p.account){openAccount();return;}
     if(creating.current||!canChoose(mode))return;
     const online=mode==='online',computer=mode==='computer';
-    creating.current=true;
+    const attempt={mode};
+    creating.current=attempt;
     setStarting(mode);
-    if(online)setSetupError('');
+    if(computer&&computerDifficulty)setComputerSetup(computerDifficulty);
+    if(online||computer)setSetupError('');
     try {
       if(online&&timing===undefined){
         setSetupError(copyText('Set a valid move limit or time bank. Extra time requires a bank.'));
@@ -429,14 +434,29 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
         ? await p.actions.matchCommunity(game.id,players)
         : online
         ? await p.actions.createMatch({game_id:game.id,match_kind:'multiplayer',target_player_count:players,bet_per_player:stake,...(timing?{timing}:{turn_seconds:null})})
-        : await p.actions.startPractice(game.id,{humans:computer?1:players,computers:computer?players-1:0,computerDifficulty,names,humanSeat:computer?Math.floor(Math.random()*players):0});
+        : await p.actions.startPractice(game.id,{humans:computer?1:players,computers:computer?players-1:0,computerDifficulty,names,
+            ...(computer?{fromGameDetail:true}:{}),humanSeat:computer?Math.floor(Math.random()*players):0});
+      if(computer){
+        if(creating.current!==attempt)return;
+        setComputerSetup(null);
+        if(portal.getSnapshot().selectedMatch?.id!==match.id)return;
+      }
       setOnlineSetup(false);
       setPassSetup(false);
       showSelectedMatch(match.id,match.invite_code);
     } catch(error) {
+      if(computer){
+        if(creating.current!==attempt)return;
+        const message=visibleErrorMessage(error);
+        setSetupError(message??'');
+        setComputerSetup(message===null?null:'choose');
+        return;
+      }
       if(!online)throw error;
       setSetupError(visibleErrorMessage(error)??'');
-    } finally {creating.current=false;setStarting(null);}
+    } finally {
+      if(creating.current===attempt){creating.current=null;setStarting(null);}
+    }
   };
   const chooseMode=(mode:PlayMode)=>{
     if(!p.account){openAccount();return;}
@@ -445,8 +465,10 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
       setSetupError('');
       setOptionsOpen(false);setStake(0);setSpeed(0);setClockOptions(defaultSpeedOptions);setClockHelp(false);
       setOnlineSetup(true);
-    }else if(mode==='computer')setComputerSetup(true);
-    else if(mode==='pass'&&!solo)setPassSetup(true);
+    }else if(mode==='computer'){
+      setSetupError('');
+      setComputerSetup('choose');
+    }else if(mode==='pass'&&!solo)setPassSetup(true);
     else return run(()=>start(mode));
   };
   // Reserve space for the first play action even when a phone title wraps to four lines.
@@ -571,8 +593,9 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
       </View>
     </View>
     {game.renderer_type!=='html'&&<GameLeaderboard gameId={game.id}/>}
-    {computerSetup&&!solo&&<ComputerDifficultyDialog onClose={()=>setComputerSetup(false)}
-      onChoose={difficulty=>{setComputerSetup(false);void run(()=>start('computer',difficulty));}}/>}
+    {computerSetup&&!solo&&<ComputerDifficultyDialog opening={computerSetup==='choose'?undefined:computerSetup} error={setupError}
+      onClose={()=>{if(!creating.current)setComputerSetup(null);}}
+      onChoose={difficulty=>void run(()=>start('computer',difficulty))}/>}
     {passSetup&&passAllowed&&!solo&&<PassAndPlayDialog key={players} players={players}
       displayName={p.profile?.display_name||p.account?.display_name} onClose={()=>setPassSetup(false)}
       onStart={names=>start('pass',undefined,names)}/>}
