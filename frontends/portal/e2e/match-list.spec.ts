@@ -289,9 +289,14 @@ test('list Leave frees a waiting guest seat while preserving the host lobby',asy
   await expect(page.getByRole('button',{name:'Confirm leaving',exact:true})).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('waiting-guest-confirmation.png')});
   const left=page.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname===`/matches/${match.id}/leave`);
-  await page.getByRole('button',{name:'Confirm leaving',exact:true}).click();
-  expect((await left).ok()).toBeTruthy();await expect(row).toHaveCount(0,{timeout:15000});
+  // Keep the gallery from measuring the pending dialog while it captures the empty list.
+  await page.getByRole('button',{name:'Confirm leaving',exact:true}).click().then(async()=>{
+    expect((await left).ok()).toBeTruthy();
+    await expect(row).toHaveCount(0,{timeout:15000});
+  });
+  await expect(explanation).toBeHidden();
   await expect(page.getByText('Choose a game to start your first match, or enter an invite code above.',{exact:true})).toBeInViewport();
+  await page.screenshot({path:info.outputPath('waiting-guest-left.png')});
   const remaining=await matchDetail(request,match.id,host);expect(remaining.status).toBe('waiting_for_players');expect(remaining.players.some((player:any)=>player.user_id===guest.id&&player.active!==false)).toBe(false);
   expect((await listed(request,host)).some((item:any)=>item.id===match.id)).toBe(true);expect((await listed(request,guest)).some((item:any)=>item.id===match.id)).toBe(false);
 });
