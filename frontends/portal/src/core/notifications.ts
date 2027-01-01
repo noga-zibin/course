@@ -38,7 +38,7 @@ export function pendingNotifications(items: InAppNotification[], baseUrl: string
 }
 
 export function notificationIsForChat(item:InAppNotification, roomId:string, baseUrl:string):boolean {
-  if(item.event==='audio'||item.event==='video')return false;
+  if(item.event==='announcement'||item.event==='audio'||item.event==='video')return false;
   const target=notificationTarget(item.url,baseUrl);
   return target?.kind==='chat'&&target.id===roomId;
 }

@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {PortalStore} from '../src/core';
 import type {InAppNotification, Match} from '../src/core/types';
-import {handsTurnToOpponent, notificationIsForMatch, notificationTarget, pendingNotifications} from '../src/core/notifications';
+import {handsTurnToOpponent, notificationIsForChat, notificationIsForMatch, notificationTarget, pendingNotifications} from '../src/core/notifications';
 
 const before: Match = {id:'m',game_id:'bundled-tictactoe',game_version:1,owner_user_id:'alice',status:'ongoing',state:{board:[]},players:[{id:'alice',user_id:'alice',player_index:0,kind:'human'},{id:'bob',user_id:'bob',player_index:1,kind:'human'}],turn_of_player_indices:[0],move_count:0,created_at:'2026-01-01T00:00:00Z'};
 const after: Match = {...before,move_count:1,turn_of_player_indices:[1]};
@@ -236,6 +236,17 @@ test('the inbox keeps only the latest unread update for a match across event typ
   const legacyOld={...event('legacy-old'),match_id:undefined,url:'/portal#match=legacy'};
   const legacyNew={...event('legacy-new'),match_id:undefined,url:'/portal#rematch=legacy',created_at:'2026-01-01T00:02:00Z'};
   assert.deepEqual(pendingNotifications([old,read,legacyOld,latest,legacyNew],'https://local.test').map(item=>item.id),['legacy-new','latest']);
+});
+
+test('an open chat consumes its messages but leaves announcements and calls for the same room visible',()=>{
+  const base='https://local.test',room='c'.repeat(64);
+  const message={...event('message'),event:'text',match_id:undefined,url:'/portal#chat='+room};
+  const announcement={...message,id:'announcement',event:'announcement',body:'Scheduled maintenance'};
+  assert.deepEqual(pendingNotifications([announcement,message],base).map(item=>item.id),['announcement','message']);
+  assert.equal(notificationIsForChat(message,room,base),true);
+  assert.equal(notificationIsForChat(message,'d'.repeat(64),base),false);
+  assert.equal(notificationIsForChat(announcement,room,base),false);
+  for(const kind of ['audio','video'])assert.equal(notificationIsForChat({...message,event:kind},room,base),false);
 });
 
 test('announcements stay separate from match updates even when they link to the same match',()=>{
