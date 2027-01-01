@@ -200,17 +200,19 @@ function play() {
     ${card('Open tables',offers())}</div>
     <div class="stack">${card('Your games',boards())}${card('Club games',available.map(g => line(g.name, g.original+' · version '+g.version+'\n'+g.rules)).join('') || hint('No games selected yet.'))}</div></div>`;
 }
-function pairingStatus(pair) {
+function pairingStatus(pair, cancelled) {
   if (pair.tiebreak) return 'Two draws. '+person(pair.winner)+' advances as the higher seed.';
   if (pair.result==='bye') return person(pair.winner)+' has a bye.';
   if (pair.result==='forfeit') return person(pair.winner)+' won by forfeit.';
   if (pair.winner) return person(pair.winner)+(pair.replay?' won the replay after a draw.':' won.');
   if (pair.result) return pair.result;
+  // Cancellation detaches open boards. Their results never reach the archive.
+  if (cancelled) return pair.replay?'Draw · No replay result at cancellation':'No result at cancellation';
   if (pair.replay) return pair.match?'Draw · Replay in progress':'Draw · Preparing replay';
   return pair.match?'Playing':'Preparing board';
 }
-function pairings(pairs) {
-  return pairs.map(pair=>line(pair.players.map(person).join(' vs '),pairingStatus(pair))).join('');
+function pairings(pairs, cancelled=false) {
+  return pairs.map(pair=>line(pair.players.map(person).join(' vs '),pairingStatus(pair,cancelled))).join('');
 }
 function competition(e, archive=false) {
   const open=e.status==='open', entered=e.entrants.includes(club.member);
@@ -235,7 +237,7 @@ function competition(e, archive=false) {
     actions(controls.join('')) + (open && e.entrants.length ? hint(people(e.entrants)) : '') +
     e.groups.map((g,index)=>`<details open><summary>${e.groups.length>1?'Division '+(index+1)+' · ':''}Round ${g.round}</summary>
       ${g.champion ? '<h3>🏆 '+esc(person(g.champion))+'</h3>':''}
-      ${pairings(g.pairs)}
+      ${pairings(g.pairs,e.status==='cancelled')}
       ${(g.history||[]).filter(r=>r.round<g.round).map(r=>
         `<details><summary>Round ${r.round}</summary>${pairings(r.pairs)}</details>`).join('')}
       ${e.format==='knockout'?'':Object.entries(g.scores).sort(([,a],[,b])=>b.points-a.points || b.wins-a.wins || a.seed-b.seed)
