@@ -1308,7 +1308,7 @@ export class PortalStore {
           await this.refreshProfile();guard();
           if(this.state.profile?.is_verified!==true){this.dailyLoginDays.set(scope,day);return;}
         }
-        const beforeClaim=this.state.profile;
+        const beforeClaim=this.state.profile, revision=this.profileRevision;
         const saved=await this.request('POST','/auth/daily-login');guard();
         if(typeof saved?.id!=='string'||typeof saved.token_balance!=='number'||typeof saved.free_tokens_granted!=='number')throw new Error('Invalid daily login response');
         // A merge on another device can fall between the poll and the claim.
@@ -1316,8 +1316,10 @@ export class PortalStore {
         const current=this.state.profile;
         const wallet=current?.replaced_user_ids?.includes(saved.id) ? current : saved;
         const fields={token_balance:wallet.token_balance,free_tokens_granted:wallet.free_tokens_granted,last_token_grant_day:wallet.last_token_grant_day,is_verified:wallet.is_verified};
-        // Preserve edits confirmed during the claim only for the same identity.
-        const own=current?.id!==saved.id ? wallet : current===beforeClaim ? {...beforeClaim,...saved}
+        // A poll can republish the same snapshot as a fresh object. Keep
+        // confirmed edits even if they restored the pre-claim values.
+        const unchanged=revision===this.profileRevision && equal(current,beforeClaim);
+        const own=current?.id!==saved.id ? wallet : unchanged ? {...beforeClaim,...saved}
           : {...saved,...current,...fields};
         // A startup poll can still be saving the pre-credit balance when
         // the daily claim completes. Retire that read before publishing.

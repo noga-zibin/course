@@ -118,13 +118,14 @@ for(const survivor of ['poll','claim'])test(`daily login keeps the merged identi
   }finally{release();f.restore();}
 });
 
-test('a delayed daily credit preserves an edit confirmed while the claim was in flight',async t=>{
+for(const change of ['unchanged poll','confirmed edit'] as const)test(`a delayed daily credit keeps the latest profile after a concurrent ${change}`,async t=>{
   t.mock.timers.enable({apis:['Date'],now:Date.parse(`${today}T12:00:00Z`)});
   let release!:()=>void,entered!:()=>void;
   const gate=new Promise<void>(resolve=>{release=resolve;});
   const started=new Promise<void>(resolve=>{entered=resolve;});
   const f=fixture([{...account('alice'),last_token_grant_day:today}],async(_id,profile)=>{
-    const granted={...profile,token_balance:20,free_tokens_granted:20,last_token_grant_day:tomorrow};
+    const granted={...profile,display_name:'Remote',picture_url:'/remote.png',
+      token_balance:20,free_tokens_granted:20,last_token_grant_day:tomorrow};
     entered();
     await gate;
     return granted;
@@ -134,12 +135,22 @@ test('a delayed daily credit preserves an edit confirmed while the claim was in 
     t.mock.timers.setTime(Date.parse(`${tomorrow}T12:00:00Z`));
     const refresh=f.store.actions.refresh();
     await started;
-    await f.store.actions.updateProfile({display_name:'Edited'});
+    if(change==='confirmed edit'){
+      await f.store.actions.updateProfile({display_name:'Edited',picture_url:'/edited.png'});
+    }else{
+      // The poll still has the pre-claim snapshot from before the remote edit.
+      const before=f.store.getSnapshot().profile;
+      await f.store.actions.refreshProfile();
+      assert.deepEqual(f.store.getSnapshot().profile,before);
+    }
     release();
     await refresh;
     const saved=await new AccountRepository('https://local.test').read('alice');
+    const picture=change==='confirmed edit'?'/edited.png':'/remote.png';
+    assert.equal(f.store.getSnapshot().account?.picture_url,picture);
     for(const profile of [f.store.getSnapshot().profile,saved.responses['/users/alice']]){
-      assert.equal(profile.display_name,'Edited');
+      assert.equal(profile.display_name,change==='confirmed edit'?'Edited':'Remote');
+      assert.equal(profile.picture_url,picture);
       assert.equal(profile.token_balance,20);
     }
   }finally{release();f.restore();}
