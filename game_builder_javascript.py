@@ -38,16 +38,18 @@ def planner_failure_reason(exc):
 
 
 def _run_worker(payload, seconds, memory_bytes, stack_bytes, *flags):
-    # Drop the service identity before loading QuickJS. No service environment
-    # or game data on the command line.
-    sandbox = {}
+    command = [sys.executable, "-I", "-B", str(Path(__file__).resolve()),
+               str(seconds), str(memory_bytes), str(stack_bytes), *flags]
     if sys.platform == "linux" and os.geteuid() == 0:
-        sandbox = {"user": "nobody", "group": "nogroup", "extra_groups": []}
+        # Popen's user/group options force fork on Linux. gRPC's fork handlers
+        # can start threads that abort before exec. Keep the vfork path available
+        # and drop privileges in a clean executable before starting Python.
+        # Fail closed if the launcher or sandbox account is unavailable.
+        command = ["/usr/bin/setpriv", "--reuid=nobody", "--regid=nogroup",
+                   "--clear-groups", "--no-new-privs", "--", *command]
     process = subprocess.run(
-        [sys.executable, "-I", "-B", str(Path(__file__).resolve()),
-         str(seconds), str(memory_bytes), str(stack_bytes), *flags],
-        input=payload, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=3, check=True,
-        env={}, **sandbox,
+        command, input=payload, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        timeout=3, check=True, env={},
     )
     return json.loads(process.stdout)
 

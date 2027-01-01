@@ -181,6 +181,29 @@ def test_planner_checkpoints_are_json_whitespace_and_ignore_unexpected_output(mo
         assert game_builder_javascript.aborted_planner_phase(failure) == expected
 
 
+@pytest.mark.parametrize("flags", [(), ("--plan",)])
+def test_root_javascript_launch_drops_privileges_after_exec_and_fails_closed(monkeypatch, flags):
+    calls = []
+
+    def missing_launcher(command, **kwargs):
+        calls.append(command)
+        assert not {"user", "group", "extra_groups", "preexec_fn"} & kwargs.keys()
+        assert kwargs["env"] == {} and kwargs["check"] is True
+        assert kwargs["input"] == b"private"
+        raise FileNotFoundError
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(game_builder_javascript.os, "geteuid", lambda: 0, raising=False)
+    monkeypatch.setattr(subprocess, "run", missing_launcher)
+    with pytest.raises(FileNotFoundError):
+        game_builder_javascript._run_worker(b"private", 0.05, 16777216, 262144, *flags)
+    command, = calls
+    assert command[:9] == ["/usr/bin/setpriv", "--reuid=nobody", "--regid=nogroup",
+                           "--clear-groups", "--no-new-privs", "--", sys.executable, "-I", "-B"]
+    assert command[9].endswith("game_builder_javascript.py")
+    assert command[10:] == ["0.05", "16777216", "262144", *flags]
+
+
 def test_planner_does_not_inherit_the_service_environment_on_macos(monkeypatch):
     logic = DeclarativeLogic(spec(PLACING + "\nfunction planUiEvents(){return null;}"))
     clean_environments = []
