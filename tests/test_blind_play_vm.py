@@ -18,13 +18,13 @@ def test_blind_play_limits_the_entire_browser_unit(tmp_path, monkeypatch):
     (tmp_path / "catalog.json").write_text("{}")
     monkeypatch.setattr(sys, "argv", [str(script), str(setup), str(tmp_path / "output"),
                                      "--portal-app", str(tmp_path / "static")])
-    launcher.ROOT = launcher.PYTHON = launcher.DEPOT = tmp_path
-    launcher.RUNTIME_FILES = ()
-    launcher.os = Mock()
+    for name in ("ROOT", "PYTHON", "DEPOT"):
+        monkeypatch.setattr(launcher, name, tmp_path)
+    monkeypatch.setattr(launcher, "RUNTIME_FILES", ())
+    for name in ("os", "pwd", "subprocess"):
+        monkeypatch.setattr(launcher, name, Mock())
     launcher.os.getuid.return_value = 1000
-    launcher.pwd = Mock()
     launcher.pwd.getpwuid.return_value.pw_name = "operator"
-    launcher.subprocess = Mock()
     launcher.subprocess.run.return_value.returncode = 0
 
     assert launcher.main() == 0
