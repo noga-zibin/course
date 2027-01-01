@@ -119,7 +119,9 @@ test('personal agent asks first, opens from Games and closes over the same board
   await expect(concern).toHaveValue('The second suggestion did not explain how it chose the move.');
   const received=page.waitForRequest(request=>request.method()==='POST'&&new URL(request.url()).pathname==='/bug-reports');
   await sendReport.click();
-  await report.getByRole('button',{name:'Allow and send'}).click();
+  // Collect the gallery controls and pixels after the form switches to the receipt.
+  await report.getByRole('button',{name:'Allow and send'}).click()
+    .then(()=>expect(report.getByText('Thanks! Your report was sent.')).toBeVisible());
   const payload=(await received).postDataJSON();
   expect(payload).toMatchObject({
     text:'The second suggestion did not explain how it chose the move.',
@@ -127,7 +129,8 @@ test('personal agent asks first, opens from Games and closes over the same board
     diagnostics:{context:{reportSource:'personal-agent'}},
   });
   expect(JSON.stringify(payload)).not.toMatch(/private-reply-|Try the center\./);
-  await expect(report.getByText('Thanks! Your report was sent.')).toBeVisible();
+  await expect(concern).toHaveCount(0);
+  await expect(report.getByRole('button',{name:'View conversation',exact:true})).toBeInViewport({ratio:1});
   await info.attach('Personal agent report confirmation',{body:await page.screenshot(),contentType:'image/png'});
   await report.getByRole('button',{name:'Close',exact:true}).click();
   await expect(page.getByText('Try the center.',{exact:true})).toBeVisible();
