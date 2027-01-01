@@ -347,7 +347,31 @@ function manage() {
     </div></div>`;
 }
 
-async function refresh({quiet=false, keepPlayDraft=false, background=quiet}={}) {
+// Manage has two independent forms. Keep only local edits so untouched fields
+// (especially membership and publishing) still reflect other organizers' saves.
+function restoreManageDraft(form,saved,focused) {
+  const action=form.dataset.form, current=app.querySelector(`form[data-form="${action}"]`);
+  if (!current) return;
+  const submitted=saved?.action===action ? (saved.profile || saved) : null;
+  for (const field of form.elements) {
+    if (!field.name) continue;
+    const key=field.type==='checkbox' ? 'checked' : 'value';
+    // The server may trim saved text. Only bring back newer typing in that form.
+    let baseline;
+    if (submitted) baseline=submitted[field.name];
+    else if (field.options) baseline=[...field.options].find(o=>o.defaultSelected)?.value;
+    else baseline=key==='checked' ? field.defaultChecked : field.defaultValue;
+    if (field[key]===baseline) continue;
+    const next=current.elements.namedItem(field.name);
+    next[key]=field[key];
+    if (field===focused) {
+      next.focus({preventScroll:true});
+      if (field.selectionStart!=null) next.setSelectionRange(field.selectionStart,field.selectionEnd);
+    }
+  }
+}
+
+async function refresh({quiet=false, keepPlayDraft=false, background=quiet, saved}={}) {
   if (ownerKey) return;
   const current=++sequence, requestedTab=tab;
   const active=await login();
@@ -388,8 +412,10 @@ async function refresh({quiet=false, keepPlayDraft=false, background=quiet}={}) 
     const draft=sameMember ? $('[data-form=chat] input') : null;
     // A Home poll can replace the row before its phone confirmation expires.
     const confirmed=sameMember && app.contains(message) ? message.previousElementSibling : null;
+    const forms=sameMember && tab==='Manage' ? app.querySelectorAll('form[data-form]') : [];
     const focused=document.activeElement;
     app.innerHTML=dashboard();
+    for (const form of forms) restoreManageDraft(form,saved,focused);
     if (draft) {
       $('[data-form=chat] input')?.replaceWith(draft);
       if (focused===draft) draft.focus({preventScroll:true});
@@ -449,7 +475,7 @@ async function update(body) {
   if (returnHome) tab='Home';
   // Declining or closing a table doesn't submit the separate challenge form.
   // Keep its choices, but still surface refresh failures instead of saying Saved.
-  await refresh({keepPlayDraft:body.action==='cancel_table'});
+  await refresh({keepPlayDraft:body.action==='cancel_table',saved:body});
   // A submission near the bottom of Play can leave the new game above the viewport.
   if (returnHome) {
     app.querySelector('nav')?.scrollIntoView({block:'start'});

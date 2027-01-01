@@ -229,6 +229,46 @@ test('a late Members poll failure leaves a newly opened Manage form intact', asy
   assert.match(app.innerHTML, /data-form="profile"/);
 });
 
+test('saving a pinned notice keeps edited settings and refreshes untouched fields', async () => {
+  const {context, data, app} = await playPage();
+  data.role='admin';
+  data.analytics={};
+  app.querySelectorAll=()=>[];
+  vm.runInContext("tab='Manage'", context);
+  await context.refresh();
+  const description={name:'description', defaultValue:'Old rules', value:'New rules'};
+  const profile={dataset:{form:'profile'}, elements:[
+    description,
+    {name:'color', options:[{value:'pine',defaultSelected:true}], value:'blue'},
+    {name:'privacy', options:[{value:'public',defaultSelected:true}], value:'public'},
+    {name:'publish', type:'checkbox', defaultChecked:true, checked:false},
+  ]};
+  const notice={dataset:{form:'notice'}, elements:[{name:'text', defaultValue:'', value:'  Tonight  '}]};
+  const fields={description:{}, color:{}, privacy:{value:'private'}, publish:{checked:true}, text:{value:'Tonight'}};
+  app.querySelectorAll=()=>[profile,notice];
+  app.querySelector=selector=>selector.startsWith('form[') ? {elements:{namedItem:name=>fields[name]}} : true;
+  await context.update({action:'notice', text:'  Tonight  '});
+  assert.equal(fields.description.value,'New rules');
+  assert.equal(fields.color.value,'blue');
+  assert.equal(fields.privacy.value,'private');
+  assert.equal(fields.publish.checked,false);
+  assert.equal(fields.text.value,'Tonight');
+});
+
+test('Manage preserves a draft notice during a settings save and typing during its own save', async () => {
+  const {context, app} = await playPage();
+  const field={name:'text', defaultValue:'Today', value:'Tomorrow'};
+  const form={dataset:{form:'notice'}, elements:[field]};
+  const next={value:'Today', focus() { context.document.activeElement=this; }};
+  app.querySelector=()=>({elements:{namedItem:()=>next}});
+  context.restoreManageDraft(form,{action:'profile',profile:{}},field);
+  assert.equal(next.value,'Tomorrow');
+  assert.equal(context.document.activeElement,next);
+  field.value='';
+  context.restoreManageDraft(form,{action:'notice',text:'Tomorrow'});
+  assert.equal(next.value,'');
+});
+
 test('declining a table refreshes opponents without redirecting a private draft', async () => {
   const {context, data, app, target, size, focus, listeners} = await playPage();
   const draft = app.innerHTML;
