@@ -838,6 +838,75 @@ def test_trusted_revision_tester_can_correct_a_board_path_before_locking_cases(m
     assert runs == [(False, implicit), (True, implicit), (False, explicit), (True, explicit)]
 
 
+@pytest.mark.parametrize("delegated", [False, True])
+def test_revision_reviewer_sees_existing_practice_bindings(delegated):
+    steps = [{"text": "Opening", "move": None}, {"move": {}, "text": "Start"},
+             {"move": {"to": 2}, "text": "Choose"}, {"move": {"to": 3}, "text": "Continue"},
+             {"move": {"to": 4}}, {"move": {"to": 5}, "text": "Finish"}]
+    original = {"declarative_ui": {}, "allowed_player_counts": [2, 3], "walkthrough": {"steps": steps},
+                "interactive_tutorial": {"examples": [5, 1, 2, 3]}}
+    revised = {**original, "walkthrough": {"player_count": 3, "seed": 7, "steps": [
+        steps[1], {"text": "Aside"}, {"move": {"to": 1}, "text": "Choose"},
+        {**steps[3], "text": "Advance"}, steps[4], steps[5]]}}
+
+    def review(instructions, prompt, **options):
+        assert "practice_impact" in instructions
+        data = json.loads(prompt)
+        assert data["comparison"]["original_walkthrough"] == original["walkthrough"]
+        assert data["candidate"]["walkthrough"] == revised["walkthrough"]
+        assert data["comparison"]["practice_impact"] == {
+            "original_examples": [5, 1, 2, 3], "player_count_changed": True, "seed_changed": True,
+            "prior_moves_changed": [5, 3], "move_changed": [2], "caption_changed": [3],
+            "missing_move": [], "missing_caption": [],
+        }
+        return json.dumps({"approved": True, "repair": "none", "findings": [],
+                           "evidence": ["The requested practice changes are consistent."]})
+
+    build = host(review)
+    build.set_revision(original, revised, delegated=delegated)
+    build.review(revised, {}, revision=True)
+    assert build.authorized == team.digest(revised)
+
+
+def test_practice_impact_counts_silent_moves_and_reports_lost_examples():
+    steps = [{"move": {"to": n}, "text": "Play"} for n in range(1, 6)]
+    before = {"walkthrough": {"steps": steps}, "allowed_player_counts": [3, 2],
+              "interactive_tutorial": {"examples": [4, 5]}}
+    after = {"walkthrough": {"player_count": 2, "steps": [
+        {"move": {"to": 0}}, *steps[1:3], {"move": {"to": 4}}]}}
+    impact = team.practice_impact(before, after)
+    assert not impact["player_count_changed"]
+    assert impact["prior_moves_changed"] == [4, 5]
+    assert impact["move_changed"] == []
+    assert impact["missing_caption"] == [4]
+    assert impact["missing_move"] == [5]
+
+
+def test_revision_tracks_fallback_examples_only_for_an_existing_walkthrough_without_a_lesson():
+    steps = [{"move": {"to": n}, "text": "Play"} for n in range(1, 8)]
+    original = {"declarative_ui": {}, "walkthrough": {"steps": [{"text": "Goal"}, *steps]}}
+    revised = {**original, "walkthrough": {"steps": [
+        {"move": s["move"]} if i < 4 else s for i, s in enumerate(steps)]}}
+    build = host(None)
+    build.set_revision(original, revised)
+    impact = build.revision["practice_impact"]
+    assert impact["original_examples"] == [1, 2, 3]
+    assert impact["candidate_fallback_examples"] == [5, 6]
+    assert impact["missing_caption"] == [1, 2, 3]
+
+    single = {**original, "allowed_player_counts": [1, 2]}
+    build.set_revision(single, {**single, "allowed_player_counts": [2]}, delegated=True)
+    assert build.revision["practice_impact"]["player_count_changed"]
+
+    build.set_revision({"declarative_ui": {}}, original)
+    assert "practice_impact" not in build.revision
+    build.set_revision(original, {**original, "declarative_ui": {"v": 2}})
+    assert "practice_impact" not in build.revision
+    lesson = {"examples": []}
+    build.set_revision(dict(original, interactive_tutorial=lesson), dict(revised, interactive_tutorial=lesson))
+    assert "practice_impact" not in build.revision
+
+
 def test_revision_shows_changed_artwork_even_outside_sampled_frames():
     svg = {"media_type": "image/svg+xml", "uri": "data:image/svg+xml;base64,PHN2Zy8+"}
     png = {"media_type": "image/png", "uri": "data:image/png;base64,iVBORw0KGgo="}

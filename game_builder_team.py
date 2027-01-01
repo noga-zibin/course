@@ -205,6 +205,44 @@ def changed_artwork(original, proposed):
     return changes, images
 
 
+def practice_impact(original, proposed):
+    """Compare the one-based move bindings used by the portal's tutorialSession."""
+    def replay(package):
+        walk = package.get("walkthrough") or {}
+        players = walk.get("player_count") or min(package.get("allowed_player_counts", []), default=None)
+        seed = (walk.get("seed", 0), walk.get("vary_seed", False))
+        # Narration does not count. Silent moves still establish the practice position.
+        moves = [(digest(step["move"]), step.get("text")) for step in walk.get("steps", [])
+                 if step.get("move") is not None]
+        return players, seed, moves
+
+    def fallback(moves):
+        return [n for n, (_, text) in enumerate(moves[:6], 1) if text][:3]
+
+    players, seed, before = replay(original)
+    lesson = original.get("interactive_tutorial")
+    examples = fallback(before) if lesson is None else lesson.get("examples")
+    if not before or not examples:
+        return None
+    new_players, new_seed, after = replay(proposed)
+    first_change = next((n for n, (a, b) in enumerate(zip(before, after), 1) if a[0] != b[0]),
+                        min(len(before), len(after)) + 1)
+    shared = [n for n in examples if n <= min(len(before), len(after))]
+    impact = {
+        "original_examples": examples,
+        "player_count_changed": players != new_players,
+        "seed_changed": seed != new_seed,
+        "prior_moves_changed": [n for n in examples if n > first_change],
+        "move_changed": [n for n in shared if before[n - 1][0] != after[n - 1][0]],
+        "caption_changed": [n for n in shared if before[n - 1][1] != after[n - 1][1]],
+        "missing_move": [n for n in examples if n > len(after)],
+        "missing_caption": [n for n in examples if n <= len(after) and not after[n - 1][1]],
+    }
+    if lesson is None:
+        impact["candidate_fallback_examples"] = fallback(after)
+    return impact
+
+
 class BuildTeam:
     def __init__(self, respond, isolation, messages, trace, refresh):
         self.respond = respond
@@ -1034,6 +1072,10 @@ class BuildTeam:
                          "original_instructions": original.get("ui_instructions"),
                          "changed_fields": sorted(k for k in proposed if original.get(k) != proposed[k]),
                          "candidate_hash": digest(proposed)}
+        if {"walkthrough", "allowed_player_counts"}.intersection(self.revision["changed_fields"]):
+            impact = practice_impact(original, proposed)
+            if impact:
+                self.revision["practice_impact"] = impact
         if delegated:
             self.revision["delegated"] = True
             self.revision["rules_contract"] = {
@@ -1105,6 +1147,12 @@ class BuildTeam:
             else:
                 instructions += agent_text("team/limited-change")
             instructions += agent_text("team/inspect-change")
+            if "practice_impact" in self.revision:
+                instructions += ("\nCheck practice_impact against the requested edit. Each existing example "
+                                 "practices the numbered walkthrough move (1-based, skipping narration). "
+                                 "Fallback examples use the first three captioned moves among the first six. "
+                                 "Verify the replayed position, answer and caption still teach the intended lesson. "
+                                 "A deliberate change can be valid.")
 
         clarified = False
         evidence_round = final_decision = None
