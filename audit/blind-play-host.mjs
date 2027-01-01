@@ -11,7 +11,7 @@ import {fileURLToPath, pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 import {isDeepStrictEqual} from 'node:util';
 import {
-  observePage, recheckTerminalObservation, recheckTurnObservation, recheckWalkthroughObservation,
+  observePage, participantName, recheckTerminalObservation, recheckTurnObservation, recheckWalkthroughObservation,
   visibleTurnReady, visibleWalkthroughEnd, waitForComputerStage, waitForScrollLayout,
 } from './blind-play-observation.mjs';
 
@@ -455,7 +455,7 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
   async function probeWaitingSeat(session, participant) {
     // An unresponsive page must not accumulate outstanding readiness probes.
     if (session.waitProbe) return false;
-    const probe = session.page.evaluate(visibleTurnReady, `Player ${participant}`).catch(() => false);
+    const probe = session.page.evaluate(visibleTurnReady, participantName(participant)).catch(() => false);
     session.waitProbe = probe;
     void probe.then(() => { session.waitProbe = undefined; });
     let timer;
@@ -476,7 +476,7 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
     } else {
       const response = await fetch(origin + '/users', {
         method: 'POST', headers: {'content-type': 'application/json'}, redirect: 'error',
-        body: JSON.stringify({display_name: `Player ${participant}`}), signal: AbortSignal.timeout(10_000),
+        body: JSON.stringify({display_name: participantName(participant)}), signal: AbortSignal.timeout(10_000),
       });
       if (!response.ok) fail();
       user = await response.json();
@@ -595,7 +595,7 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
           const walkthroughFinished = captionFinished || Boolean(walkthroughEnd?.lastStep);
           const milestones = {walkthroughFinished, walkthroughEnd, finishedMatch: await settledMatch(page)};
           if (setup.mode === 'multiplayer' && !milestones.finishedMatch && !walkthroughFinished && !walkthroughEnd?.atEnd) {
-            const ready = await page.evaluate(visibleTurnReady, {player: `Player ${participant}`, activeOnly: true});
+            const ready = await page.evaluate(visibleTurnReady, {player: participantName(participant), activeOnly: true});
             milestones.activeTurn = ready ? participant : null;
           }
           return milestones;

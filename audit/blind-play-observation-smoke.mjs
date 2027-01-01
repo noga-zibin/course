@@ -47,7 +47,7 @@ try {
           stage.hidden = false;
           setTimeout(() => {
             stage.innerHTML = '<button aria-label="Preparing turn">Board ready</button>' +
-              '<span data-testid="history-status" aria-label="Current turn · Player 1" style="display:block;height:20px"></span>';
+              '<span data-testid="history-status" aria-label="Current turn · Guest A" style="display:block;height:20px"></span>';
             // The stage and painted text stay fixed while the control changes.
             setTimeout(() => stage.firstChild.setAttribute('aria-label', 'Choose piece'), 180);
           }, 250);
@@ -92,7 +92,7 @@ try {
           document.body.innerHTML = '<span data-testid="history-status">Current turn · Computer 1</span>' +
             '<main data-testid="game-stage" style="height:300px">Opening</main>';
           setTimeout(() => {
-            document.querySelector('span').textContent = 'Current turn · Player 1';
+            document.querySelector('span').textContent = 'Current turn · Guest A';
             document.querySelector('main').innerHTML = '<button>Choose piece</button>';
           }, 420);
         }, 320);

@@ -24,6 +24,12 @@ def require(condition: bool) -> None:
         raise ValueError("Invalid blind match checkpoint")
 
 
+def _participant_name(position: int) -> str:
+    # Mirror participantName in the blind observer, independent of the randomized seat.
+    require(1 <= position <= 10)
+    return "Guest " + "ABCDEFGHIJ"[position - 1]
+
+
 def _read(path: Path) -> bytes:
     require(path.is_file() and not path.is_symlink())
     with path.open("rb") as handle:
@@ -105,7 +111,7 @@ def restore(directory: Path, data_file: Path, binding: dict) -> None:
     # this loopback process only and are never copied out with evidence.
     now = dt.datetime.now(dt.timezone.utc)
     users = tuple(
-        User(id=account, display_name=f"Player {position}", password=secrets.token_urlsafe(24),
+        User(id=account, display_name=_participant_name(position), password=secrets.token_urlsafe(24),
              created_at=now, updated_at=now)
         for position, account in enumerate(saved["accounts"], 1)
     )
@@ -144,7 +150,7 @@ def save(directory: Path, data_file: Path, binding: dict) -> None:
             and len(snapshot.users) == len(accounts)
             and {user.id for user in snapshot.users} == set(accounts)
             and {user.id: user.display_name for user in snapshot.users} ==
-            {account: f"Player {position}" for position, account in enumerate(accounts, 1)}
+            {account: _participant_name(position) for position, account in enumerate(accounts, 1)}
             and all(not user.linked_accounts and not user.email and not user.replaced_by_user_id
                     for user in snapshot.users))
     start = (binding.get("resume") or {}).get("moves", 0)

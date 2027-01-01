@@ -67,6 +67,17 @@ async function turnProbe(ariaLabel) {
   };
 }
 
+test('blind account names stay distinct from randomized board positions', async () => {
+  const {participantName} = await import('../../audit/blind-play-observation.mjs');
+  const names = Array.from({length: 10}, (_, index) => participantName(index + 1));
+  assert.equal(new Set(names).size, 10);
+  assert(names.every(name => !/^Player \d+$/.test(name)));
+  const {check} = await turnProbe('Current turn · Guest B');
+  assert.equal(check(participantName(2)), true);
+  assert.equal(check(participantName(1)), false);
+  assert.equal(check('Player 2'), false);
+});
+
 test('the readiness probe recognizes each simultaneous turn by full player name', async () => {
   const {check} = await turnProbe('Current turn · Player 2, Player 10');
   assert.equal(check('Player 2'), true);
@@ -120,8 +131,8 @@ test('a stable Computer opening waits through the computer turn and the input lo
       if (probe !== visibleTurnReady) return true; // Stable stage bounds.
       const ready = check(arg);
       readiness.push(ready);
-      // The human account is Player 1 even when seated second.
-      setTurn('Current turn · Player 1', readiness.length === 1);
+      // The human account is Guest A even when seated second.
+      setTurn('Current turn · Guest A', readiness.length === 1);
       return ready;
     },
   });

@@ -7,6 +7,14 @@ const previousFrames = new WeakMap();
 const pendingTurnRechecks = new WeakSet();
 const replacedFrame = error => /detached|execution context was destroyed/i.test(error.message);
 
+// Participants join in account order, but the board can assign any seat.
+// Keep these names distinct from the game's positional "Player 1" labels.
+// The disposable checkpoint store restores the same names by account order.
+export function participantName(participant) {
+  if (!Number.isInteger(participant) || participant < 1 || participant > 10) throw new RangeError('Unknown participant');
+  return 'Guest ' + 'ABCDEFGHIJ'[participant - 1];
+}
+
 export function visibleTurnReady(target) {
   const {player, activeOnly} = typeof target === 'string' ? {player: target} : target;
   function visible(node, opacityProperty = true) {
@@ -117,9 +125,9 @@ export async function waitForComputerStage(page) {
       const now = performance.now();
       if (!isDeepStrictEqual(current, previous)) unchangedSince = now;
       // A rematch can hold move zero for 420 ms, then show Preparing turn
-      // during the computer's animation. The host's sole human is Player 1
+      // during the computer's animation. The host's sole human is Guest A
       // even when the Portal randomly assigns them the second seat.
-      else if (now - unchangedSince >= 150 && await page.evaluate(visibleTurnReady, 'Player 1')) return;
+      else if (now - unchangedSince >= 150 && await page.evaluate(visibleTurnReady, participantName(1))) return;
       previous = current;
       await delay(50);
     }
