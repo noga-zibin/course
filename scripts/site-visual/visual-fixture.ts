@@ -251,13 +251,20 @@ async function capture(page:Page,line:number,explicit:boolean){
         el.getAttribute('aria-selected'),el.getAttribute('aria-pressed'),el.getAttribute('aria-disabled'),
         el===document.activeElement].join('/'));
     }
-    // Frame art and tutorial guides ignore taps. Probe each decoration after
+    // Frame art, tutorial guides and token rewards ignore taps. Probe each after
     // recording the controls below it, then restore it before the next probe.
     // Test the painted SVG strokes individually, since the ring center is empty.
-    const decorations=document.querySelectorAll<HTMLElement|SVGGeometryElement>(
+    const decorations=Array.from(document.querySelectorAll<HTMLElement|SVGGeometryElement>(
       '[data-testid^="cosmetic-frame-art-"],[data-testid="store-preview-halo"],'+
       '[data-testid="profile-backdrop-image"],[data-testid="profile-backdrop-image"] + div,'+
-      '[data-testid="tutorial-guide"] :is(circle,line,polygon,path)');
+      '[data-testid="tutorial-guide"] :is(circle,line,polygon,path),'+
+      '[data-testid="token-confetti"] > *'));
+    // Only probe the coin, star and amount inside the badge. The transparent
+    // full-screen reward layer also spans the viewport while the badge fades.
+    for(const amount of document.querySelectorAll<HTMLElement>('[data-testid="token-reward"]')){
+      const badge=amount.parentElement;
+      if(badge)decorations.push(...badge.querySelectorAll<HTMLElement>('*'));
+    }
     for(const el of decorations){
       const image=el.querySelector('img');
       if(image&&(!image.complete||!image.naturalWidth))continue;
