@@ -754,7 +754,16 @@ test('Read rules opens from a catalog summary while the game package is download
   await page.context().route('**/v2/games/carousels/miscellaneous?*',route=>route.fulfill({json:{items:[card],next_cursor:null}}));
   let release!:()=>void;
   const downloading=new Promise<void>(resolve=>{release=resolve;});
+  // The same context handler receives both the initial package and the
+  // fresh practice read. Keep the latter pending through the opening capture.
+  const message='This game is unavailable for practice.';
+  let practice:Promise<void>|undefined;
   await page.context().route(url=>url.pathname==='/games/'+created.id,async route=>{
+    if(practice){
+      await practice;
+      await route.fulfill({status:400,json:{detail:message}});
+      return;
+    }
     await downloading;
     const response=await route.fetch();
     await route.fulfill({response,json:{...await response.json(),tutorial_text:description}});
@@ -795,15 +804,8 @@ test('Read rules opens from a catalog summary while the game package is download
     await soloComputer.click();
     const difficulty=page.getByRole('dialog',{name:'Computer difficulty',exact:true});
     await expect(difficulty.getByRole('button',{name:'Easy',exact:true})).toBeVisible();
-    // Practice requests fresh rules even after the instructions have loaded.
-    // Hold just that read so the selected difficulty and the error are distinct.
-    const message='This game is unavailable for practice.';
     let respond!:()=>void;
-    const pending=new Promise<void>(resolve=>{respond=resolve;});
-    await page.route(url=>url.pathname==='/games/'+created.id,async route=>{
-      await pending;
-      await route.fulfill({status:400,json:{detail:message}});
-    },{times:1});
+    practice=new Promise<void>(resolve=>{respond=resolve;});
     const opening=difficulty.getByRole('status');
     try {
       await difficulty.getByRole('button',{name:'Medium',exact:true}).click()
