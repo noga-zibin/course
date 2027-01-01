@@ -1,4 +1,4 @@
-import {test,expect,type Page} from '@playwright/test';
+import {test,expect,type APIRequestContext,type Page} from '@playwright/test';
 import {createGame,createUser,loginAs,showFully,uniqueName} from './helpers';
 
 // Keep the confirmation in the gallery, then capture the headings and
@@ -155,7 +155,7 @@ test('an organizer can review a club before claiming and stays signed in', async
   expect(claims).toBe(1);
 });
 
-test('a member can find the selected competition and open their long-clock game after an early start',async({page,request},info)=>{
+async function createClubWithPlayer(request:APIRequestContext){
   const owner=await createUser(request,'Club owner');
   const player=await createUser(request,'Club player');
   const game=await createGame(request,uniqueName('Club game'));
@@ -169,10 +169,57 @@ test('a member can find the selected competition and open their long-clock game 
   await post(owner,{slug,name:'Club events',privacy:'public'},'/api/clubs');
   await post(player,{action:'join'});
   await post(owner,{action:'game',game});
+  const read=async(user:typeof owner)=>(await request.get(endpoint,{headers:headers(user)})).json();
+  return {owner,player,game,slug,post,read};
+}
+
+test('Play shows private challenges on refresh without losing a draft',async({page,request})=>{
+  const {owner,player,game,slug,post,read}=await createClubWithPlayer(request);
+  const target=(await read(player)).member;
+  const host=(await read(owner)).member;
+  await page.clock.install();
+  await loginAs(page,player);
+  await page.goto('/clubs/'+slug);
+  await page.getByRole('button',{name:'Play',exact:true}).click();
+  const opponent=page.getByLabel('Opponent',{exact:true});
+  const pace=page.getByLabel('Pace',{exact:true});
+  await pace.selectOption('3600');
+  await opponent.selectOption(host);
+  await opponent.focus();
+  await expect(page.getByText('Your opponent can accept or decline under Open tables.')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Find opponent'})).toBeHidden();
+  await expect(page.getByText('No open tables right now.')).toBeVisible();
+
+  await post(owner,{action:'offer',game,target});
+  await page.clock.fastForward(31000);
+  const decline=page.getByRole('button',{name:'Decline',exact:true});
+  await expect(decline).toBeVisible();
+  await expect(opponent).toBeFocused();
+  await expect(opponent).toHaveValue(host);
+  await expect(pace).toHaveValue('3600');
+  await decline.click();
+  await expect(decline).toBeHidden();
+
+  await opponent.selectOption(host);
+  await page.getByRole('button',{name:'Challenge',exact:true}).click();
+  await expect(page.getByRole('status')).toHaveText('Challenge sent.');
+  await page.getByRole('button',{name:'Play',exact:true}).click();
+  const close=page.getByRole('main').getByRole('button',{name:'Close',exact:true});
+  await expect(close).toBeVisible();
+  const [offer]=(await read(owner)).offers;
+  expect(offer.target).toBe(host);
+  await post(owner,{action:'cancel_table',target:offer.id});
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await expect(close).toBeHidden();
+  await expect(page.getByText('No open tables right now.')).toBeVisible();
+});
+
+test('a member can find the selected competition and open their long-clock game after an early start',async({page,request},info)=>{
+  const {owner,player,game,slug,post,read}=await createClubWithPlayer(request);
   const start=Math.floor(Date.now()/1000)+86400;
   await post(owner,{action:'event',game,start,text:'Cup',format:'knockout',clock:259200});
   await post(owner,{action:'event',game,start,text:'League',format:'league',divisions:4});
-  const data=await (await request.get(endpoint,{headers:headers(owner)})).json();
+  const data=await read(owner);
   const target=data.events.find((event:{name:string})=>event.name==='Cup').id;
   for(const user of [owner,player])await post(user,{action:'register',target});
   await post(owner,{action:'start',target});

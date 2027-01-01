@@ -188,17 +188,18 @@ function home() {
        (admin && club.chat.length ? btn('Clear notes','clear','','quiet') : ''))}
     </div></div>`;
 }
+const findHint='Find pairs you with an open table, preferring similar ratings. If none fits, your table stays open.';
 function play() {
   const opponents = Object.fromEntries(Object.entries(club.members).filter(([i,m])=>i!==club.member && m.role!=='pending').map(([i,m])=>[i,m.name]));
   const available = Object.values(club.games);
   return `<div class="split"><div class="stack">${card('Play a clubmate',available.length ?
     form('offer',select('Game','game',games())+select('Seats','size',Object.fromEntries(available[0].sizes.map(s=>[s,s])))+
       select('Pace','clock',times,86400)+select('Opponent','target',{'':'Any member',...opponents})+
-      hint('Find pairs you with an open table, preferring similar ratings. If none fits, your table stays open.')+
+      hint(findHint)+
       '<div class="actions"><button name="find" value="1">Find opponent</button><button class="quiet">Open table</button></div>', '') :
     hint('An organizer can add games under Manage.'))}
-    ${card('Open tables',offers())}</div>
-    <div class="stack">${card('Your games',boards())}${card('Club games',available.map(g => line(g.name, g.original+' · version '+g.version+'\n'+g.rules)).join('') || hint('No games selected yet.'))}</div></div>`;
+    ${card('Open tables',`<div id="play-offers" aria-live="polite">${offers()}</div>`)}</div>
+    <div class="stack">${card('Your games',`<div id="play-boards">${boards()}</div>`)}${card('Club games',available.map(g => line(g.name, g.original+' · version '+g.version+'\n'+g.rules)).join('') || hint('No games selected yet.'))}</div></div>`;
 }
 function pairingStatus(pair, cancelled) {
   if (pair.tiebreak) return 'Two draws. '+person(pair.winner)+' advances as the higher seed.';
@@ -241,7 +242,7 @@ function competition(e, archive=false) {
       ${(g.history||[]).filter(r=>r.round<g.round).map(r=>
         `<details><summary>Round ${r.round}</summary>${pairings(r.pairs)}</details>`).join('')}
       ${e.format==='knockout'?'':Object.entries(g.scores).sort(([,a],[,b])=>b.points-a.points || b.wins-a.wins || a.seed-b.seed)
-        .map(([id,r],i)=>hint((i+1)+'. '+person(id)+' · '+r.points+' pts')).join('')}</details>`).join(''), 'event-'+e.id);
+        .map(([id,r],i)=>hint((i+1)+'. '+person(id)+' · '+r.points+(r.points===1?' pt':' pts'))).join('')}</details>`).join(''), 'event-'+e.id);
 }
 function focusEvent(id) {
   const eventCard=document.getElementById('event-'+id);
@@ -310,6 +311,13 @@ async function refresh(quiet=false) {
   club=data;
   if (club.member && invite) window.history.replaceState(null,'',location.pathname);
   if (!quiet || changed || !data.member || !app.querySelector('nav')) app.innerHTML=dashboard();
+  else if (tab==='Play') {
+    // Update incoming challenges and turns without resetting the opponent,
+    // pace or focus while someone is filling out the Play form.
+    for (const [list,html] of [[$('#play-offers'),offers()],[$('#play-boards'),boards()]]) {
+      if (list.innerHTML!==html) list.innerHTML=html;
+    }
+  }
 }
 function fail(error) {
   app.innerHTML=card('Unable to open this page',hint(error.message)+actions(btn('Try again','refresh')+'<a href="/clubs">My clubs</a>'));
@@ -335,7 +343,8 @@ async function update(body) {
   // A submission near the bottom of Play can leave the new game above the viewport.
   if (returnHome) app.querySelector('nav')?.scrollIntoView({block:'start'});
   if (['start','register','withdraw'].includes(body.action)) focusEvent(body.target);
-  notify(({start:'Competition started.',find:'Matched or waiting at an open table.',offer:'Table opened.',register:'Registered.',game:'Club game saved.'})[body.action] || 'Saved');
+  notify(({start:'Competition started.',find:'Matched or waiting at an open table.',
+    offer:body.target?'Challenge sent.':'Table opened.',register:'Registered.',game:'Club game saved.'})[body.action] || 'Saved');
 }
 
 function schedule() {
@@ -472,6 +481,7 @@ document.addEventListener('change',event=>{
     const opponent=f.elements.namedItem('target');
     if (size.value!=='2') opponent.value='';
     opponent.disabled=size.value!=='2';
+    f.querySelector('.hint').textContent=opponent.value?'Your opponent can accept or decline under Open tables.':findHint;
     f.querySelector('[name=find]').hidden=!!opponent.value;
     f.querySelector('button.quiet').textContent=opponent.value?'Challenge':'Open table';
   }
@@ -531,11 +541,13 @@ window.addEventListener('storage',event=>{
   if (!event.key || [currentKey,accountsKey].includes(event.key)) refresh(true).catch(fail);
 });
 window.addEventListener('focus',()=>{
-  if (!pending && !modal.open && !app.querySelector('form:focus-within') && !$('[name=text]')?.value)
+  if (!pending && !modal.open && (tab==='Play' || !app.querySelector('form:focus-within')) && !$('[name=text]')?.value)
     refresh(!['Home','Events','Standings'].includes(tab)).catch(fail);
 });
 setInterval(()=>{
-  if (club?.member && !document.hidden && !pending && !modal.open && ['Home','Events'].includes(tab)
-      && !app.querySelector('form:focus-within,details details[open]') && !$('[name=text]')?.value) refresh().catch(()=>{});
+  if (!club?.member || document.hidden || pending || modal.open) return;
+  if (tab==='Play') refresh(true).catch(()=>{});
+  else if (['Home','Events'].includes(tab) && !app.querySelector('form:focus-within,details details[open]')
+      && !$('[name=text]')?.value) refresh().catch(()=>{});
 },30000);
 openClub().catch(fail);
