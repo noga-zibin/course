@@ -33,7 +33,6 @@ class Profile(Fields):
     description: str = Field(default="", max_length=600)
     privacy: Literal["private", "approval", "public"] = "private"
     group: str = Field(default="", max_length=500)
-    meeting: str = Field(default="", max_length=160)
     color: Literal["pine", "blue", "wine", "plum"] = "pine"
     publish: bool = False
 
@@ -78,7 +77,10 @@ def lookup(store, slug):
     require(re.fullmatch(SLUG, slug), "Club not found.", 404)
     row = store.get_analytics("clubs", slug)
     require(row, "Club not found.", 404)
-    return json.loads(row["data"])
+    club = json.loads(row["data"])
+    # Retire the old profile field on the next save without changing the pinned notice.
+    club["profile"].pop("meeting", None)
+    return club
 
 
 def save(store, club):
@@ -160,7 +162,7 @@ def forget_account(store, uid):
             index["entries"][slug]["owner"] = True
             store.put_analytics("club_accounts", successor["uid"], index)
         else:
-            club["profile"].update(privacy="private", publish=False, group="", meeting="", description="")
+            club["profile"].update(privacy="private", publish=False, group="", description="")
             club["secret"] = play.key()
             club["events"].clear()
     remove(club, member)

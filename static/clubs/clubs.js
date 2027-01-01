@@ -80,7 +80,6 @@ function profile(p={}) {
     (!slug ? input('Club address · /clubs/','slug',48,'','required minlength="3" pattern="[a-z0-9][a-z0-9\\-]{1,46}[a-z0-9]" placeholder="brooklyn-board-games"') : '') +
     select('Membership','privacy',privacy,p.privacy) +
     area('Welcome and club rules','description',600,p.description) +
-    input('Meetings · members only','meeting',160,p.meeting) +
     input('WhatsApp, Facebook or other group link · members only','group',500,p.group,'type="url" placeholder="https://"') +
     select('Club color','color',{pine:'Pine',blue:'Ocean',wine:'Burgundy',plum:'Plum'},p.color) +
     `<label class="check"><input type="checkbox" name="publish" ${p.publish?'checked':''}>Publish player names and standings for embedding</label>`;
@@ -148,7 +147,7 @@ function home() {
     ${card('Competitions',club.events.map(e=>line(e.name,e.status==='open' ? when(e.start) : 'In progress',btn('View','tab','Events','quiet'))).join('') || hint('No scheduled competitions.'))}
     </div><div class="stack">
     ${card('Your last 7 days',`<div class="big">${w.played} played · ${w.wins} won</div><p>${w.draws} drawn · ${w.played-w.wins-w.draws} lost</p>`+hint(turns===1?'1 game needs your move.':turns+' games need your move.')+btn('View standings','tab','Standings','quiet'))}
-    ${card('Club details',hint(p.meeting || (members===1?'1 member':members+' members'))+
+    ${card('Club details',hint(members===1?'1 member':members+' members')+
       (p.group ? `<a class="btn quiet" href="${esc(p.group)}" target="_blank" rel="noopener noreferrer">Open group ↗</a>` : ''))}
     ${card('Quick notes',club.chat.map(m=>line(person(m.author),m.text)).join('') +
        form('chat',input('Last 10 notes only','text',200,'','required placeholder="Anyone up for a game?"'),'Post') +

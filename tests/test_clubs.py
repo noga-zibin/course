@@ -40,6 +40,21 @@ def test_club_shell_is_independent(api):
     assert "/static/clubs/" not in api.client.get("/portal").text
 
 
+def test_old_meeting_details_are_removed_without_changing_the_pinned_notice(api):
+    owner, bob, _ = setup_club(api, "public")
+    post(api, bob, "join")
+    post(api, owner, "notice", text="New venue this week")
+    store = api.platform._store
+    club = clubs.lookup(store, "game-night")
+    club["profile"]["meeting"] = "Old venue"
+    clubs.save(store, club)
+
+    data = read(api, bob)
+    assert "meeting" not in data["profile"]
+    post(api, owner, "profile", profile=data["profile"])
+    assert read(api, bob)["notice"] == "New venue this week"
+
+
 def test_private_club_rotation_and_permissions(api):
     owner, bob, game = setup_club(api)
     secret = read(api, owner)["invite"]
