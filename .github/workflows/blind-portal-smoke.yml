@@ -118,12 +118,19 @@ jobs:
           BLIND_PLAY_CI_DIAGNOSTICS: '1'
           BLIND_PLAY_CHECK_NATIVE_TIMING: ${{ steps.archive.outcome == 'skipped' && '1' || '0' }}
         run: node audit/blind-play-resume-smoke.mjs "$RUNNER_TEMP/blind-portal/catalog.json" "$RUNNER_TEMP/blind-portal"
+      - name: Verify archived frames and index the final boards
+        if: steps.archive.outcome == 'skipped'
+        env:
+          BLIND_PLAY_CHECK_LESSON: ${{ inputs.interactive_lesson && '1' || '0' }}
+          BLIND_PLAY_CHECK_RESUME: ${{ inputs.checkpoint_resume && '1' || '0' }}
+        run: node audit/blind-play-capture-report.mjs "$RUNNER_TEMP/blind-portal"
       - uses: actions/upload-artifact@v4
         if: '!cancelled()'
         with:
           name: blind-portal-tictactoe
           path: |
             ${{ runner.temp }}/blind-portal/identity.json
+            ${{ runner.temp }}/blind-portal/capture-report.json
             ${{ runner.temp }}/blind-portal/interactive-lesson/steps.json
             ${{ runner.temp }}/blind-portal/*/events.jsonl
             ${{ runner.temp }}/blind-portal/*/startup.json

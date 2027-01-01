@@ -1,11 +1,63 @@
 // Deterministic real-browser capture boundaries for the trusted observation host.
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
 import {chromium} from 'playwright';
+import {verifyCapturedFrames} from './blind-play-evidence.mjs';
 import {computerDifficultyTargets, liveFinishedPosition, observeSession, perform} from './blind-play-host.mjs';
 import {
   observePage, recheckTerminalObservation, recheckTurnObservation, recheckWalkthroughObservation,
   visibleFrame, visibleTurnReady, visibleWalkthroughEnd,
 } from './blind-play-observation.mjs';
+
+async function checkFrameEvidence(disputed, walkthrough, terminal) {
+  const evidence = await mkdtemp(path.join(tmpdir(), 'blind-play-frames-'));
+  const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+  async function save({screenshot, synchronized, width, height, text, controls}, ordinal, sequence) {
+    const image = `frame-${String(ordinal).padStart(5, '0')}.jpg`;
+    await writeFile(path.join(evidence, image), screenshot, {flag: 'wx', mode: 0o600});
+    return {kind: 'observation', seat: 1, sequence, ordinal, image, digest: digest(screenshot),
+      metadata_synchronized: synchronized, width, height, text, controls};
+  }
+  try {
+    const setup = {kind: 'setup', mode: 'computer', players: 2, seats: 1, allowed: [1]};
+    // A withheld capture and its replacement can have identical pixels.
+    const withheld = {...await save(disputed, 1, 1), delivered: false};
+    const recovered = await save(walkthrough, 2, 1);
+    const lesson = {kind: 'walkthrough_finished', seat: 1, sequence: 1, ordinal: 2, image: recovered.image};
+    const partial = [setup, withheld, recovered, lesson];
+    const firstMilestone = {...lesson, digest: recovered.digest};
+    assert.deepEqual(await verifyCapturedFrames(evidence, partial), {
+      observations: 2, delivered: 1, milestones: [firstMilestone],
+    });
+
+    const tap = {kind: 'gesture', seat: 1, sequence: 2, input: {action: 'tap', x: 195, y: 422}};
+    const match = digest('synthetic-match').slice(0, 20);
+    const result = {kind: 'match_finished', match, mode: 'computer', seats: 2, moves: 9,
+      status: 'over', sequence: 2, seat: 1, operation: 'sync', outcome: 'draw'};
+    const final = await save(terminal, 3, 3);
+    const board = {kind: 'finished_board', match, seat: 1, sequence: 3, ordinal: 3, image: final.image};
+    const verify = (...tail) => verifyCapturedFrames(evidence, [...partial, tap, ...tail]);
+    assert.deepEqual(await verify(result, final, board), {
+      observations: 3, delivered: 2, milestones: [
+        firstMilestone, {...board, digest: final.digest, moves: 9, outcome: 'draw'},
+      ],
+    });
+    for (const change of [{image: recovered.image}, {sequence: 2}, {seat: 2}]) {
+      await assert.rejects(verify(result, final, {...board, ...change}), /capture milestone/);
+    }
+    await assert.rejects(verify(result, {...final, digest: recovered.digest}, board), /checksum mismatch/);
+    await assert.rejects(verify(final, board), /finished match/);
+    await assert.rejects(verifyCapturedFrames(evidence, partial), /Unaccounted capture file/);
+    await assert.rejects(verifyCapturedFrames(evidence, [
+      setup, withheld, {...lesson, ordinal: 1, image: withheld.image}, recovered, tap, result, final, board,
+    ]), /disputed frame replacement/);
+  } finally {
+    await rm(evidence, {recursive: true, force: true});
+  }
+}
 
 const browser = await chromium.launch({args: ['--no-sandbox']});
 try {
@@ -394,6 +446,7 @@ try {
   assert(recoveredWalkthrough.screenshot.equals(originalWalkthroughPixels));
   assert(disputedWalkthrough.screenshot.equals(originalWalkthroughPixels));
   assert.equal(disputedWalkthrough.milestones, null, 'Do not attach the new evidence to the old frame');
+  await checkFrameEvidence(disputedWalkthrough, recoveredWalkthrough, settled);
 
   await walkthrough.getByTestId('walkthrough-text').evaluate(node => { node.hidden = true; });
   assert.deepEqual((await readWalkthrough()).walkthroughEnd, {atEnd: true, complete: false});
