@@ -270,7 +270,9 @@ test('switching accounts keeps an earlier private report and diagnostics out of 
   await page.getByRole('heading',{name:/^Popular Games$/i}).evaluate(node=>node.scrollIntoView({block:'center'}));
   await popular.evaluate(node=>node.scrollIntoView({block:'center'}));
   await expect(popular).toBeInViewport({ratio:1});
-  await bug.click();await input.fill('Alice private match report must stay with Alice.');
+  // Wait for the report to replace the catalog before the gallery records its controls.
+  await bug.click().then(()=>expect(input).toBeVisible());
+  await input.fill('Alice private match report must stay with Alice.');
   const earlierScreenshot=await page.getByRole('img',{name:'Screenshot captured before opening this report'}).getAttribute('src');
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await logoutAndSignIn(page,bob);
@@ -294,7 +296,7 @@ test('switching accounts keeps an earlier private report and diagnostics out of 
   await logoutAndSignIn(page,alice);
   await waitForAccountCatalog(page);
   await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveAccessibleDescription(alice.display_name));
-  await bug.click();await expect(input).toHaveValue('Alice private match report must stay with Alice.');
+  await bug.click().then(()=>expect(input).toHaveValue('Alice private match report must stay with Alice.'));
 });
 
 test('an account change cancels a screenshot captured for the previous account',async({page,request})=>{
@@ -417,11 +419,12 @@ test('a late report success preserves a newer reopened draft',async({page,reques
   await page.getByRole('button',{name:'Allow and send',exact:true}).click();
   await expect.poll(()=>Boolean(respond)).toBe(true);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
-  await bug.click();const nextDraft='Keep this newer unsent draft after the earlier report finishes.';
+  await bug.click().then(()=>expect(input).toBeVisible());
+  const nextDraft='Keep this newer unsent draft after the earlier report finishes.';
   await input.fill(nextDraft);await respond!();await (await finished).finished();
   await expect(input).toHaveValue(nextDraft);
-  await page.getByRole('button',{name:'Close dialog',exact:true}).click();await bug.click();
-  await expect(input).toHaveValue(nextDraft);
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await bug.click().then(()=>expect(input).toHaveValue(nextDraft));
   await page.screenshot({path:info.outputPath('reopened-newer-draft.png')});
   // A successful send still clears its own unchanged draft.
   respond=undefined;await page.getByRole('button',{name:'Send report',exact:true}).click();
@@ -437,9 +440,9 @@ test('fast draft edits survive an account visit and reopening from the header wi
   let sent=0;page.on('request',request=>{if(request.method()==='POST'&&new URL(request.url()).pathname==='/bug-reports')sent++;});
   await stubAccountCatalog(page.context());
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
-  await page.getByRole('button',{name:label,exact:true}).click();
   const input=page.getByRole('textbox',{name:'Bug or feature request'}),draft='Local smoke draft with quick edits and no lost characters.';
-  await expect(input).toBeVisible();await input.click();
+  await page.getByRole('button',{name:label,exact:true}).click().then(()=>expect(input).toBeVisible());
+  await input.click();
   await input.evaluate(node=>{(window as any).__draftInput=node;});
   await input.pressSequentially(draft,{delay:0});await expect(input).toHaveValue(draft);await expect(input).toBeFocused();
   // A surrounding app render must reconcile this same field, not replace it.
@@ -455,7 +458,7 @@ test('fast draft edits survive an account visit and reopening from the header wi
   await deletion.scrollIntoViewIfNeeded();
   await expect(deletion).toBeInViewport({ratio:1});
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
-  await page.getByRole('button',{name:label,exact:true}).click();await expect(input).toHaveValue(draft);
+  await page.getByRole('button',{name:label,exact:true}).click().then(()=>expect(input).toHaveValue(draft));
   await input.click();await input.press('ControlOrMeta+End');await input.pressSequentially(' Still here.',{delay:0});
   await expect(input).toHaveValue(draft+' Still here.');await expect(input).toBeFocused();expect(sent).toBe(0);
   await expect(input).toBeInViewport({ratio:1});
@@ -565,8 +568,7 @@ test('header stays behind browser dialogs and unrelated fullscreen content witho
     await page.evaluate(()=>document.exitFullscreen());
     await page.evaluate(()=>document.getElementById('fullscreen-cover')?.remove());
   }
-  await bug.click();
-  await expect(page.getByRole('textbox',{name:'Bug or feature request'})).toBeVisible();
+  await bug.click().then(()=>expect(page.getByRole('textbox',{name:'Bug or feature request'})).toBeVisible());
 });
 
 test('capture failure still allows a report, and reconnect retries a lost upload with the same evidence',async({page,request,context},info)=>{
