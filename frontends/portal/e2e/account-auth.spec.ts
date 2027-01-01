@@ -306,10 +306,15 @@ test('the public homepage leads to login with language before providers and gues
   await expect(hindi).toBeVisible();
   if((page.viewportSize()?.width ?? Infinity)<600)await expect(hindi).toHaveText('Hindi');
   await expect(login.getByRole('button',{name:/Language: Arabic · /})).toBeVisible();
-  await login.getByRole('button',{name:/Language: Chinese · .*中文/}).click();
+  // The provider replaces its button before React removes the loading indicator.
+  const expectLocalizedGoogle=async(locale:string)=>{
+    await expect(google).toHaveAttribute('data-locale',locale);
+    await expect(login.getByTestId('loading-spinner')).toHaveCount(0);
+  };
+  await login.getByRole('button',{name:/Language: Chinese · .*中文/}).click()
+    .then(()=>expectLocalizedGoogle('zh_CN'));
   await expect(page.locator('html')).toHaveAttribute('lang','zh');
   await expect(google).toHaveCount(1);
-  await expect(google).toHaveAttribute('data-locale','zh_CN');
   await page.screenshot({path:info.outputPath('login-zh_CN.png')});
   // The shorter login initially hides the secondary providers. Retain their
   // translated labels and layout as well as the collapsed landing screen.
@@ -324,16 +329,16 @@ test('the public homepage leads to login with language before providers and gues
   };
   await captureOptions('zh','更多选项',['使用 GitHub 继续','使用 Discord 继续','继续方式: 电子邮件','继续方式: 手机号码']);
   await login.getByTestId('login-language').click();
-  await login.getByRole('button',{name:/Français/}).click();
+  await login.getByRole('button',{name:/Français/}).click()
+    .then(()=>expectLocalizedGoogle('fr'));
   await expect(page.locator('html')).toHaveAttribute('lang','fr');
-  await expect(google).toHaveAttribute('data-locale','fr');
   await page.screenshot({path:info.outputPath('login-fr.png')});
   await captureOptions('fr','Plus d’options',['Continuer avec GitHub','Continuer avec Discord','Continuer avec: E-mail','Continuer avec: Numéro de téléphone']);
   await expect(login).toBeVisible();
   await login.getByTestId('login-language').click();
-  await login.getByRole('button',{name:/English/}).click();
+  await login.getByRole('button',{name:/English/}).click()
+    .then(()=>expectLocalizedGoogle('en'));
   await expect(page.locator('html')).toHaveAttribute('lang','en');
-  await expect(google).toHaveAttribute('data-locale','en');
   await expect(login.getByRole('button',{name:'Continue with GitHub'})).toHaveCount(0);
   await login.getByRole('button',{name:'More options'}).click();
   const methods=login.getByRole('button',{name:/^(Test Google sign-in|Continue with (GitHub|Discord)|Continue with: (Email|Phone number)|Play as guest)$/});

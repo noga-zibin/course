@@ -1,10 +1,22 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {capturePassAndPlaySetup,confirmPassAndPlay,showFully,selectDrawerItem,checkDrawer,createGame,createUser,E2E_ADMIN_HEADERS,loginAs,uniqueName} from './helpers';
-import {test,expect} from '@playwright/test';
+import {test,expect,type Page} from '@playwright/test';
 import {verifiedSignInFixtures,logoutAndSignIn} from './auth-fixtures';
 
 test.beforeEach(async({baseURL})=>{if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Bug reporter tests require a disposable loopback server.');});
 const label='Report a bug or request a feature';
+
+async function openReportConsent(page:Page){
+  const dialog=page.getByRole('dialog',{name:'Report a bug or feature request',exact:true});
+  const allow=dialog.getByRole('button',{name:'Allow and send',exact:true});
+  // The gallery records the click as soon as it resolves. Wait for the
+  // account preference lookup to replace the busy draft with the prompt.
+  await dialog.getByRole('button',{name:'Send report',exact:true}).click()
+    .then(()=>expect(allow).toBeInViewport({ratio:1}));
+  await expect(dialog.getByRole('button',{name:'Cancel',exact:true})).toBeInViewport({ratio:1});
+  await expect(dialog.getByText('This applies across devices. You can change it in Account.',{exact:true})).toBeInViewport({ratio:1});
+  return allow;
+}
 
 const gameFailures = {
   presentation_evaluation: 'throw new Error("https://example.test/private-error-message");',
@@ -251,7 +263,7 @@ test('Portal waits for consent, remembers it and removes queued reports on withd
   await expect(page.getByRole('button',{name:label,exact:true})).toBeVisible();
 });
 
-test('switching accounts keeps an earlier private report and diagnostics out of the new report',async({page,request})=>{
+test('switching accounts keeps an earlier private report and diagnostics out of the new report',async({page,request},info)=>{
   const alice=await createUser(request,uniqueName('Private Alice'));
   const bob=await createUser(request,uniqueName('Private Bob'));
   await verifiedSignInFixtures(page,[alice,bob]);
@@ -284,8 +296,9 @@ test('switching accounts keeps an earlier private report and diagnostics out of 
   expect(await page.getByRole('img',{name:'Screenshot captured before opening this report'}).getAttribute('src')).not.toBe(earlierScreenshot);
   await input.fill('Bob has a different report for his own session.');
   const sent=page.waitForRequest(request=>request.method()==='POST'&&new URL(request.url()).pathname==='/bug-reports');
-  await page.getByRole('button',{name:'Send report',exact:true}).click();
-  await page.getByRole('button',{name:'Allow and send',exact:true}).click()
+  const allow=await openReportConsent(page);
+  await page.screenshot({path:info.outputPath('switched-account-report-consent.png')});
+  await allow.click()
     .then(()=>expect(page.getByText('Thanks! Your report was sent.')).toBeVisible());
   const submitted=await sent,body=submitted.postDataJSON();
   expect(submitted.headers()['x-user-id']).toBe(bob.id);
@@ -369,11 +382,11 @@ test('a rejected capture from a previous account cannot enter the next report di
   await bug.click().then(()=>expect(page.getByRole('button',{name:'Remove screenshot',exact:true})).toBeVisible());
   await page.getByRole('textbox',{name:'Bug or feature request'}).fill('Bob report must exclude the old capture failure.');
   const sent=page.waitForRequest(request=>request.method()==='POST'&&new URL(request.url()).pathname==='/bug-reports');
-  await page.getByRole('button',{name:'Send report',exact:true}).click();
+  const allow=await openReportConsent(page);
   const openReport=page.locator('dialog[data-bug-report-dialog][open]');
   const viewConversation=openReport.getByRole('button',{name:'View conversation',exact:true});
   // The click can return while the disabled draft is still on screen.
-  await page.getByRole('button',{name:'Allow and send',exact:true}).click()
+  await allow.click()
     .then(()=>expect(viewConversation).toBeInViewport({ratio:1}));
   const submitted=await sent;expect(submitted.headers()['x-user-id']).toBe(bob.id);
   expect(JSON.stringify(submitted.postDataJSON().diagnostics)).not.toContain('alice-private-capture-failure-marker');
@@ -416,8 +429,8 @@ test('a late report success preserves a newer reopened draft',async({page,reques
   await bug.click().then(()=>expect(input).toBeVisible());
   await input.fill('The first report is still being sent.');
   const finished=page.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname==='/bug-reports');
-  await page.getByRole('button',{name:'Send report',exact:true}).click();
-  await page.getByRole('button',{name:'Allow and send',exact:true}).click();
+  const allow=await openReportConsent(page);
+  await allow.click();
   await expect.poll(()=>Boolean(respond)).toBe(true);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await bug.click().then(()=>expect(input).toBeVisible());
@@ -516,8 +529,9 @@ test('captures the match and header before opening and sends real screenshot wit
   expect(toolbarColor[1]).toBeGreaterThan(220);
   expect(toolbarColor[2]).toBeGreaterThan(220);
   await page.evaluate(()=>document.getElementById('scroll-screenshot-proof')?.remove());
-  await page.getByRole('textbox',{name:'Bug or feature request'}).fill('The game board needs a clearer turn marker.');await page.getByRole('button',{name:'Send report',exact:true}).click();
-  await page.getByRole('button',{name:'Allow and send',exact:true}).click()
+  await page.getByRole('textbox',{name:'Bug or feature request'}).fill('The game board needs a clearer turn marker.');
+  const allow=await openReportConsent(page);
+  await allow.click()
     .then(()=>expect(page.getByText('Thanks! Your report was sent.')).toBeVisible());
   const submitted=(await capture).postDataJSON();expect(submitted.screenshot).toBe(uri);expect(submitted.diagnostics.context.matchId).toBeTruthy();expect(submitted.diagnostics.pages.some((row:any)=>row.page.matchMenuOpen)).toBe(true);expect(submitted.diagnostics.apiCalls.length).toBeGreaterThan(0);
   const reportLayout=submitted.diagnostics.events.find((row:any)=>row.name==='bug_form_laid_out');
@@ -592,12 +606,7 @@ test('capture failure still allows a report, and reconnect retries a lost upload
     return attempts.length===1?route.abort('internetdisconnected'):route.fulfill({status:201,json:{id:'retried-report',status:'open'}});
   });
   await page.getByRole('textbox',{name:'Bug or feature request'}).fill(text);
-  const allow=dialog.getByRole('button',{name:'Allow and send',exact:true});
-  // Resolve the account's sharing choice before the automatic click checkpoint.
-  await page.getByRole('button',{name:'Send report',exact:true}).click()
-    .then(()=>expect(allow).toBeInViewport({ratio:1}));
-  await expect(dialog.getByRole('button',{name:'Cancel',exact:true})).toBeInViewport({ratio:1});
-  await expect(dialog.getByText('This applies across devices. You can change it in Account.',{exact:true})).toBeInViewport({ratio:1});
+  const allow=await openReportConsent(page);
   await page.screenshot({path:info.outputPath('retry-report-consent.png')});
   // Wait for the receipt before the click checkpoint can record the outgoing form.
   await allow.click().then(()=>expect(dialog.getByText(
