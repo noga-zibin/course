@@ -14,7 +14,7 @@ import {
   type WalkthroughCall, type WalkthroughCurrent, type WalkthroughData,
 } from '../game/walkthrough';
 import {copyText, gameTexts, getDirection, getLocale} from '../platform/i18n';
-import {Button, Card, Copy, Notice, Row, Title, colors} from './components';
+import {Button, Card, Copy, LoadingSpinner, Notice, Row, Title, colors} from './components';
 import {text, useApp} from './context';
 
 /* A guided walkthrough plays the game's declared script on its real board:
@@ -68,6 +68,7 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
   const [revision] = useState(() => scriptRevision(game.version, game.walkthrough ?? data));
   const [current, setCurrent] = useState<WalkthroughCurrent | null>(null);
   const [busy, setBusy] = useState(true);
+  const [skipping, setSkipping] = useState(false);
   const [animating, setAnimating] = useState(false);
   const [paintedMove, setPaintedMove] = useState<number | null>(null);
   const [speed, setSpeed] = useState(1);
@@ -78,6 +79,7 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
   const pending = useRef(Promise.resolve());
   useEffect(() => {
     let alive = true;
+    setSkipping(false);
     loadPosition(key, revision, session.machine.total)
       .then(position => {
         autoplay.current = position.index === 0;
@@ -91,19 +93,23 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
   }, [session, key, revision]);
   const machine = session.machine;
   const players = session.players;
-  const seek = async (index: number) => {
+  const seek = async (index: number, skip = false) => {
     const ticket = ++navigation.current;
     setBusy(true);
+    setSkipping(skip);
     setError('');
     const run = pending.current.then(async () => {
       if (ticket !== navigation.current) return;
-      const frame = await machine.seek(index);
+      // Retain completed snapshots, but stop building the rest of a long
+      // chapter after Exit or a newer navigation request.
+      const frame = await machine.seek(index, () => ticket === navigation.current);
       if (ticket === navigation.current) setCurrent(frame);
     });
     pending.current = run.catch(() => {});
     try { await run; }
     catch (reason) {
-      if (ticket === navigation.current) setError(reason instanceof Error ? reason.message : String(reason));
+      if (ticket !== navigation.current) return;
+      setError(reason instanceof Error ? reason.message : String(reason));
       throw reason;
     } finally { if (ticket === navigation.current) setBusy(false); }
   };
@@ -113,13 +119,25 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
   };
   const skipTo = (index: number) => {
     autoplay.current = false;
-    void seek(index).catch(() => {});
+    void seek(index, index > 0).catch(() => {});
   };
   const range = current && machine.silentRange(current.index);
   const finished = current?.isLast && current.status === 'over';
   // Seeking updates the script index before the renderer reaches that
   // position. In particular, Skip still lets a move already in motion finish.
   const positionReady = current !== null && paintedMove === current.moveCount && !animating;
+  useEffect(() => {
+    if (skipping && !busy && (positionReady || error)) setSkipping(false);
+  }, [skipping, busy, positionReady, error]);
+  // A chapter jump computes every uncached position before updating current.
+  // Use the counter slot through the final paint so the button stays put.
+  const skipProgress = skipping && !error && (busy || !positionReady)
+    ? <View testID="walkthrough-skip-progress" role="status" accessibilityLiveRegion="polite"
+        style={{flexDirection: 'row', alignItems: 'center', gap: 4}}>
+        <LoadingSpinner decorative color={colors.accent}/>
+        <Copy small>{t('ui.state.loading', 'Loading…')}</Copy>
+      </View>
+    : null;
   useEffect(() => {
     if (current && current.moveCount === paintedMove)
       void savePosition(key, revision, {index: current.index, solved: false});
@@ -172,7 +190,7 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
     onLayout={caption ? event => setCaptionHeight(Math.ceil(event.nativeEvent.layout.height)) : undefined}>
     {caption}
   </View>;
-  const position = <Copy small muted testID="walkthrough-position">
+  const position = skipProgress ?? <Copy small muted testID="walkthrough-position">
     {current?.progress && positionReady ? t('ui.walkthrough.step', 'Step {n} of {total}', current.progress) : ''}
   </Copy>;
   const skipAheadIndex = current?.skipAheadIndex;
@@ -180,7 +198,7 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
     ? <WalkthroughRemote key={range.start} {...range} index={current.index}
         moveCount={current.moveCount} paintedMove={paintedMove} totalMoves={current.totalMoves}
         autoplay={autoplay.current} speed={speed} onSpeedChange={setSpeed}
-        skipIndex={machine.nextCaptionIndex(current.index)}
+        skipIndex={machine.nextCaptionIndex(current.index)} skipProgress={skipProgress}
         onSkip={() => skipTo(machine.nextCaptionIndex(current.index))}
         nextLabel={t('ui.walkthrough.next', 'Next →')}
         paint={paint.current} seek={seek}

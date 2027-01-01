@@ -18,7 +18,7 @@ type Props = {
   start: number; end: number; index: number;
   moveCount: number; paintedMove: number | null; totalMoves: number;
   autoplay: boolean; speed: number; onSpeedChange: (speed: number) => void;
-  skipIndex: number; onSkip: () => void; nextLabel: string;
+  skipIndex: number; skipProgress: React.ReactElement | null; onSkip: () => void; nextLabel: string;
   paint: WalkthroughPaint;
   seek: (index: number) => Promise<void>;
   onError: (error: Error) => void;
@@ -72,6 +72,11 @@ export function WalkthroughRemote(props: Props) {
   }, [history]);
   const controls = historyControls(history);
   const canSkip = props.skipIndex > props.index;
+  const skip = () => {
+    userDrove.current = true;
+    history.stopPlayback();
+    props.onSkip();
+  };
   return <View style={{gap: 8}}>
     <Row>
       {historyButtons(controls).map(control =>
@@ -81,10 +86,10 @@ export function WalkthroughRemote(props: Props) {
       )}
       {/* Rapid seeks can advance the script while the board is still animating
           an earlier move. Follow the scene the renderer actually applied. */}
-      <Copy small muted testID="walkthrough-move-progress">
+      {props.skipProgress ?? <Copy small muted testID="walkthrough-move-progress">
         {props.paintedMove != null && props.paintedMove > 0
           ? copyText('Move {v0} of {v1}', {v0: props.paintedMove, v1: props.totalMoves}) : ''}
-      </Copy>
+      </Copy>}
       {/* Wrap the speed choices together when the history row is full. */}
       <Row style={{marginStart: 'auto'}}>
         {WALKTHROUGH_SPEEDS.map(speed =>
@@ -96,13 +101,11 @@ export function WalkthroughRemote(props: Props) {
       </Row>
     </Row>
     {canSkip && <Row>
-      <Button compact secondary testID="walkthrough-skip-explanation"
-        onPress={() => { history.stopPlayback(); props.onSkip(); }}>
+      <Button compact secondary testID="walkthrough-skip-explanation" disabled={!!props.skipProgress} onPress={skip}>
         {copyText('Skip to next explanation')}
       </Button>
       {props.index >= props.end && <View style={{flex: 1}}/>}
-      {props.index >= props.end && <Button compact testID="walkthrough-next"
-        onPress={() => { history.stopPlayback(); props.onSkip(); }}>
+      {props.index >= props.end && <Button compact testID="walkthrough-next" disabled={!!props.skipProgress} onPress={skip}>
         {props.nextLabel}
       </Button>}
     </Row>}

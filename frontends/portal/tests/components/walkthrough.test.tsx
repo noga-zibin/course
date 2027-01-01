@@ -1,8 +1,10 @@
 import React from 'react';
+import {AccessibilityInfo} from 'react-native';
 import {expect, jest, test} from '@jest/globals';
-import {fireEvent, render, screen, within} from '@testing-library/react-native';
+import {act, fireEvent, render, screen, within} from '@testing-library/react-native';
 import type {GameRendererProps} from '../../src/game/GameRenderer';
 import {scriptRevision} from '../../src/game/learningProgress';
+import {executeGame} from '../../src/game/runtime';
 import {getItem} from '../../src/platform/storage';
 import {Context, type AppContext} from '../../src/ui/context';
 import {Tutorial} from '../../src/ui/Tutorial';
@@ -14,7 +16,7 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({top: 0, left: 0, bottom: 0, right: 0}),
 }));
 jest.mock('../../src/game/runtime', () => ({
-  executeGame: async () => ({state: {}, turn: ['walkthrough-player-1']}),
+  executeGame: jest.fn(async () => ({state: {}, turn: ['walkthrough-player-1']})),
 }));
 jest.mock('../../src/game/GameRenderer', () => ({
   GameRenderer: ({message, onScene, frameHeight}: GameRendererProps) => {
@@ -23,6 +25,69 @@ jest.mock('../../src/game/GameRenderer', () => ({
     return React.createElement(require('react-native').View, {testID: 'board', style: {height: frameHeight}});
   },
 }));
+
+jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+
+test.each(['caption', 'playback', 'exit', 'retry', 'rewind'])('uncached walkthrough skip during %s', async scenario => {
+  const data = {steps: [{text: 'Opening'}, {text: 'Watch this sequence'},
+    {move: {cell: 4}}, {move: {cell: 0}}, {move: {cell: 2}}, {text: 'Next explanation'}]};
+  const game = {id: 'tictactoe', version: 1, name: 'Tic-tac-toe', description: '', allowed_player_counts: [2],
+    all_state_public: true, public_rules_state: true, walkthrough: data};
+  const playback = scenario === 'playback' || scenario === 'rewind';
+  jest.mocked(getItem).mockResolvedValueOnce(JSON.stringify({
+    revision: scriptRevision(game.version, data), index: playback ? 2 : 1, solved: false,
+  }));
+  const context = {p: {locale: 'en'}} as unknown as AppContext;
+  const onExit = jest.fn();
+  const page = await render(<Context.Provider value={context}>
+    <Walkthrough game={game} data={data} viewportHeight={700} onExit={onExit}/>
+  </Context.Provider>);
+  const skip = playback ? 'walkthrough-skip-explanation' : 'walkthrough-skip-ahead';
+  expect(await screen.findByTestId(skip)).toBeEnabled();
+
+  let release!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  const rules = jest.mocked(executeGame).mockClear();
+  rules.mockImplementationOnce(async () => {
+    await blocked;
+    if (scenario === 'retry') throw new Error('Move failed');
+    return {state: {}, turn: ['walkthrough-player-1']};
+  });
+  await fireEvent.press(screen.getByTestId(skip));
+  const progress = screen.getByTestId('walkthrough-skip-progress');
+  expect(progress).toHaveProp('accessibilityLiveRegion', 'polite');
+  expect(progress).toHaveTextContent('Loading…');
+  expect(screen.getByTestId(skip)).toBeDisabled();
+  expect(screen.queryByText('Next explanation')).toBeNull();
+  expect(screen.getByTestId('walkthrough-exit')).toBeEnabled();
+  expect(rules).toHaveBeenCalledTimes(1);
+  if (scenario === 'exit') {
+    await fireEvent.press(screen.getByTestId('walkthrough-exit'));
+    expect(onExit).toHaveBeenCalledTimes(1);
+    await page.unmount();
+    await act(async () => { release(); });
+    expect(rules).toHaveBeenCalledTimes(1);
+    return;
+  }
+  if (scenario === 'rewind') await fireEvent.press(screen.getByTestId('history-start'));
+  await act(async () => { release(); });
+  if (scenario === 'rewind') {
+    expect(await screen.findByText('Watch this sequence')).toBeVisible();
+    expect(screen.queryByText('Cancelled')).toBeNull();
+    expect(rules).toHaveBeenCalledTimes(1);
+    // The interrupted skip cached the move already in flight.
+    await fireEvent.press(screen.getByTestId('walkthrough-skip-ahead'));
+  }
+  if (scenario === 'retry') {
+    expect(await screen.findByText('Move failed')).toBeVisible();
+    expect(screen.queryByTestId('walkthrough-skip-progress')).toBeNull();
+    expect(screen.getByTestId(skip)).toBeEnabled();
+    await fireEvent.press(screen.getByTestId(skip));
+  }
+  expect(await screen.findByText('Next explanation')).toBeVisible();
+  expect(screen.queryByTestId('walkthrough-skip-progress')).toBeNull();
+  expect(rules).toHaveBeenCalledTimes(playback ? 2 : scenario === 'retry' ? 4 : 3);
+});
 
 test.each([true, false])('tutorial restores solved progress only when the page order still matches (opening goal %s)', async opening => {
   const moves = [{text: 'Take the center.', move: {cell: 4}}, {text: 'Now defend.'},
