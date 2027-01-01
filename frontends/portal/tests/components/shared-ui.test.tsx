@@ -358,7 +358,7 @@ test('finished tournament notifications include computer seats alongside human o
   for (const [id, names] of [['duel','Computer 2'], ['mixed','Computer 2, Bob']]) {
     const title = 'Game against ' + names;
     const card = screen.getByTestId('notification-' + id);
-    expect(card).toHaveTextContent(title);
+    expect(within(card).getByText(title)).toBeVisible();
     expect(screen.getByRole('button', {name: title + '. You lost Open match'})).toBeVisible();
   }
 });
