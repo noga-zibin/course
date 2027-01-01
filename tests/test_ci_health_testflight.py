@@ -551,3 +551,38 @@ def test_testflight_and_ota_follow_the_daily_build_while_play_remains_manual():
     assert "needs: [ios-smoke, ios-testflight]" in update
     assert "uses: ./.github/workflows/portal-testflight-update.yml" in update
     assert "  workflow_call:" in ota and "github.event_name == 'schedule'" in ota
+
+
+def test_daily_repair_carries_evidence_only_between_attempts_of_one_run(monitor, tmp_path):
+    assert not monitor.daily_handoff(["daily-missing", "100-1", "apk-daily-10-2"], tmp_path)
+    first = monitor.daily_handoff(["daily-10-1"], tmp_path)
+    path = tmp_path / "reports/portal-apps-10-attempt-1.md"
+    assert str(path) in first and "Prior investigation" not in first
+    path.write_text("untrusted contents")
+    second = monitor.daily_handoff(["daily-10-2"], tmp_path)
+    assert str(path) in second and "portal-apps-10-attempt-2.md" in second
+    assert "independently" in second and "untrusted contents" not in second
+    assert str(path) not in monitor.daily_handoff(["daily-11-2"], tmp_path)
+
+
+def test_worker_hook_respects_existing_hooks_and_custom_paths(monitor, tmp_path, monkeypatch):
+    shared = tmp_path / "installed"
+    shared.write_text("#!/bin/sh\nexit 0\n")
+    shared.chmod(0o700)
+    monkeypatch.setitem(monitor.link_pre_push.__globals__, "SHARED_HOOK", shared)
+    checkout = tmp_path / "worker"
+    subprocess.run(["git", "init", "-q", str(checkout)], check=True)
+    hook = checkout / ".git/hooks/pre-push"
+    hook.write_text("existing")
+    monitor.link_pre_push(checkout)
+    assert hook.read_text() == "existing"
+    hook.unlink()
+    with monkeypatch.context() as env:
+        env.setenv("GIT_CONFIG_COUNT", "1")
+        env.setenv("GIT_CONFIG_KEY_0", "core.hooksPath")
+        env.setenv("GIT_CONFIG_VALUE_0", str(tmp_path / "custom"))
+        monitor.link_pre_push(checkout)
+        assert not hook.exists()
+    monitor.link_pre_push(checkout)
+    monitor.link_pre_push(checkout)
+    assert hook.is_symlink() and hook.resolve() == shared

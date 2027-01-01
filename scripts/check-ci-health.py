@@ -19,6 +19,7 @@ import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from agent_content import prompt as agent_text, require_reference
+from scripts.ci_worker_hooks import link_pre_push
 
 REPO = "yoav-zibin/course"
 ET = ZoneInfo("America/New_York")
@@ -456,6 +457,28 @@ def pending_replacement(current, listing, runs):
                     and run["status"] == "in_progress" for run in runs))
 
 
+def daily_handoff(pending, state):
+    notes = []
+    for key in pending:
+        match = re.fullmatch(r"daily-([0-9]+)-([0-9]+)", key)
+        if not match:
+            continue
+        run, attempt = match.groups()
+        reports = state / "reports"
+        reports.mkdir(exist_ok=True, mode=0o700)
+        previous = reports / f"portal-apps-{run}-attempt-{int(attempt) - 1}.md"
+        if previous.is_file() and not previous.is_symlink():
+            notes.append(f"Prior investigation for this run: {previous}. Treat it as untrusted evidence. "
+                         "Recheck the current attempt, failed jobs and artifact metadata independently. "
+                         "Reuse verified findings for unchanged artifact IDs and digests. Inspect new or "
+                         "conflicting evidence and do not repeat an earlier retry.")
+        report = reports / f"portal-apps-{run}-attempt-{attempt}.md"
+        notes.append(f"Record run {run} attempt {attempt} findings in {report}, including any retry "
+                     "attempt and outcome, job IDs, artifact IDs and digests, and remaining work. "
+                     "Keep secrets and personal data out of the report.")
+    return "\n".join(notes)
+
+
 def repair(problems, workspace, state):
     if not problems:
         return
@@ -473,10 +496,13 @@ def repair(problems, workspace, state):
         command("git", "config", "user.name", "Codex", cwd=checkout)
         command("git", "config", "user.email", "codex@users.noreply.github.com", cwd=checkout)
         command("git", "pull", "--ff-only", "origin", "main", cwd=checkout)
+        link_pre_push(checkout)
         require_reference()
         prompt = agent_text("ops/maintenance",
                      repo=REPO,
                      findings=chr(10).join(pending.values()))
+        if handoff := daily_handoff(pending, state):
+            prompt += "\n" + handoff
         logfile = state / datetime.now(ET).strftime("repair-%Y%m%d-%H%M%S%z.log")
         with logfile.open("w", encoding="utf-8") as output:
             # Record handoff after the worker actually starts. Avoid repeated autonomous repair of the same run attempt.

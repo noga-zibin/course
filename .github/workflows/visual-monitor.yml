@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - scripts/check-ci-health.py
+      - scripts/ci_worker_hooks.py
+      - scripts/check-pre-push.py
       - scripts/visual_reviews.py
       - tests/test_visual_reviews.py
       - tests/test_ci_health_testflight.py

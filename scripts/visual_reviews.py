@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 ET = ZoneInfo("America/New_York")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from agent_content import prompt as agent_text, require_reference
+from scripts.ci_worker_hooks import link_pre_push
 
 REPO = "yoav-zibin/course"
 GATE = "ci.yml"  # Preserve the existing queue and historical reviews.
@@ -507,6 +508,7 @@ def reviewer(folder, queue, workflow, workspace):
             git(clone, "pull", "--ff-only", "origin", "main")
             clone.rename(checkout)
 
+    link_pre_push(checkout)
     fields = ("status", "bugs", "fixes", "open", "revision")
     schema = folder / "schema.json"
     atomic(schema, json.dumps({"type": "object", "additionalProperties": False,
