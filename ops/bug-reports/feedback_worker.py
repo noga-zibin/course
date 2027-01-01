@@ -272,7 +272,13 @@ BUILD_PREREQUISITE_TRACKING_INSTRUCTIONS = (
     "Record its revision and rollout check in the investigation. If no revision yet changes "
     "the requested behavior, leave commit empty and use pending while the prerequisite "
     "rollout, Build, publication, or live behavior checks remain. Keep those steps in the "
-    "internal plan and correct any saved commit that points only to the prerequisite."
+    "internal plan and correct any saved commit that points only to the prerequisite. "
+    "If a check uses an intentionally private Build endpoint, public access is never "
+    "a readiness criterion. Do not schedule another public probe of that endpoint. "
+    "Identify the authorized internal workflow that can run the check and what it must "
+    "demonstrate. Use the available handoff when appropriate. If no handoff is available, "
+    "record the specific internal action needed in next_steps. Check the published "
+    "behavior separately through the live website."
 )
 LIVE_RELEASE_EVIDENCE_INSTRUCTIONS = (
     "For release verification, check only the live BuildPlay website. This overrides older "
