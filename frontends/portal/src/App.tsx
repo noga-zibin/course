@@ -54,7 +54,7 @@ import {callbackCode} from './platform/browser-login-protocol';
 import {subscribeAuthHandoff, takeStoredAuthResponse, takeOAuthLinkResult, takeMuseReviewResult, takeTournamentLoginReturn} from './platform/auth-handoff';
 import {takeGoogleRedirect} from './platform/google-redirect';
 import type {InAppNotification,Match} from './core/types';
-import {isSinglePlayerMatch,waitingForRandomOpponents} from './ui/match-kind';
+import {displayedTurnSeats,isSinglePlayerMatch,waitingForRandomOpponents} from './ui/match-kind';
 import {useNotificationDelivery} from './ui/useNotificationDelivery';
 import {NotificationInbox, NotificationBannerItem, NotificationPrompt} from './ui/Notifications';
 import {PortalDrawerItems,ToolbarLinks,TrustedDrawerItems} from './ui/PortalHeader';
@@ -1242,8 +1242,7 @@ export default function App() {
     setFocusedMatch(matchFocused?null:matchKey);
     recordDiagnosticEvent('match_focus',{expanded:!matchFocused});
   },[history.stopPlayback,matchFocused,matchKey]);
-  // During a handoff the board is hidden, so it cannot paint the next turn.
-  const turnSeats=!match?.awaitingHandoff&&paintedTurn?.key===matchKey?paintedTurn.seats:match?.turn_of_player_indices;
+  const turnSeats=displayedTurnSeats(match,p.game,paintedTurn?.key===matchKey?paintedTurn:null);
   // The store can already hold the next human turn while the board is
   // still playing the computer's moves. Hints use the stored position.
   const hintReady=paintedTurn?.key===matchKey&&paintedTurn.move===match?.move_count;

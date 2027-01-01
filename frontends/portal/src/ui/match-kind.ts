@@ -1,4 +1,5 @@
-import type {Match, MatchKind, MatchRow} from '../core/types';
+import type {Game, Match, MatchKind, MatchRow} from '../core/types';
+import {requiresPassAndPlayHandoff} from '../core/public-game-state';
 
 export function matchKind(match: Match): MatchKind {
   if (match.match_kind === 'computer' || match.match_kind === 'pass_and_play' || match.match_kind === 'multiplayer') return match.match_kind;
@@ -8,6 +9,18 @@ export function matchKind(match: Match): MatchKind {
 }
 
 export function isSinglePlayerMatch(match: Match): boolean { return matchKind(match) !== 'multiplayer'; }
+
+export function displayedTurnSeats(
+  match: Match | null, game: Game | null, painted: {move:number; seats:number[] | null} | null,
+) {
+  if (!match || !painted || match.awaitingHandoff) return match?.turn_of_player_indices;
+  // Ready remounts a private board. The last painted scene still belongs to
+  // the outgoing seat until the new renderer delivers its first frame.
+  if (match.localMode === 'pass' && painted.move !== match.move_count &&
+      requiresPassAndPlayHandoff(game ?? undefined)) return match.turn_of_player_indices;
+  // In particular, keep the label in sync with animated computer replies.
+  return painted.seats;
+}
 
 export function supportsRematch(match: Match): boolean {
   return !match.club_match && !match.tournament_id;

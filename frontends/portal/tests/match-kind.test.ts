@@ -1,9 +1,23 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import type {Match} from '../src/core/types';
-import {hasPlatformResignation, isSinglePlayerMatch, isUnmatchedRandomOpening, matchKind, matchSection, multiplayerMatches, singlePlayerMatches, supportsRematch, waitingForRandomOpponents} from '../src/ui/match-kind';
+import {displayedTurnSeats, hasPlatformResignation, isSinglePlayerMatch, isUnmatchedRandomOpening, matchKind, matchSection, multiplayerMatches, singlePlayerMatches, supportsRematch, waitingForRandomOpponents} from '../src/ui/match-kind';
 
 const match = (id: string, fields: Partial<Match> = {}): Match => ({id, game_id:'g', game_version:1, owner_user_id:'alice', status:'ongoing', players:[], turn_of_player_indices:[0], move_count:0, created_at:'2026-11-20T00:00:00Z', ...fields});
+
+test('a private handoff keeps the recipient in the header while the new board loads', () => {
+  const table = match('table', {localMode:'pass', move_count:7, turn_of_player_indices:[1]});
+  const previous = {move:6, seats:[0]};
+  const game = {id:'g', name:'Fixture', version:1, description:'', allowed_player_counts:[2]};
+  assert.deepEqual(displayedTurnSeats({...table, awaitingHandoff:true}, game, previous), [1]);
+  assert.deepEqual(displayedTurnSeats(table, game, previous), [1]);
+  assert.deepEqual(displayedTurnSeats(table, null, previous), [1]);
+  assert.deepEqual(displayedTurnSeats(table, game, {move:7, seats:[0, 1]}), [0, 1]);
+  assert.deepEqual(displayedTurnSeats(table, {...game, all_state_public:true}, previous), [0]);
+  assert.deepEqual(displayedTurnSeats(table, {...game, pass_and_play_handoff:false}, previous), [0]);
+  assert.deepEqual(displayedTurnSeats({...table, localMode:'computer'}, game, previous), [0]);
+  assert.deepEqual(displayedTurnSeats({...table, localMode:undefined, match_kind:'multiplayer'}, game, previous), [0]);
+});
 
 test('explicit match kind controls private controls even without a local runtime snapshot', () => {
   for (const match_kind of ['computer', 'pass_and_play'] as const) assert.equal(isSinglePlayerMatch(match('m', {match_kind})), true);
