@@ -659,6 +659,11 @@ def finish(state, job, delivery=None, *, event="review completed"):
         finish_job(db, job["seq"], delivery, event=event)
 
 
+def requires_revision_effect(row):
+    # A reporter reply reopens the report and resets its phase but keeps the saved fix.
+    return row.get("feedback_state") == "pending_verification" or bool(row.get("commit"))
+
+
 def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, images=(), security_review=False,
                       allow_delegation=False):
     # Match a worker-generated rejection and add fixed guidance without passing job error text through.
@@ -723,7 +728,7 @@ def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, imag
                             security_review=security_review)
     if allow_delegation and not security_review:
         contract = agent.TRUSTED_REPORT
-        if row.get("feedback_state") == "pending_verification":
+        if requires_revision_effect(row):
             contract = agent.TRUSTED_VERIFICATION_REPORT
             prompt += (
                 " Inspect the diff of the revision you propose to track. Set revision_effect "
@@ -1229,7 +1234,7 @@ def trusted_turn(state, config, job, row, evidence, api, policy):
         if result.get("game_id") or result["scope"] == "game_change":
             raise ReviewResultError("Game changes require the isolated handoff")
         verify_authority(result, policy)
-        if row.get("feedback_state") == "pending_verification":
+        if requires_revision_effect(row):
             record_revision_effect(result, result.pop("revision_effect", None))
         verify_publication(repo, result, api)
         return result
