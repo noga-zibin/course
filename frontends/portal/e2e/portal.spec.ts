@@ -1663,7 +1663,8 @@ test('guest identity survives reload, shared navigation stays responsive, and bu
   await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
   await expect(page.getByText('Choose a game to start your first match, or enter an invite code above.',{exact:true})).toBeInViewport({ratio:1});
   await selectDrawerItem(page,'account');
-  const profile=page.getByTestId('account-profile-card');
+  // The profile can paint before the account modal acquires its dialog role.
+  const profile=page.getByRole('dialog',{name:'Account menu',exact:true}).getByTestId('account-profile-card');
   await showFully(profile);
   await expect(profile.getByRole('heading',{name:'Shared guest',exact:true})).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('guest-restored-profile.png')});

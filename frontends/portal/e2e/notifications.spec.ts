@@ -871,8 +871,11 @@ test('dismissing a floating chat alert preserves its badge and opening a new ale
   });
   await page.route('**/users/me/notifications/second/read',route=>route.fulfill({json:{ok:true}}));
   const initial=page.waitForResponse(response=>response.url().includes('/users/me/notifications?'));
-  await page.goto('/portal#matches');
+  // The first notification poll can finish while Matches is still loading.
+  const empty=page.getByText('Choose a game to start your first match, or enter an invite code above.',{exact:true});
+  await page.goto('/portal#matches').then(()=>expect(empty).toBeInViewport({ratio:1}));
   await initial;
+  await page.screenshot({path:info.outputPath('before-first-chat-alert.png')});
   items=[item('first')];
   await expect(page.getByTestId('notification-first')).toBeVisible({timeout:15000});
   await page.screenshot({path:info.outputPath('first-chat-alert.png')});
