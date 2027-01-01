@@ -23,7 +23,7 @@ const input = (title, field, max, value='', attrs='') =>
 const area = (title, field, max, value='') =>
   `<label>${title}<textarea name="${field}" maxlength="${max}">${esc(value)}</textarea></label>`;
 const form = (action, fields, label) => `<form data-form="${action}">${fields}${label ? `<button>${label}</button>` : ""}</form>`;
-const card = (title, content) => `<section class="card"><h2>${esc(title)}</h2>${content}</section>`;
+const card = (title, content, id='') => `<section class="card"${id ? ` id="${esc(id)}" tabindex="-1"` : ''}><h2>${esc(title)}</h2>${content}</section>`;
 const line = (title, subtitle, actions='') =>
   `<div class="line row"><div><b>${esc(title)}</b><p class="hint">${esc(subtitle)}</p></div><span class="actions">${actions}</span></div>`;
 const actions = buttons => `<div class="actions">${buttons}</div>`;
@@ -151,11 +151,16 @@ function dashboard() {
     `<button data-action="tab" data-id="${name}" ${tab===name ? 'aria-current="page"' : ''}>${name}</button>`).join('') +
     '</nav>' + views[tab]();
 }
+function boardLink(t) {
+  return `<a class="btn ${t.turn?'':'quiet'}" target="_blank" rel="noopener" href="/portal#match=${esc(t.id)}">Open game ↗</a>`;
+}
 function boards() {
-  return [...club.tables].sort((a,b)=>Number(b.turn)-Number(a.turn)).map(t =>
-    line(t.game.name + ' · ' + people(t.players.filter(i=>i!==club.member)),
+  return [...club.tables].sort((a,b)=>Number(b.turn)-Number(a.turn)).map(t => {
+    const event=club.events.find(e=>e.id===t.event);
+    return line((event ? event.name+' · ' : '') + t.game.name + ' · ' + people(t.players.filter(i=>i!==club.member)),
       (t.turn ? 'Your turn' : 'Waiting') + ' · ' + (t.deadline ? 'Move due '+when(t.deadline) : 'No clock'),
-      `<a class="btn ${t.turn?'':'quiet'}" target="_blank" rel="noopener" href="/portal#match=${esc(t.id)}">Open game ↗</a>`)).join('') ||
+      boardLink(t));
+  }).join('') ||
     hint('No games underway. Open a table or join a competition.');
 }
 function offers() {
@@ -173,7 +178,7 @@ function home() {
     ${club.notice ? '<div class="note">'+esc(club.notice)+'</div>' : ''}
     ${card('Your games',boards()+actions(btn('Find a game','tab','Play')+btn('Refresh','refresh','','quiet')))}
     ${card('Open tables',offers())}
-    ${card('Competitions',club.events.map(e=>line(e.name,e.status==='open' ? when(e.start) : 'In progress',btn('View','tab','Events','quiet'))).join('') || hint('No scheduled competitions.'))}
+    ${card('Competitions',club.events.map(e=>line(e.name,e.status==='open' ? 'Starts '+when(e.start) : 'In progress',btn('View','view_event',e.id,'quiet'))).join('') || hint('No scheduled competitions.'))}
     </div><div class="stack">
     ${card('Your last 7 days',`<div class="big">${w.played} played · ${w.wins} won</div><p>${w.draws} drawn · ${w.played-w.wins-w.draws} lost</p>`+hint(turns===1?'1 game needs your move.':turns+' games need your move.')+btn('View standings','tab','Standings','quiet'))}
     ${card('Club details',hint(members===1?'1 member':members+' members')+
@@ -203,26 +208,40 @@ function pairings(pairs) {
 function competition(e, archive=false) {
   const open=e.status==='open', entered=e.entrants.includes(club.member);
   const controls = [];
+  const table=club.tables.find(t=>t.event===e.id);
+  if (table) controls.push(boardLink(table));
   if (open) {
     if (entered || e.entrants.length<32) controls.push(btn(entered?'Withdraw':'Register',entered?'withdraw':'register',e.id));
-    if (director) controls.push(btn('Start now','start',e.id,'quiet'),btn('Cancel event','cancel',e.id,'danger'));
+    if (director && e.entrants.length>=2) controls.push(btn('Start now','start',e.id,'quiet'));
+    if (director) controls.push(btn('Cancel event','cancel',e.id,'danger'));
   }
   if (!archive && director && !open) controls.push(btn('End event','cancel',e.id,'danger'));
   if (!archive && director && e.repeat!=='once') controls.push(btn('Stop repeating','stop_repeat',e.id,'quiet'));
-  return card(e.name, `<span class="badge">${archive ? esc(e.status) : open ? 'Registration open' : 'In progress'}</span>
-    <p>${esc(e.game.name)} · v${e.game.version} · ${formats[e.format]} · ${times[e.clock]}<br>${when(e.start)} · ${esc(e.repeat)} · ${e.entrants.length}/32 players</p>` +
-    (open ? hint(people(e.entrants)) : '') + actions(controls.join('')) +
+  const divisions=open ? e.divisions : e.groups.length;
+  const league=e.format==='league' && divisions>1 ? ' · '+(open?'Up to ':'')+divisions+' divisions' : '';
+  const status=archive ? e.status : open ? (entered?'Registered':e.entrants.length===32?'Full':'Registration open') :
+    table?.turn ? 'Your turn' : 'In progress';
+  const date=open ? 'Starts '+when(e.start)+' · ' : archive ? 'Ended '+when(e.ended)+' · ' : '';
+  const repeat=e.repeat==='once' || archive ? '' : 'Repeats '+e.repeat+' · ';
+  return card(e.name, `<span class="badge">${esc(status)}</span>
+    <p>${esc(e.game.name)} · v${e.game.version} · ${formats[e.format]}${league} · ${times[e.clock]}<br>${date}${esc(repeat)}${e.entrants.length}${open?'/32':''} ${!open && e.entrants.length===1?'player':'players'}</p>` +
+    actions(controls.join('')) + (open && e.entrants.length ? hint(people(e.entrants)) : '') +
     e.groups.map((g,index)=>`<details open><summary>${e.groups.length>1?'Division '+(index+1)+' · ':''}Round ${g.round}</summary>
       ${g.champion ? '<h3>🏆 '+esc(person(g.champion))+'</h3>':''}
       ${pairings(g.pairs)}
       ${(g.history||[]).filter(r=>r.round<g.round).map(r=>
         `<details><summary>Round ${r.round}</summary>${pairings(r.pairs)}</details>`).join('')}
       ${e.format==='knockout'?'':Object.entries(g.scores).sort(([,a],[,b])=>b.points-a.points || b.wins-a.wins || a.seed-b.seed)
-        .map(([id,r],i)=>hint((i+1)+'. '+person(id)+' · '+r.points+' pts')).join('')}</details>`).join(''));
+        .map(([id,r],i)=>hint((i+1)+'. '+person(id)+' · '+r.points+' pts')).join('')}</details>`).join(''), 'event-'+e.id);
+}
+function focusEvent(id) {
+  const eventCard=document.getElementById('event-'+id);
+  eventCard?.focus({preventScroll:true});
+  eventCard?.scrollIntoView({block:'start'});
 }
 function events() {
   return `<div class="stack">${director?actions(btn('Schedule competition','schedule')):''}
-    ${hint('Free entry. Two players per board. Open your games from Home. A new round starts when all games in the group finish.')}
+    ${hint('Free entry. Two players per board. A new round starts when all games in the group finish. Completed events are under Standings.')}
     ${club.events.map(e=>competition(e)).join('') || card('Events',hint('No upcoming events yet.'))}
     ${card('Scoring',hint('Win 3 points, draw 1, loss 0. Ties use wins, then starting seed. Seeding follows club Elo, then sign-up order. A knockout draw is replayed with seats reversed. A second draw advances the higher seed. Leagues group players by rating.'))}
     </div>`;
@@ -301,12 +320,13 @@ async function update(body) {
   modal.close();
   if (body.action==='leave') {location.assign('/clubs');return;}
   if (body.action==='join') window.history.replaceState(null,'',location.pathname);
-  const returnHome = ['accept','offer','find','start'].includes(body.action);
+  const returnHome = ['accept','offer','find'].includes(body.action);
   if (returnHome) tab='Home';
   await refresh();
   // A submission near the bottom of Play can leave the new game above the viewport.
   if (returnHome) app.querySelector('nav')?.scrollIntoView({block:'start'});
-  notify(({find:'Matched or waiting at an open table.',offer:'Table opened.',register:'Registered.',game:'Club game saved.'})[body.action] || 'Saved');
+  if (['start','register','withdraw'].includes(body.action)) focusEvent(body.target);
+  notify(({start:'Competition started.',find:'Matched or waiting at an open table.',offer:'Table opened.',register:'Registered.',game:'Club game saved.'})[body.action] || 'Saved');
 }
 
 function schedule() {
@@ -372,6 +392,12 @@ document.addEventListener('click',event=>{
       return acceptClub();
     }
     if (action==='tab') {tab=id;app.innerHTML=dashboard();return;}
+    if (action==='view_event') {
+      tab='Events';
+      app.innerHTML=dashboard();
+      focusEvent(id);
+      return;
+    }
     if (action==='refresh') return openClub();
     if (action==='create') return dialog('Create a club',account ? form('create',profile(),'Create club') : guest());
     if (action==='invite') return invitation();

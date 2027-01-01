@@ -4,7 +4,10 @@ import {copyText} from '../platform/i18n';
 
 function clockText(milliseconds:number) {
   const seconds=Math.max(0,Math.ceil(milliseconds/1000));
-  return `${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`;
+  const hours=Math.floor(seconds/3600);
+  const minutes=Math.floor(seconds/60)%60;
+  const prefix=hours ? `${hours}:${String(minutes).padStart(2,'0')}` : String(minutes);
+  return `${prefix}:${String(seconds%60).padStart(2,'0')}`;
 }
 
 export function TurnClock({deadline,serverTime,compact=false,bankMs}: {

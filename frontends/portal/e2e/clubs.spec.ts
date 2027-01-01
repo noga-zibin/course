@@ -1,5 +1,5 @@
 import {test,expect,type Page} from '@playwright/test';
-import {createGame,createUser,showFully,uniqueName} from './helpers';
+import {createGame,createUser,loginAs,showFully,uniqueName} from './helpers';
 
 // Keep the confirmation in the gallery, then capture the headings and
 // controls beneath it after the club page dismisses it on its own.
@@ -153,4 +153,52 @@ test('an organizer can review a club before claiming and stays signed in', async
   await expect(manage).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('club-organizer-reloaded.png')});
   expect(claims).toBe(1);
+});
+
+test('a member can find the selected competition and open their long-clock game after an early start',async({page,request})=>{
+  const owner=await createUser(request,'Club owner');
+  const player=await createUser(request,'Club player');
+  const game=await createGame(request,uniqueName('Club game'));
+  const slug='events-'+crypto.randomUUID();
+  const endpoint='/api/clubs/'+slug;
+  const headers=(user:typeof owner)=>({'X-User-Id':user.id,'X-User-Password':user.password});
+  const post=async(user:typeof owner,data:object,path=endpoint)=>{
+    const response=await request.post(path,{headers:headers(user),data});
+    expect(response.ok(),await response.text()).toBeTruthy();
+  };
+  await post(owner,{slug,name:'Club events',privacy:'public'},'/api/clubs');
+  await post(player,{action:'join'});
+  await post(owner,{action:'game',game});
+  const start=Math.floor(Date.now()/1000)+86400;
+  await post(owner,{action:'event',game,start,text:'Cup',format:'knockout',clock:259200});
+  await post(owner,{action:'event',game,start,text:'League',format:'league',divisions:4});
+  const data=await (await request.get(endpoint,{headers:headers(owner)})).json();
+  const target=data.events.find((event:{name:string})=>event.name==='Cup').id;
+  for(const user of [owner,player])await post(user,{action:'register',target});
+  await post(owner,{action:'start',target});
+
+  await loginAs(page,player);
+  await page.goto('/clubs/'+slug);
+  const board=page.getByRole('link',{name:/Open game/});
+  await expect(board).toHaveAttribute('href',/^\/portal#match=/);
+  const href=await board.getAttribute('href');
+  const view=(name:string)=>page.locator('.line').filter({has:page.getByText(name,{exact:true})})
+    .getByRole('button',{name:'View',exact:true});
+  await view('League').click();
+  const league=page.locator('section.card').filter({has:page.getByRole('heading',{name:'League'})});
+  await expect(league).toBeFocused();
+  await expect(league).toContainText('Up to 4 divisions');
+  await expect(league.getByRole('button',{name:'Register'})).toBeInViewport();
+  await expect(league.getByRole('link')).toHaveCount(0);
+  await page.getByRole('button',{name:'Home',exact:true}).click();
+  await view('Cup').click();
+  const cup=page.locator('section.card').filter({has:page.getByRole('heading',{name:'Cup'})});
+  await expect(cup).toBeFocused();
+  await expect(cup).not.toContainText('Starts');
+  await expect(cup).not.toContainText('/32');
+  await expect(cup.getByRole('link',{name:/Open game/})).toHaveAttribute('href',href!);
+  await page.goto(href!);
+  const clock=page.getByTestId('match-turn-clock');
+  await expect(clock).toHaveText(/^7[12]:[0-5]\d:[0-5]\d$/);
+  await expect(clock).toBeInViewport({ratio:1});
 });
