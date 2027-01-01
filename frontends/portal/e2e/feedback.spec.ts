@@ -11,11 +11,18 @@ test('feedback conversation can be reopened from its notification',async({baseUR
   await selectDrawerItem(page,'build');
   await page.getByRole('textbox',{name:'What game do you want to make?'}).fill('Please make the status easier to read.');
   const sent=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/bug-reports');
-  await page.getByRole('button',{name:'Start conversation',exact:true}).click();
+  // The account lookup can delay the consent dialog until after the click.
+  const consent=page.getByRole('dialog',{name:'Share with OpenAI?',exact:true});
+  const allow=consent.getByRole('button',{name:'Allow and send',exact:true});
+  await page.getByRole('button',{name:'Start conversation',exact:true}).click().then(()=>allow.waitFor());
+  await expect(consent.getByRole('button',{name:'Cancel',exact:true})).toBeInViewport({ratio:1});
+  await expect(allow).toBeInViewport({ratio:1});
+  await expect(allow).toBeEnabled();
+  await page.screenshot({path:info.outputPath('feedback-share-consent.png')});
   // Keep the click checkpoint on the conversation, past the loading screen.
   const reply=page.getByRole('textbox',{name:'Reply',exact:true});
   const firstMessage=page.getByText('Please make the status easier to read.',{exact:true});
-  await page.getByRole('button',{name:'Allow and send',exact:true}).click().then(async()=>{
+  await allow.click().then(async()=>{
     await firstMessage.waitFor();
     await expect(reply).toBeEditable();
   });
