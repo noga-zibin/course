@@ -273,7 +273,9 @@ test('a group chat notification opens over its latest ongoing match',async({page
   await stubAccountCatalog(page.context());
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await selectDrawerItem(page,'notifications');
-  const chatNotice=page.getByTestId('notification-'+active.id);
+  // The notice can paint before the web modal exposes its dialog role.
+  const inbox=page.getByRole('dialog',{name:'Notifications',exact:true});
+  const chatNotice=inbox.getByTestId('notification-'+active.id);
   await expect(chatNotice.getByText('Open conversation',{exact:true})).toBeVisible();
   await expect(chatNotice).toHaveAccessibleName(/Open conversation$/);
   const bar=page.getByTestId('chat-bar');
