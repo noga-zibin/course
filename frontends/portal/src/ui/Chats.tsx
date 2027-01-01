@@ -22,7 +22,7 @@ import {PlayerMatchActivity, usePlayerInteractions} from './PlayerInteractions';
 import {usePlayerProfiles} from './usePlayerProfiles';
 import type {PublicAppearance} from '../core/types';
 import {friendInviteUrl} from '../core/links';
-import {notificationTarget} from '../core/notifications';
+import {notificationIsForChat} from '../core/notifications';
 import {latestGroupMatchId,ongoingGroupMatch} from '../core/group-match';
 import React,{useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {AppState,Dimensions,Image,Linking,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View,type ViewStyle,useWindowDimensions} from 'react-native';
@@ -315,7 +315,7 @@ function PinnedGroupMatch({room,latestCard,readable,navigation}:{
 }
 
 function Thread({onPreview,onPageBack,matchReactionId,shared,removeShared,revealSharedDraft,endedCalls,room,me,scope,readable,onCall,openInvite,back,onPeople,pickGame,muted,setMuted,rename,draft,setDraft,fill,menu,matchNavigation}:ShareProps & {onPreview:(item:Item)=>void;fill:boolean;muted:boolean;setMuted:(muted:boolean)=>Promise<void>;rename:(title:string,expectedTitle:string)=>Promise<void>;draft:string;setDraft:React.Dispatch<React.SetStateAction<string>>;readable:boolean;pickGame:number;room:Room;me:string;scope:string;onCall:(v:Call)=>void;openInvite:(code:string)=>Promise<void>;back:()=>void;onPageBack?:()=>boolean;onPeople:()=>void;menu?:ChatMenu;matchNavigation?:MatchChatNavigation}){
-  const {p,run,openMatch,notify,callGame,openPlayerUrl,openAgent}=useApp();
+  const {p,run,openMatch,notify,callGame,openPlayerUrl,openAgent,setReadableChatRoom}=useApp();
   const interactions=usePlayerInteractions();
   const waitingForCallPlayer=callGame?.room===room.id&&!callGame.ready;
   const path='/messenger/rooms/'+room.id, feed=useFeed(path,scope);
@@ -483,11 +483,14 @@ function Thread({onPreview,onPageBack,matchReactionId,shared,removeShared,reveal
   const [outgoing,setOutgoing]=useState<Item[]>([]);
   const bubbles=useRef(new Map<string,React.ComponentRef<typeof View>>());
   const seen=useRef(new Set<string>());
-  const roomNotification=useCallback((item:InAppNotification)=>{
-    if(item.event==='audio'||item.event==='video')return false;
-    const target=notificationTarget(item.url,p.baseUrl);
-    return target?.kind==='chat'&&target.id===room.id;
-  },[p.baseUrl,room.id]);
+  // Report the mounted thread, including match chat. A requested room may still be loading.
+  useLayoutEffect(()=>{
+    if(!readable||!setReadableChatRoom)return;
+    setReadableChatRoom(room.id);
+    return ()=>setReadableChatRoom('');
+  },[readable,room.id,setReadableChatRoom]);
+  const roomNotification=useCallback((item:InAppNotification)=>
+    notificationIsForChat(item,room.id,p.baseUrl),[p.baseUrl,room.id]);
   useReadNotifications(p,readable?roomNotification:null);
   useEffect(()=>{
     let live=true,timer:ReturnType<typeof setTimeout>;

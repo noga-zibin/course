@@ -45,7 +45,7 @@ import {useAutomaticPrompt} from './ui/AutomaticReports';
 import {portalBugReports,reportScope} from './core/bug-report-outbox';
 import {ErrorBoundary} from './ui/ErrorBoundary';
 import {readLocalUiTest} from './platform/legacy';
-import {chatReceipt,NotificationHistory,notificationIsForMatch,notificationTarget} from './core/notifications';
+import {chatReceipt,NotificationHistory,notificationIsForChat,notificationIsForMatch,notificationTarget} from './core/notifications';
 import {latestGroupMatchId,ongoingGroupMatch} from './core/group-match';
 import {useReadNotifications} from './ui/useReadNotifications';
 import {playerLink,gamePath,matchInvitePath,communityMatchPath,tournamentPath,inAppDestination,type CommunityLink,type PublicPage,type TournamentLink} from './core/links';
@@ -136,6 +136,7 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
   const [endedCalls,setEndedCalls]=useState<{scope:string;ids:ReadonlySet<string>}|null>(null);
   const [agent,setAgent]=useState<{scope:string;discovery:boolean;room?:string}|null>(null);
   const [activeRoom,setActiveRoom]=useState('');
+  const [readableChatRoom,setReadableChatRoom]=useState('');
   const chatScope=JSON.stringify([p.baseUrl,p.account?.id]);
   const [chatDrafts,setChatDrafts]=useState<{scope:string;rooms:Record<string,string>}>();
   useEffect(()=>{
@@ -559,10 +560,11 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
   const bracketDestinationId=destinationVisible&&!visibleMatch?tournamentId:undefined;
   const notificationAtDestination=useCallback((item:InAppNotification)=>{
     if(visitedMatchNotification(item))return true;
+    if(readableChatRoom&&notificationIsForChat(item,readableChatRoom,p.baseUrl))return true;
     if(!bracketDestinationId||!(item.tournament_starts_at||item.match_id)||item.event==='announcement')return false;
     const target=notificationTarget(item.url,p.baseUrl);
     return target?.kind==='tournament'&&target.edition===bracketDestinationId;
-  },[visitedMatchNotification,bracketDestinationId,p.baseUrl]);
+  },[visitedMatchNotification,readableChatRoom,bracketDestinationId,p.baseUrl]);
   useReadNotifications(p,matchDestinationId?visitedMatchNotification:null);
   const openNotification = async (item: InAppNotification) => {
     const scope=notificationScope.current;
@@ -859,7 +861,7 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
     onAccount={()=>{setPublicPage(null);setAccount(true);}}/>:null;
   const accountVisible=loginRequired?p.ready:!!account||!!p.pendingLink;
   const AccountDialog=(accountVisible||account!==null)?(require('./ui/AccountDialog') as typeof import('./ui/AccountDialog')).AccountDialog:null;
-  const context:AppContext={p,openPuzzle:path=>void receiveLink(new URL(path,routeBase).href),
+  const context:AppContext={p,setReadableChatRoom,openPuzzle:path=>void receiveLink(new URL(path,routeBase).href),
     openTournament:(code,tier,edition)=>void receiveLink(new URL(tournamentPath(code,edition,tier),routeBase).href),
     openAgent:p.personalAgent&&p.account&&!p.selectedMatch?.tournament_id?room=>setAgent({scope:chatScope,discovery:false,room}):undefined,openPlayerUrl,notificationDelivery,notify:setNotice,notifyStatus,run,openAccount:()=>openHeaderDialog('account'),navigate,openGame,openMatch,showSelectedMatch,scrollContentTo:y=>content.current?.scrollTo({x:0,y:Math.max(0,y),animated:false})};
   const loginDialogs=<>

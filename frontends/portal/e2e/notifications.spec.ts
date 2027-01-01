@@ -314,8 +314,12 @@ test('a group chat notification opens over its latest ongoing match',async({page
   await expect(pinned).toHaveCount(0,{timeout:15_000});
   const after=notification('Good game!');
   await page.goto(after.url).then(async()=>{
-    await expect(conversation).toBeVisible();
+    // A same-document chat link can finish before the next inbox poll.
+    // Check that the open thread consumes this notice before capturing it.
+    await expect.poll(()=>notifications.some(item=>item.id===after.id),{timeout:15_000}).toBe(false);
     await expect(transcript.getByText('Good game!',{exact:true})).toBeVisible();
+    await expect(conversation).toBeVisible();
+    await expect(page.getByTestId('foreground-notification')).toHaveCount(0);
     await expect(page.getByTestId('game-stage')).toHaveCount(0);
     await expect(pinned).toHaveCount(0);
     await expect(page).toHaveURL(new RegExp('#chat='+room.id+'$'));
@@ -1002,6 +1006,24 @@ test('opening feedback and chat clears only notifications for the loaded destina
   await page.goto('/portal#chat='+room);
   const bar=page.getByTestId('chat-bar');
   await expect(bar.getByRole('button',{name:'Visited chat',exact:true})).toBeVisible();
+  await expect.poll(()=>items.map(entry=>entry.id)).toEqual(['Other chat','Call']);
+  // Keep the acknowledgement in flight so a duplicate banner cannot disappear
+  // before the assertion. Other conversations and calls must stay unread.
+  let release!:()=>void;
+  const pending=new Promise<void>(resolve=>{release=resolve;});
+  await page.route('**/users/me/notifications/incoming/dismiss',async route=>{
+    await pending;
+    await route.fallback();
+  });
+  const dismiss=page.waitForRequest('**/users/me/notifications/incoming/dismiss',{timeout:15_000});
+  items.unshift(item('incoming','text','/portal#chat='+room));
+  try {
+    await dismiss;
+    // Let the foreground effect paint while the server still reports the item unread.
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    await expect(page.getByTestId('foreground-notification')).toHaveCount(0);
+  } finally {release();}
+  await expect.poll(()=>items.map(entry=>entry.id)).toEqual(['Other chat','Call']);
   await page.getByRole('button',{name:'Menu',exact:true}).click();
   await expect(page.getByTestId('header-notifications')).toContainText('Unread notifications: 2');
   expect(items.map(entry=>entry.id)).toEqual(['Other chat','Call']);

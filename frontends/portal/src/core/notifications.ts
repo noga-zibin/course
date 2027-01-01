@@ -37,6 +37,12 @@ export function pendingNotifications(items: InAppNotification[], baseUrl: string
   return [...byMatch.values()];
 }
 
+export function notificationIsForChat(item:InAppNotification, roomId:string, baseUrl:string):boolean {
+  if(item.event==='audio'||item.event==='video')return false;
+  const target=notificationTarget(item.url,baseUrl);
+  return target?.kind==='chat'&&target.id===roomId;
+}
+
 export function notificationIsForMatch(item:InAppNotification, matchId:string, inviteCode:string|null|undefined, baseUrl:string):boolean {
   if(item.event==='announcement')return false;
   if(item.match_id)return item.match_id===matchId;
