@@ -2,8 +2,8 @@ import {CLOCK,VERSION} from './refresh-versions';
 // Share one clock across PortalApi instances for each server and transport.
 // Only combine adjacent reads with identical account and attribution headers.
 type Options = Omit<RequestInit, 'headers' | 'signal'> & {headers: Record<string, string>; signal: AbortSignal};
-export type RequestPriority = boolean | {foreground: boolean};
-const isForeground = (priority: RequestPriority) => typeof priority === 'boolean' ? priority : priority.foreground;
+export type RequestPriority = boolean | {foreground: boolean} | 'catalog';
+const isForeground = (priority: RequestPriority) => typeof priority === 'object' ? priority.foreground : priority === true;
 type Pending = {
   path: string; options: Options; single: boolean; priority: RequestPriority;
   resolve: (response: Response) => void; reject: (error: unknown) => void;
@@ -145,19 +145,24 @@ class RequestClock {
     });
     // An offline download can become necessary for a board while it is queued.
     const foreground = this.pending.findIndex(item => isForeground(item.priority));
-    const [first] = this.pending.splice(foreground === -1 ? 0 : foreground, 1);
+    // The first catalog rows can share a send ahead of background refreshes.
+    // Keep gameplay first and batch only adjacent reads at the chosen position.
+    const start = foreground !== -1 ? foreground : Math.max(0, this.pending.findIndex(item => item.priority === 'catalog'));
+    const first = this.pending[start];
     if (!first) return;
     const group = [first];
     if (foreground === -1 && eligible(first)) {
       let length = first.path.length;
       const headers = groupHeaders(first);
-      while (group.length < 10 && this.pending.length) {
-        const item = this.pending[0];
+      while (group.length < 10 && start + group.length < this.pending.length) {
+        const item = this.pending[start + group.length];
+        if (first.priority === 'catalog' && item.priority !== 'catalog') break;
         length += item.path.length;
         if (length > 1800 || !eligible(item) || groupHeaders(item) !== headers) break;
-        group.push(this.pending.shift()!);
+        group.push(item);
       }
     }
+    this.pending.splice(start, group.length);
     // Preparing a batch and starting the transport can take measurable time.
     // Start the gap after fetch has been called, without waiting for a reply.
     // A synchronous enqueue from the transport must respect that gap too.

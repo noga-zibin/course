@@ -13,6 +13,7 @@ import {playerLink} from './links';
 import type {CountryCode} from './phone-login';
 import {loadPhoneLogin} from '../platform/portalSiteLoader';
 import {waitForWebStartupPaint} from '../platform/startup-paint';
+import {clientPlatform} from '../platform/client-platform';
 import {bulkTargets, deleteMatchesBulk, type BulkTarget} from '../ui/match-bulk-delete';
 import {matchKind,matchRow,matchSection,waitingForRandomOpponents} from '../ui/match-kind';
 import type {InviteShareChannel} from './invite-sharing';
@@ -539,7 +540,14 @@ export class PortalStore {
       if (!isOnline() || Date.now() < this.retryAfter) throw new OfflineReadError('Offline');
       let result;
       try {
-        result=await this.api.request('GET',path,undefined,this.state.account,undefined,linkOpen,retryTimeout?8000:undefined);
+        // On a cold web sign-in, profile, push and daily reads can otherwise
+        // take several paced sends before the first playable rows even start.
+        const firstCatalog = clientPlatform === 'web' && this.state.account && !this.state.selectedGameId &&
+          !this.state.matchLinkLoading && !this.state.catalogRowsReady && !this.state.gameCategories.length &&
+          !this.state.popularGames.length && (path === categoryManifestPath ||
+            /^\/v2\/users\/me\/(?:saved|recent)-games\?limit=\d+$/.test(path));
+        result=await this.api.request('GET',path,undefined,this.state.account,undefined,linkOpen,retryTimeout?8000:undefined,
+          firstCatalog ? 'catalog' : false);
       } catch(error) {
         guard();
         // Only replay opts in. A timed-out read can be retried within the

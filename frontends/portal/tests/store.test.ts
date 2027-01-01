@@ -8,7 +8,7 @@ import { AccountRepository } from '../src/core/repository';
 import { redactedArchive } from '../src/core/redaction';
 import { setLocale, localizeGame, gameTexts, getDirection, t } from '../src/platform/i18n';
 import { AccountScopeChangedError, visibleErrorMessage } from '../src/core/account-scope';
-import { ApiError } from '../src/core/api';
+import { ApiError, PortalApi } from '../src/core/api';
 import { REACTION_COOLDOWN_MS } from '../src/core/reactions';
 import { matchOutcome } from '../src/core/results';
 import { singlePlayerSnapshot } from '../src/core/single-player';
@@ -374,6 +374,34 @@ test('a failed device write cannot roll back the current login methods on refres
     response = () => new Response(null,{status:503});
     await store.actions.retryLoginMethods();
     assert.equal(store.getSnapshot().authConfig.google_client_id,'fresh');
+  } finally { restore(); }
+});
+
+test('only the first signed-in catalog pages get startup priority', async t => {
+  const saved = browserStorage();
+  saved['game-platform.accounts.v1'] = JSON.stringify([{id:'alice', password:'fixture', display_name:'Alice'}]);
+  saved['game-platform.current-account.v1'] = 'alice';
+  const promoted: string[] = [];
+  const request = PortalApi.prototype.request;
+  t.mock.method(PortalApi.prototype, 'request', function(this: PortalApi, ...args: Parameters<PortalApi['request']>) {
+    if (args[7] === 'catalog') promoted.push(args[1]);
+    return request.apply(this, args);
+  });
+  const restore = mockedFetch(url => {
+    if (url.pathname === '/storage/capabilities') return {pagination:true, game_carousels:true, catalog_carousels:true};
+    if (url.pathname === '/v2/games/carousels') return [{id:'board', title:'Board games'}];
+    if (url.pathname.startsWith('/v2/')) return {items:[], next_cursor:null};
+  });
+  try {
+    const store = new PortalStore(testRuntime());
+    await store.bootstrap('https://local.test');
+    assert.deepEqual(promoted.sort(), [
+      '/v2/games/carousels', '/v2/users/me/recent-games?limit=10', '/v2/users/me/saved-games?limit=50',
+    ]);
+    promoted.length = 0;
+    await store.actions.prefetchGamesCarousel('category-board');
+    await store.refresh();
+    assert.deepEqual(promoted, []);
   } finally { restore(); }
 });
 

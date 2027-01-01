@@ -83,6 +83,38 @@ for (const promote of [false, true]) test(`a board package gets the next paced s
   assert.deepEqual(await Promise.all((await pending).map(response => response.json())), [3, 1, 2, 3]);
 });
 
+test('cold catalog reads share the next send after gameplay, ahead of background work', async t => {
+  t.mock.timers.enable({apis: ['Date', 'setTimeout']});
+  t.mock.method(performance, 'now', () => Date.now());
+  const base = 'https://catalog.test';
+  const sends: string[][] = [];
+  const fetcher: typeof fetch = async input => {
+    const url = new URL(String(input));
+    const batch = url.searchParams.get('requests');
+    const paths: string[] = batch ? JSON.parse(batch) : [url.pathname];
+    sends.push(paths);
+    return Response.json(batch ? paths.map(body => ({status:200, body})) : url.pathname);
+  };
+  enablePacing(fetcher, base);
+  const read = (path: string, priority: RequestPriority = false) => pacedFetch(fetcher, base, path, {
+    method: 'GET', headers: {}, signal: new AbortController().signal,
+  }, priority);
+  const rows = ['/v2/games/carousels', '/v2/users/me/saved-games?limit=50', '/v2/users/me/recent-games?limit=10'];
+  const pending = Promise.all([
+    read('/daily-puzzles/today'), read('/push/config'), ...rows.map(path => read(path, 'catalog')),
+    read('/users/me'), read('/games/sample/versions/1', true),
+  ]);
+  t.mock.timers.tick(100);
+  assert.deepEqual(sends, [['/daily-puzzles/today'], ['/games/sample/versions/1']]);
+  t.mock.timers.tick(100);
+  assert.deepEqual(sends[2], rows);
+  t.mock.timers.tick(100);
+  t.mock.timers.tick(100);
+  assert.deepEqual(sends.slice(3), [['/push/config'], ['/users/me']]);
+  assert.deepEqual(await Promise.all((await pending).map(response => response.json())),
+    ['/daily-puzzles/today', '/push/config', ...rows, '/users/me', '/games/sample/versions/1']);
+});
+
 test('without pacing, only a refused read gets one retry', async t => {
   t.mock.timers.enable({apis:['setTimeout']});
   let attempts=0;
