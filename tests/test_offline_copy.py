@@ -1,3 +1,4 @@
+from email.message import Message
 import gzip
 import hashlib
 import importlib.util
@@ -19,12 +20,12 @@ def test_snapshot_download_survives_gateway_outage_and_still_checks_pin(tmp_path
     assert spec is not None and spec.loader is not None
     restore = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(restore)
-    restore.ROOT = tmp_path
+    monkeypatch.setattr(restore, "ROOT", tmp_path)
     snapshot = b"verified snapshot"
-    restore.DIGEST = hashlib.sha256(snapshot).hexdigest()
+    monkeypatch.setattr(restore, "DIGEST", hashlib.sha256(snapshot).hexdigest())
     response = MagicMock()
     response.__enter__.return_value.read.return_value = snapshot
-    outage = HTTPError(restore.URL, 502, "Bad Gateway", {}, None)
+    outage = HTTPError(restore.URL, 502, "Bad Gateway", Message(), None)
     download = Mock(side_effect=[outage] * 5 + [response])
     sleep = Mock()
     monkeypatch.setattr(restore.urllib.request, "urlopen", download)
