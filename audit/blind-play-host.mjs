@@ -303,6 +303,43 @@ async function drag(page, touch, from, to) {
   }
 }
 
+// Private examiner metadata only. The Portal runs all automatic opening
+// turns before its first save. A move count alone cannot distinguish them
+// from a human move. Never copy a board, move payload or account ID here.
+export function computerOpening(match, owner, seats) {
+  const save = match.single_player_state;
+  if (!save || !owner || match.owner_user_id !== owner || !Array.isArray(match.players) ||
+      match.players.length !== seats || match.cloud_revision !== 1 || match.match_kind !== 'computer' ||
+      match.status !== 'ongoing' || !['easy', 'medium', 'hard'].includes(save.computer_difficulty) ||
+      ['id', 'game_id', 'game_version', 'match_kind', 'status', 'move_count', 'owner_user_id']
+        .some(key => save[key] !== match[key]) ||
+      !Array.isArray(save.moves) || save.moves.length > 200 || save.moves.length !== match.move_count ||
+      !Array.isArray(save.players) || save.players.length !== match.players.length) return null;
+
+  const human = save.players.findIndex(player => player?.kind === 'human');
+  if (human < 0 || !save.players.every((player, index) => {
+    const seat = match.players[index];
+    return player?.player_index === index && seat?.player_index === index &&
+      player.kind === (index === human ? 'human' : 'computer') && seat.kind === player.kind &&
+      (index !== human || (player.user_id === match.owner_user_id && seat.user_id === player.user_id));
+  })) return null;
+
+  const actors = [];
+  let turn = save.initialTurn;
+  for (const move of save.moves) {
+    // Mirror Portal practiceComputers, including its 200-move ceiling.
+    if (!Array.isArray(turn) || !turn.every(index => bounded(index, 0, seats - 1)) ||
+        move?.move_number !== actors.length + 1 ||
+        !bounded(move.player_index, 0, save.players.length - 1) ||
+        turn.find(index => index !== human) !== move.player_index) return null;
+    actors.push(move.player_index);
+    turn = move.next_turn_player_indices;
+  }
+  if (![turn, save.turn_of_player_indices, match.turn_of_player_indices]
+    .every(indices => isDeepStrictEqual(indices, [human]))) return null;
+  return {difficulty: save.computer_difficulty, human_index: human, computer_indices: actors};
+}
+
 export function computerDifficultyTargets({synchronized, text, controls}) {
   if (!synchronized || !/^Computer\s+difficulty$/m.test(text)) return [];
   const labels = ['Easy', 'Medium', 'Hard'];
@@ -440,7 +477,7 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
       /^\/(?:matches(?:\/single-player-sync|\/[^/]+\/(?:moves|join))?|invites\/[^/]+\/accept)$/.test(url.pathname);
   }
 
-  function watchMatchResponse(response, participant) {
+  function watchMatchResponse(response, participant, owner) {
     const url = new URL(response.url());
     if (!isMatchPost(response.request(), url) || !response.ok()) return;
     const observed = native && process.hrtime.bigint();
@@ -498,6 +535,8 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
         match: matchHash, mode: match.match_kind, seats: match.players.length,
         moves: match.move_count, status: match.status, sequence: actionNumber, seat: participant, operation,
         ...timing,
+        ...(requestStarts && !prior && operation === 'sync' && setup.mode === 'computer'
+          ? {computer_opening: computerOpening(match, owner, setup.players)} : {}),
         ...(finished && typeof match.outcome?.kind === 'string' ? {outcome: match.outcome.kind} : {}),
       });
       if (finished && typeof match.outcome?.kind === 'string') verifiedFinishes.add(match.id);
@@ -649,7 +688,7 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
     });
     page.on('response', resp => {
       if (participant === 1) captureStartupRequest(resp.request(), resp.status());
-      watchMatchResponse(resp, participant);
+      watchMatchResponse(resp, participant, user.id);
     });
     page.on('requestfailed', request => {
       if (participant === 1) captureStartupRequest(request, 'failed');

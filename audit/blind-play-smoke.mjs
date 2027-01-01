@@ -55,7 +55,8 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, lesson
     : mobile && mode === 'computer' ? 'mobile-computer' : mode;
   const settings = path.join(output, `${name}.json`);
   const evidence = path.join(output, name);
-  const checkRequests = name === 'multiplayer' && process.env.BLIND_PLAY_CHECK_REQUEST_EVIDENCE === '1';
+  const checkRequests = (name === 'multiplayer' || mode === 'computer') &&
+    process.env.BLIND_PLAY_CHECK_REQUEST_EVIDENCE === '1';
   const commands = [];
   const participants = rosterCatalog && !archived ? [1, 2, 3, 4] : mode === 'multiplayer' && !rosterCatalog ? [1, 2] : [1];
   await writeFile(settings, JSON.stringify({
@@ -395,7 +396,23 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, lesson
     const updates = events.filter(event => ['match_update', 'match_finished'].includes(event.kind));
     if (checkRequests) {
       assert.equal(events[0].native_request_evidence, true);
-      for (const operation of ['create', 'join', 'move']) assert(updates.some(event => event.operation === operation));
+      if (mode === 'computer') {
+        const matches = [...new Set(updates.map(event => event.match))];
+        assert.equal(matches.length, 2);
+        for (const [i, match] of matches.entries()) {
+          const [first, ...rest] = updates.filter(event => event.match === match);
+          assert.equal(first.operation, 'sync');
+          const opening = first.computer_opening;
+          assert.equal(opening?.difficulty, i === 0 ? 'medium' : 'easy');
+          assert([0, 1].includes(opening.human_index));
+          assert.deepEqual(opening.computer_indices, Array(first.moves).fill(1 - opening.human_index));
+          assert.deepEqual(Object.keys(opening).sort(), ['computer_indices', 'difficulty', 'human_index']);
+          assert(rest.every(event => !Object.hasOwn(event, 'computer_opening')));
+        }
+      } else {
+        for (const operation of ['create', 'join', 'move']) assert(updates.some(event => event.operation === operation));
+        assert(updates.every(event => !Object.hasOwn(event, 'computer_opening')));
+      }
       for (const {request_start: start, response_observed: response, sequence} of updates) {
         assert(start && response && start.sequence > 0 && start.sequence <= sequence);
         assert.equal(response.sequence, sequence);
@@ -425,6 +442,31 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, lesson
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   await testStationaryMobileScroll();
+  // Archived hosts predate this private receipt. Exercise a longer automatic
+  // prefix separately from the live two-seat Tic-tac-toe fixture.
+  if (process.env.BLIND_PLAY_CHECK_REQUEST_EVIDENCE === '1') {
+    const {computerOpening} = await import('./blind-play-host.mjs');
+    const players = ['computer', 'human', 'computer'].map((kind, player_index) => ({
+      kind, player_index, user_id: kind === 'human' ? 'owner' : null,
+    }));
+    const actors = [2, 0, 2, 2, 0, 0];
+    const moves = actors.map((player_index, i) => ({move_number: i + 1, player_index,
+      next_turn_player_indices: [actors[i + 1] ?? 1], new_state: {private: true}}));
+    const match = {id: 'local', owner_user_id: 'owner', game_id: 'fixture', game_version: 1,
+      match_kind: 'computer', status: 'ongoing', players, turn_of_player_indices: [1], move_count: moves.length};
+    const save = {...match, initialTurn: [2], computer_difficulty: 'medium', moves};
+    const response = {...match, cloud_revision: 1, single_player_state: save};
+    const receipt = data => computerOpening(data, 'owner', 3);
+    assert.equal(computerOpening(response, 'other', 3), null);
+    assert.equal(computerOpening(response, 'owner', 4), null);
+    assert.deepEqual(receipt(response), {difficulty: 'medium', human_index: 1, computer_indices: actors});
+    assert.equal(receipt({...response, cloud_revision: 2}), null);
+    for (const changed of [{moves: moves.slice(1)}, {initialTurn: [0]}, {initialTurn: [0, 2]},
+      {turn_of_player_indices: [0]},
+      {moves: [{...moves[0], player_index: 1}, ...moves.slice(1)], initialTurn: [1]}]) {
+      assert.equal(receipt({...response, single_player_state: {...save, ...changed}}), null);
+    }
+  }
 
   const [boardFixture] = JSON.parse(await readFile(catalog, 'utf8'));
   if (process.env.BLIND_PLAY_CHECK_LESSON === '1') {
