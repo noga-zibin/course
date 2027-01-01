@@ -6,6 +6,10 @@ on:
         description: Check resuming an interrupted blind Tic-tac-toe match
         type: boolean
         default: false
+      interactive_lesson:
+        description: Check tutorial feedback and retry on a Portal with interactive lessons
+        type: boolean
+        default: false
       host_ci_run_id:
         description: Optional successful main CI run for the observer. Supply both run IDs or neither.
         type: string
@@ -99,6 +103,7 @@ jobs:
       - env:
           BLIND_PLAY_CI_DIAGNOSTICS: '1'
           BLIND_PLAY_ARCHIVED_PORTAL: ${{ steps.archive.outcome == 'success' && '1' || '0' }}
+          BLIND_PLAY_CHECK_LESSON: ${{ inputs.interactive_lesson && '1' || '0' }}
         run: node audit/blind-play-smoke.mjs "$RUNNER_TEMP/blind-portal/catalog.json" "$RUNNER_TEMP/blind-portal"
       - name: Check interrupted blind match resume
         if: ${{ inputs.checkpoint_resume }}
@@ -111,6 +116,7 @@ jobs:
           name: blind-portal-tictactoe
           path: |
             ${{ runner.temp }}/blind-portal/identity.json
+            ${{ runner.temp }}/blind-portal/interactive-lesson/steps.json
             ${{ runner.temp }}/blind-portal/*/events.jsonl
             ${{ runner.temp }}/blind-portal/*/startup.json
             ${{ runner.temp }}/blind-portal/*/startup.jpg

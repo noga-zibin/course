@@ -50,13 +50,13 @@ async function testStationaryMobileScroll() {
   }
 }
 
-async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, waitForTurn = false} = {}) {
-  const name = rosterCatalog ? 'mobile-scroll-roster' : scrollOnly ? 'mobile-scroll'
+async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, lessonCatalog, waitForTurn = false} = {}) {
+  const name = lessonCatalog ? 'interactive-lesson' : rosterCatalog ? 'mobile-scroll-roster' : scrollOnly ? 'mobile-scroll'
     : mobile && mode === 'computer' ? 'mobile-computer' : mode;
   const settings = path.join(output, `${name}.json`);
   const evidence = path.join(output, name);
   await writeFile(settings, JSON.stringify({
-    catalog: path.resolve(rosterCatalog ?? catalog), mode, players: rosterCatalog ? 4 : 2, width: mobile ? 390 : 1200,
+    catalog: path.resolve(lessonCatalog ?? rosterCatalog ?? catalog), mode, players: rosterCatalog ? 4 : 2, width: mobile ? 390 : 1200,
     height: scrollOnly ? 667 : mobile ? 844 : 960, mobile, allowed_seats: mode === 'multiplayer' && !rosterCatalog ? [1, 2] : [1],
     ...(waitForTurn ? {wait_for_turn: true} : {}),
   }));
@@ -118,6 +118,44 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, waitFo
     assert.equal((await act({action: 'switch_seat', seat: 10})).ok, false);
     assert.equal((await act({action: 'probe_waiting_seat', seat: waitForTurn ? 10 : 1})).ok, false);
     assert.equal((await act({action: 'tap', x: -2, y: 30})).ok, false);
+    if (lessonCatalog) {
+      // The explicit single example has three pages. A dropped lesson would
+      // use several fallback examples and must not pass this check.
+      const steps = [];
+      async function lessonStep(page, label, feedback = '') {
+        stage = `interactive lesson: ${page}, ${label}`;
+        for (let attempt = 0; attempt < 20; attempt++) {
+          const view = await observe();
+          const button = view.controls.find(control => !control.disabled && label.test(control.label));
+          const text = view.text.replace(/\s+/g, ' ');
+          if (button && text.includes(`Step ${page} of 3`) && text.includes(feedback)) {
+            const frame = (await eventsFrom()).find(event =>
+              event.kind === 'observation' && event.ordinal === view.ordinal);
+            if (frame?.metadata_synchronized && frame.delivered !== false) {
+              steps.push({page, control: button.label, ordinal: view.ordinal, image: frame.image, digest: frame.digest});
+              await tap(button);
+              return;
+            }
+          }
+          await delay(250);
+        }
+        assert.fail(`Missing visible lesson step at ${stage}`);
+      }
+      stage = 'open the interactive tutorial';
+      await tap(await waitControl(/^Start tutorial$/));
+      await lessonStep(1, /^Next\b/);
+      await lessonStep(2, /^Next\b/);
+      await lessonStep(3, /^Cell 1$/, 'Your turn');
+      await lessonStep(3, /^Retry$/, 'not the move for this step');
+      await lessonStep(3, /^Cell 5$/, 'Your turn');
+      await lessonStep(3, /^Begin play$/, 'Done');
+      await waitControl(/^Pass and play$/, 160);
+      child.stdin.end();
+      assert.equal(await ended, 0);
+      assert(!(await eventsFrom()).some(event => ['match_update', 'match_finished'].includes(event.kind)));
+      await writeFile(path.join(evidence, 'steps.json'), JSON.stringify(steps, null, 2));
+      return;
+    }
     if (rosterCatalog) {
       stage = 'select the below-fold four-player roster immediately after a touch scroll';
       await tap(await waitControl(rulesLabel));
@@ -314,6 +352,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   await testStationaryMobileScroll();
 
   const [boardFixture] = JSON.parse(await readFile(catalog, 'utf8'));
+  if (process.env.BLIND_PLAY_CHECK_LESSON === '1') {
+    const lessonCatalog = path.join(output, 'lesson-catalog.json');
+    await writeFile(lessonCatalog, JSON.stringify([{
+      ...boardFixture, interactive_tutorial: {examples: [1]},
+    }]));
+    await scenario('pass_and_play', true, {lessonCatalog});
+  }
   const rosterCatalog = path.join(output, 'roster-catalog.json');
   const gameRules = Array.from({length: 13}, () =>
     'Take your turn by choosing an open square. You can review the board and rules whenever you need them.',
