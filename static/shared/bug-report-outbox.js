@@ -50,6 +50,8 @@
     [/^\/v2\/users\/me\/referred-users$/, "account"],
     [/^\/(?:users\/me\/daily\/(?:freeze|revive)|me\/(?:achievements\/showcase|pass\/claim))$/, "rewards"],
     [/^\/(?:users\/me\/(?:recent|saved)-games\/[a-zA-Z0-9_-]+|games\/[a-zA-Z0-9_-]+\/vote)$/, "game_library"],
+    [/^\/(?:v2\/)?users\/me\/recent-games$/, "game_library"],
+    [/^\/users\/me\/saved-games$/, "game_library"],
     [/^\/v2\/users\/me\/saved-games(?:\/[a-zA-Z0-9_-]+)?$/, "game_library"],
     [/^\/friends\/[a-zA-Z0-9_-]+$/, "friends"],
     [/^\/(?:feedback|me\/feedback\/[a-zA-Z0-9_-]+(?:\/messages)?|me\/feedback-approvals\/[a-zA-Z0-9_-]+|users\/me\/safety-reports)$/, "feedback"],
