@@ -188,7 +188,9 @@ test('practice leaves an existing random-opponent request waiting', async ({page
   }
   await page.screenshot({path:info.outputPath('random-opponent-practice-difficulty.png')});
   await chooseComputerDifficulty(page);
-  await expect(page).toHaveURL(/\/match\/[a-z]+$/);
+  // The waiting match also has an empty board and an enabled first cell.
+  await expect(page).toHaveURL(url=>/\/match\/[a-z]+$/.test(url.href)&&url.pathname!=='/match/'+lobby.invite_code);
+  await expect(page.getByTestId('game-stage')).toHaveAttribute('data-painted-move-count','0');
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toHaveAttribute('aria-disabled','false');
   await expect(page.getByTestId('game-stage').locator('svg').first()).toBeInViewport({ratio:1});
   const turn = page.getByTestId('history-status');

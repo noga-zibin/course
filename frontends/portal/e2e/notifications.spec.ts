@@ -117,8 +117,9 @@ test('notification cards use the chat activity timestamp format',async({page,req
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await selectDrawerItem(page,'notifications');
   const labels=['12:34 PM','Yesterday','Friday','Dec 1','Dec 31, 2025'];
+  const dialog=page.getByRole('dialog',{name:'Notifications',exact:true});
   for(const [index,label] of labels.entries()){
-    const card=page.getByTestId('notification-date-'+index);
+    const card=dialog.getByTestId('notification-date-'+index);
     await showFully(card);
     await expect(card.getByText(label,{exact:true})).toBeVisible();
     await expect(card.getByText(label,{exact:true})).toBeInViewport({ratio:1});

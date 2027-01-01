@@ -389,14 +389,15 @@ test('a rejected capture from a previous account cannot enter the next report di
       return pushState.call(this,data,unused,url);
     };
   });
-  await viewConversation.click();
+  const thread=page.getByTestId('conversation-history');
+  const preview=thread.getByRole('img',{name:'Submitted screenshot',exact:true});
+  // The feedback route opens before the report loads. Record the click with its decoded preview.
+  await viewConversation.click().then(()=>
+    preview.locator('xpath=self::img | .//img').first().evaluate((image:HTMLImageElement)=>image.decode()));
   await expect(page).toHaveURL(url=>url.hash==='#feedback='+receipt.id);
   await expect(page.locator('body')).toHaveAttribute('data-report-open-at-feedback-navigation','false');
   await expect(openReport).toHaveCount(0);
-  await expect(page.getByText(submitted.postDataJSON().text,{exact:true}).first()).toBeVisible();
-  const thread=page.getByTestId('conversation-history');
-  const preview=thread.getByRole('img',{name:'Submitted screenshot',exact:true});
-  await preview.locator('xpath=self::img | .//img').first().evaluate((image:HTMLImageElement)=>image.decode());
+  await expect(thread.getByText(submitted.postDataJSON().text,{exact:true}).first()).toBeVisible();
   await showFully(preview);
   await page.screenshot({path:info.outputPath('second-account-conversation.png')});
   // Centering a tall screenshot can scroll the thread footer out of view.
