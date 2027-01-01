@@ -173,16 +173,17 @@ async function createClubWithPlayer(request:APIRequestContext){
   return {owner,player,game,slug,post,read};
 }
 
-test('Play shows private challenges on refresh without losing a draft',async({page,request})=>{
+test('Play shows private challenges on refresh without losing a draft',async({page,request},info)=>{
   const {owner,player,game,slug,post,read}=await createClubWithPlayer(request);
   const target=(await read(player)).member;
   const host=(await read(owner)).member;
   await page.clock.install();
   await loginAs(page,player);
-  await page.goto('/clubs/'+slug);
-  await page.getByRole('button',{name:'Play',exact:true}).click();
+  const play=page.getByRole('button',{name:'Play',exact:true});
+  await page.goto('/clubs/'+slug).then(()=>expect(play).toBeVisible());
   const opponent=page.getByRole('combobox',{name:'Opponent',exact:true});
   const pace=page.getByRole('combobox',{name:'Pace',exact:true});
+  await play.click().then(()=>expect(pace).toBeVisible());
   await pace.selectOption('3600');
   await opponent.selectOption(host);
   await opponent.focus();
@@ -197,21 +198,44 @@ test('Play shows private challenges on refresh without losing a draft',async({pa
   await expect(opponent).toBeFocused();
   await expect(opponent).toHaveValue(host);
   await expect(pace).toHaveValue('3600');
-  await decline.click();
-  await expect(decline).toBeHidden();
+  // The incoming offer is below the draft. Show both without moving focus.
+  const challenge=page.getByRole('button',{name:'Challenge',exact:true});
+  await showFully(page.locator('section').filter({has:challenge}));
+  await expect(challenge).toBeInViewport({ratio:1});
+  await expect(pace).toBeInViewport({ratio:1});
+  await expect(opponent).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('club-challenge-draft.png')});
+  const tables=page.locator('section').filter({has:page.getByRole('heading',{name:'Open tables',exact:true})});
+  await showFully(tables);
+  await expect(decline).toBeInViewport({ratio:1});
+  await expect(page.getByRole('button',{name:'Accept',exact:true})).toBeInViewport({ratio:1});
+  await expect(opponent).toBeFocused();
+  await page.screenshot({path:info.outputPath('club-challenge-incoming.png')});
+  await decline.click().then(()=>expect(decline).toBeHidden());
+  const status=page.getByRole('status');
+  await expect(status).toHaveText('Saved');
+  await page.clock.fastForward(5000);
+  await expect(status).toBeHidden();
 
   await opponent.selectOption(host);
-  await page.getByRole('button',{name:'Challenge',exact:true}).click();
-  await expect(page.getByRole('status')).toHaveText('Challenge sent.');
-  await page.getByRole('button',{name:'Play',exact:true}).click();
+  await challenge.click().then(()=>expect(status).toHaveText('Challenge sent.'));
+  await page.clock.fastForward(5000);
+  await expect(status).toBeHidden();
   const close=page.getByRole('main').getByRole('button',{name:'Close',exact:true});
-  await expect(close).toBeVisible();
+  await play.click().then(()=>expect(close).toBeVisible());
+  await showFully(tables);
+  await expect(close).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('club-challenge-sent.png')});
   const [offer]=(await read(owner)).offers;
   expect(offer.target).toBe(host);
   await post(owner,{action:'cancel_table',target:offer.id});
   await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
   await expect(close).toBeHidden();
-  await expect(page.getByText('No open tables right now.')).toBeVisible();
+  const empty=page.getByText('No open tables right now.');
+  await expect(empty).toBeVisible();
+  await showFully(tables);
+  await expect(empty).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('club-challenge-cleared.png')});
 });
 
 test('a member can find the selected competition and open their long-clock game after an early start',async({page,request},info)=>{
