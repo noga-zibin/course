@@ -695,6 +695,7 @@ test('pass-and-play replay keeps each private hand attributed to its frame viewe
   await showFully(page.getByText('Saved in the cloud',{exact:true}));
   await showFully(page.getByTestId('match-details').getByText('Player 4',{exact:true}));
   await ensureMatchDetailsClosed(page);
+  let pendingObserved=false;
   for(let seat=0;seat<4;seat++){
     if(seat){
       await expect(page.getByTestId('history-status')).toHaveText(`Current turn · Player ${seat+1}`);
@@ -714,12 +715,31 @@ test('pass-and-play replay keeps each private hand attributed to its frame viewe
     await expect(page.getByText(`Hand belongs to local-player-${seat}`,{exact:true})).toBeInViewport({ratio:1});
     await expect(page.getByText(`Painted move ${seat}`,{exact:true})).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath(`private-seat-${seat+1}.png`)});
+    // The recipient prompt alone cannot tell us what was visible while
+    // the submitted move was being resolved. Observe those DOM commits too.
+    const inspectPending=await page.evaluateHandle(()=>{
+      const samples:boolean[]=[];
+      const observer=new MutationObserver(()=>{
+        const stage=document.querySelector('[data-testid="game-stage"]');
+        if(stage?.querySelector('[data-testid="private-turn-pending"]')){
+          samples.push(!stage.querySelector('svg text,button,[role="button"],input,textarea')
+            && !stage.textContent?.includes('Hand belongs to'));
+        }
+      });
+      observer.observe(document.body,{subtree:true,childList:true,attributes:true});
+      return ()=>{observer.disconnect();return samples;};
+    });
     // The vote prompt follows the final paint and cloud acknowledgement.
     // On reload the match is already over and the prompt should stay closed.
     await page.getByRole('button',{name:'Advance',exact:true}).click().then(()=>seat===3
       ? expect(page.getByTestId('game-vote-card')).toBeInViewport({ratio:1})
       : expect(ready).toBeInViewport({ratio:1}));
+    const samples=await inspectPending.evaluate(finish=>finish());
+    await inspectPending.dispose();
+    pendingObserved ||= seat<3 && samples.length>0;
+    expect(samples).not.toContain(false);
   }
+  expect(pendingObserved).toBe(true);
   await expect(page.getByTestId('finished-board-outcome')).toHaveText('Winner: Player 4');
   await expect(page.getByText('Your seat 4',{exact:true})).toBeVisible();
   await expect(page.getByText('Hand belongs to local-player-3',{exact:true})).toBeVisible();

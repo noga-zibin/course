@@ -12,6 +12,7 @@ import {copyText,getDirection,moveCountLabel,playerCountLabel,rematchCostLabel,t
 import React,{useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {ActivityIndicator,Platform,StyleSheet,View,useWindowDimensions} from 'react-native';
 import {shareInvite} from '../platform/share';
+import {requiresPassAndPlayHandoff} from '../core/public-game-state';
 import {playTurnSound} from '../platform/alert-sound';
 import {communityMatchPath, matchInviteUrl, tournamentPath} from '../core/links';
 import {performInviteShare,type InviteShareChannel} from '../core/invite-sharing';
@@ -98,6 +99,9 @@ export function MatchStage({boardPendingCueVisible=false,focused=false,openChat,
   const creatingMatch=p.creatingMatchIds.includes(match.id);
   const {state:hint,cancel,proceed}=history.hint;
   const preview=hint?.suggestion?.message;
+  const privatePass=match.localMode==='pass'&&match.players.filter(player=>player.kind==='human').length>1
+    &&requiresPassAndPlayHandoff(game??undefined);
+  const savingPrivateHint=privatePass&&hint?.phase==='saving';
   const locked=sendingMove||!!hint;
   const pendingTurnLabelId=boardPendingCueVisible&&!locked&&!rendererError&&!menuOpen&&!detailsOpen
     ?pendingTurnLabel(game,match):undefined;
@@ -368,7 +372,7 @@ export function MatchStage({boardPendingCueVisible=false,focused=false,openChat,
     </Row>}
     {hint&&<Row style={{paddingHorizontal:12,paddingVertical:6,backgroundColor:colors.surface}}>
       <View style={{flex:1,minWidth:100}} accessibilityLiveRegion="polite">
-        {hint.suggestion?.label&&<Copy style={{fontWeight:'700'}}>{hint.suggestion.label}</Copy>}
+        {!savingPrivateHint&&hint.suggestion?.label&&<Copy style={{fontWeight:'700'}}>{hint.suggestion.label}</Copy>}
         <Copy>{hint.phase==='ask'?copyText('See what the computer would play?'):
           hint.phase==='confirm'?copyText('Play this move?'):hint.phase==='animating'?copyText('Preview'):copyText('Loading…')}</Copy>
       </View>
@@ -409,7 +413,9 @@ export function MatchStage({boardPendingCueVisible=false,focused=false,openChat,
       :(game?.declarative_ui&&message||sendingMove)?<View testID={game?.declarative_ui&&message?'game-stage':undefined} {...(Platform.OS==='web'&&paintedCount!==null&&!preview&&p.replayIndex===null?{dataSet:{paintedMoveCount:String(paintedCount)}}:{})} style={[{backgroundColor:colors.surface,width:'100%',minWidth:0},fittedBoard&&{flex:1,minHeight:0}]} onLayout={event=>{if(fittedBoard){const {width,height}=event.nativeEvent.layout;if(width>0&&height>0)setFrame({width,height});}}}>
         <View ref={boardInput} pointerEvents={locked?'none':'auto'} accessibilityElementsHidden={locked}
           importantForAccessibility={locked?'no-hide-descendants':'auto'} style={!game?.declarative_ui||!message?undefined:boardFrame?{...boardFrame,alignSelf:'center',marginVertical:'auto'}:fittedBoard?{flex:1,minHeight:0}:undefined}>
-          {game?.declarative_ui&&message?<GameRenderer pendingTurnLabelId={pendingTurnLabelId} movePreview={!!preview} suppressAutoAdvance={!!hint} identity={game} spec={game.declarative_ui} movePulse={game.match_display?.move_pulse} message={message} showToolbar={false} menuActionId={menuActionId} onMenuActionChange={menuActionId?setMenuAction:undefined} showDestinationsAfterSelection={showDestinations} publicView={game.all_state_public===true} omitPieceId={hasInstructions?display?.instructions_piece:undefined} boardPresentation={boardPresentation} frameHeight={fittedBoard?(boardFrame?.height??frame?.height):undefined} fillFrame={Boolean(boardFrame)} fullscreen={focused} soundEnabled={Platform.OS==='web'&&soundEnabled} presentationHistory={p.actions.presentationHistory()} contextKey={`${p.account?.id||'visitor'}:${match.id}:${game.version}`} onMove={submit} onAnimationStateChange={history.onAnimationStateChange} onInputPendingChange={history.onInputPendingChange} onScene={onBoardScene} onError={(error,stage)=>{if(hint)cancel();history.stopPlayback();setRendererError(error.message);reportGameFailure(error,stage);}}/>
+          {game?.declarative_ui&&message?<GameRenderer
+            privateHandoff={savingPrivateHint?'savingHint':privatePass?'enabled':undefined}
+            pendingTurnLabelId={pendingTurnLabelId} movePreview={!!preview} suppressAutoAdvance={!!hint} identity={game} spec={game.declarative_ui} movePulse={game.match_display?.move_pulse} message={message} showToolbar={false} menuActionId={menuActionId} onMenuActionChange={menuActionId?setMenuAction:undefined} showDestinationsAfterSelection={showDestinations} publicView={game.all_state_public===true} omitPieceId={hasInstructions?display?.instructions_piece:undefined} boardPresentation={boardPresentation} frameHeight={fittedBoard?(boardFrame?.height??frame?.height):undefined} fillFrame={Boolean(boardFrame)} fullscreen={focused} soundEnabled={Platform.OS==='web'&&soundEnabled} presentationHistory={p.actions.presentationHistory()} contextKey={`${p.account?.id||'visitor'}:${match.id}:${game.version}`} onMove={submit} onAnimationStateChange={history.onAnimationStateChange} onInputPendingChange={history.onInputPendingChange} onScene={onBoardScene} onError={(error,stage)=>{if(hint)cancel();history.stopPlayback();setRendererError(error.message);reportGameFailure(error,stage);}}/>
             :<Empty>{copyText("Loading the match’s saved game version…")}</Empty>}
         </View>
         {sendingMove&&<View testID="sending-move" style={[styles.moveOverlay,Boolean(game?.declarative_ui&&message)&&StyleSheet.absoluteFill]} accessible accessibilityRole="progressbar"

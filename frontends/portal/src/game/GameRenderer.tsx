@@ -50,6 +50,8 @@ export type GameRendererProps = {
   onMenuActionChange?: (action?:MatchMenuAction)=>void;
   showDestinationsAfterSelection?: boolean;
   publicView?: boolean;
+  /** Only the shared-device host can request a private turn curtain. */
+  privateHandoff?: 'enabled' | 'savingHint';
   omitPieceId?: string;
   pendingTurnLabelId?: string;
   boardPresentation?: {
@@ -124,11 +126,14 @@ type Gesture = {
 };
 type Display = {scene: Scene; previous: Scene; animate: boolean; feedback?:boolean; serial: number; replay:boolean;ghosts:Piece[];inferGroups?:boolean;moves?:Map<string,MoveTrack>;tracks?:Map<string,SceneTrack>;started?:number};
 
-function Renderer({spec, identity, message, presentationHistory, onMove, onError, deliveryKey,onAnimationStateChange,onInputPendingChange,onScene,practiceGesture,movePreview=false,showToolbar=true,menuActionId,onMenuActionChange,showDestinationsAfterSelection=false,publicView=false,omitPieceId,pendingTurnLabelId,boardPresentation,movePulse,frameHeight,fillFrame=false,fullscreen=false,soundEnabled=false,suppressAutoAdvance=false}: GameRendererProps & {spec: GameSpec}) {
+function Renderer({spec, identity, message, presentationHistory, onMove, onError, deliveryKey,onAnimationStateChange,onInputPendingChange,onScene,practiceGesture,movePreview=false,showToolbar=true,menuActionId,onMenuActionChange,showDestinationsAfterSelection=false,publicView=false,privateHandoff,omitPieceId,pendingTurnLabelId,boardPresentation,movePulse,frameHeight,fillFrame=false,fullscreen=false,soundEnabled=false,suppressAutoAdvance=false}: GameRendererProps & {spec: GameSpec}) {
   const [display, setDisplay] = useState<Display>({scene: {}, previous: {}, animate: false, serial: 0,replay:false,ghosts:[]});
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<false | 'move' | 'presentation'>(false);
+  // Remove controls and private content together while the rules determine
+  // the next seat. Keep the renderer alive for a rejected move or extra turn.
+  const concealed = privateHandoff==='savingHint' || (privateHandoff==='enabled' && busy==='move');
   const [selected, setSelected] = useState<string | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [drag, setDragState] = useState<{id: string; at: Point; target?: string; selection?:SelectionSource} | null>(null);
@@ -428,7 +433,7 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
         &&!!offered&&!!sceneRef.current.controls?.some(control=>control.id===offered.event_id
           &&control.kind==='button'&&control.local_only===true&&!control.disabled)});
     if (result.make_move !== undefined) {
-      sent.current=true;setBusy(true);
+      sent.current=true;
       try {
         recordDiagnosticEvent('game_move',{
           presentation_queue_ms:queuedAt===undefined?0:Math.round(started-queuedAt),
@@ -465,6 +470,7 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
             await new Promise(resolve=>setTimeout(resolve,animate?plan.duration:350));
           },
         } : undefined;
+        setBusy(beforeHandoff?'presentation':'move');
         try { await callbacks.current.onMove(copy(result.make_move),beforeHandoff); }
         finally { if(pendingSubmission.current===atRevision)pendingSubmission.current=null; }
         return true;
@@ -572,7 +578,7 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
     : undefined;
   const menuLabel = menuControl ? playerText(menuControl.label).trim() : '';
   const menuRevision = renderedRevision.current;
-  const menuLive = ready && !error && active && canMove(message);
+  const menuLive = ready && !error && !concealed && active && canMove(message);
   useLayoutEffect(()=>{
     if(!onMenuActionChange||!menuControl||!menuLabel||!menuLive||menuControl.disabled)return;
     onMenuActionChange({
@@ -707,7 +713,7 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
   const actions = useRef({sources,releaseSelection,boardPoint,setSafeCamera,zoomAt,zoomTo,activatePiece,activateTarget,dispatch,transform,select,showPreview});
   actions.current={sources,releaseSelection,boardPoint,setSafeCamera,zoomAt,zoomTo,activatePiece,activateTarget,dispatch,transform,select,showPreview};
   useEffect(()=>{
-    if(Platform.OS!=='web'||!cameraEnabled)return;
+    if(Platform.OS!=='web'||!cameraEnabled||concealed)return;
     const node=canvas.current as unknown as HTMLElement | null;
     if(!node)return;
     let pinch:{distance:number;zoom:number;anchor:Point;ids:number[]}|undefined;
@@ -749,7 +755,7 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
       for(const name of events)node.removeEventListener(name,trackPinch,true);
       webPinching.current=false;
     };
-  },[cameraEnabled,dragFrames,autoAdvance]);
+  },[cameraEnabled,concealed,dragFrames,autoAdvance]);
   const pressPiece=useCallback((piece:Piece)=>actions.current.activatePiece(piece),[]);
   const pressTarget=useCallback((target:Target)=>actions.current.activateTarget(target,Platform.OS!=='web'),[]);
   function projectDrag(at:Point,g:Gesture,piece:Piece,released=false){
@@ -1123,6 +1129,10 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
     <Tool label={copyText("Zoom out")} text="−" disabled={camera.zoom<=.25} onPress={()=>zoomTo(camera.zoom/1.5)}/>
     <Tool label={copyText("Reset board view")} text="1:1" onPress={()=>setSafeCamera({zoom:1,x:0,y:0})}/>
     <Tool label={copyText("Zoom in")} text="+" disabled={camera.zoom>=6} onPress={()=>zoomTo(camera.zoom*1.5)}/>
+  </View>;
+  if(concealed)return <View ref={surface} testID="private-turn-pending"
+    style={[styles.container,styles.canvas,{height:frameHeight||height,justifyContent:'center'}]}>
+    {!error&&<ActivityIndicator accessibilityLabel={copyText('Preparing turn…')} color="#91d7c4"/>}
   </View>;
   return <View ref={surface} style={[styles.container,framed&&{height:frameHeight,minHeight:0}]}>
     {showToolbar&&<View style={styles.toolbar}>
