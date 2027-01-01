@@ -38,7 +38,7 @@ async function showStorePurchases(page:Page){
   await showFully(page.getByTestId('store-item-frame-bronze'));
 }
 
-test('the Store shows the exact wallet balance and updates it when a purchase succeeds', async ({page,request})=>{
+test('the Store shows the exact wallet balance and updates it when a purchase succeeds', async ({page,request},info)=>{
   const user=await createUser(request,'Store wallet fixture');
   await loginAs(page,user);
   let ready!:()=>void;
@@ -48,7 +48,11 @@ test('the Store shows the exact wallet balance and updates it when a purchase su
     await loading;
     await route.fulfill({json:wallet});
   });
-  await page.route('**/users/me/cosmetics/frame-bronze',route=>{
+  // Keep Buy pending until the gallery has captured the disabled button and spinner.
+  let releasePurchase!:()=>void;
+  const purchase=new Promise<void>(resolve=>{releasePurchase=resolve;});
+  await page.route('**/users/me/cosmetics/frame-bronze',async route=>{
+    await purchase;
     wallet={...wallet,token_balance:1225,owned_cosmetic_ids:['frame-gold','frame-bronze']};
     return route.fulfill({json:wallet});
   });
@@ -72,16 +76,30 @@ test('the Store shows the exact wallet balance and updates it when a purchase su
   await expect(balance.getByText('1,245',{exact:true})).toBeVisible().then(()=>waitForStoreAvatars(page));
   await expect(equipped.getByText('1/5',{exact:true})).toBeInViewport({ratio:1});
   await showStorePurchases(page);
-  await page.getByTestId('store-item-frame-bronze').getByRole('button',{name:/Buy/}).click();
+  const bronze=page.getByTestId('store-item-frame-bronze');
+  const buyBronze=bronze.getByRole('button',{name:/Buy/});
+  try {
+    await buyBronze.click().then(()=>expect(buyBronze).toBeDisabled());
+    await expect(buyBronze.getByTestId('loading-spinner')).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('bronze-purchase-pending.png')});
+  } finally {
+    releasePurchase();
+  }
+  // The wallet can update before the profile refresh releases the Wear button.
+  const wearBronze=bronze.getByRole('button',{name:'Wear',exact:true});
+  await expect(wearBronze).toBeEnabled();
+  await expect(wearBronze).toBeInViewport({ratio:1});
+  await expect(bronze.getByText('Owned',{exact:true})).toBeInViewport({ratio:1});
   const purchasedBalance=balance.getByText('1,225',{exact:true});
   await expect(purchasedBalance).toBeVisible();
+  await page.screenshot({path:info.outputPath('bronze-purchase-complete.png')});
   await centerStoreCheckpoint(balance);
   const silver=page.getByTestId('store-item-frame-silver');
   await showFully(silver);
-  await silver.getByRole('button',{name:/Buy/}).click();
   const reconciledBalance=balance.getByText('15',{exact:true});
-  await expect(reconciledBalance).toBeVisible();
   const buySilver=silver.getByRole('button',{name:/Buy/});
+  await buySilver.click().then(()=>expect(reconciledBalance).toBeVisible())
+    .then(()=>expect(buySilver.getByTestId('loading-spinner')).toHaveCount(0));
   await expect(buySilver).toBeDisabled();
   await centerStoreCheckpoint(silver);
   await centerStoreCheckpoint(balance);

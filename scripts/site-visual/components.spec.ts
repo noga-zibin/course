@@ -110,11 +110,15 @@ for(const [variant,message] of Object.entries({
 })){
   test('daily seed result · '+variant,async({page,baseURL})=>{
     if(!baseURL||new URL(baseURL).hostname!=='127.0.0.1')throw Error('Requires disposable server');
-    await page.goto('/portal?visual-case=seed-'+variant);
-    await expect(page.getByText(message).first()).toBeVisible();
-    if(['loading','failed'].includes(variant)){
-      const title=page.getByRole('heading',{name:'Daily Challenge leaderboard'});
-      const close=page.getByRole('button',{name:'Close dialog',exact:true});
+    const leaderboard=['loading','failed'].includes(variant)
+      ? page.getByRole('dialog',{name:'Daily Challenge leaderboard',exact:true}) : null;
+    // The modal can paint its children before it exposes the dialog role.
+    const result=(leaderboard??page).getByText(message).first();
+    await page.goto('/portal?visual-case=seed-'+variant).then(()=>expect(result).toBeVisible());
+    if(leaderboard){
+      const title=leaderboard.getByRole('heading',{name:'Daily Challenge leaderboard'});
+      const close=leaderboard.getByRole('button',{name:'Close dialog',exact:true});
+      await expect(result).toBeInViewport({ratio:1});
       await expect(title).toBeInViewport({ratio:1});
       await expect(close).toBeInViewport({ratio:1});
       const [heading,button]=await Promise.all([title.boundingBox(),close.boundingBox()]);
