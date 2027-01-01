@@ -272,8 +272,11 @@ async function update(body) {
   modal.close();
   if (body.action==='leave') {location.assign('/clubs');return;}
   if (body.action==='join') window.history.replaceState(null,'',location.pathname);
-  if (['accept','offer','find','start'].includes(body.action)) tab='Home';
+  const returnHome = ['accept','offer','find','start'].includes(body.action);
+  if (returnHome) tab='Home';
   await refresh();
+  // A submission near the bottom of Play can leave the new game above the viewport.
+  if (returnHome) app.querySelector('nav')?.scrollIntoView({block:'start'});
   notify(({find:'Matched or waiting at an open table.',offer:'Table opened.',register:'Registered.',game:'Club game saved.'})[body.action] || 'Saved');
 }
 

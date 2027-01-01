@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test';
-import {createGame,uniqueName} from './helpers';
+import {createGame,showFully,uniqueName} from './helpers';
 
 test('standalone club and invitation use no Portal assets', async ({page,browser,baseURL,request},info) => {
   const assets:string[]=[];
@@ -11,8 +11,10 @@ test('standalone club and invitation use no Portal assets', async ({page,browser
   await page.getByLabel('Display name').fill('Club host');
   await page.getByText('Continue as guest').click().then(()=>expect(page.getByLabel('Club name')).toBeVisible());
   await page.getByLabel('Club name').fill(name);
-  await page.getByRole('button',{name:'Create club',exact:true}).click()
-    .then(()=>expect(page.getByText('1 member',{exact:true})).toBeVisible());
+  const create=page.getByRole('button',{name:'Create club',exact:true});
+  await showFully(create);
+  await page.screenshot({path:info.outputPath('club-create-ready.png')});
+  await create.click().then(()=>expect(page.getByText('1 member',{exact:true})).toBeVisible());
   await page.getByRole('button',{name:'Invite members'}).click()
     .then(()=>expect(page.locator('#qr canvas')).toBeVisible());
   await expect(page.locator('#qr canvas')).toBeInViewport({ratio:1});
@@ -37,18 +39,33 @@ test('standalone club and invitation use no Portal assets', async ({page,browser
     await page.getByRole('button',{name:'Add game'}).click();
     await page.getByLabel('Find a game').fill(title);
     await expect(page.getByLabel('Choose a game')).toHaveValue(game);
-    await page.getByRole('button',{name:'Save game'}).click();
-    await expect(page.getByRole('main').getByText(title,{exact:true})).toBeVisible();
+    await page.screenshot({path:info.outputPath('club-game-selected.png')});
+    await page.getByRole('button',{name:'Save game'}).click()
+      .then(()=>expect(page.getByRole('main').getByText(title,{exact:true})).toBeVisible());
     for(const member of [page,guest]){
-      await member.reload();
-      await member.getByRole('button',{name:'Play',exact:true}).click();
-      await member.getByRole('button',{name:'Find opponent'}).click();
-      await expect(member.getByRole('button',{name:'Refresh',exact:true})).toBeVisible();
+      const seat=member===page?'host':'guest';
+      const play=member.getByRole('button',{name:'Play',exact:true});
+      await member.reload().then(()=>expect(play).toBeVisible());
+      const selected=member.getByRole('combobox',{name:'Game',exact:true});
+      await play.click().then(()=>expect(selected).toHaveValue(game));
+      const find=member.getByRole('button',{name:'Find opponent'});
+      await showFully(find);
+      await member.screenshot({path:info.outputPath(`club-${seat}-find.png`)});
+      await find.click().then(()=>expect(member.getByRole('button',{name:'Refresh',exact:true})).toBeVisible());
+      // Check the dashboard's own scroll position before moving to the details below.
+      const result=member===page ? member.getByRole('button',{name:'Close',exact:true})
+        : member.getByRole('link',{name:'Open game'});
+      const row=member.locator('.line').filter({has:result});
+      await expect(row).toContainText(title);
+      await expect(row).toBeInViewport({ratio:1});
+      await member.screenshot({path:info.outputPath(`club-${seat}-result.png`)});
+      await showFully(member.getByText('2 members',{exact:true}));
     }
-    await page.reload();
     const board=page.getByRole('link',{name:'Open game'});
-    await expect(board).toHaveAttribute('href',/^\/portal#match=/);
+    await page.reload().then(()=>expect(board).toHaveAttribute('href',/^\/portal#match=/));
     await expect(guest.getByRole('link',{name:'Open game'})).toHaveAttribute('href',(await board.getAttribute('href'))!);
+    await showFully(page.locator('.line').filter({has:board}));
+    await page.screenshot({path:info.outputPath('club-host-paired.png')});
     expect(assets.some(url=>url.includes('/static/app/'))).toBe(false);
   } finally {await guest.close();}
 });
