@@ -314,6 +314,10 @@ function rankings() {
     <h2>Season history & trophies</h2>${history.map(e=>competition(e,true)).join('')}
     ${previous ? btn(history.length?'Earlier season':'Show latest season','history',previous,'quiet') : hint('No earlier seasons.')}</div>`;
 }
+function roster(data) {
+  // Managers also receive last-played times, which only appear in Manage.
+  return JSON.stringify(Object.entries(data?.members || {}).map(([id,m])=>[id,m.name,m.role,m.joined]));
+}
 function members() {
   return card('Members',Object.entries(club.members).map(([id,m])=>{
     const owner=club.role==='owner', pending=m.role==='pending', me=id===club.member;
@@ -343,9 +347,9 @@ function manage() {
     </div></div>`;
 }
 
-async function refresh({quiet=false, keepPlayDraft=false}={}) {
+async function refresh({quiet=false, keepPlayDraft=false, background=quiet}={}) {
   if (ownerKey) return;
-  const current=++sequence;
+  const current=++sequence, requestedTab=tab;
   const active=await login();
   const changed=account?.id!==active?.id;
   if (current!==sequence) return;
@@ -359,7 +363,9 @@ async function refresh({quiet=false, keepPlayDraft=false}={}) {
     if (slug && data===null) throw Error('Unable to read the club response.');
   } catch (error) {
     if (current!==sequence) return;
-    if (quiet && club?.member && (!error.status || error.status>=500)) {
+    if (background && club?.member && (!error.status || error.status===429 || error.status>=500)) {
+      // A failed poll for a tab we left must not replace the new tab's form.
+      if (tab!==requestedTab) return;
       if (tab==='Play' || tab==='Members') return notify('Could not refresh the club. Retrying automatically.');
       if (tab==='Home' && $('[data-form=chat] input')?.value) return notify('Could not refresh the club. Your draft is still here.');
     }
@@ -375,7 +381,7 @@ async function refresh({quiet=false, keepPlayDraft=false}={}) {
   const sameMember=!changed && data.member && data.member===previous?.member;
   // Roles affect both the navigation and which members an admin can remove.
   // Leave keyboard focus alone when a background check finds the same roster.
-  const rosterChanged=tab==='Members' && JSON.stringify(previous?.members)!==JSON.stringify(data.members);
+  const rosterChanged=tab==='Members' && roster(previous)!==roster(data);
   if (!preserve || !sameMember || rosterChanged || !app.querySelector('nav')) {
     // Refresh and Clear notes only affect published notes. Read the draft after
     // the request so typing while a previous note was posting survives too.
@@ -657,7 +663,7 @@ window.addEventListener('storage',event=>{
 });
 window.addEventListener('focus',()=>{
   if (!pending && !modal.open && (tab==='Play' || !app.querySelector('form:focus-within')) && !$('[name=text]')?.value)
-    refresh({quiet:!['Home','Events','Standings'].includes(tab)}).catch(fail);
+    refresh({quiet:!['Home','Events','Standings'].includes(tab),background:true}).catch(fail);
 });
 setInterval(()=>{
   if (!club?.member || document.hidden || pending || modal.open) return;

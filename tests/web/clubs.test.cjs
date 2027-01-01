@@ -84,7 +84,7 @@ async function playPage() {
     games:{a:{id:'a',name:'First',sizes:[2,4]}, b:{id:'b',name:'Second',sizes:[2]}},
   };
   const context = vm.createContext({
-    location:{pathname:'/clubs/demo',hash:''}, URLSearchParams, setInterval() {}, setTimeout() {}, clearTimeout() {},
+    location:{pathname:'/clubs/demo',hash:''}, URLSearchParams, setInterval(handler) { listeners.poll=handler; }, setTimeout() {}, clearTimeout() {},
     window:{matchMedia:() => ({matches:false}), addEventListener(name,handler) { listeners[name]=handler; },
       BuildPlayStorage:{getItem:async key => key.includes('accounts.')?'[{"id":"user"}]':'user'}},
     document:{addEventListener(name, handler) { listeners[name]=handler; },querySelector:selector => nodes[selector]},
@@ -171,9 +171,62 @@ test('an interrupted account storage refresh preserves Quick notes until access 
   await storageRefresh();
   assert.equal(input()?.value, 'Draft');
   assert.match(message.textContent, /Could not refresh/);
+  context.fetch = async () => Response.json({detail:'Server busy. Please retry'}, {status:429});
+  await storageRefresh();
+  assert.equal(input()?.value, 'Draft');
   context.fetch = async () => Response.json({detail:'Access denied'}, {status:403});
   await storageRefresh();
   assert.equal(input(), null);
+});
+
+test('a failed Home focus refresh keeps a Quick note started during the read', async () => {
+  const {context, app, focus, input, message} = await quickNotesPage();
+  app.querySelector = selector => selector==='nav';
+  context.fetch = async () => {
+    input().value='New draft';
+    throw Error('Offline');
+  };
+  await focus();
+  assert.equal(input()?.value, 'New draft');
+  assert.match(message.textContent, /Your draft is still here/);
+});
+
+test('Members polling keeps focus on activity changes but updates roles and controls', async () => {
+  const {context, app, data, listeners} = await playPage();
+  data.role=data.members.me.role='admin';
+  Object.assign(data.members.other, {role:'member', joined:100, played:0});
+  vm.runInContext("tab='Members'", context);
+  await context.refresh();
+  let html=app.innerHTML;
+  assert.match(html, /data-action="remove" data-id="other"/);
+  const remove=context.document.activeElement={};
+  Object.defineProperty(app, 'innerHTML', {
+    set(value) { html=value; context.document.activeElement=null; },
+  });
+  data.members.other.played=200;
+  listeners.poll();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(context.document.activeElement, remove);
+  data.members.other.role='director';
+  listeners.poll();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(html, /director · joined/);
+  assert.doesNotMatch(html, /data-action="remove"/);
+});
+
+test('a late Members poll failure leaves a newly opened Manage form intact', async () => {
+  const {context, app, data, listeners} = await playPage();
+  data.role=data.members.me.role='admin';
+  data.analytics={};
+  vm.runInContext("tab='Members'", context);
+  await context.refresh();
+  context.fetch = async () => {
+    vm.runInContext("tab='Manage'; app.innerHTML=dashboard()", context);
+    throw Error('Offline');
+  };
+  listeners.poll();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(app.innerHTML, /data-form="profile"/);
 });
 
 test('declining a table refreshes opponents without redirecting a private draft', async () => {
