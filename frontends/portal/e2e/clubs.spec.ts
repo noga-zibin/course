@@ -63,8 +63,20 @@ test('standalone club and invitation use no Portal assets', async ({page,browser
       const selected=member.getByRole('combobox',{name:'Game',exact:true});
       await play.click().then(()=>expect(selected).toHaveValue(game));
       const find=member.getByRole('button',{name:'Find opponent'});
-      await showFully(find);
+      // Centering just the button cuts the selected game off on phones.
+      await showFully(member.locator('section').filter({has:find}));
+      await expect(selected).toBeInViewport({ratio:1});
+      await expect(find).toBeVisible();
+      await expect(find).toBeInViewport({ratio:1});
       await member.screenshot({path:info.outputPath(`club-${seat}-find.png`)});
+      if(member===guest){
+        const join=member.getByRole('button',{name:'Join table',exact:true});
+        const offer=member.locator('.line').filter({has:join});
+        await expect(offer).toContainText(title);
+        await showFully(offer);
+        await expect(find).toBeInViewport({ratio:1});
+        await member.screenshot({path:info.outputPath('club-guest-offer.png')});
+      }
       await find.click().then(()=>expect(member.getByRole('button',{name:'Refresh',exact:true})).toBeVisible());
       // Check the dashboard's own scroll position before moving to the details below.
       const result=member===page ? member.getByRole('button',{name:'Close',exact:true})
