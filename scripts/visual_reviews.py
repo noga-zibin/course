@@ -20,6 +20,7 @@ REPO = "yoav-zibin/course"
 GATE = "ci.yml"  # Preserve the existing queue and historical reviews.
 RELEASE = "post-release-visuals.yml"
 DEVICE_WAIT = f"Waiting for {RELEASE}."
+DEPLOY_WAIT = "Waiting for deployment and service health."
 SITE = "site-visual.yml"
 CHAT = "chat-visual.yml"
 GUIDES = {
@@ -58,7 +59,7 @@ def earlier_web_evidence(queue):
                    f"{url(diagnostic)} {diagnostic['sha']} (benchmark only, cannot verify deployment)")
 
 
-def gate_result(api, run, *, include_advisories=False):
+def gate_result(api, run, *, include_advisories=False, report_skipped_deploy=False):
     # A failed release can stop before creating the visual gate job.
     if run.get("post_release") and run["conclusion"] != "success":
         return "failure"
@@ -75,7 +76,14 @@ def gate_result(api, run, *, include_advisories=False):
         for job in jobs["jobs"] for step in job.get("steps", [])
     ):
         return "advisory"
-    return next((j["conclusion"] for j in jobs["jobs"] if j["name"] == "Visual expectations"), None)
+    result = next((j["conclusion"] for j in jobs["jobs"] if j["name"] == "Visual expectations"), None)
+    if report_skipped_deploy and result == run["conclusion"] == "success":
+        for job in jobs["jobs"]:
+            if job["name"] == "deploy" and job["conclusion"] == "success":
+                skipped = {step["name"] for step in job.get("steps", []) if step["conclusion"] == "skipped"}
+                if {"Deploy over SSH", "Verify deployed service health"} <= skipped:
+                    return "deployment skipped"
+    return result
 
 
 def run_order(item):
@@ -157,7 +165,14 @@ def discover(queue, workflow, runs, api):
     if k in queue["seen"] or not is_newer(queue, run):
         return
     if workflow == GATE:
-        result = gate_result(api, run, include_advisories=True)
+        check = queue.get("check")
+        waiting = (run["event"] == "push" and check and not check["ready"]
+                   and (queue.get("report") or {}).get("open", "").startswith(DEPLOY_WAIT))
+        result = gate_result(api, run, include_advisories=True, report_skipped_deploy=bool(waiting))
+        if check and result == "deployment skipped":
+            # Reuse the job listing already inspected for visual failures.
+            # This attempt cannot resolve the worker's explicit deployment wait.
+            check.setdefault("skipped_deployments", []).append(k)
         needs_review = result == "advisory" or (
             result in ("failure", "timed_out") and
             (run.get("post_release") or run["conclusion"] != "success")
@@ -519,6 +534,11 @@ def reviewer(folder, queue, workflow, workspace):
             '\nIf only fresh device captures remain after verifying web and deployment, '
             f'return recheck and begin the open field with "{DEVICE_WAIT}" '
             'so a successful web push does not repeat the same review.'
+            '\nIf web checks have passed and only deployment and service health '
+            'remain to be checked (possibly alongside fresh device captures), '
+            f'begin the recheck open field with "{DEPLOY_WAIT}" instead. '
+            'A successful job that skipped SSH and service health cannot verify deployment. '
+            'List any pending device inspections after the first sentence.'
         )
     if "benchmark" in current:
         prompt += (
@@ -624,6 +644,10 @@ def summary(root, queues):
             elif q.get("check") and workflow != GATE:
                 lines.append("Waiting for a complete website check on main." if workflow == SITE
                              else "Waiting for the next scheduled full audit.")
+            elif q.get("check") and q.get("requires_devices"):
+                lines.append("Waiting for a full device capture that includes the reviewed revision.")
+            if skipped := (q.get("check") or {}).get("skipped_deployments"):
+                lines.append(f"Web checks that skipped both deployment and service health · {len(skipped)}")
         else:
             lines.append("No open reviews.")
         reports = [entry for entry in q["history"] if entry["time"] > time.time() - 86400]
@@ -733,7 +757,8 @@ def gate_verification(queue, pushes, devices):
     if current.get("event") != "push" or queue.get("late_release"):
         return devices
     completed = [r for r in pushes if r["event"] == "push" and r["status"] == "completed"
-                 and r["conclusion"] != "cancelled" and new_web_evidence(queue, r["id"], r["run_attempt"])]
+                 and r["conclusion"] != "cancelled" and key(r) not in check.get("skipped_deployments", ())
+                 and new_web_evidence(queue, r["id"], r["run_attempt"])]
     # A diagnostic can leave native work pending on a web review. Skip
     # redundant green pushes only for this explicit recheck. Keep failed
     # CI visible, and gate_evidence still inspects green runs for advisories.

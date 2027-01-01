@@ -972,3 +972,114 @@ def test_partial_web_rerun_cannot_hide_new_full_device_verification(review, tmp_
     review.tick(tmp_path, tmp_path, api, poll_only=True)
     state = json.loads((folder / "queue.json").read_text())
     assert not state["open"] and state["history"][0]["check"]["run"] == review.record(daily)
+
+
+@pytest.mark.parametrize("next_run", ["deployed", "rerun", "failure", "advisory", "devices", "unknown"])
+def test_deployment_wait_keeps_skipped_pushes_out_of_rechecks(review, tmp_path, monkeypatch, next_run):
+    monkeypatch.setattr(review, "fetch_objects", Mock())
+    monkeypatch.setattr(review, "includes", lambda *args: True)
+    folder = tmp_path / "reviews/ci"
+    folder.mkdir(parents=True)
+    original = run(1, "push")
+    state = pending(review, ready=False, source=original)
+    state["check"]["started"] = review.time.time()
+    state["report"] = dict(status="recheck", open=review.DEPLOY_WAIT + " Also verify iOS.")
+    pushes = [run(3, "push", "success"), run(2, "push", "success"), original]
+    devices = []
+    calls = []
+
+    def api(path, **kwargs):
+        if not path.endswith("/jobs"):
+            return {"workflow_runs": {review.GATE: pushes, review.RELEASE: devices}.get(path.split("/")[2], [])}
+        calls.append(path)
+        fresh = "/4/" in path or "/attempts/2/" in path
+        gate: dict[str, Any] = {"name": "Visual expectations", "conclusion": "success"}
+        jobs = [gate]
+        if fresh and next_run == "advisory":
+            gate["steps"] = [dict(name="Report-only screenshot differences", conclusion="success")]
+        if not fresh or next_run != "unknown":
+            status = "success" if fresh and next_run in ("deployed", "rerun", "devices") else "skipped"
+            jobs.append(dict(name="deploy", conclusion="success", steps=[
+                dict(name=name, conclusion=status) for name in ("Deploy over SSH", "Verify deployed service health")]))
+        return {"jobs": jobs}
+
+    def poll():
+        review.tick(tmp_path, tmp_path, api, poll_only=True)
+        return json.loads((folder / "queue.json").read_text())
+
+    # Include both completed pushes since the last poll.
+    state["last_web_push"] = 1
+    review.save(folder, state)
+    waiting = poll()
+    assert waiting["check"]["skipped_deployments"] == ["2-1", "3-1"]
+    assert poll() == waiting and len(calls) == 2
+    assert "skipped both deployment and service health" in (folder.parent / "summary.md").read_text()
+    if next_run == "devices":
+        fresh = run(4, "workflow_dispatch", "success", display_title="Daily screenshots " + original["head_sha"])
+        devices.append(fresh)
+    elif next_run == "rerun":
+        fresh = run(3, "push", "success", run_attempt=2)
+        pushes[0] = fresh
+    else:
+        fresh = run(4, "push", "failure" if next_run == "failure" else "success")
+        pushes.insert(0, fresh)
+    received = poll()
+    assert "check" not in received and not received["history"]
+    if next_run in ("advisory", "devices"):
+        assert received["open"] == [review.record(fresh)]
+    else:
+        assert received["last_check"]["run"] == review.record(fresh)
+        assert received["open"] == [review.record(original)]
+
+
+@pytest.mark.parametrize("write", ['row["retry"] = True', 'row.update(commit=None)'])
+def test_pre_push_flags_new_mixed_string_rows_only(monkeypatch, write):
+    import runpy
+
+    check = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/check-pre-push.py"))
+    validate = check["check_test_rows"]
+    row = '''def test_prior(condition):
+    row = {"commit": "a" * 40, "status": "ok"}
+    saved = row["commit"]
+    if condition:
+        ''' + write + "\n"
+    monkeypatch.setitem(validate.__globals__, "git", Mock(return_value=b"100644 blob"))
+    monkeypatch.setitem(validate.__globals__, "blob", Mock(return_value=row.encode()))
+    path = "tests/test_example.py"
+    new = row.replace("test_prior", "test_new")
+    validate("base", path, "\n" + row)
+    validate("base", path, new.replace("row =", "row: dict[str, object] ="))
+    validate("base", path, new.replace('"status": "ok"', '"status": None'))
+    with pytest.raises(ValueError, match="test_new.*row"):
+        validate("base", path, row + new)
+
+
+def test_pre_push_checks_reference_names_without_blocking_first_capture(monkeypatch, capsys):
+    import runpy
+
+    check = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/check-pre-push.py"))
+    validate = check["check_references"]
+    cases, prefix = check["CASES"], check["APPROVED"]
+    missing = "phone/ios/item_New.webp"
+
+    def blob(revision, path):
+        if path == cases:
+            return b'{"Group":{"item+Old":""}}' if revision == "old" else b'{"Group":{"item+New":""}}'
+        return b"- takeScreenshot: 01-history\n"
+
+    def tree(*args):
+        rev = args[3]
+        item = "item_Old" if rev in ("old", "capture") else "item_New"
+        return b"".join(f"100644 {prefix}{size}/{platform}/{name}.webp\0".encode()
+                        for size in ("phone", "tablet", "laptop") for platform in ("web", "ios", "android")
+                        for name in (item, "chat-01-history")
+                        if rev != "deleted" or f"{size}/{platform}/{name}.webp" != missing)
+
+    monkeypatch.setitem(validate.__globals__, "blob", blob)
+    monkeypatch.setitem(validate.__globals__, "git", tree)
+    validate("old", "capture", {cases})
+    assert "9 new missing, 9 new obsolete" in capsys.readouterr().err
+    validate("capture", "fixed", {prefix + missing})
+    validate("deleted", "deleted", {prefix + "tablet/web/item_New.webp"})
+    with pytest.raises(ValueError, match=missing):
+        validate("fixed", "deleted", {prefix + missing})

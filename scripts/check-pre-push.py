@@ -168,6 +168,116 @@ def check_test_loaders(base, path, source):
                              f"with 'assert {spec} is not None and {spec}.loader is not None'")
 
 
+def mixed_test_rows(source):
+    """Catch a string fixture widened in the very next conditional."""
+    if not re.search(r"=\s*(?:True|False|None)\b", source):
+        return {}
+    found = {}
+    try:
+        tree = ast.parse(source, type_comments=True)
+    except SyntaxError:
+        # CI may use a newer Python grammar than the VM.
+        return found
+    for scope in ast.walk(tree):
+        if not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        annotated = {node.target.id for node in ast.walk(scope)
+                     if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)}
+        for i, statement in enumerate(scope.body[:-1]):
+            match statement:
+                case ast.Assign(targets=[ast.Name(id=name)], value=ast.Dict(keys=keys, values=values),
+                                type_comment=None) if name not in annotated and keys:
+                    pass
+                case _:
+                    continue
+            if not all(isinstance(key, ast.Constant) and isinstance(key.value, str) for key in keys):
+                continue
+            if not all(string_literal(value) for value in values):
+                continue
+            following = scope.body[i + 1]
+            # A test may save one field before clearing it in the branch.
+            match following:
+                case ast.Assign(targets=[ast.Name(id=saved)], value=ast.Subscript(value=ast.Name(id=row))) \
+                        if row == name and saved != name and i + 2 < len(scope.body):
+                    following = scope.body[i + 2]
+            if not isinstance(following, ast.If):
+                continue
+            write = following.body[0]
+            match write:
+                case ast.Assign(targets=[ast.Subscript(value=ast.Name(id=row))], value=value) if row == name:
+                    changed = [value]
+                case ast.Expr(value=ast.Call(func=ast.Attribute(value=ast.Name(id=row), attr="update"),
+                                             args=[], keywords=kwargs)) if row == name:
+                    changed = [kw.value for kw in kwargs if kw.arg]
+                case _:
+                    continue
+            if any(isinstance(v, ast.Constant) and (v.value is None or isinstance(v.value, bool)) for v in changed):
+                found.setdefault((scope.name, name), []).append(write.lineno)
+    return found
+
+
+def string_literal(value):
+    if isinstance(value, ast.BinOp) and isinstance(value.op, ast.Mult):
+        return (isinstance(value.left, ast.Constant) and isinstance(value.left.value, str)
+                and isinstance(value.right, ast.Constant) and isinstance(value.right.value, int))
+    return isinstance(value, ast.Constant) and isinstance(value.value, str)
+
+
+def check_test_rows(base, path, source):
+    current = mixed_test_rows(source)
+    if not current:
+        return
+    previous = git("ls-tree", "-z", base, "--", f":(literal){path}")
+    old = mixed_test_rows(blob(base, path).decode("utf-8")) if previous.startswith(b"100") else {}
+    for key, lines in current.items():
+        if len(lines) > len(old.get(key, [])):
+            function, name = key
+            raise ValueError(f"{path}:{lines[-1]} in {function}: {name} starts as dict[str, str] "
+                             "but receives a boolean or None. Annotate its value types or use separate fixtures.")
+
+
+CASES = "scripts/paired-visual/cases.json"
+CHAT_FLOW = "scripts/chat-visual/flow.yaml"
+APPROVED = "scripts/visual-expect/approved/"
+
+
+def reference_gaps(revision):
+    groups = json.loads(blob(revision, CASES))
+    stages = re.findall(rb"^- takeScreenshot: (\S+)$", blob(revision, CHAT_FLOW), re.M)
+    names = [re.sub(r"[^a-zA-Z0-9-]+", "_", key).strip("_") for group in groups.values() for key in group]
+    names.extend("chat-" + stage.decode() for stage in stages)
+    if len(set(name.lower() for name in names)) != len(names):
+        raise ValueError("Colliding screenshot names in paired cases or chat flow")
+    expected = {f"{size}/{platform}/{name}.webp" for name in names
+                for size in ("phone", "tablet", "laptop") for platform in ("web", "ios", "android")}
+    tree = git("ls-tree", "-rz", "--format=%(objectmode) %(path)", revision, "--", APPROVED)
+    actual = {os.fsdecode(entry.split(b" ", 1)[1])[len(APPROVED):] for entry in tree.split(b"\0")
+              if entry.startswith((b"100644 ", b"100755 ")) and entry.endswith(b".webp")}
+    return expected - actual, actual - expected
+
+
+def check_references(base, revision, paths):
+    if not ({CASES, CHAT_FLOW} & paths or any(p.startswith(APPROVED) and p.endswith(".webp") for p in paths)):
+        return
+    missing, obsolete = reference_gaps(revision)
+    if not missing and not obsolete:
+        return
+    old_missing, old_obsolete = reference_gaps(base)
+    missing -= old_missing
+    obsolete -= old_obsolete
+    if not missing and not obsolete:
+        return
+    message = (f"Screenshot inventory mismatch: {len(missing)} new missing, {len(obsolete)} new obsolete. "
+               + " ".join(sorted(missing)[:2] + sorted(obsolete)[:2]))
+    # New scenarios need hosted captures before they can be reviewed. Never
+    # require placeholder images to bootstrap them. A reference-only edit
+    # can and should preserve the existing inventory.
+    if {CASES, CHAT_FLOW} & paths:
+        print(f"BuildPlay pre-push warning: {message} CI needs independent review of new captures.", file=sys.stderr)
+    else:
+        raise ValueError(message)
+
+
 def diff_base(remote_revision):
     base = remote_revision if remote_revision.strip("0") else "refs/remotes/origin/main"
     if subprocess.run(["git", "cat-file", "-e", f"{base}^{{commit}}"],
@@ -184,6 +294,7 @@ def changed_files(revision, base):
 def check_revision(revision, remote_revision):
     base = diff_base(remote_revision)
     paths = changed_files(revision, base)
+    check_references(base, revision, paths)
     if paths.intersection((PIN, ENGLISH, *POLICY_FILES)):
         check_offline_copy(revision)
 
@@ -214,6 +325,7 @@ def check_revision(revision, remote_revision):
                 source = blob(revision, path).decode("utf-8")
                 if path in python_tests:
                     check_test_loaders(base, path, source)
+                    check_test_rows(base, path, source)
                 elif path in portal_tests:
                     test_sources.append((path, source))
                 else:
