@@ -70,7 +70,7 @@ test('trophies explain the deciding tiebreak only for tied points leaders', asyn
 
 async function playPage() {
   const game = {value:'a'}, size = {value:'2'}, target = {name:'target', value:'', required:false};
-  const app = {querySelector:selector => selector==='nav' || selector==='form:focus-within'};
+  const app = {contains:() => false, querySelector:selector => selector==='nav' || selector==='form:focus-within'};
   const message = {}, listeners = {};
   const nodes = {
     '#app':app, '#message':message, '#dialog':{close() {}, addEventListener() {}},
@@ -99,8 +99,82 @@ async function playPage() {
     listeners.focus();
     await new Promise(resolve => setImmediate(resolve));
   }
-  return {focus, data, context, game, size, target, app, message, listeners};
+  return {focus, data, context, game, size, target, app, message, listeners, nodes};
 }
+
+async function quickNotesPage() {
+  const page = await playPage();
+  const {context, app, nodes} = page;
+  const field = '[data-form=chat] input';
+  let html;
+  Object.defineProperty(app, 'innerHTML', {
+    get() { return html; },
+    set(value) {
+      html=value;
+      nodes[field]=html.includes('data-form="chat"')
+        ? {value:'', replaceWith(draft) { nodes[field]=draft; }} : null;
+    },
+  });
+  vm.runInContext("tab='Home'; app.innerHTML=dashboard()", context);
+  return {...page, input:() => nodes[field]};
+}
+
+test('a successful Quick note stays cleared when the dashboard read fails and is retried', async () => {
+  const {context, input, app, data} = await quickNotesPage();
+  input().value='After dinner?';
+  const fetch = context.fetch;
+  context.fetch = async () => Response.json({detail:'Please wait'}, {status:429});
+  await assert.rejects(context.update({action:'chat', text:input().value}), /Please wait/);
+  assert.equal(input().value, 'After dinner?');
+
+  context.fetch = async (url, init) => {
+    if (init.method==='GET') throw Error('Offline');
+    data.chat.push({author:'me', text:JSON.parse(init.body).text});
+    return fetch(url, init);
+  };
+  await assert.rejects(context.update({action:'chat', text:input().value}), /Offline/);
+  assert.equal(input().value, '');
+  context.fetch = fetch;
+  await context.refresh();
+  assert.match(app.innerHTML, /After dinner\?/);
+  assert.equal(input().value, '');
+});
+
+test('a new Quick note typed while posting survives only for the same membership', async () => {
+  const {context, input, data} = await quickNotesPage();
+  input().value='First';
+  const fetch = context.fetch;
+  context.fetch = async (url, init) => {
+    if (init.method==='POST') input().value='Second';
+    return fetch(url, init);
+  };
+  await context.update({action:'chat', text:'First'});
+  assert.equal(input().value, 'Second');
+
+  // Leaving and rejoining gives the same account a different club member ID.
+  data.members.rejoined=data.members.me;
+  delete data.members.me;
+  data.member='rejoined';
+  await context.refresh({quiet:true});
+  await context.refresh();
+  assert.equal(input().value, '');
+});
+
+test('an interrupted account storage refresh preserves Quick notes until access is denied', async () => {
+  const {context, listeners, input, message} = await quickNotesPage();
+  input().value='Draft';
+  async function storageRefresh() {
+    listeners.storage({key:'game-platform.accounts.v1'});
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  context.fetch = async () => { throw Error('Offline'); };
+  await storageRefresh();
+  assert.equal(input()?.value, 'Draft');
+  assert.match(message.textContent, /Could not refresh/);
+  context.fetch = async () => Response.json({detail:'Access denied'}, {status:403});
+  await storageRefresh();
+  assert.equal(input(), null);
+});
 
 test('declining a table refreshes opponents without redirecting a private draft', async () => {
   const {context, data, app, target, size, focus, listeners} = await playPage();
@@ -134,6 +208,25 @@ test('declining a table refreshes opponents without redirecting a private draft'
   listeners.change({target});
   assert.equal(target.required, false);
   assert.equal(submit.textContent, 'Challenge');
+});
+
+test('changing pace while replacing a dropped game still requires a new opponent', async () => {
+  const {data, target, game, size, focus, listeners} = await playPage();
+  target.value='other';
+  delete data.members.other;
+  delete data.games.a;
+  await focus();
+  assert.match(target.innerHTML, /Choose another opponent/);
+  assert.equal(size.innerHTML, '');
+  // The removed game leaves an empty seat selector and a required opponent placeholder.
+  size.value=target.value='';
+  target.options=[{remove() {}}];
+  const form = {elements:{namedItem:name => name==='size' ? size : target}, querySelector:() => ({})};
+  listeners.change({target:{name:'clock', form, closest:() => true}});
+  size.value='2';
+  listeners.change({target:{...game, name:'game', value:'b', form, closest:() => true}});
+  assert.equal(target.disabled, false);
+  assert.equal(target.required, true);
 });
 
 test('Play refresh removes dropped games and keeps supported draft choices', async () => {
@@ -206,25 +299,41 @@ test('Find brings the returned table above a floating notice on a busy dashboard
 });
 
 test('Phone matchmaking keeps the notice with the row and restores it after a refresh', async () => {
-  const {context, app, message} = await playPage();
+  const {context, app, message, data} = await playPage();
+  data.offers.push({id:'new', game:data.games.a, players:['me'], host:'me', clock:60, size:2, expires:100});
+  vm.runInContext("tab='Home'; app.innerHTML=dashboard()", context);
   const card = {}, root = {};
   app.parentNode = root;
   app.before = node => { node.parentNode = root; };
+  app.contains = node => node.parentNode===card;
   context.window.matchMedia = () => ({matches:true});
   context.window.innerHeight = 600;
   let centered = false;
-  context.document.getElementById = id => id==='offer-new' ? {
-    after(node) { node.parentNode = card; },
-    focus() {},
+  let row = {
+    id:'offer-new',
+    after(node) { node.parentNode=card; node.previousElementSibling=this; },
+    focus() { context.document.activeElement=this; },
     getBoundingClientRect:() => ({top:472,bottom:580}),
     scrollIntoView({block}) { centered = block==='center'; },
-  } : null;
+  };
+  context.document.getElementById = id => id===row.id ? row : null;
   message.getBoundingClientRect = () => ({top:580,bottom:620});
   context.showTableResult({action:'find'}, {offer_id:'new'});
   assert.equal(message.parentNode, card);
   assert.equal(message.textContent, 'Waiting for more players.');
   assert.equal(centered, true);
-  message.parentNode = null;
+  Object.defineProperty(app, 'innerHTML', {set(html) {
+    assert.match(html, /id="offer-new"/);
+    row={...row};
+    message.parentNode=null;
+    context.document.activeElement=null;
+  }});
+  await context.refresh();
+  assert.equal(message.parentNode, card);
+  assert.equal(message.previousElementSibling, row);
+  assert.equal(context.document.activeElement, row);
+  assert.equal(message.textContent, 'Waiting for more players.');
+
   context.showTableResult({action:'find'}, {offer_id:'gone'});
   assert.equal(message.parentNode, root);
   assert.equal(message.textContent, 'Table updated. Check Your games.');

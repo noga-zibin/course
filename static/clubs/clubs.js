@@ -343,7 +343,7 @@ function manage() {
     </div></div>`;
 }
 
-async function refresh({quiet=false, keepPlayDraft=false, postedNote}={}) {
+async function refresh({quiet=false, keepPlayDraft=false}={}) {
   if (ownerKey) return;
   const current=++sequence;
   const active=await login();
@@ -359,8 +359,9 @@ async function refresh({quiet=false, keepPlayDraft=false, postedNote}={}) {
     if (slug && data===null) throw Error('Unable to read the club response.');
   } catch (error) {
     if (current!==sequence) return;
-    if (quiet && tab==='Play' && club?.member && (!error.status || error.status>=500)) {
-      return notify('Could not refresh the club. Retrying automatically.');
+    if (quiet && club?.member && (!error.status || error.status>=500)) {
+      if (tab==='Play') return notify('Could not refresh the club. Retrying automatically.');
+      if (tab==='Home' && $('[data-form=chat] input')?.value) return notify('Could not refresh the club. Your draft is still here.');
     }
     throw error;
   }
@@ -371,16 +372,23 @@ async function refresh({quiet=false, keepPlayDraft=false, postedNote}={}) {
   club=data;
   if (club.member && invite) window.history.replaceState(null,'',location.pathname);
   const preserve=quiet || (keepPlayDraft && tab==='Play');
-  if (!preserve || changed || !data.member || !app.querySelector('nav')) {
+  const sameMember=!changed && data.member && data.member===previous?.member;
+  if (!preserve || !sameMember || !app.querySelector('nav')) {
     // Refresh and Clear notes only affect published notes. Read the draft after
     // the request so typing while a previous note was posting survives too.
-    const draft=!changed && data.member && data.member===previous?.member
-      ? $('[data-form=chat] input') : null;
-    const editing=draft && document.activeElement===draft;
+    const draft=sameMember ? $('[data-form=chat] input') : null;
+    // A Home poll can replace the row before its phone confirmation expires.
+    const confirmed=sameMember && app.contains(message) ? message.previousElementSibling : null;
+    const focused=document.activeElement;
     app.innerHTML=dashboard();
-    if (draft && draft.value!==postedNote) {
+    if (draft) {
       $('[data-form=chat] input')?.replaceWith(draft);
-      if (editing) draft.focus({preventScroll:true});
+      if (focused===draft) draft.focus({preventScroll:true});
+    }
+    if (confirmed) {
+      const row=document.getElementById(confirmed.id);
+      row?.after(message);
+      if (focused===confirmed) row?.focus({preventScroll:true});
     }
   } else if (tab==='Play') {
     // Update incoming challenges and turns without resetting the opponent,
@@ -421,7 +429,10 @@ function showTableResult(body, result) {
 async function update(body) {
   const active=await login();
   if (active?.id!==account?.id) {await refresh(); throw Error('Account changed. Please try again.');}
+  const note=body.action==='chat' ? $('[data-form=chat] input') : null;
   const result=await api(endpoint,body);
+  // The post succeeded even if the next dashboard read fails or is superseded.
+  if (note && note.value===body.text) note.value='';
   modal.close();
   if (body.action==='leave') {location.assign('/clubs');return;}
   if (body.action==='join') window.history.replaceState(null,'',location.pathname);
@@ -429,7 +440,7 @@ async function update(body) {
   if (returnHome) tab='Home';
   // Declining or closing a table doesn't submit the separate challenge form.
   // Keep its choices, but still surface refresh failures instead of saying Saved.
-  await refresh({keepPlayDraft:body.action==='cancel_table', postedNote:body.action==='chat' ? body.text : undefined});
+  await refresh({keepPlayDraft:body.action==='cancel_table'});
   // A submission near the bottom of Play can leave the new game above the viewport.
   if (returnHome) {
     app.querySelector('nav')?.scrollIntoView({block:'start'});
@@ -574,12 +585,14 @@ document.addEventListener('change',event=>{
     const f=el.form, size=f.elements.namedItem('size');
     if (el.name==='game') size.innerHTML=options(Object.fromEntries(club.games[el.value].sizes.map(s=>[s,s])));
     const opponent=f.elements.namedItem('target');
-    if (opponent.required && (el===opponent || size.value!=='2')) {
+    // A dropped game leaves Seats empty until a replacement is chosen.
+    const groupTable=Number(size.value)>2;
+    if (opponent.required && (el===opponent || groupTable)) {
       opponent.required=false;
       opponent.options[0].remove();
     }
-    if (size.value!=='2') opponent.value='';
-    opponent.disabled=size.value!=='2';
+    if (groupTable) opponent.value='';
+    opponent.disabled=groupTable;
     f.querySelector('.hint').textContent=opponent.value?'Your opponent can accept or decline under Open tables.':findHint;
     f.querySelector('[name=find]').hidden=!!opponent.value;
     f.querySelector('button.quiet').textContent=opponent.value?'Challenge':'Open table';
