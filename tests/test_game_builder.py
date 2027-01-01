@@ -2406,18 +2406,21 @@ def test_only_host_delegation_can_skip_owner_decision_for_same_game(monkeypatch,
     assert observed == (["Square Game"] if delegated and not other else [])
 
 
-@pytest.mark.parametrize("delegated,edit", [(False, None), (True, None), (True, "schemas"), (True, "cases")])
+@pytest.mark.parametrize("delegated,edit", [(False, None), (True, None), (True, "schemas"),
+                                           (True, "cases_first"), (True, "cases_last")])
 def test_revision_rehearses_merged_package_and_keeps_patch_minimal(monkeypatch, delegated, edit):
     agent = BuildAgent("builder", "http://127.0.0.1")
+    fixture = json.loads((game_builder.DOC_ROOT / "examples" / "agent-game.json").read_text())
     original = {"name": "Initial move", "kind": "initial", "move": {"x": 1}, "expected_error": "InvalidMove"}
     revised = {**original, "move": {"x": 2}}
-    retained = revised if edit == "cases" else original
+    retained = revised if edit in ("cases_first", "cases_last") else original
     generated = [{"name": kind.title() + " move", "kind": kind, "move": {"x": 1}}
                  for kind in ("initial", "intermediate", "terminal")]
     existing = {"name": "Example", "description": "Play Former Example.", "rules": "", "ui_instructions": "",
                 "alternative_names": ["Public Example", "Former Example Deluxe"],
                 "hidden_alternative_names": ("Former Example",),
-                "server_code": "before", "allowed_player_counts": [2], "unit_tests": {"cases": [original]},
+                "server_code": "before", "allowed_player_counts": fixture["allowed_player_counts"],
+                "unit_tests": {**fixture["unit_tests"], "cases": [original]},
                 "declarative_ui": {"strings": {}}, "walkthrough": {"steps": []}}
 
     def model_dump(*, exclude, exclude_none):
@@ -2428,12 +2431,13 @@ def test_revision_rehearses_merged_package_and_keeps_patch_minimal(monkeypatch, 
     platform = SimpleNamespace(find_game_by_id=lambda key: target if key == "one" else None)
 
     def materials(operation, package, **options):
-        assert package["server_code"] == "after"
+        assert package["server_code"] == fixture["server_code"]
         if operation == "rehearse":
             assert package["unit_tests"]["cases"] == [retained]
-            assert package["allowed_player_counts"] == [2]
-            return {"turns": [{"player": "first", "move": {}, "after": {"outcome": "win"}}],
-                    "initial_view": {}, "caption_move_numbers": [1], "caption_evidence": [["finished"]]}
+            for key in ("state_schema", "view_schema"):
+                assert package["unit_tests"].get(key) == fixture["unit_tests"][key]
+            assert package["allowed_player_counts"] == fixture["allowed_player_counts"]
+            return game_builder_materials.rehearse(package, **options)
         assert delegated and operation == "complete" and package["declarative_ui"] == existing["declarative_ui"]
         return {"_review_scenes": {}, "walkthrough": {"steps": [{"text": "revised"}]},
                 "unit_tests": {**package["unit_tests"], "cases": generated}}
@@ -2445,16 +2449,19 @@ def test_revision_rehearses_merged_package_and_keeps_patch_minimal(monkeypatch, 
         assert package["alternative_names"] == ["Public Example"]
         assert package["description"] == "Play Example."
         assert ("make_game_materials" in {t["name"] for t in options["tools"]}) == delegated
-        fields: dict[str, object] = {"server_code": "after"}
-        move_schema = {"type": "object"}
+        fields: dict[str, object] = {"server_code": fixture["server_code"]}
+        move_schema = {**fixture["unit_tests"]["move_schema"], "title": "Revised move"}
+        replacement = {"fields": {"unit_tests": {"cases": [revised]}}}
         if edit:
             fields["unit_tests"] = {"move_schema": move_schema}
-            if edit == "cases":
-                assert not call("save_game_draft", {"fields": {"unit_tests": {"cases": [revised]}}})["published"]
+            if edit == "cases_first":
+                assert not call("save_game_draft", replacement)["published"]
         assert not call("save_game_draft", {"fields": fields})["published"]
-        assert call("rehearse_game_draft", {})["move_count"] == 1
+        if edit == "cases_last":
+            assert not call("save_game_draft", replacement)["published"]
+        assert call("rehearse_game_draft", {})["move_count"] == 3
         if delegated:
-            args = {"captions": ["Start", "Finish"], "cover_svg": ""}
+            args = {"captions": ["Start", "First", "Second", "Finish"], "cover_svg": ""}
             result = call("make_game_materials", args)
             assert result["saved"] == ["unit_tests", "walkthrough"]
             assert result["example_cases"] == {"retained": 1, "added": 3}

@@ -1484,12 +1484,13 @@ class BuildAgent:
                         raise BuildError(f"Unsupported package fields {sorted(unknown)[:5]}. No changes saved. "
                                          "Read the draft first. Helpers belong inside server_code or declarative_ui.")
                     updated = {**draft, **args["fields"]}
-                    # A schema-only edit keeps the latest examples, including any draft replacements.
+                    # Delegated revisions can edit one schema or replace cases separately.
+                    # Rehearsal still needs all three schemas from the latest draft.
                     tests = args["fields"].get("unit_tests")
-                    if game_id and delegated and isinstance(tests, dict) and "cases" not in tests:
+                    if game_id and delegated and isinstance(tests, dict):
                         previous = working_package().get("unit_tests")
-                        if isinstance(previous, dict) and "cases" in previous:
-                            updated["unit_tests"] = {**tests, "cases": previous["cases"]}
+                        if isinstance(previous, dict):
+                            updated["unit_tests"] = {**previous, **tests}
                     self.check_candidate_fields(updated)
                     replace_draft(updated)
                     if game_id:

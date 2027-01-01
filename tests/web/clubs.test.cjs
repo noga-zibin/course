@@ -69,13 +69,14 @@ test('trophies explain the deciding tiebreak only for tied points leaders', asyn
 });
 
 async function playPage() {
-  const game = {value:'a'}, size = {value:'2'};
+  const game = {value:'a'}, size = {value:'2'}, target = {name:'target', value:'', required:false};
   const app = {querySelector:selector => selector==='nav' || selector==='form:focus-within'};
   const message = {}, listeners = {};
   const nodes = {
     '#app':app, '#message':message, '#dialog':{close() {}, addEventListener() {}},
     '#login':{}, '#panel':{}, '#close':{}, '#play-offers':{}, '#play-boards':{}, '#play-games':{},
     '[data-form=offer] [name=game]':game, '[data-form=offer] [name=size]':size,
+    '[data-form=offer] [name=target]':target,
   };
   const data = {
     member:'me', members:{me:{name:'Me'},other:{name:'Other'}}, profile:{}, week:{},
@@ -86,19 +87,54 @@ async function playPage() {
     location:{pathname:'/clubs/demo',hash:''}, URLSearchParams, setInterval() {}, setTimeout() {}, clearTimeout() {},
     window:{addEventListener(name,handler) { listeners[name]=handler; },
       BuildPlayStorage:{getItem:async key => key.includes('accounts.')?'[{"id":"user"}]':'user'}},
-    document:{addEventListener() {},querySelector:selector => nodes[selector]},
-    fetch:async () => Response.json(data),
+    document:{addEventListener(name, handler) { listeners[name]=handler; },querySelector:selector => nodes[selector]},
+    fetch:async (_url, init) => Response.json(init.method==='POST' ? {id:'demo'} : data),
   });
   await vm.runInContext(readFileSync(require.resolve('../../static/clubs/clubs.js'), 'utf8'), context);
   vm.runInContext("tab='Play'; app.innerHTML=dashboard()", context);
   assert.match(app.innerHTML, /Play a clubmate/);
   game.innerHTML = app.innerHTML.match(/<select name="game">([\s\S]*?)<\/select>/)[1];
+  target.innerHTML = app.innerHTML.match(/<select name="target">([\s\S]*?)<\/select>/)[1];
   async function focus() {
     listeners.focus();
     await new Promise(resolve => setImmediate(resolve));
   }
-  return {focus, data, context, game, size, app, message};
+  return {focus, data, context, game, size, target, app, message, listeners};
 }
+
+test('declining a table refreshes opponents without redirecting a private draft', async () => {
+  const {context, data, app, target, size, focus, listeners} = await playPage();
+  const draft = app.innerHTML;
+  target.value = 'other';
+  data.members.new = {name:'New player'};
+  data.members.pending = {name:'Pending', role:'pending'};
+  await context.update({action:'cancel_table', target:'incoming'});
+  assert.equal(app.innerHTML, draft);
+  assert.match(target.innerHTML, /value="new"[^>]*>New player/);
+  assert.match(target.innerHTML, /value="other" selected>Other/);
+  assert.doesNotMatch(target.innerHTML, /Pending|>Me</);
+
+  delete data.members.other;
+  await context.update({action:'cancel_table', target:'second'});
+  assert.equal(target.required, true);
+  assert.doesNotMatch(target.innerHTML, /value="other"/);
+  target.value = '';
+  data.members.new.name = 'Renamed';
+  await focus();
+  assert.match(target.innerHTML, /disabled selected>Choose another opponent/);
+  assert.doesNotMatch(target.innerHTML, /selected>Any member/);
+  assert.equal(target.required, true);
+
+  const submit = {};
+  target.closest = () => true;
+  target.options = [{remove() {}}];
+  target.form = {elements:{namedItem:name => name==='size' ? size : target},
+    querySelector:selector => selector==='button.quiet' ? submit : {}};
+  target.value = 'new';
+  listeners.change({target});
+  assert.equal(target.required, false);
+  assert.equal(submit.textContent, 'Challenge');
+});
 
 test('Play refresh removes dropped games and keeps supported draft choices', async () => {
   const {focus, data, game, size, app} = await playPage();

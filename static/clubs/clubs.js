@@ -195,12 +195,15 @@ const findHint='Find pairs you with an open table, preferring similar ratings. I
 function clubGames() {
   return Object.values(club.games).map(g => line(g.name, g.original+' · version '+g.version+'\n'+g.rules)).join('') || hint('No games selected yet.');
 }
+function opponents(data) {
+  return {'':'Any member', ...Object.fromEntries(Object.entries(data.members)
+    .filter(([id,m])=>id!==data.member && m.role!=='pending').map(([id,m])=>[id,m.name]))};
+}
 function play() {
-  const opponents = Object.fromEntries(Object.entries(club.members).filter(([i,m])=>i!==club.member && m.role!=='pending').map(([i,m])=>[i,m.name]));
   const available = Object.values(club.games);
   return `<div class="split"><div class="stack">${card('Play a clubmate',available.length ?
     form('offer',select('Game','game',games())+select('Seats','size',Object.fromEntries(available[0].sizes.map(s=>[s,s])))+
-      select('Pace','clock',times,86400)+select('Opponent','target',{'':'Any member',...opponents})+
+      select('Pace','clock',times,86400)+select('Opponent','target',opponents(club))+
       hint(findHint)+
       '<div class="actions"><button name="find" value="1">Find opponent</button><button class="quiet">Open table</button></div>', '') :
     hint('An organizer can add games under Manage.'))}
@@ -359,6 +362,14 @@ async function refresh({quiet=false, keepPlayDraft=false}={}) {
     // Update incoming challenges and turns without resetting the opponent,
     // pace or focus while someone is filling out the Play form.
     if (JSON.stringify(previous.games)!==JSON.stringify(club.games)) refreshPlayGames();
+    const target=$('[data-form=offer] [name=target]'), choices=opponents(club);
+    if (target && JSON.stringify(opponents(previous))!==JSON.stringify(choices)) {
+      // Losing the selected member must never turn a private challenge into an open table.
+      target.required=target.required || !Object.hasOwn(choices,target.value);
+      target.innerHTML=target.required
+        ? '<option value="" disabled selected>Choose another opponent</option>'+options(choices,null)
+        : options(choices,target.value);
+    }
     for (const [list,html] of [[$('#play-offers'),offers()],[$('#play-boards'),boards()]]) {
       if (list.innerHTML!==html) list.innerHTML=html;
     }
@@ -543,6 +554,10 @@ document.addEventListener('change',event=>{
     const f=el.form, size=f.elements.namedItem('size');
     if (el.name==='game') size.innerHTML=options(Object.fromEntries(club.games[el.value].sizes.map(s=>[s,s])));
     const opponent=f.elements.namedItem('target');
+    if (opponent.required && (el===opponent || size.value!=='2')) {
+      opponent.required=false;
+      opponent.options[0].remove();
+    }
     if (size.value!=='2') opponent.value='';
     opponent.disabled=size.value!=='2';
     f.querySelector('.hint').textContent=opponent.value?'Your opponent can accept or decline under Open tables.':findHint;
