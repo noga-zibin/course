@@ -844,9 +844,10 @@ test('app login confirms the selected account and leaves a direct return link', 
   expect(confirmations).toBe(0);
   await page.screenshot({path:info.outputPath('app-login-confirm-account.png')});
 
-  await confirm.click();
   const link = page.getByRole('link', {name: 'Open BuildPlay', exact: true});
-  await expect(link).toBeVisible();
+  // Finish the confirmation before the gallery records the click.
+  await confirm.click().then(() => expect(link).toBeVisible());
+  await expect(confirm).toHaveCount(0);
   await expect(link).toBeInViewport({ratio:1});
   await expect(link).not.toHaveAttribute('target', '_blank');
   expect(confirmations).toBe(1);
