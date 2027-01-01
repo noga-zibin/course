@@ -91,8 +91,14 @@ test('standalone club and invitation use no Portal assets', async ({page,browser
       await showFully(member.getByText('2 members',{exact:true}));
     }
     const board=page.getByRole('link',{name:'Open game'});
+    // Reload from the top so browser scroll restoration can't leave the
+    // paired dashboard at Club details while the new game loads.
+    await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
     await page.reload().then(()=>expect(board).toHaveAttribute('href',/^\/portal#match=/));
     await expect(guest.getByRole('link',{name:'Open game'})).toHaveAttribute('href',(await board.getAttribute('href'))!);
+    await expect(page.getByRole('banner')).toBeInViewport({ratio:1});
+    await expect(board).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('club-host-dashboard.png')});
     await showFully(page.locator('.line').filter({has:board}));
     await page.screenshot({path:info.outputPath('club-host-paired.png')});
     expect(assets.some(url=>url.includes('/static/app/'))).toBe(false);
