@@ -184,6 +184,9 @@ test('Play shows private challenges on refresh without losing a draft',async({pa
   const opponent=page.getByRole('combobox',{name:'Opponent',exact:true});
   const pace=page.getByRole('combobox',{name:'Pace',exact:true});
   await play.click().then(()=>expect(pace).toBeVisible());
+  // Keep the focused opponent and the challenge action together on short screens.
+  const draft=page.locator('section').filter({has:pace});
+  await showFully(draft);
   await pace.selectOption('3600');
   await opponent.selectOption(host);
   await opponent.focus();
@@ -200,7 +203,7 @@ test('Play shows private challenges on refresh without losing a draft',async({pa
   await expect(pace).toHaveValue('3600');
   // The incoming offer is below the draft. Show both without moving focus.
   const challenge=page.getByRole('button',{name:'Challenge',exact:true});
-  await showFully(page.locator('section').filter({has:challenge}));
+  await showFully(draft);
   await expect(challenge).toBeInViewport({ratio:1});
   await expect(pace).toBeInViewport({ratio:1});
   await expect(opponent).toBeInViewport({ratio:1});
@@ -217,7 +220,11 @@ test('Play shows private challenges on refresh without losing a draft',async({pa
   await page.clock.fastForward(5000);
   await expect(status).toBeHidden();
 
-  await opponent.selectOption(host);
+  // Declining the incoming challenge must not reset our own unsent draft.
+  await expect(opponent).toHaveValue(host);
+  await expect(pace).toHaveValue('3600');
+  await showFully(draft);
+  await page.screenshot({path:info.outputPath('club-challenge-after-decline.png')});
   await challenge.click().then(()=>expect(status).toHaveText('Challenge sent.'));
   await page.clock.fastForward(5000);
   await expect(status).toBeHidden();
@@ -225,9 +232,11 @@ test('Play shows private challenges on refresh without losing a draft',async({pa
   await play.click().then(()=>expect(close).toBeVisible());
   await showFully(tables);
   await expect(close).toBeInViewport({ratio:1});
+  await expect(tables).toContainText('1 hour per move');
   await page.screenshot({path:info.outputPath('club-challenge-sent.png')});
   const [offer]=(await read(owner)).offers;
   expect(offer.target).toBe(host);
+  expect(offer.clock).toBe(3600);
   await post(owner,{action:'cancel_table',target:offer.id});
   await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
   await expect(close).toBeHidden();

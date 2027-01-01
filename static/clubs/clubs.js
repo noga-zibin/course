@@ -326,7 +326,7 @@ function manage() {
     </div></div>`;
 }
 
-async function refresh(quiet=false) {
+async function refresh({quiet=false, keepPlayDraft=false}={}) {
   if (ownerKey) return;
   const current=++sequence;
   const active=await login();
@@ -351,7 +351,8 @@ async function refresh(quiet=false) {
   const previous=club;
   club=data;
   if (club.member && invite) window.history.replaceState(null,'',location.pathname);
-  if (!quiet || changed || !data.member || !app.querySelector('nav')) app.innerHTML=dashboard();
+  const preserve=quiet || (keepPlayDraft && tab==='Play');
+  if (!preserve || changed || !data.member || !app.querySelector('nav')) app.innerHTML=dashboard();
   else if (tab==='Play') {
     // Update incoming challenges and turns without resetting the opponent,
     // pace or focus while someone is filling out the Play form.
@@ -381,7 +382,9 @@ async function update(body) {
   if (body.action==='join') window.history.replaceState(null,'',location.pathname);
   const returnHome = ['accept','offer','find'].includes(body.action);
   if (returnHome) tab='Home';
-  await refresh();
+  // Declining or closing a table doesn't submit the separate challenge form.
+  // Keep its choices, but still surface refresh failures instead of saying Saved.
+  await refresh({keepPlayDraft:body.action==='cancel_table'});
   // A submission near the bottom of Play can leave the new game above the viewport.
   if (returnHome) app.querySelector('nav')?.scrollIntoView({block:'start'});
   if (body.action==='event') focusEvent(result.event_id);
@@ -581,15 +584,15 @@ document.addEventListener('submit',event=>{
   });
 });
 window.addEventListener('storage',event=>{
-  if (!event.key || [currentKey,accountsKey].includes(event.key)) refresh(true).catch(fail);
+  if (!event.key || [currentKey,accountsKey].includes(event.key)) refresh({quiet:true}).catch(fail);
 });
 window.addEventListener('focus',()=>{
   if (!pending && !modal.open && (tab==='Play' || !app.querySelector('form:focus-within')) && !$('[name=text]')?.value)
-    refresh(!['Home','Events','Standings'].includes(tab)).catch(fail);
+    refresh({quiet:!['Home','Events','Standings'].includes(tab)}).catch(fail);
 });
 setInterval(()=>{
   if (!club?.member || document.hidden || pending || modal.open) return;
-  if (tab==='Play') refresh(true).catch(()=>{});
+  if (tab==='Play') refresh({quiet:true}).catch(()=>{});
   else if (['Home','Events'].includes(tab) && !app.querySelector('form:focus-within,details details[open]')
       && !$('[name=text]')?.value) refresh().catch(()=>{});
 },30000);
