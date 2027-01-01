@@ -41,6 +41,22 @@ def run_fixture_server(app, **options):
         from game_platform.e2e.visual_puzzles import install
 
         install()
+    if os.environ.get("E2E_VISUAL_CLUBS") == "1":
+        from game_platform import clubs
+
+        # Only the disposable gallery uses a reproducible first invitation.
+        # Exercise the real QR renderer, link, membership checks and rotation.
+        create_club = clubs.create
+
+        def create_gallery_club(platform, user, body):
+            result = create_club(platform, user, body)
+            if body.slug.startswith("visual-table-"):
+                club = clubs.lookup(platform._store, body.slug)
+                club["secret"] = body.slug.ljust(32, "_")
+                clubs.save(platform._store, club)
+            return result
+
+        clubs.create = create_gallery_club
     if os.environ.get("CHAOS_ONLINE_TAPS") == "1":
         from game_platform.audit.online_taps import plan
 
