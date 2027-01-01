@@ -74,6 +74,39 @@ test('Pass and play names can be edited before starting and survive a reload',as
   await page.screenshot({path:info.outputPath('local-match-names-after-reload.png')});
 });
 
+test('Fun theme restores its party and rainbow logo from the account and switches off cleanly',async({page,request},info)=>{
+  await stubAccountCatalog(page.context());
+  await loginAs(page,await account(request,'Theme player'));
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
+  const choose=async(label:string)=>{
+    await selectDrawerItem(page,'account');
+    const option=page.getByRole('button',{name:'Theme: '+label,exact:true});
+    await option.click();
+    await expect(option).toHaveAttribute('aria-pressed','true');
+    if(label==='Fun')await expect(page.getByTestId('fun-preview')).toBeVisible();
+    else await expect(page.getByTestId('fun-preview')).toHaveCount(0);
+    await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+  };
+  const party=page.getByTestId('fun-party');
+  const mark=page.getByTestId('toolbar-brand').locator('svg');
+  await choose('Fun');
+  await expect(party).toBeInViewport({ratio:1});
+  await expect(mark).toBeVisible();
+  // loginAs restores the original login on reload, so the server must supply the theme.
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.reload();
+  await expect(party).toBeVisible();
+  await expect(mark).toBeVisible();
+  const stickers=party.locator('img');
+  await expect(stickers).toHaveCount(3);
+  await stickers.evaluateAll(images=>Promise.all(images.map(image=>(image as HTMLImageElement).decode())));
+  await page.screenshot({path:info.outputPath('fun-theme.png')});
+  await choose('Game Night');
+  await expect(page.getByTestId('toolbar-brand')).toBeVisible();
+  await expect(party).toHaveCount(0);
+  await expect(mark).toHaveCount(0);
+});
+
 test('host controls and the offline starter game retain all eight languages without changing saves',async({page,request},info)=>{
   test.setTimeout(120000);
   const copy=(source:string,locale:string)=>locale==='en'?source:(sharedCopy as Record<string,Record<string,string>>)[source][locale];
@@ -111,7 +144,7 @@ test('host controls and the offline starter game retain all eight languages with
     // each translation at the original phone width, including after Spanish.
     const accountViewport=page.viewportSize()!;
     const captureAccount=async(suffix:string)=>{
-      for(const option of ['Default','Game Night']){
+      for(const option of ['Default','Game Night','Fun']){
         const name=`${copy('Theme',locale)}: ${copy(option,locale)}`;
         const button=page.getByRole('button',{name,exact:true});
         await expect(button).toHaveText(copy(option,locale));

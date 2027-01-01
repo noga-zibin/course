@@ -574,14 +574,15 @@ def test_streak_increments_then_resets_after_a_gap():
 # --- Theme preference -------------------------------------------------------
 
 
-def test_theme_update_round_trips_and_validates():
+@pytest.mark.parametrize("theme", ["gamenight", "fun"])
+def test_theme_update_round_trips_and_validates(theme):
     platform, _store, _clock = make_platform()
     user = platform.create_user(display_name="alice")
     assert user.theme == ""
     updated = platform.update_user(
-        caller_id=user.id, user_id=user.id, theme="gamenight"
+        caller_id=user.id, user_id=user.id, theme=theme
     )
-    assert updated.theme == "gamenight"
+    assert updated.theme == theme
     cleared = platform.update_user(
         caller_id=user.id, user_id=user.id, theme=""
     )

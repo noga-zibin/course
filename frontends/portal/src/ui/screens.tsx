@@ -32,6 +32,7 @@ import {tutorialScript} from '../game/tutorial';
 import {matchGameName} from './match-game';
 import {AgentTeaser} from './PersonalAgent';
 import {GameSearch} from './GameSearch';
+import {FunParty} from './FunParty';
 import {CatalogCovers, CoversContext, GameCover, GameDetailCover} from './GameCover';
 import {matchKind, matchRow, matchSection, multiplayerMatches, singlePlayerMatches, waitingForRandomOpponents, type MatchSection} from './match-kind';
 import {breakdownByKind, bulkIdentity, eligibleBulkTargets, matchBulkEligible, type BulkTarget} from './match-bulk-delete';
@@ -260,6 +261,7 @@ export function Catalog({viewport,onAgent}: {viewport: CatalogViewport;onAgent?:
   useEffect(()=>()=>covers.close(),[covers]);
   useEffect(()=>viewport.subscribe(covers.schedule),[viewport,covers]);
   return <CoversContext.Provider value={covers}>
+    {p.account?.theme==='fun'&&<FunParty/>}
     {onAgent&&<AgentTeaser open={onAgent}/>}
     <Copy muted>{copyText('Play against computers, pass the device, or invite friends.')}</Copy>
     {settings?.showSearch!==false&&<GameSearch/>}

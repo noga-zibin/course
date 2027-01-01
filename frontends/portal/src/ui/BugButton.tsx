@@ -9,6 +9,7 @@ import {MenuGlyph} from './MenuGlyph';
 import {FocusGlyph} from './FocusGlyph';
 import {HistoryGlyph,historyButtons} from './HistoryGlyph';
 import {copyText} from '../platform/i18n';
+import {colors} from './components';
 import {matchDockStatus,bugButtonLabel,focusButtonLabel,openBugReport,type BugButtonProps} from './bugControl';
 import {bugControlOrigin,clampOffset,fullscreenTravel,type BugPoint,DOCKED_REPORT_BUTTON_WIDTH,MATCH_DOCK_HEIGHT,matchControlsSize,matchDockButtonWidth,matchDockSize} from './bugPosition';
 import {recordDiagnosticEvent} from '../core/diagnostics';
@@ -39,7 +40,7 @@ export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuCount=0,menuEx
   </>;
   const frame={left:point.x,top:point.y,width:controlWidth,height:controlHeight};
   if(!docked)return <FullscreenControls frame={frame} travel={fullscreenTravel(width,height,insets)}>{reportControls}</FullscreenControls>;
-  return <View testID={grouped?'match-floating-controls':undefined} style={[styles.position,frame]}>
+  return <View testID={grouped?'match-floating-controls':undefined} style={[styles.position,frame,{backgroundColor:colors.surface,borderColor:colors.border}]}>
     {onMenuPress&&<Pressable android_ripple={{color:'#465572'}} accessibilityRole="button" accessibilityLabel={(menuLabel??copyText('Match menu'))} accessibilityHint={menuCount?String(menuCount):undefined} accessibilityState={{expanded:menuExpanded}}
       onPress={onMenuPress} style={buttonStyle} testID="match-menu-button"><MenuGlyph count={menuCount}/></Pressable>}
     {buttons.map((control,index)=><Pressable android_ripple={{color:'#465572'}} key={control.id} accessibilityRole="button" accessibilityLabel={control.label} accessibilityState={{disabled:control.disabled,busy:control.busy}} disabled={control.disabled}
@@ -54,7 +55,7 @@ export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuCount=0,menuEx
     {toolbarLinks(reportControls,width-insets.left-insets.right)}
   </View>;
 }
-const styles=StyleSheet.create({position:{position:'absolute',flexDirection:'row',direction:'ltr',backgroundColor:'#171c2a',borderWidth:1,borderColor:'#3b4760',borderRadius:8,zIndex:2147483647,elevation:100},
+const styles=StyleSheet.create({position:{position:'absolute',flexDirection:'row',direction:'ltr',borderWidth:1,borderRadius:8,zIndex:2147483647,elevation:100},
   button:{flex:1,minWidth:0,alignItems:'center',justifyContent:'center',borderRadius:7},disabled:{opacity:.35},
   historySummary:{flex:1,minWidth:0,alignSelf:'center',alignItems:'flex-end',marginHorizontal:8},
   statusLine:{flexDirection:'row',alignItems:'center',justifyContent:'flex-end',gap:4,maxWidth:'100%'},
@@ -80,7 +81,7 @@ function FullscreenControls({frame,travel,children}:{
       offset.value=clampOffset({x:start.value.x+event.translationX,y:start.value.y+event.translationY},{x,y});
     }),[offset,start,x,y]);
   return <GestureDetector gesture={pan}>
-    <Animated.View collapsable={false} testID="match-floating-controls" style={[styles.position,frame,style]}>
+    <Animated.View collapsable={false} testID="match-floating-controls" style={[styles.position,frame,{backgroundColor:colors.surface,borderColor:colors.border},style]}>
       {children}
     </Animated.View>
   </GestureDetector>;

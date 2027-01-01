@@ -1,9 +1,5 @@
-// Portal themes: the token palettes behind the account theme choice
-// (User.theme on the server; "" is the default theme). A theme is only a
-// palette: components.tsx holds the live `colors` object every screen
-// reads, and applyTheme swaps the palette values and rebuilds the shared
-// styles. "gamenight" ports the Game Night skin's tokens (deep ink navy,
-// warm gold, cream text) from the feature workspace's gamenight.css.
+// Shared colors are refreshed by applyTheme in components.tsx.
+// The empty key is the default. Keep these keys in sync with service.THEME_KEYS.
 
 export interface ThemePalette {
   background: string; surface: string; raised: string; border: string;
@@ -25,12 +21,13 @@ export const THEME_PALETTES: Record<string, ThemePalette> = {
     purple: '#97876a', pink: '#f6c05c', error: '#ff9d9d', success: '#6fce8f',
     selectedBackground: '#2b2110',
   },
+  fun: {
+    background: '#27154f', surface: '#3a206b', raised: '#523386', border: '#9164cc',
+    text: '#fffaff', muted: '#e6d6ff', accent: '#ffdf58', ink: '#2c1046', blue: '#6deaff',
+    purple: '#e1b8ff', pink: '#ff9cda', error: '#ffb6bd', success: '#72f6c5',
+    selectedBackground: '#622b79',
+  },
 };
-
-export const THEME_OPTIONS: {value: string; label: string}[] = [
-  {value: '', label: 'Default'},
-  {value: 'gamenight', label: 'Game Night'},
-];
 
 export function themePalette(key: string | undefined): ThemePalette {
   return THEME_PALETTES[key || ''] || THEME_PALETTES[''];

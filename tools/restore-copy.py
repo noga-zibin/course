@@ -8,7 +8,7 @@ import urllib.error
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
-DIGEST = "1943f8b36427d19531293ec28951a9cc70b6232f709a14897063b4320b409d3d"
+DIGEST = "11ee736f3a01f931a8249f5f0e4ba06c8eedacd43e3670261d6a7cf4784ca638"
 URL = "https://buildplay.fun/v2/offline-copy/" + DIGEST
 DOWNLOAD_TIMEOUT = 25
 DOWNLOAD_BUDGET = 4 * DOWNLOAD_TIMEOUT + 1 + 2 + 4

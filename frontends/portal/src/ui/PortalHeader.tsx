@@ -7,7 +7,9 @@ import {Image,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
 import type {Account,AttentionCounts} from '../core/types';
 import {recordDiagnosticEvent} from '../core/diagnostics';
 import {copyText,unreadMessageLabel} from '../platform/i18n';
-import {colors} from './components';
+import {colors,registerStyleRebuild} from './components';
+import Svg,{Defs,G,LinearGradient,Path,Stop} from 'react-native-svg';
+import {candy} from './FunParty';
 import {BoardInputPending} from './LoadingSpinner';
 
 import {AgentMark} from './AgentMark';
@@ -16,6 +18,22 @@ import {DOCKED_REPORT_BUTTON_WIDTH,splitMatchRemote} from './bugPosition';
 import type {PageNavigation} from './pageHistory';
 
 const drawerRowGap=5;
+
+// Keep the speech bubble and crossed swords from assets/buildplay-logo.svg
+// recognizable even where only the compact mark fits.
+function FunMark({size}:{size:number}){
+  const id=useId().replace(/:/g,'');
+  return <Svg aria-hidden width={size} height={size} viewBox="0 0 64 64">
+    <Defs><LinearGradient id={id} x1="0%" y1="0%" x2="75%" y2="100%">
+      {candy.map((color,i)=><Stop key={color} offset={i/(candy.length-1)} stopColor={color}/>)}
+    </LinearGradient></Defs>
+    <Path fill={`url(#${id})`} d="M32 3C15 3 3 14 3 29c0 7 2 12 6 17L5 61l17-6c3 1 7 2 10 2 17 0 29-12 29-28S48 3 32 3Z"/>
+    <G fill={colors.ink} stroke={colors.ink} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="m18 15 6 2 20 22-3 3-21-21Zm28 0-6 2-7 8 3 4 8-8ZM27 31l-8 8 3 3 8-8Z"/>
+      <Path fill="none" strokeWidth={3.5} d="m17 35 9 9m12 0 9-9m-27 6-4 4m28-4 4 4"/>
+    </G>
+  </Svg>;
+}
 
 type Actions={account:Account|null;baseUrl:string;unread:number;ready:boolean;onAccount:()=>void;onNotifications:()=>void;onStore:()=>void};
 function AccountActions({account,baseUrl,unread,ready,onAccount,onNotifications,compact=false,tight=false,buttonWidth,only}:{compact?:boolean;tight?:boolean;buttonWidth?:number;only?:'notifications'|'account'}&Actions){
@@ -73,9 +91,12 @@ export function ToolbarLinks({safeWidth,inMatch,onAgent,onMatchChat,matchChatOpe
     {historyButton('back',onBack,!actions.ready||!canGoBack)}
     {onForward&&historyButton('forward',onForward,!actions.ready)}
   </>;
+  const fun=actions.account?.theme==='fun';
   const brand=showBrand&&<Pressable accessibilityRole="button" accessibilityLabel="BuildPlay" accessibilityHint={copyText('Back to games')}
     testID="toolbar-brand" onPress={onGames} style={({pressed})=>[s.brand,centered&&s.centerBrand,pressed&&s.pressed]}>
-    <Image accessible={false} source={require('../../assets/home-mark.png')} style={{width:markSize,height:markSize}}/>{!short&&<Text numberOfLines={1} style={s.wordmark}>BuildPlay</Text>}
+    {fun?<FunMark size={markSize}/>:<Image accessible={false} source={require('../../assets/home-mark.png')} style={{width:markSize,height:markSize}}/>}
+    {!short&&<Text numberOfLines={1} style={s.wordmark}>{fun?Array.from('BuildPlay',(letter,i)=>
+      <Text key={i} style={{color:candy[i%candy.length]}}>{letter}</Text>):'BuildPlay'}</Text>}
     {centered&&<Text testID="toolbar-return-label" numberOfLines={1} style={s.brandReturn}>{copyText('Back to games')}</Text>}
   </Pressable>;
   const agent=onAgent&&<Pressable testID="toolbar-agent" accessibilityRole="button" accessibilityLabel={copyText('Personal agent')}
@@ -162,7 +183,7 @@ export function PortalDrawerItems({menu=drawerItems,onGames,onMatches,onChats,on
 // Reserve room on either side of the centered wordmark for the longest
 // localized return label, keeping navigation outside the entire press target.
 const centerHalfWidth=184;
-const s=StyleSheet.create({
+const buildStyles=()=>StyleSheet.create({
   toolbar:{flex:1,minWidth:0,height:44,alignSelf:'flex-start',flexDirection:'row',alignItems:'center'},
   wideToolbar:{position:'absolute',left:0,right:0,top:0,justifyContent:'flex-end'},
   toolbarCenter:{position:'absolute',left:'50%',marginLeft:-centerHalfWidth,width:2*centerHalfWidth,height:44,alignItems:'center',justifyContent:'center'},
@@ -179,5 +200,7 @@ const s=StyleSheet.create({
   row:{minHeight:44,paddingHorizontal:14,gap:12,borderRadius:8,flexDirection:'row',alignItems:'center'},
   icon:{width:26,height:26,alignItems:'center',justifyContent:'center'},
   avatar:{width:26,height:26,borderRadius:13},
-  text:{fontSize:15,fontWeight:'600',color:colors.text},selected:{backgroundColor:'#26321c'},pressed:{backgroundColor:colors.raised},
+  text:{fontSize:15,fontWeight:'600',color:colors.text},selected:{backgroundColor:colors.selectedBackground},pressed:{backgroundColor:colors.raised},
 });
+let s=buildStyles();
+registerStyleRebuild(()=>{s=buildStyles();});

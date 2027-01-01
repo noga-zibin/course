@@ -345,7 +345,7 @@ INVITE_ATTEMPTS_PER_LENGTH: Final = 5
 # The portal themes a user can pick in their account settings; "" is the
 # default theme. The portal maps each key to a palette (see
 # frontends/portal/src/ui/theme.ts); the server only stores the choice.
-THEME_KEYS: Final = ("", "gamenight")
+THEME_KEYS: Final = ("", "gamenight", "fun")
 
 def _new_verification_code() -> str:
     return f"{secrets.randbelow(1_000_000):06d}"

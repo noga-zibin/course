@@ -20,7 +20,7 @@ import {Button, Card, Choices, Copy, Dialog, Field, LoadingSpinner, Notice, Row,
 import {BugGlyph} from './BugGlyph';
 import {NavigationGlyph} from './NavigationGlyph';
 import {bugButtonLabel,openBugReport} from './bugControl';
-import {THEME_OPTIONS} from './theme';
+import {FunParty} from './FunParty';
 import Svg,{Path} from 'react-native-svg';
 import {text,useApp} from './context';
 import GoogleLogin from './GoogleLogin';
@@ -547,7 +547,12 @@ export function AccountDialog({visible,onClose,required=false,verifiedOnly=false
     {!loginPage&&languageSelector}
     {verifiedOnly&&<Copy>{copyText('Sign in to see if you qualify for a free tournament entry under the one-time Facebook promotion.')}</Copy>}
     {signingIn&&loginControls}
-    {p.account&&<Choices label={t('ui.theme.label','Theme')} value={p.account.theme||''} options={THEME_OPTIONS.map(item=>({value:item.value,label:item.value==='gamenight'?t('ui.theme.gamenight','Game Night'):t('ui.theme.default','Default')}))} onChange={value=>act(()=>p.actions.setTheme(value))}/>}
+    {p.account&&<Choices label={t('ui.theme.label','Theme')} value={p.account.theme||''} options={[
+      {value:'',label:t('ui.theme.default','Default')},
+      {value:'gamenight',label:t('ui.theme.gamenight','Game Night')},
+      {value:'fun',label:copyText('Fun')},
+    ]} onChange={value=>act(()=>p.actions.setTheme(value))}/>}
+    {p.account?.theme==='fun'&&<FunParty compact/>}
     {p.account&&<Card testID="account-profile-card" style={{padding:16}}>
       <ProfileBackdrop shade picture={p.profile?.background?new URL(p.profile.background,p.baseUrl).href:undefined} style={{padding:16}}>
         <Row style={narrowProfile?{flexDirection:'column',alignItems:'stretch',flexWrap:'nowrap'}:undefined}>

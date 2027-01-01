@@ -28,7 +28,7 @@ test('shared interface dictionaries cover every locale with the same parameters'
 test('offline dictionaries include the account, sound, challenge, walkthrough and chat controls',()=>{
   // The per-locale checks above cannot detect a phrase absent from every dictionary.
   for(const phrase of [
-    'Theme','Default','Game Night','Get chat messages, incoming calls, invitations, and match updates.',
+    'Theme','Default','Game Night','Fun','Get chat messages, incoming calls, invitations, and match updates.',
     'Sound off','Sound on','Sound effects are quiet and only play for new moves.',
     'Play today’s challenge','Begin play','Replay walkthrough','Playback speed: {speed}×',
     'Skip to next explanation','New chat','Your user code · {code}','Conversation options','Emoji',

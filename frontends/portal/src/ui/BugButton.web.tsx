@@ -6,6 +6,7 @@ import {MenuGlyph} from './MenuGlyph';
 import {FocusGlyph} from './FocusGlyph';
 import {HistoryGlyph,historyButtons} from './HistoryGlyph';
 import {copyText} from '../platform/i18n';
+import {colors} from './components';
 import {matchDockStatus,bugButtonLabel,focusButtonLabel,openBugReport,type BugButtonProps} from './bugControl';
 import {bugControlOrigin,clampOffset,fullscreenTravel,type BugPoint,DOCKED_REPORT_BUTTON_WIDTH,MATCH_DOCK_HEIGHT,matchControlsSize,matchDockButtonWidth,matchDockSize} from './bugPosition';
 import {recordDiagnosticEvent} from '../core/diagnostics';
@@ -44,7 +45,7 @@ export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuCount=0,menuEx
     {grouped&&onToggleFocus&&<button type="button" data-testid="match-focus-button" aria-label={focusButtonLabel(focused)} title={focusButtonLabel(focused)} onClick={onToggleFocus} style={reportButtonStyle}><FocusGlyph focused={focused}/></button>}
     <button type="button" data-testid="bug-report-button" aria-label={bugButtonLabel()} title={bugButtonLabel()} onClick={openBugReport} style={reportButtonStyle}><BugGlyph/></button>
   </>;
-  const frame:React.CSSProperties={position:'fixed',top:point.y,left:point.x,width:controlWidth,height:controlHeight,boxSizing:'border-box',display:'flex',background:'#171c2a',border:'1px solid #3b4760',borderRadius:8,zIndex:10,userSelect:'none'};
+  const frame:React.CSSProperties={position:'fixed',top:point.y,left:point.x,width:controlWidth,height:controlHeight,boxSizing:'border-box',display:'flex',background:colors.surface,border:`1px solid ${colors.border}`,borderRadius:8,zIndex:10,userSelect:'none'};
   if(!docked)return <FullscreenControls frame={frame} travel={fullscreenTravel(screen.width,screen.height,insets)}
     pending={matchPending}>{reportControls}</FullscreenControls>;
   return <div data-testid={grouped?'match-floating-controls':undefined} data-match-controls="docked" dir="ltr" style={frame}>
@@ -131,7 +132,7 @@ function FullscreenControls({frame,travel,pending,children}:{
     {children}
     {pending&&<div style={{position:'absolute',...pendingPosition,
       display:'flex',width:'max-content',maxWidth:Math.max(0,availableSpace-6),boxSizing:'border-box',padding:'4px 8px',
-      borderRadius:6,background:'#171c2a',overflow:'hidden',pointerEvents:'none'}}>
+      borderRadius:6,background:colors.surface,overflow:'hidden',pointerEvents:'none'}}>
       <BoardInputPending compact={availableSpace<150}/>
     </div>}
   </div>;

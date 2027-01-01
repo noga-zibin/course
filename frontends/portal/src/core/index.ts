@@ -2182,7 +2182,18 @@ export class PortalStore {
     this.patch({account: accounts.find(a => a.id === account.id)!, accounts, profile});
     await this.cache(path, profile);
   }
-  private async refreshProfile() { const account = this.state.account; if (!account) return; const guard = this.capture(), revision = this.profileRevision; const profile = await this.read(`/users/${encodeURIComponent(account.id)}`); guard(); if (revision === this.profileRevision) this.patch({ profile, account: {...this.state.account!, canonical_user_id: profile?.id, picture_url: profile?.picture_url ?? this.state.account!.picture_url} }); }
+  private async refreshProfile() {
+    const account = this.state.account;
+    if (!account) return;
+    const guard = this.capture(), revision = this.profileRevision;
+    const profile = await this.read(`/users/${encodeURIComponent(account.id)}`);
+    guard();
+    if (revision === this.profileRevision) this.patch({profile, account: {
+      ...this.state.account!, canonical_user_id: profile?.id,
+      picture_url: profile?.picture_url ?? this.state.account!.picture_url,
+      theme: profile?.theme ?? this.state.account!.theme,
+    }});
+  }
   async changeAccountDeletion(schedule: boolean) {
     const account = this.state.account, guard = this.capture(), canonicalId = this.state.profile?.id || this.state.account?.canonical_user_id || this.state.account?.id;
     if (!account) throw new Error('Log in first');
