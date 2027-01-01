@@ -610,7 +610,9 @@ test('a single friend code previews the player before opening a direct chat',asy
   await expect(page.getByRole('button',{name:'Open conversation',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Start chat',exact:true})).toBeEnabled();
   expect(await people()).not.toEqual(expect.arrayContaining([expect.objectContaining({id:friend.id,is_friend:true})]));
-  await page.getByText(friend.display_name,{exact:true}).click();
+  // The chat header can mount before the composer and call controls.
+  await page.getByText(friend.display_name,{exact:true}).click()
+    .then(()=>page.getByRole('textbox',{name:'Message',exact:true}).waitFor());
   await expect.poll(historyLoaded).toBe(true);
   await checkNewConversation(page);
   await expect(page.getByTestId('chat-bar').getByRole('button',{name:friend.display_name,exact:true})).toBeVisible();

@@ -362,6 +362,10 @@ for(const [mode,text] of Object.entries({
       await page.screenshot({path:info.outputPath('visitor-tokens-empty.png')});
     }else if(mode.startsWith('sharing')){
       await page.goto('/portal?visual-case=platform-edge-'+mode).then(()=>page.getByText(text).waitFor());
+    }else if(mode==='switch'){
+      // The warning can paint before the modal exposes its dialog role.
+      await page.goto('/portal?visual-case=platform-edge-'+mode)
+        .then(()=>page.getByRole('dialog',{name:'Merge these accounts?',exact:true}).waitFor());
     }else if(mode==='unlink'){
       // Expand the profile picture and finish decoding both choices before
       // checking the scroll position of Linked logins underneath it.
