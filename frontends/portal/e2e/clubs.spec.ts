@@ -189,6 +189,29 @@ async function createClubWithPlayer(request:APIRequestContext){
   return {owner,player,game,slug,post,read};
 }
 
+test('refreshing and clearing published Quick notes keep the unsent draft',async({page,request})=>{
+  const {owner,player,slug,post,read}=await createClubWithPlayer(request);
+  await loginAs(page,owner);
+  await page.goto('/clubs/'+slug);
+  const input=page.getByLabel('Last 10 notes only');
+  const draft='Anyone free after dinner?';
+  await input.fill(draft);
+  await post(player,{action:'chat',text:'Earlier note'});
+  await page.getByRole('button',{name:'Refresh',exact:true}).click();
+  const earlier=page.getByText('Earlier note',{exact:true});
+  await expect(earlier).toBeVisible();
+  await expect(input).toHaveValue(draft);
+
+  page.once('dialog',dialog=>dialog.accept());
+  await page.getByRole('button',{name:'Clear notes',exact:true}).click();
+  await expect(earlier).toHaveCount(0);
+  await expect(input).toHaveValue(draft);
+  expect((await read(player)).chat).toEqual([]);
+  await page.getByRole('button',{name:'Post',exact:true}).click();
+  await expect(page.getByText(draft,{exact:true})).toBeVisible();
+  await expect(input).toHaveValue('');
+});
+
 test('Play shows private challenges on refresh without losing a draft',async({page,request},info)=>{
   const {owner,player,game,slug,post,read}=await createClubWithPlayer(request);
   const target=(await read(player)).member;

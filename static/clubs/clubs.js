@@ -343,7 +343,7 @@ function manage() {
     </div></div>`;
 }
 
-async function refresh({quiet=false, keepPlayDraft=false}={}) {
+async function refresh({quiet=false, keepPlayDraft=false, postedNote}={}) {
   if (ownerKey) return;
   const current=++sequence;
   const active=await login();
@@ -371,8 +371,18 @@ async function refresh({quiet=false, keepPlayDraft=false}={}) {
   club=data;
   if (club.member && invite) window.history.replaceState(null,'',location.pathname);
   const preserve=quiet || (keepPlayDraft && tab==='Play');
-  if (!preserve || changed || !data.member || !app.querySelector('nav')) app.innerHTML=dashboard();
-  else if (tab==='Play') {
+  if (!preserve || changed || !data.member || !app.querySelector('nav')) {
+    // Refresh and Clear notes only affect published notes. Read the draft after
+    // the request so typing while a previous note was posting survives too.
+    const draft=!changed && data.member && data.member===previous?.member
+      ? $('[data-form=chat] input') : null;
+    const editing=draft && document.activeElement===draft;
+    app.innerHTML=dashboard();
+    if (draft && draft.value!==postedNote) {
+      $('[data-form=chat] input')?.replaceWith(draft);
+      if (editing) draft.focus({preventScroll:true});
+    }
+  } else if (tab==='Play') {
     // Update incoming challenges and turns without resetting the opponent,
     // pace or focus while someone is filling out the Play form.
     if (JSON.stringify(previous.games)!==JSON.stringify(club.games)) refreshPlayGames();
@@ -419,7 +429,7 @@ async function update(body) {
   if (returnHome) tab='Home';
   // Declining or closing a table doesn't submit the separate challenge form.
   // Keep its choices, but still surface refresh failures instead of saying Saved.
-  await refresh({keepPlayDraft:body.action==='cancel_table'});
+  await refresh({keepPlayDraft:body.action==='cancel_table', postedNote:body.action==='chat' ? body.text : undefined});
   // A submission near the bottom of Play can leave the new game above the viewport.
   if (returnHome) {
     app.querySelector('nav')?.scrollIntoView({block:'start'});
