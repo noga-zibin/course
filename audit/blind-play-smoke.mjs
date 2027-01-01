@@ -162,9 +162,19 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, lesson
       const firstScreen = await observe();
       assert(!firstScreen.controls.some(control => control.label === 'Players: 4'));
       assert.equal((await act({action: 'scroll', x: 209, y: 733, deltaX: 0, deltaY: 540})).ok, true);
-      const nextScreen = await observe();
-      const roster = nextScreen.controls.find(control => control.label === 'Players: 4' && !control.disabled);
-      assert(roster, 'The long scroll did not reveal the four-player roster');
+      // Touch inertia can carry the picker above the viewport. Correct only
+      // from visible cards, then use the very first frame showing the picker.
+      let roster;
+      for (let correction = 0; correction <= 4; correction++) {
+        const screen = await observe();
+        roster = screen.controls.find(control => control.label === 'Players: 4' && !control.disabled);
+        if (roster || correction === 4) break;
+        const belowPicker = screen.controls.some(control =>
+          ['Invite your friends to play', 'Pass and play', 'Random opponent', 'Community match'].includes(control.label));
+        assert(belowPicker, 'The long scroll did not reach the roster or the cards below it');
+        assert.equal((await act({action: 'scroll', x: 195, y: 300, deltaX: 0, deltaY: -120})).ok, true);
+      }
+      assert(roster, 'Could not bring the four-player roster back into view');
       await tap(roster);
       // The first card below the invitation identifies touch-scroll overshoot.
       // Use a short physical correction before trying the invitation again.
