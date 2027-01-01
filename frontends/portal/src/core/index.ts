@@ -545,6 +545,7 @@ export class PortalStore {
         const firstCatalog = clientPlatform === 'web' && this.state.account && !this.state.selectedGameId &&
           !this.state.matchLinkLoading && !this.state.catalogRowsReady && !this.state.gameCategories.length &&
           !this.state.popularGames.length && (path === categoryManifestPath ||
+            path === listPaths.savedGames || path === legacyCarouselPaths.recentGames ||
             /^\/v2\/users\/me\/(?:saved|recent)-games\?limit=\d+$/.test(path));
         result=await this.api.request('GET',path,undefined,this.state.account,undefined,linkOpen,retryTimeout?8000:undefined,
           firstCatalog ? 'catalog' : false);

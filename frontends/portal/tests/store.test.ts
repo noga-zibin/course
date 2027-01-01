@@ -377,7 +377,7 @@ test('a failed device write cannot roll back the current login methods on refres
   } finally { restore(); }
 });
 
-test('only the first signed-in catalog pages get startup priority', async t => {
+for (const pagination of [true, false]) test(`only the first signed-in catalog pages get startup priority (pagination=${pagination})`, async t => {
   const saved = browserStorage();
   saved['game-platform.accounts.v1'] = JSON.stringify([{id:'alice', password:'fixture', display_name:'Alice'}]);
   saved['game-platform.current-account.v1'] = 'alice';
@@ -388,7 +388,7 @@ test('only the first signed-in catalog pages get startup priority', async t => {
     return request.apply(this, args);
   });
   const restore = mockedFetch(url => {
-    if (url.pathname === '/storage/capabilities') return {pagination:true, game_carousels:true, catalog_carousels:true};
+    if (url.pathname === '/storage/capabilities') return {pagination, game_carousels:true, catalog_carousels:true};
     if (url.pathname === '/v2/games/carousels') return [{id:'board', title:'Board games'}];
     if (url.pathname.startsWith('/v2/')) return {items:[], next_cursor:null};
   });
@@ -396,8 +396,9 @@ test('only the first signed-in catalog pages get startup priority', async t => {
     const store = new PortalStore(testRuntime());
     await store.bootstrap('https://local.test');
     assert.deepEqual(promoted.sort(), [
-      '/v2/games/carousels', '/v2/users/me/recent-games?limit=10', '/v2/users/me/saved-games?limit=50',
-    ]);
+      '/v2/games/carousels', '/v2/users/me/recent-games?limit=10',
+      pagination ? '/v2/users/me/saved-games?limit=50' : '/users/me/saved-games',
+    ].sort());
     promoted.length = 0;
     await store.actions.prefetchGamesCarousel('category-board');
     await store.refresh();
