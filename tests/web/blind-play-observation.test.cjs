@@ -2,6 +2,17 @@ const assert = require('node:assert/strict');
 const {test} = require('node:test');
 const {runInNewContext} = require('node:vm');
 
+test('host receipts identify refused broker attempts without copying private arguments', async () => {
+  const {identifyHostCommand} = await import('../../audit/blind-play-host.mjs');
+  const identify = command => identifyHostCommand(command, 2, [1, 2]);
+  assert.deepEqual(identify({action: 'tap', x: -2, y: 30, seat: 1}),
+    {command: 'tap', command_seat: 2, active: true});
+  assert.deepEqual(identify({action: 'probe_waiting_seat', seat: 1}),
+    {command: 'probe_waiting_seat', command_seat: 1, active: true});
+  assert.equal(identify({action: 'switch_seat', seat: 3}), null);
+  assert.equal(identify({action: 'unknown'}), null);
+});
+
 test('disposable review refuses a missing or altered interactive lesson', async t => {
   const {validateLoadedGame} = await import('../../audit/blind-play-host.mjs');
   const game = {id: 'fixture', version: 1};

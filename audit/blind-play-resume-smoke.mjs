@@ -220,6 +220,8 @@ async function verifyResume() {
   try {
     await noCheckpointTool(first);
     if (checkTiming) {
+      // A refused gesture still has to pair with the broker's action and seat.
+      assert.deepEqual(await first.act({action: 'tap', x: -2, y: 30}), {ok: false});
       assert.equal(await first.switchTo(2), false, 'No invitation yet');
       assert.deepEqual(await first.act({action: 'probe_waiting_seat', seat: 2}), {ok: false});
     }

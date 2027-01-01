@@ -316,6 +316,29 @@ def test_close_unfinished_event_preserves_private_games(api):
     assert api.ok("GET", PATH + "/season/" + data["latest"], as_user=bob)["status"] == "cancelled"
 
 
+@pytest.mark.parametrize("query", [False, True])
+def test_club_activity_counts_finished_tables_before_and_after_processing(query):
+    api = Api(store=cast(Store, query_store("club_activity"))) if query else Api()
+    owner, bob, game = setup_club(api)
+    post(api, bob, "join", invite=read(api, owner)["invite"])
+    for player in (owner, bob):
+        post(api, player, "find", game=game, clock=0)
+    table, = read(api, owner)["tables"]
+
+    def counts():
+        report = api.ok("GET", "/admin/club-invitations/game-night")
+        return report["active_tables"], report["completed"]
+
+    assert counts() == (1, 0)
+    api.ok("POST", "/matches/" + table["id"] + "/leave", as_user=bob)
+    assert counts() == (0, 1)
+    pending = clubs.lookup(api.platform._store, "game-night")
+    assert table["id"] in pending["tables"] and pending["finished"] == 0
+    clubs.atomic(api.platform, lambda: clubs.advance_job(api.platform, "game-night"))
+    assert counts() == (0, 1)
+    assert read(api, owner)["analytics"]["completed"] == 1
+
+
 def test_owner_invitation_preview_claim_revoke_and_activity():
     from urllib.parse import parse_qs, urlparse
 

@@ -249,6 +249,17 @@ async function validateResumedSeats(origin, resumed, binding) {
   }
 }
 
+// Identify broker attempts before validation can refuse them. Keep arbitrary
+// tool names, arguments and unassigned seat numbers out of the receipt.
+export function identifyHostCommand(command, seat, allowed) {
+  const action = command?.action;
+  if (action === 'switch_seat' || action === 'probe_waiting_seat') {
+    if (!allowed.includes(command.seat)) return null;
+    seat = command.seat;
+  } else if (!['observe', 'tap', 'drag', 'scroll', 'key'].includes(action)) return null;
+  return {command: action, command_seat: seat, active: true};
+}
+
 function gesture(command, width, height) {
   function point(value) {
     if (value === null || typeof value !== 'object' ||
@@ -383,10 +394,6 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
   const requestStarts = setup.native_request_evidence ? new WeakMap() : null;
   const requestIds = native && new WeakMap();
   let hostCommand;
-
-  function noteCommand(command, target) {
-    if (requestStarts) hostCommand = {command, command_seat: target, active: true};
-  }
 
   function commandSnapshot() {
     // sequence stays on the last command between calls. Its target can differ
@@ -672,9 +679,9 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
     try {
       if (line.length > 4096 || evidenceError) fail();
       const command = JSON.parse(line);
+      if (requestStarts) hostCommand = identifyHostCommand(command, seat, allowed);
       if (command.action === 'probe_waiting_seat') {
         if (!wait_for_turn || !allowed.includes(command.seat)) fail();
-        noteCommand('probe_waiting_seat', command.seat);
         const session = sessions.get(command.seat);
         if (!session || new URL(session.page.url()).origin !== origin) fail();
         const ready = await probeWaitingSeat(session, command.seat);
@@ -682,7 +689,6 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
       } else if (command.action === 'switch_seat') {
         const next = command.seat;
         if (!allowed.includes(next)) fail();
-        noteCommand('switch_seat', next);
         if (!sessions.has(next)) {
           if (!lobby) fail();
           // Use the participant view for the invite. Joining still requires
@@ -694,7 +700,6 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
         await record({kind: 'switch_seat', seat, sequence});
         reply = {ok: true};
       } else if (command.action === 'observe') {
-        noteCommand('observe', seat);
         const participant = seat;
         const session = sessions.get(participant);
         const {page} = session;
@@ -733,7 +738,6 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
         const session = sessions.get(seat);
         if (new URL(session.page.url()).origin !== origin) fail();
         const input = gesture(command, width, height);
-        noteCommand(input.action, seat);
         await record({kind: 'gesture', seat, sequence, input});
         await perform(session, input);
         reply = {ok: true};

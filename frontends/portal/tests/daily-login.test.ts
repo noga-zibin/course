@@ -82,6 +82,42 @@ for(const refresh of ['refresh','refreshMatch'] as const)test(`a late profile po
   }finally{release();f.restore();}
 });
 
+for(const survivor of ['poll','claim'])test(`daily login keeps the merged identity and wallet from the ${survivor}`,async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.parse(`${today}T12:00:00Z`)});
+  let release!:()=>void,entered!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  const started=new Promise<void>(resolve=>{entered=resolve;});
+  const merged={id:'primary',replaced_user_ids:['alice'],display_name:'Primary',picture_url:'/primary.png',
+    token_balance:50,free_tokens_granted:40,last_token_grant_day:tomorrow,is_verified:true};
+  const f=fixture([{...account('alice'),last_token_grant_day:today}],async(_id,profile)=>{
+    const response=survivor==='claim'?merged:{...profile,token_balance:20,free_tokens_granted:20,last_token_grant_day:tomorrow};
+    entered();
+    await gate;
+    return response;
+  });
+  try{
+    await f.store.bootstrap('https://local.test');
+    t.mock.timers.setTime(Date.parse(`${tomorrow}T12:00:00Z`));
+    const refresh=f.store.actions.refresh();
+    await started;
+    if(survivor==='poll')Object.assign(f.profiles.alice,merged);
+    await f.store.actions.refreshProfile();
+    release();
+    await refresh;
+    const state=f.store.getSnapshot(),saved=await new AccountRepository('https://local.test').read('alice');
+    assert.equal(state.account?.id,'alice');
+    assert.equal(state.account?.canonical_user_id,'primary');
+    assert.equal(state.account?.picture_url,merged.picture_url);
+    assert.equal(state.account?.token_balance,merged.token_balance);
+    for(const profile of [state.profile,saved.responses['/users/alice']]){
+      assert.equal(profile.id,'primary');
+      assert.equal(profile.display_name,merged.display_name);
+      assert.equal(profile.token_balance,merged.token_balance);
+      assert.equal(profile.free_tokens_granted,merged.free_tokens_granted);
+    }
+  }finally{release();f.restore();}
+});
+
 test('a delayed daily credit preserves an edit confirmed while the claim was in flight',async t=>{
   t.mock.timers.enable({apis:['Date'],now:Date.parse(`${today}T12:00:00Z`)});
   let release!:()=>void,entered!:()=>void;

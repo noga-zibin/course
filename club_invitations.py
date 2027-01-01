@@ -109,9 +109,19 @@ def claim(platform, slug, key):
 
 def report(platform, slug):
     club = clubs.lookup(platform._store, slug)
+    # Results stay in tables until the next club job or dashboard visit.
+    # Count them without advancing competitions or writing standings on GET.
+    active, completed = 0, club["finished"]
+    for match_id in club["tables"]:
+        match = platform._store.get_match(match_id)
+        if match is not None:
+            if match.status == "over":
+                completed += 1
+            else:
+                active += 1
     return dict(id=slug, profile=club["profile"], notice=club["notice"], prepared=club.get("prepared"), expires=club.get("reservation", {}).get("expires"),
                 actions=club.get("activity", {}), members=len(club["members"]), games=list(club["games"].values()),
-                active_tables=len(club["tables"]), completed=club["finished"], events=len(club["events"]))
+                active_tables=active, completed=completed, events=len(club["events"]))
 
 
 def make_router(platform_dep, admin_dep, site_origin):
@@ -124,7 +134,7 @@ def make_router(platform_dep, admin_dep, site_origin):
 
     @router.get("/admin/club-invitations/{slug}", dependencies=[Depends(admin_dep)])
     def activity(slug: str, platform=Depends(platform_dep)):
-        return report(platform, slug)
+        return clubs.atomic(platform, lambda: report(platform, slug))
 
     @router.post("/admin/club-invitations/{slug}/revoke", dependencies=[Depends(admin_dep)])
     def revoke(slug: str, platform=Depends(platform_dep)):

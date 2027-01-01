@@ -1311,11 +1311,14 @@ export class PortalStore {
         const beforeClaim=this.state.profile;
         const saved=await this.request('POST','/auth/daily-login');guard();
         if(typeof saved?.id!=='string'||typeof saved.token_balance!=='number'||typeof saved.free_tokens_granted!=='number')throw new Error('Invalid daily login response');
-        const fields={token_balance:saved.token_balance,free_tokens_granted:saved.free_tokens_granted,last_token_grant_day:saved.last_token_grant_day,is_verified:saved.is_verified};
-        // Daily login returns the full own profile. Only prefer local fields
-        // if a newer profile was published while the claim was in flight.
-        const own=this.state.profile===beforeClaim ? {...beforeClaim,...saved}
-          : {...saved,...this.state.profile,id:saved.id,...fields};
+        // A merge on another device can fall between the poll and the claim.
+        // The survivor already includes the absorbed wallet, in either response order.
+        const current=this.state.profile;
+        const wallet=current?.replaced_user_ids?.includes(saved.id) ? current : saved;
+        const fields={token_balance:wallet.token_balance,free_tokens_granted:wallet.free_tokens_granted,last_token_grant_day:wallet.last_token_grant_day,is_verified:wallet.is_verified};
+        // Preserve edits confirmed during the claim only for the same identity.
+        const own=current?.id!==saved.id ? wallet : current===beforeClaim ? {...beforeClaim,...saved}
+          : {...saved,...current,...fields};
         // A startup poll can still be saving the pre-credit balance when
         // the daily claim completes. Retire that read before publishing.
         ++this.profileRevision;
