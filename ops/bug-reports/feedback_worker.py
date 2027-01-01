@@ -671,7 +671,8 @@ def finish(state, job, delivery=None, *, event="review completed"):
 
 def requires_revision_effect(row):
     # A reporter reply reopens the report and resets its phase but keeps the saved fix.
-    return row.get("feedback_state") == "pending_verification" or bool(row.get("commit"))
+    # A pending review can propose a previously discarded revision again.
+    return row.get("feedback_state") in ("pending", "pending_verification") or bool(row.get("commit"))
 
 
 def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, images=(), security_review=False,

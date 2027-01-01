@@ -986,7 +986,7 @@ def test_platform_reviewer_gets_only_bounded_file_and_no_session(worker, tmp_pat
     assert review(proposal)["retry_build"] is True
 
 
-@pytest.mark.parametrize("phase", ["pending_verification", "pending_owner"])
+@pytest.mark.parametrize("phase", ["pending_verification", "pending_owner", "pending"])
 def test_standalone_proposal_cannot_retain_tooling_revision(worker, tmp_path, monkeypatch, phase):
     repo = tmp_path / "course"
     repo.mkdir()
@@ -998,6 +998,8 @@ def test_standalone_proposal_cannot_retain_tooling_revision(worker, tmp_path, mo
                                  next_steps="Check rendering.", same_game_effect="build_or_verification_only",
                                  player_result_before="No trace", player_result_after="Trace recorded")
     outcome.update(commit=row["commit"], scope="substantial")
+    if phase == "pending":
+        row["commit"] = None
     turn = Mock(return_value=outcome)
     monkeypatch.setattr(worker, "conversation_turn", turn)
     with pytest.raises(worker.ReviewResultError, match=worker.REVISION_EFFECT_ERROR):
@@ -1806,7 +1808,7 @@ def test_website_verification_uses_platform_session(worker, tmp_path, monkeypatc
     assert prompt.count(worker.CLOSURE_ASSESSMENT_INSTRUCTIONS) == int(trusted)
 
 
-@pytest.mark.parametrize("source", ["audit", "reply"])
+@pytest.mark.parametrize("source", ["audit", "reply", "followup"])
 @pytest.mark.parametrize(("effect", "after", "track", "accepted"), [
     ("build_or_verification_only", "Visible", True, False),
     ("unconfirmed", "Visible", True, False),
@@ -1826,6 +1828,9 @@ def test_trusted_verification_rechecks_inherited_revision(
     job = {"source": source, "run": "job", "error": None}
     row = {"id": "a" * 32, "status": "handling", "updated_at": "v1", "reporter_user_id": "user",
            "feedback_state": "pending_verification", "commit": "a" * 40}
+    candidate = row["commit"]
+    if source == "followup":
+        row.update(feedback_state="pending", commit=None)
     if source == "reply":
         row = changed_report(row, {"portal_reply": "Still hidden.", "author_id": "user", "event_id": "reply-01"},
                              changed_by="reporter", now="v2")
@@ -1835,14 +1840,14 @@ def test_trusted_verification_rechecks_inherited_revision(
                                   next_steps="Repeat the operation.", revision_effect=effect,
                                   player_result_before="Hidden" if track else "", player_result_after=after)
     if track:
-        response.update(commit=row["commit"], scope="routine")
+        response.update(commit=candidate, scope="routine")
     invoke = Mock(return_value=response)
     monkeypatch.setattr(worker.agent, "invoke", invoke)
     verify = Mock()
     monkeypatch.setattr(worker, "verify_publication", verify)
     if accepted:
         result = worker.trusted_turn(tmp_path, {}, job, row, {}, api, policy)
-        assert result["commit"] == (row["commit"] if track else "")
+        assert result["commit"] == (candidate if track else "")
         assert ("Before the revision — Hidden\nAfter the revision — Visible" in result["investigation"]) == track
         assert not {"revision_effect", "player_result_before", "player_result_after"} & result.keys()
         verify.assert_called_once()
