@@ -358,6 +358,8 @@ def test_editorial_archive_rotation_and_one_hint_per_decision(api: Api):
     assert book
     book.pop("proof")
     store.put_analytics("puzzle_books", game, book)
+    # The archive must also be restored by review so it remains readable after rollover.
+    store.put_analytics("puzzle_positions", f"{game}/archive/1", {"cards": cards})
     key = f"{game}/3"
     row = store.get_analytics("puzzle_positions", key)
     assert row

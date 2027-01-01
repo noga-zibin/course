@@ -123,13 +123,21 @@ def archive(platform: GamePlatform, game_id: str, batch: int | None) -> Row:
     return platform._plain_read(read)
 
 
+def _encode_position(puzzle: Row) -> str:
+    return base64.b64encode(zlib.compress(json.dumps(puzzle).encode())).decode()
+
+
+def _decode_position(record: Row) -> Row:
+    return json.loads(zlib.decompress(base64.b64decode(record["content"])))
+
+
 def position(platform: GamePlatform, game: Game, day: str, source: int) -> Row | None:
     record = platform._plain_read(lambda: platform._store.get_analytics(
         "puzzle_positions", f"{game.id}/{source}"))
     if (not record or record.get("proof") != puzzle_proof.REVISION or game.deleted
             or record["day"] != day or record["version"] != game.version):
         return None
-    return json.loads(zlib.decompress(base64.b64decode(record["content"])))
+    return _decode_position(record)
 
 
 def _same_move(expected: Any, actual: Any) -> bool:
@@ -222,6 +230,19 @@ def solved(game: Game, puzzle: Row, played: list) -> bool:
         daily_puzzle._slots.release()
 
 
+def _write_verified_edition(platform: GamePlatform, game_id: str, book: Row,
+                            records: list[tuple[str, Row]]) -> Row:
+    """Write positions, archive and current book at one proof revision in the caller's transaction."""
+    store = platform._store
+    batch, cards = book["batch"], book["cards"]
+    revision = puzzle_proof.REVISION
+    for identity, row in records:
+        store.put_analytics("puzzle_positions", identity, dict(row, proof=revision))
+    store.put_analytics("puzzle_positions", f"{game_id}/archive/{batch}", dict(cards=cards, proof=revision))
+    store.put_analytics("puzzle_books", game_id, dict(book, proof=revision))
+    return {"batch": batch, "count": len(cards)}
+
+
 def review(platform: GamePlatform, game: Game, batch: int) -> Row:
     """Recheck a legacy edition in place without recycling any shared URL."""
     def read():
@@ -235,7 +256,7 @@ def review(platform: GamePlatform, game: Game, batch: int) -> Row:
             row = platform._store.get_analytics("puzzle_positions", key)
             if not row or row["version"] != game.version:
                 raise ConflictError("Unexpected position version")
-            rows.append((key, row, json.loads(zlib.decompress(base64.b64decode(row["content"])))))
+            rows.append((key, row, _decode_position(row)))
         return book, rows
 
     snapshot, rows = platform._plain_read(read)
@@ -246,19 +267,13 @@ def review(platform: GamePlatform, game: Game, batch: int) -> Row:
             continue
         cards.append(dict(card, limit=proof["limit"]))
         puzzle.update(proof)
-        content = base64.b64encode(zlib.compress(json.dumps(puzzle).encode())).decode()
-        updates.append((key, dict(row, content=content, proof=puzzle_proof.REVISION)))
+        updates.append((key, dict(row, content=_encode_position(puzzle))))
 
     def commit():
         book = _book(platform, game.id)
         if book != snapshot:
             raise ConflictError("Edition changed during verification")
-        store = platform._store
-        for identity, verified in updates:
-            store.put_analytics("puzzle_positions", identity, verified)
-        store.put_analytics("puzzle_positions", f"{game.id}/archive/{batch}",
-                            dict(cards=cards, proof=puzzle_proof.REVISION))
-        book.update(cards=cards, proof=puzzle_proof.REVISION)
+        book["cards"] = cards
         if cards and all(_slot(card) in book["used"] for card in cards):
             book.update(requested=True, requested_at=platform.now().isoformat())
         elif cards:
@@ -266,8 +281,7 @@ def review(platform: GamePlatform, game: Game, batch: int) -> Row:
             # edition is hidden. Its restored cards must be played first.
             book["requested"] = False
             book.pop("requested_at", None)
-        store.put_analytics("puzzle_books", game.id, book)
-        return {"batch": batch, "count": len(cards)}
+        return _write_verified_edition(platform, game.id, book, updates)
 
     return _transaction(platform, commit)
 
@@ -345,10 +359,10 @@ def _save_edition(platform: GamePlatform, game: Game, batch: int, positions: lis
             card["goal"] = {"text": puzzle["goal"]["text"]}
         cards.append(card)
         position = {**card, **puzzle, "version": game.version}
-        encoded = base64.b64encode(zlib.compress(json.dumps(position).encode())).decode()
+        encoded = _encode_position(position)
         total += len(encoded)
-        records.append((f"{game.id}/{source}", dict(day=position["date"], version=game.version,
-                                                        content=encoded, proof=puzzle_proof.REVISION)))
+        record = dict(day=position["date"], version=game.version, content=encoded)
+        records.append((f"{game.id}/{source}", record))
     if total > 6_000_000:
         raise InvalidRequestError("Puzzle edition too large")
 
@@ -360,12 +374,8 @@ def _save_edition(platform: GamePlatform, game: Game, batch: int, positions: lis
             raise ConflictError("Puzzle edition is stale or still in use")
         if not submitted and fingerprints.intersection(book.get("fingerprints", [])):
             raise ConflictError("Previous edition contains one of these boards")
-        store = platform._store
-        for identity, row in records:
-            store.put_analytics("puzzle_positions", identity, row)
-        store.put_analytics("puzzle_positions", f"{game.id}/archive/{batch}", {"cards": cards, "proof": puzzle_proof.REVISION})
-        store.put_analytics("puzzle_books", game.id, dict(batch=batch, released=today.isoformat(),
-                            cards=cards, proof=puzzle_proof.REVISION, used=[], requested=False, digest=digest, fingerprints=sorted(fingerprints)))
-        return {"batch": batch, "count": SIZE}
+        new_book = dict(batch=batch, released=today.isoformat(), cards=cards, used=[],
+                        requested=False, digest=digest, fingerprints=sorted(fingerprints))
+        return _write_verified_edition(platform, game.id, new_book, records)
 
     return _transaction(platform, commit)
