@@ -1017,15 +1017,28 @@ def test_platform_game_verification_requires_matching_effect(worker, tmp_path, m
 ])
 def test_platform_clarification_without_reply_channel_tracks_only_reviewed_fix(
         worker, tmp_path, monkeypatch, effect, commit, resume_game):
+    from game_platform.bug_reports import BugReportStatusChange, changed_report, reviewed_report
+
     row = {"id": "a" * 32, "updated_at": "v1", "status": "handling", "automatic": True,
            "feedback_state": "pending_verification", "commit": "a" * 40, "resume_game": resume_game,
+           "release_commit": "a" * 40, "released_at": "v1",
            "platform_proposal": {"kind": "bug", "major": False, "summary": "Check replay handling."}}
     with worker.queue.database(tmp_path) as db:
         worker.queue.enqueue(db, row["id"], "verify", "followup", {"version": row["updated_at"]})
         job = db.execute("SELECT * FROM jobs").fetchone()
+
+    def write_status(path, *, method, body):
+        assert method == "POST" and path == f"/admin/bug-reports/{row['id']}/status"
+        change = BugReportStatusChange.model_validate(body).model_dump()
+        saved = reviewed_report(changed_report(row, change, changed_by="worker", now="v2"))
+        assert saved["workflow_stage"] == ("released" if commit else "in_progress")
+        assert saved["release_commit"] == saved["commit"] == (commit or None)
+        assert saved["released_at"] == ("v2" if commit else None)
+        return saved
+
     api = Mock()
     api.get.return_value = row
-    api.request.return_value = {**row, "updated_at": "v2", "feedback_run": job["run"]}
+    api.request.side_effect = write_status
     monkeypatch.setattr(worker.review, "BugAPI", lambda *_: api)
     policy = dict.fromkeys(
         ("authorization_declined", "authorization_pending", "explicitly_authorized", "preauthorized"), False,

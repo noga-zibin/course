@@ -685,6 +685,11 @@ def changed_report(row, change, *, changed_by, now):
         if change["status"] == "handling" and change.get("commit"):
             if change["commit"] != row.get("release_commit") or not row.get("released_at"):
                 updates.update(release_commit=change["commit"], released_at=now, rolled_out_at=None)
+        elif (feedback and feedback.get("platform_proposal") and feedback["state"] == "pending"
+              and row.get("feedback_state") == "pending_verification" and not change.get("commit")
+              and row.get("release_commit") == row.get("commit") and not row.get("rolled_out_at")):
+            # The review discarded this revision. Production checkpoints also read release_commit.
+            updates.update(release_commit=None, released_at=None)
         elif change["status"] == "handled" and change.get("rollout_verified"):
             released_at = row.get("released_at") if row.get("release_commit") == change["commit"] else None
             updates.update(release_commit=change["commit"], released_at=released_at or now,
