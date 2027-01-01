@@ -1,7 +1,8 @@
 import {test,expect,type Page,type TestInfo} from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import {createUser,createUserWithFixedAvatar,loginAs,showFully,uniqueName} from './helpers';
+import {createGame,createUser,createUserWithFixedAvatar,loginAs,showFully,uniqueName} from './helpers';
+import {stubAccountCatalog} from './account-catalog';
 import {challengeGame,stubDailyChallenge} from './daily-challenge';
 
 const packageFixture=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../src/core/bundled-tictactoe.json'),'utf8'));
@@ -18,6 +19,39 @@ const games=names.map((name,index)=>({...packageFixture,id:`search-fixture-${ind
 
 test.beforeEach(async({baseURL})=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Catalog checks require a disposable loopback server.');
+});
+
+test('a direct game link shows cached play options before the rules download',async({page,request})=>{
+  const name=uniqueName('Linked catalog game');
+  const id=await createGame(request,name);
+  await loginAs(page,await createUser(request,uniqueName('Catalog player')));
+  await stubAccountCatalog(page.context(),{id,name});
+  await page.goto('/portal');
+  await expect(page.getByTestId('category-new').getByRole('link',{name,exact:true})).toBeVisible();
+  // The carousel paints before its cache write completes.
+  await expect.poll(()=>page.evaluate(id=>Object.keys(localStorage).some(key=>
+    key.startsWith('buildplay.shared.v1.') && JSON.parse(localStorage.getItem(key)!)
+      .responses?.['/games/carousels/new']?.some((card:{id:string})=>card.id===id)),id)).toBe(true);
+
+  let release!:()=>void;
+  const downloading=new Promise<void>(resolve=>{release=resolve;});
+  await page.route(url=>url.pathname==='/games/'+id||url.pathname.startsWith('/games/by-code/'),async route=>{
+    await downloading;
+    await route.continue();
+  });
+  try {
+    await page.goto('/game/'+id,{waitUntil:'domcontentloaded'});
+    await expect(page).not.toHaveURL('/game/'+id);
+    await expect(page.getByRole('heading',{name,exact:true})).toBeVisible();
+    for(const mode of ['play-pass','play-community']){
+      await expect(page.getByTestId(mode).getByRole('button')).toBeEnabled();
+    }
+    const rules=page.getByTestId('game-detail-rules');
+    await rules.click();
+    await expect(rules).toHaveAttribute('aria-expanded','true');
+    release();
+    await expect(page.getByTestId('game-instructions')).toBeVisible();
+  } finally {release();}
 });
 
 async function captureCommunityAndLeaderboard(page:Page,info:TestInfo){

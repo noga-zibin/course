@@ -257,7 +257,12 @@ function PortalApp({toolbar,sessionRequired,localOnly,openMatchChat,matchChatOpe
     const epoch=navigation.current;
     setScreen('games');
     if(code)pageHistory.write(gamePath(code));
-    const game=await p.actions.selectGame(id,mode!==undefined);
+    // The server already resolved this page's code. Use the same ID as the
+    // catalog so its play options can render while the package downloads.
+    const preview=Platform.OS==='web'&&mode==='initial'&&p.account
+      ? document.getElementById('buildplay-home') : null;
+    const pageGameId=preview && preview.dataset.gamePath===gamePath(id) ? preview.dataset.gameId : undefined;
+    const game=await p.actions.selectGame(pageGameId||id,mode!==undefined&&!pageGameId);
     if(epoch!==navigation.current||!game)return;
     const canonical=game.game_code||code||game.id;
     if(canonical!==code)pageHistory.write(gamePath(canonical),!!code||mode==='initial'||mode==='restore');

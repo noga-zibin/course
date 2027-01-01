@@ -129,7 +129,7 @@ def game_document(base: str, game: Game, catalog: GameCatalog, requested: str | 
     play = escape(labels.get("Play", "Play"))
     browse = escape(i18n.translate("ui.home.browse", locale))
     language = "" if locale == "en" else "?lang=" + locale
-    content = f"""<main id="buildplay-home" data-game-path="{path}" lang="{locale}" dir="{direction}">
+    content = f"""<main id="buildplay-home" data-game-path="{path}" data-game-id="{escape(game.id)}" lang="{locale}" dir="{direction}">
   <div class="home-content">
     <nav><a href="/">BuildPlay</a><a href="/game-index{language}">{browse}</a></nav>
     <header>{cover}<div><h1>{escape(name)}</h1>
