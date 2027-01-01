@@ -13,6 +13,7 @@ function fixture(accounts:Account[],onClaim?:(id:string,profile:any)=>Promise<an
   values['game-platform.accounts.v1']=JSON.stringify(accounts);values['game-platform.current-account.v1']=accounts[0].id;
   const profiles=Object.fromEntries(accounts.map(item=>[item.id,{id:item.id,display_name:item.display_name,token_balance:item.token_balance??0,free_tokens_granted:item.free_tokens_granted??0,last_token_grant_day:item.last_token_grant_day,is_verified:item.is_verified}]));
   const claims:string[]=[],original=globalThis.fetch;
+  let onProfileRead:(()=>Promise<void>)|undefined;
   globalThis.fetch=(async(input:RequestInfo|URL,init:RequestInit={})=>{
     const url=new URL(String(input)),id=(init.headers as Record<string,string>)?.['X-User-Id'];let value:any=[];
     if(url.pathname==='/auth/daily-login'){
@@ -24,13 +25,14 @@ function fixture(accounts:Account[],onClaim?:(id:string,profile:any)=>Promise<an
     else if(url.pathname==='/users/me/notifications')value={items:[],next_cursor:null,unread_count:0};
     else if(url.pathname===`/users/${id}`){
       if(init.method==='PATCH')Object.assign(profiles[id],JSON.parse(String(init.body)));
-      value=profiles[id];
+      value={...profiles[id]};
+      if(init.method==='GET')await onProfileRead?.();
     }
     else if(url.pathname==='/matches/m')value={id:'m',game_id:'bundled-tictactoe',game_version:1,status:'ongoing',state:{board:[]},players:[],turn_of_player_indices:[0],move_count:0};
     return new Response(JSON.stringify(value),{status:200,headers:url.pathname==='/auth/daily-login'
       ? {'X-BuildPlay-Tokens-Credited':id==='alice'?'10':'5'} : undefined});
   }) as typeof fetch;
-  return {store:new PortalStore(),profiles,claims,restore:()=>{globalThis.fetch=original;}};
+  return {store:new PortalStore(),profiles,claims,delayProfileRead:(fn:typeof onProfileRead)=>{onProfileRead=fn;},restore:()=>{globalThis.fetch=original;}};
 }
 
 test('retained verified sessions claim once per visit day, including nonconsecutive days',async t=>{
@@ -135,6 +137,58 @@ for(const survivor of ['poll','claim'])test(`daily login keeps the merged identi
     await online.bootstrap('https://local.test');
     await checkMerged(online,latest);
     assert.deepEqual(f.claims,['alice']);
+  }finally{release();f.restore();}
+});
+
+for(const delay of ['response','publication'])test(`a delayed notification poll ${delay} cannot undo a same-day merged login refresh`,async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.parse(`${today}T12:00:00Z`)});
+  const alias=account('alice'),f=fixture([alias]);
+  const merged={id:'primary',replaced_user_ids:['alice'],display_name:'Primary',picture_url:'/primary.png',theme:'fun',
+    token_balance:50,free_tokens_granted:40,last_token_grant_day:today,is_verified:true};
+  Object.assign(f.profiles.alice,merged);
+  let release!:()=>void,entered!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  const started=new Promise<void>(resolve=>{entered=resolve;});
+  try{
+    await f.store.bootstrap('https://local.test');
+    if(delay==='response'){
+      f.delayProfileRead(async()=>{entered();await gate;});
+    }else{
+      const store=f.store as any,cache=store.cache.bind(store);
+      store.cache=async(path:string,value:any)=>{
+        const saved=await cache(path,value);
+        if(path==='/users/alice'){
+          store.cache=cache;
+          entered();
+          await gate;
+        }
+        return saved;
+      };
+    }
+    const background=f.store.actions.refreshNotifications();
+    await started;
+    f.delayProfileRead(undefined);
+    const latest={...merged,display_name:'Updated',picture_url:'/new.png',theme:'',token_balance:45};
+    Object.assign(f.profiles.alice,latest);
+    await f.store.actions.refreshProfile();
+    assert.deepEqual(f.store.getSnapshot().profile,latest);
+    release();
+    await background;
+    const state=f.store.getSnapshot(),saved=await new AccountRepository('https://local.test').read('alice');
+    for(const login of [state.account,state.accounts.find(item=>item.id===alias.id)]){
+      assert.equal(login?.id,alias.id);
+      assert.equal(login?.password,alias.password);
+      assert.equal(login?.canonical_user_id,latest.id);
+      assert.equal(login?.display_name,latest.display_name);
+      assert.equal(login?.picture_url,latest.picture_url);
+      assert.equal(login?.theme,latest.theme);
+      assert.equal(login?.token_balance,latest.token_balance);
+      assert.equal(login?.free_tokens_granted,latest.free_tokens_granted);
+      assert.equal(login?.last_token_grant_day,today);
+    }
+    assert.deepEqual(state.profile,latest);
+    assert.deepEqual(saved.responses['/users/alice'],latest);
+    assert.deepEqual(f.claims,[]);
   }finally{release();f.restore();}
 });
 

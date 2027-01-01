@@ -185,6 +185,8 @@ export class PortalStore {
   private data = emptyAccountData();
   private generation = 0;
   private profileRevision = 0;
+  private profilePoll = 0;
+  private acceptedProfilePoll = 0;
   private rewardId = 0;
   private enqueueReward(accountId: string, amount: number) {
     if (this.state.account?.id !== accountId || !Number.isSafeInteger(amount) || amount <= 0) return;
@@ -528,6 +530,7 @@ export class PortalStore {
   }
   private async read(path: string, allowCached = true,linkOpen?:boolean, save = true, retryTimeout?:()=>boolean, listFormat?:ListFormat): Promise<any> {
     const guard = this.capture(), ownProfile = !!this.state.account && path === `/users/${encodeURIComponent(this.state.account.id)}`, revision = this.profileRevision;
+    const poll = this.profilePoll;
     const matchPath = /^\/matches\/([^/]+)$/.exec(path);
     const matchId = matchPath && decodeURIComponent(matchPath[1]);
     const unknown = matchId ? this.unknownOnlineMoves.get(matchId) : undefined;
@@ -559,7 +562,13 @@ export class PortalStore {
       guard();
       if (ownProfile && result?.id) this.observeCredits(this.identity(), 0, result.token_credit_total, result.id);
       if (listFormat && !validList(result, listFormat)) throw new InvalidListResponse();
-      if (ownProfile && revision !== this.profileRevision && this.state.profile) return this.state.profile; this.retryAfter = 0;
+      if (ownProfile) {
+        // A background notification poll can return after a post-purchase
+        // refresh. Retire it before it can replace the offline login, too.
+        if (poll < this.acceptedProfilePoll || revision !== this.profileRevision) return this.state.profile;
+        this.acceptedProfilePoll = poll;
+      }
+      this.retryAfter = 0;
       const online=isOnline();
       if(this.state.network!==online)this.patch({network:online});
       // An unchanged board may have been read before the move reached the server.
@@ -2201,10 +2210,10 @@ export class PortalStore {
   private async refreshProfile() {
     const account = this.state.account;
     if (!account) return;
-    const guard = this.capture(), revision = this.profileRevision;
+    const guard = this.capture(), revision = this.profileRevision, poll = ++this.profilePoll;
     const profile = await this.read(`/users/${encodeURIComponent(account.id)}`);
     guard();
-    if (revision === this.profileRevision) this.patch(this.loginProfile(profile, 'poll'));
+    if (revision === this.profileRevision && poll >= this.acceptedProfilePoll) this.patch(this.loginProfile(profile, 'poll'));
   }
   async changeAccountDeletion(schedule: boolean) {
     const account = this.state.account, guard = this.capture(), canonicalId = this.state.profile?.id || this.state.account?.canonical_user_id || this.state.account?.id;
