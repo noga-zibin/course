@@ -189,27 +189,37 @@ async function createClubWithPlayer(request:APIRequestContext){
   return {owner,player,game,slug,post,read};
 }
 
-test('refreshing and clearing published Quick notes keep the unsent draft',async({page,request})=>{
+test('refreshing and clearing published Quick notes keep the unsent draft',async({page,request},info)=>{
   const {owner,player,slug,post,read}=await createClubWithPlayer(request);
   await loginAs(page,owner);
-  await page.goto('/clubs/'+slug);
   const input=page.getByLabel('Last 10 notes only');
+  const notes=page.locator('section').filter({has:input});
   const draft='Anyone free after dinner?';
+  await page.goto('/clubs/'+slug).then(()=>expect(input).toBeVisible());
+  // Filling alone scrolls just the text into view. Show the whole card so
+  // the published note, draft and actions can be checked together.
+  await showFully(notes);
   await input.fill(draft);
+  await page.screenshot({path:info.outputPath('club-notes-draft.png')});
   await post(player,{action:'chat',text:'Earlier note'});
-  await page.getByRole('button',{name:'Refresh',exact:true}).click();
   const earlier=page.getByText('Earlier note',{exact:true});
-  await expect(earlier).toBeVisible();
+  await page.getByRole('button',{name:'Refresh',exact:true}).click()
+    .then(()=>expect(earlier).toBeVisible()).then(()=>showFully(notes));
   await expect(input).toHaveValue(draft);
+  await page.screenshot({path:info.outputPath('club-notes-refreshed.png')});
 
   page.once('dialog',dialog=>dialog.accept());
-  await page.getByRole('button',{name:'Clear notes',exact:true}).click();
-  await expect(earlier).toHaveCount(0);
+  await page.getByRole('button',{name:'Clear notes',exact:true}).click()
+    .then(()=>expect(earlier).toHaveCount(0)).then(()=>showFully(notes));
   await expect(input).toHaveValue(draft);
   expect((await read(player)).chat).toEqual([]);
-  await page.getByRole('button',{name:'Post',exact:true}).click();
-  await expect(page.getByText(draft,{exact:true})).toBeVisible();
+  await expectConfirmation(page,'Saved');
+  await page.screenshot({path:info.outputPath('club-notes-cleared.png')});
+  await page.getByRole('button',{name:'Post',exact:true}).click()
+    .then(()=>expect(notes.getByText(draft,{exact:true})).toBeVisible()).then(()=>showFully(notes));
   await expect(input).toHaveValue('');
+  await expectConfirmation(page,'Saved');
+  await page.screenshot({path:info.outputPath('club-notes-posted.png')});
 });
 
 test('Play shows private challenges on refresh without losing a draft',async({page,request},info)=>{
