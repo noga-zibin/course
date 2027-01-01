@@ -10,6 +10,10 @@ on:
         description: Check tutorial feedback and retry on a Portal with interactive lessons
         type: boolean
         default: false
+      current_controls:
+        description: Require current controls, four invited viewers and rematches on the selected CI builds
+        type: boolean
+        default: false
       host_ci_run_id:
         description: Optional successful main CI run for the observer. Supply both run IDs or neither.
         type: string
@@ -102,7 +106,8 @@ jobs:
         run: node audit/blind-play-observation-smoke.mjs
       - env:
           BLIND_PLAY_CI_DIAGNOSTICS: '1'
-          BLIND_PLAY_ARCHIVED_PORTAL: ${{ steps.archive.outcome == 'success' && '1' || '0' }}
+          # Older builds predate the four-person status and rematch checks.
+          BLIND_PLAY_ARCHIVED_PORTAL: ${{ steps.archive.outcome == 'success' && !inputs.current_controls && '1' || '0' }}
           BLIND_PLAY_CHECK_LESSON: ${{ inputs.interactive_lesson && '1' || '0' }}
         run: node audit/blind-play-smoke.mjs "$RUNNER_TEMP/blind-portal/catalog.json" "$RUNNER_TEMP/blind-portal"
       - name: Check interrupted blind match resume
