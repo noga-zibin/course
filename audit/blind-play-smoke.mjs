@@ -50,8 +50,8 @@ async function testStationaryMobileScroll() {
   }
 }
 
-async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, lessonCatalog, waitForTurn = false} = {}) {
-  const name = lessonCatalog ? 'interactive-lesson' : rosterCatalog ? 'mobile-scroll-roster' : scrollOnly ? 'mobile-scroll'
+async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, lessonCatalog, handoffCatalog, waitForTurn = false} = {}) {
+  const name = handoffCatalog ? 'private-handoff' : lessonCatalog ? 'interactive-lesson' : rosterCatalog ? 'mobile-scroll-roster' : scrollOnly ? 'mobile-scroll'
     : mobile && mode === 'computer' ? 'mobile-computer' : mode;
   const settings = path.join(output, `${name}.json`);
   const evidence = path.join(output, name);
@@ -60,7 +60,7 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, lesson
   const commands = [];
   const participants = rosterCatalog && !archived ? [1, 2, 3, 4] : mode === 'multiplayer' && !rosterCatalog ? [1, 2] : [1];
   await writeFile(settings, JSON.stringify({
-    catalog: path.resolve(lessonCatalog ?? rosterCatalog ?? catalog), mode, players: rosterCatalog ? 4 : 2, width: mobile ? 390 : 1200,
+    catalog: path.resolve(handoffCatalog ?? lessonCatalog ?? rosterCatalog ?? catalog), mode, players: rosterCatalog ? 4 : 2, width: mobile ? 390 : 1200,
     height: scrollOnly ? 667 : mobile ? 844 : 960, mobile, allowed_seats: participants,
     ...(waitForTurn ? {wait_for_turn: true} : {}),
     ...(checkRequests ? {native_request_evidence: true} : {}),
@@ -252,7 +252,7 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, lesson
       assert.equal(await ended, 0);
       return;
     }
-    if (mode === 'pass_and_play') {
+    if (mode === 'pass_and_play' && !handoffCatalog) {
       stage = 'walkthrough';
       await tap(await waitControl(tutorialLabel));
       let complete = false;
@@ -341,6 +341,9 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, lesson
     stage = `play ${mode}`;
     const moves = [4, 1, 5, 2, 6, 3, 7, 8, 9];
     let finished = false;
+    const readyFrames = [];
+    let expectedTurn;
+    let previousTurn;
     for (let attempt = 0; attempt < 70; attempt++) {
       const view = await observe();
       const attempts = view.controls.filter(control => !control.disabled);
@@ -360,6 +363,22 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, lesson
       const declineReports = mode === 'multiplayer' && view.text.includes('Send automatic error reports?')
         && attempts.find(control => /^Don[’']t send$/.test(control.label));
       const handoff = attempts.find(control => /^(?:Pass the device|I.m ready)$/.test(control.label));
+      if (handoffCatalog) {
+        const turn = /^Current turn · (.+)$/m.exec(view.text)?.[1];
+        if (expectedTurn && turn) assert.equal(turn, expectedTurn, 'Outgoing seat returned after Ready');
+        if (handoff && /^I.m ready$/.test(handoff.label)) {
+          const incoming = /^(.+) should hold the device$/m.exec(view.text)?.[1];
+          assert(incoming && previousTurn && !expectedTurn && incoming !== previousTurn);
+          assert(!view.controls.some(control => /^Cell [1-9]$/.test(control.label)));
+          readyFrames.push(view.ordinal);
+          expectedTurn = incoming;
+        } else if (next) {
+          assert(turn, 'Playable board without current turn');
+          if (previousTurn) assert.equal(turn, expectedTurn, 'Missing or mismatched handoff');
+          previousTurn = turn;
+          expectedTurn = undefined;
+        }
+      }
       if (declineReports) await tap(declineReports);
       else if (handoff) await tap(handoff);
       else if (next) await tap(next);
@@ -427,8 +446,13 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, lesson
       assert(!Object.hasOwn(events[0], 'native_request_evidence'));
       assert(updates.every(event => !Object.hasOwn(event, 'request_start') && !Object.hasOwn(event, 'response_observed')));
     }
-    if (mode === 'pass_and_play') assert(events.some(event => event.kind === 'walkthrough_finished'));
+    if (mode === 'pass_and_play' && !handoffCatalog) assert(events.some(event => event.kind === 'walkthrough_finished'));
     const snapshots = new Map(events.filter(event => event.kind === 'observation').map(event => [event.ordinal, event]));
+    if (handoffCatalog) {
+      assert.equal(readyFrames.length, 4, 'Five scripted moves must pass the device four times');
+      assert.equal(terminal(events).moves, 5);
+      for (const ordinal of readyFrames) assert(snapshots.get(ordinal)?.metadata_synchronized);
+    }
     for (const event of events.filter(event => ['finished_board', 'walkthrough_finished'].includes(event.kind))) {
       const snapshot = snapshots.get(event.ordinal);
       assert(snapshot?.metadata_synchronized && snapshot.seat === event.seat && snapshot.image === event.image);
@@ -475,6 +499,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       ...boardFixture, interactive_tutorial: {examples: [1]},
     }]));
     await scenario('pass_and_play', true, {lessonCatalog});
+  }
+  if (process.env.BLIND_PLAY_CHECK_HANDOFF === '1') {
+    // Exercise the private handoff UI on the same disposable Tic-tac-toe
+    // rules. No hidden game data is needed to check the curtain and header.
+    const handoffCatalog = path.join(output, 'handoff-catalog.json');
+    await writeFile(handoffCatalog, JSON.stringify([{
+      ...boardFixture, id: 'blind-smoke-handoff', all_state_public: false,
+      public_rules_state: false, pass_and_play_handoff: true,
+    }]));
+    await scenario('pass_and_play', true, {handoffCatalog});
   }
   const rosterCatalog = path.join(output, 'roster-catalog.json');
   const gameRules = Array.from({length: 13}, () =>

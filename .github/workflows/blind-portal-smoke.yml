@@ -107,6 +107,7 @@ jobs:
       - env:
           BLIND_PLAY_CI_DIAGNOSTICS: '1'
           # The dispatch driver is also copied onto archived hosts, even with current controls.
+          BLIND_PLAY_CHECK_HANDOFF: ${{ steps.archive.outcome == 'skipped' && '1' || '0' }}
           BLIND_PLAY_CHECK_REQUEST_EVIDENCE: ${{ steps.archive.outcome == 'skipped' && '1' || '0' }}
           # Older builds predate the four-person status and rematch checks.
           BLIND_PLAY_ARCHIVED_PORTAL: ${{ steps.archive.outcome == 'success' && !inputs.current_controls && '1' || '0' }}
@@ -122,6 +123,7 @@ jobs:
         if: steps.archive.outcome == 'skipped'
         env:
           BLIND_PLAY_CHECK_LESSON: ${{ inputs.interactive_lesson && '1' || '0' }}
+          BLIND_PLAY_CHECK_HANDOFF: '1'
           BLIND_PLAY_CHECK_RESUME: ${{ inputs.checkpoint_resume && '1' || '0' }}
         run: node audit/blind-play-capture-report.mjs "$RUNNER_TEMP/blind-portal"
       - uses: actions/upload-artifact@v4

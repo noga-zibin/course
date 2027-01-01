@@ -15,6 +15,7 @@ const lanes = [
   ['mobile-scroll', 'pass_and_play', false],
   ['mobile-scroll-roster', 'multiplayer', false],
 ];
+if (process.env.BLIND_PLAY_CHECK_HANDOFF === '1') lanes.push(['private-handoff', 'pass_and_play', true]);
 if (process.env.BLIND_PLAY_CHECK_LESSON === '1') lanes.push(['interactive-lesson', 'pass_and_play', false]);
 if (process.env.BLIND_PLAY_CHECK_RESUME === '1') {
   lanes.push(['resume-segment-1', 'multiplayer', false], ['resume-segment-2', 'multiplayer', true]);
