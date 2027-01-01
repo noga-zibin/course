@@ -592,9 +592,13 @@ test('a visible catalog row and cover recover from gateway timeouts without reop
   const card={id:rules.id,version:rules.version,name:rules.name,description:rules.description,cover_url:coverPath,
     allowed_player_counts:rules.allowed_player_counts,renderer_type:rules.renderer_type};
   await page.setViewportSize({width:1100,height:1000});
-  let manifests=0;
-  await page.context().route('**/v2/games/carousels',route=>{
+  // Keep the loading view in place until its controls and pixels are captured.
+  // The third manifest response can otherwise paint the row between the two.
+  let manifests=0,releaseManifest!:()=>void;
+  const pendingManifest=new Promise<void>(resolve=>{releaseManifest=resolve;});
+  await page.context().route('**/v2/games/carousels',async route=>{
     if (++manifests<=2) return route.fulfill({status:504,json:{detail:'Gateway timeout'}});
+    await pendingManifest;
     return route.fulfill({json:[{id:'miscellaneous',title:'Miscellaneous'}]});
   });
   let reads=0;
@@ -611,7 +615,11 @@ test('a visible catalog row and cover recover from gateway timeouts without reop
   });
   const row=page.getByTestId('category-miscellaneous');
   try{
-    await page.goto('/portal').then(()=>page.getByTestId('daily-seed-play').waitFor());
+    try{
+      await page.goto('/portal').then(()=>page.getByTestId('daily-seed-play').waitFor());
+      await expect(page.getByTestId('catalog-loading')).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath('catalog-manifest-pending.png')});
+    }finally{releaseManifest();}
     const detail=row.getByRole('link',{name:card.name,exact:true});
     await expect(detail).toBeVisible();
     await showFully(detail);
