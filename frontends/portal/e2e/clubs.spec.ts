@@ -155,7 +155,7 @@ test('an organizer can review a club before claiming and stays signed in', async
   expect(claims).toBe(1);
 });
 
-test('a member can find the selected competition and open their long-clock game after an early start',async({page,request})=>{
+test('a member can find the selected competition and open their long-clock game after an early start',async({page,request},info)=>{
   const owner=await createUser(request,'Club owner');
   const player=await createUser(request,'Club player');
   const game=await createGame(request,uniqueName('Club game'));
@@ -178,9 +178,8 @@ test('a member can find the selected competition and open their long-clock game 
   await post(owner,{action:'start',target});
 
   await loginAs(page,player);
-  await page.goto('/clubs/'+slug);
   const board=page.getByRole('link',{name:/Open game/});
-  await expect(board).toHaveAttribute('href',/^\/portal#match=/);
+  await page.goto('/clubs/'+slug).then(()=>expect(board).toHaveAttribute('href',/^\/portal#match=/));
   const href=await board.getAttribute('href');
   const view=(name:string)=>page.locator('.line').filter({has:page.getByText(name,{exact:true})})
     .getByRole('button',{name:'View',exact:true});
@@ -197,8 +196,13 @@ test('a member can find the selected competition and open their long-clock game 
   await expect(cup).not.toContainText('Starts');
   await expect(cup).not.toContainText('/32');
   await expect(cup.getByRole('link',{name:/Open game/})).toHaveAttribute('href',href!);
-  await page.goto(href!);
+  // The clock can appear while the saved game is still loading. Wait for
+  // the opening board to paint before the gallery records navigation.
+  const stage=page.getByTestId('game-stage');
+  await page.goto(href!).then(()=>expect(stage).toHaveAttribute('data-painted-move-count','0'));
+  await expect(stage.locator('svg').first()).toBeInViewport({ratio:1});
   const clock=page.getByTestId('match-turn-clock');
   await expect(clock).toHaveText(/^7[12]:[0-5]\d:[0-5]\d$/);
   await expect(clock).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('club-long-clock.png')});
 });
