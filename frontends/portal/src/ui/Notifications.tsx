@@ -155,7 +155,8 @@ function NotificationCard({item,title,onOpen,tournaments}:NotificationProps & {t
     Date.parse(startsAt)===Date.parse(tournament.start);
   const countdown=useTournamentCountdown(openingBye?undefined:startsAt,p.locale);
   const start=countdown&&startsAt?startTime(startsAt,p.locale):'';
-  const accessibilityLabel=[title+'.',item.body,start,countdown,actionLabel].filter(Boolean).join(' ');
+  const timestamp=formatActivityTimestamp(item.created_at,p.locale);
+  const accessibilityLabel=[title+'.',item.body,start,countdown,timestamp,actionLabel].filter(Boolean).join(' ');
   return <Pressable accessibilityRole="button" accessibilityLabel={playerText(accessibilityLabel)} accessibilityState={{disabled:opening,busy:opening}} disabled={opening} testID={`notification-${item.id}`}
     onPress={()=>perform(async()=>{setError('');try{await onOpen(item);}catch(reason){setError(visibleErrorMessage(reason)??'');}})}
     style={({pressed,focused}:any)=>[opening&&{opacity:.5},pressed&&{opacity:.8},focused&&{outlineColor:colors.blue,outlineStyle:'solid',outlineWidth:2,borderRadius:14}]}>
@@ -164,7 +165,7 @@ function NotificationCard({item,title,onOpen,tournaments}:NotificationProps & {t
       {start&&<Copy>{start}</Copy>}
       {countdown&&<Copy testID="tournament-countdown" style={{fontWeight:'700',fontVariant:['tabular-nums']}}>{countdown}</Copy>}
       <Row style={{justifyContent:'space-between'}}>
-        <Copy small muted>{formatActivityTimestamp(item.created_at,p.locale)}</Copy>
+        <Copy small muted>{timestamp}</Copy>
         {actionLabel&&<Copy small style={{color:colors.accent,fontWeight:'700'}}>{actionLabel}</Copy>}
       </Row>
     </Card>

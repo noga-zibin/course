@@ -112,7 +112,7 @@ test('notification cards use the chat activity timestamp format',async({page,req
     new Date(2025,11,31,12,34,56),
   ].map(date=>date.toISOString()));
   const items=stamps.map((created_at,index)=>({
-    id:'date-'+index,event:'feedback',title:'Feedback update',body:'Sample update '+index,
+    id:'date-'+index,event:'feedback',title:'Feedback update',body:'Sample update',
     url:'/portal#feedback',created_at,read_at:null,
   }));
   await page.route('**/users/me/notifications?*',route=>route.fulfill({json:{items,next_cursor:null,unread_count:items.length}}));
@@ -125,6 +125,7 @@ test('notification cards use the chat activity timestamp format',async({page,req
     await showFully(card);
     await expect(card.getByText(label,{exact:true})).toBeVisible();
     await expect(card.getByText(label,{exact:true})).toBeInViewport({ratio:1});
+    await expect(card).toHaveAccessibleName(`Feedback update. Sample update ${label} Open`);
   }
 });
 
@@ -338,9 +339,10 @@ test('older results for the same game identify their opponents outside the first
   const guests=await Promise.all(['First rival','Second rival'].map(name=>createUser(request,name)));
   const items=guests.map((_,index)=>({
     id:randomUUID(),event:'match_over',title:'Tic-Tac-Toe',body:'You lost',match_id:randomUUID(),
-    url:'/match/'+(index?'second':'first'),created_at:new Date(Date.now()-index*1000).toISOString(),read_at:null,
+    url:'/match/'+(index?'second':'first'),created_at:'2026-12-14T12:00:00Z',read_at:null,
   }));
   await page.setViewportSize({width:820,height:1024});
+  await page.clock.setFixedTime(new Date('2026-12-15T12:00:00Z'));
   await loginAs(page,host);
   await stubAccountCatalog(page.context());
   await page.route('**/storage/capabilities',async route=>{
@@ -364,7 +366,7 @@ test('older results for the same game identify their opponents outside the first
     const card=page.getByTestId('notification-'+item.id);
     const title=`${item.title} against ${guests[index].display_name}`;
     await expect(card.getByText(title,{exact:true})).toBeVisible();
-    await expect(card).toHaveAccessibleName(title+'. You lost Open match');
+    await expect(card).toHaveAccessibleName(title+'. You lost Yesterday Open match');
   }
   expect(lookups).toEqual([Object.fromEntries(items.map(item=>[item.match_id,null]))]);
 });
@@ -389,7 +391,7 @@ test('a finished match notification shows the recipient result and opens the boa
   const action=card.getByText('Open match',{exact:true});
   await action.scrollIntoViewIfNeeded();
   await expect(action).toBeInViewport({ratio:1});
-  await expect(card).toHaveAccessibleName(/You lost Open match$/);
+  await expect(card).toHaveAccessibleName(/You lost .+ Open match$/);
   await page.screenshot({path:info.outputPath('finished-match-notification.png')});
   // The finished board can paint behind the still-busy inbox. Capture the
   // navigation only once the dialog has closed and all five marks are ready.

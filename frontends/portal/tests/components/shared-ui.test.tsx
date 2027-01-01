@@ -359,7 +359,7 @@ test('finished tournament notifications include computer seats alongside human o
     const title = 'Game against ' + names;
     const card = screen.getByTestId('notification-' + id);
     expect(within(card).getByText(title)).toBeVisible();
-    expect(screen.getByRole('button', {name: title + '. You lost Open match'})).toBeVisible();
+    expect(screen.getByRole('button', {name: title + '. You lost 12:00 PM Open match'})).toBeVisible();
   }
 });
 
