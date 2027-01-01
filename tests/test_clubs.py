@@ -1,10 +1,12 @@
 """Shared platform features with the generic server fixture."""
 import datetime as dt
+from typing import cast
 
 import pytest
 
 from game_platform import clubs
 from game_platform.club_play import begin, finish_pair, next_date, pair_round
+from game_platform.store import Store
 from game_platform.tests.fake_firestore import query_store
 from game_platform.tests.helpers import Api
 
@@ -109,7 +111,7 @@ def test_private_table_links_do_not_credit_a_recruiter(api):
 
 
 def test_profile_offers_private_board_only_to_seated_players():
-    api = Api(store=query_store("club_presence"))
+    api = Api(store=cast(Store, query_store("club_presence")))
     owner, bob, game = setup_club(api, "public")
     outsider = api.new_user("Chris")
     post(api, bob, "join")
