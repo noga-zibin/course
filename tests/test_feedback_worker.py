@@ -1004,6 +1004,7 @@ def test_standalone_proposal_cannot_retain_tooling_revision(worker, tmp_path, mo
         worker.platform_review(tmp_path, {}, {"source": "audit"}, row, Mock(), policy, proposal, False)
     assert "Set same_game_effect to player_behavior" in turn.call_args.args[1]
     assert "what the player sees or can do on the same published content" in turn.call_args.args[1]
+    assert "pending_verification to pending, fill the message field" in turn.call_args.args[1]
 
 
 @pytest.mark.parametrize(("effect", "retry", "after", "accepted"), [

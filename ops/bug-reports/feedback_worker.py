@@ -918,7 +918,10 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
                 "what it can observe, or whether a candidate can pass a publication check, "
                 "use build_or_verification_only even when the tooling itself is live. "
                 "Unless the diff also changes the player's interaction, clear the tracked commit "
-                "and record the remaining live check in pending."
+                "and record the remaining live check in pending. When moving from "
+                "pending_verification to pending, fill the message field with a brief "
+                "explanation for the reporter even on a scheduled follow-up. "
+                "The internal next_steps field alone cannot explain a phase change."
             )
         elif not resume_game:
             prompt += " Set same_game_effect to not_applicable and leave both player_result fields empty."
