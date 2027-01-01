@@ -3,6 +3,7 @@
 import json
 from collections.abc import Iterable
 from html import escape
+from math import ceil
 from urllib.parse import quote
 
 from game_platform import i18n
@@ -15,14 +16,52 @@ def game_path(game: Game) -> str:
     return "/game/" + quote(game.game_code or game.id, safe="")
 
 
-def sitemap(base: str, games: dict[str, Game]) -> str:
-    pages = ["/", "/game-index", "/support", "/terms", "/child-safety", "/privacy", "/delete-account"]
-    pages.extend(sorted(game_path(game) for game in games.values()))
+def _translations(game: Game) -> dict[str, tuple[str, str, str]]:
+    """Only complete translations have a distinct canonical game page."""
+    rows = (game.import_package or {}).get("translations")
+    versions = {}
+    if isinstance(rows, dict):
+        for code in i18n.LOCALE_CODES:
+            row = rows.get(code)
+            if code == "en" or not isinstance(row, dict):
+                continue
+            name, description, instructions = (row.get(key) for key in
+                                               ("display_name", "short_description", "game_logic_rules"))
+            if (isinstance(name, str) and name.strip() and isinstance(description, str) and description.strip()
+                    and isinstance(instructions, str) and instructions.strip()):
+                versions[code] = (name, description, instructions)
+    return versions
+
+
+def _localized_path(path: str, code: str) -> str:
+    return path if code == "en" else path + "?lang=" + code
+
+
+_SITEMAP_LIMIT = 50_000
+
+
+def sitemap(base: str, games: dict[str, Game], puzzles: Iterable[str] = (), part: int | None = None) -> str | None:
+    pages = ["/", "/game-index", "/clubs", "/support", "/terms", "/child-safety", "/privacy", "/delete-account"]
+    for game in sorted(games.values(), key=game_path):
+        path = game_path(game)
+        pages.append(path)
+        pages.extend(_localized_path(path, code) for code in _translations(game))
     pages.extend(sorted(path for game in games.values() if (path := public_tournament_path(game))))
     pages.extend(sorted(path for game in games.values() for path in public_community_paths(game).values()))
-    urls = "".join(f"<url><loc>{escape(base + path)}</loc></url>\n" for path in pages)
+    pages.extend(sorted(puzzles))
+
+    root, item = "urlset", "url"
+    if part is not None:
+        start = (part - 1) * _SITEMAP_LIMIT
+        if len(pages) <= _SITEMAP_LIMIT or not 0 <= start < len(pages):
+            return None
+        pages = pages[start:start + _SITEMAP_LIMIT]
+    elif len(pages) > _SITEMAP_LIMIT:
+        root, item = "sitemapindex", "sitemap"
+        pages = [f"/sitemap-{number}.xml" for number in range(1, ceil(len(pages) / _SITEMAP_LIMIT) + 1)]
+    urls = "".join(f"<{item}><loc>{escape(base + path)}</loc></{item}>\n" for path in pages)
     return ('<?xml version="1.0" encoding="UTF-8"?>\n'
-            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + urls + '</urlset>\n')
+            f'<{root} xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{urls}</{root}>\n')
 
 
 def metadata(url: str, title: str, description: str, *, image: str = "", schema: dict | None = None) -> str:
@@ -64,25 +103,17 @@ def game_document(base: str, game: Game, catalog: GameCatalog, requested: str | 
     package = game.import_package or {}
     rules = package.get("rules_text")
     versions = {"en": (card.name, card.description, public_game_text(game, rules) if isinstance(rules, str) else "")}
-    translations = package.get("translations")
-    if isinstance(translations, dict):
-        for code in i18n.LOCALE_CODES:
-            row = translations.get(code)
-            if code == "en" or not isinstance(row, dict):
-                continue
-            name, description, instructions = (row.get(key) for key in
-                                               ("display_name", "short_description", "game_logic_rules"))
-            if (isinstance(name, str) and name.strip() and isinstance(description, str) and description.strip()
-                    and isinstance(instructions, str) and instructions.strip()):
-                versions[code] = (public_game_text(game, name), public_game_text(game, description),
-                                  public_game_text(game, instructions))
+    versions.update(_translations(game))
 
     locale = requested if requested and requested in versions else "en"
-    name, description, instructions = versions[locale]
+    if locale == "en":
+        name, description, instructions = versions[locale]
+    else:
+        name, description, instructions = (public_game_text(game, text) for text in versions[locale])
     direction = i18n.get_locale(locale).direction
     labels = i18n.interface_copy(locale)
     path = game_path(game)
-    urls = {code: base + path + ("" if code == "en" else "?lang=" + code) for code in versions}
+    urls = {code: base + _localized_path(path, code) for code in versions}
     title = f"Play {name} Online | BuildPlay" if locale == "en" else f"{name} | BuildPlay"
     image = base + card.cover_url if card.cover_url else ""
     schema = {"@type": "Game", "name": name, "description": description, "inLanguage": locale}

@@ -3445,9 +3445,14 @@ def robots(request: Request) -> Response:
 
 
 @debug_router.api_route("/sitemap.xml", methods=["GET", "HEAD"], include_in_schema=False)
+@debug_router.api_route("/sitemap-{part:int}.xml", methods=["GET", "HEAD"], include_in_schema=False)
 def sitemap(request: Request, platform: Platform) -> Response:
-    return Response(public_pages.sitemap(_site_origin(request), platform.current_public_games()),
-                    media_type="application/xml", headers={"Cache-Control": "no-cache"})
+    games = platform.current_public_games()
+    puzzles = puzzle_library.sitemap_paths(platform, games)
+    document = public_pages.sitemap(_site_origin(request), games, puzzles, request.path_params.get("part"))
+    if document is None:
+        raise HTTPException(404)
+    return Response(document, media_type="application/xml", headers={"Cache-Control": "no-cache"})
 
 
 def _public_player_page(locale: str, head: str, content: str) -> HTMLResponse:
@@ -3619,8 +3624,9 @@ def puzzle_page(request: Request, platform: Platform, game_id: str, version: int
         moves = i18n.interface_copy(locale).get("{count} moves", "{count} moves")
         description = puzzle["goal"]["text"][locale] + " · " + moves.replace("{count}", str(puzzle["limit"]))
     return _portal_link_page(
-        request, f"{game.name} · Daily Puzzle on BuildPlay", description,
+        request, f"{game.name} · {puzzle.get('title') or day} · Daily Puzzle on BuildPlay", description,
         board_image_path=puzzle["path"] + "/preview.jpg", board_alt="Daily puzzle starting board",
+        canonical=_site_origin(request) + puzzle["path"],
     )
 
 
@@ -4655,7 +4661,7 @@ def create_app(
     if debug_tools:
         app.include_router(debug_router)
         from game_platform.clubs import make_router as make_club_router
-        app.include_router(make_club_router(_get_platform, _get_authenticated_user, _get_caller_id_or_none),
+        app.include_router(make_club_router(_get_platform, _get_authenticated_user, _get_caller_id_or_none, _site_origin),
                            include_in_schema=False)
         # Build environments may symlink the packaged files.
         static_files = _PortalStaticFiles(_STATIC_DIR, portal_asset_archive)

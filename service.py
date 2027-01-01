@@ -2948,7 +2948,12 @@ class GamePlatform:
 
     def current_public_games(self) -> dict[str, Game]:
         current = getattr(self._store, "current_public_games", None)
-        return current() if current is not None else self.game_catalog().games
+        if current is not None:
+            return current()
+        # Local stores also need the public translations omitted by the carousel.
+        from game_platform.agent_reference import project_games
+        games = self.list_games(include_code=False)
+        return project_games(games, GameCatalog.build(games))
 
     def page_game_category(self, category: str, *, limit: int, cursor: str | None,
                            catalog: GameCatalog | None = None) -> Page[Game]:

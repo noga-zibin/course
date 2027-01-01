@@ -45,6 +45,37 @@ def _slot(card: Row) -> int:
     return (int(card["path"].rsplit("/", 1)[1]) - FIRST) % SIZE
 
 
+def sitemap_paths(platform: GamePlatform, games: dict[str, Game]) -> set[str]:
+    """Follow the public archive without loading boards or running simulations."""
+    today = daily_seed.day_of(platform.now()).isoformat()
+    paths: set[str] = set()
+    store = platform._store
+    for book in platform._plain_read(lambda: store.list_analytics("puzzle_books")):
+        game_id = book["id"]
+        if game_id not in games:
+            continue
+        cards = _verified_cards(book)
+        batch = book["batch"]
+        while cards:
+            # Each edition pins one version, which may have since been removed.
+            version = int(cards[0]["path"].split("/")[3])
+            available = True
+            if version != games[game_id].version:
+                try:
+                    platform.get_game_version(game_id, version, include_code=False)
+                except NotFoundError:
+                    available = False
+            if available:
+                paths.update(card["path"] for card in cards if card["date"] <= today)
+            if batch <= 1:
+                break
+            batch -= 1
+            previous = platform._plain_read(lambda: store.get_analytics(
+                "puzzle_positions", f"{game_id}/archive/{batch}"))
+            cards = _verified_cards(previous) if previous else []
+    return paths
+
+
 def promotion(platform: GamePlatform, game_id: str, day: str) -> tuple[Row | None, Row | None]:
     """Return an unplayed card or a replay to use only if generation fails."""
     book = platform._plain_read(lambda: _book(platform, game_id))

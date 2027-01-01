@@ -129,9 +129,13 @@ def test_sitemap_tracks_public_games_and_canonical_links(api):
         return [node.text or "" for node in root.findall(".//{http://www.sitemaps.org/schemas/sitemap/0.9}loc")]
 
     assert sorted(urls()) == sorted(base + page for page in (
-        "/", "/game-index", "/terms", "/privacy", "/child-safety", "/support", "/delete-account",
+        "/", "/game-index", "/clubs", "/terms", "/privacy", "/child-safety", "/support", "/delete-account",
         path, tournament, "/game/solo", "/game/local",
         community, community + "/3", community + "/4", "/community/solo"))
+    clubs = api.client.get("/clubs?utm_source=example")
+    assert f'<link rel="canonical" href="{base}/clubs">' in clubs.text
+    assert "x-robots-tag" not in clubs.headers
+    assert api.client.get("/clubs/example").headers["x-robots-tag"] == "noindex"
     for alias, canonical in [("", ""), ("/2", ""), ("/3", "/3")]:
         table = api.client.get(community + alias + "?utm_source=example")
         assert table.status_code == 200 and "x-robots-tag" not in table.headers
@@ -158,6 +162,24 @@ def test_sitemap_tracks_public_games_and_canonical_links(api):
         assert api.client.get(url).status_code == 404
 
 
+def test_large_sitemap_links_to_non_overlapping_parts(api, monkeypatch):
+    from xml.etree import ElementTree
+    from game_platform import public_pages
+
+    def locations(path):
+        root = ElementTree.fromstring(api.client.get(path).content)
+        return [node.text for node in root.findall(".//{*}loc")]
+
+    api.new_game(owner=api.new_user("Player"))
+    expected = locations("/sitemap.xml")
+    monkeypatch.setattr(public_pages, "_SITEMAP_LIMIT", 5)
+    parts = locations("/sitemap.xml")
+    assert len(parts) == (len(expected) + 4) // 5
+    assert [url for part in parts for url in locations(part)] == expected
+    assert api.client.get("/sitemap-0.xml").status_code == 404
+    assert api.client.get(f"/sitemap-{len(parts) + 1}.xml").status_code == 404
+
+
 def test_game_page_includes_safe_visible_content_and_translated_alternates(api):
     import json
     import re
@@ -170,9 +192,15 @@ def test_game_page_includes_safe_visible_content_and_translated_alternates(api):
                    hidden_alternative_names=("Former Name",), import_package={
                        "declarative_ui": {}, "rules_text": "Capture the <flag> in Former Name.",
                        "translations": {"es": {"display_name": "Ejemplo", "short_description": "Dos equipos.",
-                                               "game_logic_rules": "Captura la bandera."}},
+                                               "game_logic_rules": "Captura la bandera."},
+                                        "fr": {"display_name": "Exemple", "short_description": "Deux équipes.",
+                                               "game_logic_rules": "  "}},
                        "private": "must-never-be-output",
                    })
+    with patch.object(api.platform, "list_games", return_value=[game]):
+        sitemap = api.client.get("/sitemap.xml").text
+    assert sitemap.count("?lang=") == 1
+    assert "<loc>https://buildplay.fun/game/amber?lang=es</loc>" in sitemap
     with patch.object(api.platform, "get_game", return_value=game):
         page = api.client.get("/game/amber?utm_source=example")
         spanish = api.client.get("/game/amber?lang=es-MX")

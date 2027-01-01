@@ -10,12 +10,13 @@ from typing import Literal
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from game_platform import club_play as play
 from game_platform.club_play import require
+from game_platform.public_pages import metadata
 from game_platform.query_store import retry_transaction
 
 ASSETS = Path(__file__).parent / "static" / "clubs"
@@ -387,14 +388,20 @@ def dashboard(platform, user, slug, invite):
                 if role in MANAGERS else None)
 
 
-def make_router(platform_dep, user_dep, optional_dep):
+def make_router(platform_dep, user_dep, optional_dep, site_origin):
     router = APIRouter()
+    shell_headers = {"Cache-Control": "no-cache", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY"}
 
-    @router.get("/clubs")
+    @router.api_route("/clubs", methods=["GET", "HEAD"])
+    def landing(request: Request):
+        head = metadata(site_origin(request) + "/clubs", "BuildPlay Clubs",
+                        "Create a club for your group, play private games and organize leagues and tournaments.")
+        shell = (ASSETS / "index.html").read_text(encoding="utf-8")
+        return HTMLResponse(shell.replace("<title>BuildPlay Clubs</title>", head, 1), headers=shell_headers)
+
     @router.get("/clubs/{slug}")
     def shell():
-        return FileResponse(ASSETS / "index.html", headers={"Cache-Control": "no-cache",
-                            "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY"})
+        return FileResponse(ASSETS / "index.html", headers={**shell_headers, "X-Robots-Tag": "noindex"})
 
     @router.get("/clubs/{slug}/standings")
     def embed(slug: str, platform=Depends(platform_dep)):

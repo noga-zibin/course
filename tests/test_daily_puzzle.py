@@ -247,6 +247,7 @@ def test_new_game_links_and_personalized_puzzles_before_carousel_refresh():
         api.ok("POST", edition, json=_edition(start))
         published = api.ok("GET", today, params={"game_id": game})
         assert published and published != card
+        assert published["path"] + "</loc>" in api.client.get("/sitemap.xml").text
         assert api.ok("GET", today, as_user=owner) == published
         assert api.client.get(published["path"]).status_code == 200
 
@@ -268,6 +269,7 @@ def test_new_game_links_and_personalized_puzzles_before_carousel_refresh():
 
         api.platform.unpublish_game(game_id=game)
         sitemap = api.client.get("/sitemap.xml").text
+        assert published["path"] not in sitemap
         for link in links:
             assert link not in sitemap
             assert api.client.get(link).status_code == 404
@@ -342,6 +344,12 @@ def test_editorial_archive_rotation_and_one_hint_per_decision(api: Api):
     page = api.ok("GET", archive, params=params)
     cards = page["items"]
     assert len(cards) == len({c["date"] for c in cards}) == 30
+    with patch.object(daily_puzzle, "puzzle_for", side_effect=AssertionError("unexpected simulation")):
+        sitemap = api.client.get("/sitemap.xml").text
+    assert all(sitemap.count(card["path"] + "</loc>") == 1 for card in cards)
+    share = api.client.get(cards[0]["path"] + "?utm_source=example")
+    assert f'<link rel="canonical" href="https://buildplay.fun{cards[0]["path"]}">' in share.text
+    assert "<title>Practice · Position 0 · Daily Puzzle on BuildPlay</title>" in share.text
     assert cards[0]["date"] < position["date"]
     # The old storage format contained only a cooperative line. Neither
     # the archive nor the direct share can bypass the proof requirement.
@@ -356,6 +364,7 @@ def test_editorial_archive_rotation_and_one_hint_per_decision(api: Api):
     row.pop("proof")
     store.put_analytics("puzzle_positions", key, row)
     assert not api.ok("GET", archive, params=params)["items"]
+    assert "/puzzle/" not in api.client.get("/sitemap.xml").text
     assert api.request("GET", cards[0]["path"].replace("/puzzle/", "/daily-puzzles/")).status_code == 404
     assert api.ok("POST", publish+"1", params={"review":"true"}, json=[])["count"] == 30
     assert api.request("POST", publish+"2", json=entries).status_code == 409
@@ -380,10 +389,14 @@ def test_editorial_archive_rotation_and_one_hint_per_decision(api: Api):
         entry["puzzle"]["view"]["marker"] += 30
         entry["puzzle"]["state"]["marker"] += 30
     api.ok("POST", publish+"2", json=entries)
+    sitemap = api.client.get("/sitemap.xml").text
+    assert sitemap.count("/puzzle/") == 60
+    assert cards[0]["path"] + "</loc>" in sitemap
     assert api.ok("GET", archive, params=params)["previous"] == 1
     assert api.ok("GET", archive, params={**params, "batch":"1"}) == page
     store.put_analytics("puzzle_positions", f"{game}/archive/1", {"cards": cards})
     assert api.ok("GET", archive, params=params)["previous"] is None
+    assert cards[0]["path"] not in api.client.get("/sitemap.xml").text
     assert api.ok("GET", cards[0]["path"].replace("/puzzle/", "/daily-puzzles/"))["view"]["marker"] == 0
     assert not api.ok("GET", requests)["items"]
 
