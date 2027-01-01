@@ -1089,13 +1089,12 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
 // After leaving playback the board can shrink to the right DOM bounds but
 // leave painted cells behind the caption. Check the saved pixels for a solid
 // strip wider than a glyph, ignoring the caption's own background.
-async function expectClearCaption(caption:Locator,screenshot:string){
-  const result=await caption.evaluate(async(node,png)=>{
+async function expectClearCaption(page:Page,screenshot:string){
+  const result=await page.getByTestId('walkthrough-caption-panel').evaluate(async(panel,png)=>{
     const image=new Image();
     image.src='data:image/png;base64,'+png;
     await image.decode();
     // The painted panel includes the gap where the old SVG could peek through.
-    const panel=node.parentElement!;
     const box=panel.getBoundingClientRect();
     // Pixel 7 has a fractional device scale. Resampling the entire viewport
     // into CSS pixels can blend an adjacent row into the caption. Read the
@@ -1193,7 +1192,7 @@ test('full localized instructions remain available between public turns, at game
     await expect(next).toBeInViewport({ratio:1});
     const screenshot=info.outputPath(`arabic-move-${index}-caption.png`);
     await page.screenshot({path:screenshot});
-    await expectClearCaption(caption,screenshot);
+    await expectClearCaption(page,screenshot);
     await next.click().then(()=>skip.click())
       .then(()=>expectPaintedMarks(page,index===2?2:moveCount-1,walkthrough));
   }
