@@ -1,6 +1,6 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {expectTurnName,expectPaintedMarks,showFully,selectDrawerItem,ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
-import {test,expect,type APIRequestContext,type Page} from '@playwright/test';
+import {test,expect,type APIRequestContext,type Locator,type Page} from '@playwright/test';
 import {logoutAndSignIn,seedAccounts,verifiedSignInFixtures} from './auth-fixtures';
 import {randomUUID} from 'node:crypto';
 import {fakeWebPush} from './web-push-fixture';
@@ -47,14 +47,16 @@ async function openInboxEntry(page:Page,id:string,afterClick?:()=>Promise<void>)
   const entry=await visibleInboxEntry(page,id);
   await entry.click().then(afterClick);
 }
-async function openRematchEntry(page:Page,id:string,path:string){
+async function openRematchEntry(page:Page,id:string,path:string,destination:Locator){
   const entry=await visibleInboxEntry(page,id);
   // The previous result also links to a match. Check the new card by ID
   // and capture its action before navigation replaces the inbox.
   await expect(entry).toHaveAccessibleName(/ Open match$/);
   await expect(entry.getByText('Open match',{exact:true})).toBeInViewport({ratio:1});
   await page.screenshot({path});
-  await entry.click();
+  // Don't inventory the closing inbox while the screenshot shows the match.
+  await entry.click().then(()=>entry.waitFor({state:'hidden'}))
+    .then(()=>expect(destination).toBeEnabled());
 }
 test.beforeEach(async({baseURL})=>{if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Notification acceptance uses only a disposable loopback server.');});
 
@@ -517,13 +519,13 @@ test('a free rematch starts with both players and the opponent can open it from 
   await requester.close();
   const entry=(await inbox(request,bob)).items.find((item:any)=>item.event==='rematch_started');expect(entry).toBeTruthy();
   await loginAs(page,bob);await openWithRecentGame(page);await selectDrawerItem(page,'notifications');
-  await openRematchEntry(page,entry.id,info.outputPath('free-rematch-notification.png'));
+  const board=page.getByTestId('game-stage');
+  const firstCell=board.getByRole('button',{name:'Cell 1',exact:true});
+  await openRematchEntry(page,entry.id,info.outputPath('free-rematch-notification.png'),firstCell);
   await expect(page).toHaveURL(new RegExp(`/match/${next.invite_code}$`));
   await expect(page.getByTestId('game-stage')).toBeVisible();
   await expect(page.getByRole('heading',{name:'Notifications',exact:true})).toHaveCount(0);
   expect((await inbox(request,bob)).items.some((item:any)=>item.id===entry.id)).toBe(false);
-  const board=page.getByTestId('game-stage');
-  const firstCell=board.getByRole('button',{name:'Cell 1',exact:true});
   await expect(firstCell).toBeEnabled();
   await expect(board.locator('svg').first()).toBeInViewport({ratio:1});
   await expectPaintedMarks(page,0,board);
@@ -557,15 +559,15 @@ test('opening a paid rematch request leaves the stake untouched until the oppone
   await expect(originalCard.getByRole('button',{name:'Open match',exact:true})).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('paid-rematch-original.png')});
   await selectDrawerItem(page,'notifications');
-  await openRematchEntry(page,entry.id,info.outputPath('paid-rematch-notification.png'));
+  const accept=page.getByRole('button',{name:'Accept rematch',exact:true});
+  await openRematchEntry(page,entry.id,info.outputPath('paid-rematch-notification.png'),accept);
   await expect(page).toHaveURL(new RegExp(`/match/${next.invite_code}$`));
   await expect(page.getByRole('heading',{name:'Notifications',exact:true})).toHaveCount(0);
-  await page.reload().then(()=>expect(page.getByRole('button',{name:'Accept rematch',exact:true})).toBeEnabled());
+  await page.reload().then(()=>expect(accept).toBeEnabled());
   // The previous game's unread result belongs in the inbox, not over the new game.
   await expect(page.getByTestId('toolbar-notifications')).toContainText('Unread notifications: 1');
   await expect(page.getByTestId('foreground-notification')).toHaveCount(0);
   const decline=page.getByRole('button',{name:'Decline rematch',exact:true});
-  const accept=page.getByRole('button',{name:'Accept rematch',exact:true});
   await decline.scrollIntoViewIfNeeded();
   await expect(page.getByText('1 token per person',{exact:true})).toBeInViewport({ratio:1});
   await expect(page.getByText('1 token in the pot',{exact:true})).toBeInViewport({ratio:1});

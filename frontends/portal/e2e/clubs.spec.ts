@@ -105,7 +105,7 @@ test('standalone club and invitation use no Portal assets', async ({page,browser
   } finally {await guest.close();}
 });
 
-test('an organizer can review a club before claiming and stays signed in', async ({page,request}) => {
+test('an organizer can review a club before claiming and stays signed in', async ({page,request},info) => {
   const organizer=await createUser(request,'Practice host');
   const slug='setup-'+crypto.randomUUID();
   const endpoint='/api/clubs/'+slug;
@@ -128,14 +128,29 @@ test('an organizer can review a club before claiming and stays signed in', async
     await route.fulfill({json:{user_id:organizer.id,display_name:organizer.display_name,
       password:organizer.password,linked_accounts:[]}});
   });
-  await page.goto('/clubs/'+slug+'#claim='+key);
+  const claim=page.getByRole('button',{name:'Claim club',exact:true});
+  await page.goto('/clubs/'+slug+'#claim='+key).then(()=>expect(claim).toBeVisible());
   await expect(page.getByText('Welcome to the club.',{exact:true})).toBeVisible();
   await expect(page.getByText('Play in pairs.',{exact:true})).toBeVisible();
   expect(page.url()).not.toContain(key);
+  await page.screenshot({path:info.outputPath('club-organizer-preview.png')});
+  // The expiry is below the initial phone viewport.
+  await showFully(page.locator('section').filter({has:claim}));
+  await expect(page.getByText(/^Invitation expires /)).toBeInViewport({ratio:1});
+  await expect(claim).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('club-organizer-claim.png')});
   expect(claims).toBe(0);
-  await page.getByRole('button',{name:'Claim club'}).click();
-  await expect(page.getByRole('button',{name:'Invite members'})).toBeVisible();
-  await page.reload();
-  await expect(page.getByRole('button',{name:'Manage',exact:true})).toBeVisible();
+
+  // Claim reloads the document. Wait for the signed-in dashboard before
+  // the gallery reads its controls, then prove it survives another reload.
+  const invite=page.getByRole('button',{name:'Invite members'});
+  const manage=page.getByRole('button',{name:'Manage',exact:true});
+  await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
+  await claim.click().then(()=>expect(invite).toBeVisible());
+  await expect(invite).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('club-organizer-signed-in.png')});
+  await page.reload().then(()=>expect(manage).toBeVisible());
+  await expect(manage).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('club-organizer-reloaded.png')});
   expect(claims).toBe(1);
 });
