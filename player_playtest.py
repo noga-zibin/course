@@ -409,7 +409,7 @@ def review_lane(codex_user, browser, *, mode, players, instructions, allow_seat_
             long_same_device_review=long_same_device, long_fixed_online_role=long_fixed_online_role,
             long_fixed_online_seat=long_fixed_online_seat,
             long_fixed_online_wait=fixed_online is not None and wait_for_turn,
-            **({"on_tool_call": receipts.admit} if receipts is not None else {}),
+            on_tool_call=receipts.admit if receipts is not None else None,
         )
         returned = True
     finally:
