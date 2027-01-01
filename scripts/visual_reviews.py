@@ -158,6 +158,18 @@ def latest_finished(queue, workflow, runs, api):
     return None
 
 
+def review_gate_result(queue, run, api):
+    check = queue.get("check")
+    waiting = (run["event"] == "push" and check and not check["ready"]
+               and (queue.get("report") or {}).get("open", "").startswith(DEPLOY_WAIT))
+    if check and waiting and key(run) in check.get("skipped_deployments", ()):
+        return "deployment skipped"
+    result = gate_result(api, run, include_advisories=True, report_skipped_deploy=bool(waiting))
+    if check and result == "deployment skipped":
+        check.setdefault("skipped_deployments", []).append(key(run))
+    return result
+
+
 def discover(queue, workflow, runs, api):
     run = latest_finished(queue, workflow, runs, api)
     if not run:
@@ -166,14 +178,7 @@ def discover(queue, workflow, runs, api):
     if k in queue["seen"] or not is_newer(queue, run):
         return
     if workflow == GATE:
-        check = queue.get("check")
-        waiting = (run["event"] == "push" and check and not check["ready"]
-                   and (queue.get("report") or {}).get("open", "").startswith(DEPLOY_WAIT))
-        result = gate_result(api, run, include_advisories=True, report_skipped_deploy=bool(waiting))
-        if check and result == "deployment skipped":
-            # Reuse the job listing already inspected for visual failures.
-            # This attempt cannot resolve the worker's explicit deployment wait.
-            check.setdefault("skipped_deployments", []).append(k)
+        result = review_gate_result(queue, run, api)
         needs_review = result == "advisory" or (
             result in ("failure", "timed_out") and
             (run.get("post_release") or run["conclusion"] != "success")
@@ -339,6 +344,7 @@ def verify(queue, workflow, runs, workspace, api):
     if not check:
         return
     target = check["revision"]
+    result = None
     if workflow == GATE:
         # A push can replace a queued commit. A later green descendant also
         # exercises the fix, but never clears a failure the worker hasn't seen.
@@ -350,19 +356,26 @@ def verify(queue, workflow, runs, workspace, api):
         ]
         # GitHub lists newest first. An older exact match must not hide a
         # later deployment that includes the reviewed revision.
-        run = next((r for r in candidates if r["head_sha"] == target or
-                    includes(workspace, target, r["head_sha"])), None)
-        if run and check["ready"] and run["run_attempt"] > 1 and len(queue["open"]) == check["count"]:
-            # A rerun can diagnose a missing target, but only a fresh run
-            # demonstrates that all captures completed together.
-            run = None
-        if run and not check["ready"] and len(queue["open"]) == check["count"]:
-            # A recheck needs new evidence. Don't send the same investigated
-            # attempt back to the worker on every poll or fall back to an
-            # older success. Keep the normal missing-run timeout below.
-            if any(item["id"] == run["id"] and item["attempt"] == run["run_attempt"]
-                   for item in queue["open"]):
-                run = None
+        run = None
+        for candidate in candidates:
+            if candidate["head_sha"] != target and not includes(workspace, target, candidate["head_sha"]):
+                continue
+            if len(queue["open"]) == check["count"]:
+                # A partial retry cannot certify a fix. A recheck needs a
+                # new attempt. Neither should fall back to older evidence.
+                if check["ready"] and candidate["run_attempt"] > 1:
+                    break
+                if not check["ready"] and any(run_order(item) == run_order(record(candidate))
+                                              for item in queue["open"]):
+                    break
+            if candidate["status"] == "completed":
+                # Discovery can predate this wait or miss a push that
+                # finished behind its cursor. Check the actual verifier too.
+                result = review_gate_result(queue, candidate, api)
+                if result == "deployment skipped":
+                    continue
+            run = candidate
+            break
     else:
         # Only full audits can verify a fix. Keep legacy verification
         # dispatches separate from manual diagnostics.
@@ -410,7 +423,8 @@ def verify(queue, workflow, runs, workspace, api):
     check["run"] = record(run)
     if run["status"] != "completed":
         return
-    result = gate_result(api, run, include_advisories=True) if workflow == GATE else run["conclusion"]
+    if workflow != GATE:
+        result = run["conclusion"]
     if result == "success" and not includes(workspace, target, run["head_sha"]):
         # A concurrent push can become visible before the VM fetches it.
         fetch_objects(workspace)

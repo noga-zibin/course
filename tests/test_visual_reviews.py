@@ -1032,6 +1032,58 @@ def test_deployment_wait_keeps_skipped_pushes_out_of_rechecks(review, tmp_path, 
         assert received["open"] == [review.record(original)]
 
 
+@pytest.mark.parametrize("timing", ["seen before wait", "finished out of order"])
+def test_deployment_wait_checks_pushes_missed_by_discovery(review, tmp_path, monkeypatch, timing):
+    monkeypatch.setattr(review, "fetch_objects", Mock())
+    monkeypatch.setattr(review, "includes", lambda *args: True)
+    folder = tmp_path / "reviews/ci"
+    folder.mkdir(parents=True)
+    original = run(1, "push")
+    state = pending(review, ready=False, source=original)
+    state["check"]["started"] = review.time.time()
+    pushes = [run(2, "push", "success"), original]
+    calls = []
+
+    def api(path, **kwargs):
+        if not path.endswith("/jobs"):
+            return {"workflow_runs": pushes if review.GATE in path else []}
+        calls.append(path)
+        status = "success" if "/4/" in path else "skipped"
+        return {"jobs": [
+            dict(name="Visual expectations", conclusion="success"),
+            dict(name="deploy", conclusion="success", steps=[
+                dict(name=name, conclusion=status) for name in ("Deploy over SSH", "Verify deployed service health")]),
+        ]}
+
+    def poll():
+        review.tick(tmp_path, tmp_path, api, poll_only=True)
+        return json.loads((folder / "queue.json").read_text())
+
+    if timing == "seen before wait":
+        review.discover(state, review.GATE, pushes, api)
+        assert "2-1" in state["seen"]
+    else:
+        pushes[0] = run(2, "push", None)
+        pushes.insert(0, run(3, "push", "success"))
+    state["report"] = dict(status="recheck", open=review.DEPLOY_WAIT)
+    review.save(folder, state)
+    if timing == "finished out of order":
+        assert poll()["check"]["skipped_deployments"] == ["3-1"]
+        pushes[1] = run(2, "push", "success")
+
+    waiting = poll()
+    assert "2-1" in waiting["check"]["skipped_deployments"]
+    assert "run" not in waiting["check"] and "last_check" not in waiting
+    count = len(calls)
+    assert poll() == waiting and len(calls) == count
+    if timing == "finished out of order":
+        # A rerun can expose the older push to discovery after verification saw it.
+        pushes[0] = run(3, "push", None, run_attempt=2)
+        assert poll()["check"] == waiting["check"] and len(calls) == count
+    pushes.insert(0, run(4, "push", "success"))
+    assert poll()["last_check"]["run"] == review.record(pushes[0])
+
+
 @pytest.mark.parametrize("write", ['row["retry"] = True', 'row.update(commit=None)'])
 def test_pre_push_flags_new_mixed_string_rows_only(monkeypatch, write):
     import runpy
