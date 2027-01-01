@@ -134,6 +134,19 @@ test('history processing retains accepted order and grants no permissions to int
   const previous=message({move_count:1}),next=message({move_count:4,last_move_player_index:1,presentation_history:[
     {view:{n:2},move_count:2,last_move_player_index:0},{view:{n:3},move_count:3,last_move_player_index:1} ]});
   assert.deepEqual(presentationSteps(previous,next).map(step=>[step.move_count,step.acting_for_player_index]),[[2,null],[3,null]]);
+  // A delivery can supersede the queued animation while move 1 is on screen.
+  // Preserve simultaneous seats and never deliver host metadata to the reducer.
+  const live={...next,turn_of_player_indices:[0],turn_of_player_index:0};
+  const history=[{view:{n:2},move_count:2,last_move_player_index:0,turn_of_player_indices:[1,2]},
+    {view:{n:3},move_count:3,last_move_player_index:1,turn_of_player_indices:[2]}];
+  const steps=presentationSteps(previous,live,history);
+  assert.deepEqual(steps.map(step=>[step.turn_of_player_indices,step.turn_of_player_index,canMove(step)]),
+    [[[1,2],1,false],[[2],2,false]]);
+  assert.deepEqual(steps[1].presentation_history,next.presentation_history);
+  assert.deepEqual(history[0].turn_of_player_indices,[1,2]);
+  for(const turns of [null,undefined,[],[10]]){
+    assert.deepEqual(presentationSteps(previous,live,[{...history[0],turn_of_player_indices:turns},history[1]]),[]);
+  }
   assert.equal(animateUpdate(previous,message({move_count:2,last_move_player_index:0})),false);
   assert.equal(animateUpdate(previous,message({move_count:2,last_move_player_index:1})),true);
   assert.equal(animateUpdate(message({replay:{index:1}}),message({move_count:0,replay:{index:0}})),true);
@@ -150,6 +163,7 @@ test('a rematch opens at move zero before presenting the computer opening',()=>{
   ]});
   const steps=presentationSteps(null,next);
   assert.deepEqual(steps.map(step=>[step.move_count,step.turn_of_player_index,step.acting_for_player_index]),[[0,1,null],[1,2,null]]);
+  assert.deepEqual(steps[0].presentation_history,[{view:{n:0},move_count:0}]);
   assert.equal(animateUpdate(steps[1],next),true);
   assert.deepEqual(presentationSteps(null,{...next,presentation_history:[]}),[]);
   // A multiplayer match may have been observed in a waiting lobby at move zero.

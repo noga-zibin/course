@@ -27,6 +27,7 @@ import {useBoardInput,type BoardInputResult} from './BoardInput';
 import {liveMoveDuration,pieceAnimation,STATIC_PIECE_Z_MAX} from './pieceAnimations';
 import {animateMoveScene,moveSoundForScene} from './moveFeedback';
 import {playGameMoveSound,unlockGameSounds} from './gameSound';
+import type {PresentationSnapshot} from './presentationHistory';
 import type {MovePulse} from './matchBoardLayout';
 
 export type MatchMenuAction = {label:string; press:()=>void};
@@ -35,7 +36,7 @@ export type GameRendererProps = {
   identity?: Parameters<typeof gameCopy>[0];
   spec: unknown;
   message: StateMessage;
-  presentationHistory?: {view:Json;move_count:number;last_move_player_index?:number|null}[];
+  presentationHistory?: PresentationSnapshot[];
   onMove: (move: Json, beforeHandoff?: import('./types').HandoffPresentation) => unknown | Promise<unknown>;
   onError?: (error: Error, stage?: GameFailureStage) => void;
   contextKey?: string;
@@ -532,7 +533,7 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
     queue.current=queue.current.catch(()=>{}).then(async()=>{
       await waitForMotion();
       if(!alive.current||atRevision!==revision.current)return;
-      const steps=presentationSteps(lastPaint.current,presentationHistory?{...incoming,presentation_history:copy(presentationHistory)}:incoming);
+      const steps=presentationSteps(lastPaint.current,incoming,presentationHistory && copy(presentationHistory));
       for(const step of steps){
         if(!alive.current||atRevision!==revision.current)return;
         latest.current=step;await apply(step,atRevision,true);await waitForMotion();

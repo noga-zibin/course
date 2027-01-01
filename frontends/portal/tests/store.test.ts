@@ -1500,10 +1500,12 @@ test('local computer batches deliver every accepted intermediate view before pub
       assert.ok(published.length);
       for(const message of published){
         assert.ok(message.presentation_history.length<=12);
-        const steps=presentationSteps(previous,{...message,presentation_history:store.actions.presentationHistory()});
+        assert.ok(message.presentation_history.every((item:object)=>!Object.hasOwn(item,'turn_of_player_indices')));
+        const steps=presentationSteps(previous,message,store.actions.presentationHistory());
         assert.deepEqual(steps.map(step=>step.move_count),Array.from({length:total-1},(_,i)=>i+1));
         assert.ok(steps.every(step=>step.acting_for_player_index===null&&(step.view as any).private_for==='local-player-0'));
         assert.ok(steps.every(step=>(step.presentation_history as unknown[]).length<=12));
+        assert.deepEqual(steps.map(step=>step.turn_of_player_index),Array.from({length:total-1},(_,i)=>1+Math.floor(i/actions)));
         assert.deepEqual(steps.map(step=>step.last_move_player_index),Array.from({length:total-1},(_,i)=>i===0?0:1+Math.floor((i-1)/actions)));
       }
       const saved=await new AccountRepository('https://local.test').read('visitor');
@@ -2204,6 +2206,31 @@ test('phone verification validates local numbers and preserves explicit country 
   }finally{restore();}
 });
 
+test('a newer live update can resume after the last painted frame with each recovered turn', async () => {
+  browserStorage();
+  const match={id:'remote-batch',game_id:'bundled-tictactoe',game_version:1,owner_user_id:'alice',status:'ongoing',
+    players:['alice','bob'].map((id,player_index)=>({id,user_id:id,kind:'human',player_index})),created_at:'2026-01-01T00:00:00Z'};
+  const moves=Array.from({length:4},(_,i)=>({move_number:i+1,player_index:i%2,new_state:{step:i+1},next_turn_player_indices:[(i+1)%2]}));
+  let count=2;
+  const restore=mockedFetch(url=>{
+    if(url.pathname==='/matches/remote-batch')return {...match,move_count:count,state:moves[count-1].new_state,
+      last_move_player_index:moves[count-1].player_index,turn_of_player_indices:moves[count-1].next_turn_player_indices};
+    if(url.pathname==='/matches/remote-batch/moves')return moves.slice(0,count);
+  });
+  try {
+    const store=new PortalStore(testRuntime());await store.bootstrap('https://local.test');
+    await store.actions.selectMatch(match.id);
+    // The first two observations come from history, then two single-update appends.
+    count=3;await store.actions.refreshMatch();
+    count=4;await store.actions.refreshMatch();
+    const live=store.actions.presentationMessage();
+    const steps=presentationSteps({...live,move_count:0},live,store.actions.presentationHistory());
+    assert.deepEqual(steps.map(step=>[step.move_count,step.last_move_player_index,step.turn_of_player_index,
+      step.turn_of_player_indices,step.acting_for_player_index]),[[1,0,1,[1],null],[2,1,0,[0],null],[3,0,1,[1],null]]);
+    assert.deepEqual(live.presentation_history,moves.map(move=>({view:move.new_state,move_count:move.move_number,last_move_player_index:move.player_index})));
+  } finally {restore();}
+});
+
 test('rapid remote replay choices discard late responses, preserve the historical actor, and retry a timeout', async t => {
   browserStorage(); const bundled=JSON.parse(readFileSync(new URL('../src/core/bundled-tictactoe.json',import.meta.url),'utf8'));
   const match={id:'remote',game_id:bundled.id,game_version:1,owner_user_id:'alice',players:[{id:'alice',user_id:'alice',kind:'human',player_index:0},{id:'bob',user_id:'bob',kind:'human',player_index:1}],status:'ongoing',state:{step:2},turn_of_player_indices:[0],move_count:2,created_at:'2026-01-01T00:00:00Z'};
@@ -2227,6 +2254,7 @@ test('rapid remote replay choices discard late responses, preserve the historica
   const response=(index:number)=>({items:[moves[index]],total:2,initial_state:{step:0},initial_turn_player_indices:[0]});
   try {
     const store=new PortalStore(testRuntime());await store.bootstrap('https://local.test');await store.actions.selectMatch('remote');
+    assert.deepEqual(store.actions.presentationHistory().map(item=>item.turn_of_player_indices),[[1],[0]]);
     const old=store.actions.replay(1),latest=store.actions.replay(2);gates.get('1')!.resolve(response(1));await latest;gates.get('0')!.resolve(response(0));await old;
     assert.equal(store.getSnapshot().replayIndex,2);assert.equal(store.actions.presentationMessage().state.step,2);assert.equal(store.actions.presentationMessage().last_move_player_index,1);
     addGate('0');const pending=store.actions.replay(1);await store.actions.replay(null);gates.get('0')!.resolve(response(0));await pending;assert.equal(store.getSnapshot().replayIndex,null);

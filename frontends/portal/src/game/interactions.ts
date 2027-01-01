@@ -1,4 +1,5 @@
 import {copyText} from '../platform/i18n';
+import {reducerHistory, type PresentationSnapshot} from './presentationHistory';
 import type { Control, GameSpec, Piece, Point, Scene, StateMessage, Target, UIEvent } from './types';
 import { pieceActions, position, targetBounds } from './validation';
 
@@ -334,10 +335,11 @@ export function historyChanges(previous: Scene, next: Scene) {
   return {effects,removed:[...before.values()].filter(piece=>!visible.has(piece.id))};
 }
 
-export function presentationSteps(previous: StateMessage | null, next: StateMessage): StateMessage[] {
+export function presentationSteps(previous: StateMessage | null, next: StateMessage, hostHistory?: PresentationSnapshot[]): StateMessage[] {
+  const history=hostHistory??next.presentation_history;
   if (previous?.replay || next.replay || !Number.isSafeInteger(next.move_count)
-    || previous && !Number.isSafeInteger(previous.move_count) || !Array.isArray(next.presentation_history)) return [];
-  const observations = next.presentation_history as {view: unknown; move_count: number; opening?: boolean; last_move_player_index?: number | null; turn_of_player_indices?: number[] | null}[];
+    || previous && !Number.isSafeInteger(previous.move_count) || !Array.isArray(history)) return [];
+  const observations = history as PresentationSnapshot[];
   // An opening frame is supplied explicitly by the store for a new rematch.
   if (!previous && !observations.some(item => item?.move_count === 0 && item.opening === true)) return [];
   const start = previous ? previous.move_count! + 1 : 0;
@@ -346,10 +348,17 @@ export function presentationSteps(previous: StateMessage | null, next: StateMess
     && item.move_count >= start && item.move_count < next.move_count!)
     // A local turn can contain the human action plus up to 200 computer moves.
     .sort((a,b)=>a.move_count-b.move_count).slice(-200);
-  if (ordered.length !== next.move_count!-start || ordered.some((item,index)=>item.move_count!==start+index))return [];
-  return ordered.map(item=>({...next,view:item.view as StateMessage['view'],state:item.view as StateMessage['state'],
+  if (ordered.length !== next.move_count!-start || ordered.some((item,index)=>{
+    if(item.move_count!==start+index)return true;
+    // Embedded clients can send history without turn metadata. Portal has
+    // a separate queue and must never borrow the final turn for a gap.
+    const turns=item.turn_of_player_indices;
+    if(turns===undefined && !hostHistory)return false;
+    return !Array.isArray(turns) || !turns.length || turns.some(i=>!Number.isInteger(i)||i<0||i>9);
+  }))return [];
+  return ordered.map(item=>({...next,view:item.view,state:item.view,
     move_count:item.move_count,last_move_player_index:item.last_move_player_index,acting_for_player_index:null,status:'ongoing',
     turn_of_player_indices:item.turn_of_player_indices??next.turn_of_player_indices,
     turn_of_player_index:item.turn_of_player_indices?.[0]??next.turn_of_player_index,
-    presentation_history:observations.filter(observation=>observation.move_count<=item.move_count).slice(-12)}));
+    presentation_history:reducerHistory(observations.filter(observation=>observation.move_count<=item.move_count))}));
 }

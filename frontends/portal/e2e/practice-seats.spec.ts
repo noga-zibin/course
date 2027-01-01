@@ -535,7 +535,10 @@ test('computer batch playback keeps the full host queue outside the twelve-entry
     newMatch(ctx){return {state:{n:0,seat:0,left:0},turn:[ctx.players[0].id]};},
     applyMove(s,id,m,ctx){if(id!==ctx.players[s.seat].id||m.go!==true)throw new InvalidMove('Wrong player');s.n++;s.left--;if(s.seat===0||s.left===0){s.seat=(s.seat+1)%ctx.players.length;s.left=4;}return {state:s,turn:[ctx.players[s.seat].id]};},
     viewFor(s,id){return {...s,private_for:id};},computerMove(){return {go:true};}
-  };`,declarative_ui:{...fixture.declarative_ui,motion:{move_ms:120},ui_code:`const gameUI={reduce(message){const m=message.type==='ui_event'?message.state_changed:message;return {scene:{pieces:[{id:'token',type:'token',board:'board',position:{x:40+(m.view.n%8)*40,y:180},aria_label:'Batch token',actions:[]}],labels:[{id:'step',x:10,y:30,text:'Accepted step '+m.view.n},{id:'history',x:10,y:65,text:'Reducer history '+m.presentation_history.length},{id:'turn',x:10,y:100,text:'Turn prompt'}],controls:m.acting_for_player_index===0?[{id:'advance',kind:'button',label:'Advance'}]:[]},...(message.type==='ui_event'?{make_move:{go:true}}:{})};}};`}};
+  };`,declarative_ui:{...fixture.declarative_ui,motion:{move_ms:120},ui_code:`const gameUI={reduce(message){const m=message.type==='ui_event'?message.state_changed:message;
+    if(m.status==='ongoing'&&(m.turn_of_player_index!==m.view.seat||m.turn_of_player_indices.length!==1||m.turn_of_player_indices[0]!==m.view.seat))throw new Error('Wrong turn for the painted board');
+    if(m.presentation_history.some(frame=>'turn_of_player_indices' in frame||'opening' in frame))throw new Error('Host queue metadata entered reducer history');
+    return {scene:{pieces:[{id:'token',type:'token',board:'board',position:{x:40+(m.view.n%8)*40,y:180},aria_label:'Batch token',actions:[]}],labels:[{id:'step',x:10,y:30,text:'Accepted step '+m.view.n},{id:'history',x:10,y:65,text:'Reducer history '+m.presentation_history.length},{id:'turn',x:10,y:100,text:'Turn prompt'}],controls:m.acting_for_player_index===0?[{id:'advance',kind:'button',label:'Advance'}]:[]},...(message.type==='ui_event'?{make_move:{go:true}}:{})};}};`}};
   await page.emulateMedia({reducedMotion:'no-preference'});
   if(isMobile)await page.setViewportSize({width:390,height:844});
   await randomSeat(page,0);

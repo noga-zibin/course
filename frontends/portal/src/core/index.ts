@@ -2,6 +2,7 @@ import {validAuthConfig, type PassTierState, type RecordData} from './feature-bu
 import {COMPUTER_MOVE_BUDGET_MS, type ComputerDifficulty} from './computer-difficulty';
 import {playModeVisible, presentation} from './presentation';
 import {readTurnFeedback, turnFeedbackText, type TurnFeedback} from '../game/matchBoardLayout';
+import {reducerHistory, type PresentationSnapshot} from '../game/presentationHistory';
 import {localFeedbackInput, permitsProjectionFeedback, readLocalProjectionFeedback, type LocalFeedbackInput} from '../game/localProjectionFeedback';
 import {requiresPassAndPlayHandoff, usesPublicRulesState} from './public-game-state';
 import {matchPlayerLabel, onlinePlayerIndex} from './player-label';
@@ -274,7 +275,7 @@ export class PortalStore {
   private offeredNotificationPrompt = new Set<string>();
   private bootstrapPromise: Promise<void> | null = null;
   private stopConnectivity?: () => void;
-  private observations = new Map<string, any[]>();
+  private observations = new Map<string, PresentationSnapshot[]>();
   private selectedInvite: {matchId: string; token: string} | null = null;
   private requestedLink:{kind:'match'|'invite'|'game';id:string;fromLink?:boolean}|null=null;
   private inviteMatchIds=new Map<string,string>();
@@ -3673,7 +3674,12 @@ export class PortalStore {
   }
   private async recoverPresentation(match: Match, previous?: Match) {
     const guard = this.capture(); const token = this.selection;
-    if (this.state.selectedMatch?.id !== match.id) return;
+    const current=()=>{
+      const selected=this.state.selectedMatch;
+      return token===this.selection && selected?.id===match.id && selected.game_version===match.game_version &&
+        selected.move_count===match.move_count && selected.status===match.status;
+    };
+    if (!current()) return;
     let snapshots = this.observations.get(match.id) || [];
     const delta = previous?.id === match.id ? match.move_count - previous.move_count : null;
     if (match.move_count > 0 && (delta === null || delta > 1 || delta < 0 || !snapshots.length)) {
@@ -3681,10 +3687,20 @@ export class PortalStore {
       if (this.data.local[match.id]) moves = this.data.local[match.id].moves.slice(start);
       else if (this.paginated) moves = (await this.read(`/v2/matches/${encodeURIComponent(match.id)}/history?start=${start}&limit=${match.move_count - start}`)).items;
       else if (match.move_count <= 12) moves = (await this.read(`/matches/${encodeURIComponent(match.id)}/moves`)).slice(start);
-      guard(); if (token !== this.selection) return;
-      if (Array.isArray(moves) && moves.length === match.move_count - start && moves.every((move, index) => Object.hasOwn(move, 'new_state') && Number.isInteger(move.player_index) && move.player_index >= 0 && move.player_index <= 9 && (move.move_number === start + index + 1 || this.data.local[match.id] && move.move_number === undefined))) snapshots = moves.map((move, index) => ({ view: move.new_state, move_count: start + index + 1, last_move_player_index: move.player_index }));
+      guard(); if (!current()) return;
+      if (Array.isArray(moves) && moves.length === match.move_count - start && moves.every((move, index) =>
+        Object.hasOwn(move, 'new_state') && Number.isInteger(move.player_index) && move.player_index >= 0 && move.player_index <= 9 &&
+        (move.move_number === start + index + 1 || this.data.local[match.id] && move.move_number === undefined))) {
+        snapshots = moves.map((move, index) => ({view:move.new_state,move_count:start+index+1,
+          last_move_player_index:move.player_index,turn_of_player_indices:move.next_turn_player_indices}));
+      }
     }
-    if (!snapshots.some(item => item.move_count === match.move_count)) snapshots = [...snapshots, { view: match.state, move_count: match.move_count, last_move_player_index: match.last_move_player_index ?? null }];
+    // A newer delivery can interrupt playback before this board is painted.
+    // The current board then becomes an intermediate frame of the next batch.
+    if (!snapshots.some(item => item.move_count === match.move_count)) snapshots = [...snapshots, {
+      view:match.state,move_count:match.move_count,last_move_player_index:match.last_move_player_index ?? null,
+      turn_of_player_indices:match.turn_of_player_indices,
+    }];
     this.observations.set(match.id, snapshots.filter(item => item.move_count <= match.move_count).slice(-12)); this.patch({});
   }
   presentationHistory() {
@@ -3717,7 +3733,7 @@ export class PortalStore {
     const viewer = seat ?? (match.status === 'over' && this.state.game && usesPublicRulesState(this.state.game)
       ? match.players.find(p => p.user_id === this.state.account?.id)?.player_index ?? null : null);
     const texts = this.state.game ? gameTexts(this.state.game) : null;
-    return { type: 'state_changed', state: view.state ?? null, view: view.state ?? null, players: match.players.map(p => ({ player_index: p.player_index, player_id: p.id, kind: p.kind, active: p.active !== false, name: matchPlayerLabel(p,this.state), picture_url: p.user_id ? this.state.profiles[p.user_id]?.picture_url || '' : '' })), turn_of_player_indices: view.turn_of_player_indices, turn_of_player_index: view.turn_of_player_indices?.[0] ?? null, my_player_index: viewer, acting_for_player_index: allowed ? seat : null, status: view.status, end_reason: view.end_reason, local_play_mode: match.localMode ?? null, move_count: view.move_count, last_move_player_index: replay === null ? match.last_move_player_index ?? null : replayActor, token_pot: view.token_pot || 0, replay: replay === null ? null : { index: replay, total: match.move_count }, presentation_history: this.presentationHistory().slice(-12), locale: getLocale(), direction: getDirection(), strings: texts?.strings || this.state.game?.declarative_ui?.strings || {} };
+    return { type: 'state_changed', state: view.state ?? null, view: view.state ?? null, players: match.players.map(p => ({ player_index: p.player_index, player_id: p.id, kind: p.kind, active: p.active !== false, name: matchPlayerLabel(p,this.state), picture_url: p.user_id ? this.state.profiles[p.user_id]?.picture_url || '' : '' })), turn_of_player_indices: view.turn_of_player_indices, turn_of_player_index: view.turn_of_player_indices?.[0] ?? null, my_player_index: viewer, acting_for_player_index: allowed ? seat : null, status: view.status, end_reason: view.end_reason, local_play_mode: match.localMode ?? null, move_count: view.move_count, last_move_player_index: replay === null ? match.last_move_player_index ?? null : replayActor, token_pot: view.token_pot || 0, replay: replay === null ? null : { index: replay, total: match.move_count }, presentation_history: reducerHistory(this.presentationHistory()), locale: getLocale(), direction: getDirection(), strings: texts?.strings || this.state.game?.declarative_ui?.strings || {} };
   }
   private async clearDownloads() {
     const guard = this.capture(), owner = this.identity();
