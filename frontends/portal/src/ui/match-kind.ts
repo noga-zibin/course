@@ -9,6 +9,14 @@ export function matchKind(match: Match): MatchKind {
 
 export function isSinglePlayerMatch(match: Match): boolean { return matchKind(match) !== 'multiplayer'; }
 
+export function supportsRematch(match: Match): boolean {
+  return !match.club_match && !match.tournament_id;
+}
+
+export function hasPlatformResignation(match: Match): boolean {
+  return Boolean(match.tournament_id || (match.club_match && match.players.length === 2));
+}
+
 export function waitingForRandomOpponents(match: Match, turns = match.turn_of_player_indices): boolean {
   return match.status === 'ongoing' && (Boolean(match.matchmaking_paused)
     || match.players.some(player => player.vacant && turns?.includes(player.player_index)));

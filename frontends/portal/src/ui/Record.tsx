@@ -88,7 +88,7 @@ export function Record() {
       </View>
       <Row>
         <Button secondary compact onPress={() => run(() => openMatch(match.id))}>{text(p, 'ui.action.open', 'Open match')}</Button>
-        <Button compact disabled={rematching === match.id || !p.network} busy={rematching === match.id} onPress={() => rematch(match)}>{rematchLabel}</Button>
+        {!match.club_match && <Button compact disabled={rematching === match.id || !p.network} busy={rematching === match.id} onPress={() => rematch(match)}>{rematchLabel}</Button>}
       </Row>
     </Card>;
   };

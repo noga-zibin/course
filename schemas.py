@@ -1162,6 +1162,7 @@ class MatchOut(BaseModel):
     matchmaking_paused: bool = Field(default=False, exclude_if=lambda paused: not paused)
     cloud_revision: int = 0
     community_match: bool = Field(default=False, exclude_if=lambda enabled: not enabled)
+    club_match: bool = Field(default=False, exclude_if=lambda enabled: not enabled)
     tournament_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
     community_player_index: int | None = Field(default=None, exclude_if=lambda index: index is None)
     single_player_state: dict[str, JsonValue] | None = None
@@ -1245,6 +1246,7 @@ class MatchOut(BaseModel):
             matchmaking_paused=match.matchmaking_paused,
             cloud_revision=match.cloud_revision,
             community_match=match.community_match,
+            club_match=bool(match.club_id),
             tournament_id=match.tournament_id,
             single_player_state=match.single_player_state,
             status=match.status,
@@ -1351,6 +1353,7 @@ class MatchSummaryOut(BaseModel):
     turn_deadline: dt.datetime | None = None
     timeouts: list[SeatTimeoutOut] = []
     server_time: dt.datetime | None = None
+    club_match: bool = Field(default=False, exclude_if=lambda enabled: not enabled)
     tournament_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
     result: MatchResultOut | None = None
 

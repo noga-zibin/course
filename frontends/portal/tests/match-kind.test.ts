@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import type {Match} from '../src/core/types';
-import {isSinglePlayerMatch, isUnmatchedRandomOpening, matchKind, matchSection, multiplayerMatches, singlePlayerMatches, waitingForRandomOpponents} from '../src/ui/match-kind';
+import {hasPlatformResignation, isSinglePlayerMatch, isUnmatchedRandomOpening, matchKind, matchSection, multiplayerMatches, singlePlayerMatches, supportsRematch, waitingForRandomOpponents} from '../src/ui/match-kind';
 
 const match = (id: string, fields: Partial<Match> = {}): Match => ({id, game_id:'g', game_version:1, owner_user_id:'alice', status:'ongoing', players:[], turn_of_player_indices:[0], move_count:0, created_at:'2026-11-20T00:00:00Z', ...fields});
 
@@ -48,6 +48,18 @@ test('only an active player gets Your turn, including when both players can move
 
 const opener = {id:'a', user_id:'alice', kind:'human' as const, player_index:0};
 const vacancy = {id:'b', user_id:null, kind:'human' as const, player_index:1, vacant:true};
+
+test('club duels allow resignation and club tables never offer a rematch', () => {
+  const players = [opener, {...opener, id:'b', user_id:'bob', player_index:1}];
+  const duel = match('duel', {players, club_match:true});
+  assert.equal(hasPlatformResignation(duel), true);
+  assert.equal(supportsRematch({...duel, status:'over'}), false);
+  const three = {...duel, players:[...players, {...opener, id:'c', user_id:'chris', player_index:2}]};
+  assert.equal(hasPlatformResignation(three), false);
+  assert.equal(supportsRematch({...three, status:'over'}), false);
+  assert.equal(hasPlatformResignation(match('ordinary', {players})), false);
+  assert.equal(supportsRematch(match('ordinary', {players, status:'over'})), true);
+});
 
 test('a random opening can still be left while only the opener is seated', () => {
   const opening = match('random', {random_opponent:true, players:[opener, vacancy]});

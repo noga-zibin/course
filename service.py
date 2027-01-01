@@ -1481,7 +1481,7 @@ class GamePlatform:
                 return None
             invite_match_id = invite.match_id
         match = self._store.get_match(invite_match_id) if invite_match_id else None
-        return (match if match and match.effective_match_kind == "multiplayer"
+        return (match if match and not match.club_id and match.effective_match_kind == "multiplayer"
                 and match.matchmaking_elo_floor is None else None)
 
     def _attribute_recruitment(self, user: User, *, match: Match | None = None,
@@ -1500,7 +1500,7 @@ class GamePlatform:
             return user
         # Match reads already have the match and the resolved caller. Private
         # matches and a caller's own match cannot add recruitment attribution.
-        if match is not None and (match.effective_match_kind != "multiplayer"
+        if match is not None and (match.club_id or match.effective_match_kind != "multiplayer"
                                   or match.matchmaking_elo_floor is not None or match.owner_user_id == user.id):
             return user
         historical = self._store.get_analytics("recruitment_nodes", user.id)

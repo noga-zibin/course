@@ -7,9 +7,9 @@ from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 
+from game_platform.core_rewards import winner_seat_indices
 from game_platform.models import Match, Seat
 from game_platform.service import NotFoundError
-from game_platform.tournament import match_winner
 
 DAY = 86400
 WEEK = 7 * DAY
@@ -232,33 +232,40 @@ def finish_pair(event, group, pair, winner):
     pair.update(winner=winner, result="win" if winner else "draw")
 
 
-def record(club, table, match, now):
+def record(club, table, match, finished_at):
     players = table["players"]
-    winner_uid = match_winner(match) if match else None
-    winner = next((players[s.player_index] for s in match.seats if winner_uid and s.user_id == winner_uid), "") if match else ""
+    winner = ""
     game = table["game"]["id"]
     if match:
+        # Explicit outcomes include forfeits and shared wins. Older games may
+        # report the winning seat only in their final state.
+        indices = match.outcome.get("winner_indices", ()) if match.outcome else winner_seat_indices(match)
+        winners = {players[index] for index in indices}
+        if len(winners) == 1:
+            winner, = winners
         stats = club["stats"].setdefault(game, {})
         for i in players:
             stats.setdefault(i, dict(wins=0, losses=0, draws=0, elo=1200))
         expected = 1 / (1 + 10 ** ((stats[players[1]]["elo"] - stats[players[0]]["elo"]) / 400))
         for i in players:
             stat = stats[i]
-            stat["wins" if winner == i else "losses" if winner else "draws"] += 1
+            stat["wins" if i in winners else "losses" if winners else "draws"] += 1
             if len(players) == 2:
                 points = float(winner == i) if winner else .5
                 stat["elo"] += round(24 * (points - (expected if i == players[0] else 1 - expected)))
             if i in club["members"]:
                 m = club["members"][i]
-                m["played"] = now
-                day = now // DAY
+                m["played"] = max(m["played"], finished_at)
+                day = finished_at // DAY
+                if day <= m["played"] // DAY - 7:
+                    continue
                 # Daily totals keep the seven-day digest accurate even if a busy
                 # club plays hundreds of games between two visits.
-                days = {d: totals for d, totals in m.get("days", {}).items() if int(d) > day - 7}
+                days = {d: totals for d, totals in m.get("days", {}).items() if int(d) > m["played"] // DAY - 7}
                 totals = days.setdefault(str(day), {"played": 0, "wins": 0, "draws": 0})
                 totals["played"] += 1
-                totals["wins"] += int(winner == i)
-                totals["draws"] += int(not winner)
+                totals["wins"] += int(i in winners)
+                totals["draws"] += int(not winners)
                 m["days"] = days
         club["finished"] += 1
 
@@ -292,7 +299,14 @@ def advance(platform, club, now):
             match = platform._enforce_clock(match)
         if match and match.status != "over":
             continue
-        record(club, dict(table, id=mid), match, now)
+        # A dashboard visit or delayed job can process an older result.
+        # Hiding a finished board updates the match but not its completion event.
+        finished_at = now
+        if match:
+            completion = platform._store.get_analytics("funnel_events", "completed:" + mid)
+            finished = dt.datetime.fromisoformat(completion["occurred_at"]) if completion else match.updated_at
+            finished_at = int(finished.timestamp())
+        record(club, dict(table, id=mid), match, finished_at)
         del club["tables"][mid]
     budget = 3
     due = []
@@ -321,8 +335,8 @@ def advance(platform, club, now):
                 else:
                     remaining = [i for i in pair["players"] if i in club["members"]]
                     if len(remaining) == 1:
-                        pair.update(result="forfeit", winner=remaining[0])
-                        group["scores"][remaining[0]]["points"] += 3
+                        finish_pair(event, group, pair, remaining[0])
+                        pair["result"] = "forfeit"
                     else:
                         pair.update(result="void", winner="")
                     due.append(now + 1)

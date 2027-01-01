@@ -5,6 +5,8 @@ import pytest
 
 from game_platform import clubs
 from game_platform.club_play import begin, finish_pair, next_date, pair_round
+from game_platform.tests.fake_firestore import query_store
+from game_platform.tests.helpers import Api
 
 ROOT = "/api/clubs"
 PATH = ROOT + "/game-night"
@@ -71,6 +73,56 @@ def test_approval_and_chat_and_account_cleanup(api):
     assert not clubs.forget_account(api.platform._store, bob)
 
 
+def test_owner_cleanup_counts_inherited_club_toward_ownership_limit(api):
+    owner, bob, _ = setup_club(api, "public")
+    post(api, bob, "join")
+    assert clubs.forget_account(api.platform._store, owner)
+    assert read(api, bob)["role"] == "owner"
+    for i in range(7):
+        api.ok("POST", ROOT, as_user=bob, json=dict(slug=f"club-{i}", name=f"Club {i}"))
+    assert api.request("POST", ROOT, as_user=bob, json=dict(slug="ninth", name="Ninth")).status_code == 409
+
+
+def test_manage_remove_uses_button_target_and_closes_offers(api):
+    owner, _, game = setup_club(api)
+    post(api, owner, "offer", game=game)
+    post(api, owner, "event", game=game, text="Cup", start=int(api.platform.now().timestamp()) + 86400)
+    event, = read(api, owner)["events"]
+    assert api.request("POST", PATH, as_user=owner, json=dict(action="drop", target=game)).status_code == 409
+    post(api, owner, "cancel", target=event["id"])
+    post(api, owner, "drop", target=game)
+    data = read(api, owner)
+    assert game not in data["games"] and data["offers"] == []
+
+
+def test_private_table_links_do_not_credit_a_recruiter(api):
+    owner, bob, game = setup_club(api, "public")
+    post(api, bob, "join")
+    for uid in (owner, bob):
+        post(api, uid, "find", game=game)
+    table, = read(api, bob)["tables"]
+    api.ok("GET", "/matches/" + table["id"], as_user=bob)
+    assert api.platform.get_user(bob).invited_by_user_id is None
+    for link in ({"invite_match_id": table["id"]}, {"invite_token": table["code"]}):
+        user = api.ok("POST", "/users", json={"display_name": "New player", **link})
+        assert api.platform.get_user(user["id"]).invited_by_user_id is None
+
+
+def test_profile_offers_private_board_only_to_seated_players():
+    api = Api(store=query_store("club_presence"))
+    owner, bob, game = setup_club(api, "public")
+    outsider = api.new_user("Chris")
+    post(api, bob, "join")
+    for uid in (owner, bob):
+        post(api, uid, "find", game=game, clock=0)
+    table, = read(api, bob)["tables"]
+    api.ok("POST", "/messenger/presence", as_user=owner, json={"players": [], "match_id": table["id"]})
+    path = f"/users/{owner}?activity=true"
+    assert api.ok("GET", path, as_user=bob)["current_match"]["id"] == table["id"]
+    profile = api.ok("GET", path, as_user=outsider)
+    assert profile["online"] and profile["current_match"] is None
+
+
 def test_private_pairing_results_and_embed(api):
     owner, bob, game = setup_club(api, "public")
     outsider = api.new_user("Chris")
@@ -94,6 +146,95 @@ def test_private_pairing_results_and_embed(api):
     post(api, owner, "profile", profile=dict(name="Game <Night>", publish=True))
     page = api.client.get(url, headers={"Accept":"text/html"})
     assert "Game &lt;Night&gt;" in page.text and "Ava" in page.text and "<script" not in page.text
+
+
+def test_club_action_rules_reach_board_and_record_without_club_address(api):
+    owner, bob, game = setup_club(api, "public")
+    post(api, bob, "join")
+    for uid in (owner, bob):
+        post(api, uid, "find", game=game)
+    table, = read(api, bob)["tables"]
+    path = "/matches/" + table["id"]
+    board = api.ok("GET", path, as_user=bob)
+    assert board["club_match"] and "club_id" not in board
+    api.ok("POST", path + "/maybeLeave", as_user=bob)
+    assert api.ok("POST", path + "/playerLeft", as_user=bob)["status"] == "over"
+    summary, = api.ok("GET", "/matches", as_user=bob)
+    assert summary["club_match"] and "club_id" not in summary
+    assert api.request("POST", path + "/rematch", as_user=bob).status_code == 403
+
+
+def test_late_dashboard_visit_and_hiding_a_result_do_not_restart_weekly_stats(api, monkeypatch):
+    now = api.platform.now()
+    monkeypatch.setattr(api.platform, "_clock", lambda: now)
+    owner, bob, game = setup_club(api, "public")
+    post(api, bob, "join")
+    for uid in (owner, bob):
+        post(api, uid, "find", game=game)
+    table, = read(api, owner)["tables"]
+    path = "/matches/" + table["id"]
+    api.ok("POST", path + "/leave", as_user=bob)
+    now += dt.timedelta(days=8)
+    api.ok("DELETE", path, as_user=bob)
+    data = read(api, owner)
+    assert data["rankings"][game][0]["wins"] == 1
+    assert data["week"] == {"played": 0, "wins": 0, "draws": 0}
+    assert data["analytics"]["last_week"] == 0
+
+
+def test_three_seat_timeout_credits_both_waiting_players(api, monkeypatch):
+    now = api.platform.now()
+    monkeypatch.setattr(api.platform, "_clock", lambda: now)
+    owner, bob, game = setup_club(api, "public")
+    chris = api.new_user("Chris")
+    for uid in (bob, chris):
+        post(api, uid, "join")
+    for uid in (owner, bob, chris):
+        post(api, uid, "find", game=game, size=3, clock=60)
+    table, = read(api, owner)["tables"]
+    now += dt.timedelta(minutes=2)
+    match = api.ok("GET", "/matches/" + table["id"], as_user=owner)
+    assert match["outcome"] == {"kind": "win", "winner_indices": [1, 2]}
+    data = read(api, owner)
+    assert [(r["name"], r["points"], r["losses"]) for r in data["rankings"][game]] == [
+        ("Ben", 3, 0), ("Chris", 3, 0), ("Ava", 0, 1)]
+    for uid in (bob, chris):
+        assert read(api, uid)["week"] == {"played": 1, "wins": 1, "draws": 0}
+
+
+def test_competition_honors_winner_in_final_server_state(api):
+    owner, bob, game = setup_club(api, "public")
+    post(api, bob, "join")
+    post(api, owner, "event", game=game, text="Cup", start=int(api.platform.now().timestamp()) + 86400)
+    event, = read(api, owner)["events"]
+    for uid in (owner, bob):
+        post(api, uid, "register", target=event["id"])
+    post(api, owner, "start", target=event["id"])
+    table, = read(api, owner)["tables"]
+    assert api.move(table["id"], as_user=owner, next_turn=None, state={"winner": 1}).is_success
+    data = read(api, bob)
+    season = api.ok("GET", PATH + "/season/" + data["latest"], as_user=bob)
+    assert season["groups"][0]["champion"] == data["member"]
+    assert data["rankings"][game][0]["name"] == "Ben"
+
+
+def test_round_robin_forfeit_counts_as_a_win_for_tiebreaks(api):
+    owner, bob, game = setup_club(api, "public")
+    chris = api.new_user("Chris")
+    for uid in (bob, chris):
+        post(api, uid, "join")
+    post(api, owner, "event", game=game, text="Cup", start=int(api.platform.now().timestamp()) + 86400)
+    event, = read(api, owner)["events"]
+    for uid in (owner, bob, chris):
+        post(api, uid, "register", target=event["id"])
+    post(api, owner, "start", target=event["id"])
+    table, = read(api, chris)["tables"]
+    api.ok("POST", "/matches/" + table["id"] + "/leave", as_user=chris)
+    post(api, chris, "leave")
+    data = read(api, owner)
+    group = data["events"][0]["groups"][0]
+    assert any(p["result"] == "forfeit" and p["winner"] == data["member"] for p in group["pairs"])
+    assert group["scores"][data["member"]] == {"points": 3, "wins": 1, "seed": 0}
 
 
 @pytest.mark.parametrize("kind", ["round", "league", "knockout"])

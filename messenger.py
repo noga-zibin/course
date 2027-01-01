@@ -512,6 +512,7 @@ def player_activity(platform, caller_id, user_id):
         match_id = row.get("match_id")
         match = store.get_match(match_id) if match_id else None
         if (not match or match.status != "ongoing"
+                or (match.club_id and match.seat_of(viewer.id) is None)
                 or not set(match.active_human_user_ids).intersection((player.id, *player.replaced_user_ids))):
             return True, None, blocked
         game = store.get_game_version_without_code(match.game_id, match.game_version)

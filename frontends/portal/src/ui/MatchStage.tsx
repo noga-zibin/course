@@ -28,7 +28,7 @@ import {DailySeedBanner} from './DailySeed';
 import {MatchReactions} from './MatchReactions';
 import {TurnClock} from './TurnClock';
 import {GameInstructions} from './GameInstructions';
-import {isSinglePlayerMatch, isUnmatchedRandomOpening, matchKind, waitingForRandomOpponents} from './match-kind';
+import {hasPlatformResignation, isSinglePlayerMatch, isUnmatchedRandomOpening, matchKind, supportsRematch, waitingForRandomOpponents} from './match-kind';
 import {RemoveSavedMatch} from './RemoveSavedMatch';
 import type {MatchHistoryController} from './matchHistory';
 import {handoffRoster,matchGameName,matchHandoffNotice} from './match-game';
@@ -127,7 +127,7 @@ export function MatchStage({boardPendingCueVisible=false,focused=false,openChat,
   const originalPlayer=Boolean(p.account&&match.players.some(player=>player.kind==='human'&&player.user_id&&
     [p.account?.id,p.account?.canonical_user_id,p.profile?.id].includes(player.user_id)));
   const watchRematchId:string|null=!singlePlayer&&!community&&!originalPlayer?match.rematch_match_id:null;
-  const canPlayAgain=!match.tournament_id&&over&&!hasVacantSeats&&
+  const canPlayAgain=supportsRematch(match)&&over&&!hasVacantSeats&&
     (singlePlayer?(owner||local):community||originalPlayer||Boolean(watchRematchId));
   const canResignPractice=local&&matchKind(match)==='computer'&&match.status==='ongoing';
   const canDeletePrivate=singlePlayer&&(owner||local)&&!canResignPractice;
@@ -151,7 +151,7 @@ export function MatchStage({boardPendingCueVisible=false,focused=false,openChat,
   const multiplayerResign=!singlePlayer&&match.status==='ongoing'&&!unmatchedOpening;
   const canLeave=over?originalPlayer
     :participant&&!checkingIn&&(waiting||unmatchedOpening||Boolean(game?.allows_leave_mid_match)||
-      Boolean(match.tournament_id&&multiplayerResign));
+      (hasPlatformResignation(match)&&multiplayerResign));
   const turns=match.turn_of_player_indices||[];
   const waitingForOpponents=waitingForRandomOpponents(match);
   const yourTurn=participant&&!match.matchmaking_paused&&Boolean(seat&&turns.includes(seat.player_index));

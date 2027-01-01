@@ -154,7 +154,11 @@ def forget_account(store, uid):
         roles = ("admin", "director", "member")
         others = [m for m in club["members"].values() if m["role"] in roles]
         if others:
-            min(others, key=lambda m: roles.index(m["role"]))["role"] = "owner"
+            successor = min(others, key=lambda m: roles.index(m["role"]))
+            successor["role"] = "owner"
+            index = store.get_analytics("club_accounts", successor["uid"])
+            index["entries"][slug]["owner"] = True
+            store.put_analytics("club_accounts", successor["uid"], index)
         else:
             club["profile"].update(privacy="private", publish=False, group="", meeting="", description="")
             club["secret"] = play.key()
@@ -208,10 +212,12 @@ def manage_member(store, club, member, role, body):
 
 def manage_game(platform, club, body):
     if body.action == "drop":
-        require(not any(e["game"]["id"] == body.game for e in club["events"].values()),
+        # The Manage button sends its row ID as target, game forms use game.
+        game_id = body.game or body.target
+        require(not any(e["game"]["id"] == game_id for e in club["events"].values()),
                 "This game has an active competition.")
-        club["games"].pop(body.game, None)
-        club["offers"] = {i: o for i, o in club["offers"].items() if o["game"]["id"] != body.game}
+        club["games"].pop(game_id, None)
+        club["offers"] = {i: o for i, o in club["offers"].items() if o["game"]["id"] != game_id}
         return
     game = platform._game_for_match_start(body.game, "multiplayer")
     sizes = [s for s in game.rules.allowed_player_counts if 2 <= s <= 12]
