@@ -64,6 +64,18 @@ def run_fixture_server(app, **options):
         def online_taps(match_id: str):
             return plan(app.state.platform, match_id)
 
+    deadline = os.environ.get("E2E_BLIND_DEADLINE_NS")
+    if deadline is not None:
+        from game_platform.e2e import blind_timing
+
+        if not checkpoint_dir or not ready_file:
+            raise RuntimeError("Expected an isolated blind-checkpoint server")
+        with blind_timing.install(app, Path(checkpoint_dir), config_path, deadline):
+            return serve(app, options, native_close=Path(checkpoint_dir) / "native-close")
+    return serve(app, options)
+
+
+def serve(app, options, native_close=None):
     if not ready_file:
         return original_run(app, **options)
     # Keep the reserved socket open throughout startup. A different
@@ -76,14 +88,14 @@ def run_fixture_server(app, **options):
         pending.replace(ready)
         server = uvicorn.Server(uvicorn.Config(app, **options))
         if checkpoint_dir:
-            # This file exists only after the trusted host has drained input
-            # and closed the browser. There is no checkpoint HTTP endpoint.
+            # The host signals after closing the browser. A terminal match
+            # drains its timing stream without requesting a checkpoint.
             closing = threading.Event()
             request = Path(checkpoint_dir) / "checkpoint-close.json"
 
             def await_checkpoint():
                 while not closing.wait(0.1):
-                    if request.is_file():
+                    if request.is_file() or (native_close is not None and native_close.is_file()):
                         server.should_exit = True
                         return
 

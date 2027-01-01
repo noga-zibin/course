@@ -11,6 +11,7 @@ import {checkObservationOrdinal} from './blind-play-smoke.mjs';
 const [catalog, output] = process.argv.slice(2).map(value => path.resolve(value));
 const chain = randomBytes(16).toString('hex');
 const moves = [4, 1, 5, 2, 6];
+const checkTiming = process.env.BLIND_PLAY_CHECK_NATIVE_TIMING === '1';
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const accepted = events => events.filter(event =>
@@ -22,14 +23,18 @@ async function eventsFrom(evidence) {
   return text.trim().split('\n').filter(Boolean).map(JSON.parse);
 }
 
-async function start(name, checkpoint, {game = catalog, players = 2, prior, withheld = []} = {}) {
+async function start(name, checkpoint, {game = catalog, players = 2, prior, withheld = [], timing} = {}) {
   // Evidence remains at the same depth as ordinary smoke artifacts. The input
   // checkpoint is kept in a sibling directory omitted from artifact globs.
   const setup = path.join(output, `${name}-input`);
   const evidence = path.join(output, name);
   await mkdir(setup, {mode: 0o700});
   const configured = path.join(setup, 'setup.json');
+  // The Linux runner and the disposable Python fixture share CLOCK_MONOTONIC.
+  const opened = process.hrtime.bigint();
+  const deadline = String(opened + 300_000_000_000n);
   await writeFile(configured, json({catalog: game, mode: 'multiplayer', players,
+    ...(checkTiming && (timing ?? {native_request_evidence: true, native_deadline_ns: deadline})),
     width: 1200, height: 960, mobile: false,
     allowed_seats: Array.from({length: players}, (_, i) => i + 1), wait_for_turn: true, checkpoint}),
   {mode: 0o600});
@@ -63,14 +68,14 @@ async function start(name, checkpoint, {game = catalog, players = 2, prior, with
     assert.equal(view.seats, players);
     assert.equal(view.screenshot.mime_type, 'image/jpeg');
     const visibleMetadata = JSON.stringify({text: view.text, controls: view.controls});
-    assert(![chain, ...withheld].some(value => visibleMetadata.includes(value)), 'Private checkpoint data reached a reviewer');
+    assert(![chain, deadline, ...withheld].some(value => visibleMetadata.includes(value)), 'Private checkpoint data reached a reviewer');
     await checkObservationOrdinal(ordinal, view, () => eventsFrom(evidence));
     ordinal = view.ordinal;
     return view;
   }
 
   return {
-    child, ended, evidence, lines, act, observe,
+    child, ended, evidence, lines, act, observe, opened, deadline,
     tap: async ({x, y}) => assert.deepEqual(await act({action: 'tap', x, y}), {ok: true}),
     switchTo: async next => {
       const result = await act({action: 'switch_seat', seat: next});
@@ -146,10 +151,36 @@ async function rejectResume(name, checkpoint, options) {
   }
 }
 
+function verifyTiming(host, events, accounts, operations) {
+  const updates = events.filter(event => ['match_update', 'match_finished'].includes(event.kind));
+  const rows = events.filter(event => event.kind === 'native_timing');
+  assert.equal(events[0].native_deadline_ns, host.deadline);
+  assert.equal(events[0].native_request_evidence, true);
+  assert.deepEqual(updates.map(event => event.operation), operations);
+  assert.equal(rows.length, updates.length);
+  assert.equal(new Set(updates.map(event => event.native_id)).size, updates.length);
+  for (const update of updates) {
+    assert.match(update.native_id, /^[a-f0-9]{32}$/);
+    assert(update.request_start && update.response_observed);
+    const row = rows.find(item => item.id === update.native_id);
+    assert(row, 'Each accepted match response needs exactly one fixture receipt');
+    assert.deepEqual(row, {
+      kind: 'native_timing', id: update.native_id, seat: update.seat, operation: update.operation,
+      account: sha256(accounts[update.seat - 1]).slice(0, 20), match: update.match, moves: update.moves,
+      start_ns: row.start_ns, end_ns: row.end_ns,
+    });
+    assert.match(row.start_ns, /^[1-9][0-9]*$/);
+    assert.match(row.end_ns, /^[1-9][0-9]*$/);
+    assert(host.opened <= BigInt(row.start_ns) && BigInt(row.start_ns) <= BigInt(row.end_ns));
+    assert(BigInt(row.end_ns) < BigInt(host.deadline) && BigInt(row.end_ns) <= process.hrtime.bigint());
+  }
+}
+
 async function verifyResume() {
   // The ordinary workflow step ran without the opt-in on the same product.
   const ordinary = path.join(output, 'multiplayer');
-  assert(!(await eventsFrom(ordinary)).some(event => event.kind.startsWith('checkpoint_')));
+  assert(!(await eventsFrom(ordinary)).some(event => event.kind.startsWith('checkpoint_') ||
+    event.kind === 'native_timing' || Object.hasOwn(event, 'native_id') || Object.hasOwn(event, 'native_deadline_ns')));
   await assert.rejects(lstat(path.join(ordinary, 'checkpoint.json')), {code: 'ENOENT'});
 
   const [fixture] = JSON.parse(await readFile(catalog, 'utf8'));
@@ -202,6 +233,10 @@ async function verifyResume() {
 
   const resume = {chain, segment: 2, resume: {checkpoint_sha256: checkpointDigest, moves: 2}};
   const source = {game: testCatalog, prior};
+  if (checkTiming) {
+    await rejectResume('deadline-format', resume, {...source, timing: {native_request_evidence: true, native_deadline_ns: '01'}});
+    await rejectResume('deadline-alone', resume, {...source, timing: {native_deadline_ns: '123456789'}});
+  }
   const wrongDigest = `${checkpointDigest[0] === '0' ? '1' : '0'}${checkpointDigest.slice(1)}`;
   await rejectResume('digest', {...resume, resume: {...resume.resume, checkpoint_sha256: wrongDigest}}, source);
   await rejectResume('title', resume, {...source, game: wrongTitle});
@@ -236,6 +271,10 @@ async function verifyResume() {
   assert.deepEqual(suffix.filter(event => event.kind === 'checkpoint_resumed'),
     [{...saved, kind: 'checkpoint_resumed', segment: 2}]);
   assert.equal(suffix[1].kind, 'checkpoint_resumed', 'Resume evidence must precede reviewer actions');
+  if (checkTiming) {
+    verifyTiming(first, prefix, stored.accounts, ['create', 'join', 'move', 'move']);
+    verifyTiming(next, suffix, stored.accounts, ['move', 'move', 'move']);
+  }
   assert(!suffix.some(event => event.kind === 'checkpoint_saved' || ['create', 'join'].includes(event.operation)));
   await assert.rejects(lstat(path.join(next.evidence, 'checkpoint.json')), {code: 'ENOENT'});
   assert.equal(sha256(await readFile(priorPath)), checkpointDigest);

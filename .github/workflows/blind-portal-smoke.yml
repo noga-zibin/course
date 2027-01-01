@@ -116,6 +116,7 @@ jobs:
         if: ${{ inputs.checkpoint_resume }}
         env:
           BLIND_PLAY_CI_DIAGNOSTICS: '1'
+          BLIND_PLAY_CHECK_NATIVE_TIMING: ${{ steps.archive.outcome == 'skipped' && '1' || '0' }}
         run: node audit/blind-play-resume-smoke.mjs "$RUNNER_TEMP/blind-portal/catalog.json" "$RUNNER_TEMP/blind-portal"
       - uses: actions/upload-artifact@v4
         if: '!cancelled()'

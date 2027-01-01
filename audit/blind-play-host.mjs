@@ -1,7 +1,7 @@
 // Trusted host process. The reviewer receives only the JSON-lines interface;
 // neither its setup file nor its private evidence is visible to the reviewer.
 import {spawn} from 'node:child_process';
-import {createHash} from 'node:crypto';
+import {createHash, randomBytes} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {appendFile, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -26,6 +26,7 @@ const childEnvironment = Object.fromEntries(
   Object.entries(process.env).filter(([key]) => ['PATH', 'LANG', 'TZ'].includes(key)),
 );
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+const nanoseconds = value => typeof value === 'string' && /^[1-9][0-9]*$/.test(value);
 const fail = () => { throw new Error('Blind play request unavailable'); };
 const bounded = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
 const gameId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,96}$/.test(value);
@@ -83,8 +84,12 @@ function setupOf(settings, game) {
   if ((settings.wait_for_turn !== undefined && typeof settings.wait_for_turn !== 'boolean') ||
       (settings.native_request_evidence !== undefined && typeof settings.native_request_evidence !== 'boolean') ||
       (waitForTurn && (mode !== 'multiplayer' || allowed.length !== players))) fail();
+  const deadline = settings.native_deadline_ns;
+  if (deadline !== undefined && (!nanoseconds(deadline) || !settings.native_request_evidence ||
+      mode !== 'multiplayer' || !settings.checkpoint)) fail();
   return {mode, players, width, height, mobile, seats, allowed,
     ...(waitForTurn ? {wait_for_turn: true} : {}),
+    ...(deadline && {native_deadline_ns: deadline}),
     ...(settings.native_request_evidence ? {native_request_evidence: true} : {})};
 }
 
@@ -117,7 +122,7 @@ async function checkpointSettings(settings, setupPath, setup, game, catalog, ass
   return {binding, input};
 }
 
-function startDisposableServer(catalog, directory, checkpoint) {
+function startDisposableServer(catalog, directory, checkpoint, deadline) {
   const ready = path.join(directory, 'ready');
   const child = spawn(process.env.E2E_PYTHON || 'python3', ['e2e/start-server.py'], {
     cwd: root,
@@ -125,6 +130,7 @@ function startDisposableServer(catalog, directory, checkpoint) {
     stdio: ['ignore', diagnostics ? 'inherit' : 'ignore', diagnostics ? 'inherit' : 'pipe'],
     env: {...childEnvironment, HOME: directory, TMPDIR: directory, PYTHONDONTWRITEBYTECODE: '1',
       E2E_BLIND_PLAY: '1', E2E_GAME_CATALOG: catalog, E2E_READY_FILE: ready,
+      ...(deadline && {E2E_BLIND_DEADLINE_NS: deadline}),
       ...(checkpoint && {E2E_BLIND_CHECKPOINT_DIR: directory})},
   });
   const completed = new Promise(resolve => child.once('close', resolve));
@@ -166,15 +172,43 @@ function startDisposableServer(catalog, directory, checkpoint) {
         : 'The disposable server did not become healthy before its startup deadline.');
   }
   async function checkpointAfterDrain(value) {
-    if (exited) fail();
-    const request = path.join(directory, 'checkpoint-close.json');
+    if (exited || (!value && !deadline)) fail();
+    // A terminal segment drains the same server without requesting a save.
+    const request = path.join(directory, value ? 'checkpoint-close.json' : 'native-close');
     await writeFile(request + '.pending', JSON.stringify(value), {mode: 0o600, flag: 'wx'});
     await rename(request + '.pending', request);
     const code = await Promise.race([completed, delay(20_000, null, {ref: false})]);
     if (code !== 0) fail();
-    return readFile(path.join(directory, 'checkpoint-output.json'));
+    return value ? readFile(path.join(directory, 'checkpoint-output.json')) : null;
   }
   return {origin, stop, checkpointAfterDrain};
+}
+
+// Compare the drained fixture log with the browser receipts by opaque ID.
+// The command target can differ from the account that sent the request.
+async function nativeTiming(directory, expected, deadline) {
+  const file = path.join(directory, 'native-timing.jsonl');
+  const info = await lstat(file);
+  if (!info.isFile() || info.nlink !== 1 || info.uid !== process.getuid() ||
+      (info.mode & 0o777) !== 0o600 || !expected.size || info.size > expected.size * 1024) fail();
+  const text = await readFile(file, 'utf8');
+  if (!text.endsWith('\n')) fail();
+  const rows = text.slice(0, -1).split('\n');
+  if (rows.length !== expected.size) fail();
+  return rows.map(line => {
+    // All seven scalar fields are decimal or ASCII identifiers. Counting
+    // separators also rejects duplicate JSON keys hidden by JSON.parse.
+    const row = JSON.parse(line);
+    const {id, start_ns, end_ns, ...fields} = row;
+    const receipt = expected.get(id);
+    // Linux hrtime and the fixture's monotonic_ns share CLOCK_MONOTONIC.
+    if (!receipt || line.split(':').length !== 8 ||
+        !isDeepStrictEqual(fields, receipt.fields) || !nanoseconds(start_ns) || !nanoseconds(end_ns) ||
+        BigInt(start_ns) < receipt.sent || BigInt(end_ns) > receipt.observed ||
+        BigInt(start_ns) > BigInt(end_ns) || BigInt(end_ns) >= BigInt(deadline)) fail();
+    expected.delete(id);
+    return {kind: 'native_timing', ...row, seat: receipt.seat};
+  });
 }
 
 export async function validateLoadedGame(origin, game) {
@@ -321,7 +355,7 @@ export function liveFinishedPosition({moves, requirePaintedCount}) {
       '[data-testid="history-next"], [data-testid^="history-"][aria-busy="true"]');
 }
 
-async function run({browser, origin, setup, game, record, evidence, checkpoint, resumed}) {
+async function run({browser, origin, setup, game, record, evidence, checkpoint, resumed, native}) {
   const {width, height, mobile, seats, allowed, wait_for_turn} = setup;
   const sessions = new Map();
   const observedMatches = new Map();
@@ -344,9 +378,10 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
   let evidenceError;
   let recordStartup = true;
 
-  // Only accepted match rows carry these snapshots. Pair by Playwright object
-  // identity so overlapping POSTs need no stored URL, body or request ID.
+  // Only accepted match rows carry these snapshots. Playwright object
+  // identity binds each response to its own request, even across commands.
   const requestStarts = setup.native_request_evidence ? new WeakMap() : null;
+  const requestIds = native && new WeakMap();
   let hostCommand;
 
   function noteCommand(command, target) {
@@ -380,6 +415,7 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
   function watchMatchResponse(response, participant) {
     const url = new URL(response.url());
     if (!isMatchPost(response.request(), url) || !response.ok()) return;
+    const observed = native && process.hrtime.bigint();
     const actionNumber = sequence;
     const timing = requestStarts && {
       request_start: requestStarts.get(response.request()) ?? null,
@@ -420,9 +456,18 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
       }
       const finished = match.status === 'over' && match.end_reason === 'finished' &&
         match.move_count > 0 && match.players.length === setup.players;
+      const matchHash = digest(match.id).slice(0, 20);
+      if (native) {
+        const {id, sent} = requestIds.get(response.request()) ?? {};
+        if (native.get(id) !== null || !timing.request_start || operation === 'sync') fail();
+        native.set(id, {seat: participant, sent, observed, fields: {
+          operation, account: digest(accounts.get(participant)).slice(0, 20), match: matchHash, moves: match.move_count,
+        }});
+        timing.native_id = id;
+      }
       await record({
         kind: finished ? 'match_finished' : 'match_update',
-        match: digest(match.id).slice(0, 20), mode: match.match_kind, seats: match.players.length,
+        match: matchHash, mode: match.match_kind, seats: match.players.length,
         moves: match.move_count, status: match.status, sequence: actionNumber, seat: participant, operation,
         ...timing,
         ...(finished && typeof match.outcome?.kind === 'string' ? {outcome: match.outcome.kind} : {}),
@@ -529,13 +574,23 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
       if (!response.ok) fail();
       user = await response.json();
     }
+    if (native && (!gameId(user.id) || accounts.has(participant) ||
+        [...accounts.values()].some(id => digest(id).slice(0, 20) === digest(user.id).slice(0, 20)))) fail();
     if (checkpoint) accounts.set(participant, user.id);
     const context = await browser.newContext({
       viewport: {width, height}, hasTouch: mobile, isMobile: mobile,
       locale: 'en-US', deviceScaleFactor: 1, serviceWorkers: 'block', acceptDownloads: false,
     });
     await context.route('**/*', route => {
-      const url = new URL(route.request().url());
+      const request = route.request();
+      const url = new URL(request.url());
+      if (native && isMatchPost(request, url)) {
+        const id = randomBytes(16).toString('hex');
+        if (native.has(id) || requestIds.has(request)) fail();
+        requestIds.set(request, {id, sent: process.hrtime.bigint()});
+        native.set(id, null);
+        return route.continue({headers: {...request.headers(), 'x-blind-request-id': id}});
+      }
       return url.origin === origin || ['blob:', 'data:'].includes(url.protocol) ? route.continue() : route.abort();
     });
     await context.routeWebSocket('**/*', socket => {
@@ -687,8 +742,16 @@ async function run({browser, origin, setup, game, record, evidence, checkpoint, 
     }
   }
   await Promise.allSettled([...pending]);
+  if (native) {
+    // Closing pages can itself deliver response callbacks. Freeze the set
+    // before deciding which segment can be saved or reported as finished.
+    await browser.close();
+    await Promise.allSettled([...pending]);
+    if ([...native.values()].includes(null)) fail();
+  }
   if (evidenceError) fail();
   const current = lobby && observedMatches.get(lobby.id);
+  if (native && (!current || accepted.size !== current.count - startingMoves)) fail();
   if (checkpoint && current?.status === 'ongoing' && current.count > startingMoves) {
     if (accounts.size !== seats || current.seats !== seats || accepted.size !== current.count - startingMoves) fail();
     return {
@@ -743,7 +806,7 @@ async function main() {
       }
     }
     starting = 'disposable server';
-    server = startDisposableServer(fixed, directory, checkpoint);
+    server = startDisposableServer(fixed, directory, checkpoint, setup.native_deadline_ns);
     const origin = await server.origin();
     starting = 'pinned package';
     await validateLoadedGame(origin, game);
@@ -767,12 +830,16 @@ async function main() {
       staged_inputs_hash: game.staged_inputs_hash, snapshot_source_sha256: game.snapshot_source_sha256,
       portal_assets_sha256: digest(asset), ...setup});
     starting = 'Portal session and evidence';
-    const closed = await run({browser, origin, setup, game, record, evidence, checkpoint, resumed});
-    if (closed && !process.exitCode) {
+    const native = setup.native_deadline_ns ? new Map() : null;
+    const closed = await run({browser, origin, setup, game, record, evidence, checkpoint, resumed, native});
+    if (native) browser = undefined;
+    if ((closed || native) && !process.exitCode) {
       starting = 'private checkpoint';
-      await browser.close();
+      await browser?.close();
       browser = undefined;
       const saved = await server.checkpointAfterDrain(closed);
+      if (native) await record(await nativeTiming(directory, native, setup.native_deadline_ns));
+      if (!saved) return;
       const checkpointFile = path.join(evidence, 'checkpoint.json');
       await writeFile(checkpointFile, saved, {mode: 0o600, flag: 'wx'});
       await record({
