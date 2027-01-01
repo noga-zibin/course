@@ -1265,6 +1265,24 @@ test('practice guides follow ordered selections within 64 trials and require an 
   assert.deepEqual(hint([], true, withShortcut), {type:'tap',id:'shortcut'});
 });
 
+test('practice revisits an ordered selection when a preset leaves enough steps to confirm', () => {
+  const pick = {id:'pick', label:'Pick next', kind:'button' as const};
+  const preset = {id:'preset', label:'Pick first four', kind:'button' as const};
+  const code = `const gameUI={reduce({event},local){
+    if(event.id==='confirm')return {scene:{},make_move:{order:local.picks}};
+    const picks=event.id==='preset'?[1,2,3,4]:[...local.picks,local.picks.length+1];
+    const id=picks.length===5?'confirm':'pick';
+    return {scene:{controls:[{id,label:id,kind:'button'}]},local_state:{picks}};
+  }};`;
+  const hint = (controls: typeof pick[]) => {
+    const current = {scene:{controls},local_state:{picks:[]}};
+    const source = hintLabelSource(code, {}, {order:[1,2,3,4,5]}, current);
+    return JSON.parse(vm.runInNewContext(source, {}, {timeout:1000}));
+  };
+  assert.equal(hint([pick]), null);
+  assert.deepEqual(hint([pick,preset]), {type:'tap',id:'preset'});
+});
+
 test('a rejected online hint still reports the error after sending dismisses the prompt', async () => {
   browserStorage(true);
   const players=['visitor','opponent'].map((id,player_index)=>({id,user_id:id,kind:'human',player_index}));

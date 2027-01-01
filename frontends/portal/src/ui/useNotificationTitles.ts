@@ -1,4 +1,5 @@
 import {useEffect, useState} from 'react';
+import {matchPlayerLabel} from '../core/player-label';
 import type {InAppNotification, Match} from '../core/types';
 import {copyText} from '../platform/i18n';
 import {useApp} from './context';
@@ -39,17 +40,20 @@ export function useNotificationTitles(items: InAppNotification[]) {
     if (ids.has(match.id) && !matches.has(match.id)) matches.set(match.id, match);
   }
 
-  const opponents = new Map<string, string[]>();
+  const opponents = new Map<string, Match['players']>();
   for (const match of matches.values()) {
     if (!me || !match.players.some(player => player.user_id === me)) continue;
-    const players = match.players.flatMap(player =>
-      !player.vacant && player.user_id && player.user_id !== me ? [player.user_id] : []);
+    const players = match.players.filter(player => !player.vacant && player.user_id !== me);
     opponents.set(match.id, players);
   }
-  const profileFor = usePlayerProfiles([...opponents.values()].flat().filter(id => !p.profiles[id]?.display_name));
+  const profileFor = usePlayerProfiles([...opponents.values()].flat().flatMap(({user_id}) =>
+    user_id && !p.profiles[user_id]?.display_name ? [user_id] : []));
   return (item: InAppNotification) => {
     if (item.event !== 'match_over' || !item.match_id) return item.title;
-    const names = opponents.get(item.match_id)?.map(id => profileFor(id)?.display_name).filter(Boolean);
+    // Tournament computers have a seat but no account, including replacements.
+    const names = opponents.get(item.match_id)?.map(player => player.kind === 'computer'
+      ? matchPlayerLabel(player, p)
+      : profileFor(player.user_id ?? undefined)?.display_name).filter(Boolean);
     return names?.length ? copyText('{v0} against {v1}', {v0: item.title, v1: names.join(', ')}) : item.title;
   };
 }

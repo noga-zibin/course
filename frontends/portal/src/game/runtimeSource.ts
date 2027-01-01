@@ -84,12 +84,14 @@ ${code}
     }
     return best;
   };
-  const queue=[{frame:practice||gameUI.reduce(state,null),steps:[]}], seen=new Set();
+  const queue=[{frame:practice||gameUI.reduce(state,null),steps:[]}], seen=new Map();
   let budget=64;
   function search({frame,steps}){
     const current=key(frame.local_state);
-    if(seen.has(current))return;
-    seen.add(current);
+    // Prefix priority can reach a selection by a longer route first. A
+    // shorter route may still have enough steps left to confirm the move.
+    if(seen.has(current) && seen.get(current)<=steps.length)return;
+    seen.set(current,steps.length);
     const prefix=prefixLength(frame.local_state);
     const {targets=[],pieces=[],controls=[]}=frame.scene;
     const actions=[], preferred=[];

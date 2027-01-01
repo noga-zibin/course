@@ -336,6 +336,33 @@ test.each(['playing', 'awarded'] as const)('the %s bracket keeps the player’s 
   expect(final.getByText(playing ? /Computer \(Medium\) vs\. Winner of pairing 2/ : /Alice vs. Computer/)).toBeVisible();
 });
 
+test('finished tournament notifications include computer seats alongside human opponents', async () => {
+  const notifications: InAppNotification[] = ['duel', 'mixed'].map(id => ({
+    id, event: 'match_over', match_id: id, title: 'Game', body: 'You lost',
+    url: '/match/' + id, created_at: '2026-12-26T12:00:00Z', read_at: null,
+  }));
+  const me = {id:'seat:0', user_id:'alice', kind:'human', player_index:0};
+  const bot = {id:'seat:1', user_id:null, kind:'computer', player_index:1};
+  const rival = {id:'seat:2', user_id:'bob', kind:'human', player_index:2};
+  const context = {p: {
+    baseUrl:'https://portal.test', account:{id:'alice'}, network:true, locale:'en', actions:{},
+    profiles:{bob:{id:'bob', display_name:'Bob'}}, notifications,
+    myMatches:[
+      {id:'duel', status:'over', tournament_id:'cup', players:[me,bot]},
+      {id:'mixed', status:'over', tournament_id:'cup', players:[me,bot,rival]},
+    ],
+  }} as unknown as AppContext;
+  await render(<Context.Provider value={context}>
+    <NotificationInbox visible onClose={jest.fn()} onDismiss={jest.fn()} onOpen={async () => {}} tournaments={[]}/>
+  </Context.Provider>);
+  for (const [id, names] of [['duel','Computer 2'], ['mixed','Computer 2, Bob']]) {
+    const title = 'Game against ' + names;
+    const card = screen.getByTestId('notification-' + id);
+    expect(card).toHaveTextContent(title);
+    expect(screen.getByRole('button', {name: title + '. You lost Open match'})).toBeVisible();
+  }
+});
+
 test('clearing notifications uses the existing native dialog and keeps the confirmed snapshot', async () => {
   const clearNotifications = jest.fn(async (_throughId: string) => {});
   const onClose = jest.fn();
