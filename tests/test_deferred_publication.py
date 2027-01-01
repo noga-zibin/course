@@ -255,6 +255,34 @@ def test_sole_action_restart_scout_needs_exact_failure_and_replays_native_events
     assert len(start) == 1 and start[0]["seed"] == ui.authoring_seed(0, 1)
 
 
+def test_deferred_edit_rechecks_revision_before_writing_submission_chunks(api, monkeypatch):
+    from game_platform.agent_import import GameSubmission, prepare, publish_new_game
+    from game_platform.service import ConflictError
+    from game_platform.tests.fake_firestore import query_store
+
+    platform = api.client.app.state.platform
+    store = platform._store
+    body = GameSubmission.model_validate(BODY)
+    game = publish_new_game(platform, body, package=prepare(body, changed_fields=set()))
+    target = store.get_game(game.id)
+    assert target is not None
+    peer = query_store(store.namespace, store.client)
+    atomic = store.atomic
+
+    def concurrent_edit():
+        # Another writer commits after validation, just as recording starts.
+        peer.put_game_version(replace(target, updated_at=target.updated_at + timedelta(seconds=1)))
+        return atomic()
+
+    monkeypatch.setattr(store, "atomic", concurrent_edit)
+    monkeypatch.setattr(store, "raw_put", lambda ref, data: pytest.fail(f"Unexpected write to {ref.path}"))
+    with pytest.raises(ConflictError, match="no longer matches"):
+        traces.record_submission(
+            store, game_name=body.name, body_dict={**BODY, "game_id": game.id},
+            defer_publication=True, target_revision=[target.version, traces._iso(target.updated_at)],
+        )
+
+
 def test_deferred_partial_edit_preserves_artifacts_and_rejects_a_stale_target(api):
     publish = "/game-test/publish"
     search_only_name = "Synthetic hidden search name"
@@ -294,8 +322,29 @@ def test_deferred_partial_edit_preserves_artifacts_and_rejects_a_stale_target(ap
         assert response.status_code == 201, response.text
         return {key: response.json()[key] for key in ("submission_id", "inputs_hash")}
 
+    submission = "/game-test/submission"
+
+    def require_current(receipt):
+        return api.request("GET", submission, params={
+            "submission_id": receipt["submission_id"], "require_current_public_base": "true",
+        })
+
+    assert require_current(original).status_code == 409
     candidate = stage_candidate()
-    readback = api.ok("GET", "/game-test/submission", params={"submission_id": candidate["submission_id"]})
+    params = {"submission_id": candidate["submission_id"]}
+    historical = api.request("GET", submission, params=params)
+    assert historical.status_code == 200
+    assert "X-BuildPlay-Current-Public-Base" not in historical.headers
+    readback = historical.json()
+    verified = require_current(candidate)
+    assert verified.status_code == 200 and verified.json() == readback
+    assert verified.headers["X-BuildPlay-Current-Public-Base"] == "verified"
+    assert "no-store" in {value.strip() for value in verified.headers["Cache-Control"].split(",")}
+    store = api.client.app.state.platform._store
+    store.set_game_published(game["game_id"], False)
+    assert require_current(candidate).status_code == 409
+    assert api.ok("GET", submission, params=params) == readback
+    store.set_game_published(game["game_id"], True)
     expected = {**candidate, "game_id": game["game_id"], **base}
     staged = traces.verify_deferred_edit_readback(readback, **expected)
     assert traces.verify_deferred_edit_readback(readback, **candidate, game_id=game["game_id"]) == staged
@@ -324,6 +373,8 @@ def test_deferred_partial_edit_preserves_artifacts_and_rejects_a_stale_target(ap
     assert api.request("PATCH", path, json=edit).status_code == 422
     assert api.ok("GET", path)["version"] == game["version"]
     api.ok("PATCH", path, json={"popularity_score": 35})
+    assert require_current(candidate).status_code == 409
+    assert api.ok("GET", submission, params=params) == readback
     assert api.request("POST", publish, json=candidate).status_code == 409
     assert api.request("POST", stage, json=edit, params=base).status_code == 409
     updated = api.ok("GET", path)

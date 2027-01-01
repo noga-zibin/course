@@ -15,6 +15,7 @@ import secrets
 import subprocess
 import sys
 import time
+from contextlib import nullcontext
 from typing import Literal
 
 from game_platform.pointer_scenarios import PointerScenario
@@ -178,6 +179,23 @@ def submission_by_id(store, submission_id):
     return None
 
 
+def _require_current_edit_base(store, submission, game_id, *, public=False):
+    """Read the current game header in the caller's transaction, including pending writes."""
+    from game_platform.service import ConflictError
+
+    revision = submission.get("target_revision")
+    if (submission.get("defer_publication") is not True or "secret_hash" in submission
+            or not isinstance(game_id, str) or not game_id or game_id != submission.get("game_id")
+            or not isinstance(revision, list) or len(revision) != 2
+            or type(revision[0]) is not int or revision[0] < 1 or not isinstance(revision[1], str)):
+        raise ConflictError("A deferred edit with a recorded base revision is required")
+    read = getattr(store, "get_game_without_code", store.get_game)
+    game = read(game_id)
+    if (game is None or game.deleted or (public and not game.published)
+            or [game.version, _iso(game.updated_at)] != revision):
+        raise ConflictError("The game no longer matches the deferred edit base")
+
+
 def record_submission(store, *, game_name, body_dict, browser_version=None, runtime_schemas=None,
                       public_rules_state=False, ui_required=False, defer_publication=False, target_revision=None,
                       build_id=None, pointer_scenarios=None):
@@ -209,6 +227,10 @@ def record_submission(store, *, game_name, body_dict, browser_version=None, runt
         if build_id:
             row["build_id"] = build_id
     with store.atomic():
+        # Validation ran outside this transaction. Detect any intervening edit
+        # before saving the candidate or scheduling its browser audit.
+        if defer_publication and target_revision is not None:
+            _require_current_edit_base(store, row, body_dict.get("game_id"))
         for i, part in enumerate(parts):
             store.raw_put(
                 ref.collection("chunks").document(f"{i:06}"), {"text": part}
@@ -1076,7 +1098,7 @@ def _iso(value):
 
 
 def make_router(platform_dependency, require_local):
-    from fastapi import APIRouter, Depends, HTTPException, Request
+    from fastapi import APIRouter, Depends, HTTPException, Request, Response
     from pydantic import BaseModel, Field
     from starlette.concurrency import run_in_threadpool
 
@@ -1264,7 +1286,8 @@ def make_router(platform_dependency, require_local):
         }
 
     @router.get("/game-test/submission")
-    def get_submission(submission_id: str, platform=Depends(platform_dependency)):
+    def get_submission(submission_id: str, response: Response, require_current_public_base: bool = False,
+                       platform=Depends(platform_dependency)):
         """Read a redacted submission using direct loopback.
 
         A deferred edit with a recorded target includes an optional projection object.
@@ -1278,10 +1301,21 @@ def make_router(platform_dependency, require_local):
         can remain unchanged after publication and does not establish its base.
         Trust the response only on the authorized loopback connection. Server
         checks and publication still use the full stored submission.
+
+        By default the projection describes the historical base. Set
+        require_current_public_base=true to require that revision to be
+        published at read time. Check for X-BuildPlay-Current-Public-Base:
+        verified on success. Older servers may ignore the query parameter.
         """
         store = store_of(platform)
-        row = require_submission(store, submission_id)
-        body = load_submission_body(store, row)
+        with store.atomic() if require_current_public_base else nullcontext():
+            row = require_submission(store, submission_id)
+            body = load_submission_body(store, row)
+            if require_current_public_base:
+                _require_current_edit_base(store, row, body.get("game_id"), public=True)
+        if require_current_public_base:
+            response.headers["X-BuildPlay-Current-Public-Base"] = "verified"
+            response.headers["Cache-Control"] = "no-store"
         body.pop("hidden_alternative_names", None)
         readback = {
             "submission_id": row["id"],
@@ -1448,6 +1482,9 @@ def make_router(platform_dependency, require_local):
                     return {**response, "status": "published", "game_id": row["game_id"],
                             "version": row["version"], "name": body.name}
                 if publishing:
+                    # Even an unchanged edit commits a publication receipt.
+                    if target is not None:
+                        _require_current_edit_base(store, submission, body.game_id)
                     steps, _ = evaluate(store, body, submission_id=submission["id"])
                     if not steps.get("ui", {}).get("done"):
                         raise ConflictError("Publication requires successful server and play checks")
