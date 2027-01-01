@@ -55,9 +55,10 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, lesson
     : mobile && mode === 'computer' ? 'mobile-computer' : mode;
   const settings = path.join(output, `${name}.json`);
   const evidence = path.join(output, name);
+  const participants = rosterCatalog && !archived ? [1, 2, 3, 4] : mode === 'multiplayer' && !rosterCatalog ? [1, 2] : [1];
   await writeFile(settings, JSON.stringify({
     catalog: path.resolve(lessonCatalog ?? rosterCatalog ?? catalog), mode, players: rosterCatalog ? 4 : 2, width: mobile ? 390 : 1200,
-    height: scrollOnly ? 667 : mobile ? 844 : 960, mobile, allowed_seats: mode === 'multiplayer' && !rosterCatalog ? [1, 2] : [1],
+    height: scrollOnly ? 667 : mobile ? 844 : 960, mobile, allowed_seats: participants,
     ...(waitForTurn ? {wait_for_turn: true} : {}),
   }));
   const child = spawn(process.execPath, ['audit/blind-play-host.mjs', settings, evidence],
@@ -98,6 +99,45 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, lesson
     const result = await act({action: 'switch_seat', seat: next});
     if (result.ok) seat = next;
     return result.ok;
+  }
+  async function checkOpeningTable() {
+    // Use only the opening position. The synthetic roster extends the lobby,
+    // not the number of sides in Tic-tac-toe.
+    for (const guest of participants.slice(1)) {
+      stage = 'join the mobile table as participant ' + guest;
+      assert(await switchTo(guest));
+      await tap(await waitControl(/^Join match$/, 400));
+      const joined = e => e.kind === 'match_update' && e.operation === 'join' && e.seat === guest
+        && e.seats === guest && e.moves === 0 && e.status === (guest === 4 ? 'ongoing' : 'waiting_for_players');
+      let accepted = false;
+      for (let attempt = 0; !accepted && attempt < 30; attempt++) {
+        accepted = (await eventsFrom()).some(joined);
+        if (!accepted) await delay(200);
+      }
+      assert(accepted, 'Missing lobby update for participant ' + guest);
+    }
+    // When the invite fills, the last guest opens and the earlier arrivals
+    // move down one board position. Account order alone is not a seat number.
+    for (const participant of participants) {
+      stage = 'read the opening status as participant ' + participant;
+      assert(await switchTo(participant));
+      const expected = participant === 4 ? 'Current turn · Guest D'
+        : `Waiting for Guest D · You (Seat ${participant + 1})`;
+      let found = false;
+      for (let attempt = 0; !found && attempt < 20; attempt++) {
+        const view = await observe();
+        const decline = view.controls.find(c => !c.disabled && /^Don[’']t send$/.test(c.label));
+        if (decline) await tap(decline);
+        else if (view.text.replace(/\s+/g, ' ').includes(expected)) {
+          const ready = await act({action: 'probe_waiting_seat', seat: participant});
+          assert.equal(ready.ok, true);
+          if (participant !== 4) assert.equal(ready.ready, false);
+          found = ready.ready === (participant === 4);
+        }
+        if (!found) await delay(250);
+      }
+      assert(found, 'Missing visible status or wrong turn readiness: ' + expected);
+    }
   }
   async function waitControl(pattern, scroll = 0) {
     for (let attempt = 0; attempt < 20; attempt++) {
@@ -188,6 +228,7 @@ async function scenario(mode, mobile, {scrollOnly = false, rosterCatalog, lesson
         if (!created) await delay(100);
       }
       assert(created, 'The observed roster control did not select a four-player invite');
+      if (!archived) await checkOpeningTable();
       child.stdin.end();
       assert.equal(await ended, 0);
       return;
@@ -378,7 +419,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     allowed_player_counts: [2, 3, 4], game_logic_rules: gameRules,
   }]));
 
-  await scenario('multiplayer', true, {rosterCatalog});
+  await scenario('multiplayer', true, {rosterCatalog, waitForTurn: !archived});
   await scenario('pass_and_play', true, {scrollOnly: true});
   await scenario('pass_and_play', true);
   await scenario('computer', false);
