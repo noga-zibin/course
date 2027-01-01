@@ -200,10 +200,17 @@ function play() {
     ${card('Open tables',offers())}</div>
     <div class="stack">${card('Your games',boards())}${card('Club games',available.map(g => line(g.name, g.original+' · version '+g.version+'\n'+g.rules)).join('') || hint('No games selected yet.'))}</div></div>`;
 }
+function pairingStatus(pair) {
+  if (pair.tiebreak) return 'Two draws. '+person(pair.winner)+' advances as the higher seed.';
+  if (pair.result==='bye') return person(pair.winner)+' has a bye.';
+  if (pair.result==='forfeit') return person(pair.winner)+' won by forfeit.';
+  if (pair.winner) return person(pair.winner)+(pair.replay?' won the replay after a draw.':' won.');
+  if (pair.result) return pair.result;
+  if (pair.replay) return pair.match?'Draw · Replay in progress':'Draw · Preparing replay';
+  return pair.match?'Playing':'Preparing board';
+}
 function pairings(pairs) {
-  return pairs.map(pair=>line(pair.players.map(person).join(' vs '),
-    pair.winner ? person(pair.winner)+(pair.tiebreak?' advances on seed':' · '+pair.result) :
-    pair.result || (pair.replay?'Replay':pair.match?'Playing':'Preparing board'))).join('');
+  return pairs.map(pair=>line(pair.players.map(person).join(' vs '),pairingStatus(pair))).join('');
 }
 function competition(e, archive=false) {
   const open=e.status==='open', entered=e.entrants.includes(club.member);
@@ -419,7 +426,9 @@ document.addEventListener('click',event=>{
     if (action==='print') return window.print();
     if (action==='history') {
       history.push(await api(endpoint+'/season/'+id));
-      app.innerHTML=dashboard();return;
+      app.innerHTML=dashboard();
+      focusEvent(id);
+      return;
     }
     const prompts={remove:'Remove this member? Private invitation links will reset.',rotate:'Revoke the current private invite?',
       transfer:'Transfer ownership? You will become an admin.',cancel:'Cancel this competition and future repeats? Existing games will stay open as private club games.',
