@@ -36,6 +36,26 @@ def test_direct_add_keeps_the_hosts_first_turn_and_supports_starting_early(api, 
     assert api.move(match["id"], as_user=host, next_turn=1).status_code == 201
 
 
+def test_guest_filling_lobby_during_opponent_lookup_leaves_no_invite_targets(api, monkeypatch):
+    host, guest, other = (api.new_user(name) for name in ("Host", "Guest", "Other"))
+    game_id = api.new_game(owner=host, allowed_player_counts=(2,))
+    api.new_match(owner=host, game_id=game_id, joiners=[other])
+    path, match = lobby(api, host, game_id)
+    backfill = api.platform._backfill_previous_opponents
+
+    def join_during_lookup(caller_id):
+        backfill(caller_id)
+        api.platform.join_match(caller_id=guest, match_id=match["id"])
+
+    with monkeypatch.context() as patch:
+        patch.setattr(api.platform, "_backfill_previous_opponents", join_during_lookup)
+        assert api.ok("GET", path + "/previous-opponents", as_user=host) == []
+    assert api.ok("GET", path, as_user=host)["status"] == "ongoing"
+    assert api.ok("GET", path + "/previous-opponents", as_user=host) == []
+    assert api.request("GET", path + "/previous-opponents", as_user=guest).status_code == 403
+    assert api.request("POST", path + "/invite-opponent", as_user=host, json={"user_id": other}).status_code == 409
+
+
 @pytest.mark.parametrize("settings", [{"bet_per_player": 5}, {"turn_seconds": 60}])
 def test_paid_and_speed_invites_require_explicit_acceptance(api, settings):
     host, opponent = api.new_user("Host", tokens=20), api.new_user("Opponent", tokens=20)

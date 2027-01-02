@@ -4686,16 +4686,24 @@ class GamePlatform:
     def list_match_opponents(
         self, *, caller_id: str, match_id: str,
     ) -> list[tuple[User, int, bool, bool]]:
-        def read_lobby():
+        def read_lobby() -> Match | None:
             match = self._opponent_invite_match(caller_id, match_id)
+            # The last guest can join before the host's lobby read arrives,
+            # or during backfill. A started match has nobody left to invite.
+            if (match.effective_match_kind == "multiplayer" and match.status in ("ongoing", "over")
+                    and match.matchmaking_elo_floor is None and match.seat_of(caller_id)):
+                return None
             self._check_opponent_invite_lobby(match)
             return match
 
-        self._plain_read(read_lobby)
+        if self._plain_read(read_lobby) is None:
+            return []
         self._backfill_previous_opponents(caller_id)
 
         def read():
             match = read_lobby()
+            if match is None:
+                return []
             owner = self._require_user(caller_id)
             excluded = {caller_id, *match.human_user_ids, *match.removed_user_ids}
             users = {}
