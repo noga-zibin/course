@@ -26,7 +26,14 @@ async function captureDomScreenshot():Promise<string> {
   const width=window.innerWidth,height=window.innerHeight,scale=Math.min(1,1280/width,1600/height);
   const pageLeft=window.scrollX,pageTop=window.scrollY;
   const scrolls:Array<{node:Element;id:string;top:number;left:number}>=[];
+  const offscreenRows=new Set<Element>();
   for(const node of [document.body,...Array.from(document.body.querySelectorAll('*'))]) {
+    // Keep the measured row box so scrolled content stays in place. Skip
+    // cloning styles and embedding covers for its offscreen children.
+    if(node.hasAttribute('data-bug-capture-row')){
+      const rect=node.getBoundingClientRect();
+      if(rect.bottom<=0||rect.top>=height)offscreenRows.add(node);
+    }
     // The document offset already includes a body used as the scroll root.
     if(node===document.scrollingElement)continue;
     if(node.scrollTop||node.scrollLeft){const id=String(scrolls.length);scrolls.push({node,id,top:node.scrollTop,left:node.scrollLeft});node.setAttribute('data-bug-scroll-id',id);}
@@ -58,7 +65,8 @@ async function captureDomScreenshot():Promise<string> {
   try {
     svg=await toSvg(document.body,{width,height,backgroundColor:'#10141f',skipFonts:true,
       imagePlaceholder:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==',
-      filter:node=>!(node instanceof Element&&(['NOSCRIPT','SCRIPT'].includes(node.tagName)||node.hasAttribute('data-bug-overlay')||node.getAttribute('type')==='password'||node.getAttribute('data-private')==='true')),
+      filter:node=>!(node.parentElement&&offscreenRows.has(node.parentElement))&&
+        !(node instanceof Element&&(['NOSCRIPT','SCRIPT'].includes(node.tagName)||node.hasAttribute('data-bug-overlay')||node.getAttribute('type')==='password'||node.getAttribute('data-private')==='true')),
     });
   } finally {
     for(const {node} of scrolls)node.removeAttribute('data-bug-scroll-id');

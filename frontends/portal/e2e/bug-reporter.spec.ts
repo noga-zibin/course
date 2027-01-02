@@ -83,9 +83,18 @@ test('the report composer and send button stay visible below the preview on a sh
   const dialog=page.getByRole('dialog',{name:'Report a bug or feature request',exact:true});
   const preview=dialog.getByTestId('bug-report-scroll');
   const atEnd=()=>expect.poll(()=>preview.evaluate(node=>node.scrollTop>0&&node.scrollHeight-node.clientHeight-node.scrollTop<=2)).toBe(true);
+  // The loaded carousel remains mounted below this short viewport. Check
+  // the work done during capture without relying on CI machine speed.
+  const carousel=page.getByTestId('category-new');
+  await expect(carousel).not.toBeInViewport();
+  await carousel.evaluate(node=>{
+    const clone=node.cloneNode.bind(node);
+    node.cloneNode=deep=>{node.dataset.cloned='true';return clone(deep);};
+  });
   await page.getByRole('button',{name:label,exact:true}).first().click().then(atEnd);
   const image=dialog.getByRole('img',{name:'Screenshot captured before opening this report'});
   await expect(image).toBeInViewport({ratio:1});
+  await expect(carousel).not.toHaveAttribute('data-cloned','true');
   await expect(dialog.getByRole('button',{name:'Remove screenshot'})).toBeInViewport({ratio:1});
   const input=dialog.getByRole('textbox',{name:'Bug or feature request'});
   const send=dialog.getByRole('button',{name:'Send report',exact:true});

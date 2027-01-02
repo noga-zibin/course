@@ -206,7 +206,8 @@ function GameCarouselRow({kind, title, viewport, rowIndex, onlyPersonalRow}: {ro
     const scroller: HTMLElement | undefined = list.current?.getScrollableNode();
     scroller?.scrollBy({left: cardsPerPage * cardStep * direction * (rtl ? -1 : 1), behavior: 'smooth'});
   };
-  return <View ref={element} style={hidden ? {height:1,marginBottom:-23} : {gap:22}} onLayout={event=>{
+  return <View ref={element} {...(Platform.OS==='web'?{dataSet:{bugCaptureRow:'true'}}:{})}
+    style={hidden ? {height:1,marginBottom:-23} : {gap:22}} onLayout={event=>{
     layout.current=event.nativeEvent.layout;
     if(Platform.OS==='web'&&visible.current)setRowWidth(event.nativeEvent.layout.width);
     covers.schedule();
