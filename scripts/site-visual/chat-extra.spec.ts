@@ -1072,8 +1072,9 @@ test('report a personal agent reply from the dialog header and recover from a fa
   });
   await openRoom(page,await createUser(request,'Sam'),false,stamp);
   await agentEntry(page).click();
-  await page.getByRole('button',{name:'Allow and continue'}).click();
   const reply=page.getByTestId('agent-history').getByText('Ada is free on Friday.');
+  // Record the reply being reported once consent and history have both loaded.
+  await page.getByRole('button',{name:'Allow and continue'}).click().then(()=>reply.waitFor());
   await expect(reply).toBeInViewport({ratio:1});
   const report=page.getByRole('button',{name:'Report an agent reply',exact:true});
   await expect(report).toBeInViewport({ratio:1});
