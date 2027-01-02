@@ -413,7 +413,7 @@ test('stopping repeats keeps the event focused and cancelling returns focus to s
   await expect(page.getByRole('button',{name:'Schedule competition'})).toBeFocused();
 });
 
-test('refreshing Events keeps collapsed divisions and summary focus while updating registration',async({page,request})=>{
+test('refreshing Events keeps collapsed divisions and summary focus while updating registration',async({page,request},info)=>{
   const {owner,player,game,slug,post,read}=await createClubWithPlayer(request);
   const start=Math.floor(Date.now()/1000)+86400;
   await post(owner,{action:'event',game,start,text:'League',format:'league',divisions:2});
@@ -441,6 +441,15 @@ test('refreshing Events keeps collapsed divisions and summary focus while updati
   await expect(cup).toContainText('0/32 players');
   await expect(first).toBeFocused();
   await expect(page.locator('details[open] > summary')).toHaveText('Division 2 · Round 1');
+  // The new event is below the league. Record the focused summary before
+  // scrolling, then restore the reader's position for the next refresh.
+  await expect(first).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('club-division-after-poll.png')});
+  const top=await page.evaluate(()=>window.scrollY);
+  await showFully(cup);
+  await expect(cup.getByText('0/32 players',{exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('club-cup-after-poll.png')});
+  await page.evaluate(y=>window.scrollTo(0,y),top);
 
   const next=(await read(owner)).events.find((e:{name:string})=>e.name==='Next cup');
   await post(owner,{action:'register',target:next.id});
@@ -449,6 +458,11 @@ test('refreshing Events keeps collapsed divisions and summary focus while updati
   await expect(cup).toContainText('1/32 players');
   await expect(second).toBeFocused();
   await expect(page.locator('details:not([open]) > summary')).toHaveText('Division 1 · Round 1');
+  await expect(second).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('club-division-after-focus.png')});
+  await showFully(cup);
+  await expect(cup.getByText('1/32 players',{exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('club-cup-after-focus.png')});
 });
 
 test('a member can find the selected competition and open their long-clock game after an early start',async({page,request},info)=>{
