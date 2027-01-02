@@ -295,6 +295,10 @@ export class PortalStore {
   getSnapshot = () => this.state;
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
   private patch(update: Partial<PortalState>) {
+    // Pre-split downloads can survive offline launches and an unchanged sync cursor.
+    if (this.state.account?.account_type !== 'club' && update.myMatches?.some(match => match.club_match)) {
+      update.myMatches = update.myMatches.filter(match => !match.club_match);
+    }
     if (Object.hasOwn(update, 'selectedMatch')) {
       update.selected = update.selectedMatch;
       // A lobby can change rules without changing its match ID. A cache
@@ -1143,7 +1147,7 @@ export class PortalStore {
       const visitorAuth=(nativeLaunch||webStartup)&&!account&&!localOnly ? this.fetchAuth(earlyAuth).catch(()=>{}) : undefined;
       if (!initialMatchId && (nativeLaunch || !initialUrl) && snapshot.selectedId && !hidden.has(snapshot.selectedId)) {
         const match = snapshot.local[snapshot.selectedId] || snapshot.responses[`/matches/${snapshot.selectedId}`];
-        if (match) {
+        if (match && !match.club_match) {
           const token=this.selection,guard=this.capture();
           this.patch({selectedMatch:this.decorate(match),selectedGameId:match.game_id});
           // The stored package is the author's original. Restore through the
@@ -1959,6 +1963,7 @@ export class PortalStore {
       throw error;
     }
     if(!current() || !fetched)return;
+    if(fetched.club_match && this.state.account?.account_type!=='club')throw new Error('Sign in to Clubs to continue.');
     const candidate=fetched;
     let board=candidate;
     let match = this.data.local[id] || candidate;

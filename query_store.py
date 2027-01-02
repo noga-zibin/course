@@ -1364,6 +1364,7 @@ class QueryStore:
                 data["list_date"] = date.isoformat()
                 data["list_game_version"] = record.game_version
                 data["list_tournament"] = record.tournament_id is not None
+                data["list_club"] = bool(record.club_id)
                 self._journal_match(identity, old, data)
             self._update_counts(kind, identity, old, data)
             self.raw_put(ref, data)
@@ -1707,18 +1708,24 @@ class QueryStore:
                 if len(entry) == 3 or entry[3] == category]
 
     def match_rows(self, user_id, section, cursor, limit):
-        """Count eligible indexed matches; hydrate only the requested cards."""
+        """Count regular Portal matches and hydrate only the requested cards."""
         index = user_entity_index.INDEXES["matches"]
         user, root = user_entity_index.load(self, "matches", user_id)
         rows = {}
         legacy = []
         for doc_id, entry in user_entity_index.metadata(self, user, index, root):
+            if len(entry) >= 7 and section and entry[3] != section:
+                continue
+            # Older multiplayer entries lack the club flag. Resolve them once
+            # through the legacy cache before computing totals or cursors.
             if len(entry) < 7:
                 legacy.append(self.collection("matches").document(doc_id))
-            else:
-                identity, _, game_id, group, date, version, tournament = entry
-                if not section or group == section:
-                    rows.setdefault(group, []).append((date, identity, game_id, version, tournament))
+                continue
+            identity, _, game_id, group, date, version, tournament = entry[:7]
+            if len(entry) == 7 and not tournament and group in ("your-turn", "opponent-turn", "finished"):
+                legacy.append(self.collection("matches").document(doc_id))
+            elif len(entry) == 7 or not entry[7]:
+                rows.setdefault(group, []).append((date, identity, game_id, version, tournament))
 
         def legacy_rows(keys):
             refs = [self.collection("matches").document(k[-1]) for k in keys]
@@ -1729,7 +1736,7 @@ class QueryStore:
                 if data is None or user_id not in user_entity_index.owners(index, data):
                     continue
                 match = ADAPTERS["matches"].validate_json(data["json"])
-                if match.effective_match_kind != "multiplayer" and match.owner_user_id != user_id:
+                if match.club_id or (match.effective_match_kind != "multiplayer" and match.owner_user_id != user_id):
                     continue
                 group = user_entity_index.match_row(match, user_id)
                 date = match.updated_at if group == "finished" else match.created_at

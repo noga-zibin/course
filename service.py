@@ -1932,6 +1932,9 @@ class GamePlatform:
     def link_browser_account(self, *, caller_id: str, user_id: str, password: str):
         """The app browser has already completed sign-in and issued a session."""
         with self._lock:
+            target = self._store.get_user(user_id)
+            if target and target.account_type != "regular":
+                raise NotFoundError("user not found")
             other = self.authenticate(user_id=user_id, password=password)
             if other.id == caller_id:
                 return other, None
@@ -4424,7 +4427,8 @@ class GamePlatform:
 
         def actionable(match: Match) -> bool:
             if (match.id not in unread or match.status != "ongoing" or match.effective_match_kind != "multiplayer"
-                    or match.matchmaking_paused or caller_id in match.hidden_for_user_ids):
+                    or match.matchmaking_paused or caller_id in match.hidden_for_user_ids
+                    or not self.can_access_club_match(match, caller_id)):
                 return False
             seat = match.seat_of(caller_id)
             deadline = match.turn_deadline
@@ -7518,7 +7522,7 @@ class GamePlatform:
         messages = []
         for user_id in dict.fromkeys(recipient_ids):
             user = self._store.get_user(user_id)
-            if user is None or actor_id in user.blocked_user_ids:
+            if user is None or actor_id in user.blocked_user_ids or (match.club_id and user.account_type != "club"):
                 continue
             locale = i18n.normalize_locale(user.locale) or i18n.DEFAULT_LOCALE
             name = actor_name

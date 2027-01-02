@@ -394,6 +394,25 @@ test('all pages download in turn priority and a never-opened match restores and 
   } finally {await downloaded(f.store); f.restore();}
 });
 
+test('regular offline restoration skips a pre-split club list entry and selected board', async () => {
+  const f = fixture({matches: {alice: []}});
+  f.network.onLine = false;
+  try {
+    const regular = match('mine'), legacy = {...match('legacy'), club_match: true};
+    await f.repo.mutate('alice', data => {
+      data.responses['/matches'] = [summary(legacy), summary(regular)];
+      data.responses['/matches/legacy'] = legacy;
+      data.responses['/games/game-legacy/versions/7'] = game(legacy.game_id);
+      data.selectedId = legacy.id;
+    });
+    await f.store.bootstrap(base, true);
+    assert.deepEqual(f.store.getSnapshot().myMatches.map(row => row.id), [regular.id]);
+    assert.equal(f.store.getSnapshot().selectedMatch, null);
+    await assert.rejects(f.store.actions.selectMatch(legacy.id), /Sign in to Clubs/);
+    assert.equal(f.store.getSnapshot().selectedMatch, null);
+  } finally { f.restore(); }
+});
+
 test('blocked saves use the retained board for review and opening', async () => {
   const f = fixture({matches: {alice: []}});
   f.network.onLine = false;

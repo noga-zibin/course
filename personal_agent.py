@@ -143,7 +143,8 @@ class Companion:
                             text=json.dumps(move, ensure_ascii=False, allow_nan=False))
         if kind == "remind" and target == board.get("id") and len(self.reminders) < 8:
             match = self.store.get_match(target)
-            if match.involves(self.owner) and match.status == "ongoing":
+            if (match and match.involves(self.owner) and match.status == "ongoing"
+                    and self.platform.can_access_club_match(match, self.owner)):
                 interval = args.get("interval", 0)
                 return dict(action, label=self.context.get("title"), minutes=minutes(args["minutes"], 1),
                             interval=minutes(interval, 60) if interval else 0)
@@ -221,7 +222,8 @@ class Companion:
             page = self.store.page("matches", filters=[("visible_to", "array_contains", self.owner)],
                                    limit=20, cursor=args.get("cursor"), scope=self.owner)
             items = [summary(self.platform, m) for m in page.items
-                     if m.effective_match_kind == "multiplayer" or m.owner_user_id == self.owner]
+                     if (m.effective_match_kind == "multiplayer" or m.owner_user_id == self.owner)
+                     and self.platform.can_access_club_match(m, self.owner)]
             self.matches.update(item["id"] for item in items)
             for item in items:
                 if game := self.catalog.games.get(item["game_id"]):
@@ -229,7 +231,8 @@ class Companion:
             return {"items": items, "cursor": page.next_cursor}
         if name == "board":
             match = self.store.get_match(identifier(args["id"]))
-            if not match or match.tournament_id or not self.platform._match_is_declarative(match):
+            if (not match or match.tournament_id or not self.platform.can_access_club_match(match, self.owner)
+                    or not self.platform._match_is_declarative(match)):
                 raise ValueError
             if match.effective_match_kind != "multiplayer" and match.owner_user_id == self.owner:
                 # Local hands can be hidden during a device handoff. Only use
@@ -321,7 +324,8 @@ def deliver_due(platform, ref, now):
             pending.append(item)
             continue
         match = store.get_match(item["match"])
-        if not match or not match.involves(owner) or match.status != "ongoing":
+        if (not match or not match.involves(owner) or match.status != "ongoing"
+                or not platform.can_access_club_match(match, owner)):
             continue
         notices.append(UserNotification(
             id=platform._new_notification_id(), event="personal_reminder", title="Match reminder",

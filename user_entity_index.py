@@ -117,6 +117,8 @@ def _value(kind, index, data, user_id):
         entry.extend([data["list_rows"][user_id], data["list_date"]])
         if "list_game_version" in data:
             entry.extend([data["list_game_version"], data["list_tournament"]])
+            if "list_club" in data:
+                entry.append(data["list_club"])
     return entry
 
 
@@ -136,7 +138,7 @@ def update(store, kind, doc_key, before, after):
         kind not in ("matches", "bug_reports") or not new_users or
         kind == "matches" and
         all(before.get(field) == after.get(field) for field in (
-            "status", "game_id", "list_rows", "list_date", "list_game_version", "list_tournament"
+            "status", "game_id", "list_rows", "list_date", "list_game_version", "list_tournament", "list_club"
         ))
     ):
         return

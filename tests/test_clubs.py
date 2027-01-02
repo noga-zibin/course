@@ -503,6 +503,76 @@ def scoped_api(query, **kwargs):
     return api
 
 
+def test_regular_portal_sync_removes_legacy_club_seats_even_with_a_matching_cache_version():
+    from dataclasses import replace
+
+    store = query_store("club_sync")
+    try:
+        api = Api(store=cast(Store, store))
+        owner, peer = api.new_user("Owner"), api.new_user("Peer")
+        game = api.new_game(owner=owner, allowed_player_counts=(2,))
+        regular = api.new_match(owner=owner, game_id=game, joiners=[peer])
+        legacy = api.new_match(owner=owner, game_id=game, joiners=[peer])
+        board = store.get_match(legacy)
+        assert board is not None
+        store.put_match(replace(board, club_id="game-night"))
+
+        path = "/messenger/match-changes"
+        delta = api.ok("GET", path, as_user=peer, params={"after": "0"})
+        assert [m["id"] for m in delta["items"]] == [regular]
+        assert delta["removed"] == [legacy]
+        for stamp in (None, board.updated_at.isoformat()):
+            diff = api.ok("POST", path, as_user=peer, json={"versions": {regular: None, legacy: stamp}})
+            assert [m["id"] for m in diff["items"]] == [regular]
+            assert diff["removed"] == [legacy]
+
+        # Check both live writes and the compact index stored before separation.
+        ref = store.ref("users", peer)
+        for previous in (False, True):
+            if previous:
+                user = store.raw_get(ref)
+                assert user is not None
+                entries = user["match_ids"]["entries"]
+                for key, entry in entries.items():
+                    entries[key] = entry[:7]
+                store.raw_put(ref, user)
+            row = api.ok("GET", "/v2/match-rows?limit=1", as_user=peer)["your-turn"]
+            assert [m["id"] for m in row["items"]] == [regular]
+            assert (row["total"], row["non_tournament_total"], row["next_cursor"]) == (1, 1, None)
+    finally:
+        store.close()
+
+
+def test_legacy_seat_does_not_offer_activity_or_turn_alerts_to_regular_accounts():
+    from dataclasses import replace
+
+    store = query_store("club_alerts")
+    try:
+        api = Api(store=cast(Store, store))
+        owner, peer = api.new_user("Owner"), api.new_user("Peer")
+        game = api.new_game(owner=owner, allowed_player_counts=(2,))
+        mid = api.new_match(owner=owner, game_id=game, joiners=[peer])
+        board = store.get_match(mid)
+        assert board is not None
+        api.ok("POST", "/messenger/presence", as_user=owner, json={"players": [], "match_id": mid})
+        path = f"/users/{owner}?activity=true"
+        assert api.ok("GET", path, as_user=peer)["current_match"]["id"] == mid
+        platform = api.platform
+        with platform._lock:
+            platform._notify_match_event("notify.turn", match=board, recipient_ids=[peer], tag_suffix="turn")
+        before = platform.get_user(peer)
+        assert platform.count_unread_turns(before) == 1
+        legacy = replace(board, club_id="game-night")
+        store.put_match(legacy)
+        assert api.ok("GET", path, as_user=peer)["current_match"] is None
+        assert platform.count_unread_turns(before) == 0
+        with platform._lock:
+            platform._notify_match_event("notify.turn", match=legacy, recipient_ids=[peer], tag_suffix="turn")
+        assert platform.get_user(peer).notifications == before.notifications
+    finally:
+        store.close()
+
+
 @pytest.mark.parametrize("query", [False, True])
 def test_club_email_is_a_separate_identity_and_challenge(query):
     from game_platform.config import AuthConfig, EmailAuthConfig
@@ -541,9 +611,9 @@ def test_club_email_is_a_separate_identity_and_challenge(query):
         assert [p["id"] for p in profiles] == [viewer]
     assert api.request("GET", ROOT, as_user=uid).status_code == 403
     assert api.request("POST", ROOT, as_user=uid, json={"name": "Private", "slug": "private"}).status_code == 403
-    assert api.request("POST", "/auth/link/browser", as_user=uid,
-                       json={"user_id": guest, "password": linked["password"]}).status_code == 404
     for password in (linked["password"], "incorrect"):
+        assert api.request("POST", "/auth/link/browser", as_user=uid,
+                           json={"user_id": guest, "password": password}).status_code == 404
         assert api.request("POST", f"/users/{uid}/merge", as_user=uid,
                            json={"into_user_id": guest, "into_password": password}).status_code == 404
 

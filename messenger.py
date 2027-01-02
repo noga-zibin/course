@@ -512,7 +512,7 @@ def player_activity(platform, caller_id, user_id):
         match_id = row.get("match_id")
         match = store.get_match(match_id) if match_id else None
         if (not match or match.status != "ongoing"
-                or (match.club_id and match.seat_of(viewer.id) is None)
+                or not platform.can_access_club_match(match, viewer.id)
                 or not set(match.active_human_user_ids).intersection((player.id, *player.replaced_user_ids))):
             return True, None, blocked
         game = store.get_game_version_without_code(match.game_id, match.game_version)
@@ -864,7 +864,9 @@ def install(app):
                     removed.append(mid)
                     continue
                 record = store._decode("matches", raw, ref, detail=False)
-                if record and record.updated_at != body.versions[mid]:
+                if not record or not platform.can_access_club_match(record, caller_id):
+                    removed.append(mid)
+                elif record.updated_at != body.versions[mid]:
                     items.append(_match_summary_out(platform, record))
         return {"items": items, "removed": removed}
 
@@ -882,7 +884,8 @@ def install(app):
         removed = []
         for mid, deleted in changes.items():
             record = None if deleted else store._get("matches", mid, detail=False)
-            if record and caller_id in {record.owner_user_id, *record.human_user_ids} and caller_id not in record.hidden_for_user_ids:
+            if (record and caller_id in {record.owner_user_id, *record.human_user_ids}
+                    and caller_id not in record.hidden_for_user_ids and platform.can_access_club_match(record, caller_id)):
                 matches.append(_match_summary_out(platform, record))
             else:
                 removed.append(mid)

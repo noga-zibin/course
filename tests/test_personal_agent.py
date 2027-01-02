@@ -148,6 +148,46 @@ def test_private_prompts_responses_and_confirmations_are_not_logged():
         assert _omit_request_bodies({"path": "/api" + path, "root_path": "/api"})
 
 
+def test_regular_companion_skips_legacy_club_boards_and_reminders():
+    from dataclasses import replace
+    from types import SimpleNamespace
+    from typing import cast
+
+    from game_platform.store import Store
+
+    store = query_store("companion_clubs")
+    try:
+        api = Api(store=cast(Store, store))
+        owner, peer = api.new_user("Owner"), api.new_user("Peer")
+        game = api.new_game(owner=owner, allowed_player_counts=(2,))
+        regular = api.new_match(owner=owner, game_id=game, joiners=[peer])
+        legacy = api.new_match(owner=owner, game_id=game, joiners=[peer])
+        board = store.get_match(legacy)
+        assert board is not None
+        store.put_match(replace(board, club_id="game-night"))
+        context = {"board": {"id": legacy}}
+        companion = agent.Companion(api.platform, owner, SimpleNamespace(games={}), None, context, {})
+        matches = companion.read("matches", {})
+        assert isinstance(matches, dict) and [m["id"] for m in matches["items"]] == [regular]
+        result = companion.read("board", {"id": regular})
+        assert isinstance(result, dict) and result["id"] == regular
+        with pytest.raises(ValueError):
+            companion.read("board", {"id": legacy})
+        with pytest.raises(ValueError):
+            companion.propose({"kind": "remind", "id": legacy, "minutes": 5})
+        ref = store.ref("personal_agents", owner)
+        row = {"owner": owner}
+        agent.schedule(row, [{"id": "wake", "match": legacy, "due": 10, "interval": 60}])
+        store.raw_put(ref, row)
+        with store.atomic():
+            agent.deliver_due(api.platform, ref, 10)
+        saved = store.raw_get(ref)
+        assert saved is not None and not saved["reminders"]
+        assert all(n.event != "personal_reminder" for n in api.platform.get_user(owner).notifications)
+    finally:
+        store.close()
+
+
 def test_recurring_reminder_catches_up_once_and_stays_private():
     store = query_store("reminders")
     try:
