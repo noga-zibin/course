@@ -301,6 +301,7 @@ function redrawDashboard(keepDetails) {
   const sections=keepDetails ? app.querySelectorAll('details[id]') : [];
   const focused=document.activeElement;
   app.innerHTML=dashboard();
+  if (keepDetails && focused?.name==='filter') $('[name=filter]')?.focus({preventScroll:true});
   for (const section of sections) {
     const current=document.getElementById(section.id);
     if (!current) continue;
@@ -327,6 +328,7 @@ function standingsTable() {
     rows.map((r,i)=>`<tr><td>${i+1}</td><td>${esc(r.name)}</td><td>${r.wins}</td><td>${r.draws}</td><td>${r.losses}</td><td>${r.elo??r.points}</td></tr>`).join('')+'</tbody></table>';
 }
 function rankings() {
+  if (gameFilter!=='all' && !Object.hasOwn(club.games,gameFilter)) gameFilter='all';
   const previous = history.length ? history[history.length-1].previous : club.latest;
   return `<div class="stack">${card('Club standings', select('Game','filter',{all:'All games',...games()},gameFilter) +
     '<div id="standings-table">'+standingsTable()+'</div>' +
@@ -440,11 +442,15 @@ function renderClub(data,sameMember,{quiet,keepPlayDraft}) {
   // Roles affect both the navigation and which members an admin can remove.
   // Leave keyboard focus alone when a background check finds the same roster.
   const rosterChanged=tab==='Members' && roster(previous)!==roster(data);
+  // Filtering only replaces the scores. Refresh the controls here when a
+  // storage update changes the game choices or the season history chain.
+  const standingsChanged=tab==='Standings' && (previous?.latest!==data.latest ||
+    JSON.stringify(previous?.games)!==JSON.stringify(data.games));
   const forms=sameMember && tab==='Manage' ? app.querySelectorAll('form[data-form]') : [];
   // A quiet read can be the first successful read after a save or an outage.
   const manageChanged=tab==='Manage' && (!canManage(data.role) || previous?.notice!==data.notice ||
     JSON.stringify(previous?.profile)!==JSON.stringify(data.profile) || [...forms].some(form=>manageSaves.has(form)));
-  if (!preserve || !sameMember || rosterChanged || manageChanged || !app.querySelector('nav')) {
+  if (!preserve || !sameMember || rosterChanged || standingsChanged || manageChanged || !app.querySelector('nav')) {
     // Refresh and Clear notes only affect published notes. Read the draft after
     // the request so typing while a previous note was posting survives too.
     const draft=sameMember ? $('[data-form=chat] input') : null;

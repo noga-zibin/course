@@ -214,6 +214,45 @@ test('Members polling keeps focus on activity changes but updates roles and cont
   assert.doesNotMatch(html, /data-action="remove"/);
 });
 
+test('Standings keeps the focused filter in sync with refreshed seasons and game choices', async () => {
+  const {context, app, data, nodes, listeners} = await playPage();
+  const row={name:'Me',wins:1,draws:0,losses:0,points:3};
+  data.rankings={all:[row],a:[{...row,elo:1212}],b:[]};
+  data.latest='first';
+  app.querySelectorAll=()=>[];
+  let html;
+  Object.defineProperty(app,'innerHTML',{
+    get() { return html; },
+    set(value) {
+      html=value;
+      context.document.activeElement=null;
+      nodes['[name=filter]']={name:'filter',closest:()=>null,focus() { context.document.activeElement=this; }};
+      nodes['#standings-table']={};
+    },
+  });
+  vm.runInContext("tab='Standings'",context);
+  await context.refresh();
+  assert.match(app.innerHTML,/data-action="history" data-id="first"/);
+  nodes['[name=filter]'].focus();
+  data.latest='second';
+  listeners.storage({key:'game-platform.accounts.v1'});
+  await new Promise(resolve=>setImmediate(resolve));
+  const filter=nodes['[name=filter]'];
+  assert.equal(context.document.activeElement,filter);
+  filter.value='a';
+  listeners.change({target:filter});
+  assert.match(nodes['#standings-table'].innerHTML,/<td>1212<\/td>/);
+  assert.match(app.innerHTML,/data-action="history" data-id="second"/);
+
+  delete data.games.a;
+  delete data.rankings.a;
+  await context.refresh({quiet:true});
+  assert.doesNotMatch(app.innerHTML,/<option value="a"/);
+  assert.match(app.innerHTML,/<option value="all" selected>All games<\/option>/);
+  assert.match(app.innerHTML,/<th>Pts<\/th>.*<td>3<\/td>/);
+  assert.equal(context.document.activeElement,nodes['[name=filter]']);
+});
+
 test('a late Members poll failure leaves a newly opened Manage form intact', async () => {
   const {context, app, data, listeners} = await playPage();
   data.role=data.members.me.role='admin';
