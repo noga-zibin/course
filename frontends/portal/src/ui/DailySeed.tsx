@@ -127,7 +127,7 @@ export function DailySeedCard({covers, playRef}: {covers: CatalogCovers} & Chall
     return today.status === 'started' ? start() : prepare(today.date);
   };
   // The mission shortcut and the card share one attempt and the same preparation dialog.
-  React.useImperativeHandle(playRef, () => today ? play : null);
+  React.useImperativeHandle(today ? playRef : null, () => play);
 
   if (!p.account) {
     return <Card testID="daily-seed-card" style={{padding: 14, gap: 8}}>
