@@ -320,12 +320,16 @@ function events() {
     ${card('Scoring',hint('Win 3 points, draw 1, loss 0. Ties use wins, then starting seed. Seeding follows club Elo, then sign-up order. A knockout draw is replayed with seats reversed. A second draw advances the higher seed. Leagues group players by rating.'))}
     </div>`;
 }
-function rankings() {
+function standingsTable() {
   const rows = club.rankings[gameFilter] || [];
+  if (!rows.length) return hint('Complete a club match to appear here.');
+  return '<table><thead><tr><th>#</th><th>Member</th><th>W</th><th>D</th><th>L</th><th>'+(gameFilter==='all'?'Pts':'Elo')+'</th></tr></thead><tbody>'+
+    rows.map((r,i)=>`<tr><td>${i+1}</td><td>${esc(r.name)}</td><td>${r.wins}</td><td>${r.draws}</td><td>${r.losses}</td><td>${r.elo??r.points}</td></tr>`).join('')+'</tbody></table>';
+}
+function rankings() {
   const previous = history.length ? history[history.length-1].previous : club.latest;
   return `<div class="stack">${card('Club standings', select('Game','filter',{all:'All games',...games()},gameFilter) +
-    (rows.length ? '<table><thead><tr><th>#</th><th>Member</th><th>W</th><th>D</th><th>L</th><th>'+(gameFilter==='all'?'Pts':'Elo')+'</th></tr></thead><tbody>'+
-      rows.map((r,i)=>`<tr><td>${i+1}</td><td>${esc(r.name)}</td><td>${r.wins}</td><td>${r.draws}</td><td>${r.losses}</td><td>${r.elo??r.points}</td></tr>`).join('')+'</tbody></table>' : hint('Complete a club match to appear here.')) +
+    '<div id="standings-table">'+standingsTable()+'</div>' +
     hint('All games use 3 points for a win and 1 for a draw. Elo changes only for two-player results.'))}
     <h2>Season history & trophies</h2>${history.map(e=>competition(e,true)).join('')}
     ${previous ? btn(history.length?'Earlier season':'Show latest season','history',previous,'quiet') : hint('No earlier seasons.')}</div>`;
@@ -662,7 +666,10 @@ document.addEventListener('input',event=>{
 });
 document.addEventListener('change',event=>{
   const el=event.target;
-  if (el.name==='filter') {gameFilter=el.value; app.innerHTML=dashboard();}
+  if (el.name==='filter') {
+    gameFilter=el.value;
+    $('#standings-table').innerHTML=standingsTable();
+  }
   if (el.name==='format') $('[name=divisions]').parentElement.hidden=el.value!=='league';
   if (el.closest('[data-form=offer]')) {
     const f=el.form, size=f.elements.namedItem('size');

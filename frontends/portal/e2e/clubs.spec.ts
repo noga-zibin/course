@@ -465,6 +465,38 @@ test('refreshing Events keeps collapsed divisions and summary focus while updati
   await page.screenshot({path:info.outputPath('club-cup-after-focus.png')});
 });
 
+test('filtering standings keeps keyboard focus and expanded season rounds',async({page,request})=>{
+  const {player,game,slug,read}=await createClubWithPlayer(request);
+  const data=await read(player);
+  const row={name:'Club player',wins:1,draws:0,losses:0,points:3};
+  const endpoint='/api/clubs/'+slug;
+  await page.route('**'+endpoint,route=>route.fulfill({json:{
+    ...data,latest:'cup',rankings:{all:[row],[game]:[{...row,elo:1212}]},
+  }}));
+  const players=Object.keys(data.members);
+  const pair={players,result:'win',winner:data.member};
+  await page.route('**'+endpoint+'/season/cup',route=>route.fulfill({json:{
+    id:'cup',name:'Cup',status:'completed',ended:1700000000,game:data.games[game],
+    format:'knockout',clock:0,entrants:players,groups:[{
+      round:2,pairs:[pair],history:[{round:1,pairs:[pair]}],champion:data.member,
+    }],
+  }}));
+  await loginAs(page,player);
+  await page.goto('/clubs/'+slug);
+  await page.getByRole('button',{name:'Standings',exact:true}).click();
+  await page.getByRole('button',{name:'Show latest season'}).click();
+  await page.getByText('Round 1',{exact:true}).click();
+  const filter=page.getByRole('combobox',{name:'Game',exact:true});
+  await filter.focus();
+  for(const [value,heading,score] of [[game,'Elo','1212'],['all','Pts','3']]){
+    await filter.selectOption(value);
+    await expect(filter).toBeFocused();
+    await expect(page.locator('th').last()).toHaveText(heading);
+    await expect(page.locator('td').last()).toHaveText(score);
+    await expect(page.locator('details details[open] .line')).toBeVisible();
+  }
+});
+
 test('a member can find the selected competition and open their long-clock game after an early start',async({page,request},info)=>{
   const {owner,player,game,slug,post,read}=await createClubWithPlayer(request);
   const start=Math.floor(Date.now()/1000)+86400;
