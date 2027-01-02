@@ -7541,7 +7541,7 @@ class GamePlatform:
                 title=game_name,
                 body=i18n.translate(body_key, locale, game=game_name, name=name),
                 url=target_url, created_at=self._clock(),
-                match_id=match.id,
+                match_id=match.id, club_match=bool(match.club_id),
             )
             self._store.put_user(replace(
                 user, notifications=(entry, *user.notifications)[:USER_NOTIFICATION_LIMIT],
@@ -7649,6 +7649,18 @@ class GamePlatform:
                 continue
             seen.add(group)
             unread.append((index, item))
+        if caller.account_type == "regular":
+            # A pre-split alert may outlive the seat, even after transfer.
+            # Resolve only old entries, before computing counts and cursors.
+            legacy = {item.match_id for _, item in unread if item.match_id and item.club_match is None}
+            hidden = set()
+            if legacy:
+                lookup = getattr(self._store, "club_match_ids", None)
+                if lookup:
+                    hidden = lookup(legacy)
+                else:
+                    hidden = {mid for mid in legacy if (match := self._store.get_match(mid)) and match.club_id}
+            unread = [(index, item) for index, item in unread if not item.club_match and item.match_id not in hidden]
         available = [item for index, item in unread if index >= start]
         page = available[:limit]
         return {

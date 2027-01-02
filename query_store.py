@@ -1575,6 +1575,19 @@ class QueryStore:
     def get_match(self, match_id: str) -> Match | None:
         return self._get("matches", match_id)
 
+    def club_match_ids(self, ids: set[str]) -> set[str]:
+        """Resolve a bounded inbox in one batch without expanding saved games."""
+        refs = {mid: self.ref("matches", mid) for mid in ids}
+        headers = self._prefetch_refs(refs.values())
+        result = set()
+        for mid, ref in refs.items():
+            data = headers.get(("doc", ref.path))
+            if not data or data.get("tombstone"):
+                continue
+            if data.get("list_club") or ("list_club" not in data and json.loads(data["json"]).get("club_id")):
+                result.add(mid)
+        return result
+
     def _community_match_ref(self, game_id, player_count):
         return self.ref("matchmaking", json.dumps(["community", game_id, player_count]))
 

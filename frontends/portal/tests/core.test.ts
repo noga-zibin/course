@@ -78,6 +78,37 @@ test('fresh action posts once using the original key and captured account header
   await syncAccount(api, repository, account, { paginated: true, guard() {}, matchId:match.id, freshRequestId: 'original-intent-key' });
   assert.deepEqual(calls, ['POST /matches/m/moves']); assert.deepEqual((await repository.read('alice')).queues, {});
 });
+test('regular recovery skips pre-split club moves without blocking regular or Clubs sync', async () => {
+  const {repository, storage} = await fixture();
+  const club = {...match, id: 'club', club_match: true};
+  await repository.mutate(account.id, data => {
+    data.responses['/matches/club'] = club;
+    data.queues.club = [{...data.queues.m[0], requestId: 'club-intent'}];
+  });
+  const calls: string[] = [];
+  const api = apiWith((method, path) => {
+    calls.push(`${method} ${path}`);
+    const board = path.startsWith('/matches/club') ? club : match;
+    return method === 'GET' ? board : {...board, move_count: 1};
+  });
+  const options = {paginated: true, guard() {}};
+  await syncAccount(api, repository, account, options);
+  assert.deepEqual(calls, ['GET /matches/m', 'POST /matches/m/moves']);
+  const saved = await repository.read(account.id);
+  assert.deepEqual(Object.keys(saved.queues), ['club']);
+  assert.equal(saved.queues.club[0].requestId, 'club-intent');
+  calls.length = 0;
+  const clubs = new AccountRepository('https://buildplay.fun/clubs', storage);
+  const member = {...account, id: 'member', account_type: 'club'};
+  await clubs.mutate(member.id, data => {
+    data.responses['/matches/club'] = club;
+    data.queues.club = [{...saved.queues.club[0], requestId: 'member-intent'}];
+  });
+  await syncAccount(api, clubs, member, options);
+  assert.deepEqual(calls, ['GET /matches/club', 'POST /matches/club/moves']);
+  assert.deepEqual((await clubs.read(member.id)).queues, {});
+  assert.deepEqual((await repository.read(account.id)).queues, saved.queues);
+});
 test('lost acknowledgement survives restart, history reconciles it without duplicate POST', async () => {
   const { storage, repository } = await fixture(); let posts = 0;
   const failing = apiWith(method => { assert.equal(method, 'POST'); posts++; throw new TypeError('response lost after acceptance'); });

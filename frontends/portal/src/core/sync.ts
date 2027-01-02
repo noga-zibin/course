@@ -4,6 +4,7 @@ import { isAccountUser } from './player-label';
 import type { Account, AccountData, Conflict, Match } from './types';
 import {syncSinglePlayerMatches} from './single-player-sync';
 import {syncMatchCreations} from './match-creation-sync';
+import {legacyClubSave} from './match-cache';
 
 export interface SyncOptions {
   paginated: boolean;
@@ -29,6 +30,7 @@ export async function syncAccount(api: PortalApi, repository: AccountRepository,
   return repository.lockMatchSync(account.id, 'move', async () => {
     let data = await repository.read(account.id);
     for (const id of options.matchId ? [options.matchId] : Object.keys(data.queues)) {
+      if (legacyClubSave(data, id, account)) continue;
       const path = `/matches/${encodeURIComponent(id)}`;
       while (!data.conflicts[id] && data.queues[id]?.length) {
         options.guard();

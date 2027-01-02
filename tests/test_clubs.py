@@ -574,6 +574,48 @@ def test_legacy_seat_does_not_offer_activity_or_turn_alerts_to_regular_accounts(
 
 
 @pytest.mark.parametrize("query", [False, True])
+def test_regular_inbox_skips_pre_split_club_alerts_before_paging(query):
+    from dataclasses import replace
+
+    from game_platform.models import UserNotification
+
+    api = scoped_api(query)
+    platform = api.platform
+    store = platform._store
+    owner, peer = api.new_user("Owner"), api.new_user("Peer")
+    game = api.new_game(owner=owner, allowed_player_counts=(2,))
+    regular, legacy, latest = [api.new_match(owner=owner, game_id=game, joiners=[peer]) for _ in range(3)]
+    with platform._lock:
+        board = store.get_match(legacy)
+        assert board and board.invite_code
+        store.put_match(replace(board, club_id="game-night"))
+        # Old inbox records had no scope flag. Some only had the invitation URL.
+        alert = UserNotification(id="legacy", event="turn", title="Game", body="Your turn",
+                                 created_at=platform.now(), url="/match/" + board.invite_code,
+                                 match_id=None if query else legacy)
+        store.put_user(replace(platform.get_user(peer), notifications=(
+            replace(alert, id="latest", match_id=latest, url="/portal#match=" + latest),
+            alert,
+            replace(alert, id="regular", match_id=regular, url="/portal#match=" + regular),
+        )))
+    if query:
+        db = cast(Any, store)
+        ref = db.ref("matches", legacy)
+        header = db.raw_get(ref)
+        header.pop("list_club")
+        db.raw_put(ref, header)
+
+    path = "/users/me/notifications"
+    first = api.ok("GET", path, as_user=peer, params={"limit": "1"})
+    assert first["unread_count"] == 2
+    assert [item["match_id"] for item in first["items"]] == [latest]
+    assert first["next_cursor"]
+    second = api.ok("GET", path, as_user=peer, params={"limit": "1", "cursor": first["next_cursor"]})
+    assert [item["match_id"] for item in second["items"]] == [regular]
+    assert second["next_cursor"] is None and second["unread_count"] == 2
+
+
+@pytest.mark.parametrize("query", [False, True])
 def test_club_email_is_a_separate_identity_and_challenge(query):
     from game_platform.config import AuthConfig, EmailAuthConfig
     from game_platform.tests.test_auth import RecordingSender

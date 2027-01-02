@@ -35,7 +35,7 @@ import { syncAccount } from './sync';
 import {RetryableSyncCompatibilityError} from './sync-compatibility';
 import {DELETED_MATCH, deletedMatch, hiddenMatchIds, hydrateSinglePlayer, localRevision, needsCloudSave, removedSavedMatch, savedMatchBranch, singlePlayerKind} from './single-player';
 import {chatReceipt,handsTurnToOpponent, pendingNotifications} from './notifications';
-import {cachedMatchIds, cachedMatchId, newerMatch, reconcileMatchCache, removeCachedMatches, retireSavedMatch} from './match-cache';
+import {cachedMatchIds, cachedMatchId, legacyClubSave, newerMatch, reconcileMatchCache, removeCachedMatches, retireSavedMatch} from './match-cache';
 import * as storage from '../platform/storage';
 import { backUpLogin, forgetLogin } from '../platform/browser-session';
 import { loadAccounts, saveAccounts, loadSavedLogin, saveCurrentAccount } from '../platform/credentials';
@@ -444,6 +444,10 @@ export class PortalStore {
       else if (path.startsWith('/users?ids=') && Array.isArray(value)) for (const profile of value) if (profile?.id) profiles[profile.id] = profile;
     }
     let pending = (data.chatDrafts ?? []).filter(row => !row.error).length;
+    const conflicts = {...Object.fromEntries(this.unknownOnlineMoves), ...data.conflicts};
+    for (const id of Object.keys(conflicts)) {
+      if (legacyClubSave(data, id, this.state.account)) delete conflicts[id];
+    }
     const blockedByMatch = new Map<string, number>();
     const countMatchSaves = (id: string, count: number) => {
       pending += count;
@@ -451,7 +455,9 @@ export class PortalStore {
         blockedByMatch.set(id, (blockedByMatch.get(id) ?? 0) + count);
       }
     };
-    for (const [id, queue] of Object.entries(data.queues)) countMatchSaves(id, queue.length);
+    for (const [id, queue] of Object.entries(data.queues)) {
+      if (!legacyClubSave(data, id, this.state.account)) countMatchSaves(id, queue.length);
+    }
     for (const match of Object.values(data.local)) if (needsCloudSave(match)) countMatchSaves(match.id, 1);
     for (const id of Object.keys(data.creations || {})) countMatchSaves(id, 1);
     const blockedMatchSaves: BlockedMatchSave[] = Array.from(blockedByMatch, ([id, count]) => {
@@ -468,7 +474,7 @@ export class PortalStore {
     const blockedSaves = blockedMatchSaves.reduce((total, save) => total + save.count, 0);
     this.patch({chatDrafts:data.chatDrafts??[],matchGames:this.downloadedGameNames(),profiles:{...profiles,...this.state.profiles},
       ...(this.state.storageError===this.turnSaveError&&!this.repository.deviceTurns(this.identity())?.hasPending?{storageError:null}:{}),
-      ...(ownProfile && !this.state.profile && !this.state.deletionUpdating ? this.loginProfile(ownProfile, 'cache') : {}), ...(retired ? {history:null,replayIndex:null} : {}), localMatches: Object.values(data.local).map(match => this.decorate(match) as LocalMatch), conflicts: {...Object.fromEntries(this.unknownOnlineMoves),...data.conflicts}, pending, blockedSaves, blockedMatchSaves, ...(!pending ? {saveSyncIssue: null} : {}), selectedMatch: this.decorate(next), myMatches: equal(myMatches,this.state.myMatches) ? this.state.myMatches : myMatches });
+      ...(ownProfile && !this.state.profile && !this.state.deletionUpdating ? this.loginProfile(ownProfile, 'cache') : {}), ...(retired ? {history:null,replayIndex:null} : {}), localMatches: Object.values(data.local).map(match => this.decorate(match) as LocalMatch), conflicts, pending, blockedSaves, blockedMatchSaves, ...(!pending ? {saveSyncIssue: null} : {}), selectedMatch: this.decorate(next), myMatches: equal(myMatches,this.state.myMatches) ? this.state.myMatches : myMatches });
   }
   private mergeVolatile(data: AccountData) {
     const pending=this.volatileResponses.get(this.identity());if(!pending)return;
@@ -2652,6 +2658,7 @@ export class PortalStore {
     guard();
     // Open the retained board first. A missing cloud match must not cause
     // navigation to retire its pending device actions before review.
+    if (legacyClubSave(data, id, account)) return;
     return retainedBlockedSaveBoard(data, id);
   }
   private async retryBlockedSave(id: string, reviewedReason: string) {
@@ -2660,7 +2667,7 @@ export class PortalStore {
     await this.repository.mutate(account.id, data => {
       guard();
       const conflict = data.conflicts[id];
-      if (!conflict || conflict.message !== reviewedReason || conflict.remote) return;
+      if (!conflict || conflict.message !== reviewedReason || conflict.remote || legacyClubSave(data, id, account)) return;
       // Reopen the queue without changing its snapshot, revision, or request
       // ID. The normal sync path checks the server before accepting the save.
       delete data.conflicts[id];

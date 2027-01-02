@@ -413,6 +413,32 @@ test('regular offline restoration skips a pre-split club list entry and selected
   } finally { f.restore(); }
 });
 
+test('regular save review omits pre-split club moves and preserves their original queues', async () => {
+  const f = fixture({matches: {alice: []}});
+  f.network.onLine = false;
+  try {
+    await f.repo.mutate('alice', data => {
+      for (const id of ['pending', 'blocked', 'remote', 'regular']) {
+        const board = {...match(id), club_match: id !== 'regular'};
+        if (id !== 'remote') data.responses['/matches/' + id] = board;
+        data.queues[id] = [{requestId: id, body: {move: {cell: 2}, expected_move_count: 0},
+          baseState: board.state, baseTurn: [0]}];
+        if (id !== 'pending') data.conflicts[id] = {message: 'Review move', remote: id === 'remote' ? board : null};
+      }
+    });
+    await f.store.bootstrap(base, true);
+    const state = f.store.getSnapshot();
+    assert.equal(state.pending, 1);
+    assert.equal(state.blockedSaves, 1);
+    assert.deepEqual(state.blockedMatchSaves.map(save => save.id), ['regular']);
+    assert.deepEqual(Object.keys(state.conflicts), ['regular']);
+    assert.equal(await f.store.actions.blockedSaveBoard('blocked'), undefined);
+    assert.equal(await f.store.actions.blockedSaveBoard('remote'), undefined);
+    assert.equal((await f.store.actions.blockedSaveBoard('regular'))?.id, 'regular');
+    assert.equal(Object.keys((await f.repo.read('alice')).queues).length, 4);
+  } finally { f.restore(); }
+});
+
 test('blocked saves use the retained board for review and opening', async () => {
   const f = fixture({matches: {alice: []}});
   f.network.onLine = false;

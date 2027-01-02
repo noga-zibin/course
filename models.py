@@ -262,6 +262,8 @@ class UserNotification:
     read_at: dt.datetime | None = None
     # Optional for compatibility with entries stored before match grouping.
     match_id: str | None = None
+    # Internal only. Older inbox entries need their match scope resolved.
+    club_match: bool | None = None
     # Feedback reminders distinguish Clear all from reading a report update.
     cleared: bool = False
     tournament_starts_at: dt.datetime | None = None

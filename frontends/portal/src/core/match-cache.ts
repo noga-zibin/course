@@ -1,5 +1,13 @@
-import type {AccountData, Match} from './types';
+import type {Account, AccountData, Match} from './types';
 import {DELETED_MATCH, needsCloudSave, REMOVED_SAVED_MATCH} from './single-player';
+
+// Pre-split moves belong to the old seat. Preserve them on disk without
+// replaying them or offering conflict recovery under a regular login.
+export function legacyClubSave(data: AccountData, id: string, account: Account | null): boolean {
+  return account?.account_type !== 'club' && !!(
+    data.responses[`/matches/${encodeURIComponent(id)}`]?.club_match || data.conflicts[id]?.remote?.club_match
+  );
+}
 
 // Summaries and downloaded boards can arrive independently. Joining a seat
 // or timing out changes updated_at without advancing the move count.

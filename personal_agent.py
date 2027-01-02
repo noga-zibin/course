@@ -330,7 +330,7 @@ def deliver_due(platform, ref, now):
         notices.append(UserNotification(
             id=platform._new_notification_id(), event="personal_reminder", title="Match reminder",
             body="Ready to check your match?", url="/portal#match=" + match.id, match_id=match.id,
-            created_at=platform._clock()))
+            club_match=bool(match.club_id), created_at=platform._clock()))
         if item["interval"]:
             step = item["interval"] * 60
             pending.append(dict(item, due=item["due"] + (int((now - item["due"]) // step) + 1) * step))
