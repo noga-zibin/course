@@ -417,11 +417,17 @@ def test_owner_invitation_preview_claim_revoke_and_activity():
     link = urlparse(inbox.url)
     assert link.path == "/clubs/game-night" and not link.query
     key = {"key": parse_qs(link.fragment)["claim"][0]}
+    games = admin + "/game-night/games"
+    extra = dict(game=api.new_game(owner=bob, allowed_player_counts=(2,)), rules="New format", notice="Try both")
+    assert api.client.post(games, json=extra).status_code == 401
+    assert api.ok("POST", games, json=extra) == {"id": "game-night"}
+    assert api.request("POST", games, json=dict(extra, game=game, notice="Overwrite")).status_code == 409
     assert api.client.get(link.path).is_success
     for _ in range(2):
         preview = api.ok("POST", PATH + "/preview", json=key)
         assert "ava@example.com" not in str(preview) and "secret" not in str(preview)
-        assert preview["games"][0]["rules"] == "Two players"
+        assert [g["rules"] for g in preview["games"]] == ["Two players", "New format"]
+        assert preview["notice"] == "Try both"
     assert api.ok("GET", admin + "/game-night")["members"] == 0
     auth = api.ok("POST", PATH + "/claim", json=key)
     assert auth["is_verified"] and auth["email"] == inbox.to
@@ -429,7 +435,9 @@ def test_owner_invitation_preview_claim_revoke_and_activity():
     assert api.request("POST", PATH + "/preview", json=key).status_code == 404
     api.passwords_by_user_id[auth["user_id"]] = auth["password"]
     owner = read(api, auth["user_id"])
-    assert owner["role"] == "owner" and owner["notice"] == "Try it"
+    assert owner["role"] == "owner" and owner["notice"] == "Try both"
+    assert set(owner["games"]) == {game, extra["game"]}
+    assert api.request("POST", games, json=dict(extra, game=api.new_game(owner=bob))).status_code == 409
     assert owner["invite"] != key["key"]
     post(api, bob, "join", invite=owner["invite"])
     info = api.ok("GET", admin + "/game-night")
@@ -443,4 +451,5 @@ def test_owner_invitation_preview_claim_revoke_and_activity():
     fresh = {"key": parse_qs(urlparse(inbox.url).fragment)["claim"][0]}
     assert api.request("POST", ROOT + "/game-day/claim", json=key).status_code == 404
     api.ok("POST", admin + "/game-day/revoke")
+    assert api.request("POST", admin + "/game-day/games", json=extra).status_code == 409
     assert api.request("POST", ROOT + "/game-day/claim", json=fresh).status_code == 404

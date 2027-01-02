@@ -19,6 +19,10 @@ class Game(clubs.Fields):
     rules: str = Field(min_length=1, max_length=500)
 
 
+class AddGame(Game):
+    notice: str | None = Field(default=None, max_length=500)
+
+
 class Prepare(clubs.Create):
     email: str = Field(max_length=254, pattern=r"^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$")
     organizer: str = Field(min_length=1, max_length=24)
@@ -144,6 +148,22 @@ def make_router(platform_dep, admin_dep, site_origin):
     @router.get("/admin/club-invitations/{slug}", dependencies=[Depends(admin_dep)])
     def activity(slug: str, platform=Depends(platform_dep)):
         return clubs.atomic(platform, lambda: report(platform, slug))
+
+    @router.post("/admin/club-invitations/{slug}/games", dependencies=[Depends(admin_dep)])
+    def add_game(slug: str, body: AddGame, platform=Depends(platform_dep)):
+        """Extend a prepared club without replacing its invitation or signing in as the owner."""
+        def operation():
+            club = clubs.lookup(platform._store, slug)
+            require(club.get("reservation") and not club["members"], "No outstanding invitation.")
+            previous = len(club["games"])
+            clubs.manage_game(platform, club, clubs.Action(action="game", game=body.game, rules=body.rules))
+            require(len(club["games"]) > previous, "Game already included.")
+            if body.notice is not None:
+                club["notice"] = body.notice
+            clubs.track(club, "game_added", int(platform.now().timestamp()))
+            clubs.save(platform._store, club)
+            return {"id": slug}
+        return clubs.atomic(platform, operation)
 
     @router.post("/admin/club-invitations/{slug}/revoke", dependencies=[Depends(admin_dep)])
     def revoke(slug: str, platform=Depends(platform_dep)):
