@@ -2919,9 +2919,14 @@ export class PortalStore {
           : matchSection(match, this.turnIdentity()) === 'your-turn'
             || kind === 'computer' && matchSection(match, this.identity()) === 'your-turn');
     };
-    const match = await this.resumeMissionMatch(playable, mission === 'games' ? 'all' : 'loaded');
+    const search = mission === 'games' ? 'all' : mission === 'people_finish' ? 'multiplayer' : 'loaded';
+    const match = await this.resumeMissionMatch(playable, search);
     guard();
-    if (match || mission === 'people_finish') return match;
+    if (match) return match;
+    if (mission === 'people_finish') {
+      if (this.localOnly || !this.state.network || !this.state.account) return;
+      return this.startMissionMultiplayer(excluded, false);
+    }
     return this.startMissionPractice(mission, excluded);
   }
 
@@ -3010,6 +3015,11 @@ export class PortalStore {
       if (resumed) return resumed;
     }
 
+    return this.startMissionMultiplayer(excluded, invite, record.played_games);
+  }
+
+  private async startMissionMultiplayer(excluded: Set<string>, invite: boolean, played: AchievementRecord['played_games'] = []) {
+    const guard = this.capture();
     const players = (game: Game) => game.deleted || game.published === false || game.renderer_type === 'html' ||
       (game.supported_match_kinds && !game.supported_match_kinds.includes('multiplayer'))
       ? Infinity : Math.min(...game.allowed_player_counts.filter(count => count >= 2));
@@ -3026,7 +3036,7 @@ export class PortalStore {
       if (match.move_count > 0) counts.set(match.game_id, (counts.get(match.game_id) ?? 0) + 1);
     }
     const preferred = [
-      ...[...record.played_games].sort((a,b) => b.matches - a.matches).map(row => row.game_id),
+      ...[...played].sort((a,b) => b.matches - a.matches).map(row => row.game_id),
       ...[...counts.keys()].sort((a,b) => counts.get(b)! - counts.get(a)!),
     ];
     // Carousel summaries can outlive a withdrawal or a change in supported seats.
@@ -3073,26 +3083,34 @@ export class PortalStore {
     if (!this.localOnly && isOnline()) {
       await this.refreshCarousel('recentGames').catch(() => {});
       guard();
-      const visited = new Set<string>();
-      for (;;) {
-        const recent = unique(this.state.recentGames).filter(game =>
-          !excluded.has(game.id) && Number.isFinite(computerSeats(game)));
-        while (recent.length) {
-          const [candidate] = recent.splice(Math.floor(Math.random() * recent.length), 1);
-          excluded.add(candidate.id);
-          const game = await this.latestGame(candidate.id).catch(error => {
-            if (!(error instanceof ApiError && (error.status === 404 || error.status === 403))) throw error;
-          });
+      // A new player may have no history, or have already played every recent title today.
+      for (const kind of ['recentGames', 'popularGames'] as const) {
+        if (kind === 'popularGames') {
+          if (mission !== 'games') break;
+          if (!this.state.popularGames.length) await this.loadCarousel(kind);
           guard();
-          if (!game) continue;
-          const computers = computerSeats(game);
-          if (Number.isFinite(computers)) return this.startPractice(game.id, {...options, computers}, game);
         }
-        const cursor = this.state.cursors.recentGames;
-        if (mission !== 'games' || !cursor || visited.has(cursor)) break;
-        visited.add(cursor);
-        await this.loadCarousel('recentGames', true);
-        guard();
+        const visited = new Set<string>();
+        for (;;) {
+          const candidates = unique(this.state[kind]).filter(game =>
+            !excluded.has(game.id) && Number.isFinite(computerSeats(game)));
+          while (candidates.length) {
+            const [candidate] = candidates.splice(Math.floor(Math.random() * candidates.length), 1);
+            excluded.add(candidate.id);
+            const game = await this.latestGame(candidate.id).catch(error => {
+              if (!(error instanceof ApiError && (error.status === 404 || error.status === 403))) throw error;
+            });
+            guard();
+            if (!game) continue;
+            const computers = computerSeats(game);
+            if (Number.isFinite(computers)) return this.startPractice(game.id, {...options, computers}, game);
+          }
+          const cursor = this.state.cursors[kind];
+          if (mission !== 'games' || !cursor || visited.has(cursor)) break;
+          visited.add(cursor);
+          await this.loadCarousel(kind, true);
+          guard();
+        }
       }
     }
     if (mission !== 'games') return this.startPractice(bundled.id, options);

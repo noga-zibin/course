@@ -49,7 +49,10 @@ function useAnswer<T>(path: string | null, refreshInForeground = false, pendingF
 }
 
 /** Shows mission progress and streak controls inline. */
-export function DailyMissions({onBalanceChanged}: {onBalanceChanged: (balance: number) => void}) {
+export function DailyMissions({onBalanceChanged, challengePlay}: {
+  onBalanceChanged: (balance: number) => void;
+  challengePlay?: React.RefObject<(() => void | Promise<void>) | null>;
+}) {
   const {p, run, navigate, showSelectedMatch} = useApp();
   const pendingFinishes = p.localMatches?.filter(match =>
     match.match_kind === 'computer' && match.status === 'over' && match.cloud_pending).length ?? 0;
@@ -63,10 +66,8 @@ export function DailyMissions({onBalanceChanged}: {onBalanceChanged: (balance: n
   }
   const social = daily.weekly_social;
   const finished = daily.missions.filter(mission => mission.done).length;
-  const unfinished = daily.missions.filter(mission => !mission.done);
-  const quickMission = unfinished.find(mission => mission.id !== 'people_finish') ?? unfinished[0];
-  const playMission = () => {
-    const mission = quickMission?.id;
+  const playMission = (mission: string) => {
+    if (mission === 'challenge_finish') return challengePlay?.current ? perform(challengePlay.current) : navigate('daily-seed');
     if (mission === 'moves' || mission === 'games' || mission === 'computer_finish' || mission === 'people_finish') {
       return perform(() => run(async () => {
         const match = await p.actions.playDailyMission(mission, daily.played_game_ids);
@@ -74,7 +75,7 @@ export function DailyMissions({onBalanceChanged}: {onBalanceChanged: (balance: n
         else navigate('games');
       }));
     }
-    navigate(mission === 'challenge_finish' ? 'daily-seed' : 'games');
+    navigate('games');
   };
   const buy = (what: 'freeze' | 'revive') => perform(() => run(async () => {
     const updated: DailyStatus = await p.actions.request('POST', `/users/me/daily/${what}`, {});
@@ -90,8 +91,10 @@ export function DailyMissions({onBalanceChanged}: {onBalanceChanged: (balance: n
           <Copy style={{flexShrink: 1}}>{`${mission.done ? '✅ ' : ''}${missionLabel(mission, copyText)}`}</Copy>
           <Row style={{flexShrink: 0}}>
             <Copy small muted>{`${mission.progress}/${mission.target}${mission.reward && daily.rewards_eligible ? `  ·  +${mission.reward} ✦` : ''}`}</Copy>
-            {mission === quickMission && <Button compact secondary testID="daily-mission-play" disabled={pending}
-              onPress={playMission}>{copyText('Play')}</Button>}
+            {!mission.done && <Button compact secondary testID={`daily-mission-play-${mission.id}`}
+              label={`${copyText('Play')} · ${missionLabel(mission, copyText)}`}
+              disabled={pending || (!p.network && (mission.id === 'people_finish' || mission.id === 'challenge_finish'))}
+              onPress={() => playMission(mission.id)}>{copyText('Play')}</Button>}
           </Row>
         </Row>
         <View style={styles.track}><View style={[styles.fill, {width: `${Math.round(100 * mission.progress / mission.target)}%`}]}/></View>

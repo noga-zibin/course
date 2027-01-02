@@ -374,14 +374,14 @@ export default function Paired(){
         }
         if(state==='platform-edge-streak'||state==='platform-edge-counted'){
           await waitForLayout(()=>!registered('Close dialog')&&buttonReady('daily-buy-freeze')&&
-            (state==='platform-edge-streak'?buttonReady('daily-mission-play'):!registered('daily-mission-play')),
+            (state==='platform-edge-streak'?buttonReady('daily-mission-play-moves'):!registered('daily-mission-play-moves')),
             'inline mission controls');
         }
         if(rewardScroll){
           // Inline missions can push both milestone states below the fold.
           // Wait for the final challenge row to lay out before scrolling.
           await waitForLayout(()=>rewardScroll.ref.current&&dailyChallengeLayout&&buttonReady('daily-seed-play')&&buttonReady('Leaderboard')&&
-            buttonReady('daily-mission-play')&&(state==='ready'?buttonReady('Claim'):!registered('Claim'))&&
+            buttonReady('daily-mission-play-moves')&&(state==='ready'?buttonReady('Claim'):!registered('Claim'))&&
             claimed===(state==='claimed'),'daily missions, milestone and challenge controls');
           await rewardScroll.reveal();
         }

@@ -201,7 +201,16 @@ test('the streak Play shortcut starts a real match and the next move counts', as
   await expect(page.getByTestId('daily-streak-status')).toContainText('Complete any one mission to keep your streak.');
   await expect(page.getByTestId('daily-bonus')).toContainText('0/5');
   await expect(page.getByTestId('mission-challenge_finish')).toContainText('Finish today’s Daily Challenge');
-  const play = page.getByTestId('mission-moves').getByRole('button', {name: 'Play', exact: true});
+  for (const [id, task] of Object.entries({
+    moves: 'Make 5 moves', games: 'Play 2 different games', computer_finish: 'Finish a match against the computer',
+    people_finish: 'Finish a multiplayer match', challenge_finish: 'Finish today’s Daily Challenge',
+  })) {
+    const button = page.getByTestId('mission-' + id).getByRole('button');
+    await expect(button).toBeEnabled();
+    await expect(button).toHaveText('Play');
+    await expect(button).toHaveAccessibleName('Play · ' + task);
+  }
+  const play = page.getByTestId('daily-mission-play-moves');
   await expect(play).toBeInViewport({ratio: 1});
   await page.screenshot({path: info.outputPath('streak-mission-play.png')});
   const stage = page.getByTestId('game-stage');
@@ -227,6 +236,35 @@ test('the streak Play shortcut starts a real match and the next move counts', as
   await page.screenshot({path: info.outputPath('streak-mission-first-exchange.png')});
 });
 
+test('daily Play opens challenge preparation, computer play and matchmaking from their own rows', async ({page, request}, info) => {
+  const user = await createUser(request, uniqueName('Daily missions'));
+  const gameId = await createGame(request, uniqueName('Recent game'));
+  const history = await request.post(`/users/me/recent-games/${gameId}`, {headers: headers(user)});
+  expect(history.ok()).toBeTruthy();
+  await loginAs(page, user);
+  await page.route('**/daily-seed/today', route => route.fulfill({json: {
+    date:'2026-12-18', game_id:gameId, game_version:1, game_name:'Daily game', has_cover:false,
+    seed:42, status:'not_played', streak:{current:0, best:0},
+  }}));
+  await page.goto('/portal#streak');
+  await expect(page.getByTestId('daily-seed-play')).toBeEnabled();
+  const challenge = page.getByTestId('daily-mission-play-challenge_finish');
+  await showFully(challenge);
+  await page.screenshot({path: info.outputPath('daily-mission-actions.png')});
+  await challenge.click();
+  await expect(page.getByTestId('daily-ranked-start')).toBeEnabled();
+  await page.getByRole('button', {name:'Close dialog', exact:true}).click();
+
+  await page.getByTestId('daily-mission-play-computer_finish').click();
+  await expect(page.getByTestId('game-stage')).toBeVisible();
+  await expect(page.getByTestId('daily-seed-banner')).toHaveCount(0);
+  await page.goto('/portal#streak');
+  const started = page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/matches/random-opponent');
+  await page.getByTestId('daily-mission-play-people_finish').click();
+  expect(await (await started).json()).toMatchObject({game_id:gameId, match_kind:'multiplayer', bet_per_player:0});
+  await expect(page.getByTestId('game-stage')).toBeVisible();
+});
+
 test('Play at 1/2 different games opens a previous title and the first move completes the mission', async ({page, request}, info) => {
   const user = await createUser(request, uniqueName('Different games'));
   const previous = await createGame(request, uniqueName('Previous game'));
@@ -246,7 +284,7 @@ test('Play at 1/2 different games opens a previous title and the first move comp
   await expect.poll(async () => (await daily()).missions.find((m: {id: string}) => m.id === 'moves').done).toBe(true);
   const row = page.getByTestId('mission-games');
   await page.goto('/portal#streak').then(() => expect(row).toContainText('1/2'));
-  const play = row.getByRole('button', {name: 'Play', exact: true});
+  const play = row.getByRole('button');
   await expect(play).toBeInViewport({ratio: 1});
   await page.screenshot({path: info.outputPath('different-games-one-of-two.png')});
   // Use the same first seat as the streak shortcut so both projects
@@ -266,7 +304,7 @@ test('Play at 1/2 different games opens a previous title and the first move comp
   expect((await daily()).missions.find((m: {id: string}) => m.id === 'games').done).toBe(true);
   await page.goto('/portal#streak').then(() => expect(row).toContainText('2/2'));
   await expect(row).toBeInViewport({ratio: 1});
-  await expect(row.getByRole('button', {name: 'Play', exact: true})).toHaveCount(0);
+  await expect(row.getByRole('button')).toHaveCount(0);
   await page.screenshot({path: info.outputPath('different-games-complete.png')});
 });
 

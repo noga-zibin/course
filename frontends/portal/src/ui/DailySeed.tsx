@@ -53,17 +53,19 @@ function resultLabel(kind: string): string {
   return copyText('Loss');
 }
 
-export function DailySeedPage() {
+type ChallengeShortcut = {playRef?: React.Ref<(() => void | Promise<void>) | null>};
+
+export function DailySeedPage({playRef}: ChallengeShortcut) {
   const {p} = useApp();
   const covers = useMemo(() => new CatalogCovers(), [p.baseUrl, p.account?.id, p.network, p.locale]);
   useEffect(() => () => covers.close(), [covers]);
   return <CoversContext.Provider value={covers}>
     <DailyPuzzleCard key={`puzzle-${p.account?.id}`}/>
-    <DailySeedCard key={`challenge-${p.account?.id}`} covers={covers}/>
+    <DailySeedCard key={`challenge-${p.account?.id}`} covers={covers} playRef={playRef}/>
   </CoversContext.Provider>;
 }
 
-export function DailySeedCard({covers}: {covers: CatalogCovers}) {
+export function DailySeedCard({covers, playRef}: {covers: CatalogCovers} & ChallengeShortcut) {
   const {p, run, openAccount, showSelectedMatch} = useApp();
   const [today, setToday] = useState<DailySeedToday | null>();
   const [error, setError] = useState('');
@@ -111,6 +113,22 @@ export function DailySeedCard({covers}: {covers: CatalogCovers}) {
       load: (signal: AbortSignal) => covers.load(uri, signal, true)}]);
   }, [covers, coverUri]);
 
+  const start = (computerDifficulty?: ComputerDifficulty) => {
+    if (!today) return;
+    prepare('');
+    return run(async () => {
+      const match = await p.actions.startDailySeedChallenge(today.date,computerDifficulty);
+      if (match) showSelectedMatch(match.id);
+    });
+  };
+  const practiceOnly = today?.status === 'ranked' || today?.status === 'rejected';
+  const play = () => {
+    if (!today) return;
+    return today.status === 'started' ? start() : prepare(today.date);
+  };
+  // The mission shortcut and the card share one attempt and the same preparation dialog.
+  React.useImperativeHandle(playRef, () => today ? play : null);
+
   if (!p.account) {
     return <Card testID="daily-seed-card" style={{padding: 14, gap: 8}}>
       <Row style={{justifyContent: 'space-between', flexWrap: 'nowrap'}}>
@@ -133,14 +151,6 @@ export function DailySeedCard({covers}: {covers: CatalogCovers}) {
       <Copy muted>{copyText('Loading today’s challenge…')}</Copy>
     </Card>;
   }
-  const start = (computerDifficulty?: ComputerDifficulty) => {
-    prepare('');
-    return run(async () => {
-      const match = await p.actions.startDailySeedChallenge(today.date,computerDifficulty);
-      if (match) showSelectedMatch(match.id);
-    });
-  };
-  const practiceOnly = today.status === 'ranked' || today.status === 'rejected';
   const count = today.participants;
   const rank = today.result?.rank;
   const standing = rank && count ? copyText('#{rank} of {count}', {rank,count})
@@ -175,8 +185,7 @@ export function DailySeedCard({covers}: {covers: CatalogCovers}) {
     <Copy small muted>{copyText('Prizes in tokens')}  🥇 {today.prizes?.[0] ?? 30}   🥈 {today.prizes?.[1] ?? 20}   🥉 {today.prizes?.[2] ?? 10}</Copy>
     <Row>
       {rank != null && <Button compact onPress={share}>{copied ? copyText('Copied') : copyText('Share result')}</Button>}
-      <Button compact secondary={practiceOnly} testID="daily-seed-play" onPress={() =>
-        today.status === 'not_played' || practiceOnly ? prepare(today.date) : start()}>
+      <Button compact secondary={practiceOnly} testID="daily-seed-play" onPress={play}>
         {practiceOnly ? copyText('Play again (practice)')
           : today.status === 'started' ? copyText('Resume ranked attempt') : copyText('Play today’s challenge')}
       </Button>
