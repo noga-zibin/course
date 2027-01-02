@@ -108,7 +108,7 @@ export function MatchStage({boardPendingCueVisible=false,focused=false,openChat,
   const boardInput=useCallback((view:React.ComponentRef<typeof View>|null)=>{
     if(Platform.OS==='web'&&view) (view as unknown as HTMLElement).inert=locked;
   },[locked]);
-  const onlineSeat=onlinePlayerIndex(match,p.account?.id);
+  const onlineSeat=onlinePlayerIndex(match,p.account);
   const owner=Boolean(p.account&&[p.account.id,p.account.canonical_user_id,p.profile?.id].includes(match.owner_user_id)),local=Boolean(match.localMode),seat=match.players.find(player=>player.active!==false&&(match.localMode==='computer'?player.kind==='human':player.player_index===onlineSeat)),participant=local||Boolean(seat),waiting=match.status==='waiting_for_players',over=match.status==='over';
   const voteMatchScope=JSON.stringify([p.baseUrl,p.account?.id,match.id]);
   const [paintedLive,setPaintedLive]=useState<{scope:string;count:number;final:boolean}|null>(null);

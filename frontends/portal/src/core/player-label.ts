@@ -1,10 +1,14 @@
 import {copyText,getLocale,t} from '../platform/i18n';
-import type {Match,Player,PortalState} from './types';
+import type {Account,Match,Player,PortalState} from './types';
 
-export function onlinePlayerIndex(match: Match, userId?: string): number | null {
-  if (!userId) return null;
+export function isAccountUser(account: Account | null, userId?: string | null): boolean {
+  return Boolean(account && userId && (userId === account.id || userId === account.canonical_user_id));
+}
+
+export function onlinePlayerIndex(match: Match, account: Account | null): number | null {
+  if (!account) return null;
   if (match.community_match) return match.community_player_index ?? null;
-  return match.players.find(player => player.user_id === userId && player.active !== false)?.player_index ?? null;
+  return match.players.find(player => isAccountUser(account, player.user_id) && player.active !== false)?.player_index ?? null;
 }
 
 type LabelContext = Pick<PortalState,'account'|'profiles'|'network'>;

@@ -1373,12 +1373,12 @@ test('a rejected online hint still reports the error after sending dismisses the
   } finally { restore(); }
 });
 
-for(const mode of ['multiplayer','community','tournament','private']){
+for(const mode of ['multiplayer','community','tournament','private','linked-private']){
   test(`${mode} hints preview the acting seat and submit only on confirmation`,async()=>{
     browserStorage(true);
-    const community=mode==='community',projected=mode==='private';
+    const community=mode==='community',linked=mode==='linked-private',projected=mode==='private'||linked;
     const game=JSON.parse(readFileSync(new URL('../src/core/bundled-tictactoe.json',import.meta.url),'utf8'));
-    const players=['opponent','visitor'].map((id,player_index)=>({id,kind:'human',user_id:community?null:id,player_index}));
+    const players=['opponent',linked?'alice':'visitor'].map((id,player_index)=>({id,kind:'human',user_id:community?null:id,player_index}));
     const board=[0,-1,-1,-1,-1,-1,-1,-1,-1];
     const match={id:'shared',game_id:game.id,game_version:projected?1:4,status:'ongoing',players,
       match_kind:'multiplayer',community_match:community,community_player_index:community?1:undefined,
@@ -1406,6 +1406,12 @@ for(const mode of ['multiplayer','community','tournament','private']){
         JSON.parse(vm.runInNewContext(hintLabelSource(code,state,move),{},{timeout:1000})));
       await store.bootstrap('https://local.test');
       await store.actions.selectMatch(match.id);
+      if(linked){
+        await store.actions.refreshProfile();
+        assert.equal(store.getSnapshot().account?.id,'visitor');
+        assert.equal(store.getSnapshot().account?.canonical_user_id,'alice');
+        assert.equal(store.actions.presentationMessage().acting_for_player_index,1);
+      }
       if(projected){
         await assert.rejects(store.actions.suggestMove(),/No hint/);
         allowHint=true;

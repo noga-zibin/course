@@ -5,7 +5,7 @@ import {readTurnFeedback, turnFeedbackText, type TurnFeedback} from '../game/mat
 import {reducerHistory, type PresentationSnapshot} from '../game/presentationHistory';
 import {localFeedbackInput, permitsProjectionFeedback, readLocalProjectionFeedback, type LocalFeedbackInput} from '../game/localProjectionFeedback';
 import {requiresPassAndPlayHandoff, usesPublicRulesState} from './public-game-state';
-import {matchPlayerLabel, onlinePlayerIndex} from './player-label';
+import {isAccountUser, matchPlayerLabel, onlinePlayerIndex} from './player-label';
 import {AccountScopeChangedError,visibleErrorMessage} from './account-scope';
 import {deviceTurn} from './device-turns';
 import {resolveRulesOutcome} from './results';
@@ -2787,7 +2787,7 @@ export class PortalStore {
     const unknown = this.unknownOnlineMoves.get(match.id);
     if (unknown) throw new Error(unknown.message);
     if (this.state.replayIndex !== null) throw new Error('Return to the live match before moving');
-    const playerIndex = onlinePlayerIndex(match, account.id);
+    const playerIndex = onlinePlayerIndex(match, account);
     if (playerIndex === null || match.status !== 'ongoing' || match.matchmaking_paused || !match.turn_of_player_indices?.includes(playerIndex)) throw new Error('It is not your turn');
     const guard = this.capture(); const entry = { requestId: requestId(), body: { move, expected_move_count: match.move_count }, baseState: match.state, baseTurn: match.turn_of_player_indices, savedAt: new Date().toISOString() };
     this.requireNoSendingMove(match.id);
@@ -3725,13 +3725,13 @@ export class PortalStore {
     const terminalViewer = view.status === 'over' && Number.isInteger(frame?.viewer_player_index) &&
       frame.viewer_player_index === frame.player_index && match.players[frame.player_index]?.kind === 'human'
       ? frame.viewer_player_index : null;
-    const seat = !local ? onlinePlayerIndex(match, this.state.account?.id) : local.localMode === 'pass'
+    const seat = !local ? onlinePlayerIndex(match, this.state.account) : local.localMode === 'pass'
       ? view.turn_of_player_indices?.find(i => match.players[i].kind === 'human') ?? terminalViewer ?? localHumanSeat(match)
       : localHumanSeat(match);
     const allowed = replay === null && !match.matchmaking_paused && !this.sendingMoves.has(match.id) && !match.pending && (local || !match.conflict) && (!local || this.state.account || this.localOnly) && !this.awaitingLocalHandoff(local) && view.status === 'ongoing' && seat !== null && view.turn_of_player_indices?.includes(seat);
     // A departed player still saw their own projection after settlement.
     const viewer = seat ?? (match.status === 'over' && this.state.game && usesPublicRulesState(this.state.game)
-      ? match.players.find(p => p.user_id === this.state.account?.id)?.player_index ?? null : null);
+      ? match.players.find(p => isAccountUser(this.state.account, p.user_id))?.player_index ?? null : null);
     const texts = this.state.game ? gameTexts(this.state.game) : null;
     return { type: 'state_changed', state: view.state ?? null, view: view.state ?? null, players: match.players.map(p => ({ player_index: p.player_index, player_id: p.id, kind: p.kind, active: p.active !== false, name: matchPlayerLabel(p,this.state), picture_url: p.user_id ? this.state.profiles[p.user_id]?.picture_url || '' : '' })), turn_of_player_indices: view.turn_of_player_indices, turn_of_player_index: view.turn_of_player_indices?.[0] ?? null, my_player_index: viewer, acting_for_player_index: allowed ? seat : null, status: view.status, end_reason: view.end_reason, local_play_mode: match.localMode ?? null, move_count: view.move_count, last_move_player_index: replay === null ? match.last_move_player_index ?? null : replayActor, token_pot: view.token_pot || 0, replay: replay === null ? null : { index: replay, total: match.move_count }, presentation_history: reducerHistory(this.presentationHistory()), locale: getLocale(), direction: getDirection(), strings: texts?.strings || this.state.game?.declarative_ui?.strings || {} };
   }

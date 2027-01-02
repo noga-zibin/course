@@ -1265,7 +1265,7 @@ export default function App() {
   // At a larger table the active player's name doesn't identify the viewer.
   // Use the board's own seat lookup, independent of rotation or display names.
   const waitingSeat=waitingForPlayer&&match&&match.players.length>2&&!match.community_match&&!match.turn_deadline
-    ?onlinePlayerIndex(match,p.account?.id):null;
+    ?onlinePlayerIndex(match,p.account):null;
   // A display name like "Player 3" can belong to someone in a different seat.
   const seatLabel=waitingSeat===null?undefined:matchSeatLabel(waitingSeat);
   // Older offline dictionaries only translate the current-turn heading.

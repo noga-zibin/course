@@ -87,6 +87,16 @@ test('lost acknowledgement survives restart, history reconciles it without dupli
   const api = apiWith((method, path) => { assert.equal(method, 'GET'); return path.includes('/history?') ? { items: [{ made_by_user_id: 'alice', move: { cell: 4 } }] } : { ...match, move_count: 2 }; });
   await syncAccount(api, restarted, account, { paginated: true, guard() {} }); assert.equal(posts, 1); assert.deepEqual((await restarted.read('alice')).queues, {});
 });
+test('a linked login reconciles an accepted move under its canonical user without reposting', async () => {
+  const { repository } = await fixture();
+  const api = apiWith((method, path) => {
+    assert.equal(method, 'GET');
+    return path.includes('/history?') ? { items: [{ made_by_user_id: 'linked', move: { cell: 4 } }] } : { ...match, move_count: 1 };
+  });
+  const result = await syncAccount(api, repository, {...account, canonical_user_id: 'linked'}, { paginated: true, guard() {} });
+  assert.deepEqual(result.queues, {});
+  assert.deepEqual(result.conflicts, {});
+});
 test('an unrelated accepted move preserves pending action and creates an explicit conflict', async () => {
   const { repository } = await fixture();
   const api = apiWith((method, path) => { assert.equal(method, 'GET'); return path.includes('/history?') ? { items: [{ made_by_user_id: 'bob', move: { cell: 4 } }] } : { ...match, move_count: 1 }; });

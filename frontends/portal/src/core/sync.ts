@@ -1,5 +1,6 @@
 import { ApiError, GameplayBusyError, PortalApi } from './api';
 import { AccountRepository, equal } from './repository';
+import { isAccountUser } from './player-label';
 import type { Account, AccountData, Conflict, Match } from './types';
 import {syncSinglePlayerMatches} from './single-player-sync';
 import {syncMatchCreations} from './match-creation-sync';
@@ -45,7 +46,7 @@ export async function syncAccount(api: PortalApi, repository: AccountRepository,
               const history = await api.request('GET', options.paginated ? `/v2${path}/history?start=${entry.body.expected_move_count}&limit=1` : `${path}/moves`, undefined, account);
               options.guard();
               const previous = options.paginated ? history.items?.[0] : history[entry.body.expected_move_count];
-              if (previous?.made_by_user_id === account.id && equal(previous.move, entry.body.move)) {
+              if (isAccountUser(account, previous?.made_by_user_id) && equal(previous.move, entry.body.move)) {
                 acceptedView = {...updated, state: previous.new_state, turn_of_player_indices: previous.next_turn_player_indices, status: previous.next_turn_player_indices === null ? 'over' : 'ongoing', move_count: entry.body.expected_move_count + 1};
               } else {
                 conflict = {remote: updated, message: 'Another move changed this match. Your pending action is preserved for review.'};
