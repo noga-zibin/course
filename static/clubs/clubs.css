@@ -22,6 +22,7 @@ small,.hint{font-size:14px;color:var(--muted)}
 h1,h2,h3,p,span,b,strong,td,summary,div{overflow-wrap:anywhere}
 h1,h2{font:normal clamp(36px,4.3vw,60px)/1.05 Georgia,serif;letter-spacing:-.035em;margin-top:10px}
 h2{font-size:29px;margin:0 0 16px}h3{font-size:18px;margin:0 0 8px}
+.card h2:focus-visible{outline:2px solid var(--green);outline-offset:4px}
 .compact h1{font-size:clamp(32px,4vw,48px)}
 .compact{padding:32px}.compact p{margin:10px 0 0;font-size:16px}
 p{color:var(--muted);white-space:pre-line}
@@ -48,6 +49,7 @@ nav button{background:transparent;color:var(--muted);padding:9px 14px}
 nav [aria-current]{color:white;background:var(--green)}
 label{display:grid;font-weight:650;font-size:14px;gap:5px}
 input,select,textarea{background:white;border:1px solid #b3c2b9;padding:11px;color:var(--ink);font-weight:400;font-size:16px;width:100%}
+select[name=game],select[name=filter]{text-overflow:ellipsis}
 input[type=checkbox]{width:18px;height:18px}.check{display:flex;align-items:center}
 textarea{min-height:88px;resize:vertical}
 dialog{color:var(--ink);background:white;border:0;width:min(500px,94vw);max-height:90dvh;padding:28px;border-radius:22px}

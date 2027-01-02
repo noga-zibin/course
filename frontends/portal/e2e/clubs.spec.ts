@@ -635,7 +635,7 @@ test('refreshing Events keeps collapsed divisions and summary focus while updati
 });
 
 test('Home shortcuts reveal the section heading and keep keyboard navigation in order',async({page,request},info)=>{
-  const {player,slug,read}=await createClubWithPlayer(request);
+  const {player,slug,read,game:gameId}=await createClubWithPlayer(request);
   const data=await read(player);
   const rows=Array.from({length:20},(_,i)=>({name:'Player '+(i+1),wins:1,draws:0,losses:0,points:3}));
   await page.route('**/api/clubs/'+slug,route=>route.fulfill({json:{...data,rankings:{all:rows}}}));
@@ -650,14 +650,22 @@ test('Home shortcuts reveal the section heading and keep keyboard navigation in 
     const title=page.getByRole('heading',{name:heading,exact:true});
     await expect(title).toBeFocused();
     await expect(title).toBeInViewport({ratio:1});
+    expect(await title.evaluate(el=>parseFloat(getComputedStyle(el).outlineOffset))).toBeGreaterThan(0);
     const game=page.getByRole('combobox',{name:'Game',exact:true});
     await expect(game).toBeInViewport({ratio:1});
+    const section=shortcut==='View standings'?'standings':'play';
+    await expect(game).toHaveValue(section==='standings'?'all':gameId);
+    await expect(game).toHaveCSS('text-overflow','ellipsis');
+    await page.screenshot({path:info.outputPath(`shortcut-${section}-heading.png`)});
     await page.keyboard.press('Tab');
     await expect(game).toBeFocused();
+    await page.screenshot({path:info.outputPath(`shortcut-${section}-game.png`)});
     await home.press('Enter');
     await expect(home).toBeFocused();
+    await page.screenshot({path:info.outputPath(`shortcut-${section}-home.png`)});
     await page.keyboard.press('Tab');
     await expect(page.getByRole('button',{name:'Play',exact:true})).toBeFocused();
+    await page.screenshot({path:info.outputPath(`shortcut-${section}-next-tab.png`)});
   }
 });
 
