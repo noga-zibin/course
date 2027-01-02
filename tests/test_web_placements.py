@@ -69,8 +69,8 @@ def test_guest_and_linked_signups_share_the_placement():
         if identity != "visit-only":
             assert web_funnel.signup(api.platform._store, identity, "facebook", api.platform.now(),
                                      linked=identity == "linked-browser")
-    start = int(now.timestamp())
-    row, = api.local.get(f"{REPORT}?start={start}&end={start+60}").json()["placements"]
+    start, end = int(now.timestamp()), int(api.platform.now().timestamp())
+    row, = api.local.get(f"{REPORT}?start={start}&end={end}").json()["placements"]
     assert (row["visits"], row["guests"], row["linked"]) == (3, 1, 1)
 
 
