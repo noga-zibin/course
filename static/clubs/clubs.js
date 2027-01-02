@@ -87,6 +87,7 @@ async function api(url, body, extra={}) {
   return data;
 }
 
+const phoneLayout = () => window.matchMedia('(max-width:730px)').matches;
 function notify(text, row) {
   if (modal.open) {
     $('#feedback').textContent = text;
@@ -96,7 +97,8 @@ function notify(text, row) {
   clearTimeout(timer);
   // On phones a floating notice can cover the turn count or the next form.
   // Keep the status node even if a refresh replaces the dashboard.
-  if (row && window.matchMedia('(max-width:730px)').matches) row.after(message);
+  const inline = row && phoneLayout();
+  if (inline) row.after(message);
   else if (message.parentNode!==app.parentNode) app.before(message);
   message.hidden = false;
   message.textContent = text;
@@ -108,7 +110,9 @@ function notify(text, row) {
     row.focus({preventScroll:true});
     const bounds=row.getBoundingClientRect(), notice=message.getBoundingClientRect();
     if (bounds.top<0 || bounds.bottom>notice.top || notice.bottom>window.innerHeight) {
+      // A list with other offers can be taller than the phone screen.
       row.scrollIntoView({block:'center'});
+      if (inline && row.id==='open-tables') message.scrollIntoView({block:'nearest'});
     }
   }
 }
@@ -515,9 +519,10 @@ async function run(fn) {
   const controls=[...document.querySelectorAll('button:enabled')];
   controls.forEach(b=>b.disabled=true);
   try { await fn(); } catch(error) {
-    // When the last offer disappears, keep the error beside the focused
-    // empty card on phones, clear of the Quick notes form.
-    notify(error.message, club?.offers?.length===0 ? $('#open-tables:focus') : null);
+    // A storage read can still be removing the withdrawn offer. Anchor the
+    // error to the focused card so it follows the redraw on phones.
+    const tables = $('#open-tables:focus');
+    notify(error.message, tables && (phoneLayout() || club?.offers?.length===0) ? tables : null);
   }
   finally {pending=false; controls.forEach(b=>b.disabled=false);}
 }

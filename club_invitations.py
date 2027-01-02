@@ -154,13 +154,19 @@ def make_router(platform_dep, admin_dep, site_origin):
         """Extend a prepared club without replacing its invitation or signing in as the owner."""
         def operation():
             club = clubs.lookup(platform._store, slug)
-            require(club.get("reservation") and not club["members"], "No outstanding invitation.")
+            item = club.get("reservation")
+            require(item and not club["members"], "No outstanding invitation.")
+            now = int(platform.now().timestamp())
+            if item["digest"]:
+                # Only a dispatched owner link can still be claimed. Legacy preview keys cannot.
+                require("issued" in club.get("activity", {}), "No outstanding invitation.")
+                require(item["expires"] > now, "Invitation expired. Ask for a new invitation.", 410)
             previous = len(club["games"])
             clubs.manage_game(platform, club, clubs.Action(action="game", game=body.game, rules=body.rules))
             require(len(club["games"]) > previous, "Game already included.")
             if body.notice is not None:
                 club["notice"] = body.notice
-            clubs.track(club, "game_added", int(platform.now().timestamp()))
+            clubs.track(club, "game_added", now)
             clubs.save(platform._store, club)
             return {"id": slug}
         return clubs.atomic(platform, operation)

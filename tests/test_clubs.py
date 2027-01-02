@@ -379,6 +379,28 @@ def test_legacy_preview_reservation_is_not_an_issued_owner_invitation(api):
     with pytest.raises(HTTPException) as denied:
         club_invitations.reserved(api.platform, "game-night", key)
     assert denied.value.status_code == 404
+    extra = dict(game=api.new_game(owner=api.new_user("Bob")), rules="New format")
+    assert api.request("POST", "/admin/club-invitations/game-night/games", json=extra).status_code == 409
+    assert not clubs.lookup(store, "game-night")["games"]
+
+
+def test_invitation_games_can_change_before_dispatch_but_not_after_expiry(api, monkeypatch):
+    from game_platform import club_invitations
+
+    admin = "/admin/club-invitations"
+    games = admin + "/game-night/games"
+    bob = api.new_user("Bob")
+    api.ok("POST", admin, json=dict(slug="game-night", name="Game Night", email="ava@example.com",
+                                   organizer="Ava", notice="Original",
+                                   games=[dict(game=api.new_game(owner=bob), rules="First")]))
+    api.ok("POST", games, json=dict(game=api.new_game(owner=bob), rules="Second"))
+    club_invitations.issue(api.platform, "game-night", "x" * 43)
+    before = api.ok("GET", admin + "/game-night")
+    expiry = dt.datetime.fromtimestamp(before["expires"], dt.timezone.utc)
+    monkeypatch.setattr(api.platform, "_clock", lambda: expiry)
+    extra = dict(game=api.new_game(owner=bob), rules="Third", notice="Too late")
+    assert api.request("POST", games, json=extra).status_code == 410
+    assert api.ok("GET", admin + "/game-night") == before
 
 
 def test_owner_invitation_preview_claim_revoke_and_activity():

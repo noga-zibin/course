@@ -112,8 +112,10 @@ async function quickNotesPage() {
     set(value) {
       html=value;
       context.document.activeElement=context.document.body;
-      nodes['#open-tables']=html.includes('id="open-tables"')
-        ? {id:'open-tables', focus() { context.document.activeElement=this; }} : null;
+      nodes['#open-tables']=html.includes('id="open-tables"') ? {
+        id:'open-tables', focus() { context.document.activeElement=this; },
+        after(node) { node.previousElementSibling=this; },
+      } : null;
       nodes[field]=html.includes('data-form="chat"')
         ? {value:'', replaceWith(draft) { nodes[field]=draft; }} : null;
     },
@@ -639,8 +641,8 @@ test('a quiet Home refresh keeps the same challenge action until that offer disa
   assert.equal(doc.activeElement,nodes['#open-tables']);
 });
 
-test('a storage read superseding Home conflict recovery removes the stale challenge and retains focus', async () => {
-  const {context, app, data, nodes, input, listeners} = await quickNotesPage();
+test('a storage read superseding Home conflict recovery keeps the phone error beside the focused tables', async () => {
+  const {context, app, data, nodes, input, listeners, message} = await quickNotesPage();
   data.offers=[{id:'incoming', game:data.games.a, players:['other'], host:'other',
     target:'me', clock:3600, size:2, expires:100}];
   await context.refresh();
@@ -649,6 +651,17 @@ test('a storage read superseding Home conflict recovery removes the stale challe
   const doc=context.document;
   doc.activeElement=doc.body={};
   const tables=nodes['#open-tables'];
+  doc.querySelectorAll=()=>[];
+  doc.getElementById=id=>nodes['#'+id];
+  Object.defineProperty(nodes,'#open-tables:focus',{get:()=>doc.activeElement===tables ? tables : null});
+  app.contains=node=>node.previousElementSibling===nodes['#open-tables'];
+  context.window.matchMedia=()=>({matches:true});
+  context.window.innerHeight=320;
+  let scrolled;
+  tables.getBoundingClientRect=()=>({top:15,bottom:310});
+  tables.scrollIntoView=()=>{scrolled=tables;};
+  message.getBoundingClientRect=()=>({top:328,bottom:370});
+  message.scrollIntoView=()=>{scrolled=message;};
   let release;
   const storageRead=new Promise(resolve=>{release=resolve;});
   const requests=[];
@@ -661,7 +674,10 @@ test('a storage read superseding Home conflict recovery removes the stale challe
     }
     return storageRead;
   };
-  await assert.rejects(context.update({action:'accept', target:'incoming'}), /Table unavailable/);
+  await context.run(()=>context.update({action:'accept', target:'incoming'}));
+  assert.equal(message.textContent,'Table unavailable.');
+  assert.equal(message.previousElementSibling,tables);
+  assert.equal(scrolled,message);
   assert.equal(doc.activeElement,tables);
   release(Response.json({...data, offers:[]}));
   await new Promise(resolve=>setImmediate(resolve));
@@ -670,6 +686,9 @@ test('a storage read superseding Home conflict recovery removes the stale challe
   assert.doesNotMatch(app.innerHTML, /data-action="accept"/);
   assert.equal(input().value,'Unsent note');
   assert.equal(doc.activeElement,nodes['#open-tables']);
+  assert.notEqual(nodes['#open-tables'],tables);
+  assert.equal(message.previousElementSibling,nodes['#open-tables']);
+  assert.equal(message.hidden,false);
 });
 
 test('table exit confirmations distinguish the host, recipient and seated player', async () => {
