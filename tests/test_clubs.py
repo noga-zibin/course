@@ -692,6 +692,10 @@ def test_legacy_membership_moves_once_without_an_account_alias(query):
     new = club_user(api, "New owner")
     assert api.request("GET", PATH, as_user=owner).status_code == 403
     assert api.request("GET", "/matches/"+mid, as_user=owner).status_code == 404
+    # A reserved host seat is not a regular lobby, even after play starts.
+    assert api.request("GET", f"/matches/{mid}/previous-opponents", as_user=owner).status_code == 404
+    assert api.request("POST", f"/matches/{mid}/invite-opponent", as_user=owner,
+                       json={"user_id": bob}).status_code == 404
     ticket = api.ok("POST", "/me/legacy-clubs", as_user=owner)
     accept = ROOT + "/auth/transfer"
     assert api.request("POST", accept, as_user=owner, json=ticket).status_code == 403

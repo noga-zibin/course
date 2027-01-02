@@ -4669,7 +4669,7 @@ class GamePlatform:
 
     def _opponent_invite_match(self, caller_id: str, match_id: str) -> Match:
         match = self._store.get_match(match_id)
-        if match is None or not self._match_is_declarative(match):
+        if match is None or not self.can_access_club_match(match, caller_id) or not self._match_is_declarative(match):
             raise NotFoundError("match not found")
         if match.owner_user_id != caller_id:
             raise ForbiddenError("only the match's owner can do this")
@@ -4689,8 +4689,9 @@ class GamePlatform:
         def read_lobby() -> Match | None:
             match = self._opponent_invite_match(caller_id, match_id)
             # The last guest can join before the host's lobby read arrives,
-            # or during backfill. A started match has nobody left to invite.
-            if (match.effective_match_kind == "multiplayer" and match.status in ("ongoing", "over")
+            # or during backfill. Check-in also closes the lobby before play starts.
+            if (match.effective_match_kind == "multiplayer"
+                    and (match.status in ("ongoing", "over") or match.ready_by is not None)
                     and match.matchmaking_elo_floor is None and match.seat_of(caller_id)):
                 return None
             self._check_opponent_invite_lobby(match)

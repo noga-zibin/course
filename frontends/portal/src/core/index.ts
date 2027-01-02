@@ -1963,11 +1963,12 @@ export class PortalStore {
     } catch(error) {
       if(!current())return;
       if(!(error instanceof MatchNoLongerExistsError))throw error;
-      if(this.state.selectedMatch)this.clearMatch();
+      if(this.state.selectedMatch?.id===id)this.clearMatch();
       const warningSelection=this.selection;
       await this.purgeMissingMatch(id);
       guard();
       if(warningSelection!==this.selection || deletedMatch(this.data,id))return;
+      if(this.state.selectedMatch)this.clearMatch();
       this.patch({missingMatchWarning:{id,message:error.message}});
       throw error;
     }
@@ -2411,6 +2412,8 @@ export class PortalStore {
     ++this.matchIndexRevision;
     const archived=await this.repository.mutate(owner, data => {
       guard();
+      // Another tab can save a reserved turn while the 404 is in flight.
+      if (deleted && legacyClubSave(data, id, this.state.account)) throw new Error('Sign in to Clubs to continue.');
       // A turn may have been saved while the deletion-check GET was in flight.
       // Recheck under the storage lock before retiring a clean cloud mirror.
       if(onlySynced && (!data.local[id] || needsCloudSave(data.local[id]) || data.conflicts[id] || data.queues[id]?.length))return false;

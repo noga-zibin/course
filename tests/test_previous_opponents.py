@@ -36,11 +36,12 @@ def test_direct_add_keeps_the_hosts_first_turn_and_supports_starting_early(api, 
     assert api.move(match["id"], as_user=host, next_turn=1).status_code == 201
 
 
-def test_guest_filling_lobby_during_opponent_lookup_leaves_no_invite_targets(api, monkeypatch):
+@pytest.mark.parametrize("check_in", [False, True])
+def test_guest_filling_lobby_during_opponent_lookup_leaves_no_invite_targets(api, monkeypatch, check_in):
     host, guest, other = (api.new_user(name) for name in ("Host", "Guest", "Other"))
     game_id = api.new_game(owner=host, allowed_player_counts=(2,))
     api.new_match(owner=host, game_id=game_id, joiners=[other])
-    path, match = lobby(api, host, game_id)
+    path, match = lobby(api, host, game_id, timing={"ready_seconds": 60} if check_in else None)
     backfill = api.platform._backfill_previous_opponents
 
     def join_during_lookup(caller_id):
@@ -50,7 +51,11 @@ def test_guest_filling_lobby_during_opponent_lookup_leaves_no_invite_targets(api
     with monkeypatch.context() as patch:
         patch.setattr(api.platform, "_backfill_previous_opponents", join_during_lookup)
         assert api.ok("GET", path + "/previous-opponents", as_user=host) == []
-    assert api.ok("GET", path, as_user=host)["status"] == "ongoing"
+    filled = api.ok("GET", path, as_user=host)
+    if check_in:
+        assert filled["status"] == "waiting_for_players" and filled["ready_by"]
+    else:
+        assert filled["status"] == "ongoing"
     assert api.ok("GET", path + "/previous-opponents", as_user=host) == []
     assert api.request("GET", path + "/previous-opponents", as_user=guest).status_code == 403
     assert api.request("POST", path + "/invite-opponent", as_user=host, json={"user_id": other}).status_code == 409

@@ -206,6 +206,32 @@ for(const scenario of ['deleted open','superseded open','deleted refresh'] as co
   }finally{releaseRead();f.restore();}
 });
 
+test('a denied open preserves a Clubs turn saved by another tab during the lookup',async()=>{
+  const f=await fixture();
+  try{
+    f.registry.set('mine',cloudMatch('mine'));
+    await f.bootstrap();
+    await f.store.actions.selectMatch('mine');
+    const board={...cloudMatch('legacy'),club_match:true,status:'ongoing',turn_of_player_indices:[0]};
+    const turn={requestId:'reserved',body:{move:{cell:2},expected_move_count:board.move_count},
+      baseState:board.state,baseTurn:board.turn_of_player_indices};
+    f.beforeRead.set(board.id,async()=>{
+      f.beforeRead.delete(board.id);
+      await f.repository.mutate('alice',data=>{
+        data.responses['/matches/legacy']=board;
+        data.queues.legacy=[turn];
+      });
+    });
+    await assert.rejects(f.store.actions.selectMatch(board.id),/Sign in to Clubs/);
+    const saved=await f.repository.read('alice');
+    assert.deepEqual(saved.queues.legacy,[turn]);
+    assert.deepEqual(saved.responses['/matches/legacy'],board);
+    assert.equal(saved.archivedMatches.some(row=>row.id===board.id),false);
+    assert.equal(f.store.getSnapshot().selectedMatch?.id,'mine');
+    assert.equal(f.store.getSnapshot().missingMatchWarning,undefined);
+  }finally{f.restore();}
+});
+
 test('opening a match retries a transient 404 without removing the match',async()=>{
   const f=await fixture();
   try{
