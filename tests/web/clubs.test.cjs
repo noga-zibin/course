@@ -229,13 +229,20 @@ test('a late Members poll failure leaves a newly opened Manage form intact', asy
   assert.match(app.innerHTML, /data-form="profile"/);
 });
 
-test('saving a pinned notice keeps edited settings and refreshes untouched fields', async () => {
-  const {context, data, app} = await playPage();
+async function managePage() {
+  const page=await playPage();
+  const {context, data, app}=page;
   data.role='admin';
   data.analytics={};
   app.querySelectorAll=()=>[];
   vm.runInContext("tab='Manage'", context);
   await context.refresh();
+  assert.match(app.innerHTML, /data-form="profile"/);
+  return page;
+}
+
+test('saving a pinned notice keeps edited settings and refreshes untouched fields', async () => {
+  const {context, app} = await managePage();
   const description={name:'description', defaultValue:'Old rules', value:'New rules'};
   const profile={dataset:{form:'profile'}, elements:[
     description,
@@ -247,12 +254,56 @@ test('saving a pinned notice keeps edited settings and refreshes untouched field
   const fields={description:{}, color:{}, privacy:{value:'private'}, publish:{checked:true}, text:{value:'Tonight'}};
   app.querySelectorAll=()=>[profile,notice];
   app.querySelector=selector=>selector.startsWith('form[') ? {elements:{namedItem:name=>fields[name]}} : true;
-  await context.update({action:'notice', text:'  Tonight  '});
+  await context.update({action:'notice', text:'  Tonight  '},notice);
   assert.equal(fields.description.value,'New rules');
   assert.equal(fields.color.value,'blue');
   assert.equal(fields.privacy.value,'private');
   assert.equal(fields.publish.checked,false);
   assert.equal(fields.text.value,'Tonight');
+});
+
+test('a settings save survives an interrupted read and a later announcement save', async () => {
+  const {context, data, app} = await managePage();
+  const description={name:'description', defaultValue:'Old rules', value:'New rules'};
+  const publish={name:'publish', type:'checkbox', defaultChecked:false, checked:true};
+  const profile={dataset:{form:'profile'}, elements:[description,publish]};
+  const fetch=context.fetch;
+  context.fetch=async (url,init)=>{
+    if (init.method==='GET') throw Error('Offline');
+    data.profile=JSON.parse(init.body).profile;
+    return fetch(url,init);
+  };
+  await assert.rejects(context.update({action:'profile',profile:{
+    name:'Club', description:description.value, publish:publish.checked,
+  }},profile), /Offline/);
+  assert.equal(data.profile.publish,true);
+
+  // The organizer undoes the rules edit while another admin disables publishing.
+  description.value='Old rules';
+  data.profile.publish=false;
+  const fields={description:{value:data.profile.description}, publish:{checked:data.profile.publish}};
+  app.querySelectorAll=()=>[profile];
+  app.querySelector=()=>({elements:{namedItem:name=>fields[name]}});
+  context.fetch=fetch;
+  await context.update({action:'notice',text:'Tonight'});
+  assert.equal(fields.description.value,'Old rules');
+  assert.equal(fields.publish.checked,false);
+});
+
+test('a transient account refresh keeps Manage forms but access denial removes them', async () => {
+  const {context, app, listeners, message} = await managePage();
+  const form=app.innerHTML;
+  async function storageRefresh(status) {
+    context.fetch=async () => Response.json({detail:'Refresh failed'}, {status});
+    listeners.storage({key:'game-platform.accounts.v1'});
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  await storageRefresh(429);
+  assert.equal(app.innerHTML,form);
+  assert.match(message.textContent,/Could not refresh/);
+  await storageRefresh(403);
+  assert.doesNotMatch(app.innerHTML, /data-form="profile"/);
+  assert.match(app.innerHTML,/Refresh failed/);
 });
 
 test('Manage preserves a draft notice during a settings save and typing during its own save', async () => {

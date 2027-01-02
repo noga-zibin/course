@@ -349,6 +349,7 @@ function manage() {
 
 // Manage has two independent forms. Keep only local edits so untouched fields
 // (especially membership and publishing) still reflect other organizers' saves.
+const manageSaves=new WeakMap();
 function restoreManageDraft(form,saved,focused) {
   const action=form.dataset.form, current=app.querySelector(`form[data-form="${action}"]`);
   if (!current) return;
@@ -371,7 +372,7 @@ function restoreManageDraft(form,saved,focused) {
   }
 }
 
-async function refresh({quiet=false, keepPlayDraft=false, background=quiet, saved}={}) {
+async function refresh({quiet=false, keepPlayDraft=false, background=quiet}={}) {
   if (ownerKey) return;
   const current=++sequence, requestedTab=tab;
   const active=await login();
@@ -391,6 +392,7 @@ async function refresh({quiet=false, keepPlayDraft=false, background=quiet, save
       // A failed poll for a tab we left must not replace the new tab's form.
       if (tab!==requestedTab) return;
       if (tab==='Play' || tab==='Members') return notify('Could not refresh the club. Retrying automatically.');
+      if (tab==='Manage') return notify('Could not refresh the club. Please try again.');
       if (tab==='Home' && $('[data-form=chat] input')?.value) return notify('Could not refresh the club. Your draft is still here.');
     }
     throw error;
@@ -415,7 +417,7 @@ async function refresh({quiet=false, keepPlayDraft=false, background=quiet, save
     const forms=sameMember && tab==='Manage' ? app.querySelectorAll('form[data-form]') : [];
     const focused=document.activeElement;
     app.innerHTML=dashboard();
-    for (const form of forms) restoreManageDraft(form,saved,focused);
+    for (const form of forms) restoreManageDraft(form,manageSaves.get(form),focused);
     if (draft) {
       $('[data-form=chat] input')?.replaceWith(draft);
       if (focused===draft) draft.focus({preventScroll:true});
@@ -461,13 +463,14 @@ function showTableResult(body, result) {
   else if (body.action==='offer') notify(body.target ? 'Challenge sent.' : 'Table opened.',row);
   else notify('Waiting for more players.',row);
 }
-async function update(body) {
+async function update(body,submittedForm) {
   const active=await login();
   if (active?.id!==account?.id) {await refresh(); throw Error('Account changed. Please try again.');}
   const note=body.action==='chat' ? $('[data-form=chat] input') : null;
   const result=await api(endpoint,body);
   // The post succeeded even if the next dashboard read fails or is superseded.
   if (note && note.value===body.text) note.value='';
+  if (submittedForm && ['profile','notice'].includes(body.action)) manageSaves.set(submittedForm,body);
   modal.close();
   if (body.action==='leave') {location.assign('/clubs');return;}
   if (body.action==='join') window.history.replaceState(null,'',location.pathname);
@@ -475,7 +478,7 @@ async function update(body) {
   if (returnHome) tab='Home';
   // Declining or closing a table doesn't submit the separate challenge form.
   // Keep its choices, but still surface refresh failures instead of saying Saved.
-  await refresh({keepPlayDraft:body.action==='cancel_table',saved:body});
+  await refresh({keepPlayDraft:body.action==='cancel_table'});
   // A submission near the bottom of Play can leave the new game above the viewport.
   if (returnHome) {
     app.querySelector('nav')?.scrollIntoView({block:'start'});
@@ -660,7 +663,7 @@ document.addEventListener('submit',event=>{
         const result=await api('/api/clubs',data);
         location.assign('/clubs/'+result.id);return;
       }
-      return update({action,profile:data});
+      return update({action,profile:data},f);
     }
     if (action==='proposal') {
       const text=['Please build a new, separate playable variant called '+data.game_name+
@@ -681,7 +684,7 @@ document.addEventListener('submit',event=>{
       data.start=Math.floor(new Date(data.start).valueOf()/1000);
       data.zone=Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
     }
-    await update({action:event.submitter?.name==='find'?'find':action,...data});
+    await update({action:event.submitter?.name==='find'?'find':action,...data},f);
   });
 });
 window.addEventListener('storage',event=>{
