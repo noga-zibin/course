@@ -440,6 +440,7 @@ async function refresh({quiet=false, keepPlayDraft=false, background=quiet}={}) 
 }
 function renderClub(data,sameMember,{quiet,keepPlayDraft}) {
   const previous=club;
+  const focused=document.activeElement;
   if (!sameMember || !data.latest) history=[];
   club=data;
   if (club.member && invite) window.history.replaceState(null,'',location.pathname);
@@ -464,13 +465,8 @@ function renderClub(data,sameMember,{quiet,keepPlayDraft}) {
     const draft=sameMember ? $('[data-form=chat] input') : null;
     // A Home poll can replace the row before its phone confirmation expires.
     const confirmed=sameMember && app.contains(message) ? message.previousElementSibling : null;
-    const focused=document.activeElement;
     redrawDashboard(sameMember && (tab==='Events' || tab==='Standings'));
     if (sameMember && focused?.id==='open-tables') $('#open-tables')?.focus({preventScroll:true});
-    if (sameMember && offersChanged && ['accept','cancel_table'].includes(focused?.dataset?.action)) {
-      const row=document.getElementById('offer-'+focused.dataset.id);
-      (row?.querySelector(`[data-action=${focused.dataset.action}]`) || $('#open-tables'))?.focus({preventScroll:true});
-    }
     for (const form of forms) restoreManageDraft(form,manageSaves.get(form),focused);
     if (draft) {
       $('[data-form=chat] input')?.replaceWith(draft);
@@ -501,6 +497,12 @@ function renderClub(data,sameMember,{quiet,keepPlayDraft}) {
     for (const [list,html] of [[$('#play-offers'),offers()],[$('#play-boards'),boards()]]) {
       if (list.innerHTML!==html) list.innerHTML=html;
     }
+  }
+  // Home replaces even unchanged offers on a poll. Play replaces just the list.
+  // Restore the same action by offer ID, never the next challenge in its place.
+  if (sameMember && document.activeElement===document.body && ['accept','cancel_table'].includes(focused?.dataset?.action)) {
+    const row=document.getElementById('offer-'+focused.dataset.id);
+    (row?.querySelector(`[data-action=${focused.dataset.action}]`) || $('#open-tables'))?.focus({preventScroll:true});
   }
 }
 function fail(error) {

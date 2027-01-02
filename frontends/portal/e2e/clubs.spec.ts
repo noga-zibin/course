@@ -342,6 +342,36 @@ test('Play shows private challenges on refresh without losing a draft',async({pa
   await page.screenshot({path:info.outputPath('club-challenge-cleared.png')});
 });
 
+test('polling keeps keyboard focus on the same challenge on Home and Play',async({page,request})=>{
+  const {owner,player,game,slug,post,read}=await createClubWithPlayer(request);
+  const target=(await read(player)).member;
+  await post(owner,{action:'offer',game,target,clock:3600});
+  const [first]=(await read(player)).offers;
+  await page.clock.install();
+  await loginAs(page,player);
+  await page.goto('/clubs/'+slug);
+  const decline=page.locator('#offer-'+first.id).getByRole('button',{name:'Decline'});
+  await decline.focus();
+  // A new notice confirms that Home actually refreshed with the same offer.
+  await post(owner,{action:'notice',text:'Registration starts tomorrow'});
+  await page.clock.fastForward(31000);
+  await expect(page.getByText('Registration starts tomorrow')).toBeVisible();
+  await expect(decline).toBeFocused();
+
+  await page.getByRole('button',{name:'Play',exact:true}).click();
+  await decline.focus();
+  await post(owner,{action:'offer',game,target,clock:86400});
+  await page.clock.fastForward(31000);
+  const actions=page.getByRole('button',{name:'Decline'});
+  await expect(actions).toHaveCount(2);
+  await expect(decline).toBeFocused();
+  await post(owner,{action:'cancel_table',target:first.id});
+  await page.clock.fastForward(31000);
+  await expect(decline).toHaveCount(0);
+  await expect(actions).toHaveCount(1);
+  await expect(page.locator('#open-tables')).toBeFocused();
+});
+
 test('accepting a withdrawn challenge leaves focus on the refreshed tables without an error report prompt',async({page,request},info)=>{
   const {owner,player,game,slug,post,read}=await createClubWithPlayer(request);
   const target=(await read(player)).member;
