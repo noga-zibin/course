@@ -575,7 +575,7 @@ test('adjacent replay animates placements, counter changes, reversals and inert 
   expect(await moves(page)).toEqual([]);
 });
 
-test('viewer changes clear an already fading private face even when the new scene and count are unchanged',async({page,request})=>{
+test('viewer changes clear an already fading private face even when the new scene and count are unchanged',async({page,request},info)=>{
   for(const viewer of [1,null]){
     await mount(page,request,replaySpec(),state({move_count:1,view:{n:1,secret:'Seat zero private face'},replay:{index:1,total:2}}));
     await expect(page.getByText('Seat zero private face')).toBeVisible();
@@ -584,6 +584,9 @@ test('viewer changes clear an already fading private face even when the new scen
     await send(page,{...empty,my_player_index:viewer});
     await expect(page.getByTestId('history-ghost')).toHaveCount(0);
     await expect(page.getByText('Seat zero private face')).toHaveCount(0);
+    // The cleared board can match the original private counter at thumbnail size.
+    await expect(page.getByLabel(/Game board\. Use pieces/)).toBeVisible();
+    await page.screenshot({path:info.outputPath(`replay-cleared-${viewer===null?'spectator':'player'}.png`)});
   }
 });
 
