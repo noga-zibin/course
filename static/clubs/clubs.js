@@ -311,6 +311,7 @@ function redrawDashboard(keepDetails) {
   // event and division, so new rounds and unrelated events keep their defaults.
   const sections=keepDetails ? app.querySelectorAll('details[id]') : [];
   const focused=document.activeElement;
+  const event=keepDetails && tab==='Events' && focused?.closest('section[id^="event-"]');
   app.innerHTML=dashboard();
   if (keepDetails && focused?.name==='filter') $('[name=filter]')?.focus({preventScroll:true});
   if (keepDetails && focused?.id?.startsWith('event-')) document.getElementById(focused.id)?.focus({preventScroll:true});
@@ -321,6 +322,16 @@ function redrawDashboard(keepDetails) {
     if (!current) continue;
     current.open=section.open;
     if (focused===section.firstElementChild) current.firstElementChild.focus({preventScroll:true});
+  }
+  if (event && document.activeElement===document.body) {
+    // The last result can move the whole event to Standings. Return to
+    // Events so Tab leads straight to Standings, not another event's controls.
+    const current=document.getElementById(event.id);
+    if (!current) return $('#club-sections [aria-current]')?.focus();
+    // Never carry focus from an old board to a different match.
+    const control=[...current.querySelectorAll('button,a')].find(el=>
+      el.tagName===focused.tagName && (el.href ? el.href===focused.href : el.dataset.action===focused.dataset.action));
+    (control || current).focus({preventScroll:true});
   }
 }
 function focusEvent(id) {
@@ -890,7 +901,8 @@ setInterval(()=>{
   if (!club?.member || document.hidden || pending || modal.open) return;
   if (tab==='Play') refresh({quiet:true}).catch(()=>{});
   else if (tab==='Members' || tab==='Standings') refresh({quiet:true}).catch(fail);
-  else if (['Home','Events'].includes(tab) && !app.querySelector('form:focus-within,details details[open]')
-      && !$('[name=text]')?.value) refresh().catch(()=>{});
+  // redrawDashboard preserves expanded rounds while a competition advances.
+  else if (tab==='Events' || (tab==='Home' && !app.querySelector('form:focus-within') && !$('[name=text]')?.value))
+    refresh().catch(()=>{});
 },30000);
 openClub().catch(fail);

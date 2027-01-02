@@ -634,6 +634,61 @@ test('refreshing Events keeps collapsed divisions and summary focus while updati
   await page.screenshot({path:info.outputPath('club-cup-after-focus.png')});
 });
 
+test('Events advances while an earlier round is open and returns focus when the season ends',async({page,request})=>{
+  const {player,game,slug,read}=await createClubWithPlayer(request);
+  const data=await read(player);
+  const players=Object.keys(data.members);
+  const pair={players,result:'win',winner:data.member};
+  const cup={
+    id:'cup',name:'Cup',game:data.games[game],status:'playing',format:'knockout',
+    entrants:players,repeat:'once',clock:86400,
+    groups:[{round:2,pairs:[{players,match:'current'}],history:[{round:1,pairs:[pair]}]}],
+  };
+  data.events=[cup];
+  data.tables=[{event:cup.id,id:'current',players,game:cup.game,turn:false}];
+  await page.clock.install();
+  await page.route('**/api/clubs/'+slug,route=>route.fulfill({json:data}));
+  await loginAs(page,player);
+  await page.goto('/clubs/'+slug);
+  const events=page.getByRole('button',{name:'Events',exact:true});
+  await events.click();
+  const board=page.getByRole('link',{name:/Open game/});
+  await board.focus();
+  data.tables[0].turn=true;
+  await page.clock.fastForward(31000);
+  await expect(page.getByText('Your turn',{exact:true})).toBeVisible();
+  await expect(board).toBeFocused();
+  data.tables[0].id='replay';
+  cup.groups[0].pairs[0].match='replay';
+  await page.clock.fastForward(31000);
+  await expect(board).toHaveAttribute('href','/portal#match=replay');
+  await expect(page.locator('#event-cup')).toBeFocused();
+
+  const first=page.getByText('Round 1',{exact:true});
+  await first.focus();
+  await first.press('Enter');
+  const result=page.locator('details details[open] .line');
+  await expect(result).toBeVisible();
+
+  data.tables=[];
+  cup.groups[0].round=3;
+  cup.groups[0].history.push({round:2,pairs:[pair]});
+  await page.clock.fastForward(31000);
+  await expect(page.getByText('Round 3',{exact:true})).toBeVisible();
+  await expect(first).toBeFocused();
+  await expect(result).toBeVisible();
+  await expect(page.locator('details details:not([open]) > summary')).toHaveText('Round 2');
+
+  data.events=[];
+  data.latest=cup.id;
+  await page.clock.fastForward(31000);
+  await expect(page.getByText('No upcoming events yet.')).toBeVisible();
+  await expect(events).toBeFocused();
+  await expect(events).toBeInViewport({ratio:1});
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button',{name:'Standings',exact:true})).toBeFocused();
+});
+
 test('Home shortcuts reveal the section heading and keep keyboard navigation in order',async({page,request},info)=>{
   const {player,slug,read,game:gameId}=await createClubWithPlayer(request);
   const data=await read(player);
