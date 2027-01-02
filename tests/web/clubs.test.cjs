@@ -331,6 +331,67 @@ async function managePage() {
   return page;
 }
 
+test('checking an invitation keeps Manage on a temporary failure but clears it on private club removal', async () => {
+  const {context, app, data, message}=await managePage();
+  data.profile.privacy='private';
+  await context.refresh();
+  const dashboard=app.innerHTML;
+  assert.match(dashboard,/data-action="invite"/);
+  context.document.querySelectorAll=()=>[];
+  context.fetch=async ()=>Response.json({detail:'Try later.'},{status:503});
+  await context.run(context.invitation);
+  assert.equal(message.textContent,'Try later.');
+  assert.equal(app.innerHTML,dashboard);
+
+  context.fetch=async ()=>Response.json({detail:'Ask the organizer for an invite.'},{status:404});
+  await context.run(context.invitation);
+  assert.match(app.innerHTML,/Ask the organizer for an invite/);
+  assert.doesNotMatch(app.innerHTML,/data-action="invite"|data-form="profile"/);
+});
+
+test('a refused invitation refreshes access controls without losing Home or Play drafts', async () => {
+  for (const home of [true,false]) {
+    const {context, app, data, input, target}=home ? await quickNotesPage() : await playPage();
+    // A public club becomes private on Home. On Play the admin is demoted.
+    data.role=home ? 'member' : 'admin';
+    data.profile.privacy=home ? 'public' : 'private';
+    await context.refresh();
+    assert.match(app.innerHTML,/Invite members/);
+    if (!home) assert.match(app.innerHTML,/data-id="Manage"/);
+    const hero={}, nav={};
+    if (home) input().value='Draft';
+    else {
+      target.value='other';
+      app.querySelector=selector=>selector==='.hero' ? hero : selector==='nav' ? nav : null;
+      Object.defineProperty(app,'innerHTML',{set() { assert.fail('Replaced the Play form'); }});
+    }
+    data.role='member';
+    data.profile.privacy='private';
+    await assert.rejects(context.invitation(),/Only the owner and admins/);
+    const html=home ? app.innerHTML : hero.outerHTML+nav.outerHTML;
+    assert.match(html,/Invite only/);
+    assert.doesNotMatch(html,/Invite members|data-id="Manage"/);
+    assert.equal(home ? input().value : target.value,home ? 'Draft' : 'other');
+  }
+});
+
+test('Reset link only revokes private invitations, even if privacy changes during the reset', async () => {
+  const {context, app, data, message}=await managePage();
+  for (const privacy of ['public','approval']) {
+    data.profile.privacy=privacy;
+    await context.refresh();
+    assert.doesNotMatch(app.innerHTML,/Reset link/);
+    assert.match(app.innerHTML,/data-action="invite"/);
+  }
+  data.profile.privacy='private';
+  await context.refresh();
+  assert.match(app.innerHTML,/Reset link/);
+  data.profile.privacy='public';
+  await context.update({action:'rotate'});
+  assert.match(message.textContent,/club address is unchanged/);
+  assert.doesNotMatch(app.innerHTML,/Reset link/);
+});
+
 test('saving a pinned notice keeps edited settings and refreshes untouched fields', async () => {
   const {context, app} = await managePage();
   const description={name:'description', defaultValue:'Old rules', value:'New rules'};

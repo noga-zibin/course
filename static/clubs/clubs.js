@@ -154,7 +154,7 @@ const person = id => id ? club.members[id]?.name || 'Former member' : 'Bye';
 const people = ids => ids.map(person).join(' · ');
 const games = (duel=false) => Object.fromEntries(Object.values(club.games).filter(g => !duel || g.sizes.includes(2)).map(g => [g.id,g.name]));
 const canManage = role => ['owner','admin'].includes(role);
-function dashboard() {
+function dashboard({updateHeader=false}={}) {
   const p = club.profile;
   admin = canManage(club.role);
   director = admin || club.role === 'director';
@@ -169,9 +169,15 @@ function dashboard() {
   const views = {Home:home, Play:play, Events:events, Standings:rankings, Members:members};
   if (admin) views.Manage = manage;
   if (!views[tab]) tab='Home';
-  return hero + '<nav aria-label="Club sections">' + Object.keys(views).map(name =>
+  const nav = '<nav aria-label="Club sections">' + Object.keys(views).map(name =>
     `<button data-action="tab" data-id="${name}" ${tab===name ? 'aria-current="page"' : ''}>${name}</button>`).join('') +
-    '</nav>' + views[tab]();
+    '</nav>';
+  if (updateHeader) {
+    app.querySelector('.hero').outerHTML=hero;
+    app.querySelector('nav').outerHTML=nav;
+    return;
+  }
+  return hero + nav + views[tab]();
 }
 function boardLink(t) {
   return `<a class="btn ${t.turn?'':'quiet'}" target="_blank" rel="noopener" href="/portal#match=${esc(t.id)}">Open game ↗</a>`;
@@ -372,7 +378,9 @@ function manage() {
     </div><div class="stack">
     ${card('Participation',line(a.last_week+' active players','Finished a game in the last 7 days')+line(a.completed+' completed games',a.active+' active tables')+
       hint('Recent play')+Object.values(club.members).filter(m=>m.role!=='pending').map(m=>hint(m.name+' · '+(m.played?when(m.played):'No completed games'))).join(''))}
-    ${card('Invitations',actions(btn('Invite','invite')+btn('Reset link','rotate','','quiet'))+hint('Resetting revokes the previous private link.'),'invitations')}
+    ${card('Invitations',p.privacy==='private'
+      ? actions(btn('Invite','invite')+btn('Reset link','rotate','','quiet'))+hint('Resetting revokes the previous private link.')
+      : actions(btn('Invite','invite')),'invitations')}
     ${card('Embed rankings',p.publish ? input('Copy this HTML to your website','embed',512,embed,'readonly')+btn('Copy HTML','copy_embed','','quiet') :
       hint('Enable public standings in Settings to create an embeddable table.'))}
     </div></div>`;
@@ -466,7 +474,8 @@ function renderClub(data,sameMember,{quiet,keepPlayDraft}) {
   // A quiet read can be the first successful read after a save or an outage.
   const manageChanged=tab==='Manage' && (!canManage(data.role) || previous?.notice!==data.notice ||
     JSON.stringify(previous?.profile)!==JSON.stringify(data.profile) || [...forms].some(form=>manageSaves.has(form)));
-  if (!preserve || !sameMember || offersChanged || rosterChanged || standingsChanged || manageChanged || !app.querySelector('nav')) {
+  const accessChanged=previous?.role!==data.role || previous?.profile.privacy!==data.profile.privacy;
+  if (!preserve || !sameMember || (accessChanged && tab!=='Play') || offersChanged || rosterChanged || standingsChanged || manageChanged || !app.querySelector('nav')) {
     // Refresh and Clear notes only affect published notes. Read the draft after
     // the request so typing while a previous note was posting survives too.
     const draft=sameMember ? $('[data-form=chat] input') : null;
@@ -490,6 +499,8 @@ function renderClub(data,sameMember,{quiet,keepPlayDraft}) {
     if (JSON.stringify(previous.rankings[gameFilter])!==JSON.stringify(club.rankings[gameFilter]))
       $('#standings-table').innerHTML=standingsTable();
   } else if (tab==='Play') {
+    // The hero and Manage tab can change without invalidating a table draft.
+    if (accessChanged) dashboard({updateHeader:true});
     // Update incoming challenges and turns without resetting the opponent,
     // pace or focus while someone is filling out the Play form.
     if (JSON.stringify(previous.games)!==JSON.stringify(club.games)) refreshPlayGames();
@@ -590,7 +601,7 @@ async function update(body,submittedForm) {
   if (returnHome) tab='Home';
   // Declining or closing a table doesn't submit the separate challenge form.
   // Keep its choices, but still surface refresh failures instead of saying Saved.
-  await refresh({keepPlayDraft:body.action==='cancel_table'});
+  const refreshed=await refresh({keepPlayDraft:body.action==='cancel_table'});
   if (exitMessage) {
     focusTables();
     return notify(exitMessage);
@@ -604,7 +615,9 @@ async function update(body,submittedForm) {
   if (['start','register','withdraw','stop_repeat'].includes(body.action)) focusEvent(body.target);
   // Cancellation removes the focused card. Return to the organizer's event controls.
   if (body.action==='cancel') $('[data-action="schedule"]')?.focus();
-  if (body.action==='rotate') return notify('Private link reset. The previous link no longer works.',$('#invitations'));
+  if (body.action==='rotate') return notify(refreshed?.profile.privacy==='private'
+    ? 'Private link reset. The previous link no longer works.'
+    : 'Private link reset. The club address is unchanged.',$('#invitations'));
   if (body.action==='game') return notify('Club game saved.',document.getElementById('game-'+body.game));
   notify(({event:'Registration opened.',start:'Competition started.',
     register:'Registered.',stop_repeat:'This event won’t repeat.',cancel:'Event cancelled.'})[body.action] || 'Saved');
@@ -627,7 +640,12 @@ async function invitation() {
   // Another organizer can reset the link or change access while this page
   // stays open. Never fall back to the cached invite after a superseded read.
   const member=club.member;
-  const current=await refresh({quiet:true,background:false});
+  const current=await refresh({quiet:true,background:false}).catch(error=>{
+    // A removed member gets a 404 for a private club. Discard its dashboard
+    // on access denial, but leave drafts intact on a transient read failure.
+    if ([401,403,404].includes(error.status)) fail(error);
+    throw error;
+  });
   if (!current || !member || current.member!==member) throw Error('Club changed. Please try again.');
   const privateClub=current.profile.privacy==='private';
   if (privateClub && (!canManage(current.role) || !current.invite))
