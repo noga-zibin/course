@@ -195,8 +195,8 @@ def placement_report(store, start, end):
         group = groups[key]
         group["visits"] += 1
         group["possible_previews"] += int(bool(row.get("possible_preview")))
-        if "signup_kind" in row:
-            group[row["signup_kind"]] += 1
+        group["guests"] += int(row.get("signup_kind") == "guest")
+        group["linked"] += int(row.get("signup_kind") == "linked")
         group["community_players"] += int("community_move" in row)
         group["tournament_registrations"] += int("entered_tournament" in row)
         group["starts_after_24h"] += int("later_start" in row)

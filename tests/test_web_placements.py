@@ -60,6 +60,20 @@ def test_private_placement_cohort(firestore):
     assert row["first_modes"] == {"multiplayer": 1}
 
 
+def test_guest_and_linked_signups_share_the_placement():
+    api = Api()
+    now = api.platform.now()
+    for identity in ("guest-browser", "linked-browser", "visit-only"):
+        headers = {**HEADERS, "X-Visitor-Id": identity}
+        assert api.client.post(VISIT, headers=headers).status_code == 204
+        if identity != "visit-only":
+            assert web_funnel.signup(api.platform._store, identity, "facebook", api.platform.now(),
+                                     linked=identity == "linked-browser")
+    start = int(now.timestamp())
+    row, = api.local.get(f"{REPORT}?start={start}&end={start+60}").json()["placements"]
+    assert (row["visits"], row["guests"], row["linked"]) == (3, 1, 1)
+
+
 def test_signup_race_and_legacy_promotion_without_utm_id():
     api = Api()
     tags = {**PLACEMENT, "path": "/tournament/tic-tac-toe", "utm_campaign": "tournament_promotion"}
