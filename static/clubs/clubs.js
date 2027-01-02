@@ -287,13 +287,26 @@ function competition(e, archive=false) {
   return card(e.name, `<span class="badge">${esc(status)}</span>
     <p>${esc(e.game.name)} · v${e.game.version} · ${formats[e.format]}${league} · ${times[e.clock]}<br>${date}${esc(repeat)}${count}</p>` +
     actions(controls.join('')) + (open && e.entrants.length ? hint(people(e.entrants)) : '') +
-    e.groups.map((g,index)=>`<details open><summary>${e.groups.length>1?'Division '+(index+1)+' · ':''}Round ${g.round}</summary>
+    e.groups.map((g,index)=>`<details open id="division-${esc(e.id)}-${index}"><summary>${e.groups.length>1?'Division '+(index+1)+' · ':''}Round ${g.round}</summary>
       ${trophy(g,e.format)}
       ${pairings(g.pairs,e.status==='cancelled')}
       ${(g.history||[]).filter(r=>r.round<g.round).map(r=>
-        `<details><summary>Round ${r.round}</summary>${pairings(r.pairs)}</details>`).join('')}
+        `<details id="round-${esc(e.id)}-${index}-${esc(r.round)}"><summary>Round ${r.round}</summary>${pairings(r.pairs)}</details>`).join('')}
       ${e.format==='knockout'?'':Object.entries(g.scores).sort(([,a],[,b])=>b.points-a.points || b.wins-a.wins || a.seed-b.seed)
         .map(([id,r],i)=>hint((i+1)+'. '+person(id)+' · '+r.points+(r.points===1?' pt':' pts'))).join('')}</details>`).join(''), 'event-'+e.id);
+}
+function redrawDashboard(keepDetails) {
+  // A poll can advance one division while someone reads another. Match by
+  // event and division, so new rounds and unrelated events keep their defaults.
+  const sections=keepDetails ? app.querySelectorAll('details[id]') : [];
+  const focused=document.activeElement;
+  app.innerHTML=dashboard();
+  for (const section of sections) {
+    const current=document.getElementById(section.id);
+    if (!current) continue;
+    current.open=section.open;
+    if (focused===section.firstElementChild) current.firstElementChild.focus({preventScroll:true});
+  }
 }
 function focusEvent(id) {
   const eventCard=document.getElementById('event-'+id);
@@ -434,7 +447,7 @@ function renderClub(data,sameMember,{quiet,keepPlayDraft}) {
     // A Home poll can replace the row before its phone confirmation expires.
     const confirmed=sameMember && app.contains(message) ? message.previousElementSibling : null;
     const focused=document.activeElement;
-    app.innerHTML=dashboard();
+    redrawDashboard(sameMember && (tab==='Events' || tab==='Standings'));
     for (const form of forms) restoreManageDraft(form,manageSaves.get(form),focused);
     if (draft) {
       $('[data-form=chat] input')?.replaceWith(draft);
@@ -608,7 +621,7 @@ document.addEventListener('click',event=>{
     if (action==='print') return window.print();
     if (action==='history') {
       history.push(await api(endpoint+'/season/'+id));
-      app.innerHTML=dashboard();
+      redrawDashboard(true);
       focusEvent(id);
       return;
     }

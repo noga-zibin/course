@@ -413,6 +413,44 @@ test('stopping repeats keeps the event focused and cancelling returns focus to s
   await expect(page.getByRole('button',{name:'Schedule competition'})).toBeFocused();
 });
 
+test('refreshing Events keeps collapsed divisions and summary focus while updating registration',async({page,request})=>{
+  const {owner,player,game,slug,post,read}=await createClubWithPlayer(request);
+  const start=Math.floor(Date.now()/1000)+86400;
+  await post(owner,{action:'event',game,start,text:'League',format:'league',divisions:2});
+  const target=(await read(owner)).events[0].id;
+  for(const user of [owner,player])await post(user,{action:'register',target});
+  for(const name of ['Third player','Fourth player']){
+    const user=await createUser(request,name);
+    await post(user,{action:'join'});
+    await post(user,{action:'register',target});
+  }
+  await post(owner,{action:'start',target});
+  await page.clock.install();
+  await loginAs(page,player);
+  await page.goto('/clubs/'+slug);
+  await page.getByRole('button',{name:'Events',exact:true}).click();
+  const first=page.locator('summary').filter({hasText:'Division 1'});
+  const second=page.locator('summary').filter({hasText:'Division 2'});
+  await first.focus();
+  await first.press('Enter');
+  await expect(page.locator('details:not([open]) > summary')).toHaveText('Division 1 · Round 1');
+
+  await post(owner,{action:'event',game,start,text:'Next cup',format:'knockout'});
+  await page.clock.fastForward(31000);
+  const cup=page.locator('section.card').filter({has:page.getByRole('heading',{name:'Next cup'})});
+  await expect(cup).toContainText('0/32 players');
+  await expect(first).toBeFocused();
+  await expect(page.locator('details[open] > summary')).toHaveText('Division 2 · Round 1');
+
+  const next=(await read(owner)).events.find((e:{name:string})=>e.name==='Next cup');
+  await post(owner,{action:'register',target:next.id});
+  await second.focus();
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await expect(cup).toContainText('1/32 players');
+  await expect(second).toBeFocused();
+  await expect(page.locator('details:not([open]) > summary')).toHaveText('Division 1 · Round 1');
+});
+
 test('a member can find the selected competition and open their long-clock game after an early start',async({page,request},info)=>{
   const {owner,player,game,slug,post,read}=await createClubWithPlayer(request);
   const start=Math.floor(Date.now()/1000)+86400;
