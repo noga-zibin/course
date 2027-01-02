@@ -205,7 +205,7 @@ export function MatchStage({boardPendingCueVisible=false,focused=false,openChat,
     if(result==='copied')notifyStatus(copyText(community?'Community match link copied.':'Invite link copied.'));
   });
   const shareLabel=copyText(community?'Share community match':'Share match');
-  const shareButton=(iconOnly=false)=><Button icon={<NavigationGlyph kind="share"/>} label={shareLabel} compact secondary disabled={!shareUrl} onPress={shareMatch}>{iconOnly?null:shareLabel}</Button>;
+  const shareButton=(iconOnly=false)=>match.club_match?null:<Button icon={<NavigationGlyph kind="share"/>} label={shareLabel} compact secondary disabled={!shareUrl} onPress={shareMatch}>{iconOnly?null:shareLabel}</Button>;
   const toggleGameSounds=()=>{
     if(!soundPreferenceLoaded)return;
     const enabled=!soundEnabled;
@@ -394,7 +394,7 @@ export function MatchStage({boardPendingCueVisible=false,focused=false,openChat,
         {singlePlayer&&match.dailySeed&&!menuOpen&&<DailySeedBanner match={match} showReturn/>}
         {playAgainButton}{shareButton(iconOnlyShare)}
       </Row>}
-    {showingFinalBoard&&!community&&p.account&&playedWhileOpen.current===voteMatchScope&&<GameVoteCard key={voteMatchScope} match={match} gameTitle={gameTitle}/>}
+    {showingFinalBoard&&!match.club_match&&!community&&p.account&&playedWhileOpen.current===voteMatchScope&&<GameVoteCard key={voteMatchScope} match={match} gameTitle={gameTitle}/>}
     {singlePlayer&&waiting?owner&&<Card testID="private-start-card"><Button icon={<NavigationGlyph kind="play" color={colors.ink}/>} disabled={p.loading||Boolean(match.cloud_pending)||!p.network||!game?.allowed_player_counts.includes(activePlayers)} onPress={()=>run(()=>p.actions.matchAction('start'))}>{t('ui.match.start_match','Start match')}</Button></Card>
       :awaitingRematch?<Card><Title small>{copyText('Waiting for rematch confirmation')}</Title><Copy muted>{copyText('The match starts once every original player accepts the stake.')}</Copy></Card>
       :randomOpponent&&waiting?<Card style={{padding:24,borderColor:colors.accent}}>

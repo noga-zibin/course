@@ -97,7 +97,7 @@ export function MatchReactions({match, openChat, closeChat, children}: {
       {shown.map(reaction => (
         <Animated.View key={reaction.id} entering={enterReaction} exiting={exitReaction}>
           <Pressable style={styles.chip} accessibilityRole="button" accessibilityLabel={copyText('Chats')}
-            disabled={!canReact} onPress={openChat}>
+            disabled={!canReact||match.club_match} onPress={openChat}>
           {ANIMAL_EMOJI.includes(reaction.emote)?<Copy style={{fontSize:26,lineHeight:32}}>{reaction.emote}</Copy>:<ReactionEmote emote={face(reaction.emote)} size={28} />}
           <Copy>{reactionSenderLabel(reaction, ownId)}</Copy>
           </Pressable>

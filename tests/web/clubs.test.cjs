@@ -116,7 +116,7 @@ async function playPage() {
   const context = vm.createContext({
     location:{pathname:'/clubs/demo',hash:''}, URLSearchParams, setInterval(handler) { listeners.poll=handler; }, setTimeout() {}, clearTimeout() {},
     window:{matchMedia:() => ({matches:false}), addEventListener(name,handler) { listeners[name]=handler; },
-      BuildPlayStorage:{getItem:async key => key.includes('accounts.')?'[{"id":"user"}]':'user'}},
+      BuildPlayStorage:{getItem:async key => key.includes('accounts.')?'[{"id":"user","password":"test","account_type":"club"}]':'user'}},
     document:{addEventListener(name, handler) { listeners[name]=handler; },querySelector:selector => nodes[selector]},
     fetch:async (_url, init) => Response.json(init.method==='POST' ? {id:'demo'} : data),
   });
@@ -199,7 +199,7 @@ test('an interrupted account storage refresh preserves Quick notes until access 
   const {context, listeners, input, message} = await quickNotesPage();
   input().value='Draft';
   async function storageRefresh() {
-    listeners.storage({key:'game-platform.accounts.v1'});
+    listeners.storage({key:'buildplay.clubs.accounts.v1'});
     await new Promise(resolve => setImmediate(resolve));
   }
   context.fetch = async () => { throw Error('Offline'); };
@@ -301,7 +301,7 @@ test('Standings keeps the focused filter in sync with refreshed seasons and game
   assert.match(app.innerHTML,/data-action="history" data-id="first"/);
   nodes['[name=filter]'].focus();
   data.latest='second';
-  listeners.storage({key:'game-platform.accounts.v1'});
+  listeners.storage({key:'buildplay.clubs.accounts.v1'});
   await new Promise(resolve=>setImmediate(resolve));
   const filter=nodes['[name=filter]'];
   assert.equal(context.document.activeElement,filter);
@@ -571,7 +571,7 @@ test('a transient account refresh keeps Manage forms but access denial removes t
   const form=app.innerHTML;
   async function storageRefresh(status) {
     context.fetch=async () => Response.json({detail:'Refresh failed'}, {status});
-    listeners.storage({key:'game-platform.accounts.v1'});
+    listeners.storage({key:'buildplay.clubs.accounts.v1'});
     await new Promise(resolve => setImmediate(resolve));
   }
   await storageRefresh(429);
@@ -595,7 +595,7 @@ test('Manage recovers from a failed storage read with current publishing and acc
   app.querySelectorAll=()=>[profile];
   app.querySelector=selector=>selector==='nav' || (data.role==='admin' && {elements:{namedItem:name=>fields[name]}});
   async function storageRefresh() {
-    listeners.storage({key:'game-platform.accounts.v1'});
+    listeners.storage({key:'buildplay.clubs.accounts.v1'});
     await new Promise(resolve => setImmediate(resolve));
   }
   const fetch=context.fetch;
@@ -665,7 +665,7 @@ test('a rejected Manage save keeps the last successful settings read through thr
       await context.refresh({quiet:true});
       assert.match(app.innerHTML,/name="publish" checked/);
       context.fetch=async ()=>Response.json({detail:'Refresh failed'},{status});
-      listeners.storage({key:'game-platform.accounts.v1'});
+      listeners.storage({key:'buildplay.clubs.accounts.v1'});
       await new Promise(resolve=>setImmediate(resolve));
       return Response.json({detail:'Use a full https group link.'},{status:422});
     };
@@ -820,7 +820,7 @@ test('a quiet Home refresh keeps the same challenge action until that offer disa
     querySelector:selector=>selector==='[data-action=cancel_table]' ? decline : null,
   } : null;
   data.offers.unshift({...offer,id:'two',clock:86400});
-  listeners.storage({key:'game-platform.accounts.v1'});
+  listeners.storage({key:'buildplay.clubs.accounts.v1'});
   await new Promise(resolve=>setImmediate(resolve));
   assert.match(app.innerHTML,/id="offer-two".*id="offer-one"/s);
   assert.equal(doc.activeElement,decline);
@@ -861,7 +861,7 @@ test('a storage read superseding Home conflict recovery keeps the phone error be
     requests.push(init.method);
     if (init.method==='POST') return Response.json({detail:'Table unavailable.'}, {status:409});
     if (requests.length===2) {
-      listeners.storage({key:'game-platform.accounts.v1'});
+      listeners.storage({key:'buildplay.clubs.accounts.v1'});
       return Response.json({...data, offers:[]});
     }
     return storageRead;

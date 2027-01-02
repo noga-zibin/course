@@ -60,7 +60,7 @@ def save(request: Request, response: Response, browser=Depends(_browser)):
     platform.authenticate(user_id=user_id, password=password)
     with platform._lock:
         user = platform._require_user(user_id)
-        if not secrets.compare_digest(user.password.encode(), password.encode()):
+        if user.account_type != "regular" or not secrets.compare_digest(user.password.encode(), password.encode()):
             raise HTTPException(401)
         now = int(platform._clock().timestamp())
         grants = {k: v for k, v in user.browser_sessions.items() if v > now}
@@ -86,7 +86,7 @@ def restore(request: Request, browser=Depends(_browser)) -> UserWithPasswordOut 
     platform = request.app.state.platform
     with platform._lock:
         user = platform._store.get_user(owner)
-        if not user:
+        if not user or user.account_type != "regular":
             return None
         expiry = user.browser_sessions.get(_digest(origin, binding, token, user), 0)
         if expiry <= platform._clock().timestamp():

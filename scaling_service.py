@@ -1026,6 +1026,7 @@ class ScalablePlatform(GamePlatform):
         *,
         verification_id,
         code,
+        club=False,
         display_name=None,
         as_user_id=None,
         invite_user_code=None, invite_match_id=None,
@@ -1037,6 +1038,8 @@ class ScalablePlatform(GamePlatform):
         error = None
         with self._store.atomic():
             record = self._store.raw_get(ref)
+            if record and (record["kind"] == "club_email") != club:
+                raise NotFoundError("verification not found or expired")
             if not record or record["expires_at"] < self._clock():
                 if record:
                     self._store.raw_put(ref, None)

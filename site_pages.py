@@ -7,7 +7,7 @@ from starlette.datastructures import Headers, MutableHeaders
 
 
 PUBLIC_PAGES = frozenset({"/", "/portal"})
-REPORTING_VERSION = "26"
+REPORTING_VERSION = "27"
 OUTBOX_SCRIPT = b'<script src="/static/shared/bug-report-outbox.js?v=17"></script>'
 STORAGE_SCRIPT = b'<script src="/static/shared/device-storage.js?v=1"></script>'
 _HEAD = re.compile(br"<head(?:\s[^>]*)?>", re.I)

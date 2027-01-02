@@ -9,7 +9,9 @@ header{background:white;border-bottom:1px solid var(--line)}
 .bar{min-height:76px;padding-block:12px}
 .brand{gap:7px;text-decoration:none;font-weight:780;font-size:21px;letter-spacing:-.7px}
 .brand em{font:italic 23px Georgia}
-#login{font-size:14px;overflow-wrap:anywhere}
+#login{font-size:14px;overflow-wrap:anywhere;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+#login button{background:none;color:var(--green);padding:6px 0;font-size:14px;max-width:160px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#login button:hover,#login button:focus-visible{text-decoration:underline}
 main.wrap{padding-top:32px;min-height:70vh}
 footer.wrap{margin-block:48px;color:var(--muted);font-size:14px}
 .hero{background:var(--green);color:#fffced;border-radius:26px;display:flex;align-items:center;justify-content:space-between;padding:clamp(24px,4vw,54px);gap:12px}

@@ -1067,6 +1067,27 @@ export class PortalStore {
       guard();this.patch({authConfigReady:true});throw error;
     }
   }
+  async bootstrapClub(matchId:string|null):Promise<void>{
+    if(this.bootstrapPromise)return this.bootstrapPromise;
+    this.bootstrapPromise=this.perform(async()=>{
+      const base=location.origin;
+      const [id,raw]=await Promise.all([storage.getItem('buildplay.clubs.current-account.v1'),
+        storage.getItem('buildplay.clubs.accounts.v1')]);
+      const account:Account|undefined=JSON.parse(raw||'[]').find((a:Account)=>a.id===id&&a.account_type==='club'&&a.password);
+      if(!account)throw new Error('Sign in to Clubs to continue.');
+      this.repository=new AccountRepository(base+'/clubs');
+      this.api=new PortalApi(base,getLocale,fetch,id=>this.watchGameplayRetry(id));
+      this.patch({baseUrl:base,account,accounts:[account],network:isOnline()});
+      this.stopConnectivity=watchConnectivity(network=>this.patch({network}));
+      await this.reloadData();
+      if(matchId) {
+        await this.selectMatch(matchId,undefined,undefined,false,true);
+        if(!this.state.selectedMatch?.club_match)throw new Error('Club match unavailable.');
+      }
+      this.patch({ready:true});
+    });
+    return this.bootstrapPromise;
+  }
   async bootstrap(baseUrl?: string, localOnly = false, initialUrl?:string|Promise<string|null>, nativeLaunch=false): Promise<void> {
     if (this.bootstrapPromise) return this.bootstrapPromise;
     this.bootstrapPromise = this.perform(async () => {
@@ -1489,6 +1510,7 @@ export class PortalStore {
     this.patch({notificationPrompt: true, creationReminder: true});
   }
   private async offerNotificationPrompt(before: Match, after: Match) {
+    if(this.state.account?.account_type==='club')return;
     const account = this.state.account; if (!account || !handsTurnToOpponent(before, after, account.id)) return;
     const key = JSON.stringify([this.state.baseUrl, account.id]);
     if (this.offeredNotificationPrompt.has(key) || this.state.profile?.notification_prompt_seen || account.notification_prompt_seen || this.state.profile?.notifications_enabled === false || account.notifications_enabled === false) return;
@@ -1571,8 +1593,10 @@ export class PortalStore {
       // A browser tab can see a newer device turn even while a cloud request is pending.
       await this.reloadData(); guard(); if (!stillSelected()) return;
     }
-    this.startOfflineDownloads();
-    await this.claimDailyLogin().catch(() => {}); guard(); if (!stillSelected()) return;
+    if(this.state.account?.account_type!=='club'){
+      this.startOfflineDownloads();
+      await this.claimDailyLogin().catch(() => {}); guard(); if (!stillSelected()) return;
+    }
     if(this.data.creations?.[selected.id]) {
       await this.sync(undefined,selected.id).catch(()=>{});guard();
       await this.reloadData();guard();
@@ -2022,6 +2046,7 @@ export class PortalStore {
   }
 
   private async saveLogin(response: any, intentGuard?:()=>void, signOutPrevious = false) {
+    if(response?.account_type==='club')throw new Error('Sign in to Clubs separately.');
     let selectionCommitted=false;
     const sessionGuard = this.capture(),guard=()=>{sessionGuard();if(!selectionCommitted)intentGuard?.();};guard();
     if (this.state.account && response?.merge_ticket) {

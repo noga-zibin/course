@@ -7,7 +7,7 @@
 
   // Auth config is public and independent of locale, account and attribution.
   // Overlap it with the login bundle when the page has no selected account.
-  if (navigator.onLine && window.BuildPlayStorage) {
+  if (navigator.onLine && window.BuildPlayStorage && !new URLSearchParams(location.search).has("club")) {
     window.buildPlayInitialAuth = window.BuildPlayStorage.getItem('game-platform.current-account.v1')
       .then(async selected => {
         if (selected !== null && selected !== 'visitor') return null;

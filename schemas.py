@@ -348,6 +348,7 @@ class UserWithPasswordOut(UserOut):
     """Returned only to the owner on account creation or authentication."""
 
     # Send it as the X-User-Password header, along with X-User-Id.
+    account_type: Literal["regular", "club"]
     password: str
     linked_accounts: list["LinkedAccountOut"] = []
 
@@ -355,6 +356,7 @@ class UserWithPasswordOut(UserOut):
     def of_user(cls, user: User) -> "UserWithPasswordOut":
         return cls(
             **UserOut.of(user, own=True).model_dump(),
+            account_type=user.account_type,
             password=user.password,
             linked_accounts=[LinkedAccountOut.of(a) for a in user.linked_accounts],
         )
@@ -452,6 +454,7 @@ class AuthResponse(BaseModel):
     display_name: str
     email: str = ""
     picture_url: str = ""
+    account_type: Literal["regular", "club"]
     password: str
     linked_accounts: list[LinkedAccountOut] = []
     verified_login_bonus_granted: bool = False
@@ -466,6 +469,7 @@ class AuthResponse(BaseModel):
     def of(cls, user: User, merged_from_user_id: str | None = None) -> "AuthResponse":
         return cls(
             user_id=user.id,
+            account_type=user.account_type,
             display_name=user.display_name,
             email=user.email,
             picture_url=display_picture(user),

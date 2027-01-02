@@ -1,6 +1,6 @@
 """Shared platform features with the generic server fixture."""
 import datetime as dt
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
@@ -22,8 +22,15 @@ def read(api, uid):
     return api.ok("GET", PATH, as_user=uid)
 
 
+def club_user(api, name):
+    user = api.ok("POST", ROOT + "/auth/guest", json={"display_name": name})
+    assert user["account_type"] == "club"
+    api.passwords_by_user_id[user["id"]] = user["password"]
+    return user["id"]
+
+
 def setup_club(api, mode="private"):
-    owner, member = api.new_user("Ava"), api.new_user("Ben")
+    owner, member = club_user(api, "Ava"), club_user(api, "Ben")
     game = api.new_game(owner=owner)
     api.ok("POST", ROOT, as_user=owner, json=dict(slug="game-night", name="Game Night", privacy=mode))
     post(api, owner, "game", game=game)
@@ -103,7 +110,7 @@ def test_owner_cleanup_counts_inherited_club_toward_ownership_limit(api):
 
 def test_unavailable_challenges_are_not_found_for_accept_or_cancel(api):
     owner, player, game = setup_club(api, "public")
-    other = api.new_user("Chris")
+    other = club_user(api, "Chris")
     for uid in (player, other):
         post(api, uid, "join")
     offer = post(api, owner, "offer", game=game, target=read(api, player)["member"])["offer_id"]
@@ -145,12 +152,15 @@ def test_private_table_links_do_not_credit_a_recruiter(api):
 def test_profile_offers_private_board_only_to_seated_players():
     api = Api(store=cast(Store, query_store("club_presence")))
     owner, bob, game = setup_club(api, "public")
-    outsider = api.new_user("Chris")
+    outsider = club_user(api, "Chris")
     post(api, bob, "join")
     for uid in (owner, bob):
         post(api, uid, "find", game=game, clock=0)
     table, = read(api, bob)["tables"]
-    api.ok("POST", "/messenger/presence", as_user=owner, json={"players": [], "match_id": table["id"]})
+    import time
+    store = api.platform._store
+    cast(Any, store).raw_put(cast(Any, store).ref("messenger_discovery", "presence/" + owner),
+                  {"seen": int(time.time()), "owner": owner, "match_id": table["id"]})
     path = f"/users/{owner}?activity=true"
     assert api.ok("GET", path, as_user=bob)["current_match"]["id"] == table["id"]
     profile = api.ok("GET", path, as_user=outsider)
@@ -159,7 +169,7 @@ def test_profile_offers_private_board_only_to_seated_players():
 
 def test_private_pairing_results_and_embed(api):
     owner, bob, game = setup_club(api, "public")
-    outsider = api.new_user("Chris")
+    outsider = club_user(api, "Chris")
     post(api, bob, "join")
     waiting = post(api, owner, "find", game=game, clock=259200)
     offer, = read(api, owner)["offers"]
@@ -170,7 +180,8 @@ def test_private_pairing_results_and_embed(api):
     assert bob not in api.platform.get_user(owner).friend_ids
     path = "/matches/"+table["id"]
     assert api.ok("GET", path, as_user=owner)["turn_seconds"] == 259200
-    for url in (path, path+"/history", "/invites/"+table["code"]):
+    assert api.request("GET", "/invites/"+table["code"], as_user=outsider).status_code == 403
+    for url in (path, path+"/history"):
         assert api.request("GET", url, as_user=outsider).status_code == 404
     assert api.platform.shared_match(table["code"]) is None
     api.ok("POST", path+"/leave", as_user=bob)
@@ -223,7 +234,7 @@ def test_three_seat_timeout_credits_both_waiting_players(api, monkeypatch):
     now = api.platform.now()
     monkeypatch.setattr(api.platform, "_clock", lambda: now)
     owner, bob, game = setup_club(api, "public")
-    chris = api.new_user("Chris")
+    chris = club_user(api, "Chris")
     for uid in (bob, chris):
         post(api, uid, "join")
     waiting = post(api, owner, "find", game=game, size=3, clock=60)
@@ -259,7 +270,7 @@ def test_competition_honors_winner_in_final_server_state(api):
 
 def test_round_robin_forfeit_counts_as_a_win_for_tiebreaks(api):
     owner, bob, game = setup_club(api, "public")
-    chris = api.new_user("Chris")
+    chris = club_user(api, "Chris")
     for uid in (bob, chris):
         post(api, uid, "join")
     post(api, owner, "event", game=game, text="Cup", start=int(api.platform.now().timestamp()) + 86400)
@@ -425,9 +436,10 @@ def test_owner_invitation_preview_claim_revoke_and_activity():
     assert api.client.post(admin, json=data).status_code == 401
     # A pasted address with a trailing separator would fail at the mail queue.
     assert api.request("POST", admin, json=dict(data, email="ava@example.com,")).status_code == 422
+    regular, _ = api.platform.login_with_linked_account(kind="email", identifier="ava@example.com", display_name="Ava")
     assert api.ok("POST", admin, json=data) == {"id": "game-night"}
     assert api.request("POST", admin, json=data).status_code == 409
-    assert api.request("GET", PATH, as_user=bob).status_code == 404
+    assert api.request("GET", PATH, as_user=bob).status_code == 403
     assert api.request("POST", PATH + "/preview", json={"key": "x"*43}).status_code == 404
     assert not hasattr(inbox, "url")
     message = {"subject": "Club invitation", "text": "{owner_link}"}
@@ -452,9 +464,10 @@ def test_owner_invitation_preview_claim_revoke_and_activity():
         assert preview["notice"] == "Try both"
     assert api.ok("GET", admin + "/game-night")["members"] == 0
     auth = api.ok("POST", PATH + "/claim", json=key)
-    assert auth["is_verified"] and auth["email"] == inbox.to
+    assert auth["account_type"] == "club" and auth["is_verified"] and auth["email"] == inbox.to
     assert api.request("POST", PATH + "/claim", json=key).status_code == 404
     assert api.request("POST", PATH + "/preview", json=key).status_code == 404
+    assert auth["user_id"] != regular.id and auth["password"] != regular.password
     api.passwords_by_user_id[auth["user_id"]] = auth["password"]
     owner = read(api, auth["user_id"])
     assert owner["role"] == "owner" and owner["notice"] == "Try both"
@@ -475,3 +488,89 @@ def test_owner_invitation_preview_claim_revoke_and_activity():
     api.ok("POST", admin + "/game-day/revoke")
     assert api.request("POST", admin + "/game-day/games", json=extra).status_code == 409
     assert api.request("POST", ROOT + "/game-day/claim", json=fresh).status_code == 404
+
+
+def scoped_api(query, **kwargs):
+    if not query:
+        return Api(**kwargs)
+    from game_platform.scaling_service import ScalablePlatform
+    store = query_store("club_scope")
+    api = Api(store=cast(Store, store), **kwargs)
+    api.platform = ScalablePlatform(store=store, computer_move_delay_seconds=0)
+    cast(Any, api.client.app).state.platform = api.platform
+    return api
+
+
+@pytest.mark.parametrize("query", [False, True])
+def test_club_email_is_a_separate_identity_and_challenge(query):
+    from game_platform.config import AuthConfig, EmailAuthConfig
+    from game_platform.tests.test_auth import RecordingSender
+
+    inbox = RecordingSender()
+    api = scoped_api(query, email_sender=inbox, auth_config=AuthConfig(email=EmailAuthConfig(provider="resend")))
+    email = "member@example.com"
+
+    def challenge(prefix):
+        response = api.ok("POST", prefix + "/email/start", json={"email": email})
+        return {"verification_id": response["verification_id"], "code": inbox.sent[-1][1]}
+
+    club = ROOT + "/auth"
+    guest = club_user(api, "Member")
+    regular_code = challenge("/auth")
+    club_code = challenge(club)
+    assert api.request("POST", "/auth/email/verify", json=club_code).status_code == 404
+    assert api.request("POST", club + "/email/verify", json=regular_code).status_code == 404
+    regular = api.ok("POST", "/auth/email/verify", json=regular_code)
+    linked = api.ok("POST", club + "/email/verify", json=club_code, as_user=guest)
+    assert linked["account_type"] == "club" and regular["account_type"] == "regular"
+    assert regular["user_id"] != linked["user_id"] == guest
+    assert regular["password"] != linked["password"]
+    assert api.ok("POST", club + "/email/verify", json=challenge(club))["user_id"] == guest
+    assert api.ok("POST", "/auth/email/verify", json=challenge("/auth"))["user_id"] == regular["user_id"]
+    assert api.request("GET", "/auth/me", as_user=guest).status_code == 403
+    assert api.request("POST", "/matches", as_user=guest, json={"game_id": "game"}).status_code == 403
+    assert api.request("POST", "/auth/daily-login", as_user=guest).status_code == 403
+    uid = regular["user_id"]
+    api.passwords_by_user_id[uid] = regular["password"]
+    assert api.request("GET", ROOT, as_user=uid).status_code == 403
+    assert api.request("POST", ROOT, as_user=uid, json={"name": "Private", "slug": "private"}).status_code == 403
+    assert api.request("POST", "/auth/link/browser", as_user=uid,
+                       json={"user_id": guest, "password": linked["password"]}).status_code == 409
+    assert api.request("POST", f"/users/{uid}/merge", as_user=uid,
+                       json={"into_user_id": guest, "into_password": linked["password"]}).status_code == 409
+
+
+@pytest.mark.parametrize("query", [False, True])
+def test_legacy_membership_moves_once_without_an_account_alias(query):
+    from dataclasses import replace
+
+    api = scoped_api(query)
+    owner, bob, game = setup_club(api, "public")
+    post(api, bob, "join")
+    member = read(api, owner)["member"]
+    post(api, owner, "find", game=game)
+    mid = post(api, bob, "find", game=game)["match_id"]
+    assert api.move(mid, as_user=owner, next_turn=1).is_success
+    store = api.platform._store
+    # Simulate the pre-split schema, including a live board and move history.
+    old = api.platform.get_user(owner)
+    store.put_user(replace(old, account_type="regular"))
+    club = clubs.lookup(store, "game-night")
+    club["members"][member].pop("account_type")
+    clubs.save(store, club)
+    new = club_user(api, "New owner")
+    assert api.request("GET", PATH, as_user=owner).status_code == 403
+    assert api.request("GET", "/matches/"+mid, as_user=owner).status_code == 404
+    ticket = api.ok("POST", "/me/legacy-clubs", as_user=owner)
+    accept = ROOT + "/auth/transfer"
+    assert api.request("POST", accept, as_user=owner, json=ticket).status_code == 403
+    assert api.ok("POST", accept, as_user=new, json=ticket) == {"moved": 1}
+    assert api.request("POST", accept, as_user=new, json=ticket).status_code == 403
+    assert read(api, new)["member"] == member and read(api, new)["role"] == "owner"
+    assert not api.ok("GET", "/me/legacy-clubs", as_user=owner)["available"]
+    assert api.ok("GET", "/auth/me", as_user=owner)["user_id"] == owner
+    assert api.platform.get_user(new).replaced_user_ids == ()
+    assert api.ok("GET", "/matches/"+mid, as_user=new)["owner_user_id"] == new
+    assert api.request("GET", "/matches/"+mid, as_user=owner).status_code == 404
+    match = store.get_match(mid)
+    assert match and match.moves[0].made_by_user_id == new

@@ -447,7 +447,7 @@ def _normalize_identifier(*, kind: str, identifier: str) -> str:
                 "phone_number must be in E.164 format, e.g. +15551234567"
             )
         return normalized
-    if kind == "email":
+    if kind in ("email", "club_email"):
         normalized = identifier.strip().lower()
         if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", normalized):
             raise InvalidRequestError("email doesn't look like an email address")
@@ -1123,6 +1123,7 @@ class GamePlatform:
         self,
         *,
         display_name: str,
+        account_type: Literal["regular", "club"] = "regular",
         email: str = "",
         picture_url: str = "",
         linked_accounts: tuple[LinkedAccount, ...] = (),
@@ -1141,8 +1142,10 @@ class GamePlatform:
         with self._lock:
             now = self._clock()
             user_id = self._new_id()
+            if any((link.kind == "club_email") != (account_type == "club") for link in linked_accounts):
+                raise InvalidRequestError("Login belongs to another account type")
             user = User(
-                id=user_id,
+                id=user_id, account_type=account_type,
                 user_code=self._unused_short_code(self._new_user_code, self._store.user_code_is_claimed),
                 display_name=display_name,
                 email=email,
@@ -1154,6 +1157,8 @@ class GamePlatform:
                 updated_at=now,
             )
             self._store.put_user(user)
+            if account_type == "club":
+                return user
             recruitment_history.record_node(self._store, user.id, created_at=user.created_at)
             user = self._attribute_recruitment(
                 user, invite_token=invite_token, invite_match_id=invite_match_id, invite_user_code=invite_user_code, signup=True, visitor_id=visitor_id)
@@ -1376,6 +1381,9 @@ class GamePlatform:
         return users
 
     def can_view_profile(self, user: User, caller_id: str | None) -> bool:
+        if user.account_type == "club":
+            caller = self._store.get_user(caller_id) if caller_id else None
+            return bool(caller and caller.account_type == "club")
         if not user.is_tester or user.id == caller_id:
             return True
         caller = self._store.get_user(caller_id) if caller_id else None
@@ -1449,12 +1457,14 @@ class GamePlatform:
             if user.replaced_by_user_id is None:
                 return user
             survivor = self._store.get_user(user.replaced_by_user_id)
-            if survivor is None:
+            if survivor is None or survivor.account_type != user.account_type:
                 raise NotFoundError("user not found")
             user = survivor
 
     @staticmethod
     def _check_merge_deletion(source: User, into: User) -> None:
+        if source.account_type != into.account_type:
+            raise ConflictError("Club and regular accounts cannot be merged")
         if any(a.kind == "review" for user in (source, into) for a in user.linked_accounts):
             raise ConflictError("Shared review players cannot be merged")
         if any(user.deletion_requested_at is not None or user.deletion_scheduled_at is not None
@@ -1592,7 +1602,7 @@ class GamePlatform:
             if sum(map(len, self._verification_starts.values())) >= VERIFICATION_MAX_STARTS_PER_HOUR_TOTAL:
                 raise VerificationCapacityError()
             for verification_id, verification in list(self._verifications.items()):
-                if verification.identifier == normalized:
+                if verification.identifier == normalized and verification.kind == kind:
                     del self._verifications[verification_id]
             verification_id = self._new_id()
             code = self._new_verification_code()
@@ -1671,6 +1681,7 @@ class GamePlatform:
         *,
         verification_id: str,
         code: str,
+        club: bool = False,
         display_name: str | None = None,
         as_user_id: str | None = None,
         invite_user_code: str | None = None,
@@ -1683,7 +1694,7 @@ class GamePlatform:
         [login_with_linked_account]). Returns (user, merged_from_user_id)."""
         with self._lock:
             verification = self._verifications.get(verification_id)
-            if verification is None:
+            if verification is None or (verification.kind == "club_email") != club:
                 raise NotFoundError("verification not found or expired")
             if (
                 self._clock() - verification.created_at
@@ -1770,6 +1781,8 @@ class GamePlatform:
         up to 100 tokens issued across the account's lifetime.
         Returns (user, merged_from_user_id).
         """
+        if kind == "club_email":
+            return self._club_login(identifier, display_name, as_user_id), None
         social = kind in ("apple", "google", "github", "discord")
         profile = dict(provider_fields or {}) if social else {}
         supplied_name = _clean_display_name(display_name)
@@ -1812,7 +1825,10 @@ class GamePlatform:
 
         with self._lock:
             if as_user_id is not None:
-                as_user_id = self._resolve_replaced(self._require_user(as_user_id)).id
+                caller = self._resolve_replaced(self._require_user(as_user_id))
+                if caller.account_type != "regular":
+                    raise ForbiddenError("Regular account required")
+                as_user_id = caller.id
                 if any(a.kind == "review" for a in self._require_user(as_user_id).linked_accounts):
                     raise InvalidRequestError("Cannot link personal logins to shared review players")
             if kind == "review":
@@ -1820,6 +1836,8 @@ class GamePlatform:
             user = self._find_by_linked_account(kind, identifier)
             if user is not None:
                 user = self._resolve_replaced(user)
+                if user.account_type != "regular":
+                    raise ForbiddenError("Regular account required")
             if user is None:
                 linked = update_link(LinkedAccount(
                     kind=kind, identifier=identifier, linked_at=self._clock()
@@ -1885,6 +1903,31 @@ class GamePlatform:
 
             links = tuple(a for a in user.linked_accounts if (a.kind, a.identifier) == (kind, identifier))
             return self._link_existing(as_user_id, user, links, finish_link)
+
+    def _club_login(self, identifier: str, display_name: str, as_user_id: str | None) -> User:
+        # A verified club code can only restore a Clubs identity or upgrade
+        # its current guest. Never merge, promote a trusted contact or link
+        # a regular provider, even if both email addresses are identical.
+        with self._lock:
+            guest = self.get_user(as_user_id) if as_user_id else None
+            if guest and guest.account_type != "club":
+                raise ForbiddenError("Club account required")
+            existing = self._find_by_linked_account("club_email", identifier)
+            if existing:
+                user = self._resolve_replaced(existing)
+                if user.account_type != "club" or (guest and guest.id != user.id):
+                    raise ConflictError("Email already in use. Sign out of Clubs first.")
+                return user
+            now = self._clock()
+            link = LinkedAccount(kind="club_email", identifier=identifier, linked_at=now)
+            if guest:
+                if guest.linked_accounts:
+                    raise ConflictError("This club account already has a login")
+                user = replace(guest, email=identifier, linked_accounts=(link,), updated_at=now)
+                self._store.put_user(user)
+                return user
+            return self.create_user(account_type="club", display_name=_clean_display_name(display_name) or "Player",
+                                    email=identifier, linked_accounts=(link,))
 
     def link_browser_account(self, *, caller_id: str, user_id: str, password: str):
         """The app browser has already completed sign-in and issued a session."""

@@ -47,7 +47,7 @@ def new_organizer(platform, email):
         raise HTTPException(422, "Invalid organizer email address.") from None
     # Never let a forwarded club invitation grant access to an existing identity.
     require(not email.endswith(DOMAIN) and email not in platform._trusted_reporter_contacts
-            and not platform._find_by_linked_account("email", email),
+            and not platform._find_by_linked_account("club_email", email),
             "This invitation requires a new organizer account.")
 
 
@@ -109,7 +109,7 @@ def claim(platform, slug, key):
     item = club["reservation"]
     email = item["email"]
     new_organizer(platform, email)
-    user, _ = platform.login_with_linked_account(kind="email", identifier=email, email=email,
+    user, _ = platform.login_with_linked_account(kind="club_email", identifier=email, email=email,
                                                   display_name=item["organizer"])
     now = int(platform.now().timestamp())
     clubs.add(platform._store, club, user, "owner", now)

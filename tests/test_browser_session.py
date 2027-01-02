@@ -82,3 +82,12 @@ def test_recovery_expires_and_is_invalid_after_password_rotation():
         account = api.platform._store.get_user(user)
         api.platform._store.put_user(replace(account, password="rotated"))
     assert client.post(BASE + "restore").json() is None
+
+
+def test_clubs_cannot_replace_regular_recovery():
+    api, regular, client, auth = create_browser()
+    assert client.post(BASE + "save", headers=auth).status_code == 200
+    club = api.ok("POST", "/api/clubs/auth/guest", json={"display_name": "Clubs guest"})
+    response = client.post(BASE + "save", headers={"X-User-Id": club["id"], "X-User-Password": club["password"]})
+    assert response.status_code == 401
+    assert client.post(BASE + "restore").json()["id"] == regular

@@ -53,7 +53,7 @@ export async function loadAccounts(_base?: string): Promise<Account[]> {
   const text = await storage.getItem(ACCOUNTS_KEY);
   const value = text ? JSON.parse(text) : [];
   if (!Array.isArray(value)) throw new Error('Saved accounts need recovery');
-  const accounts = cleanAccounts(value.filter(a => typeof a?.id === 'string' && typeof a.password === 'string'));
+  const accounts = cleanAccounts(value.filter(a => a?.account_type!=='club' && typeof a?.id === 'string' && typeof a.password === 'string'));
   if (value.some(a => a && Object.hasOwn(a, 'referral_code'))) {
     await saveAccounts(accounts).catch(() => {});
   }

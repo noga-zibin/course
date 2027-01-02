@@ -26,7 +26,7 @@ EndReason = Literal["finished", "player_left", "timed_out", "solo_computers_only
 
 
 # Keep retired kinds readable for users with historical linked accounts.
-LinkedAccountKind = Literal["review", "google", "phone", "email", "instagram", "facebook", "apple", "microsoft", "github", "x", "discord", "tiktok", "linkedin", "wechat"]
+LinkedAccountKind = Literal["club_email", "review", "google", "phone", "email", "instagram", "facebook", "apple", "microsoft", "github", "x", "discord", "tiktok", "linkedin", "wechat"]
 TokenMovementReason = Literal[
     "sign_in_bonus", "daily_login", "started_match", "left_match", "match_ended",
     "match_payout", "account_merged", "account_deleted", "cosmetic_purchase",
@@ -298,6 +298,8 @@ class TournamentCampaignVisit:
 @dataclass(frozen=True, kw_only=True)
 class User:
     id: str
+    # Pre-separation accounts always remain regular website/app accounts.
+    account_type: Literal["regular", "club"] = "regular"
     display_name: str
     # Filled from the login provider when it shares them (Google shares name,
     # email and profile picture). Defaults to empty so older data files load.

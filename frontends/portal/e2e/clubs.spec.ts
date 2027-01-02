@@ -1,5 +1,36 @@
 import {test,expect,type APIRequestContext,type Locator,type Page,type TestInfo} from '@playwright/test';
-import {createGame,createUser,loginAs,showFully,uniqueName} from './helpers';
+import {createGame,createUser as regularUser,loginAs as regularLogin,showFully,uniqueName} from './helpers';
+
+async function createUser(request:APIRequestContext,name:string){
+  const response=await request.post('/api/clubs/auth/guest',{data:{display_name:name}});
+  expect(response.ok()).toBeTruthy();
+  return response.json();
+}
+async function loginAs(page:Page,user:any){
+  await page.addInitScript(account=>{
+    if(window!==window.top)return;
+    localStorage.setItem('buildplay.clubs.accounts.v1',JSON.stringify([account]));
+    localStorage.setItem('buildplay.clubs.current-account.v1',account.id);
+  },user);
+}
+
+test('regular and club sessions stay separate in one browser',async({page,request})=>{
+  const regular=await regularUser(request,'Regular player');
+  await regularLogin(page,regular);
+  await page.goto('/clubs');
+  await page.getByRole('button',{name:'Create a club'}).click();
+  await page.getByLabel('Display name').fill('Club only');
+  await page.getByText('Continue as guest').click();
+  await expect(page.getByLabel('Club name')).toBeVisible();
+  const club=await page.evaluate(()=>JSON.parse(localStorage.getItem('buildplay.clubs.accounts.v1')!)[0]);
+  expect(club.id).not.toBe(regular.id);
+  expect(club.password).not.toBe(regular.password);
+  expect(await page.evaluate(()=>localStorage.getItem('game-platform.current-account.v1'))).toBe(regular.id);
+  await page.goto('/portal');
+  await page.getByRole('button',{name:'Menu',exact:true}).click();
+  await page.getByRole('link',{name:'My clubs'}).click();
+  await expect(page.getByRole('button',{name:/Club only/})).toBeVisible();
+});
 
 // Keep the confirmation in the gallery, then capture the headings and
 // controls beneath it after the club page dismisses it on its own.
@@ -110,7 +141,7 @@ test('standalone club and invitation use no Portal assets', async ({page,browser
     // Reload from the top so browser scroll restoration can't leave the
     // paired dashboard at Club details while the new game loads.
     await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
-    await page.reload().then(()=>expect(board).toHaveAttribute('href',/^\/portal#match=/));
+    await page.reload().then(()=>expect(board).toHaveAttribute('href',/^\/portal\?club=[a-z0-9-]+#match=/));
     await expect(guest.getByRole('link',{name:'Open game'})).toHaveAttribute('href',(await board.getAttribute('href'))!);
     await expect(page.getByRole('banner')).toBeInViewport({ratio:1});
     await expect(board).toBeInViewport({ratio:1});
@@ -142,7 +173,7 @@ test('an organizer can review a club before claiming and stays signed in', async
     expect(route.request().postDataJSON()).toEqual({key});
     claims++;
     await route.fulfill({json:{user_id:organizer.id,display_name:organizer.display_name,
-      password:organizer.password,linked_accounts:[]}});
+      account_type:"club",password:organizer.password,linked_accounts:[]}});
   });
   const claim=page.getByRole('button',{name:'Claim club',exact:true});
   await page.goto('/clubs/'+slug+'#claim='+key).then(()=>expect(claim).toBeVisible());
@@ -664,7 +695,7 @@ test('Events advances while an earlier round is open and returns focus when the 
   data.tables[0].id='replay';
   cup.groups[0].pairs[0].match='replay';
   await page.clock.fastForward(31000);
-  await expect(board).toHaveAttribute('href','/portal#match=replay');
+  await expect(board).toHaveAttribute('href','/portal?club='+slug+'#match=replay');
   await expect(page.locator('#event-cup')).toBeFocused();
 
   const first=page.getByText('Round 1',{exact:true});
@@ -812,7 +843,7 @@ test('a member can find the selected competition and open their long-clock game 
 
   await loginAs(page,player);
   const board=page.getByRole('link',{name:/Open game/});
-  await page.goto('/clubs/'+slug).then(()=>expect(board).toHaveAttribute('href',/^\/portal#match=/));
+  await page.goto('/clubs/'+slug).then(()=>expect(board).toHaveAttribute('href',/^\/portal\?club=[a-z0-9-]+#match=/));
   const href=await board.getAttribute('href');
   await expect(page.locator('.line').filter({has:board})).toContainText(/Move due .*\d+:\d{2}/);
   const view=(name:string)=>page.locator('.line').filter({has:page.getByText(name,{exact:true})})

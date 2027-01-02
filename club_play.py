@@ -63,6 +63,8 @@ def roster(platform, club, players):
             user = platform.get_user(row["uid"])
         except NotFoundError:
             return None
+        if user.account_type != "club":
+            return None
         if any(other.id == user.id or user.has_block_with(other) for other in users):
             return None
         users.append(user)
@@ -331,6 +333,11 @@ def advance(platform, club, now):
                 if not budget or len(club["tables"]) >= MAX_TABLES:
                     if not budget:
                         due.append(now + 1)
+                    continue
+                # Old participants need to split their login first. The
+                # transfer requeues this event without forfeiting their seat.
+                if any(i in club["members"] and club["members"][i].get("account_type") != "club"
+                       for i in pair["players"]):
                     continue
                 budget -= 1
                 mid = start_table(platform, club, event, pair["players"], event["id"])

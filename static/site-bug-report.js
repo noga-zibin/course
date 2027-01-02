@@ -24,8 +24,11 @@
     ? window.I18n.t(key, params, fallback)
     : fallback.replace(/\{(\w+)\}/g, (part, name) => name in params ? String(params[name]) : part);
 
-  const accountSnapshot = BuildPlayStorage.watchItem("game-platform.accounts.v1");
-  const currentSnapshot = BuildPlayStorage.watchItem("game-platform.current-account.v1");
+  const clubs = /^\/clubs(?:\/|$)/.test(location.pathname) ||
+    (location.pathname === "/portal" && new URLSearchParams(location.search).has("club"));
+  const prefix = clubs ? "buildplay.clubs." : "game-platform.";
+  const accountSnapshot = BuildPlayStorage.watchItem(prefix + "accounts.v1");
+  const currentSnapshot = BuildPlayStorage.watchItem(prefix + "current-account.v1");
   function rememberedAccounts() {
     try {
       const stored = window.Auth?.accounts?.() || JSON.parse(accountSnapshot() || "[]");

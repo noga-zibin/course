@@ -2,7 +2,9 @@
 const $ = s => document.querySelector(s);
 const app = $('#app'), modal = $('#dialog'), panel = $('#panel'), message = $('#message');
 const storage = window.BuildPlayStorage;
-const accountsKey = 'game-platform.accounts.v1', currentKey = 'game-platform.current-account.v1';
+const accountsKey = 'buildplay.clubs.accounts.v1', currentKey = 'buildplay.clubs.current-account.v1';
+const transferKey = 'buildplay.clubs.transfer';
+const transfer = () => !slug && location.hash==='#transfer' && window.sessionStorage.getItem(transferKey);
 const slug = location.pathname.split('/')[2] || '';
 const endpoint = '/api/clubs' + (slug ? '/' + encodeURIComponent(slug) : '');
 const invite = new URLSearchParams(location.hash.slice(1)).get('invite') || '';
@@ -49,7 +51,7 @@ const line = (title, subtitle, actions='', id='', stamp='') =>
   `<div class="line row"${id ? ` id="${esc(id)}" tabindex="-1"` : ''}><div><b>${esc(title)}</b><p class="hint">${esc(subtitle)}${stamp}</p></div><span class="actions">${actions}</span></div>`;
 const actions = buttons => `<div class="actions">${buttons}</div>`;
 const hint = text => `<p class="hint">${esc(text)}</p>`;
-const portal = '<a href="/portal" target="_blank" rel="noopener">Sign in or switch accounts on BuildPlay ↗</a>';
+const portal = '<a href="/portal" target="_blank" rel="noopener">BuildPlay.fun ↗</a>';
 let account, club, tab = 'Home', admin, director, pending = false, sequence = 0, timer;
 let history = [], gameFilter = 'all';
 
@@ -58,14 +60,41 @@ let history = [], gameFilter = 'all';
 const ownerKey = slug && new URLSearchParams(location.hash.slice(1)).get('claim');
 if (ownerKey) window.history.replaceState(null,'',location.pathname);
 
-async function acceptClub() {
-  const saved=JSON.parse(await storage.getItem(accountsKey)||'[]');
-  if (!Array.isArray(saved)) throw Error('Check your saved BuildPlay accounts.');
-  const auth=await api(endpoint+'/claim',{key:ownerKey});
-  const user={...auth,id:auth.user_id,linked:auth.linked_accounts};
-  await storage.setItem(accountsKey,JSON.stringify([...saved.filter(a=>a.id!==user.id),user]));
+async function savedAccounts() {
+  const list=JSON.parse(await storage.getItem(accountsKey)||'[]');
+  if (!Array.isArray(list)) throw Error('Check your saved Clubs accounts.');
+  return list.filter(a=>a?.account_type==='club' && a.id && a.password);
+}
+
+async function saveLogin(auth) {
+  if (auth.account_type!=='club') throw Error('A separate Clubs login is required.');
+  const user={...auth,id:auth.user_id||auth.id,linked:auth.linked_accounts||[]};
+  const others=(await savedAccounts()).filter(a=>a.id!==user.id);
+  await storage.setItem(accountsKey,JSON.stringify([...others,user]));
   await storage.setItem(currentKey,user.id);
+  await storage.setItem('buildplay.clubs.available','1');
+}
+
+async function acceptClub() {
+  await savedAccounts();
+  await saveLogin(await api(endpoint+'/claim',{key:ownerKey}));
   location.reload();
+}
+
+async function accountDialog() {
+  const saved=await savedAccounts();
+  const others=saved.filter(a=>a.id!==account?.id);
+  dialog('Clubs account',hint('Your Clubs login is separate from BuildPlay.fun.')+
+    (account ? '<strong>'+esc(account.display_name)+'</strong>'+
+      (account.is_verified ? hint(account.email) : hint('This guest is saved only in this browser.')+btn('Add email','email'))+
+      btn('Sign out of Clubs','logout','','quiet') : guest())+
+    others.map(a=>btn('Use '+a.display_name,'switch',a.id,'quiet')).join('')+portal);
+}
+
+function emailDialog() {
+  dialog(account?'Save your Clubs account':'Sign in to Clubs',
+    form('email',input('Email','email',254,'','required type="email" autocomplete="email"')+
+      hint('We’ll send a code for Clubs only. You can use the same email as BuildPlay.fun.'),'Send code'));
 }
 
 async function openClub() {
@@ -76,17 +105,15 @@ async function openClub() {
     <h1>${esc(p.name)}</h1><p>${esc(p.description)}</p></div></section>
     <div class="grid">${card('Ready to play',data.games.map(g=>line(g.name+' · '+g.sizes.join(' / ')+' players',g.rules)).join(''))}
     ${card('Pinned note',hint(data.notice)+hint('As owner, you can edit the rules, games and welcome note.'))}
-    ${card('Make this club yours',hint('Claiming signs you in as '+data.recipient+' and makes you the club owner on BuildPlay.')+
+    ${card('Make this club yours',hint('Claiming signs you in as '+data.recipient+' and makes you the owner in Clubs. Your regular BuildPlay sign-in stays separate.')+
       actions(btn('Claim club','claim_club'))+
       hint('Keep this link private. After claiming, use Invite members to share a separate link.')+
       `<p class="hint">Invitation expires ${timeLabel(data.expires,true)}.</p>`)}</div>`;
 }
 
 async function login() {
-  const [id, saved] = await Promise.all([storage.getItem(currentKey), storage.getItem(accountsKey)]);
-  const list = JSON.parse(saved || '[]');
-  if (!Array.isArray(list)) throw Error('Check your saved BuildPlay accounts.');
-  return id === null ? list[0] : list.find(a => a.id === id);
+  const [id,list]=await Promise.all([storage.getItem(currentKey),savedAccounts()]);
+  return list.find(a=>a.id===id);
 }
 
 async function api(url, body, extra={}) {
@@ -97,7 +124,7 @@ async function api(url, body, extra={}) {
   }
   if (body) headers['Content-Type'] = 'application/json';
   const response = await fetch(url, {headers, method:body ? 'POST' : 'GET',
-    body:body ? JSON.stringify(body) : undefined, cache:'no-store', redirect:'error'});
+    body:body ? JSON.stringify(body) : undefined, cache:'no-store', credentials:'omit', redirect:'error'});
   const data = await response.json().catch(() => null);
   if (!response.ok) {
     const message = data?.detail || data?.error || data?.message;
@@ -158,13 +185,17 @@ function profile(p={}) {
 }
 function guest() {
   return form('guest',input('Display name','display_name',30,'','required autocomplete="nickname"') +
-    hint('A free guest account is saved on this browser. Link a login in BuildPlay to play on other devices.'),'Continue as guest') + portal;
+    hint('This Clubs guest stays on this browser. Add email later to play on other devices.'),'Continue as guest') +
+    btn('Sign in with email','email','','quiet');
 }
 function landing(data) {
   const myClubs = data?.clubs.length ? `<section class="my-clubs"><h2>My clubs</h2>
     <div class="grid">${data.clubs.map(c =>
       `<a class="card" href="/clubs/${esc(c.id)}"><small class="kicker">${esc(c.role)}</small><h3>${esc(c.name)} →</h3></a>`).join('')}</div></section>` : '';
-  return myClubs + `<section class="hero"><div><small class="kicker">Free for every member</small>
+  const move=transfer() ? card('Move existing memberships',
+    hint('Your memberships, roles and club games will move to the Clubs account you choose here. Your regular BuildPlay account stays separate.')+
+    (account ? btn('Move to '+account.display_name,'transfer_account') : guest())) : '';
+  return move + myClubs + `<section class="hero"><div><small class="kicker">Free for every member</small>
     <h1>Keep playing between club nights.</h1>
     <p>Bring your group together for private games, friendly leagues and tournaments. Play live or take a turn when you have time.</p>
     ${btn('Create a club','create')}</div><img src="/static/clubs/board.svg" alt=""></section>
@@ -203,7 +234,7 @@ function dashboard({updateHeader=false}={}) {
   return hero + nav + views[tab]();
 }
 function boardLink(t) {
-  return `<a class="btn ${t.turn?'':'quiet'}" target="_blank" rel="noopener" href="/portal#match=${esc(t.id)}">Open game ↗</a>`;
+  return `<a class="btn ${t.turn?'':'quiet'}" target="_blank" rel="noopener" href="/portal?club=${encodeURIComponent(slug)}#match=${esc(t.id)}">Open game ↗</a>`;
 }
 function boards() {
   return [...club.tables].sort((a,b)=>Number(b.turn)-Number(a.turn)).map(t => {
@@ -455,7 +486,7 @@ async function refresh({quiet=false, keepPlayDraft=false, background=quiet}={}) 
   if (current!==sequence) return;
   if (changed) {club=null; postingManage=null; modal.close(); history=[]; tab='Home'; gameFilter='all'; app.innerHTML='';}
   account=active;
-  $('#login').innerHTML=account ? `<a href="/portal" target="_blank" rel="noopener">${esc(account.display_name)} ↗</a>` : portal;
+  $('#login').innerHTML=btn(account ? account.display_name+' ▾' : 'Club sign in','account')+portal;
   let data;
   try {
     data=slug || account ? await api(endpoint,null,invite && slug ? {'X-Club-Invite':invite} : {}) : null;
@@ -735,22 +766,45 @@ async function builds() {
   const rows=await Promise.all(list.map(async item=>{
     const id=encodeURIComponent(item.id);
     const thread=await api('/me/feedback/'+id).catch(()=>null);
-    const open=`<a class="btn quiet" href="/portal#feedback=${id}" target="_blank" rel="noopener">Conversation ↗</a>`;
+    const open=`<a class="btn quiet" href="/portal?club=${encodeURIComponent(slug)}#feedback=${id}" target="_blank" rel="noopener">Conversation ↗</a>`;
     const add=thread?.game_id ? btn('Add to club','approve_game',thread.game_id) : '';
     const test=thread?.game_code ? `<a class="btn quiet" href="/game/${encodeURIComponent(thread.game_code)}" target="_blank" rel="noopener">Test ↗</a>` : '';
     return line(item.name,(thread?.build_stage||thread?.state||'Open Build for details').replaceAll('_',' '),open+test+add);
   }));
   dialog('My variants',hint('Recent requests for this club on this browser. Review the game before adding it. Only published versions can be added.')+
-    rows.join('')+'<a target="_blank" rel="noopener" href="/portal#build">All Build conversations ↗</a>');
+    rows.join('')+'<a target="_blank" rel="noopener" href="/portal?club='+encodeURIComponent(slug)+'#build">All Build conversations ↗</a>');
 }
 document.addEventListener('click',event=>{
   const b=event.target.closest('[data-action]');
   if (!b) return;
   const {action,id}=b.dataset;
   run(async()=>{
+    if (action==='account') return accountDialog();
+    if (action==='email') return emailDialog();
+    if (action==='transfer_account') {
+      if (!transfer() || !account || (await login())?.id!==account.id) throw Error('Start the transfer again from BuildPlay.');
+      await api('/api/clubs/auth/transfer',JSON.parse(transfer()));
+      window.sessionStorage.removeItem(transferKey);
+      location.replace('/clubs');
+      return;
+    }
+    if (action==='logout') {
+      if (!account.is_verified && !confirm('This guest has no email. Signing out removes access to this guest on this browser. Continue?')) return;
+      const others=(await savedAccounts()).filter(a=>a.id!==account.id);
+      await storage.removeItem(currentKey);
+      await storage.setItem(accountsKey,JSON.stringify(others));
+      if (!others.length) await storage.removeItem('buildplay.clubs.available');
+      location.reload();
+      return;
+    }
+    if (action==='switch') {
+      await storage.setItem(currentKey,id);
+      location.reload();
+      return;
+    }
     if (action==='claim_club') {
       if (!event.isTrusted || window.self!==window.top) return;
-      if (navigator.locks) return navigator.locks.request('playroom-portal',acceptClub);
+      if (navigator.locks) return navigator.locks.request('buildplay-clubs-login',acceptClub);
       return acceptClub();
     }
     if (action==='tab') {
@@ -777,7 +831,11 @@ document.addEventListener('click',event=>{
       return;
     }
     if (action==='refresh') return openClub();
-    if (action==='create') return dialog('Create a club',account ? form('create',profile(),'Create club') : guest());
+    if (action==='create') {
+      dialog('Create a club',account ? form('create',profile(),'Create club') : guest());
+      if (!account) panel.querySelector('form').dataset.creating='1';
+      return;
+    }
     if (action==='invite') return invitation();
     if (action==='schedule') return schedule();
     if (action==='add' || action==='edit_game') return gameEditor(club.games[id]);
@@ -867,20 +925,31 @@ document.addEventListener('submit',event=>{
   const f=event.target, action=f.dataset.form;
   const data=Object.fromEntries(new FormData(f));
   run(async()=>{
+    if (action==='email') {
+      const challenge=await api('/api/clubs/auth/email/start',data);
+      dialog('Check your email',form('verify',
+        '<input type="hidden" name="verification_id" value="'+esc(challenge.verification_id)+'">'+
+        input('Clubs code','code',12,'','required type="password" inputmode="numeric" autocomplete="one-time-code"')+
+        (account?'':input('Display name for new players','display_name',30,'','autocomplete="nickname"')),'Sign in to Clubs'));
+      return;
+    }
+    if (action==='verify') {
+      if ((await login())?.id!==account?.id) throw Error('Account changed. Start again.');
+      if (!data.display_name) delete data.display_name;
+      await saveLogin(await api('/api/clubs/auth/email/verify',data));
+      location.reload();
+      return;
+    }
     if (action==='guest') {
       const create=async()=>{
         if (await login()) throw Error('Already signed in. Reload to continue.');
-        const user=await api('/users',data);
-        const saved=JSON.parse(await storage.getItem(accountsKey)||'[]');
-        saved.push({...user,linked:user.linked_accounts||[]});
-        await storage.setItem(accountsKey,JSON.stringify(saved));
-        await storage.setItem(currentKey,user.id);
+        await saveLogin(await api('/api/clubs/auth/guest',data));
       };
-      if (navigator.locks) await navigator.locks.request('playroom-portal',create);
+      if (navigator.locks) await navigator.locks.request('buildplay-clubs-login',create);
       else await create();
       modal.close();
       await refresh();
-      if (!slug) dialog('Create a club',form('create',profile(),'Create club'));
+      if (!slug && !transfer() && f.dataset.creating) dialog('Create a club',form('create',profile(),'Create club'));
       return;
     }
     if (action==='create' || action==='profile') {

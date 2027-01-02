@@ -2,7 +2,9 @@ import {pageLabels} from './pageLabels';
 import {drawerItemCount,drawerItems,type DrawerItemId} from '../core/presentation';
 import {badgeColor,CountBadge} from './CountBadge';
 import {PresenceDot} from './Presence';
-import React,{useId,useState} from 'react';
+import {getItem} from '../platform/storage';
+import {PortalApi} from '../core/api';
+import React,{useEffect,useId,useState} from 'react';
 import {Image,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
 import type {Account,AttentionCounts} from '../core/types';
 import {recordDiagnosticEvent} from '../core/diagnostics';
@@ -120,7 +122,7 @@ export function ToolbarLinks({safeWidth,inMatch,onAgent,onMatchChat,matchChatOpe
     {showChat&&<Pressable testID="toolbar-match-chat" accessibilityRole="button" accessibilityLabel={copyText('Chats')} accessibilityState={{expanded:matchChatOpen}}
       style={[s.iconButton,{width:buttonWidth}]} onPress={onMatchChat}><NavigationGlyph kind="chats"/></Pressable>}
     {reportControls}
-    <AccountActions {...actions} compact tight={tight} buttonWidth={buttonWidth}/>
+    {actions.account?.account_type!=='club'&&<AccountActions {...actions} compact tight={tight} buttonWidth={buttonWidth}/>}
   </View>;
 }
 type Destination='games'|'matches'|'chats'|'calls'|'store'|'daily-seed'|'streak'|'leaderboard'|'record'|'build'|'feedback'|'approvals'|'analytics';
@@ -162,6 +164,41 @@ export function TrustedDrawerItems({selected,approvals,onApprovals,onAnalytics}:
   </View>;
 }
 
+function ClubLinks({account,baseUrl}:Pick<Actions,'account'|'baseUrl'>){
+  const [available,setAvailable]=useState(false);
+  const [legacy,setLegacy]=useState(false);
+  const [error,setError]=useState(false);
+  useEffect(()=>{
+    let active=true;
+    const read=()=>{void getItem('buildplay.clubs.available').then(value=>{
+      if(active)setAvailable(value==='1');
+    }).catch(()=>{});};
+    read();
+    window.addEventListener('storage',read);
+    if(account&&baseUrl===location.origin){
+      void new PortalApi(baseUrl).request('GET','/me/legacy-clubs',undefined,account)
+        .then(data=>{if(active)setLegacy(data.available);}).catch(()=>{});
+    }
+    return ()=>{active=false;window.removeEventListener('storage',read);};
+  },[account?.id,baseUrl]);
+  const move=async()=>{
+    try{
+      const ticket=await new PortalApi(baseUrl).request('POST','/me/legacy-clubs',undefined,account);
+      window.sessionStorage.setItem('buildplay.clubs.transfer',JSON.stringify(ticket));
+      window.location.assign('/clubs#transfer');
+    }catch{setError(true);}
+  };
+  return <>
+    {available&&<Pressable accessibilityRole="link" style={s.row} onPress={()=>window.location.assign('/clubs')}>
+      <View style={s.icon}><NavigationGlyph kind="matches"/></View><Text style={s.text}>My clubs</Text>
+    </Pressable>}
+    {legacy&&<Pressable accessibilityRole="button" style={s.row} onPress={move}>
+      <View style={s.icon}><NavigationGlyph kind="matches"/></View>
+      <Text style={s.text}>{error?'Retry moving my clubs':'Move my clubs to a separate login'}</Text>
+    </Pressable>}
+  </>;
+}
+
 export function PortalDrawerItems({menu=drawerItems,onGames,onMatches,onChats,onCalls,onDailySeed,onStreak,onLeaderboard,onRecord,onBuild,selected,attention,...actions}:Actions&{
   menu?:readonly DrawerItemId[];onGames:()=>void;onMatches:()=>void;onChats:()=>void;onCalls:()=>void;onDailySeed:()=>void;onStreak:()=>void;onLeaderboard:()=>void;onRecord:()=>void;onBuild:()=>void;selected:Destination;attention:AttentionCounts|null;
 }){
@@ -178,6 +215,7 @@ export function PortalDrawerItems({menu=drawerItems,onGames,onMatches,onChats,on
       return <DrawerItem key={kind} kind={kind} open={links[kind]} disabled={kind==='store'&&!actions.ready}
         missed={missed} selected={selected===kind||(kind==='chats'&&selected==='calls')||(kind==='build'&&selected==='feedback')} count={count}/>;
     })}
+    {Platform.OS==='web'&&<ClubLinks key={actions.account?.id} account={actions.account} baseUrl={actions.baseUrl}/>}
   </View>;
 }
 // Reserve room on either side of the centered wordmark for the longest

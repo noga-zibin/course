@@ -1,3 +1,4 @@
+import {ClubView} from './ui/ClubView';
 import {TokenRewardProvider} from './ui/TokenReward';
 import {useGameProgressSync} from './ui/GameServices';
 import {TournamentPage} from './ui/Tournament';
@@ -1192,7 +1193,9 @@ export default function App() {
   const headerNavigation=useRef<HeaderNavigation|null>(null);
   const {width}=useWindowDimensions();
   const [localOnly]=useState(readLocalUiTest);
-  useGameProgressSync(p, localOnly);
+  const [club]=useState(()=>Platform.OS==='web'&&location.pathname==='/portal'
+    ?new URLSearchParams(location.search).get('club'):null);
+  useGameProgressSync(p, localOnly||club!==null);
   useEffect(()=>{
     if(localOnly||!p.ready||!p.network||!p.baseUrl)return;
     let active=true;
@@ -1306,8 +1309,8 @@ export default function App() {
         onAgent={p.personalAgent&&p.account?()=>headerNavigation.current?.agent():undefined}
         detailsLabel={puzzle?copyText('Puzzle details'):undefined}
         onMatchDetails={puzzle?.details??(boardVisible?()=>{history.stopPlayback();setDetailsMatch(matchKey);}:undefined)}
-        onMatchChat={boardVisible&&match&&!isSinglePlayerMatch(match)?matchChatOpen?closeMatchChat:openMatchChat:undefined} matchChatOpen={matchChatOpen}
-        navigation={navigation} onGames={()=>headerNavigation.current?.games()}
+        onMatchChat={club===null&&boardVisible&&match&&!isSinglePlayerMatch(match)?matchChatOpen?closeMatchChat:openMatchChat:undefined} matchChatOpen={matchChatOpen}
+        navigation={navigation} onGames={()=>club!==null?window.location.assign('/clubs/'+encodeURIComponent(club)):headerNavigation.current?.games()}
         onAccount={()=>headerNavigation.current?.account()} onNotifications={()=>headerNavigation.current?.notifications()} onStore={()=>headerNavigation.current?.store()}/>} menuLabel={copyText(boardVisible?'Match menu':'Menu')} onMenuPress={p.ready?toggleMatchMenu:undefined} menuExpanded={matchMenuOpen} menuCount={menuBadgeCount(p)}
         focused={puzzle?.focused??matchFocused} matchStatus={puzzle?.status??(boardVisible&&!centerToolbar?matchStatus:undefined)}
         compactTurnNames={showTurn&&!waitingForOpponents?turnNames:undefined}
@@ -1320,12 +1323,15 @@ export default function App() {
     <SafeAreaProvider><PresenceProvider p={p} enabled={!!p.messengerAvailable&&!localOnly} matchId={playingMatch}>
       <ErrorBoundary>
         <TokenRewardProvider reward={p.ready ? p.tokenRewards?.[0] : undefined} finish={p.actions.finishTokenReward}>
-        {embedded?<EmbeddedPreview element={embedded}/>:
+        {club!==null?<ClubView p={p} slug={club} history={{...history,onScene}} toolbar={toolbar} focused={matchFocused}
+          menuOpen={matchMenuOpen} closeMenu={()=>setMatchMenuOpen(false)} detailsOpen={matchDetailsOpen}
+          closeDetails={()=>setDetailsMatch(null)}/>:embedded?<EmbeddedPreview element={embedded}/>:
           <PortalApp toolbar={toolbar} sessionRequired={sessionRequired} localOnly={localOnly} openMatchChat={openMatchChat} matchChatOpen={matchChatOpen} matchChatFullscreen={matchChatFullscreen} toggleMatchChatFullscreen={toggleMatchChatFullscreen} matchChatRoom={matchChatOpen?chatMatch?.room:undefined} openGroupMatchChat={openGroupMatchChat} closeMatchChat={closeMatchChat} headerNavigation={headerNavigation} p={p} boardVisible={boardVisible} boardPendingCueVisible={boardPendingCueVisible} matchFocused={matchFocused} matchMenuOpen={matchMenuOpen} onOpenMatchMenu={toggleMatchMenu} onCloseMatchMenu={()=>setMatchMenuOpen(false)} matchDetailsOpen={matchDetailsOpen} onCloseMatchDetails={()=>setDetailsMatch(null)} threadHeader={threadHeader} onThreadHeader={setThreadHeader} history={{...history,onScene}}/>}
         </TokenRewardProvider>
       </ErrorBoundary>
       <BugReporter onFeedback={id=>{
-        if(headerNavigation.current)headerNavigation.current.feedback(id);
+        if(club!==null)window.location.assign('/portal?club='+encodeURIComponent(club)+'#feedback='+encodeURIComponent(id));
+        else if(headerNavigation.current)headerNavigation.current.feedback(id);
         else if(Platform.OS==='web')window.location.assign(id ? '/portal#feedback='+encodeURIComponent(id) : '/portal#feedback');
       }} key={JSON.stringify([p.baseUrl,p.account?.id??'visitor'])} p={p} screen={p.selectedMatch?'match':sessionRequired?'login':p.selectedGameId?'game':'portal'}/>
     </PresenceProvider></SafeAreaProvider>

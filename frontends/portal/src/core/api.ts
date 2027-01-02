@@ -85,14 +85,16 @@ export class PortalApi {
     });
     const controller = new AbortController(); const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const headers: Record<string, string> = { 'Accept-Language': this.locale(), 'X-Visitor-Id': await visitorId() };
+      const club=account?.account_type==='club';
+      const headers: Record<string, string> = { 'Accept-Language': this.locale() };
+      if(!club)headers['X-Visitor-Id']=await visitorId();
       if (this.webVisitSource && !account && method === 'POST' && (path === '/users' || path.startsWith('/auth/'))) {
         headers['X-Web-Visit-Source'] = this.webVisitSource;
         if (this.webPlacement) headers['X-Web-Placement'] = this.webPlacement;
       }
       if (gameplay || path === '/storage/capabilities' || path.startsWith('/v2/users/me/tournaments') ||
           path.startsWith('/users/me/notifications') || path.startsWith('/tournaments/')) headers['X-Portal-Platform'] = clientPlatform;
-      const campaign=await readCampaignCode();
+      const campaign=club?null:await readCampaignCode();
       if(campaign&&campaign!==account?.password)headers['X-Campaign-Code']=campaign;
       if (account) { headers['X-User-Id'] = account.id; headers['X-User-Password'] = account.password; }
       if (account && method === 'POST' && /^\/(matches|messenger|invites|users\/me\/analytics)(\/|$)/.test(path)) {
@@ -110,7 +112,7 @@ export class PortalApi {
       const fetcher = this.fetcher;
       fetchStarted=performance.now();
       const send = (requestHeaders: Record<string, string>) => pacedFetch(fetcher, this.baseUrl, path,
-        {method, headers:requestHeaders, body:payload, signal:controller.signal, cache:'no-store'}, priority, watchRetry);
+        {method, headers:requestHeaders, body:payload, signal:controller.signal, cache:'no-store', ...(club?{credentials:'omit' as const}:{})}, priority, watchRetry);
       let response = await send(headers);
       let canReuse = true;
       if (method === 'GET' && path === '/auth/config' && response.status === 204) {

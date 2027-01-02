@@ -204,7 +204,9 @@ def _get_authenticated_user(
     x_user_id: Annotated[str | None, Header()] = None,
     x_user_password: Annotated[str | None, Header()] = None,
 ) -> User:
+    from game_platform.club_auth import authorize
     user = platform.authenticate(user_id=x_user_id, password=x_user_password)
+    authorize(platform, request, user)
     if "buildplay.identity" in request.scope:
         request.scope["buildplay.identity"]["user"] = (user.id, bool(user.linked_accounts))
     request.state.metrics_user_id = user.id
@@ -1694,6 +1696,44 @@ def phone_verify(
             visitor_id=x_visitor_id,
         )
     return _login_response(user, merged_from)
+
+
+club_auth_router = APIRouter(prefix="/api/clubs/auth")
+
+
+@club_auth_router.post("/guest", status_code=201)
+def club_guest(platform: Platform, body: UserCreate) -> UserWithPasswordOut:
+    user = platform.create_user(display_name=body.display_name, account_type="club", locale=body.locale)
+    return UserWithPasswordOut.of_user(user)
+
+
+@club_auth_router.post("/email/start")
+def club_email_start(platform: Platform, request: Request, body: EmailStart) -> VerificationStarted:
+    from game_platform import review_accounts
+    if _auth_config_of(request).email.provider == "log" or body.email.lower().endswith(review_accounts.DOMAIN):
+        raise HTTPException(400, "Club email sign-in is unavailable for this address.")
+    identity, code, address = _start_login_code(platform, request, "club_email", body.email)
+    sender = request.app.state.email_sender
+    try:
+        if hasattr(sender, "enqueue"):
+            sender.enqueue(address, "BuildPlay Clubs sign-in code",
+                           f"Use this code only in BuildPlay Clubs. It expires in 10 minutes.\n\n{code}\n\n"
+                           "Keep it private. If you didn’t request it, ignore this email.", "Login code", ttl=600)
+        else:
+            sender.send_login_code(address, code)
+    except EmailRecipientRejected as error:
+        raise HTTPException(400, str(error)) from error
+    except SenderError as error:
+        raise HTTPException(502, str(error)) from error
+    return VerificationStarted(verification_id=identity, expires_in_seconds=VERIFICATION_TTL_SECONDS)
+
+
+@club_auth_router.post("/email/verify")
+def club_email_verify(platform: Platform, body: VerifyCode, caller_id: LoginCaller) -> AuthResponse:
+    user, _ = platform.verify_code(verification_id=body.verification_id, code=body.code,
+                                   club=True, display_name=body.display_name, as_user_id=caller_id)
+    assert isinstance(user, User) and user.account_type == "club"
+    return AuthResponse.of(user)
 
 
 @auth_router.post("/email/start")
@@ -4429,7 +4469,7 @@ class _PrivateResponseCacheMiddleware:
             or path == "/batch"
             or any(path == prefix or path.startswith(prefix + "/")
                    for prefix in (
-                       "/auth", "/matches", "/v2/matches", "/admin", "/v2/admin",
+                       "/api/clubs", "/auth", "/matches", "/v2/matches", "/admin", "/v2/admin",
                        "/feedback", "/invites", "/game-test", "/game-server-bugs",
                        "/bug-reports", "/me", "/messenger", "/users/me", "/v2/users/me",
                    ))
@@ -4687,6 +4727,7 @@ def create_app(
     app.middleware("http")(_choose_locale)
     if debug_tools:
         app.include_router(debug_router)
+        app.include_router(club_auth_router, include_in_schema=False)
         from game_platform.club_invitations import make_router as make_club_invitations
         app.include_router(make_club_invitations(_get_platform, _require_admin_automation, _site_origin),
                            include_in_schema=False)
