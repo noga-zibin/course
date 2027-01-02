@@ -50,7 +50,7 @@ test('regular and club sessions stay separate in one browser',async({page,reques
   await page.screenshot({path:info.outputPath('clubs-account-menu.png')});
 });
 
-test('legacy club lookup and transfer failures stay inside the menu',async({page,request})=>{
+test('legacy club lookup and transfer failures stay inside the menu',async({page,request},info)=>{
   await regularLogin(page,await regularUser(request,'Regular player'));
   await stubAccountCatalog(page.context());
   const endpoint='**/me/legacy-clubs';
@@ -69,14 +69,20 @@ test('legacy club lookup and transfer failures stay inside the menu',async({page
   expect(response.request().method()).toBe('GET');
   expect(response.status()).toBe(404);
   await response.finished();
-  await expect(drawer.getByRole('button',{name:/Move my clubs/})).toHaveCount(0);
+  const move=drawer.getByRole('button',{name:/Move my clubs/});
+  await expect(move).toHaveCount(0);
+  await expect(close).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('clubs-lookup-unavailable.png')});
   await close.click();
   await expect(page.getByText(lookupError)).toHaveCount(0);
 
   available=true;
-  await menu.click();
-  await drawer.getByRole('button',{name:/Move my clubs/}).click();
-  await expect(drawer.getByRole('button',{name:'Retry moving my clubs'})).toBeVisible();
+  // Only the final drawer row changes between these three states.
+  await menu.click().then(()=>showFully(move));
+  await page.screenshot({path:info.outputPath('clubs-transfer-available.png')});
+  const retry=drawer.getByRole('button',{name:'Retry moving my clubs',exact:true});
+  await move.click().then(()=>showFully(retry));
+  await page.screenshot({path:info.outputPath('clubs-transfer-retry.png')});
   await close.click();
   await expect(page.getByText(transferError)).toHaveCount(0);
 });
@@ -503,7 +509,7 @@ test('Play shows private challenges on refresh without losing a draft',async({pa
   await page.screenshot({path:info.outputPath('club-challenge-cleared.png')});
 });
 
-test('Home and Play follow the focused game through a turn change and completion',async({page,request})=>{
+test('Home and Play follow the focused game through a turn change and completion',async({page,request},info)=>{
   const {player,game,slug,read}=await createClubWithPlayer(request);
   const data=await read(player);
   const table={game:data.games[game],players:Object.keys(data.members),clock:0};
@@ -520,31 +526,46 @@ test('Home and Play follow the focused game through a turn change and completion
   for (const section of ['Home','Play']) {
     if (section==='Play') await page.getByRole('button',{name:'Play',exact:true}).click();
     await expect(first).toHaveAttribute('href',/#match=other$/);
+    // Enter by keyboard so the focus outline is visible even after clicking Play.
     await board.scrollIntoViewIfNeeded();
-    await board.focus();
+    await first.press('Tab');
+    await expect(board).toBeFocused();
+    await expect(page.locator('#board-current a:focus-visible')).toBeVisible();
+    await expect(board).toBeInViewport({ratio:1});
+    const prefix='club-'+section.toLowerCase();
+    await page.screenshot({path:info.outputPath(prefix+'-waiting.png')});
     if (section==='Home') {
       data.notice='The next round starts tomorrow';
       await page.clock.fastForward(31000);
       await expect(page.getByText(data.notice)).toBeVisible();
       await expect(board).toBeFocused();
+      await expect(board).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath('club-home-notice-focus.png')});
     }
     current.turn=true;
     await page.clock.fastForward(31000);
     await expect(first).toHaveAttribute('href',/#match=current$/);
     await expect(board).toBeFocused();
+    await expect(page.locator('#board-current a:focus-visible')).toBeVisible();
     await expect(board).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath(prefix+'-turn.png')});
 
     data.tables=[other];
     await page.clock.fastForward(31000);
     await expect(board).toHaveCount(0);
     await expect(games).toBeFocused();
     await expect(first).toHaveAttribute('href',/#match=other$/);
+    await expect(page.locator('#your-games:focus-visible')).toBeVisible();
+    await showFully(games);
+    await page.screenshot({path:info.outputPath(prefix+'-completed.png')});
     if (section==='Home') {
       current.turn=false;
       data.tables=[current,other];
       await page.clock.fastForward(31000);
       await expect(board).toBeVisible();
       await expect(games).toBeFocused();
+      await showFully(games);
+      await page.screenshot({path:info.outputPath('club-home-games-restored.png')});
     }
   }
 });
