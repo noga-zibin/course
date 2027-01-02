@@ -1,5 +1,6 @@
 import {test,expect,type APIRequestContext,type Locator,type Page,type TestInfo} from '@playwright/test';
 import {createGame,createUser as regularUser,loginAs as regularLogin,showFully,uniqueName} from './helpers';
+import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 
 async function createUser(request:APIRequestContext,name:string){
   const response=await request.post('/api/clubs/auth/guest',{data:{display_name:name}});
@@ -14,26 +15,44 @@ async function loginAs(page:Page,user:any){
   },user);
 }
 
-test('regular and club sessions stay separate in one browser',async({page,request})=>{
+test('regular and club sessions stay separate in one browser',async({page,request},info)=>{
   const regular=await regularUser(request,'Regular player');
   await regularLogin(page,regular);
-  await page.goto('/clubs');
+  // The account button renders before the signed-in club list and landing art.
+  const landingReady=()=>page.locator('main .hero img').evaluate((image:HTMLImageElement)=>image.decode());
+  await page.goto('/clubs').then(landingReady);
+  await expect(page.getByRole('button',{name:'Club sign in'})).toBeVisible();
+  await page.screenshot({path:info.outputPath('clubs-signed-out.png')});
   await page.getByRole('button',{name:'Create a club'}).click();
   await page.getByLabel('Display name').fill('Club only');
-  await page.getByText('Continue as guest').click();
-  await expect(page.getByLabel('Club name')).toBeVisible();
+  await page.getByText('Continue as guest').click().then(()=>expect(page.getByLabel('Club name')).toBeVisible());
   const club=await page.evaluate(()=>JSON.parse(localStorage.getItem('buildplay.clubs.accounts.v1')!)[0]);
   expect(club.id).not.toBe(regular.id);
   expect(club.password).not.toBe(regular.password);
   expect(await page.evaluate(()=>localStorage.getItem('game-platform.current-account.v1'))).toBe(regular.id);
-  await page.goto('/portal');
-  await page.getByRole('button',{name:'Menu',exact:true}).click();
-  await page.getByRole('link',{name:'My clubs'}).click();
-  await expect(page.getByRole('button',{name:/Club only/})).toBeVisible();
+  // Other journeys create games while this account returns to the Portal.
+  await stubAccountCatalog(page.context());
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
+  const clubs=page.getByRole('link',{name:'My clubs'});
+  await page.getByRole('button',{name:'Menu',exact:true}).click().then(()=>expect(clubs).toBeVisible());
+  await showFully(clubs);
+  await page.screenshot({path:info.outputPath('portal-my-clubs.png')});
+  const account=page.getByRole('button',{name:/Club only/});
+  await clubs.click().then(landingReady);
+  await expect(account).toBeVisible();
+  await expect(account).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('clubs-signed-in.png')});
+  const dialog=page.getByRole('dialog');
+  await account.click().then(()=>expect(dialog.getByRole('heading',{name:'Clubs account'})).toBeVisible());
+  await expect(dialog.getByText('Club only',{exact:true})).toBeInViewport({ratio:1});
+  await expect(dialog.getByRole('button',{name:'Add email'})).toBeInViewport({ratio:1});
+  await expect(dialog.getByRole('button',{name:'Sign out of Clubs'})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('clubs-account-menu.png')});
 });
 
 test('legacy club lookup and transfer failures stay inside the menu',async({page,request})=>{
   await regularLogin(page,await regularUser(request,'Regular player'));
+  await stubAccountCatalog(page.context());
   const endpoint='**/me/legacy-clubs';
   const lookupError='Club lookup unavailable';
   const transferError='Club transfer unavailable';
@@ -42,7 +61,7 @@ test('legacy club lookup and transfer failures stay inside the menu',async({page
     if(route.request().method()==='POST')return route.fulfill({status:409,json:{detail:transferError}});
     return available ? route.fulfill({json:{available:true}}) : route.fulfill({status:404,json:{detail:lookupError}});
   });
-  await page.goto('/portal');
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   const menu=page.getByRole('button',{name:'Menu',exact:true});
   const drawer=page.getByTestId('portal-drawer');
   const close=drawer.getByRole('button',{name:'Close dialog',exact:true});
@@ -957,4 +976,12 @@ test('a member can find the selected competition and open their long-clock game 
   await expect(clock).toHaveText(/^7[12]:[0-5]\d:[0-5]\d$/);
   await expect(clock).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('club-long-clock.png')});
+  const brand=page.getByTestId('toolbar-brand');
+  await expect(page.getByTestId('toolbar-account')).toHaveCount(0);
+  await expect(page.getByTestId('toolbar-notifications')).toHaveCount(0);
+  await expect(page.getByTestId('toolbar-match-chat')).toHaveCount(0);
+  await expect(brand).toHaveAccessibleName(/Back to club/);
+  if(page.viewportSize()!.width>=1160)await expect(brand.getByTestId('toolbar-return-label')).toHaveText('Back to club');
+  await brand.click().then(()=>expect(board).toHaveAttribute('href',href!));
+  await expect(page).toHaveURL('/clubs/'+slug);
 });

@@ -68,7 +68,9 @@ export function ToolbarLinks({safeWidth,inMatch,onAgent,onMatchChat,matchChatOpe
   const dockWidth=12+44+(sharedRow?5*44+16:0);
   const reportWidth=(inMatch?2:1)*DOCKED_REPORT_BUTTON_WIDTH;
   const available=safeWidth-dockWidth-reportWidth;
-  const requiredButtons=3+Number(!!onAgent)+Number(!!onForward)+Number(!!onMatchDetails);
+  const club=actions.account?.account_type==='club';
+  const returnLabel=club?'Back to club':copyText('Back to games');
+  const requiredButtons=(club?1:3)+Number(!!onAgent)+Number(!!onForward)+Number(!!onMatchDetails);
   // Drop the games shortcut first, then chat, before shrinking the remaining targets.
   const showChat=!!onMatchChat&&available>=(requiredButtons+1)*defaultButtonWidth;
   const buttonCount=requiredButtons+Number(showChat);
@@ -94,12 +96,12 @@ export function ToolbarLinks({safeWidth,inMatch,onAgent,onMatchChat,matchChatOpe
     {onForward&&historyButton('forward',onForward,!actions.ready)}
   </>;
   const fun=actions.account?.theme==='fun';
-  const brand=showBrand&&<Pressable accessibilityRole="button" accessibilityLabel="BuildPlay" accessibilityHint={copyText('Back to games')}
+  const brand=showBrand&&<Pressable accessibilityRole="button" accessibilityLabel={club?'BuildPlay · '+returnLabel:'BuildPlay'} accessibilityHint={club?undefined:returnLabel}
     testID="toolbar-brand" onPress={onGames} style={({pressed})=>[s.brand,centered&&s.centerBrand,pressed&&s.pressed]}>
     {fun?<FunMark size={markSize}/>:<Image accessible={false} source={require('../../assets/home-mark.png')} style={{width:markSize,height:markSize}}/>}
     {!short&&<Text numberOfLines={1} style={s.wordmark}>{fun?Array.from('BuildPlay',(letter,i)=>
       <Text key={i} style={{color:candy[i%candy.length]}}>{letter}</Text>):'BuildPlay'}</Text>}
-    {centered&&<Text testID="toolbar-return-label" numberOfLines={1} style={s.brandReturn}>{copyText('Back to games')}</Text>}
+    {centered&&<Text testID="toolbar-return-label" numberOfLines={1} style={s.brandReturn}>{returnLabel}</Text>}
   </Pressable>;
   const agent=onAgent&&<Pressable testID="toolbar-agent" accessibilityRole="button" accessibilityLabel={copyText('Personal agent')}
     style={({pressed})=>[s.iconButton,{width:buttonWidth},pressed&&s.pressed]} onPress={onAgent}><AgentMark/></Pressable>;
@@ -122,7 +124,7 @@ export function ToolbarLinks({safeWidth,inMatch,onAgent,onMatchChat,matchChatOpe
     {showChat&&<Pressable testID="toolbar-match-chat" accessibilityRole="button" accessibilityLabel={copyText('Chats')} accessibilityState={{expanded:matchChatOpen}}
       style={[s.iconButton,{width:buttonWidth}]} onPress={onMatchChat}><NavigationGlyph kind="chats"/></Pressable>}
     {reportControls}
-    {actions.account?.account_type!=='club'&&<AccountActions {...actions} compact tight={tight} buttonWidth={buttonWidth}/>}
+    {!club&&<AccountActions {...actions} compact tight={tight} buttonWidth={buttonWidth}/>}
   </View>;
 }
 type Destination='games'|'matches'|'chats'|'calls'|'store'|'daily-seed'|'streak'|'leaderboard'|'record'|'build'|'feedback'|'approvals'|'analytics';
