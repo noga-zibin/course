@@ -76,7 +76,7 @@ test('opt-in live scene transitions respect actor and reduced motion',async({pag
   expect(await moves(page)).toEqual([]);
 });
 
-test('a coalesced computer batch paints its intermediate accepted boards in order',async({page,request})=>{
+test('a coalesced computer batch paints its intermediate accepted boards in order',async({page,request},info)=>{
   const pkg={...spec(`const gameUI={reduce(message){const m=message.type==='ui_event'?message.state_changed:message;return {scene:{pieces:[{id:'token',type:'token',board:'board',position:{cell:String(m.view.n%12)},aria_label:'Batch token',actions:[]}],labels:[{id:'step',x:8,y:285,text:'Accepted step '+m.view.n}]}}}};`),motion:{move_ms:120}};
   await mount(page,request,pkg,state({move_count:0,view:{n:0},last_move_player_index:null}));
   await expect(page.getByText('Accepted step 0',{exact:true})).toBeVisible();
@@ -93,10 +93,15 @@ test('a coalesced computer batch paints its intermediate accepted boards in orde
   // Check progress during the batch as well as its final paint. The observer
   // retains intermediate frames even if the browser has already moved on.
   await expect.poll(()=>page.evaluate(()=>(window as any).__acceptedSteps as number[])).toContain(7);
-  await expect(page.getByText('Accepted step 13',{exact:true})).toBeVisible();
+  // The step label changes before the token finishes moving. Keep the
+  // gallery checkpoint on the settled board once input is available again.
+  await expect(page.getByText('Accepted step 13',{exact:true})).toBeVisible()
+    .then(()=>expect(page.getByText('Your turn',{exact:true})).toBeVisible());
+  await expect(page.getByLabel('Batch token',{exact:true})).toBeVisible();
   const painted=await page.evaluate(()=>(window as any).__acceptedSteps as number[]);
   expect(painted.filter(n=>n>=2)).toEqual(Array.from({length:12},(_,i)=>i+2));
   expect(await moves(page)).toEqual([]);
+  await page.screenshot({path:info.outputPath('computer-batch-final.png')});
 });
 
 test('an occupied legal destination keeps the selected source for taps while other pieces remain draggable',async({page,request,isMobile})=>{
