@@ -326,7 +326,13 @@ test('page headings match the drawer and share one toolbar',async({page,request}
         await expect(page.getByText('No feedback awaiting approval.',{exact:true})).toBeInViewport({ratio:1});
         await page.screenshot({path:info.outputPath('header-empty-approvals.png')});
       }
-      if(id==='analytics')await expect(page.getByText('No data in this time range.',{exact:true})).toBeVisible();
+      if(id==='analytics'){
+        const plot=page.getByTestId('analytics-plot');
+        await expect(plot.getByText('No data in this time range.',{exact:true})).toBeVisible();
+        await expect(plot).toBeInViewport({ratio:1});
+        // At desktop size the automatic sample can merge with a sparse leaderboard.
+        await page.screenshot({path:info.outputPath('header-empty-analytics.png')});
+      }
     });
     const heading=page.getByRole('heading',{name:name!,exact:true});
     await expect(heading).toBeInViewport();
