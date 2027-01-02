@@ -183,6 +183,18 @@ test('ordinary login corrections and blocked conversations do not request diagno
   }finally{configureReporter(()=>{});}
 });
 
+test('only an expected transfer conflict stays in the Clubs menu',()=>{
+  const reports:string[]=[];
+  configureReporter((kind,error)=>{if(kind==='http_error')reports.push(String(error));});
+  try{
+    reportHttpError('POST','/me/legacy-clubs',409);
+    assert.deepEqual(reports,[]);
+    reportHttpError('POST','/me/legacy-clubs',500);
+    reportHttpError('GET','/me/legacy-clubs',409);
+    assert.deepEqual(reports,['HTTP 500 POST /me/legacy-clubs','HTTP 409 GET']);
+  }finally{configureReporter(()=>{});}
+});
+
 test('expected Approvals access denial stays visible without an automatic report',async()=>{
   const reports:string[]=[];
   configureReporter((kind,error)=>{if(kind==='http_error')reports.push(String(error));});

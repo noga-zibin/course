@@ -117,6 +117,12 @@ export function reportHttpError(method:string,url:string,status:number,response?
   const verb=method.toUpperCase();
   // The optional browser backup records its own diagnostic event without prompting for a report.
   if(verb==='POST'&&path==='/auth/browser-session/save')return;
+  // Membership may have moved in another tab since the drawer opened.
+  // The drawer handles this conflict and offers a retry.
+  if(verb==='POST'&&status===409&&path==='/me/legacy-clubs'){
+    recordDiagnosticLog('warn','Membership transfer no longer available');
+    return;
+  }
   let pathname=path;
   try {pathname=new URL(url,'https://buildplay.invalid').pathname;} catch {/* Fall back to the sanitized diagnostic path. */}
   // PortalApi owns these conflicts, including status-only events from a
