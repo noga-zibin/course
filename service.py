@@ -7619,6 +7619,20 @@ class GamePlatform:
                 return "chat", room
         return "notification", item.id
 
+    def _hidden_club_notification_ids(self, user: User, entries: Sequence[UserNotification]) -> set[str]:
+        """Check resolved links even after a pre-split seat has transferred."""
+        if user.account_type != "regular":
+            return set()
+        legacy = {item.match_id for item in entries if item.match_id and item.club_match is None}
+        hidden: set[str] = set()
+        if legacy:
+            lookup = getattr(self._store, "club_match_ids", None)
+            if lookup:
+                hidden = lookup(legacy)
+            else:
+                hidden = {mid for mid in legacy if (match := self._store.get_match(mid)) and match.club_id}
+        return {item.id for item in entries if item.club_match or item.match_id in hidden}
+
     def list_notifications(self, *, caller: User, limit: int = 20,
                            cursor: str | None = None, native: bool = False) -> dict[str, Any]:
         """Unread updates, newest per match, from the fresh authenticated account."""
@@ -7649,18 +7663,8 @@ class GamePlatform:
                 continue
             seen.add(group)
             unread.append((index, item))
-        if caller.account_type == "regular":
-            # A pre-split alert may outlive the seat, even after transfer.
-            # Resolve only old entries, before computing counts and cursors.
-            legacy = {item.match_id for _, item in unread if item.match_id and item.club_match is None}
-            hidden = set()
-            if legacy:
-                lookup = getattr(self._store, "club_match_ids", None)
-                if lookup:
-                    hidden = lookup(legacy)
-                else:
-                    hidden = {mid for mid in legacy if (match := self._store.get_match(mid)) and match.club_id}
-            unread = [(index, item) for index, item in unread if not item.club_match and item.match_id not in hidden]
+        hidden = self._hidden_club_notification_ids(caller, [item for _, item in unread])
+        unread = [(index, item) for index, item in unread if item.id not in hidden]
         available = [item for index, item in unread if index >= start]
         page = available[:limit]
         return {
@@ -7688,11 +7692,15 @@ class GamePlatform:
             if index is None:
                 raise InvalidRequestError("notification snapshot expired")
             now = self._clock()
-            older = [item for item in entries[index:] if not native or not self._prize_tournament_url(
-                item.url, custom=item.event == "announcement")]
-            dismissed = {item.id for item in older}
+            snapshot = self._notification_entries(user)[index:]
+            hidden = self._hidden_club_notification_ids(user, snapshot)
+            if through_id in hidden:
+                raise InvalidRequestError("notification snapshot expired")
+            older = [item for item in snapshot if item.id not in hidden and (
+                not native or not self._prize_tournament_url(item.url, custom=item.event == "announcement"))]
+            dismissed = {item.id: item for item in older}
             updated = tuple(item if item.read_at or item.id not in dismissed else replace(
-                item, read_at=now, cleared=True, match_id=self._notification_match_id(item),
+                dismissed[item.id], read_at=now, cleared=True,
             ) for item in entries)
             if updated != entries:
                 if getattr(self._store, "scalable", False):
@@ -7710,6 +7718,8 @@ class GamePlatform:
             if index is None:
                 raise NotFoundError("notification not found")
             item = entries[index]
+            if self._hidden_club_notification_ids(user, [item]):
+                raise NotFoundError("notification not found")
             if acknowledge_message and getattr(self._store, "scalable", False):
                 from game_platform.messenger import acknowledge, clear_notification_badges
                 fields = parse_qs(urlsplit(item.url).fragment)

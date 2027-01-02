@@ -1948,6 +1948,9 @@ export class PortalStore {
     if(!alreadyHydrated)await this.reloadData();
     if(!current())return;
     if(removedSavedMatch(this.data,id))throw new RemovedSavedMatchError();
+    // A regular login gets a 404 for a reserved club seat. Do not mistake
+    // that denial for deletion and purge the player's retained move.
+    if(legacyClubSave(this.data,id,this.state.account))throw new Error('Sign in to Clubs to continue.');
     const matchPath=`/matches/${encodeURIComponent(id)}`;
     // Both endpoints enforce the viewer's access. A known match already tells
     // us which immutable package to reuse from the offline cache.

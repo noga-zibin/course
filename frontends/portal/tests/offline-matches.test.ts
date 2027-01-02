@@ -413,6 +413,39 @@ test('regular offline restoration skips a pre-split club list entry and selected
   } finally { f.restore(); }
 });
 
+test('opening an old club link online cannot purge a reserved turn as a missing match', async () => {
+  let release!: () => void, began!: () => void;
+  const held = new Promise<void>(resolve => {release = resolve;});
+  const started = new Promise<void>(resolve => {began = resolve;});
+  const f = fixture({matches: {alice: [match('mine')]}, respond: async ({url}) => {
+    if (url.pathname === '/matches/older') {began(); await held; return match('older');}
+    if (url.pathname === '/matches/legacy') return Response.json({detail: 'match not found'}, {status: 404});
+  }});
+  let opening: Promise<void> | undefined;
+  try {
+    await f.store.bootstrap(base);
+    await downloaded(f.store);
+    await f.store.actions.selectMatch('mine');
+    const board = {...match('legacy'), club_match: true};
+    await f.repo.mutate('alice', data => {
+      data.responses['/matches/legacy'] = board;
+      data.queues.legacy = [{requestId: 'reserved', body: {move: {cell: 2}, expected_move_count: 0},
+        baseState: board.state, baseTurn: [0]}];
+    });
+    opening = f.store.actions.selectMatch('older');
+    await started;
+    await assert.rejects(f.store.actions.selectMatch('legacy'), /Sign in to Clubs/);
+    release();
+    await opening;
+    const saved = await f.repo.read('alice');
+    assert.equal(saved.queues.legacy[0].requestId, 'reserved');
+    assert.deepEqual(saved.responses['/matches/legacy'], board);
+    assert.equal(f.store.getSnapshot().selectedMatch?.id, 'mine');
+    assert.equal(f.store.getSnapshot().missingMatchWarning, undefined);
+    assert.equal(f.requests.some(({url}) => url.pathname === '/matches/legacy'), false);
+  } finally { release(); await Promise.allSettled([opening, downloaded(f.store)]); f.restore(); }
+});
+
 test('regular save review omits pre-split club moves and preserves their original queues', async () => {
   const f = fixture({matches: {alice: []}});
   f.network.onLine = false;

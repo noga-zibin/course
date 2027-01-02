@@ -1578,10 +1578,13 @@ class QueryStore:
     def club_match_ids(self, ids: set[str]) -> set[str]:
         """Resolve a bounded inbox in one batch without expanding saved games."""
         refs = {mid: self.ref("matches", mid) for mid in ids}
-        headers = self._prefetch_refs(refs.values())
+        if getattr(self._local, "uow", None) is not None:
+            rows = self._get_all(list(refs.values()))
+        else:
+            headers = self._prefetch_refs(refs.values())
+            rows = [headers.get(("doc", ref.path)) for ref in refs.values()]
         result = set()
-        for mid, ref in refs.items():
-            data = headers.get(("doc", ref.path))
+        for mid, data in zip(refs, rows):
             if not data or data.get("tombstone"):
                 continue
             if data.get("list_club") or ("list_club" not in data and json.loads(data["json"]).get("club_id")):

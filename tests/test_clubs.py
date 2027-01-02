@@ -593,9 +593,11 @@ def test_regular_inbox_skips_pre_split_club_alerts_before_paging(query):
         alert = UserNotification(id="legacy", event="turn", title="Game", body="Your turn",
                                  created_at=platform.now(), url="/match/" + board.invite_code,
                                  match_id=None if query else legacy)
+        scoped = replace(alert, id="scoped", match_id="retired", url="/portal#match=retired", club_match=True)
         store.put_user(replace(platform.get_user(peer), notifications=(
-            replace(alert, id="latest", match_id=latest, url="/portal#match=" + latest),
+            replace(alert, id="latest", match_id=latest, url="/portal#match=" + latest, club_match=False),
             alert,
+            scoped,
             replace(alert, id="regular", match_id=regular, url="/portal#match=" + regular),
         )))
     if query:
@@ -613,6 +615,15 @@ def test_regular_inbox_skips_pre_split_club_alerts_before_paging(query):
     second = api.ok("GET", path, as_user=peer, params={"limit": "1", "cursor": first["next_cursor"]})
     assert [item["match_id"] for item in second["items"]] == [regular]
     assert second["next_cursor"] is None and second["unread_count"] == 2
+
+    # An old push can still carry an ID that the current inbox never returns.
+    for entry in (alert, scoped):
+        for action in ("read", "dismiss"):
+            assert api.request("POST", f"{path}/{entry.id}/{action}", as_user=peer).status_code == 404
+        assert api.request("POST", f"{path}/{entry.id}/clear", as_user=peer).status_code == 400
+    assert api.ok("POST", path + "/latest/clear", as_user=peer) == ["latest", "regular"]
+    assert api.ok("GET", path, as_user=peer)["unread_count"] == 0
+    assert [item for item in platform.get_user(peer).notifications if item.read_at is None] == [alert, scoped]
 
 
 @pytest.mark.parametrize("query", [False, True])

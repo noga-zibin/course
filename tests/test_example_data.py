@@ -20,6 +20,15 @@ def test_the_example_data_file_is_up_to_date() -> None:
     assert read_snapshot(example_data.DEFAULT_OUTPUT) == _build()
 
 
+def test_example_match_alerts_store_explicit_scope() -> None:
+    snapshot = read_snapshot(example_data.DEFAULT_OUTPUT)
+    scopes = {match.id: bool(match.club_id) for match in snapshot.matches}
+    alerts = [entry for user in snapshot.users for entry in user.notifications if entry.match_id]
+    assert alerts
+    for alert in alerts:
+        assert alert.match_id and alert.club_match is scopes[alert.match_id]
+
+
 def test_generated_multiplayer_invites_are_deterministic_and_resolve_their_match() -> None:
     snapshot = _build()
     assert _build() == snapshot
