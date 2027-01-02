@@ -1143,10 +1143,12 @@ class GamePlatform:
             now = self._clock()
             user_id = self._new_id()
             if any((link.kind == "club_email") != (account_type == "club") for link in linked_accounts):
-                raise InvalidRequestError("Login belongs to another account type")
+                raise InvalidRequestError("Account changed. Verify the login again.")
             user = User(
                 id=user_id, account_type=account_type,
-                user_code=self._unused_short_code(self._new_user_code, self._store.user_code_is_claimed),
+                # Clubs has no regular friend/referral link.
+                user_code="" if account_type == "club" else self._unused_short_code(
+                    self._new_user_code, self._store.user_code_is_claimed),
                 display_name=display_name,
                 email=email,
                 picture_url=user_avatar(picture_url.strip()),
@@ -1259,7 +1261,7 @@ class GamePlatform:
             collisions += 1
 
     def ensure_user_code(self, user: User) -> User:
-        if user.user_code:
+        if user.account_type == "club" or user.user_code:
             return user
         with self._lock:
             user = self.get_user(user.id)
@@ -1380,14 +1382,11 @@ class GamePlatform:
                     continue
         return users
 
-    def can_view_profile(self, user: User, caller_id: str | None) -> bool:
-        if user.account_type == "club":
-            caller = self._store.get_user(caller_id) if caller_id else None
-            return bool(caller and caller.account_type == "club")
-        if not user.is_tester or user.id == caller_id:
-            return True
-        caller = self._store.get_user(caller_id) if caller_id else None
-        return bool(caller and caller.is_tester)
+    @staticmethod
+    def can_view_profile(user: User, caller: User | None) -> bool:
+        if user.account_type != (caller.account_type if caller else "regular"):
+            return False
+        return not user.is_tester or bool(caller and caller.is_tester)
 
     def authenticate(self, *, user_id: str | None, password: str | None) -> User:
         """Checks the caller's credentials. The error doesn't say which part was wrong,
@@ -1464,7 +1463,8 @@ class GamePlatform:
     @staticmethod
     def _check_merge_deletion(source: User, into: User) -> None:
         if source.account_type != into.account_type:
-            raise ConflictError("Club and regular accounts cannot be merged")
+            # A target in another account space is not visible here.
+            raise NotFoundError("user not found")
         if any(a.kind == "review" for user in (source, into) for a in user.linked_accounts):
             raise ConflictError("Shared review players cannot be merged")
         if any(user.deletion_requested_at is not None or user.deletion_scheduled_at is not None
@@ -1827,7 +1827,7 @@ class GamePlatform:
             if as_user_id is not None:
                 caller = self._resolve_replaced(self._require_user(as_user_id))
                 if caller.account_type != "regular":
-                    raise ForbiddenError("Regular account required")
+                    raise NotFoundError("user not found")
                 as_user_id = caller.id
                 if any(a.kind == "review" for a in self._require_user(as_user_id).linked_accounts):
                     raise InvalidRequestError("Cannot link personal logins to shared review players")
@@ -1837,7 +1837,7 @@ class GamePlatform:
             if user is not None:
                 user = self._resolve_replaced(user)
                 if user.account_type != "regular":
-                    raise ForbiddenError("Regular account required")
+                    raise NotFoundError("user not found")
             if user is None:
                 linked = update_link(LinkedAccount(
                     kind=kind, identifier=identifier, linked_at=self._clock()
@@ -1911,18 +1911,18 @@ class GamePlatform:
         with self._lock:
             guest = self.get_user(as_user_id) if as_user_id else None
             if guest and guest.account_type != "club":
-                raise ForbiddenError("Club account required")
+                raise NotFoundError("user not found")
             existing = self._find_by_linked_account("club_email", identifier)
             if existing:
                 user = self._resolve_replaced(existing)
                 if user.account_type != "club" or (guest and guest.id != user.id):
-                    raise ConflictError("Email already in use. Sign out of Clubs first.")
+                    raise ConflictError("Account changed. Verify the login again.")
                 return user
             now = self._clock()
             link = LinkedAccount(kind="club_email", identifier=identifier, linked_at=now)
             if guest:
                 if guest.linked_accounts:
-                    raise ConflictError("This club account already has a login")
+                    raise ConflictError("Account changed. Verify the login again.")
                 user = replace(guest, email=identifier, linked_accounts=(link,), updated_at=now)
                 self._store.put_user(user)
                 return user
@@ -3563,6 +3563,8 @@ class GamePlatform:
         match."""
         with self._lock:
             match = self._get_match(match_id)
+            if not self.can_access_club_match(match, caller_id):
+                raise NotFoundError("match not found")
             if match.effective_match_kind != "multiplayer":
                 raise ConflictError("reactions are only for multiplayer matches")
             seat = match.seat_of(caller_id)
@@ -3613,20 +3615,29 @@ class GamePlatform:
             self._prune_match_reactions(match_id, now)
             return list(self._match_reactions.get(match_id, []))
 
-    @staticmethod
-    def _check_match_viewer(match: Match, caller_id: str | None) -> None:
-        if (match.club_id or match.matchmaking_elo_floor is not None) and (caller_id is None or match.seat_of(caller_id) is None):
+    def can_access_club_match(self, match: Match, caller_id: str | None) -> bool:
+        # Legacy seats remain reserved until the player moves the membership.
+        if not match.club_id:
+            return True
+        player = self._store.get_user(caller_id) if caller_id and match.seat_of(caller_id) else None
+        return bool(player and player.account_type == "club")
+
+    def _check_match_viewer(self, match: Match, caller_id: str | None) -> None:
+        if not self.can_access_club_match(match, caller_id):
+            raise NotFoundError("match not found")
+        if match.matchmaking_elo_floor is not None and (caller_id is None or match.seat_of(caller_id) is None):
             raise NotFoundError("match not found")
         if match.effective_match_kind != "multiplayer" and caller_id != match.owner_user_id:
             raise NotFoundError("match not found")
 
     def _check_test_match_viewer(self, match: Match, caller_id: str | None) -> None:
         players = set(match.human_user_ids) | {match.owner_user_id}
-        if match.club_id and caller_id not in players:
+        if not self.can_access_club_match(match, caller_id):
             raise NotFoundError("match not found")
         if caller_id in players or match.community_match or match.tournament_id:
             return
-        if any((user := self._store.get_user(uid)) and not self.can_view_profile(user, caller_id)
+        caller = self._store.get_user(caller_id) if caller_id else None
+        if any((user := self._store.get_user(uid)) and not self.can_view_profile(user, caller)
                for uid in filter(None, players)):
             raise NotFoundError("match not found")
 
@@ -4443,7 +4454,7 @@ class GamePlatform:
                 for match in map(
                     self._enforce_clock,
                     (match for match in list_visible(caller_id)
-                     if self._match_is_declarative(match))
+                     if self.can_access_club_match(match, caller_id) and self._match_is_declarative(match))
                 )
                 if caller_id not in match.hidden_for_user_ids
                 and (match.effective_match_kind == "multiplayer" or match.owner_user_id == caller_id)
@@ -6562,6 +6573,8 @@ class GamePlatform:
         Creating a match gives no delete rights on its own."""
         with self._lock:
             match = self._get_match(match_id)
+            if not self.can_access_club_match(match, caller_id):
+                raise NotFoundError("match not found")
             if match.tournament_id:
                 raise ForbiddenError("this match is view only")
             if match.effective_match_kind != "multiplayer":

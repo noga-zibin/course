@@ -3,7 +3,7 @@ import {drawerItemCount,drawerItems,type DrawerItemId} from '../core/presentatio
 import {badgeColor,CountBadge} from './CountBadge';
 import {PresenceDot} from './Presence';
 import {getItem} from '../platform/storage';
-import {PortalApi} from '../core/api';
+import type {Portal} from './context';
 import React,{useEffect,useId,useState} from 'react';
 import {Image,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
 import type {Account,AttentionCounts} from '../core/types';
@@ -164,7 +164,8 @@ export function TrustedDrawerItems({selected,approvals,onApprovals,onAnalytics}:
   </View>;
 }
 
-function ClubLinks({account,baseUrl}:Pick<Actions,'account'|'baseUrl'>){
+type ClubClient={client:Pick<Portal['actions'],'request'>};
+function ClubLinks({account,baseUrl,client}:Pick<Actions,'account'|'baseUrl'>&ClubClient){
   const [available,setAvailable]=useState(false);
   const [legacy,setLegacy]=useState(false);
   const [error,setError]=useState(false);
@@ -176,14 +177,14 @@ function ClubLinks({account,baseUrl}:Pick<Actions,'account'|'baseUrl'>){
     read();
     window.addEventListener('storage',read);
     if(account&&baseUrl===location.origin){
-      void new PortalApi(baseUrl).request('GET','/me/legacy-clubs',undefined,account)
+      void client.request('GET','/me/legacy-clubs')
         .then(data=>{if(active)setLegacy(data.available);}).catch(()=>{});
     }
     return ()=>{active=false;window.removeEventListener('storage',read);};
   },[account?.id,baseUrl]);
   const move=async()=>{
     try{
-      const ticket=await new PortalApi(baseUrl).request('POST','/me/legacy-clubs',undefined,account);
+      const ticket=await client.request('POST','/me/legacy-clubs');
       window.sessionStorage.setItem('buildplay.clubs.transfer',JSON.stringify(ticket));
       window.location.assign('/clubs#transfer');
     }catch{setError(true);}
@@ -199,7 +200,7 @@ function ClubLinks({account,baseUrl}:Pick<Actions,'account'|'baseUrl'>){
   </>;
 }
 
-export function PortalDrawerItems({menu=drawerItems,onGames,onMatches,onChats,onCalls,onDailySeed,onStreak,onLeaderboard,onRecord,onBuild,selected,attention,...actions}:Actions&{
+export function PortalDrawerItems({client,menu=drawerItems,onGames,onMatches,onChats,onCalls,onDailySeed,onStreak,onLeaderboard,onRecord,onBuild,selected,attention,...actions}:Actions&ClubClient&{
   menu?:readonly DrawerItemId[];onGames:()=>void;onMatches:()=>void;onChats:()=>void;onCalls:()=>void;onDailySeed:()=>void;onStreak:()=>void;onLeaderboard:()=>void;onRecord:()=>void;onBuild:()=>void;selected:Destination;attention:AttentionCounts|null;
 }){
   const links = {
@@ -215,7 +216,7 @@ export function PortalDrawerItems({menu=drawerItems,onGames,onMatches,onChats,on
       return <DrawerItem key={kind} kind={kind} open={links[kind]} disabled={kind==='store'&&!actions.ready}
         missed={missed} selected={selected===kind||(kind==='chats'&&selected==='calls')||(kind==='build'&&selected==='feedback')} count={count}/>;
     })}
-    {Platform.OS==='web'&&<ClubLinks key={actions.account?.id} account={actions.account} baseUrl={actions.baseUrl}/>}
+    {Platform.OS==='web'&&<ClubLinks client={client} key={actions.account?.id} account={actions.account} baseUrl={actions.baseUrl}/>}
   </View>;
 }
 // Reserve room on either side of the centered wordmark for the longest

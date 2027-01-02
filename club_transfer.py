@@ -37,8 +37,8 @@ def finish(platform, target, body):
     source = platform.get_user(body.source)
     target = platform.get_user(target.id)
     require(source.account_type == "regular" and source.id == body.source, "Account changed.")
-    platform._check_merge_deletion(source, source)
-    platform._check_merge_deletion(target, target)
+    require(not any(u.deletion_requested_at or u.deletion_scheduled_at or u.is_tester for u in (source, target)),
+            "Cannot transfer memberships for this account.")
     own = store.get_analytics("club_accounts", target.id) or {"entries": {}}
     changed = {}
     for uid in (source.id, *source.replaced_user_ids):
@@ -91,6 +91,10 @@ def _move_seat(platform, match, source, target):
                       hidden_for_user_ids=frozenset(map(moved, match.hidden_for_user_ids)),
                       moves=match.moves if scalable else tuple(moves), pending_leave=None)
     store.put_match(updated)
+    if match.invite_code:
+        invite = store.get_invite(match.invite_code)
+        if invite and invite.match_id == match.id and invite.created_by_user_id == source:
+            store.put_invite(replace(invite, created_by_user_id=target))
     if scalable:
         # A later regular-account purge must not delete the transferred board.
         ref = store.ref("matches", match.id)

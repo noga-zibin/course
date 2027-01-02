@@ -233,19 +233,32 @@ def _get_caller_id(
 CallerId = Annotated[str, Depends(_get_caller_id)]
 
 
+def _get_user_or_none(
+    platform: Platform,
+    request: Request,
+    x_user_id: Annotated[str | None, Header()] = None,
+    x_user_password: Annotated[str | None, Header()] = None,
+) -> User | None:
+    """Read public data anonymously unless the credentials verify."""
+    try:
+        return _get_authenticated_user(platform, request, x_user_id, x_user_password)
+    except AccountDeletionInProgressError:
+        raise
+    except UnauthorizedError:
+        return None
+
+
+OptionalUser = Annotated[User | None, Depends(_get_user_or_none)]
+
+
 def _get_caller_id_or_none(
     platform: Platform,
     request: Request,
     x_user_id: Annotated[str | None, Header()] = None,
     x_user_password: Annotated[str | None, Header()] = None,
 ) -> str | None:
-    """Read public data anonymously unless the credentials verify."""
-    try:
-        return _get_authenticated_user(platform, request, x_user_id, x_user_password).id
-    except AccountDeletionInProgressError:
-        raise
-    except UnauthorizedError:
-        return None
+    user = _get_user_or_none(platform, request, x_user_id, x_user_password)
+    return user.id if user else None
 
 
 OptionalCallerId = Annotated[str | None, Depends(_get_caller_id_or_none)]
@@ -1232,7 +1245,7 @@ def own_recruitment(platform: Platform, caller_id: CallerId) -> dict:
 
 @router.get("/users")
 def list_users(
-    platform: Platform, caller_id: OptionalCallerId, ids: str = ""
+    platform: Platform, caller: OptionalUser, ids: str = ""
 ) -> list[UserOut]:
     """Public profiles for the comma-separated [ids] query parameter, in request
     order. The portal loads every visible player this way in a single call;
@@ -1247,18 +1260,19 @@ def list_users(
     if len(wanted) > 200:
         raise InvalidRequestError("at most 200 user ids per request")
     return [
-        UserOut.of(user, own=caller_id is not None and caller_id == user.id)
-        for user in platform.get_users(wanted) if platform.can_view_profile(user, caller_id)
+        UserOut.of(user, own=caller is not None and caller.id == user.id)
+        for user in platform.get_users(wanted) if platform.can_view_profile(user, caller)
     ]
 
 
 @router.get("/users/{user_id}")
-def get_user(platform: Platform, user_id: str, caller_id: OptionalCallerId, response: Response,
+def get_user(platform: Platform, user_id: str, caller: OptionalUser, response: Response,
              activity: bool = False) -> UserActivityOut | UserOut:
     """Any BuildPlay account can request a public profile with live activity."""
     user = platform.get_user(user_id)
-    if not platform.can_view_profile(user, caller_id):
+    if not platform.can_view_profile(user, caller):
         raise NotFoundError("user not found")
+    caller_id = caller.id if caller else None
     result = UserOut.of(user, own=caller_id == user.id)
     if not activity:
         return result

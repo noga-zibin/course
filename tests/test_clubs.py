@@ -476,7 +476,7 @@ def test_owner_invitation_preview_claim_revoke_and_activity():
     assert set(owner["games"]) == {game, extra["game"]}
     assert api.request("POST", games, json=dict(extra, game=api.new_game(owner=bob))).status_code == 409
     assert owner["invite"] != key["key"]
-    post(api, bob, "join", invite=owner["invite"])
+    post(api, club_user(api, "Bob"), "join", invite=owner["invite"])
     info = api.ok("GET", admin + "/game-night")
     assert "example.com" not in str(info) and "secret" not in str(info)
     assert info["members"] == 2 and info["actions"]["join"]["count"] == 1
@@ -530,16 +530,21 @@ def test_club_email_is_a_separate_identity_and_challenge(query):
     assert api.ok("POST", club + "/email/verify", json=challenge(club))["user_id"] == guest
     assert api.ok("POST", "/auth/email/verify", json=challenge("/auth"))["user_id"] == regular["user_id"]
     assert api.request("GET", "/auth/me", as_user=guest).status_code == 403
+    assert api.platform.get_user(guest).user_code == ""
     assert api.request("POST", "/matches", as_user=guest, json={"game_id": "game"}).status_code == 403
     assert api.request("POST", "/auth/daily-login", as_user=guest).status_code == 403
     uid = regular["user_id"]
     api.passwords_by_user_id[uid] = regular["password"]
+    for viewer, other in ((guest, uid), (uid, guest)):
+        assert api.request("GET", "/users/"+other, as_user=viewer).status_code == 404
+        profiles = api.ok("GET", f"/users?ids={viewer},{other}", as_user=viewer)
+        assert [p["id"] for p in profiles] == [viewer]
     assert api.request("GET", ROOT, as_user=uid).status_code == 403
     assert api.request("POST", ROOT, as_user=uid, json={"name": "Private", "slug": "private"}).status_code == 403
     assert api.request("POST", "/auth/link/browser", as_user=uid,
-                       json={"user_id": guest, "password": linked["password"]}).status_code == 409
+                       json={"user_id": guest, "password": linked["password"]}).status_code == 404
     assert api.request("POST", f"/users/{uid}/merge", as_user=uid,
-                       json={"into_user_id": guest, "into_password": linked["password"]}).status_code == 409
+                       json={"into_user_id": guest, "into_password": linked["password"]}).status_code == 404
 
 
 @pytest.mark.parametrize("query", [False, True])
@@ -570,6 +575,7 @@ def test_legacy_membership_moves_once_without_an_account_alias(query):
     assert api.request("POST", accept, as_user=new, json=ticket).status_code == 403
     assert read(api, new)["member"] == member and read(api, new)["role"] == "owner"
     assert not api.ok("GET", "/me/legacy-clubs", as_user=owner)["available"]
+    assert api.ok("GET", "/matches", as_user=owner) == []
     assert api.ok("GET", "/auth/me", as_user=owner)["user_id"] == owner
     assert api.platform.get_user(new).replaced_user_ids == ()
     assert api.ok("GET", "/matches/"+mid, as_user=new)["owner_user_id"] == new

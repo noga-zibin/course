@@ -29,10 +29,6 @@ def authorize(platform, request, user):
             raise HTTPException(403, "Sign in to Clubs separately.")
         return
     if user.account_type == "regular":
-        if path in _BOARD.get(request.method, ()):
-            match = platform._store.get_match(request.path_params["match_id"])
-            if match and match.club_id:
-                raise HTTPException(404, "Match not found.")
         return
     if path in _SHARED.get(request.method, ()):
         return

@@ -16,6 +16,7 @@ def test_create_and_get_a_guest_user(api: Api) -> None:
     user = response.json()
     assert re.fullmatch(r"[a-z]{4}", user["user_code"])
     assert user == {
+        "account_type": "regular",
         "id": user["id"],
         "user_code": user["user_code"],
         "display_name": "alice",

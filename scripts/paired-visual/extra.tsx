@@ -169,7 +169,7 @@ export function Extra({state}){
      state==='consent'?<AIConfirmation busy={false} confirm={noop} cancel={noop}/>:
      state==='menu'||state==='trusted'?<Dialog visible drawer title="Menu" onClose={noop}
        drawerFooter={state==='trusted'?<TrustedDrawerItems approvals={2} selected="games"/>:null}>
-       <PortalDrawerItems account={account} selected="games" baseUrl={p.baseUrl} ready unread={3}
+       <PortalDrawerItems client={p.actions} account={account} selected="games" baseUrl={p.baseUrl} ready unread={3}
          attention={{matches:1,feedback:2,chats:1,calls:2,streak:1}}/>
      </Dialog>:
      state.startsWith('today-')?<ScrollView showsVerticalScrollIndicator={Platform.OS!=='android'}><PageContent page="daily-seed"><DailySeedPage/></PageContent></ScrollView>:

@@ -51,6 +51,8 @@ const line = (title, subtitle, actions='', id='', stamp='') =>
   `<div class="line row"${id ? ` id="${esc(id)}" tabindex="-1"` : ''}><div><b>${esc(title)}</b><p class="hint">${esc(subtitle)}${stamp}</p></div><span class="actions">${actions}</span></div>`;
 const actions = buttons => `<div class="actions">${buttons}</div>`;
 const hint = text => `<p class="hint">${esc(text)}</p>`;
+const migrationHelp = () => transfer() ? '' :
+  hint('Already belonged to a club with your BuildPlay login? Open BuildPlay.fun and choose “Move my clubs to a separate login” in the menu.');
 const portal = '<a href="/portal" target="_blank" rel="noopener">BuildPlay.fun ↗</a>';
 let account, club, tab = 'Home', admin, director, pending = false, sequence = 0, timer;
 let history = [], gameFilter = 'all';
@@ -88,7 +90,7 @@ async function accountDialog() {
     (account ? '<strong>'+esc(account.display_name)+'</strong>'+
       (account.is_verified ? hint(account.email) : hint('This guest is saved only in this browser.')+btn('Add email','email'))+
       btn('Sign out of Clubs','logout','','quiet') : guest())+
-    others.map(a=>btn('Use '+a.display_name,'switch',a.id,'quiet')).join('')+portal);
+    others.map(a=>btn('Use '+a.display_name,'switch',a.id,'quiet')).join('')+migrationHelp()+portal);
 }
 
 function emailDialog() {
@@ -127,7 +129,9 @@ async function api(url, body, extra={}) {
     body:body ? JSON.stringify(body) : undefined, cache:'no-store', credentials:'omit', redirect:'error'});
   const data = await response.json().catch(() => null);
   if (!response.ok) {
-    const message = data?.detail || data?.error || data?.message;
+    const message = url==='/api/clubs/auth/email/verify' && data?.code==='link_changed'
+      ? 'This email and guest cannot be combined. Sign out of Clubs first to use an existing login.'
+      : data?.detail || data?.error || data?.message;
     const error=Error(typeof message === 'string' ? message : message?.[0]?.msg || 'Unable to complete that request.');
     error.status=response.status;
     throw error;
@@ -194,7 +198,9 @@ function landing(data) {
       `<a class="card" href="/clubs/${esc(c.id)}"><small class="kicker">${esc(c.role)}</small><h3>${esc(c.name)} →</h3></a>`).join('')}</div></section>` : '';
   const move=transfer() ? card('Move existing memberships',
     hint('Your memberships, roles and club games will move to the Clubs account you choose here. Your regular BuildPlay account stays separate.')+
-    (account ? btn('Move to '+account.display_name,'transfer_account') : guest())) : '';
+    (account ? hint(account.is_verified ? 'Signed in to Clubs as '+account.email :
+      'This guest is saved only in this browser. Add email in the Clubs account menu for access on other devices.')+
+      btn('Move to '+account.display_name,'transfer_account') : guest())) : '';
   return move + myClubs + `<section class="hero"><div><small class="kicker">Free for every member</small>
     <h1>Keep playing between club nights.</h1>
     <p>Bring your group together for private games, friendly leagues and tournaments. Play live or take a turn when you have time.</p>
@@ -607,7 +613,7 @@ function renderClub(data,sameMember,{quiet,keepPlayDraft}) {
 }
 function fail(error) {
   postingManage=null;
-  app.innerHTML=card('Unable to open this page',hint(error.message)+actions(btn('Try again','refresh')+'<a href="/clubs">My clubs</a>'));
+  app.innerHTML=card('Unable to open this page',hint(error.message)+migrationHelp()+actions(btn('Try again','refresh')+'<a href="/clubs">My clubs</a>'));
 }
 async function run(fn, trigger) {
   if (pending) return;

@@ -195,6 +195,7 @@ class CurrentMatchOut(BaseModel):
 
 
 class UserOut(PublicAppearance):
+    account_type: Literal["regular", "club"]
     user_code: str = ""
     id: str
     display_name: str
@@ -232,6 +233,7 @@ class UserOut(PublicAppearance):
     def of(cls, user: User, *, own: bool = False) -> "UserOut":
         return cls(
             id=user.id,
+            account_type=user.account_type,
             user_code=user.user_code if own else "",
             notifications_enabled=user.notifications_enabled if own else None,
             message_previews_enabled=user.message_previews_enabled if own else None,
@@ -348,7 +350,6 @@ class UserWithPasswordOut(UserOut):
     """Returned only to the owner on account creation or authentication."""
 
     # Send it as the X-User-Password header, along with X-User-Id.
-    account_type: Literal["regular", "club"]
     password: str
     linked_accounts: list["LinkedAccountOut"] = []
 
@@ -356,7 +357,6 @@ class UserWithPasswordOut(UserOut):
     def of_user(cls, user: User) -> "UserWithPasswordOut":
         return cls(
             **UserOut.of(user, own=True).model_dump(),
-            account_type=user.account_type,
             password=user.password,
             linked_accounts=[LinkedAccountOut.of(a) for a in user.linked_accounts],
         )

@@ -459,7 +459,7 @@ class User:
         )
 
     def has_block_with(self, other: "User") -> bool:
-        return self.blocks(other) or other.blocks(self)
+        return self.account_type != other.account_type or self.blocks(other) or other.blocks(self)
 
 
 @dataclass(frozen=True, kw_only=True)

@@ -24,14 +24,14 @@
     ? window.I18n.t(key, params, fallback)
     : fallback.replace(/\{(\w+)\}/g, (part, name) => name in params ? String(params[name]) : part);
 
-  const clubs = /^\/clubs(?:\/|$)/.test(location.pathname) ||
+  const clubs = /^\/(?:static\/)?clubs(?:\/|$)/.test(location.pathname) ||
     (location.pathname === "/portal" && new URLSearchParams(location.search).has("club"));
   const prefix = clubs ? "buildplay.clubs." : "game-platform.";
   const accountSnapshot = BuildPlayStorage.watchItem(prefix + "accounts.v1");
   const currentSnapshot = BuildPlayStorage.watchItem(prefix + "current-account.v1");
   function rememberedAccounts() {
     try {
-      const stored = window.Auth?.accounts?.() || JSON.parse(accountSnapshot() || "[]");
+      const stored = (!clubs && window.Auth?.accounts?.()) || JSON.parse(accountSnapshot() || "[]");
       return Array.isArray(stored) ? stored : [];
     } catch {return [];}
   }
@@ -40,7 +40,8 @@
     try {
       const remembered = rememberedAccounts();
       for (const account of remembered) if (account?.password) secrets.add(account.password);
-      return window.Auth?.current?.() || remembered.find(account => account.id === currentSnapshot()) || null;
+      return (!clubs && window.Auth?.current?.()) || remembered.find(account => account.id === currentSnapshot()
+        && (clubs ? account.account_type === "club" : account.account_type !== "club")) || null;
     } catch {return null;}
   }
   function syncScope() {
@@ -234,7 +235,7 @@
   function telemetry(kind, message, source) {
     if (!nativeFetch) return;
     // reportIssue has already deduplicated and capped errors before redaction.
-    try {void nativeFetch("/client-errors", {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json"}, keepalive: true,
+    try {void nativeFetch("/client-errors", {method: "POST", credentials: clubs ? "omit" : "same-origin", headers: {"Content-Type": "application/json"}, keepalive: true,
       body: JSON.stringify({kind, message: message.slice(0, 500), page: path(source || location.href), user_agent: navigator.userAgent})}).catch(() => {});} catch { /* Reporting failures stay silent. */ }
   }
   function askForReports() {

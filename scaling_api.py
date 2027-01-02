@@ -297,6 +297,8 @@ def install(app):
         for group, (result, total, non_tournament_total) in pages.items():
             items = []
             for match in result.items:
+                if not platform.can_access_club_match(match, caller_id):
+                    continue
                 if match.effective_match_kind != "multiplayer" and match.owner_user_id != caller_id:
                     continue
                 game = store.get_game_version_without_code(match.game_id, match.game_version)
@@ -334,7 +336,8 @@ def install(app):
         return {
             "items": [
                 _match_out(platform, x, caller_id, include_ratings=False) for x in result.items
-                if (game := store.get_game_version_without_code(x.game_id, x.game_version))
+                if platform.can_access_club_match(x, caller_id)
+                and (game := store.get_game_version_without_code(x.game_id, x.game_version))
                 and game.is_declarative
                 and (x.effective_match_kind == "multiplayer" or x.owner_user_id == caller_id)
             ],

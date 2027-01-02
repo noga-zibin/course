@@ -8,8 +8,8 @@ import httpReporting from '../static/shared/bug-report-outbox.js';
 const reportingAssets=[
   '/static/shared/device-storage.js?v=1',
   '/static/shared/bug-report-outbox.js?v=17',
-  '/static/site-bug-report.js?v=27',
-  '/static/site-bug-report.css?v=27',
+  '/static/site-bug-report.js?v=28',
+  '/static/site-bug-report.css?v=28',
   '/static/app/site-bug-capture.js?v=2',
 ];
 const filesIn=directory=>readdirSync(directory,{withFileTypes:true}).flatMap(item=>item.isDirectory()
