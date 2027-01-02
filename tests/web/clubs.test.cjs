@@ -268,6 +268,40 @@ test('Standings keeps the focused filter in sync with refreshed seasons and game
   assert.equal(context.document.activeElement,nodes['[name=filter]']);
 });
 
+test('Standings polling keeps focus on Show latest season when Earlier season is also available', async () => {
+  const {context, app, data, nodes, listeners} = await playPage();
+  data.rankings={all:[]};
+  data.latest='cup';
+  const doc=context.document;
+  doc.querySelectorAll=app.querySelectorAll=()=>[];
+  doc.getElementById=()=>null;
+  Object.defineProperty(app,'innerHTML',{set(html) {
+    doc.activeElement=null;
+    for (const action of ['history','latest']) {
+      const id=html.match(new RegExp(`data-action="${action}" data-id="([^"]+)"`))?.[1];
+      nodes[`[data-action=${action}]`]=id && {dataset:{action,id},focus() { doc.activeElement=this; }};
+    }
+  }});
+  vm.runInContext("tab='Standings'",context);
+  await context.refresh();
+  const fetch=context.fetch;
+  context.fetch=async (url,init)=>url.endsWith('/season/cup') ? Response.json({
+    id:'cup',previous:'first',name:'Cup',game:data.games.a,status:'completed',ended:100,
+    format:'knockout',clock:0,entrants:['me','other'],groups:[],
+  }) : fetch(url,init);
+  listeners.click({target:{closest:()=>nodes['[data-action=history]']}});
+  await new Promise(resolve=>setImmediate(resolve));
+  for (const id of ['second','third']) {
+    data.latest=id;
+    listeners.poll();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(nodes['[data-action=history]'].dataset.id,'first');
+    assert.equal(nodes['[data-action=latest]'].dataset.id,id);
+    if (id==='second') nodes['[data-action=latest]'].focus();
+  }
+  assert.equal(doc.activeElement,nodes['[data-action=latest]']);
+});
+
 test('a late Members poll failure leaves a newly opened Manage form intact', async () => {
   const {context, app, data, listeners} = await playPage();
   data.role=data.members.me.role='admin';
@@ -580,6 +614,29 @@ test('a withdrawn challenge disappears after a rejected action without losing ei
       assert.equal(target.value, 'other');
     }
   }
+});
+
+test('a quiet Home refresh keeps the same challenge action until that offer disappears', async () => {
+  const {context, app, data, listeners, nodes} = await quickNotesPage();
+  const offer={id:'one',game:data.games.a,players:['other'],host:'other',target:'me',clock:3600,size:2,expires:100};
+  data.offers=[offer];
+  await context.refresh();
+  const doc=context.document;
+  const decline={dataset:{action:'cancel_table',id:'one'},focus() { doc.activeElement=this; }};
+  doc.activeElement={dataset:decline.dataset};
+  doc.getElementById=id=>id==='offer-one' && app.innerHTML.includes('id="offer-one"') ? {
+    querySelector:selector=>selector==='[data-action=cancel_table]' ? decline : null,
+  } : null;
+  data.offers.unshift({...offer,id:'two',clock:86400});
+  listeners.storage({key:'game-platform.accounts.v1'});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(app.innerHTML,/id="offer-two".*id="offer-one"/s);
+  assert.equal(doc.activeElement,decline);
+
+  data.offers.pop();
+  await context.refresh({quiet:true});
+  assert.doesNotMatch(app.innerHTML,/id="offer-one"/);
+  assert.equal(doc.activeElement,nodes['#open-tables']);
 });
 
 test('a storage read superseding Home conflict recovery removes the stale challenge and retains focus', async () => {

@@ -303,7 +303,8 @@ function redrawDashboard(keepDetails) {
   app.innerHTML=dashboard();
   if (keepDetails && focused?.name==='filter') $('[name=filter]')?.focus({preventScroll:true});
   if (keepDetails && focused?.id?.startsWith('event-')) document.getElementById(focused.id)?.focus({preventScroll:true});
-  if (keepDetails && focused?.dataset?.action==='history') $('[data-action=history]')?.focus({preventScroll:true});
+  if (keepDetails && ['history','latest'].includes(focused?.dataset?.action))
+    $(`[data-action=${focused.dataset.action}]`)?.focus({preventScroll:true});
   for (const section of sections) {
     const current=document.getElementById(section.id);
     if (!current) continue;
@@ -466,6 +467,10 @@ function renderClub(data,sameMember,{quiet,keepPlayDraft}) {
     const focused=document.activeElement;
     redrawDashboard(sameMember && (tab==='Events' || tab==='Standings'));
     if (sameMember && focused?.id==='open-tables') $('#open-tables')?.focus({preventScroll:true});
+    if (sameMember && offersChanged && ['accept','cancel_table'].includes(focused?.dataset?.action)) {
+      const row=document.getElementById('offer-'+focused.dataset.id);
+      (row?.querySelector(`[data-action=${focused.dataset.action}]`) || $('#open-tables'))?.focus({preventScroll:true});
+    }
     for (const form of forms) restoreManageDraft(form,manageSaves.get(form),focused);
     if (draft) {
       $('[data-form=chat] input')?.replaceWith(draft);
