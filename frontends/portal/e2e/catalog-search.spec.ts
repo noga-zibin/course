@@ -762,7 +762,10 @@ test('tablet catalog pages show three complete recently played cards',async({pag
       await expect(row.getByRole('button',{name:'Game details: '+game.name,exact:true})).toBeInViewport({ratio:1});
     }
   };
-  await page.goto('/portal#games').then(()=>expectPage(0));
+  // The challenge can replace Popular games below the carousel between
+  // the first card's control inventory and its screenshot.
+  await page.goto('/portal#games').then(()=>waitForChallengeCover(page)).then(()=>expectPage(0));
+  await expect(page.getByTestId('daily-seed-play')).toBeInViewport({ratio:1});
   await expect(previous).toBeDisabled();
   await expect(next).toBeEnabled();
   await page.screenshot({path:info.outputPath('tablet-recent-first-page.png')});
