@@ -8,9 +8,8 @@ const endpoint = '/api/clubs' + (slug ? '/' + encodeURIComponent(slug) : '');
 const invite = new URLSearchParams(location.hash.slice(1)).get('invite') || '';
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => (
   {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
-const when = time => new Date(typeof time === 'number' ? time * 1000 : time).toLocaleString([], {
-  month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit'
-});
+const when = time => BuildPlayTimestamps.formatActivityTimestamp(
+  typeof time === 'number' ? time * 1000 : time, document.documentElement.lang);
 const times = {60:'Live · 1 min per move',3600:'1 hour per move',86400:'1 day per move',259200:'3 days per move',0:'No clock'};
 const formats = {round:'Round robin',knockout:'Knockout',league:'League'};
 const privacy = {private:'Invite only',approval:'Approval required',public:'Open to anyone with the URL'};

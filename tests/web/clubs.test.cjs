@@ -3,15 +3,33 @@ const {readFileSync} = require('node:fs');
 const {test} = require('node:test');
 const vm = require('node:vm');
 
+function loadClubs(context) {
+  context.document.documentElement = {lang:'en-US'};
+  vm.runInContext(readFileSync(require.resolve('../../static/shared/activity-timestamp.js'), 'utf8'), context);
+  return vm.runInContext(readFileSync(require.resolve('../../static/clubs/clubs.js'), 'utf8'), context);
+}
+
 async function clubsContext() {
   const context = vm.createContext({
     location: {pathname:'/clubs', hash:''}, URLSearchParams, setInterval() {},
     window: {addEventListener() {}, BuildPlayStorage:{getItem:async () => null}},
     document: {addEventListener() {}, querySelector:() => ({addEventListener() {}})},
   });
-  await vm.runInContext(readFileSync(require.resolve('../../static/clubs/clubs.js'), 'utf8'), context);
+  await loadClubs(context);
   return context;
 }
+
+test('club timestamps use compact local labels for Unix seconds and ISO dates', async () => {
+  const context = await clubsContext();
+  const when = vm.runInContext('when', context);
+  const today = new Date();
+  today.setHours(12, 34, 56, 0);
+  assert.equal(when(today.getTime()/1000), '12:34 PM');
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate()-1);
+  assert.equal(when(yesterday.toISOString()), 'Yesterday');
+  assert.equal(when(new Date(2020, 0, 2, 12).getTime()/1000), 'Jan 2, 2020');
+});
 
 test('My clubs appears above the creation card only when there are clubs', async () => {
   const {landing} = await clubsContext();
@@ -90,7 +108,7 @@ async function playPage() {
     document:{addEventListener(name, handler) { listeners[name]=handler; },querySelector:selector => nodes[selector]},
     fetch:async (_url, init) => Response.json(init.method==='POST' ? {id:'demo'} : data),
   });
-  await vm.runInContext(readFileSync(require.resolve('../../static/clubs/clubs.js'), 'utf8'), context);
+  await loadClubs(context);
   vm.runInContext("tab='Play'; app.innerHTML=dashboard()", context);
   assert.match(app.innerHTML, /Play a clubmate/);
   game.innerHTML = app.innerHTML.match(/<select name="game">([\s\S]*?)<\/select>/)[1];
