@@ -264,7 +264,7 @@ function home() {
   const turns = club.tables.filter(t=>t.turn).length;
   return `<div class="split"><div class="stack">
     ${club.notice ? '<div class="note">'+esc(club.notice)+'</div>' : ''}
-    ${card('Your games',boards()+actions(btn('Find a game','tab','Play')+btn('Refresh','refresh','','quiet')))}
+    ${card('Your games',boards()+actions(btn('Find a game','tab','Play')+btn('Refresh','refresh','','quiet')),'your-games')}
     ${card('Open tables',offers(),'open-tables')}
     ${card('Competitions',club.events.map(e=>line(e.name,e.status==='open' ? 'Starts ' : 'In progress',
       btn('View','view_event',e.id,'quiet'),'',e.status==='open' ? timeLabel(e.start,true) : '')).join('') || hint('No scheduled competitions.'))}
@@ -294,7 +294,7 @@ function play() {
       '<div class="actions"><button name="find" value="1">Find opponent</button><button class="quiet">Open table</button></div>', '') :
     hint('An organizer can add games under Manage.'))}
     ${card('Open tables',`<div id="play-offers" aria-live="polite">${offers()}</div>`,'open-tables')}</div>
-    <div class="stack">${card('Your games',`<div id="play-boards">${boards()}</div>`)}${card('Club games',`<div id="play-games">${clubGames()}</div>`)}</div></div>`;
+    <div class="stack">${card('Your games',`<div id="play-boards">${boards()}</div>`,'your-games')}${card('Club games',`<div id="play-games">${clubGames()}</div>`)}</div></div>`;
 }
 function refreshPlayGames() {
   const game=$('[data-form=offer] [name=game]'), size=$('[data-form=offer] [name=size]');
@@ -527,7 +527,8 @@ function renderClub(data,sameMember,{quiet,keepPlayDraft}) {
   const previous=club;
   const focused=document.activeElement;
   const offerAction=sameMember && ['accept','cancel_table'].includes(focused?.dataset?.action);
-  const before=offerAction && focused.getBoundingClientRect();
+  const board=sameMember && focused?.closest?.('.line[id^="board-"]');
+  const before=(offerAction || board) && focused.getBoundingClientRect();
   if (!sameMember || !data.latest) history=[];
   club=data;
   if (club.member && invite) window.history.replaceState(null,'',location.pathname);
@@ -554,7 +555,8 @@ function renderClub(data,sameMember,{quiet,keepPlayDraft}) {
     // A Home poll can replace the row before its phone confirmation expires.
     const confirmed=sameMember && app.contains(message) ? message.previousElementSibling : null;
     redrawDashboard(sameMember && (tab==='Events' || tab==='Standings'));
-    if (sameMember && focused?.id==='open-tables') $('#open-tables')?.focus({preventScroll:true});
+    if (sameMember && ['open-tables','your-games'].includes(focused?.id))
+      document.getElementById(focused.id)?.focus({preventScroll:true});
     for (const form of forms) restoreManageDraft(form,manageSaves.get(form),focused);
     if (draft) {
       $('[data-form=chat] input')?.replaceWith(draft);
@@ -594,11 +596,13 @@ function renderClub(data,sameMember,{quiet,keepPlayDraft}) {
     const nav=$('#club-sections');
     (nav.querySelector(`[data-id="${focused.dataset.id}"]`) || nav.querySelector('[aria-current]')).focus({preventScroll:true});
   }
-  // Home replaces even unchanged offers on a poll. Play replaces just the list.
-  // Restore the same action by offer ID, never the next challenge in its place.
-  if (offerAction && document.activeElement===document.body) {
-    const row=document.getElementById('offer-'+focused.dataset.id);
-    const target=row?.querySelector(`[data-action=${focused.dataset.action}]`) || $('#open-tables');
+  // Home redraws the dashboard and Play replaces individual lists. Turns can
+  // reorder boards, so follow the match ID or return to its section if it ended.
+  if ((offerAction || board) && document.activeElement===document.body) {
+    const row=document.getElementById(board ? board.id : 'offer-'+focused.dataset.id);
+    const target=board
+      ? (focused===board ? row : row?.querySelector('a')) || $('#your-games')
+      : row?.querySelector(`[data-action=${focused.dataset.action}]`) || $('#open-tables');
     target?.focus({preventScroll:true});
     // A new notice can push the focused button past the viewport edge.
     // Leave the scroll position alone if the reader already moved away.

@@ -484,6 +484,52 @@ test('Play shows private challenges on refresh without losing a draft',async({pa
   await page.screenshot({path:info.outputPath('club-challenge-cleared.png')});
 });
 
+test('Home and Play follow the focused game through a turn change and completion',async({page,request})=>{
+  const {player,game,slug,read}=await createClubWithPlayer(request);
+  const data=await read(player);
+  const table={game:data.games[game],players:Object.keys(data.members),clock:0};
+  const current={...table,id:'current',turn:false};
+  const other={...table,id:'other',turn:true};
+  data.tables=[current,other];
+  await page.clock.install();
+  await page.route('**/api/clubs/'+slug,route=>route.fulfill({json:data}));
+  await loginAs(page,player);
+  await page.goto('/clubs/'+slug);
+  const games=page.locator('#your-games');
+  const board=page.locator('#board-current a');
+  const first=games.getByRole('link',{name:/Open game/}).first();
+  for (const section of ['Home','Play']) {
+    if (section==='Play') await page.getByRole('button',{name:'Play',exact:true}).click();
+    await expect(first).toHaveAttribute('href',/#match=other$/);
+    await board.scrollIntoViewIfNeeded();
+    await board.focus();
+    if (section==='Home') {
+      data.notice='The next round starts tomorrow';
+      await page.clock.fastForward(31000);
+      await expect(page.getByText(data.notice)).toBeVisible();
+      await expect(board).toBeFocused();
+    }
+    current.turn=true;
+    await page.clock.fastForward(31000);
+    await expect(first).toHaveAttribute('href',/#match=current$/);
+    await expect(board).toBeFocused();
+    await expect(board).toBeInViewport({ratio:1});
+
+    data.tables=[other];
+    await page.clock.fastForward(31000);
+    await expect(board).toHaveCount(0);
+    await expect(games).toBeFocused();
+    await expect(first).toHaveAttribute('href',/#match=other$/);
+    if (section==='Home') {
+      current.turn=false;
+      data.tables=[current,other];
+      await page.clock.fastForward(31000);
+      await expect(board).toBeVisible();
+      await expect(games).toBeFocused();
+    }
+  }
+});
+
 test('polling keeps keyboard focus on the same challenge on Home and Play',async({page,request},info)=>{
   const {owner,player,game,slug,post,read}=await createClubWithPlayer(request);
   const target=(await read(player)).member;
