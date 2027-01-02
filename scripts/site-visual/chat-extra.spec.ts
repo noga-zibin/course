@@ -323,6 +323,7 @@ test('call recipient limits, blocked users and retrying saved contacts',async({p
     await expect(button('Audio call')).toBeDisabled();
     await expect(button('Video call')).toBeDisabled();
     await expect(page.getByText('Loading saved contacts…',{exact:true})).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('saved-contacts-loading.png')});
   }finally{release();}
   await declineDiagnostics(page);
   await expect(page.getByText('Could not load saved contacts.')).toBeInViewport({ratio:1});
@@ -340,6 +341,10 @@ test('call recipient limits, blocked users and retrying saved contacts',async({p
   await expect(limit).toBeInViewport({ratio:1});
   await expect(button('Audio call')).toBeDisabled();
   await expect(button('Video call')).toBeDisabled();
+  // Centering the eighth recipient can scroll the warning out of view.
+  await expect(button('Audio call')).toBeInViewport({ratio:1});
+  await expect(button('Video call')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('recipient-limit-warning.png')});
   // Leave room for the focus ring below the eighth recipient.
   await showFully(button('Remove').last());
   await expect(button('Remove').last()).toBeInViewport({ratio:1});
