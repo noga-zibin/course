@@ -624,9 +624,13 @@ test('a quiet Home refresh keeps the same challenge action until that offer disa
   data.offers=[offer];
   await context.refresh();
   const doc=context.document;
-  const decline={dataset:{action:'cancel_table',id:'one'},focus() { doc.activeElement=this; }};
-  doc.activeElement={dataset:decline.dataset};
+  context.window.innerHeight=720;
+  const scrolls=[];
+  const decline={dataset:{action:'cancel_table',id:'one'},focus() { doc.activeElement=this; },
+    getBoundingClientRect:()=>({top:730,bottom:774})};
+  doc.activeElement={dataset:decline.dataset,getBoundingClientRect:()=>({top:656,bottom:700})};
   doc.getElementById=id=>id==='offer-one' && app.innerHTML.includes('id="offer-one"') ? {
+    offsetHeight:132,scrollIntoView:({block})=>scrolls.push(block),
     querySelector:selector=>selector==='[data-action=cancel_table]' ? decline : null,
   } : null;
   data.offers.unshift({...offer,id:'two',clock:86400});
@@ -634,11 +638,13 @@ test('a quiet Home refresh keeps the same challenge action until that offer disa
   await new Promise(resolve=>setImmediate(resolve));
   assert.match(app.innerHTML,/id="offer-two".*id="offer-one"/s);
   assert.equal(doc.activeElement,decline);
+  assert.deepEqual(scrolls,['nearest']);
 
   data.offers.pop();
   await context.refresh({quiet:true});
   assert.doesNotMatch(app.innerHTML,/id="offer-one"/);
   assert.equal(doc.activeElement,nodes['#open-tables']);
+  assert.deepEqual(scrolls,['nearest']);
 });
 
 test('a storage read superseding Home conflict recovery keeps the phone error beside the focused tables', async () => {

@@ -445,6 +445,8 @@ async function refresh({quiet=false, keepPlayDraft=false, background=quiet}={}) 
 function renderClub(data,sameMember,{quiet,keepPlayDraft}) {
   const previous=club;
   const focused=document.activeElement;
+  const offerAction=sameMember && ['accept','cancel_table'].includes(focused?.dataset?.action);
+  const before=offerAction && focused.getBoundingClientRect();
   if (!sameMember || !data.latest) history=[];
   club=data;
   if (club.member && invite) window.history.replaceState(null,'',location.pathname);
@@ -504,9 +506,19 @@ function renderClub(data,sameMember,{quiet,keepPlayDraft}) {
   }
   // Home replaces even unchanged offers on a poll. Play replaces just the list.
   // Restore the same action by offer ID, never the next challenge in its place.
-  if (sameMember && document.activeElement===document.body && ['accept','cancel_table'].includes(focused?.dataset?.action)) {
+  if (offerAction && document.activeElement===document.body) {
     const row=document.getElementById('offer-'+focused.dataset.id);
-    (row?.querySelector(`[data-action=${focused.dataset.action}]`) || $('#open-tables'))?.focus({preventScroll:true});
+    const target=row?.querySelector(`[data-action=${focused.dataset.action}]`) || $('#open-tables');
+    target?.focus({preventScroll:true});
+    // A new notice can push the focused button past the viewport edge.
+    // Leave the scroll position alone if the reader already moved away.
+    if (target && before.bottom>0 && before.top<window.innerHeight) {
+      const bounds=target.getBoundingClientRect();
+      if (bounds.top<2 || bounds.bottom>window.innerHeight-2) {
+        const item=row && row.offsetHeight<=window.innerHeight ? row : target;
+        item.scrollIntoView({block:'nearest'});
+      }
+    }
   }
 }
 function fail(error) {
