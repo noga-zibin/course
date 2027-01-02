@@ -42,6 +42,10 @@ def test_guest_filling_lobby_during_opponent_lookup_leaves_no_invite_targets(api
     game_id = api.new_game(owner=host, allowed_player_counts=(2,))
     api.new_match(owner=host, game_id=game_id, joiners=[other])
     path, match = lobby(api, host, game_id, timing={"ready_seconds": 60} if check_in else None)
+    if check_in:
+        # FakeClock advances a full check-in window on each read.
+        now = api.platform._clock()
+        monkeypatch.setattr(api.platform, "_clock", lambda: now)
     backfill = api.platform._backfill_previous_opponents
 
     def join_during_lookup(caller_id):
