@@ -411,6 +411,7 @@ for(const [mode,text] of Object.entries({
       await page.evaluate(()=>(window as any).finishVisualNotifications());
       await expect(more).toHaveCount(0);
       await expect(page.getByText('No notifications yet.',{exact:true})).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath('notification-page-empty.png')});
     }
     if(mode==='counted'||mode==='streak'){
       await expect(page.getByTestId('daily-streak')).toContainText('My Streak · 6');
