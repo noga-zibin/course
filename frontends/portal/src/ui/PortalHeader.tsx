@@ -177,14 +177,15 @@ function ClubLinks({account,baseUrl,client}:Pick<Actions,'account'|'baseUrl'>&Cl
     read();
     window.addEventListener('storage',read);
     if(account&&baseUrl===location.origin){
-      void client.request('GET','/me/legacy-clubs')
+      // This optional lookup and the drawer's own retry must leave page notices alone.
+      void client.request('GET','/me/legacy-clubs',undefined,'inline')
         .then(data=>{if(active)setLegacy(data.available);}).catch(()=>{});
     }
     return ()=>{active=false;window.removeEventListener('storage',read);};
   },[account?.id,baseUrl]);
   const move=async()=>{
     try{
-      const ticket=await client.request('POST','/me/legacy-clubs');
+      const ticket=await client.request('POST','/me/legacy-clubs',undefined,'inline');
       window.sessionStorage.setItem('buildplay.clubs.transfer',JSON.stringify(ticket));
       window.location.assign('/clubs#transfer');
     }catch{setError(true);}

@@ -32,6 +32,36 @@ test('regular and club sessions stay separate in one browser',async({page,reques
   await expect(page.getByRole('button',{name:/Club only/})).toBeVisible();
 });
 
+test('legacy club lookup and transfer failures stay inside the menu',async({page,request})=>{
+  await regularLogin(page,await regularUser(request,'Regular player'));
+  const endpoint='**/me/legacy-clubs';
+  const lookupError='Club lookup unavailable';
+  const transferError='Club transfer unavailable';
+  let available=false;
+  await page.route(endpoint,route=>{
+    if(route.request().method()==='POST')return route.fulfill({status:409,json:{detail:transferError}});
+    return available ? route.fulfill({json:{available:true}}) : route.fulfill({status:404,json:{detail:lookupError}});
+  });
+  await page.goto('/portal');
+  const menu=page.getByRole('button',{name:'Menu',exact:true});
+  const drawer=page.getByTestId('portal-drawer');
+  const close=drawer.getByRole('button',{name:'Close dialog',exact:true});
+  const [response]=await Promise.all([page.waitForResponse(endpoint),menu.click()]);
+  expect(response.request().method()).toBe('GET');
+  expect(response.status()).toBe(404);
+  await response.finished();
+  await expect(drawer.getByRole('button',{name:/Move my clubs/})).toHaveCount(0);
+  await close.click();
+  await expect(page.getByText(lookupError)).toHaveCount(0);
+
+  available=true;
+  await menu.click();
+  await drawer.getByRole('button',{name:/Move my clubs/}).click();
+  await expect(drawer.getByRole('button',{name:'Retry moving my clubs'})).toBeVisible();
+  await close.click();
+  await expect(page.getByText(transferError)).toHaveCount(0);
+});
+
 // Keep the confirmation in the gallery, then capture the headings and
 // controls beneath it after the club page dismisses it on its own.
 async function expectConfirmation(page:Page,text:string){
