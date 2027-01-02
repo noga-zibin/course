@@ -54,6 +54,7 @@ dialog{color:var(--ink);background:white;border:0;width:min(500px,94vw);max-heig
 dialog::backdrop{background:#102e29a8}
 dialog h2{margin-right:35px}#close{position:absolute;right:16px;top:16px;font-size:24px;padding:1px 12px}
 #message{position:fixed;z-index:5;bottom:24px;left:50%;transform:translateX(-50%);max-width:94%;padding:12px 20px;background:#172e29;color:white;border-radius:12px}
+main #message{position:static;transform:none;width:fit-content;max-width:100%;margin-bottom:8px}
 .error{color:#9a3022;padding:8px 0}
 summary{cursor:pointer;font-weight:650}
 table{width:100%;border-collapse:collapse;font-size:15px}
@@ -80,7 +81,6 @@ form[data-form="event"] label:not([hidden]):has([name=divisions]) + label{grid-c
 @media(max-width:730px){
 /* Fit short confirmations in the footer margin, clear of the navigation links. */
 #message{left:auto;right:15px;bottom:8px;transform:none;max-width:calc(100% - 30px);padding:8px 14px;font-size:14px}
-main #message{position:static;width:fit-content;max-width:100%;margin-bottom:8px}
 .wrap{padding-inline:15px}.bar{min-height:64px}.brand{font-size:18px}.brand em{font-size:20px}
 main.wrap{padding-top:16px}.hero{align-items:start;flex-direction:column;border-radius:18px;padding:22px}
 .hero>img{width:min(75%,260px);align-self:center;order:-1;margin:-7px auto 0}

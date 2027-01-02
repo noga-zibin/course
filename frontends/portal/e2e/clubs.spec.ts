@@ -171,11 +171,10 @@ test('an organizer can review a club before claiming and stays signed in', async
   expect(claims).toBe(1);
 });
 
-async function createClubWithPlayer(request:APIRequestContext){
+async function createClubWithPlayer(request:APIRequestContext,slug='events-'+crypto.randomUUID()){
   const owner=await createUser(request,'Club owner');
   const player=await createUser(request,'Club player');
   const game=await createGame(request,uniqueName('Club game'));
-  const slug='events-'+crypto.randomUUID();
   const endpoint='/api/clubs/'+slug;
   const headers=(user:typeof owner)=>({'X-User-Id':user.id,'X-User-Password':user.password});
   const post=async(user:typeof owner,data:object,path=endpoint)=>{
@@ -189,49 +188,84 @@ async function createClubWithPlayer(request:APIRequestContext){
   return {owner,player,game,slug,post,read};
 }
 
-test('both invitation buttons check for a reset or lost access before showing a private link',async({page,request})=>{
-  const {owner,player,slug,post,read}=await createClubWithPlayer(request);
+test('both invitation buttons check for a reset or lost access before showing a private link',async({page,request},info)=>{
+  const address=info.config.metadata.visualClubs
+    ? `visual-invite-${info.project.name}-${info.repeatEachIndex}-${info.retry}` : undefined;
+  const {owner,player,slug,post,read}=await createClubWithPlayer(request,address);
   const target=(await read(player)).member;
   await post(owner,{action:'role',target,role:'admin'});
   await post(owner,{action:'profile',profile:{name:'Club events',privacy:'private'}});
+  await page.clock.install();
   await loginAs(page,player);
-  await page.goto('/clubs/'+slug);
-  await page.getByRole('button',{name:'Manage',exact:true}).click();
+  const manage=page.getByRole('button',{name:'Manage',exact:true});
+  await page.goto('/clubs/'+slug).then(()=>expect(manage).toBeVisible());
+  await manage.click();
   const draft=page.getByLabel('Welcome and club rules');
   await draft.fill('Still editing');
   const invite=page.getByRole('button',{name:'Invite',exact:true});
   const hero=page.getByRole('button',{name:'Invite members'});
   const link=page.getByLabel('Share link');
+  const qr=page.locator('#qr canvas');
+  let previous=(await read(owner)).invite;
+  let previousCode='';
   for(const button of [invite,hero]){
     await post(owner,{action:'rotate'});
     const current=(await read(owner)).invite;
-    await button.click();
-    await expect(page.locator('#qr canvas')).toBeVisible();
+    expect(Boolean(current) && current!==previous).toBe(true);
+    previous=current;
+    await button.click().then(()=>expect(qr).toBeVisible());
+    await expect(qr).toBeInViewport({ratio:1});
     expect((await link.inputValue()).endsWith('#invite='+current)).toBe(true);
+    const code=await qr.evaluate(el=>(el as HTMLCanvasElement).toDataURL());
+    expect(code!==previousCode).toBe(true);
+    previousCode=code;
+    await page.screenshot({path:info.outputPath(button===invite?'invite-manage.png':'invite-header.png')});
     await page.keyboard.press('Escape');
     await expect(link).toHaveCount(0);
     await expect(draft).toHaveValue('Still editing');
   }
+  const message=page.locator('#message');
+  async function captureNotice(anchor:string,file:string){
+    await expect(page.locator(anchor)).toBeFocused();
+    await expect(page.locator(anchor+' + #message')).toHaveCSS('position','static');
+    await expect(page.locator(anchor)).toBeInViewport({ratio:1});
+    await expect(message).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath(file)});
+  }
+  // Keep notices visible through the gallery captures, including the footer.
+  await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+1000)));
   page.once('dialog',dialog=>dialog.accept());
-  await page.getByRole('button',{name:'Reset link'}).click();
-  await expect(page.locator('#message')).toHaveText('Private link reset. The previous link no longer works.');
-  await expect(page.locator('#invitations')).toBeFocused();
+  await page.getByRole('button',{name:'Reset link'}).click()
+    .then(()=>expect(message).toHaveText('Private link reset. The previous link no longer works.'));
+  const reset=(await read(owner)).invite;
+  expect(Boolean(reset) && reset!==previous).toBe(true);
   await expect(draft).toHaveValue('Still editing');
+  await captureNotice('#invitations','invite-reset.png');
 
   await page.route('**/api/clubs/'+slug,route=>route.fulfill({
     status:503,json:{detail:'Unable to check invitations.'},
   }),{times:1});
-  await hero.click();
-  await expect(page.locator('#message')).toHaveText('Unable to check invitations.');
+  await hero.click().then(()=>expect(message).toHaveText('Unable to check invitations.'));
   await expect(link).toHaveCount(0);
   await expect(draft).toHaveValue('Still editing');
+  await captureNotice('#club-sections','invite-read-failed.png');
 
   await post(owner,{action:'role',target,role:'member'});
-  await invite.click();
-  await expect(page.locator('#message')).toContainText('Only the owner and admins');
+  await invite.click().then(()=>expect(message).toContainText('Only the owner and admins'));
   await expect(link).toHaveCount(0);
   await expect(hero).toHaveCount(0);
   await expect(invite).toHaveCount(0);
+  await expect(manage).toHaveCount(0);
+  await captureNotice('#club-sections','invite-access-lost.png');
+  await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
+  const privacy=page.getByRole('link',{name:'Privacy',exact:true});
+  await expect(privacy).toBeInViewport({ratio:1});
+  expect(await message.evaluate(el=>el.getBoundingClientRect().bottom))
+    .toBeLessThanOrEqual(await privacy.evaluate(el=>el.getBoundingClientRect().top));
+  await page.screenshot({path:info.outputPath('invite-access-lost-footer.png')});
+  await page.clock.fastForward(5000);
+  await expect(message).toBeHidden();
+  await expect(page.locator('#club-sections')).toBeFocused();
 });
 
 test('Members refreshes role labels and removal controls on focus and while open',async({page,request},info)=>{

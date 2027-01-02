@@ -95,9 +95,10 @@ function notify(text, row) {
     return;
   }
   clearTimeout(timer);
-  // On phones a floating notice can cover the turn count or the next form.
+  // Invitation notices can cover Settings even in the two-column layout.
   // Keep the status node even if a refresh replaces the dashboard.
-  const inline = row && phoneLayout();
+  const invitationNotice = row?.id==='invitations' || row?.id==='club-sections';
+  const inline = row && (phoneLayout() || invitationNotice);
   if (inline) row.after(message);
   else if (message.parentNode!==app.parentNode) app.before(message);
   message.hidden = false;
@@ -112,7 +113,8 @@ function notify(text, row) {
     if (bounds.top<0 || bounds.bottom>notice.top || notice.bottom>window.innerHeight) {
       // A list with other offers can be taller than the phone screen.
       row.scrollIntoView({block:'center'});
-      if (inline && row.id==='open-tables') message.scrollIntoView({block:'nearest'});
+      if (inline && (row.id==='open-tables' || invitationNotice))
+        message.scrollIntoView({block:'nearest'});
     }
   }
 }
@@ -169,7 +171,7 @@ function dashboard({updateHeader=false}={}) {
   const views = {Home:home, Play:play, Events:events, Standings:rankings, Members:members};
   if (admin) views.Manage = manage;
   if (!views[tab]) tab='Home';
-  const nav = '<nav aria-label="Club sections">' + Object.keys(views).map(name =>
+  const nav = '<nav aria-label="Club sections" id="club-sections" tabindex="-1">' + Object.keys(views).map(name =>
     `<button data-action="tab" data-id="${name}" ${tab===name ? 'aria-current="page"' : ''}>${name}</button>`).join('') +
     '</nav>';
   if (updateHeader) {
@@ -537,12 +539,18 @@ function fail(error) {
   postingManage=null;
   app.innerHTML=card('Unable to open this page',hint(error.message)+actions(btn('Try again','refresh')+'<a href="/clubs">My clubs</a>'));
 }
-async function run(fn) {
+async function run(fn, trigger) {
   if (pending) return;
   pending=true;
   const controls=[...document.querySelectorAll('button:enabled')];
   controls.forEach(b=>b.disabled=true);
   try { await fn(); } catch(error) {
+    if (['invite','rotate'].includes(trigger?.dataset.action)) {
+      // A demotion replaces Manage with Home. Use the new navigation when
+      // the original card is gone, or when Invite members was used at the top.
+      const card=trigger.closest('#invitations') && $('#invitations');
+      return notify(error.message,card || $('#club-sections'));
+    }
     // A storage read can still be removing the withdrawn offer. Anchor the
     // error to the focused card so it follows the redraw on phones.
     const tables = $('#open-tables:focus');
@@ -617,7 +625,7 @@ async function update(body,submittedForm) {
   if (body.action==='cancel') $('[data-action="schedule"]')?.focus();
   if (body.action==='rotate') return notify(refreshed?.profile.privacy==='private'
     ? 'Private link reset. The previous link no longer works.'
-    : 'Private link reset. The club address is unchanged.',$('#invitations'));
+    : 'Private link reset. The club address is unchanged.',$('#invitations') || $('#club-sections'));
   if (body.action==='game') return notify('Club game saved.',document.getElementById('game-'+body.game));
   notify(({event:'Registration opened.',start:'Competition started.',
     register:'Registered.',stop_repeat:'This event won’t repeat.',cancel:'Event cancelled.'})[body.action] || 'Saved');
@@ -743,7 +751,7 @@ document.addEventListener('click',event=>{
       drop:'Remove this game and close its open tables?'};
     if (prompts[action] && !confirm(prompts[action])) return;
     await update({action,target:id,...(action==='join'?{invite}:{})});
-  });
+  },b);
 });
 let searchTimer,searchVersion=0;
 document.addEventListener('input',event=>{

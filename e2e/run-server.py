@@ -57,6 +57,27 @@ def run_fixture_server(app, **options):
             return result
 
         clubs.create = create_gallery_club
+
+        # Keep both rotated QR codes repeatable in the invitation journey.
+        # Verify the real rotation before assigning a distinct fixture link.
+        change_club = clubs.change
+        rotations = {}
+
+        def change_gallery_club(platform, user, slug, body):
+            if body.action != "rotate" or not slug.startswith("visual-invite-"):
+                return change_club(platform, user, slug, body)
+            store = platform._store
+            previous = clubs.lookup(store, slug)["secret"]
+            result = change_club(platform, user, slug, body)
+            club = clubs.lookup(store, slug)
+            if not club["secret"] or club["secret"] == previous:
+                raise RuntimeError("Club invitation did not rotate")
+            rotations[slug] = rotations.get(slug, 0) + 1
+            club["secret"] = f"{slug}-{rotations[slug]}".ljust(32, "_")
+            clubs.save(store, club)
+            return result
+
+        clubs.change = change_gallery_club
     if os.environ.get("CHAOS_ONLINE_TAPS") == "1":
         from game_platform.audit.online_taps import plan
 
