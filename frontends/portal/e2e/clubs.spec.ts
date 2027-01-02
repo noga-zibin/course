@@ -189,6 +189,51 @@ async function createClubWithPlayer(request:APIRequestContext){
   return {owner,player,game,slug,post,read};
 }
 
+test('both invitation buttons check for a reset or lost access before showing a private link',async({page,request})=>{
+  const {owner,player,slug,post,read}=await createClubWithPlayer(request);
+  const target=(await read(player)).member;
+  await post(owner,{action:'role',target,role:'admin'});
+  await post(owner,{action:'profile',profile:{name:'Club events',privacy:'private'}});
+  await loginAs(page,player);
+  await page.goto('/clubs/'+slug);
+  await page.getByRole('button',{name:'Manage',exact:true}).click();
+  const draft=page.getByLabel('Welcome and club rules');
+  await draft.fill('Still editing');
+  const invite=page.getByRole('button',{name:'Invite',exact:true});
+  const hero=page.getByRole('button',{name:'Invite members'});
+  const link=page.getByLabel('Share link');
+  for(const button of [invite,hero]){
+    await post(owner,{action:'rotate'});
+    const current=(await read(owner)).invite;
+    await button.click();
+    await expect(page.locator('#qr canvas')).toBeVisible();
+    expect((await link.inputValue()).endsWith('#invite='+current)).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(link).toHaveCount(0);
+    await expect(draft).toHaveValue('Still editing');
+  }
+  page.once('dialog',dialog=>dialog.accept());
+  await page.getByRole('button',{name:'Reset link'}).click();
+  await expect(page.locator('#message')).toHaveText('Private link reset. The previous link no longer works.');
+  await expect(page.locator('#invitations')).toBeFocused();
+  await expect(draft).toHaveValue('Still editing');
+
+  await page.route('**/api/clubs/'+slug,route=>route.fulfill({
+    status:503,json:{detail:'Unable to check invitations.'},
+  }),{times:1});
+  await hero.click();
+  await expect(page.locator('#message')).toHaveText('Unable to check invitations.');
+  await expect(link).toHaveCount(0);
+  await expect(draft).toHaveValue('Still editing');
+
+  await post(owner,{action:'role',target,role:'member'});
+  await invite.click();
+  await expect(page.locator('#message')).toContainText('Only the owner and admins');
+  await expect(link).toHaveCount(0);
+  await expect(hero).toHaveCount(0);
+  await expect(invite).toHaveCount(0);
+});
+
 test('Members refreshes role labels and removal controls on focus and while open',async({page,request},info)=>{
   const {owner,player,slug,post,read}=await createClubWithPlayer(request);
   const admin=await createUser(request,'Club admin');

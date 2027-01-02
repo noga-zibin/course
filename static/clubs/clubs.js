@@ -372,7 +372,7 @@ function manage() {
     </div><div class="stack">
     ${card('Participation',line(a.last_week+' active players','Finished a game in the last 7 days')+line(a.completed+' completed games',a.active+' active tables')+
       hint('Recent play')+Object.values(club.members).filter(m=>m.role!=='pending').map(m=>hint(m.name+' · '+(m.played?when(m.played):'No completed games'))).join(''))}
-    ${card('Invitations',actions(btn('Invite','invite')+btn('Reset link','rotate','','quiet'))+hint('Resetting revokes the previous private link.'))}
+    ${card('Invitations',actions(btn('Invite','invite')+btn('Reset link','rotate','','quiet'))+hint('Resetting revokes the previous private link.'),'invitations')}
     ${card('Embed rankings',p.publish ? input('Copy this HTML to your website','embed',512,embed,'readonly')+btn('Copy HTML','copy_embed','','quiet') :
       hint('Enable public standings in Settings to create an embeddable table.'))}
     </div></div>`;
@@ -441,6 +441,7 @@ async function refresh({quiet=false, keepPlayDraft=false, background=quiet}={}) 
   }
   postingManage=null;
   renderClub(data,sameMember,{quiet,keepPlayDraft});
+  return data;
 }
 function renderClub(data,sameMember,{quiet,keepPlayDraft}) {
   const previous=club;
@@ -603,6 +604,7 @@ async function update(body,submittedForm) {
   if (['start','register','withdraw','stop_repeat'].includes(body.action)) focusEvent(body.target);
   // Cancellation removes the focused card. Return to the organizer's event controls.
   if (body.action==='cancel') $('[data-action="schedule"]')?.focus();
+  if (body.action==='rotate') return notify('Private link reset. The previous link no longer works.',$('#invitations'));
   if (body.action==='game') return notify('Club game saved.',document.getElementById('game-'+body.game));
   notify(({event:'Registration opened.',start:'Competition started.',
     register:'Registered.',stop_repeat:'This event won’t repeat.',cancel:'Event cancelled.'})[body.action] || 'Saved');
@@ -622,8 +624,16 @@ function schedule() {
   $('[name=divisions]').parentElement.hidden=true;
 }
 async function invitation() {
-  const link=location.origin+'/clubs/'+slug+(club.profile.privacy==='private'?'#invite='+club.invite:'');
-  dialog('Invite to '+club.profile.name,input('Share link','link',500,link,'readonly')+
+  // Another organizer can reset the link or change access while this page
+  // stays open. Never fall back to the cached invite after a superseded read.
+  const member=club.member;
+  const current=await refresh({quiet:true,background:false});
+  if (!current || !member || current.member!==member) throw Error('Club changed. Please try again.');
+  const privateClub=current.profile.privacy==='private';
+  if (privateClub && (!canManage(current.role) || !current.invite))
+    throw Error('Only the owner and admins can invite people to this private club.');
+  const link=location.origin+'/clubs/'+slug+(privateClub?'#invite='+current.invite:'');
+  dialog('Invite to '+current.profile.name,input('Share link','link',500,link,'readonly')+
     actions(btn('Copy link','copy')+btn('Print QR','print','','quiet'))+
     '<div id="qr"></div>'+hint('Anyone with a private link can join. Share it only with your group.'));
   panel.dataset.private='true';
