@@ -342,26 +342,46 @@ test('Play shows private challenges on refresh without losing a draft',async({pa
   await page.screenshot({path:info.outputPath('club-challenge-cleared.png')});
 });
 
-test('accepting a withdrawn challenge leaves focus on the refreshed tables without an error report prompt',async({page,request})=>{
+test('accepting a withdrawn challenge leaves focus on the refreshed tables without an error report prompt',async({page,request},info)=>{
   const {owner,player,game,slug,post,read}=await createClubWithPlayer(request);
   const target=(await read(player)).member;
   await post(owner,{action:'offer',game,target});
   const [offer]=(await read(player)).offers;
+  await page.clock.install();
   await loginAs(page,player);
-  await page.goto('/clubs/'+slug);
   const accept=page.getByRole('button',{name:'Accept',exact:true});
+  await page.goto('/clubs/'+slug).then(()=>expect(accept).toBeVisible());
   const note=page.locator('[data-form=chat] input');
   await note.fill('Unsent draft');
   await accept.focus();
+  // Keep the real notice visible while the gallery records both positions.
+  await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+1000)));
   await post(owner,{action:'cancel_table',target:offer.id});
   const response=page.waitForResponse(r=>r.url().endsWith('/api/clubs/'+slug) && r.request().method()==='POST');
-  await accept.press('Enter');
+  const status=page.getByRole('status');
+  await accept.press('Enter').then(()=>expect(status).toHaveText('Table unavailable.'));
   expect((await response).status()).toBe(404);
-  await expect(page.getByRole('status')).toHaveText('Table unavailable.');
   await expect(page.locator('#open-tables')).toBeFocused();
   await expect(accept).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Decline',exact:true})).toHaveCount(0);
   await expect(page.locator('[data-bug-overlay]')).toBeHidden();
+  await expect(note).toHaveValue('Unsent draft');
+  await expect(status).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('club-table-unavailable.png')});
+  if(info.project.name==='mobile'){
+    await expect(page.locator('#open-tables:focus + #message')).toBeVisible();
+    // Bring the full form into the shot without moving keyboard focus.
+    const submit=page.getByRole('button',{name:'Post',exact:true});
+    await page.locator('section').filter({has:submit}).evaluate(el=>el.scrollIntoView({block:'end'}));
+    await expect(submit).toBeInViewport({ratio:1});
+    await expect(status).toBeInViewport({ratio:1});
+    expect(await status.evaluate(el=>el.getBoundingClientRect().bottom))
+      .toBeLessThanOrEqual(await note.evaluate(el=>el.getBoundingClientRect().top));
+    await page.screenshot({path:info.outputPath('club-table-unavailable-draft.png')});
+  }
+  await page.clock.fastForward(5000);
+  await expect(status).toBeHidden();
+  await expect(page.locator('#open-tables')).toBeFocused();
   await expect(note).toHaveValue('Unsent draft');
 });
 
@@ -542,6 +562,8 @@ test('filtering standings keeps keyboard focus and expanded season rounds',async
   await expect(page.locator('td').last()).toHaveText('4');
   await expect(filter).toBeFocused();
   await expect(result).toBeVisible();
+  // A one-digit update can otherwise share the earlier three-point layout.
+  await page.screenshot({path:info.outputPath('club-standings-updated.png')});
   newest='final';
   await page.route('**'+endpoint+'/season/final',route=>route.fulfill({json:{
     id:'final',name:'Final',previous:'cup',status:'completed',ended:1700000100,game:data.games[game],
@@ -551,11 +573,13 @@ test('filtering standings keeps keyboard focus and expanded season rounds',async
   await expect(latest).toHaveAttribute('data-id','final');
   await expect(filter).toBeFocused();
   await expect(result).toBeVisible();
-  await latest.click();
-  await expect(page.locator('#event-final')).toBeFocused();
+  await expect(latest).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('club-new-season-available.png')});
+  await latest.click().then(()=>expect(page.locator('#event-final')).toBeFocused());
   await expect(page.locator('h3')).toHaveCount(2);
   await expect(result).toBeVisible();
   await expect(latest).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('club-new-season-open.png')});
 });
 
 test('a member can find the selected competition and open their long-clock game after an early start',async({page,request},info)=>{

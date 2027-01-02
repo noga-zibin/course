@@ -512,7 +512,11 @@ async function run(fn) {
   pending=true;
   const controls=[...document.querySelectorAll('button:enabled')];
   controls.forEach(b=>b.disabled=true);
-  try { await fn(); } catch(error) {notify(error.message);}
+  try { await fn(); } catch(error) {
+    // When the last offer disappears, keep the error beside the focused
+    // empty card on phones, clear of the Quick notes form.
+    notify(error.message, club?.offers?.length===0 ? $('#open-tables:focus') : null);
+  }
   finally {pending=false; controls.forEach(b=>b.disabled=false);}
 }
 function showTableResult(body, result) {
