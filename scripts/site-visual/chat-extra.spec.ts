@@ -396,13 +396,19 @@ function historyPage(){
   let requests=0;
   return {
     read(){requests++;return ready;},
-    async open(page:Page,label:string){
+    async open(page:Page,label:string,pendingPath:string){
       const more=page.getByRole('button',{name:label,exact:true});
       try{
         await more.scrollIntoViewIfNeeded();
         await expect.poll(()=>requests).toBe(1);
         await expect(more).toBeInViewport({ratio:1});
         await more.click();
+        // The gallery can group the busy button with its idle state.
+        // Keep the request held until the manual action's spinner is captured.
+        await expect(more).toBeDisabled();
+        await expect(more).toHaveAttribute('aria-busy','true');
+        await expect(more.getByTestId('loading-spinner')).toBeInViewport({ratio:1});
+        await page.screenshot({path:pendingPath});
       }finally{release();}
       await expect(more).toHaveCount(0);
       expect(requests).toBe(1);
@@ -443,10 +449,14 @@ test('earlier conversation history, emoji and attachment viewers including recov
   });
   const button=(name:string)=>page.getByRole('button',{name,exact:true});
   await page.goto('/portal#chat='+room.id).then(()=>button('Earlier messages').waitFor());
-  await history.open(page,'Earlier messages');
+  await history.open(page,'Earlier messages',info.outputPath('earlier-messages-pending.png'));
   await expect(page.getByText('Game invitation',{exact:true})).toBeVisible();
+  await expect(page.getByText('Game invitation',{exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('earlier-messages-loaded.png')});
   await button('Emoji').click();
   await expect(button('🐶')).toBeVisible();
+  await expect(button('🐶')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('history-emoji.png')});
   await button('Emoji').click();
   for(const file of files){
     textReady=new Promise<void>(resolve=>{releaseText=resolve;});
@@ -512,7 +522,7 @@ test('older group calls, participants and muting an unread room from the inbox',
   }}));
   const button=(name:string)=>page.getByRole('button',{name,exact:true});
   await page.goto('/portal#calls').then(()=>button('Earlier activity').waitFor());
-  await calls.open(page,'Earlier activity');
+  await calls.open(page,'Earlier activity',info.outputPath('earlier-activity-pending.png'));
   await expect(button('Call info for Book club')).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('older-group-call.png')});
   await button('Call info for Friday club').click();
@@ -525,7 +535,7 @@ test('older group calls, participants and muting an unread room from the inbox',
   await expect(dialog.getByText('Ada',{exact:true})).toBeVisible();
   await expect(dialog.getByText('Leo',{exact:true})).toBeVisible();
   await page.goto('/portal#chats').then(()=>button('Earlier conversations').waitFor());
-  await conversations.open(page,'Earlier conversations');
+  await conversations.open(page,'Earlier conversations',info.outputPath('earlier-conversations-pending.png'));
   await expect(page.getByText('Book club',{exact:true})).toBeVisible();
   await page.screenshot({path:info.outputPath('older-conversations.png')});
   for(const [title,action] of [['Friday club','Mute chat'],['Book club','Unmute chat']]){
@@ -787,6 +797,8 @@ test('unavailable inbox and thread recover without announcing an empty conversat
   inboxReady=true;
   await expect(text(item.text)).toBeVisible({timeout:15000});
   await expect(text('Inbox unavailable')).toHaveCount(0);
+  await expect(text(item.text)).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('inbox-recovered.png')});
   await text(item.text).click();
   await expect(text('Conversation unavailable')).toBeInViewport({ratio:1});
   await expect(page.getByText(/Send the first message/)).toHaveCount(0);
