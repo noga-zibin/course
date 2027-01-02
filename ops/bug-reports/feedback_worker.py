@@ -1028,11 +1028,11 @@ def restricted_turn(state, config, job, row, api, policy, *, delegated=False, bu
             "pending_owner", "pending", "pending_verification"):
         return platform_review(state, config, job, row, api, policy, row["platform_proposal"],
                                row.get("resume_game", False), delegated=delegated)
+    approve_game = bool(policy["explicitly_authorized"] and row.get("game_approval"))
     try:
         reply = api.request("/admin/bug-reports/" + review.report_id(row["id"]) + "/build",
                             method="POST", body={"version": row["updated_at"], **({"delegate_game": True} if delegated else {}),
-                                                 "approve_game": bool(policy["explicitly_authorized"]
-                                                                      and row.get("game_approval"))})
+                                                 "approve_game": approve_game})
     except TimeoutError:
         raise BuildRequestTransportError(timed_out=True) from None
     except urllib.error.URLError as exc:
@@ -1094,6 +1094,18 @@ def restricted_turn(state, config, job, row, api, policy, *, delegated=False, bu
     if stage == "approval":
         if delegated:
             raise ReviewResultError("Delegated game unexpectedly requested approval")
+        if approve_game:
+            # Keep the new decision scoped to Build's exact question. The request
+            # flag alone cannot tell us which permissions Build actually applied.
+            result = disposition(
+                "Build paused again after an earlier approval. A reviewer needs to check "
+                "whether this step needs separate approval or an internal fix.",
+                state="pending_owner", next_steps=message, game_approval=True)
+            result["investigation"] = (
+                "Build requested approval again after the worker sent the approval flag. "
+                "Compare the new request with the approved scope before deciding. If already "
+                "covered, investigate the approval handoff and editing restrictions before retrying.")
+            return result
         return disposition("A trusted reviewer needs to approve this game change.", state="pending_owner",
                            next_steps=message, game_approval=True)
     if delegated and stage in ("awaiting_reply", "failed"):

@@ -1255,6 +1255,21 @@ def test_delegated_build_only_waits_for_a_clarification(worker, tmp_path, stage,
     assert result["next_steps"] == (message if expected == "pending_user" else "")
 
 
+@pytest.mark.parametrize("approved", [False, True])
+def test_game_approval_handoff_preserves_the_question(worker, tmp_path, approved):
+    row = {"id": "a" * 32, "updated_at": "v2", "game_approval": approved}
+    policy = {"authorization_declined": False, "authorization_pending": False, "explicitly_authorized": True}
+    api = Mock()
+    question = "Review the proposed change."
+    api.request.return_value = {"stage": "approval", "message": question}
+    result = worker.restricted_turn(tmp_path, {}, {}, row, api, policy)
+    assert api.request.call_args.kwargs["body"]["approve_game"] is approved
+    assert result["state"] == "pending_owner" and result["game_approval"]
+    assert result["next_steps"] == question
+    assert ("earlier approval" in result["message"]) is approved
+    assert ("investigate the approval handoff" in result["investigation"]) is approved
+
+
 @pytest.mark.parametrize("build_message", ["Updated.", "x" * 4000])
 def test_approved_game_stays_isolated_and_a_decline_never_invokes_an_agent(
         worker, tmp_path, monkeypatch, build_message):
