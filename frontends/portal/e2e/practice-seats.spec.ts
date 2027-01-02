@@ -860,10 +860,20 @@ for(const count of [2,4])for(const humanSeat of [0,count-1])test(`computer pract
   expect((await savedMatch(page,id)).move_count).toBe(count);
   await reloadMatch(page,id,count);await ensureMatchDetailsOpen(page);await expect(page.getByTestId('match-outcome')).toHaveText(humanSeat===count-1?'You won':'You lost');
   expect((await savedMatch(page,id)).players[humanSeat].kind).toBe('human');
-  await ensureMatchDetailsClosed(page);await page.getByRole('button',{name:'Previous move',exact:true}).click();await expect(page.getByText(`Move ${count-1} of ${count}`,{exact:true})).toBeVisible();
-  await expect(page.getByText(`Your seat ${humanSeat+1}`,{exact:true})).toBeVisible();
-  await expect(page.getByText(`Hand belongs to local-player-${humanSeat}`,{exact:true})).toBeVisible();
+  await ensureMatchDetailsClosed(page);
+  await page.getByRole('button',{name:'Previous move',exact:true}).click()
+    .then(()=>expect(page.getByText(`Painted move ${count-1}`,{exact:true})).toBeInViewport({ratio:1}));
+  for(const text of [`Move ${count-1} of ${count}`,`Your seat ${humanSeat+1}`,`Hand belongs to local-player-${humanSeat}`]){
+    const label=page.getByText(text,{exact:true});
+    await expect(label).toBeVisible();
+    await expect(label).toBeInViewport({ratio:1});
+  }
   await expect(page.getByRole('button',{name:'Advance',exact:true})).toHaveCount(0);expect((await savedMatch(page,id)).move_count).toBe(count);
+  // The same seat and hand can look like the live board at gallery scale.
+  for(const name of ['Play history','Next move','Go to end']){
+    await expect(page.getByRole('button',{name,exact:true})).toBeInViewport({ratio:1});
+  }
+  await page.screenshot({path:info.outputPath('computer-practice-replay.png')});
   await page.getByRole('button',{name:'Go to end',exact:true}).click()
     .then(()=>expect(page.getByText(`Painted move ${count}`,{exact:true})).toBeVisible());
   const rematchSeat=humanSeat===0?count-1:0;
