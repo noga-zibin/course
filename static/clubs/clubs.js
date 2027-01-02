@@ -439,6 +439,9 @@ function renderClub(data,sameMember,{quiet,keepPlayDraft}) {
   club=data;
   if (club.member && invite) window.history.replaceState(null,'',location.pathname);
   const preserve=quiet || (keepPlayDraft && tab==='Play');
+  // A storage read can supersede the refresh after a table action. Home
+  // must still remove stale challenges while keeping the Quick note draft.
+  const offersChanged=tab==='Home' && JSON.stringify(previous?.offers)!==JSON.stringify(data.offers);
   // Roles affect both the navigation and which members an admin can remove.
   // Leave keyboard focus alone when a background check finds the same roster.
   const rosterChanged=tab==='Members' && roster(previous)!==roster(data);
@@ -450,7 +453,7 @@ function renderClub(data,sameMember,{quiet,keepPlayDraft}) {
   // A quiet read can be the first successful read after a save or an outage.
   const manageChanged=tab==='Manage' && (!canManage(data.role) || previous?.notice!==data.notice ||
     JSON.stringify(previous?.profile)!==JSON.stringify(data.profile) || [...forms].some(form=>manageSaves.has(form)));
-  if (!preserve || !sameMember || rosterChanged || standingsChanged || manageChanged || !app.querySelector('nav')) {
+  if (!preserve || !sameMember || offersChanged || rosterChanged || standingsChanged || manageChanged || !app.querySelector('nav')) {
     // Refresh and Clear notes only affect published notes. Read the draft after
     // the request so typing while a previous note was posting survives too.
     const draft=sameMember ? $('[data-form=chat] input') : null;
@@ -458,6 +461,7 @@ function renderClub(data,sameMember,{quiet,keepPlayDraft}) {
     const confirmed=sameMember && app.contains(message) ? message.previousElementSibling : null;
     const focused=document.activeElement;
     redrawDashboard(sameMember && (tab==='Events' || tab==='Standings'));
+    if (sameMember && focused?.id==='open-tables') $('#open-tables')?.focus({preventScroll:true});
     for (const form of forms) restoreManageDraft(form,manageSaves.get(form),focused);
     if (draft) {
       $('[data-form=chat] input')?.replaceWith(draft);

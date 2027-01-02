@@ -111,6 +111,9 @@ async function quickNotesPage() {
     get() { return html; },
     set(value) {
       html=value;
+      context.document.activeElement=context.document.body;
+      nodes['#open-tables']=html.includes('id="open-tables"')
+        ? {id:'open-tables', focus() { context.document.activeElement=this; }} : null;
       nodes[field]=html.includes('data-form="chat"')
         ? {value:'', replaceWith(draft) { nodes[field]=draft; }} : null;
     },
@@ -565,6 +568,39 @@ test('a withdrawn challenge disappears after a rejected action without losing ei
       assert.equal(target.value, 'other');
     }
   }
+});
+
+test('a storage read superseding Home conflict recovery removes the stale challenge and retains focus', async () => {
+  const {context, app, data, nodes, input, listeners} = await quickNotesPage();
+  data.offers=[{id:'incoming', game:data.games.a, players:['other'], host:'other',
+    target:'me', clock:3600, size:2, expires:100}];
+  await context.refresh();
+  assert.match(app.innerHTML, /data-action="accept"/);
+  input().value='Unsent note';
+  const doc=context.document;
+  doc.activeElement=doc.body={};
+  const tables=nodes['#open-tables'];
+  let release;
+  const storageRead=new Promise(resolve=>{release=resolve;});
+  const requests=[];
+  context.fetch=async (_url, init) => {
+    requests.push(init.method);
+    if (init.method==='POST') return Response.json({detail:'Table unavailable.'}, {status:409});
+    if (requests.length===2) {
+      listeners.storage({key:'game-platform.accounts.v1'});
+      return Response.json({...data, offers:[]});
+    }
+    return storageRead;
+  };
+  await assert.rejects(context.update({action:'accept', target:'incoming'}), /Table unavailable/);
+  assert.equal(doc.activeElement,tables);
+  release(Response.json({...data, offers:[]}));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(requests,['POST','GET','GET']);
+  assert.match(app.innerHTML, /No open tables/);
+  assert.doesNotMatch(app.innerHTML, /data-action="accept"/);
+  assert.equal(input().value,'Unsent note');
+  assert.equal(doc.activeElement,nodes['#open-tables']);
 });
 
 test('table exit confirmations distinguish the host, recipient and seated player', async () => {

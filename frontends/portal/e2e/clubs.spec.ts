@@ -308,7 +308,8 @@ test('Play shows private challenges on refresh without losing a draft',async({pa
   await page.screenshot({path:info.outputPath('club-challenge-incoming.png')});
   await decline.click().then(()=>expect(decline).toBeHidden());
   const status=page.getByRole('status');
-  await expect(status).toHaveText('Saved');
+  await expect(status).toHaveText('Challenge declined.');
+  await expect(tables).toBeFocused();
   await page.clock.fastForward(5000);
   await expect(status).toBeHidden();
 
