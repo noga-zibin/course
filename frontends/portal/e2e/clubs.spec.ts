@@ -391,6 +391,28 @@ test('opening registration focuses the new event even when names repeat',async({
   await page.screenshot({path:info.outputPath('club-registration-open.png')});
 });
 
+test('stopping repeats keeps the event focused and cancelling returns focus to scheduling',async({page,request})=>{
+  const {owner,game,slug,post}=await createClubWithPlayer(request);
+  const start=Math.floor(Date.now()/1000)+86400;
+  await post(owner,{action:'event',game,start,text:'Weekly Cup',repeat:'weekly'});
+  await loginAs(page,owner);
+  const events=page.getByRole('button',{name:'Events',exact:true});
+  await page.goto('/clubs/'+slug).then(()=>expect(events).toBeVisible());
+  const cup=page.locator('section.card').filter({has:page.getByRole('heading',{name:'Weekly Cup'})});
+  const status=page.getByRole('status');
+  await events.click().then(()=>expect(cup).toContainText('Repeats weekly'));
+  await cup.getByRole('button',{name:'Stop repeating'}).click().then(()=>expect(cup).toBeFocused());
+  await expect(status).toHaveText('This event won’t repeat.');
+  await expect(cup).not.toContainText('Repeats weekly');
+  await expect(cup.getByRole('button',{name:'Register',exact:true})).toBeInViewport();
+  await expect(cup.getByRole('button',{name:'Stop repeating'})).toHaveCount(0);
+
+  page.once('dialog',dialog=>dialog.accept());
+  await cup.getByRole('button',{name:'Cancel event'}).click().then(()=>expect(cup).toHaveCount(0));
+  await expect(status).toHaveText('Event cancelled.');
+  await expect(page.getByRole('button',{name:'Schedule competition'})).toBeFocused();
+});
+
 test('a member can find the selected competition and open their long-clock game after an early start',async({page,request},info)=>{
   const {owner,player,game,slug,post,read}=await createClubWithPlayer(request);
   const start=Math.floor(Date.now()/1000)+86400;

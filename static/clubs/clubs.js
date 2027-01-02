@@ -498,10 +498,12 @@ async function update(body,submittedForm) {
     return showTableResult(body,result);
   }
   if (body.action==='event') focusEvent(result.event_id);
-  if (['start','register','withdraw'].includes(body.action)) focusEvent(body.target);
+  if (['start','register','withdraw','stop_repeat'].includes(body.action)) focusEvent(body.target);
+  // Cancellation removes the focused card. Return to the organizer's event controls.
+  if (body.action==='cancel') $('[data-action="schedule"]')?.focus();
   if (body.action==='game') return notify('Club game saved.',document.getElementById('game-'+body.game));
   notify(({event:'Registration opened.',start:'Competition started.',
-    register:'Registered.'})[body.action] || 'Saved');
+    register:'Registered.',stop_repeat:'This event won’t repeat.',cancel:'Event cancelled.'})[body.action] || 'Saved');
 }
 
 function schedule() {
