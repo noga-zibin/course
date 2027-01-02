@@ -279,10 +279,12 @@ function competition(e, archive=false) {
   const league=e.format==='league' && divisions>1 ? ' · '+(open?'Up to ':'')+divisions+' divisions' : '';
   const status=archive ? e.status : open ? (entered?'Registered':e.entrants.length===32?'Full':'Registration open') :
     table?.turn ? 'Your turn' : 'In progress';
-  const date=open ? 'Starts '+when(e.start)+' · ' : archive ? 'Ended '+when(e.ended)+' · ' : '';
+  const date=open ? `<span class="event-start">Starts ${esc(when(e.start))}</span> ` : archive ? 'Ended '+when(e.ended)+' · ' : '';
   const repeat=e.repeat==='once' || archive ? '' : 'Repeats '+e.repeat+' · ';
+  const count=open ? `<span class="event-count">${e.entrants.length}/32 players</span>` :
+    e.entrants.length+(e.entrants.length===1?' player':' players');
   return card(e.name, `<span class="badge">${esc(status)}</span>
-    <p>${esc(e.game.name)} · v${e.game.version} · ${formats[e.format]}${league} · ${times[e.clock]}<br>${date}${esc(repeat)}${e.entrants.length}${open?'/32':''} ${!open && e.entrants.length===1?'player':'players'}</p>` +
+    <p>${esc(e.game.name)} · v${e.game.version} · ${formats[e.format]}${league} · ${times[e.clock]}<br>${date}${esc(repeat)}${count}</p>` +
     actions(controls.join('')) + (open && e.entrants.length ? hint(people(e.entrants)) : '') +
     e.groups.map((g,index)=>`<details open><summary>${e.groups.length>1?'Division '+(index+1)+' · ':''}Round ${g.round}</summary>
       ${trophy(g,e.format)}

@@ -376,6 +376,18 @@ test('opening registration focuses the new event even when names repeat',async({
   await page.screenshot({path:info.outputPath('club-registration-confirmation.png')});
   await expect(page.locator('#message')).toBeHidden({timeout:7000});
   await expect(created).toBeInViewport({ratio:1});
+  const count=created.getByText('0/32 players',{exact:true});
+  await expect(count).toBeInViewport({ratio:1});
+  if(info.project.name==='mobile'){
+    const date=created.getByText(/^Starts /);
+    await expect(date).toBeInViewport({ratio:1});
+    const {top,height,lineHeight}=await count.evaluate(el=>{
+      const rect=el.getBoundingClientRect();
+      return {top:rect.top,height:rect.height,lineHeight:parseFloat(getComputedStyle(el).lineHeight)};
+    });
+    expect(height).toBeLessThanOrEqual(lineHeight);
+    expect(top).toBeGreaterThanOrEqual(await date.evaluate(el=>el.getBoundingClientRect().bottom));
+  }
   await page.screenshot({path:info.outputPath('club-registration-open.png')});
 });
 
