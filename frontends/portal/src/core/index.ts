@@ -1941,8 +1941,7 @@ export class PortalStore {
     if(deletedMatch(this.data,id))return;
     this.patch({missingMatchWarning:undefined});
     this.requestedLink=inviteToken?{kind:'invite',id:inviteToken}:{kind:'match',id};
-    if (inviteToken) {this.selectedInvite = {matchId: id, token: inviteToken};this.inviteMatchIds.set(inviteToken,id);}
-    else if (this.selectedInvite?.matchId !== id) this.selectedInvite = null;
+    if (inviteToken) this.inviteMatchIds.set(inviteToken,id);
     const token = ++this.selection; const guard = this.capture();
     const current=()=>{guard();return token===this.selection && !deletedMatch(this.data,id);};
     if(!alreadyHydrated)await this.reloadData();
@@ -1965,9 +1964,10 @@ export class PortalStore {
       if(!(error instanceof MatchNoLongerExistsError))throw error;
       if(this.state.selectedMatch?.id===id)this.clearMatch();
       const warningSelection=this.selection;
-      await this.purgeMissingMatch(id);
-      guard();
-      if(warningSelection!==this.selection || deletedMatch(this.data,id))return;
+      const stillOpening=()=>{guard();return warningSelection===this.selection && !deletedMatch(this.data,id);};
+      try { await this.purgeMissingMatch(id); }
+      catch (purgeError) { if(stillOpening())throw purgeError; return; }
+      if(!stillOpening())return;
       if(this.state.selectedMatch)this.clearMatch();
       this.patch({missingMatchWarning:{id,message:error.message}});
       throw error;
@@ -2004,6 +2004,9 @@ export class PortalStore {
     }
     if(!current() || retired)return;
     const packageMatches = this.state.game?.id === match.game_id && this.state.game.version === match.game_version;
+    // A denied open leaves the previous board and its Join action in place.
+    if (inviteToken) this.selectedInvite = {matchId: id, token: inviteToken};
+    else if (this.selectedInvite?.matchId !== id) this.selectedInvite = null;
     this.patch({ selectedMatch: this.decorate(match), game: packageMatches ? this.state.game : null, selectedGameId: match.game_id, replayIndex: null, history: null });
     this.repository.protectGame(this.identity(),match.game_id,match.game_version);
     const game = await this.loadSelectedGame(token,match.game_id,match.game_version,match.localMode?undefined:match.id,prefetched,true).catch(error=>{

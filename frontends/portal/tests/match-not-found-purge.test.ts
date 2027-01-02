@@ -48,8 +48,9 @@ async function fixture() {
     else if(/^\/users\/[^/]+$/.test(url.pathname))value={id:url.pathname.split('/').at(-1),token_balance:0};
     else if(url.pathname.startsWith('/invites/')&&method==='GET'){
       const match=invites.get(url.pathname.split('/').at(-1)!);
-      if(match)value={match,usable:false};else{status=404;value={detail:'invite not found'};}
+      if(match)value={match,usable:match.status==='waiting_for_players'};else{status=404;value={detail:'invite not found'};}
     }
+    else if(method==='POST'&&url.pathname.endsWith('/accept')&&url.pathname.startsWith('/invites/'))value=invites.get(url.pathname.split('/')[2]);
     else if(url.pathname==='/matches'&&method==='GET')value=[...registry.values()].filter(match=>!gone.has(match.id));
     else if(url.pathname==='/matches/bulk-remove'&&method==='POST'){
       const body=JSON.parse(String(init.body));
@@ -206,12 +207,14 @@ for(const scenario of ['deleted open','superseded open','deleted refresh'] as co
   }finally{releaseRead();f.restore();}
 });
 
-test('a denied open preserves a Clubs turn saved by another tab during the lookup',async()=>{
+test('a denied open preserves a late Clubs turn and the current lobby invitation',async()=>{
   const f=await fixture();
   try{
-    f.registry.set('mine',cloudMatch('mine'));
+    const lobby={...cloudMatch('mine'),owner_user_id:'bob',players:[{id:'b',user_id:'bob',kind:'human' as const,player_index:0}],
+      invite_code:'abcd',status:'waiting_for_players',move_count:0,target_player_count:2};
+    f.invites.set('abcd',lobby);
     await f.bootstrap();
-    await f.store.actions.selectMatch('mine');
+    await f.store.actions.openInvite('abcd');
     const board={...cloudMatch('legacy'),club_match:true,status:'ongoing',turn_of_player_indices:[0]};
     const turn={requestId:'reserved',body:{move:{cell:2},expected_move_count:board.move_count},
       baseState:board.state,baseTurn:board.turn_of_player_indices};
@@ -229,6 +232,34 @@ test('a denied open preserves a Clubs turn saved by another tab during the looku
     assert.equal(saved.archivedMatches.some(row=>row.id===board.id),false);
     assert.equal(f.store.getSnapshot().selectedMatch?.id,'mine');
     assert.equal(f.store.getSnapshot().missingMatchWarning,undefined);
+    f.invites.set('abcd',{...lobby,status:'ongoing',turn_of_player_indices:[0],
+      players:[...lobby.players,{id:'a',user_id:'alice',kind:'human',player_index:1}]});
+    await f.store.actions.matchAction('join');
+    assert.ok(f.calls.includes('POST /invites/abcd/accept'));
+    assert.equal(f.store.getSnapshot().selectedMatch?.status,'ongoing');
+  }finally{f.restore();}
+});
+
+test('a late Clubs denial during purge cannot report a sign-in error on a newer invite',async()=>{
+  const f=await fixture();
+  try{
+    await f.bootstrap();
+    f.invites.set('next',cloudMatch('newer'));
+    const archive=f.store.archiveMatch.bind(f.store);
+    f.store.archiveMatch=async(id,options)=>{
+      // Navigation and another tab's save both win the race to the write lock.
+      await f.store.actions.openInvite('next');
+      await f.repository.mutate('alice',data=>{
+        data.responses['/matches/legacy']={...cloudMatch('legacy'),club_match:true};
+      });
+      return archive(id,options);
+    };
+    await f.store.actions.selectMatch('legacy');
+    const state=f.store.getSnapshot();
+    assert.equal(state.selectedMatch?.id,'newer');
+    assert.equal(state.error,null);
+    assert.equal(state.missingMatchWarning,undefined);
+    assert.equal((await f.repository.read('alice')).responses['/matches/legacy']?.club_match,true);
   }finally{f.restore();}
 });
 
