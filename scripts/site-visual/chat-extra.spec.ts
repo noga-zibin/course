@@ -1020,9 +1020,15 @@ test('revoke personal agent sharing from Account and reopen chat without consent
   const narrow=page.viewportSize()!.width<820;
   const enter=agentEntry(page);
   await enter.click();
-  await button('Allow and continue').click();
-  await expect(page.getByRole('dialog').getByPlaceholder('Ask me anything…')).toBeEditable();
+  const greeting=page.getByTestId('agent-history').getByText('What would you like to do?',{exact:false});
+  const composer=page.getByRole('dialog').getByPlaceholder('Ask me anything…');
+  // The checkpoint after the click can otherwise catch consent still being saved.
+  await button('Allow and continue').click().then(()=>greeting.waitFor());
+  await expect(composer).toBeEditable();
   await expect.poll(()=>requests).toBe(1);
+  await expect(greeting).toBeInViewport({ratio:1});
+  await expect(composer).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('sharing-agent-greeting.png')});
   await button('Close dialog').click();
   if(narrow){
     await page.getByTestId('chat-bar').getByRole('button',{name:'Menu',exact:true}).click();
