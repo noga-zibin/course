@@ -405,7 +405,7 @@ function historyPage(){
   };
 }
 
-test('earlier conversation history, emoji and attachment viewers including recoverable errors',async({page,request})=>{
+test('earlier conversation history, emoji and attachment viewers including recoverable errors',async({page,request},info)=>{
   const user=await createUser(request,uniqueName('Attachment viewer'));
   await loginAs(page,user);
   const room={id:'c'.repeat(64),members:{[user.id]:'Sam',peer:'Ada'},title:''};
@@ -449,10 +449,13 @@ test('earlier conversation history, emoji and attachment viewers including recov
       await button(file).click();
       if(file==='unavailable.txt'){
         await expect(page.getByText('Attachment unavailable')).toBeVisible();
+        await expect(button('Retry attachment')).toBeInViewport({ratio:1});
+        await page.screenshot({path:info.outputPath('attachment-unavailable.png')});
         await button('Retry attachment').click();
       }
       if(file.endsWith('.txt')){
         await expect(page.getByText('Loading attachment…',{exact:true})).toBeInViewport({ratio:1});
+        await page.screenshot({path:info.outputPath(`attachment-loading-${file}.png`)});
       }
     }finally{releaseText();}
     if(file.endsWith('.txt')){
@@ -462,6 +465,9 @@ test('earlier conversation history, emoji and attachment viewers including recov
     }else{
       await expect(page.getByText('This audio could not be played.')).toBeVisible();
     }
+    // These short viewer messages can all match the loading screen in the gallery.
+    await expect(page.getByRole('link',{name:'Download '+file,exact:true})).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath(`attachment-result-${file}.png`)});
     await button('Close dialog').click();
   }
 });
