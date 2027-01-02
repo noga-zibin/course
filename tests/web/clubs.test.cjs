@@ -533,6 +533,55 @@ test('Manage preserves a draft notice during a settings save and typing during i
   assert.equal(next.value,'');
 });
 
+test('a withdrawn challenge disappears after a rejected action without losing either draft', async () => {
+  for (const home of [false, true]) {
+    const {context, app, data, nodes, target, input} = home ? await quickNotesPage() : await playPage();
+    data.offers.push({id:'incoming', game:data.games.a, players:['other'], host:'other',
+      target:'me', clock:3600, size:2, expires:100});
+    await context.refresh({keepPlayDraft:true});
+    const tables=() => home ? app.innerHTML : nodes['#play-offers'].innerHTML;
+    assert.match(tables(), /data-action="accept"/);
+    assert.match(tables(), /data-action="cancel_table"/);
+    const form=app.innerHTML;
+    if (home) input().value='Unsent note';
+    else target.value='other';
+    const doc=context.document;
+    doc.activeElement=doc.body={};
+    nodes['#open-tables']={focus() { doc.activeElement=this; }};
+    const requests=[];
+    context.fetch=async (_url, init) => {
+      requests.push(init.method);
+      if (init.method==='POST') return Response.json({detail:'Table unavailable.'}, {status:409});
+      return Response.json({...data, offers:[]});
+    };
+    await assert.rejects(context.update({action:home?'accept':'cancel_table', target:'incoming'}), /Table unavailable/);
+    assert.deepEqual(requests, ['POST','GET']);
+    assert.match(tables(), /No open tables/);
+    assert.doesNotMatch(tables(), /data-action="(accept|cancel_table)"/);
+    assert.equal(doc.activeElement, nodes['#open-tables']);
+    if (home) assert.equal(input().value, 'Unsent note');
+    else {
+      assert.equal(app.innerHTML, form);
+      assert.equal(target.value, 'other');
+    }
+  }
+});
+
+test('table exit confirmations distinguish the host, recipient and seated player', async () => {
+  const {context, data, message} = await playPage();
+  for (const [host, target, expected] of [
+    ['me','other','Challenge withdrawn.'], ['other','me','Challenge declined.'],
+    ['me','','Table closed.'], ['other','','Left table.'],
+  ]) {
+    data.offers=[{id:'table', game:data.games.a, players:target?[host]:['me','other'],
+      host, target, clock:3600, size:target?2:4, expires:100}];
+    await context.refresh({keepPlayDraft:true});
+    data.offers=[];
+    await context.update({action:'cancel_table', target:'table'});
+    assert.equal(message.textContent, expected);
+  }
+});
+
 test('declining a table refreshes opponents without redirecting a private draft', async () => {
   const {context, data, app, target, size, focus, listeners} = await playPage();
   const draft = app.innerHTML;

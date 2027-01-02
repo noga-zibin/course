@@ -195,7 +195,7 @@ function home() {
   return `<div class="split"><div class="stack">
     ${club.notice ? '<div class="note">'+esc(club.notice)+'</div>' : ''}
     ${card('Your games',boards()+actions(btn('Find a game','tab','Play')+btn('Refresh','refresh','','quiet')))}
-    ${card('Open tables',offers())}
+    ${card('Open tables',offers(),'open-tables')}
     ${card('Competitions',club.events.map(e=>line(e.name,e.status==='open' ? 'Starts '+when(e.start) : 'In progress',btn('View','view_event',e.id,'quiet'))).join('') || hint('No scheduled competitions.'))}
     </div><div class="stack">
     ${card('Your last 7 days',`<div class="big">${w.played} played · ${w.wins} won</div><p>${w.draws} drawn · ${w.played-w.wins-w.draws} lost</p>`+hint(turns===1?'1 game needs your move.':turns+' games need your move.')+btn('View standings','tab','Standings','quiet'))}
@@ -222,7 +222,7 @@ function play() {
       hint(findHint)+
       '<div class="actions"><button name="find" value="1">Find opponent</button><button class="quiet">Open table</button></div>', '') :
     hint('An organizer can add games under Manage.'))}
-    ${card('Open tables',`<div id="play-offers" aria-live="polite">${offers()}</div>`)}</div>
+    ${card('Open tables',`<div id="play-offers" aria-live="polite">${offers()}</div>`,'open-tables')}</div>
     <div class="stack">${card('Your games',`<div id="play-boards">${boards()}</div>`)}${card('Club games',`<div id="play-games">${clubGames()}</div>`)}</div></div>`;
 }
 function refreshPlayGames() {
@@ -505,15 +505,32 @@ function showTableResult(body, result) {
   else if (body.action==='offer') notify(body.target ? 'Challenge sent.' : 'Table opened.',row);
   else notify('Waiting for more players.',row);
 }
+function tableExitMessage(id) {
+  const offer=club.offers.find(t=>t.id===id);
+  if (!offer) return 'Table updated.';
+  if (offer.target) return offer.host===club.member ? 'Challenge withdrawn.' : 'Challenge declined.';
+  return offer.host===club.member ? 'Table closed.' : 'Left table.';
+}
+function focusTables() {
+  // The action button disappeared. Don't take focus from a draft started during the request.
+  if (document.activeElement===document.body) $('#open-tables')?.focus();
+}
 async function update(body,submittedForm) {
   const active=await login();
   if (active?.id!==account?.id) {await refresh(); throw Error('Account changed. Please try again.');}
   const note=body.action==='chat' ? $('[data-form=chat] input') : null;
+  const exitMessage=body.action==='cancel_table' ? tableExitMessage(body.target) : null;
   let result;
   const manageForm=submittedForm && ['profile','notice'].includes(body.action);
   if (manageForm) postingManage={};
   try { result=await api(endpoint,body); }
   catch (error) {
+    // Another member can close or fill a table between polls. Reconcile once,
+    // without retrying the action or submitting the player's separate draft.
+    if (error.status===409 && ['accept','cancel_table'].includes(body.action)) {
+      await refresh({keepPlayDraft:true});
+      focusTables();
+    }
     // The POST itself can be the first response to report lost access.
     if (postingManage && [401,403].includes(error.status)) {
       ++sequence; // Discard any admin read still in flight.
@@ -532,6 +549,10 @@ async function update(body,submittedForm) {
   // Declining or closing a table doesn't submit the separate challenge form.
   // Keep its choices, but still surface refresh failures instead of saying Saved.
   await refresh({keepPlayDraft:body.action==='cancel_table'});
+  if (exitMessage) {
+    focusTables();
+    return notify(exitMessage);
+  }
   // A submission near the bottom of Play can leave the new game above the viewport.
   if (returnHome) {
     app.querySelector('nav')?.scrollIntoView({block:'start'});
