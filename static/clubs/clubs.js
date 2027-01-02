@@ -353,7 +353,7 @@ function manage() {
 // Manage has two independent forms. Keep only local edits so untouched fields
 // (especially membership and publishing) still reflect other organizers' saves.
 const manageSaves=new WeakMap();
-let postingManage=false;
+let postingManage=null;
 function restoreManageDraft(form,saved,focused) {
   const action=form.dataset.form, current=app.querySelector(`form[data-form="${action}"]`);
   if (!current) return;
@@ -403,10 +403,19 @@ async function refresh({quiet=false, keepPlayDraft=false, background=quiet}={}) 
   }
   if (current!==sequence) return;
   if (!slug) {app.innerHTML=landing(data); return;}
-  const previous=club;
-  const sameMember=!changed && data.member && data.member===previous?.member;
+  const sameMember=!changed && data.member && data.member===club?.member;
   // Keep the submitted form attached until the POST establishes its baseline.
-  if (quiet && postingManage && sameMember && canManage(data.role)) return;
+  if (quiet && postingManage && sameMember && canManage(data.role)) {
+    // A failed save has no follow-up read. Apply this one unless superseded.
+    postingManage.onFailure=()=>{
+      if (current===sequence) renderClub(data,sameMember,{quiet});
+    };
+    return;
+  }
+  renderClub(data,sameMember,{quiet,keepPlayDraft});
+}
+function renderClub(data,sameMember,{quiet,keepPlayDraft}) {
+  const previous=club;
   if (!data.member || club?.latest!==data.latest) history=[];
   club=data;
   if (club.member && invite) window.history.replaceState(null,'',location.pathname);
@@ -478,9 +487,12 @@ async function update(body,submittedForm) {
   const note=body.action==='chat' ? $('[data-form=chat] input') : null;
   let result;
   const manageForm=submittedForm && ['profile','notice'].includes(body.action);
-  postingManage=!!manageForm;
+  if (manageForm) postingManage={};
   try { result=await api(endpoint,body); }
-  finally { postingManage=false; }
+  catch (error) {
+    postingManage?.onFailure?.();
+    throw error;
+  } finally { postingManage=null; }
   // The post succeeded even if the next dashboard read fails or is superseded.
   if (note && note.value===body.text) note.value='';
   if (manageForm) manageSaves.set(submittedForm,body);

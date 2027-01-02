@@ -343,6 +343,57 @@ test('Manage recovers from a failed storage read with current publishing and acc
   assert.match(app.innerHTML,/data-form="chat"/);
 });
 
+test('a rejected settings save keeps the draft and applies publishing changes read during the POST', async () => {
+  const {context, app, data} = await managePage();
+  data.profile={name:'Club', group:'', publish:true};
+  await context.refresh();
+  const group={name:'group', defaultValue:'', value:'http://example.org'};
+  const profile={dataset:{form:'profile'}, elements:[
+    group, {name:'publish', type:'checkbox', defaultChecked:true, checked:true},
+  ]};
+  const fields={group:{value:'', focus() { context.document.activeElement=this; }}, publish:{}};
+  app.querySelectorAll=()=>[profile];
+  app.querySelector=selector=>{
+    if (selector==='nav') return true;
+    fields.publish.checked=/name="publish" checked/.test(app.innerHTML);
+    return {elements:{namedItem:name=>fields[name]}};
+  };
+  const fetch=context.fetch;
+  context.fetch=async (url,init)=>{
+    if (init.method==='GET') return fetch(url,init);
+    data.profile.publish=false;
+    await context.refresh({quiet:true});
+    assert.match(app.innerHTML,/Copy HTML/);
+    context.document.activeElement=group;
+    group.value='https://example.org';
+    return Response.json({detail:'Use a full https group link.'},{status:422});
+  };
+  const body={action:'profile',profile:{...data.profile,group:group.value}};
+  await assert.rejects(context.update(body,profile), /https group link/);
+  assert.doesNotMatch(app.innerHTML,/Copy HTML/);
+  assert.equal(fields.publish.checked,false);
+  assert.equal(fields.group.value,'https://example.org');
+  assert.equal(context.document.activeElement,fields.group);
+});
+
+test('a failed Manage save cannot restore an earlier admin read after demotion', async () => {
+  const {context, app, data} = await managePage();
+  const fetch=context.fetch;
+  context.fetch=async (url,init)=>{
+    if (init.method==='GET') return fetch(url,init);
+    data.notice='Another organizer';
+    await context.refresh({quiet:true});
+    data.role=data.members.me.role='member';
+    data.analytics=null;
+    await context.refresh({quiet:true});
+    assert.doesNotMatch(app.innerHTML,/data-id="Manage"/);
+    return Response.json({detail:'Admin required.'},{status:403});
+  };
+  await assert.rejects(context.update({action:'notice',text:'Draft'},{dataset:{form:'notice'}}), /Admin required/);
+  assert.doesNotMatch(app.innerHTML,/data-id="Manage"/);
+  assert.match(app.innerHTML,/data-form="chat"/);
+});
+
 test('a quiet recovery uses the submitted notice even when the server returns to its old value', async () => {
   const {context, app, data} = await managePage();
   data.notice='Today';
