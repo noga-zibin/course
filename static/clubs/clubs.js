@@ -706,7 +706,23 @@ document.addEventListener('click',event=>{
       if (navigator.locks) return navigator.locks.request('playroom-portal',acceptClub);
       return acceptClub();
     }
-    if (action==='tab') {tab=id;app.innerHTML=dashboard();return;}
+    if (action==='tab') {
+      const shortcut=!b.closest('nav');
+      tab=id;
+      app.innerHTML=dashboard();
+      const nav=$('#club-sections');
+      if (shortcut) {
+        // Home shortcuts can be far below the top of the new section.
+        // Start at its heading so Tab reaches the first control.
+        const heading=app.querySelector('h2');
+        heading.tabIndex=-1;
+        heading.focus({preventScroll:true});
+        nav.scrollIntoView({block:'start'});
+      } else {
+        nav.querySelector('[aria-current]').focus({preventScroll:true});
+      }
+      return;
+    }
     if (action==='view_event') {
       tab='Events';
       app.innerHTML=dashboard();

@@ -634,6 +634,33 @@ test('refreshing Events keeps collapsed divisions and summary focus while updati
   await page.screenshot({path:info.outputPath('club-cup-after-focus.png')});
 });
 
+test('Home shortcuts reveal the section heading and keep keyboard navigation in order',async({page,request},info)=>{
+  const {player,slug,read}=await createClubWithPlayer(request);
+  const data=await read(player);
+  const rows=Array.from({length:20},(_,i)=>({name:'Player '+(i+1),wins:1,draws:0,losses:0,points:3}));
+  await page.route('**/api/clubs/'+slug,route=>route.fulfill({json:{...data,rankings:{all:rows}}}));
+  if(info.project.name==='mobile')await page.setViewportSize({width:320,height:568});
+  await loginAs(page,player);
+  await page.goto('/clubs/'+slug);
+  const home=page.getByRole('button',{name:'Home',exact:true});
+  for(const [shortcut,heading] of [['View standings','Club standings'],['Find a game','Play a clubmate']]){
+    const button=page.getByRole('button',{name:shortcut,exact:true});
+    await button.evaluate(el=>el.scrollIntoView({block:'center'}));
+    await button.press('Enter');
+    const title=page.getByRole('heading',{name:heading,exact:true});
+    await expect(title).toBeFocused();
+    await expect(title).toBeInViewport({ratio:1});
+    const game=page.getByRole('combobox',{name:'Game',exact:true});
+    await expect(game).toBeInViewport({ratio:1});
+    await page.keyboard.press('Tab');
+    await expect(game).toBeFocused();
+    await home.press('Enter');
+    await expect(home).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button',{name:'Play',exact:true})).toBeFocused();
+  }
+});
+
 test('filtering standings keeps keyboard focus and expanded season rounds',async({page,request},info)=>{
   const {player,game,slug,read}=await createClubWithPlayer(request);
   const data=await read(player);
