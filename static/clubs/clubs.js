@@ -518,6 +518,12 @@ function renderClub(data,sameMember,{quiet,keepPlayDraft}) {
       if (list.innerHTML!==html) list.innerHTML=html;
     }
   }
+  // A role or privacy change can replace just the Play header or the whole
+  // dashboard. Keep the focused section, falling back if Manage disappeared.
+  if (sameMember && focused?.dataset?.action==='tab' && focused.closest('nav') && document.activeElement===document.body) {
+    const nav=$('#club-sections');
+    (nav.querySelector(`[data-id="${focused.dataset.id}"]`) || nav.querySelector('[aria-current]')).focus({preventScroll:true});
+  }
   // Home replaces even unchanged offers on a poll. Play replaces just the list.
   // Restore the same action by offer ID, never the next challenge in its place.
   if (offerAction && document.activeElement===document.body) {
@@ -549,6 +555,14 @@ async function run(fn, trigger) {
       // A demotion replaces Manage with Home. Use the new navigation when
       // the original card is gone, or when Invite members was used at the top.
       const card=trigger.closest('#invitations') && $('#invitations');
+      if (card && trigger.dataset.action==='rotate' && [401,403,404].includes(error.status)) {
+        // The reset or its follow-up read can be the first denial. Don't
+        // refocus revoked controls or let an older admin read restore them.
+        ++sequence;
+        fail(error);
+        $('[data-action=refresh]')?.focus();
+        return;
+      }
       return notify(error.message,card || $('#club-sections'));
     }
     // A storage read can still be removing the withdrawn offer. Anchor the

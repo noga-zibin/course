@@ -375,6 +375,70 @@ test('a refused invitation refreshes access controls without losing Home or Play
   }
 });
 
+test('a Play access refresh keeps keyboard focus on the same section or the current one if removed', async () => {
+  for (const section of ['Events','Manage']) {
+    const {context,app,data,nodes}=await playPage();
+    data.role='admin';
+    data.profile.privacy='private';
+    await context.refresh();
+    assert.match(app.innerHTML,/data-id="Manage"/);
+    const doc=context.document;
+    doc.body={};
+    const nav={set outerHTML(html) {
+      assert.doesNotMatch(html,/data-id="Manage"/);
+      doc.activeElement=doc.body;
+      nodes['#club-sections']={querySelector(selector) {
+        const id=selector==='[aria-current]' ? html.match(/data-id="(\w+)" aria-current/)?.[1]
+          : selector.match(/data-id="(\w+)"/)?.[1];
+        return html.includes(`data-id="${id}"`) ? {focus() { doc.activeElement=this; },id} : null;
+      }};
+    }};
+    app.querySelector=selector=>selector==='nav' ? nav : {};
+    doc.activeElement={dataset:{action:'tab',id:section},closest:selector=>selector==='nav' && nav};
+    data.role='member';
+    await context.refresh({quiet:true});
+    assert.equal(doc.activeElement.id,section==='Manage' ? 'Play' : section);
+  }
+});
+
+test('a denied reset or follow-up read clears stale Manage controls and focuses retry', async () => {
+  for (const status of [403,404,503]) {
+    const {context,app,data,nodes,message}=await managePage();
+    data.profile.privacy='private';
+    await context.refresh();
+    assert.match(app.innerHTML,/Reset link/);
+    const doc=context.document;
+    doc.querySelectorAll=()=>[];
+    const retry=nodes['[data-action=refresh]']={focus() { doc.activeElement=this; }};
+    const card=nodes['#invitations']={id:'invitations',after() {},focus() { doc.activeElement=this; },
+      getBoundingClientRect:()=>({top:10,bottom:100})};
+    message.getBoundingClientRect=()=>({top:110,bottom:150});
+    const trigger={dataset:{action:'rotate'},closest:selector=>selector==='#invitations' && card};
+    let release,earlier;
+    if (status===403) {
+      context.fetch=()=>new Promise(resolve=>{release=resolve;});
+      earlier=context.refresh({quiet:true});
+      await new Promise(resolve=>setImmediate(resolve));
+    }
+    context.fetch=async (_url,init)=>status===404 && init.method==='POST'
+      ? Response.json({id:'demo'}) : Response.json({detail:'Reset unavailable.'},{status});
+    await context.run(()=>context.update({action:'rotate'}),trigger);
+    if (earlier) {
+      release(Response.json({...data,notice:'Earlier admin read'}));
+      await earlier;
+    }
+    if (status===503) {
+      assert.match(app.innerHTML,/Reset link/);
+      assert.equal(doc.activeElement,card);
+      assert.equal(message.textContent,'Reset unavailable.');
+    } else {
+      assert.match(app.innerHTML,/Reset unavailable\..*Try again/s);
+      assert.doesNotMatch(app.innerHTML,/Reset link|data-form="profile"|Earlier admin read/);
+      assert.equal(doc.activeElement,retry);
+    }
+  }
+});
+
 test('Reset link only revokes private invitations, even if privacy changes during the reset', async () => {
   const {context, app, data, message}=await managePage();
   for (const privacy of ['public','approval']) {
