@@ -342,6 +342,29 @@ test('Play shows private challenges on refresh without losing a draft',async({pa
   await page.screenshot({path:info.outputPath('club-challenge-cleared.png')});
 });
 
+test('accepting a withdrawn challenge leaves focus on the refreshed tables without an error report prompt',async({page,request})=>{
+  const {owner,player,game,slug,post,read}=await createClubWithPlayer(request);
+  const target=(await read(player)).member;
+  await post(owner,{action:'offer',game,target});
+  const [offer]=(await read(player)).offers;
+  await loginAs(page,player);
+  await page.goto('/clubs/'+slug);
+  const accept=page.getByRole('button',{name:'Accept',exact:true});
+  const note=page.locator('[data-form=chat] input');
+  await note.fill('Unsent draft');
+  await accept.focus();
+  await post(owner,{action:'cancel_table',target:offer.id});
+  const response=page.waitForResponse(r=>r.url().endsWith('/api/clubs/'+slug) && r.request().method()==='POST');
+  await accept.press('Enter');
+  expect((await response).status()).toBe(404);
+  await expect(page.getByRole('status')).toHaveText('Table unavailable.');
+  await expect(page.locator('#open-tables')).toBeFocused();
+  await expect(accept).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Decline',exact:true})).toHaveCount(0);
+  await expect(page.locator('[data-bug-overlay]')).toBeHidden();
+  await expect(note).toHaveValue('Unsent draft');
+});
+
 test('opening registration focuses the new event even when names repeat',async({page,request},info)=>{
   const {owner,game,slug,post}=await createClubWithPlayer(request);
   const start=Math.floor(Date.now()/1000)+86400;
@@ -471,8 +494,10 @@ test('filtering standings keeps keyboard focus and expanded season rounds',async
   const data=await read(player);
   const row={name:'Club player',wins:1,draws:0,losses:0,points:3};
   const endpoint='/api/clubs/'+slug;
+  await page.clock.install();
+  let newest='cup';
   await page.route('**'+endpoint,route=>route.fulfill({json:{
-    ...data,latest:'cup',rankings:{all:[row],[game]:[{...row,elo:1212}]},
+    ...data,latest:newest,rankings:{all:[row],[game]:[{...row,elo:1212}]},
   }}));
   const players=Object.keys(data.members);
   const pair={players,result:'win',winner:data.member};
@@ -509,6 +534,28 @@ test('filtering standings keeps keyboard focus and expanded season rounds',async
     await expect(result).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath(`club-standings-${heading}.png`)});
   }
+
+  // While a reader studies the old cup, a result arrives, then the season ends.
+  row.draws=1;
+  row.points=4;
+  await page.clock.fastForward(31000);
+  await expect(page.locator('td').last()).toHaveText('4');
+  await expect(filter).toBeFocused();
+  await expect(result).toBeVisible();
+  newest='final';
+  await page.route('**'+endpoint+'/season/final',route=>route.fulfill({json:{
+    id:'final',name:'Final',previous:'cup',status:'completed',ended:1700000100,game:data.games[game],
+    format:'knockout',clock:0,entrants:players,groups:[{round:1,pairs:[pair],champion:data.member}],
+  }}));
+  await page.clock.fastForward(31000);
+  await expect(latest).toHaveAttribute('data-id','final');
+  await expect(filter).toBeFocused();
+  await expect(result).toBeVisible();
+  await latest.click();
+  await expect(page.locator('#event-final')).toBeFocused();
+  await expect(page.locator('h3')).toHaveCount(2);
+  await expect(result).toBeVisible();
+  await expect(latest).toHaveCount(0);
 });
 
 test('a member can find the selected competition and open their long-clock game after an early start',async({page,request},info)=>{

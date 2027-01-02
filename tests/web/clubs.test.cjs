@@ -247,6 +247,18 @@ test('Standings keeps the focused filter in sync with refreshed seasons and game
   assert.match(nodes['#standings-table'].innerHTML,/<td>1212<\/td>/);
   assert.match(app.innerHTML,/data-action="history" data-id="second"/);
 
+  data.rankings.a[0].elo=1224;
+  listeners.poll();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(nodes['#standings-table'].innerHTML,/<td>1224<\/td>/);
+  assert.equal(context.document.activeElement,filter);
+
+  data.latest='third';
+  listeners.poll();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(app.innerHTML,/data-action="history" data-id="third"/);
+  assert.equal(context.document.activeElement,nodes['[name=filter]']);
+
   delete data.games.a;
   delete data.rankings.a;
   await context.refresh({quiet:true});
@@ -554,7 +566,7 @@ test('a withdrawn challenge disappears after a rejected action without losing ei
     const requests=[];
     context.fetch=async (_url, init) => {
       requests.push(init.method);
-      if (init.method==='POST') return Response.json({detail:'Table unavailable.'}, {status:409});
+      if (init.method==='POST') return Response.json({detail:'Table unavailable.'}, {status:404});
       return Response.json({...data, offers:[]});
     };
     await assert.rejects(context.update({action:home?'accept':'cancel_table', target:'incoming'}), /Table unavailable/);

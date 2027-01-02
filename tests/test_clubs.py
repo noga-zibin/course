@@ -101,6 +101,22 @@ def test_owner_cleanup_counts_inherited_club_toward_ownership_limit(api):
     assert api.request("POST", ROOT, as_user=bob, json=dict(slug="ninth", name="Ninth")).status_code == 409
 
 
+def test_unavailable_challenges_are_not_found_for_accept_or_cancel(api):
+    owner, player, game = setup_club(api, "public")
+    other = api.new_user("Chris")
+    for uid in (player, other):
+        post(api, uid, "join")
+    offer = post(api, owner, "offer", game=game, target=read(api, player)["member"])["offer_id"]
+    for uid in (other, player):
+        if uid == player:
+            post(api, owner, "cancel_table", target=offer)
+        for action in ("accept", "cancel_table"):
+            response = api.request("POST", PATH, as_user=uid, json=dict(action=action, target=offer))
+            assert response.status_code == 404
+            assert response.json()["detail"] == "Table unavailable."
+    assert not read(api, owner)["tables"]
+
+
 def test_manage_remove_uses_button_target_and_closes_offers(api):
     owner, _, game = setup_club(api)
     post(api, owner, "offer", game=game)

@@ -102,9 +102,11 @@ def start_table(platform, club, spec, players, event=""):
 
 def offer(platform, club, member, body, now):
     offers = club["offers"]
+    # A withdrawn or private offer is absent from this member's available tables.
+    # Keep it indistinguishable from an unknown ID, separate from seating conflicts.
     if body.action == "cancel_table":
         offer = offers.get(body.target)
-        require(offer and member in [*offer["players"], offer["target"]], "Table unavailable.")
+        require(offer and member in [*offer["players"], offer["target"]], "Table unavailable.", 404)
         if member != offer["host"] and member in offer["players"]:
             offer["players"].remove(member)
         else:
@@ -113,7 +115,7 @@ def offer(platform, club, member, body, now):
     if body.action == "accept":
         offer = offers.get(body.target)
         require(offer and offer["target"] in ("", member) and member not in offer["players"],
-                "Table unavailable.")
+                "Table unavailable.", 404)
     else:
         game = club["games"].get(body.game)
         require(game and body.size in game["sizes"], "Choose a supported game and table size.")

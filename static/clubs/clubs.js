@@ -302,6 +302,8 @@ function redrawDashboard(keepDetails) {
   const focused=document.activeElement;
   app.innerHTML=dashboard();
   if (keepDetails && focused?.name==='filter') $('[name=filter]')?.focus({preventScroll:true});
+  if (keepDetails && focused?.id?.startsWith('event-')) document.getElementById(focused.id)?.focus({preventScroll:true});
+  if (keepDetails && focused?.dataset?.action==='history') $('[data-action=history]')?.focus({preventScroll:true});
   for (const section of sections) {
     const current=document.getElementById(section.id);
     if (!current) continue;
@@ -333,7 +335,9 @@ function rankings() {
   return `<div class="stack">${card('Club standings', select('Game','filter',{all:'All games',...games()},gameFilter) +
     '<div id="standings-table">'+standingsTable()+'</div>' +
     hint('All games use 3 points for a win and 1 for a draw. Elo changes only for two-player results.'))}
-    <h2>Season history & trophies</h2>${history.map(e=>competition(e,true)).join('')}
+    <h2>Season history & trophies</h2>
+    ${history.length && history[0].id!==club.latest ? btn('Show latest season','latest',club.latest,'quiet') : ''}
+    ${history.map(e=>competition(e,true)).join('')}
     ${previous ? btn(history.length?'Earlier season':'Show latest season','history',previous,'quiet') : hint('No earlier seasons.')}</div>`;
 }
 function roster(data) {
@@ -414,7 +418,7 @@ async function refresh({quiet=false, keepPlayDraft=false, background=quiet}={}) 
     if (background && club?.member && (!error.status || error.status===429 || error.status>=500)) {
       // A failed poll for a tab we left must not replace the new tab's form.
       if (tab!==requestedTab) return;
-      if (tab==='Play' || tab==='Members') return notify('Could not refresh the club. Retrying automatically.');
+      if (['Play','Members','Standings'].includes(tab)) return notify('Could not refresh the club. Retrying automatically.');
       if (tab==='Manage') return notify('Could not refresh the club. Please try again.');
       if (tab==='Home' && $('[data-form=chat] input')?.value) return notify('Could not refresh the club. Your draft is still here.');
     }
@@ -435,7 +439,7 @@ async function refresh({quiet=false, keepPlayDraft=false, background=quiet}={}) 
 }
 function renderClub(data,sameMember,{quiet,keepPlayDraft}) {
   const previous=club;
-  if (!data.member || club?.latest!==data.latest) history=[];
+  if (!sameMember || !data.latest) history=[];
   club=data;
   if (club.member && invite) window.history.replaceState(null,'',location.pathname);
   const preserve=quiet || (keepPlayDraft && tab==='Play');
@@ -472,6 +476,11 @@ function renderClub(data,sameMember,{quiet,keepPlayDraft}) {
       row?.after(message);
       if (focused===confirmed) row?.focus({preventScroll:true});
     }
+  } else if (tab==='Standings') {
+    // A result can change scores before the season ends. Leave the filter
+    // and the loaded rounds in place while updating only the visible scores.
+    if (JSON.stringify(previous.rankings[gameFilter])!==JSON.stringify(club.rankings[gameFilter]))
+      $('#standings-table').innerHTML=standingsTable();
   } else if (tab==='Play') {
     // Update incoming challenges and turns without resetting the opponent,
     // pace or focus while someone is filling out the Play form.
@@ -531,7 +540,7 @@ async function update(body,submittedForm) {
   catch (error) {
     // Another member can close or fill a table between polls. Reconcile once,
     // without retrying the action or submitting the player's separate draft.
-    if (error.status===409 && ['accept','cancel_table'].includes(body.action)) {
+    if ([404,409].includes(error.status) && ['accept','cancel_table'].includes(body.action)) {
       await refresh({keepPlayDraft:true});
       focusTables();
     }
@@ -659,8 +668,15 @@ document.addEventListener('click',event=>{
       notify('Copied');return;
     }
     if (action==='print') return window.print();
-    if (action==='history') {
-      history.push(await api(endpoint+'/season/'+id));
+    if (action==='history' || action==='latest') {
+      const member=club.member;
+      const season=await api(endpoint+'/season/'+id);
+      if (club?.member!==member || tab!=='Standings') return;
+      // A season can finish while someone is reading an older one. Keep
+      // their rounds until they choose to jump over a gap in the chain.
+      if (action==='history') history.push(season);
+      else if (season.previous===history[0]?.id) history.unshift(season);
+      else history=[season];
       redrawDashboard(true);
       focusEvent(id);
       return;
@@ -780,7 +796,7 @@ window.addEventListener('focus',()=>{
 setInterval(()=>{
   if (!club?.member || document.hidden || pending || modal.open) return;
   if (tab==='Play') refresh({quiet:true}).catch(()=>{});
-  else if (tab==='Members') refresh({quiet:true}).catch(fail);
+  else if (tab==='Members' || tab==='Standings') refresh({quiet:true}).catch(fail);
   else if (['Home','Events'].includes(tab) && !app.querySelector('form:focus-within,details details[open]')
       && !$('[name=text]')?.value) refresh().catch(()=>{});
 },30000);
