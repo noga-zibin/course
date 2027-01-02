@@ -543,8 +543,9 @@ def test_club_email_is_a_separate_identity_and_challenge(query):
     assert api.request("POST", ROOT, as_user=uid, json={"name": "Private", "slug": "private"}).status_code == 403
     assert api.request("POST", "/auth/link/browser", as_user=uid,
                        json={"user_id": guest, "password": linked["password"]}).status_code == 404
-    assert api.request("POST", f"/users/{uid}/merge", as_user=uid,
-                       json={"into_user_id": guest, "into_password": linked["password"]}).status_code == 404
+    for password in (linked["password"], "incorrect"):
+        assert api.request("POST", f"/users/{uid}/merge", as_user=uid,
+                           json={"into_user_id": guest, "into_password": password}).status_code == 404
 
 
 @pytest.mark.parametrize("query", [False, True])

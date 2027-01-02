@@ -2073,15 +2073,19 @@ class GamePlatform:
             if from_user_id == into_user_id:
                 raise InvalidRequestError("cannot merge a user into itself")
             source = self._require_user(from_user_id)
+            if self._resolve_replaced(source).id != caller_id:
+                raise ForbiddenError("only the source user can request the merge")
             target = self._require_user(into_user_id)
+            # Reject an out-of-scope target before checking its credentials,
+            # picking a survivor or starting backend-specific merge work.
+            if source.account_type != target.account_type:
+                raise NotFoundError("user not found")
             if not hmac.compare_digest(
                 into_password.encode(), target.password.encode()
             ):
                 raise ForbiddenError(
                     "into_password is not the target account's password"
                 )
-            if self._resolve_replaced(source).id != caller_id:
-                raise ForbiddenError("only the source user can request the merge")
             source, target = self._merge_pair(
                 source, target, prefer_first_as_source=True
             )
