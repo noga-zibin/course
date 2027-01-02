@@ -226,6 +226,37 @@ test('a failed Home focus refresh keeps a Quick note started during the read', a
   assert.match(message.textContent, /Your draft is still here/);
 });
 
+test('midnight updates join times and scheduled clocks without redrawing preserved rows', async () => {
+  for (const tab of ['Members','Home']) {
+    const {context,app,data,listeners}=await playPage();
+    const joined=new Date();
+    joined.setHours(12,34,0,0);
+    const tomorrow=new Date(joined);
+    tomorrow.setDate(joined.getDate()+1);
+    data.members.other.joined=joined.getTime()/1000;
+    data.tables=[{id:'board',players:['me','other'],game:data.games.a,deadline:tomorrow.toISOString()}];
+    vm.runInContext(`tab='${tab}'`,context);
+    await context.refresh();
+    const stamp=app.innerHTML.match(/(?:joined |Move due )(?:<time datetime="([^"]+)"([^>]*)>)?([^<]+)/);
+    assert.ok(stamp);
+    const [,dateTime,attributes='',textContent]=stamp;
+    const node={dateTime,textContent,hasAttribute:name=>attributes.includes(name)};
+    assert.equal(node.textContent,tab==='Members' ? '12:34 PM' : context.scheduledTime(tomorrow.toISOString()));
+    app.querySelectorAll=selector=>selector==='time[datetime]' && dateTime ? [node] : [];
+    // Home skips dashboard polling while the Quick note is focused.
+    app.querySelector=selector=>selector==='nav' || (tab==='Home' && selector==='form:focus-within');
+    const focused=context.document.activeElement={};
+    Object.defineProperty(app,'innerHTML',{set() { context.document.activeElement=null; }});
+    context.Date=class extends Date {
+      constructor(...args) { super(...(args.length ? args : [tomorrow.getTime()])); }
+    };
+    listeners.poll();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(node.textContent,tab==='Members' ? 'Yesterday' : '12:34 PM');
+    assert.equal(context.document.activeElement,focused);
+  }
+});
+
 test('Members polling keeps focus on activity changes but updates roles and controls', async () => {
   const {context, app, data, listeners} = await playPage();
   data.role=data.members.me.role='admin';

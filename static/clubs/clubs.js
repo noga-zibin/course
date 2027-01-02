@@ -16,6 +16,22 @@ function scheduledTime(time) {
   const label=when(time), clock=when(time,'time');
   return label===clock ? label : label+', '+clock;
 }
+function timeLabel(time,scheduled=false) {
+  const label=scheduled ? scheduledTime(time) : when(time);
+  if (!label) return '';
+  const iso=new Date(typeof time==='number' ? time*1000 : time).toISOString();
+  return `<time datetime="${iso}"${scheduled?' data-scheduled=""':''}>${esc(label)}</time>`;
+}
+// Quiet polls keep unchanged rows, drafts and expanded history in the DOM.
+// Refresh their relative dates at local midnight without replacing controls.
+let labelDay=BuildPlayTimestamps.calendarDay(new Date());
+function refreshTimeLabels() {
+  const today=BuildPlayTimestamps.calendarDay(new Date());
+  if (today===labelDay) return;
+  labelDay=today;
+  for (const node of app.querySelectorAll('time[datetime]'))
+    node.textContent=node.hasAttribute('data-scheduled') ? scheduledTime(node.dateTime) : when(node.dateTime);
+}
 const times = {60:'Live · 1 min per move',3600:'1 hour per move',86400:'1 day per move',259200:'3 days per move',0:'No clock'};
 const formats = {round:'Round robin',knockout:'Knockout',league:'League'};
 const privacy = {private:'Invite only',approval:'Approval required',public:'Open to anyone with the URL'};
@@ -29,8 +45,8 @@ const area = (title, field, max, value='') =>
   `<label>${title}<textarea name="${field}" maxlength="${max}">${esc(value)}</textarea></label>`;
 const form = (action, fields, label) => `<form data-form="${action}">${fields}${label ? `<button>${label}</button>` : ""}</form>`;
 const card = (title, content, id='') => `<section class="card"${id ? ` id="${esc(id)}" tabindex="-1"` : ''}><h2>${esc(title)}</h2>${content}</section>`;
-const line = (title, subtitle, actions='', id='') =>
-  `<div class="line row"${id ? ` id="${esc(id)}" tabindex="-1"` : ''}><div><b>${esc(title)}</b><p class="hint">${esc(subtitle)}</p></div><span class="actions">${actions}</span></div>`;
+const line = (title, subtitle, actions='', id='', stamp='') =>
+  `<div class="line row"${id ? ` id="${esc(id)}" tabindex="-1"` : ''}><div><b>${esc(title)}</b><p class="hint">${esc(subtitle)}${stamp}</p></div><span class="actions">${actions}</span></div>`;
 const actions = buttons => `<div class="actions">${buttons}</div>`;
 const hint = text => `<p class="hint">${esc(text)}</p>`;
 const portal = '<a href="/portal" target="_blank" rel="noopener">Sign in or switch accounts on BuildPlay ↗</a>';
@@ -63,7 +79,7 @@ async function openClub() {
     ${card('Make this club yours',hint('Claiming signs you in as '+data.recipient+' and makes you the club owner on BuildPlay.')+
       actions(btn('Claim club','claim_club'))+
       hint('Keep this link private. After claiming, use Invite members to share a separate link.')+
-      hint('Invitation expires '+scheduledTime(data.expires)+'.'))}</div>`;
+      `<p class="hint">Invitation expires ${timeLabel(data.expires,true)}.</p>`)}</div>`;
 }
 
 async function login() {
@@ -193,17 +209,17 @@ function boards() {
   return [...club.tables].sort((a,b)=>Number(b.turn)-Number(a.turn)).map(t => {
     const event=club.events.find(e=>e.id===t.event);
     return line((event ? event.name+' · ' : '') + t.game.name + ' · ' + people(t.players.filter(i=>i!==club.member)),
-      (t.turn ? 'Your turn' : 'Waiting') + ' · ' + (t.deadline ? 'Move due '+scheduledTime(t.deadline) : 'No clock'),
-      boardLink(t), 'board-'+t.id);
+      (t.turn ? 'Your turn' : 'Waiting') + ' · ' + (t.deadline ? 'Move due ' : 'No clock'),
+      boardLink(t), 'board-'+t.id, t.deadline ? timeLabel(t.deadline,true) : '');
   }).join('') ||
     hint('No games underway. Open a table or join a competition.');
 }
 function offers() {
   return club.offers.map(t => line(t.game.name + ' · ' + people(t.players) + (t.target ? ' → '+person(t.target) : ''),
-    times[t.clock]+' · '+t.players.length+'/'+t.size+' seats · closes '+scheduledTime(t.expires),
+    times[t.clock]+' · '+t.players.length+'/'+t.size+' seats · closes ',
     t.host === club.member || t.target === club.member ?
       (t.host === club.member ? '' : btn('Accept','accept',t.id)) + btn(t.host === club.member ? 'Close' : 'Decline','cancel_table',t.id,'quiet') :
-      t.players.includes(club.member) ? btn('Leave table','cancel_table',t.id,'quiet') : btn('Join table','accept',t.id), 'offer-'+t.id)).join('') || hint('No open tables right now.');
+      t.players.includes(club.member) ? btn('Leave table','cancel_table',t.id,'quiet') : btn('Join table','accept',t.id), 'offer-'+t.id,timeLabel(t.expires,true))).join('') || hint('No open tables right now.');
 }
 function home() {
   const p = club.profile, w=club.week;
@@ -213,7 +229,8 @@ function home() {
     ${club.notice ? '<div class="note">'+esc(club.notice)+'</div>' : ''}
     ${card('Your games',boards()+actions(btn('Find a game','tab','Play')+btn('Refresh','refresh','','quiet')))}
     ${card('Open tables',offers(),'open-tables')}
-    ${card('Competitions',club.events.map(e=>line(e.name,e.status==='open' ? 'Starts '+scheduledTime(e.start) : 'In progress',btn('View','view_event',e.id,'quiet'))).join('') || hint('No scheduled competitions.'))}
+    ${card('Competitions',club.events.map(e=>line(e.name,e.status==='open' ? 'Starts ' : 'In progress',
+      btn('View','view_event',e.id,'quiet'),'',e.status==='open' ? timeLabel(e.start,true) : '')).join('') || hint('No scheduled competitions.'))}
     </div><div class="stack">
     ${card('Your last 7 days',`<div class="big">${w.played} played · ${w.wins} won</div><p>${w.draws} drawn · ${w.played-w.wins-w.draws} lost</p>`+hint(turns===1?'1 game needs your move.':turns+' games need your move.')+btn('View standings','tab','Standings','quiet'))}
     ${card('Club details',hint(members===1?'1 member':members+' members')+
@@ -297,7 +314,7 @@ function competition(e, archive=false) {
   const league=e.format==='league' && divisions>1 ? ' · '+(open?'Up to ':'')+divisions+' divisions' : '';
   const status=archive ? e.status : open ? (entered?'Registered':e.entrants.length===32?'Full':'Registration open') :
     table?.turn ? 'Your turn' : 'In progress';
-  const date=open ? `<span class="event-start">Starts ${esc(scheduledTime(e.start))}</span> ` : archive ? 'Ended '+when(e.ended)+' · ' : '';
+  const date=open ? `<span class="event-start">Starts ${timeLabel(e.start,true)}</span> ` : archive ? 'Ended '+timeLabel(e.ended)+' · ' : '';
   const repeat=e.repeat==='once' || archive ? '' : 'Repeats '+e.repeat+' · ';
   const count=open ? `<span class="event-count">${e.entrants.length}/32 players</span>` :
     e.entrants.length+(e.entrants.length===1?' player':' players');
@@ -382,7 +399,7 @@ function members() {
       else if (owner) buttons+=btn('Role','role',id,'quiet');
       if (owner || pending || m.role==='member') buttons+=btn(pending?'Decline':'Remove','remove',id,'danger');
     }
-    return line(m.name+(me?' (you)':''),m.role+' · joined '+when(m.joined),buttons);
+    return line(m.name+(me?' (you)':''),m.role+' · joined ',buttons,'',timeLabel(m.joined));
   }).join('') + (club.role!=='owner' ? btn('Leave club','leave','','danger') : ''));
 }
 function manage() {
@@ -395,7 +412,7 @@ function manage() {
     ${card('Settings',form('profile',profile(p),'Save changes'))}
     </div><div class="stack">
     ${card('Participation',line(a.last_week+' active players','Finished a game in the last 7 days')+line(a.completed+' completed games',a.active+' active tables')+
-      hint('Recent play')+Object.values(club.members).filter(m=>m.role!=='pending').map(m=>hint(m.name+' · '+(m.played?when(m.played):'No completed games'))).join(''))}
+      hint('Recent play')+Object.values(club.members).filter(m=>m.role!=='pending').map(m=>`<p class="hint">${esc(m.name)} · ${m.played?timeLabel(m.played):'No completed games'}</p>`).join(''))}
     ${card('Invitations',p.privacy==='private'
       ? actions(btn('Invite','invite')+btn('Reset link','rotate','','quiet'))+hint('Resetting revokes the previous private link.')
       : actions(btn('Invite','invite')),'invitations')}
@@ -900,11 +917,14 @@ window.addEventListener('storage',event=>{
   if (!event.key || [currentKey,accountsKey].includes(event.key)) refresh({quiet:true}).catch(fail);
 });
 window.addEventListener('focus',()=>{
+  refreshTimeLabels();
   if (!pending && !modal.open && (tab==='Play' || !app.querySelector('form:focus-within')) && !$('[name=text]')?.value)
     refresh({quiet:!['Home','Events','Standings'].includes(tab),background:true}).catch(fail);
 });
 setInterval(()=>{
-  if (!club?.member || document.hidden || pending || modal.open) return;
+  if (document.hidden) return;
+  refreshTimeLabels();
+  if (!club?.member || pending || modal.open) return;
   if (tab==='Play') refresh({quiet:true}).catch(()=>{});
   else if (tab==='Members' || tab==='Standings') refresh({quiet:true}).catch(fail);
   // redrawDashboard preserves expanded rounds while a competition advances.

@@ -3057,7 +3057,8 @@ export class PortalStore {
 
     for (const kind of ['recentGames','popularGames'] as const) {
       const visited = new Set<string>();
-      if (!this.state[kind].length) await this.loadCarousel(kind);
+      // Restored cards have no cursor until the first page is read this session.
+      if (!this.state[kind].length || this.state.cursors[kind] === undefined) await this.loadCarousel(kind);
       guard();
       for (;;) {
         const game = await eligibleGame(this.state[kind].map(game => game.id));
@@ -3087,7 +3088,7 @@ export class PortalStore {
       for (const kind of ['recentGames', 'popularGames'] as const) {
         if (kind === 'popularGames') {
           if (mission !== 'games') break;
-          if (!this.state.popularGames.length) await this.loadCarousel(kind);
+          if (!this.state.popularGames.length || this.state.cursors[kind] === undefined) await this.loadCarousel(kind);
           guard();
         }
         const visited = new Set<string>();

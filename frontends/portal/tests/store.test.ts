@@ -184,6 +184,43 @@ test('the different-games mission prefers eligible history, including later page
   } finally { restore(); }
 });
 
+for (const mission of ['games', 'people_finish'] as const) {
+  test(`the ${mission} mission finds later popular games after restoring a cached first page`, async () => {
+    browserStorage(true);
+    const base = 'https://local.test';
+    const fixture = JSON.parse(readFileSync(new URL('../src/core/bundled-tictactoe.json', import.meta.url), 'utf8'));
+    const solo = {...fixture, id: 'solo', allowed_player_counts: [1], supported_match_kinds: ['pass_and_play']};
+    const playable = {...fixture, id: 'playable'};
+    await new AccountRepository(base).cache('visitor', '/games/popular', [solo]);
+    const pages: (string | null)[] = [];
+    const restore = mockedFetch((url, init) => {
+      if (url.pathname === '/storage/capabilities') return {pagination: true, game_carousels: true, catalog_carousels: true};
+      if (url.pathname === '/v2/games/carousels') return [{id: 'board', title: 'Board games'}];
+      if (url.pathname === '/v2/games/popular') {
+        pages.push(url.searchParams.get('cursor'));
+        return url.searchParams.has('cursor') ? {items: [playable], next_cursor: null} : {items: [solo], next_cursor: 'more'};
+      }
+      if (url.pathname.startsWith('/v2/')) return {items: [], next_cursor: null};
+      if (url.pathname === '/games/solo') return solo;
+      if (url.pathname === '/games/playable') return playable;
+      if (url.pathname === '/matches/random-opponent') return {
+        id: 'lobby', game_id: JSON.parse(init.body as string).game_id, game_version: playable.version,
+        match_kind: 'multiplayer', status: 'waiting_for_players', players: [], move_count: 0,
+      };
+    });
+    try {
+      const store = new PortalStore(testRuntime());
+      await store.bootstrap(base);
+      assert.deepEqual(store.getSnapshot().popularGames.map(game => game.id), [solo.id]);
+      assert.deepEqual(pages, []);
+      const started = await store.actions.playDailyMission(mission, []);
+      assert.equal(started?.game_id, playable.id);
+      assert.equal(started?.match_kind, mission === 'games' ? 'computer' : 'multiplayer');
+      assert.deepEqual(pages, [null, 'more']);
+    } finally { restore(); }
+  });
+}
+
 test('the different-games mission resumes a pass-and-play save on the second human turn', async () => {
   browserStorage(true);
   const restore = mockedFetch();
