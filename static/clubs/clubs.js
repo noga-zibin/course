@@ -395,7 +395,7 @@ async function refresh({quiet=false, keepPlayDraft=false, background=quiet}={}) 
   const active=await login();
   const changed=account?.id!==active?.id;
   if (current!==sequence) return;
-  if (changed) {club=null; modal.close(); history=[]; tab='Home'; gameFilter='all'; app.innerHTML='';}
+  if (changed) {club=null; postingManage=null; modal.close(); history=[]; tab='Home'; gameFilter='all'; app.innerHTML='';}
   account=active;
   $('#login').innerHTML=account ? `<a href="/portal" target="_blank" rel="noopener">${esc(account.display_name)} ↗</a>` : portal;
   let data;
@@ -419,12 +419,12 @@ async function refresh({quiet=false, keepPlayDraft=false, background=quiet}={}) 
   const sameMember=!changed && data.member && data.member===club?.member;
   // Keep the submitted form attached until the POST establishes its baseline.
   if (quiet && postingManage && sameMember && canManage(data.role)) {
-    // A failed save has no follow-up read. Apply this one unless superseded.
-    postingManage.onFailure=()=>{
-      if (current===sequence) renderClub(data,sameMember,{quiet});
-    };
+    // A transient read failure can advance sequence without replacing the
+    // dashboard. Keep the latest successful read until the form is replaced.
+    postingManage.deferred=data;
     return;
   }
+  postingManage=null;
   renderClub(data,sameMember,{quiet,keepPlayDraft});
 }
 function renderClub(data,sameMember,{quiet,keepPlayDraft}) {
@@ -476,6 +476,7 @@ function renderClub(data,sameMember,{quiet,keepPlayDraft}) {
   }
 }
 function fail(error) {
+  postingManage=null;
   app.innerHTML=card('Unable to open this page',hint(error.message)+actions(btn('Try again','refresh')+'<a href="/clubs">My clubs</a>'));
 }
 async function run(fn) {
@@ -503,7 +504,11 @@ async function update(body,submittedForm) {
   if (manageForm) postingManage={};
   try { result=await api(endpoint,body); }
   catch (error) {
-    postingManage?.onFailure?.();
+    // The POST itself can be the first response to report lost access.
+    if (postingManage && [401,403].includes(error.status)) {
+      ++sequence; // Discard any admin read still in flight.
+      fail(error);
+    } else if (postingManage?.deferred) renderClub(postingManage.deferred,true,{quiet:true});
     throw error;
   } finally { postingManage=null; }
   // The post succeeded even if the next dashboard read fails or is superseded.

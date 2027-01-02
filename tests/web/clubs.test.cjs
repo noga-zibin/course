@@ -376,6 +376,63 @@ test('a rejected settings save keeps the draft and applies publishing changes re
   assert.equal(context.document.activeElement,fields.group);
 });
 
+test('a rejected Manage save keeps the last successful settings read through throttling but not access denial', async () => {
+  for (const status of [429,403]) {
+    const {context,app,data,listeners,message}=await managePage();
+    data.profile={name:'Club',publish:true};
+    await context.refresh();
+    const body={action:'profile',profile:{...data.profile,group:'http://example.org'}};
+    const fetch=context.fetch;
+    context.fetch=async (url,init)=>{
+      if (init.method==='GET') return fetch(url,init);
+      data.profile.publish=false;
+      await context.refresh({quiet:true});
+      assert.match(app.innerHTML,/name="publish" checked/);
+      context.fetch=async ()=>Response.json({detail:'Refresh failed'},{status});
+      listeners.storage({key:'game-platform.accounts.v1'});
+      await new Promise(resolve=>setImmediate(resolve));
+      return Response.json({detail:'Use a full https group link.'},{status:422});
+    };
+    await assert.rejects(context.update(body,{dataset:{form:'profile'}}),/https group link/);
+    if (status===429) {
+      assert.match(message.textContent,/Could not refresh/);
+      assert.match(app.innerHTML,/name="publish"/);
+      assert.doesNotMatch(app.innerHTML,/name="publish" checked|Copy HTML/);
+    } else {
+      assert.match(app.innerHTML,/Refresh failed/);
+      assert.doesNotMatch(app.innerHTML,/data-form="profile"/);
+    }
+  }
+});
+
+test('access denied by the Manage save overrides deferred and in-flight admin dashboards', async () => {
+  for (const [status,inFlight] of [[403,false],[401,true]]) {
+    const {context,app,data}=await managePage();
+    const fetch=context.fetch;
+    let pendingRead,release;
+    context.fetch=async (url,init)=>{
+      if (init.method==='GET') return fetch(url,init);
+      data.notice='Another organizer';
+      await context.refresh({quiet:true});
+      assert.doesNotMatch(app.innerHTML,/Another organizer/);
+      if (inFlight) {
+        context.fetch=()=>new Promise(resolve=>{release=resolve;});
+        pendingRead=context.refresh({quiet:true});
+        await new Promise(resolve=>setImmediate(resolve));
+      }
+      return Response.json({detail:'Access denied'},{status});
+    };
+    await assert.rejects(context.update({action:'notice',text:'Draft'},{dataset:{form:'notice'}}),/Access denied/);
+    assert.match(app.innerHTML,/Access denied/);
+    if (inFlight) {
+      release(Response.json(data));
+      await pendingRead;
+      assert.match(app.innerHTML,/Access denied/);
+    }
+    assert.doesNotMatch(app.innerHTML,/Another organizer|data-id="Manage"|data-form="profile"/);
+  }
+});
+
 test('a failed Manage save cannot restore an earlier admin read after demotion', async () => {
   const {context, app, data} = await managePage();
   const fetch=context.fetch;
