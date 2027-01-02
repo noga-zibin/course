@@ -149,9 +149,10 @@ function landing(data) {
 const person = id => id ? club.members[id]?.name || 'Former member' : 'Bye';
 const people = ids => ids.map(person).join(' · ');
 const games = (duel=false) => Object.fromEntries(Object.values(club.games).filter(g => !duel || g.sizes.includes(2)).map(g => [g.id,g.name]));
+const canManage = role => ['owner','admin'].includes(role);
 function dashboard() {
   const p = club.profile;
-  admin = ['owner','admin'].includes(club.role);
+  admin = canManage(club.role);
   director = admin || club.role === 'director';
   const hero = `<section class="hero compact ${esc(p.color)}"><div><small class="kicker">${privacy[p.privacy]}</small>
     <h1>${esc(p.name)}</h1>${p.description ? `<p>${esc(p.description)}</p>` : ''}</div>
@@ -352,6 +353,7 @@ function manage() {
 // Manage has two independent forms. Keep only local edits so untouched fields
 // (especially membership and publishing) still reflect other organizers' saves.
 const manageSaves=new WeakMap();
+let postingManage=false;
 function restoreManageDraft(form,saved,focused) {
   const action=form.dataset.form, current=app.querySelector(`form[data-form="${action}"]`);
   if (!current) return;
@@ -364,9 +366,9 @@ function restoreManageDraft(form,saved,focused) {
     if (submitted) baseline=submitted[field.name];
     else if (field.options) baseline=[...field.options].find(o=>o.defaultSelected)?.value;
     else baseline=key==='checked' ? field.defaultChecked : field.defaultValue;
-    if (field[key]===baseline) continue;
+    if (field[key]===baseline && field!==focused) continue;
     const next=current.elements.namedItem(field.name);
-    next[key]=field[key];
+    if (field[key]!==baseline) next[key]=field[key];
     if (field===focused) {
       next.focus({preventScroll:true});
       if (field.selectionStart!=null) next.setSelectionRange(field.selectionStart,field.selectionEnd);
@@ -401,22 +403,27 @@ async function refresh({quiet=false, keepPlayDraft=false, background=quiet}={}) 
   }
   if (current!==sequence) return;
   if (!slug) {app.innerHTML=landing(data); return;}
-  if (!data.member || club?.latest!==data.latest) history=[];
   const previous=club;
+  const sameMember=!changed && data.member && data.member===previous?.member;
+  // Keep the submitted form attached until the POST establishes its baseline.
+  if (quiet && postingManage && sameMember && canManage(data.role)) return;
+  if (!data.member || club?.latest!==data.latest) history=[];
   club=data;
   if (club.member && invite) window.history.replaceState(null,'',location.pathname);
   const preserve=quiet || (keepPlayDraft && tab==='Play');
-  const sameMember=!changed && data.member && data.member===previous?.member;
   // Roles affect both the navigation and which members an admin can remove.
   // Leave keyboard focus alone when a background check finds the same roster.
   const rosterChanged=tab==='Members' && roster(previous)!==roster(data);
-  if (!preserve || !sameMember || rosterChanged || !app.querySelector('nav')) {
+  const forms=sameMember && tab==='Manage' ? app.querySelectorAll('form[data-form]') : [];
+  // A quiet read can be the first successful read after a save or an outage.
+  const manageChanged=tab==='Manage' && (!canManage(data.role) || previous?.notice!==data.notice ||
+    JSON.stringify(previous?.profile)!==JSON.stringify(data.profile) || [...forms].some(form=>manageSaves.has(form)));
+  if (!preserve || !sameMember || rosterChanged || manageChanged || !app.querySelector('nav')) {
     // Refresh and Clear notes only affect published notes. Read the draft after
     // the request so typing while a previous note was posting survives too.
     const draft=sameMember ? $('[data-form=chat] input') : null;
     // A Home poll can replace the row before its phone confirmation expires.
     const confirmed=sameMember && app.contains(message) ? message.previousElementSibling : null;
-    const forms=sameMember && tab==='Manage' ? app.querySelectorAll('form[data-form]') : [];
     const focused=document.activeElement;
     app.innerHTML=dashboard();
     for (const form of forms) restoreManageDraft(form,manageSaves.get(form),focused);
@@ -469,10 +476,14 @@ async function update(body,submittedForm) {
   const active=await login();
   if (active?.id!==account?.id) {await refresh(); throw Error('Account changed. Please try again.');}
   const note=body.action==='chat' ? $('[data-form=chat] input') : null;
-  const result=await api(endpoint,body);
+  let result;
+  const manageForm=submittedForm && ['profile','notice'].includes(body.action);
+  postingManage=!!manageForm;
+  try { result=await api(endpoint,body); }
+  finally { postingManage=false; }
   // The post succeeded even if the next dashboard read fails or is superseded.
   if (note && note.value===body.text) note.value='';
-  if (submittedForm && ['profile','notice'].includes(body.action)) manageSaves.set(submittedForm,body);
+  if (manageForm) manageSaves.set(submittedForm,body);
   modal.close();
   if (body.action==='leave') {location.assign('/clubs');return;}
   if (body.action==='join') window.history.replaceState(null,'',location.pathname);

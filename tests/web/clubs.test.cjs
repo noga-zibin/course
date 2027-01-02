@@ -306,6 +306,72 @@ test('a transient account refresh keeps Manage forms but access denial removes t
   assert.match(app.innerHTML,/Refresh failed/);
 });
 
+test('Manage recovers from a failed storage read with current publishing and access', async () => {
+  const {context, app, data, listeners} = await managePage();
+  data.profile={name:'Club', description:'Rules', publish:true};
+  await context.refresh();
+  const profile={dataset:{form:'profile'}, elements:[
+    {name:'description', defaultValue:'Rules', value:'Draft'},
+    {name:'publish', type:'checkbox', defaultChecked:true, checked:true},
+  ]};
+  const fields={description:{value:'Rules'}, publish:{checked:false,focus() { context.document.activeElement=this; }}};
+  context.document.activeElement=profile.elements[1];
+  app.querySelectorAll=()=>[profile];
+  app.querySelector=selector=>selector==='nav' || (data.role==='admin' && {elements:{namedItem:name=>fields[name]}});
+  async function storageRefresh() {
+    listeners.storage({key:'game-platform.accounts.v1'});
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  const fetch=context.fetch;
+  context.fetch=async () => { throw Error('Offline'); };
+  await storageRefresh();
+  assert.match(app.innerHTML,/Copy HTML/);
+
+  context.fetch=fetch;
+  data.profile.publish=false;
+  await storageRefresh();
+  assert.doesNotMatch(app.innerHTML,/Copy HTML/);
+  assert.equal(fields.publish.checked,false);
+  assert.equal(context.document.activeElement,fields.publish);
+  assert.equal(fields.description.value,'Draft');
+
+  // A demoted admin still receives a successful dashboard with the same member ID.
+  data.role=data.members.me.role='member';
+  data.analytics=null;
+  await storageRefresh();
+  assert.doesNotMatch(app.innerHTML,/data-form="profile"|data-id="Manage"/);
+  assert.match(app.innerHTML,/data-form="chat"/);
+});
+
+test('a quiet recovery uses the submitted notice even when the server returns to its old value', async () => {
+  const {context, app, data} = await managePage();
+  data.notice='Today';
+  await context.refresh();
+  const text={name:'text', defaultValue:'Today', value:'Tomorrow'};
+  const notice={dataset:{form:'notice'}, elements:[text]};
+  let visible=text;
+  Object.defineProperty(app,'innerHTML',{set(html) {
+    visible={value:html.match(/<textarea name="text"[^>]*>([^<]*)<\/textarea>/)[1]};
+  }});
+  app.querySelectorAll=()=>[notice];
+  app.querySelector=selector=>selector==='nav' || {elements:{namedItem:()=>visible}};
+  const fetch=context.fetch;
+  context.fetch=async (url,init)=>{
+    data.notice=JSON.parse(init.body).text;
+    context.fetch=fetch;
+    await context.refresh({quiet:true});
+    assert.equal(visible,text);
+    context.fetch=async () => { throw Error('Offline'); };
+    return fetch(url,init);
+  };
+  await assert.rejects(context.update({action:'notice',text:text.value},notice), /Offline/);
+  assert.equal(visible.value,'Tomorrow');
+  data.notice='Today';
+  context.fetch=fetch;
+  await context.refresh({quiet:true});
+  assert.equal(visible.value,'Today');
+});
+
 test('Manage preserves a draft notice during a settings save and typing during its own save', async () => {
   const {context, app} = await playPage();
   const field={name:'text', defaultValue:'Today', value:'Tomorrow'};
