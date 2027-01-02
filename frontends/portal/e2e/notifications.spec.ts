@@ -960,6 +960,11 @@ test('feedback updates light the bell quietly and can be cleared together',async
   await expect(page.getByTestId('foreground-notification')).toHaveCount(0);
   const menu=page.getByTestId('match-menu-button');
   await expect(menu.getByText('4',{exact:true})).toBeVisible({timeout:20000});
+  // The menu count can settle after the bell. Keep the unread badges in
+  // the gallery even when the surrounding catalog matches the cleared view.
+  const unreadBadge=bell.getByText('2',{exact:true});
+  await expect(unreadBadge).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('feedback-bell-unread.png')});
   await bell.click();
   await expect(page.getByTestId('notification-latest')).toBeVisible();
   await expect(page.getByTestId('notification-latest')).toBeInViewport({ratio:1});
@@ -982,6 +987,7 @@ test('feedback updates light the bell quietly and can be cleared together',async
   await expect(bell).toBeVisible();
   await expect(bell).not.toContainText('Unread notifications:');
   await expect(bell.locator('svg')).not.toHaveCSS('stroke','rgb(255, 104, 104)');
+  await expect(unreadBadge).toHaveCount(0);
   await expect(menu.getByText('1',{exact:true})).toBeVisible();
   await page.screenshot({path:info.outputPath('feedback-bell-cleared.png')});
 });
