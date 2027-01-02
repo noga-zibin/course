@@ -1,5 +1,5 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
-import {confirmPassAndPlay,createGame,createUser,expectPaintedMarks,expectRewardBadge,loginAs,pauseForReward,selectDrawerItem,showFully,uniqueName} from './helpers';
+import {confirmPassAndPlay,createGame,createUser,expectPaintedMarks,expectRewardBadge,loginAs,pauseForReward,selectDrawerItem,showFully,showWeeklyChallenge,uniqueName} from './helpers';
 import {test,expect,type Page,type APIRequestContext} from '@playwright/test';
 
 const headers=(user:any)=>({'X-User-Id':user.id,'X-User-Password':user.password});
@@ -88,6 +88,8 @@ test('a retained verified session claims a real daily reward once and retains it
   await page.clock.resume();
   await expect(reward).toHaveCount(0);
   await page.screenshot({path:info.outputPath('streak-after-reward.png')});
+  await showWeeklyChallenge(page);
+  await page.screenshot({path:info.outputPath('weekly-after-reward.png')});
   expect(await profile(request,user)).toMatchObject({token_balance:100});
 });
 
@@ -213,6 +215,8 @@ test('the streak Play shortcut starts a real match and the next move counts', as
   const play = page.getByTestId('daily-mission-play-moves');
   await expect(play).toBeInViewport({ratio: 1});
   await page.screenshot({path: info.outputPath('streak-mission-play.png')});
+  await showWeeklyChallenge(page);
+  await page.screenshot({path: info.outputPath('streak-mission-weekly.png')});
   const stage = page.getByTestId('game-stage');
   const opening = stage.getByRole('button', {name: 'Cell 1', exact: true});
   const random = await page.evaluateHandle(() => Math.random);
@@ -246,23 +250,48 @@ test('daily Play opens challenge preparation, computer play and matchmaking from
     date:'2026-12-18', game_id:gameId, game_version:1, game_name:'Daily game', has_cover:false,
     seed:42, status:'not_played', streak:{current:0, best:0},
   }}));
-  await page.goto('/portal#streak');
-  await expect(page.getByTestId('daily-seed-play')).toBeEnabled();
   const challenge = page.getByTestId('daily-mission-play-challenge_finish');
+  const openMissions = () => page.goto('/portal#streak').then(() => Promise.all([
+    expect(page.getByTestId('daily-seed-play')).toBeEnabled(),
+    expect(challenge).toBeEnabled(),
+  ]));
+  await openMissions();
+  await page.screenshot({path: info.outputPath('daily-mission-overview.png')});
   await showFully(challenge);
   await page.screenshot({path: info.outputPath('daily-mission-actions.png')});
-  await challenge.click();
-  await expect(page.getByTestId('daily-ranked-start')).toBeEnabled();
+  const ranked = page.getByTestId('daily-ranked-start');
+  await challenge.click().then(() => expect(ranked).toBeEnabled());
+  await expect(ranked).toBeInViewport({ratio: 1});
+  await page.screenshot({path: info.outputPath('daily-mission-preparation.png')});
   await page.getByRole('button', {name:'Close dialog', exact:true}).click();
 
-  await page.getByTestId('daily-mission-play-computer_finish').click();
-  await expect(page.getByTestId('game-stage')).toBeVisible();
+  const stage = page.getByTestId('game-stage');
+  const ready = async () => {
+    await Promise.all([
+      expect(stage).toBeVisible(),
+      expect(stage.getByRole('button', {name: 'Cell 1', exact: true})).toBeEnabled(),
+    ]);
+    await expect(stage.locator('svg').first()).toBeInViewport({ratio: 1});
+    await expectPaintedMarks(page, 0, stage);
+  };
+  // Take the first seat as in the other mission journeys, so a computer
+  // opening cannot race the board screenshot.
+  const random = await page.evaluateHandle(() => Math.random);
+  await page.evaluate(() => { Math.random = () => 0.125; });
+  await page.getByTestId('daily-mission-play-computer_finish').click().then(ready);
+  await random.evaluate(original => { Math.random = original; });
+  await random.dispose();
   await expect(page.getByTestId('daily-seed-banner')).toHaveCount(0);
-  await page.goto('/portal#streak');
+  await page.screenshot({path: info.outputPath('daily-mission-computer.png')});
+  await openMissions();
   const started = page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/matches/random-opponent');
-  await page.getByTestId('daily-mission-play-people_finish').click();
-  expect(await (await started).json()).toMatchObject({game_id:gameId, match_kind:'multiplayer', bet_per_player:0});
-  await expect(page.getByTestId('game-stage')).toBeVisible();
+  await page.getByTestId('daily-mission-play-people_finish').click().then(async () => {
+    const match = await (await started).json();
+    expect(match).toMatchObject({game_id:gameId, match_kind:'multiplayer', bet_per_player:0});
+    await expect(page).toHaveURL(url => url.pathname === '/match/' + match.invite_code);
+    await ready();
+  });
+  await page.screenshot({path: info.outputPath('daily-mission-multiplayer.png')});
 });
 
 test('Play at 1/2 different games opens a previous title and the first move completes the mission', async ({page, request}, info) => {
@@ -306,6 +335,8 @@ test('Play at 1/2 different games opens a previous title and the first move comp
   await expect(row).toBeInViewport({ratio: 1});
   await expect(row.getByRole('button')).toHaveCount(0);
   await page.screenshot({path: info.outputPath('different-games-complete.png')});
+  await showWeeklyChallenge(page);
+  await page.screenshot({path: info.outputPath('different-games-weekly.png')});
 });
 
 test('a dated puzzle opens on the real board without a login and can be retried', {tag:'@public-game'}, async ({page,request},info)=>{

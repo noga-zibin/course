@@ -131,6 +131,13 @@ export async function showFully(control: Locator) {
   }).toPass({timeout: 5000});
 }
 
+// The individual Play buttons can push the weekly challenge and freeze
+// controls below the first screen, even on wide displays.
+export async function showWeeklyChallenge(page: Page) {
+  await showFully(page.getByTestId('weekly-social'));
+  await expect(page.getByTestId('daily-buy-freeze')).toBeInViewport({ratio: 1});
+}
+
 export async function expectChatBubbles(question:Locator,reply:Locator) {
   const bubble=(text:Locator)=>text.locator('..').evaluate(node=>{
     const box=node.getBoundingClientRect(),row=node.parentElement!.getBoundingClientRect();

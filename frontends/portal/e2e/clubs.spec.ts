@@ -744,7 +744,7 @@ test('refreshing Events keeps collapsed divisions and summary focus while updati
   await page.screenshot({path:info.outputPath('club-cup-after-focus.png')});
 });
 
-test('Events advances while an earlier round is open and returns focus when the season ends',async({page,request})=>{
+test('Events advances while an earlier round is open and returns focus when the season ends',async({page,request},info)=>{
   const {player,game,slug,read}=await createClubWithPlayer(request);
   const data=await read(player);
   const players=Object.keys(data.members);
@@ -779,6 +779,11 @@ test('Events advances while an earlier round is open and returns focus when the 
   await first.press('Enter');
   const result=page.locator('details details[open] .line');
   await expect(result).toBeVisible();
+  // The summary can receive focus at the viewport edge with its result below it.
+  await showFully(result);
+  await expect(first).toBeFocused();
+  await expect(first).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('club-round-before-advance.png')});
 
   data.tables=[];
   cup.groups[0].round=3;
@@ -788,6 +793,11 @@ test('Events advances while an earlier round is open and returns focus when the 
   await expect(first).toBeFocused();
   await expect(result).toBeVisible();
   await expect(page.locator('details details:not([open]) > summary')).toHaveText('Round 2');
+  await showFully(result);
+  await expect(first).toBeInViewport({ratio:1});
+  await expect(page.getByText('Round 3',{exact:true})).toBeInViewport({ratio:1});
+  await expect(page.getByText('Round 2',{exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('club-round-after-advance.png')});
 
   data.events=[];
   data.latest=cup.id;
@@ -795,6 +805,7 @@ test('Events advances while an earlier round is open and returns focus when the 
   await expect(page.getByText('No upcoming events yet.')).toBeVisible();
   await expect(events).toBeFocused();
   await expect(events).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('club-season-ended.png')});
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button',{name:'Standings',exact:true})).toBeFocused();
 });

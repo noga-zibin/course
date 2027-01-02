@@ -3,7 +3,7 @@ import {test,expect,type Locator,type Page} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import copy from '../src/platform/ui-copy.json';
-import {capturePassAndPlaySetup,confirmPassAndPlay,expectPaintedMarks,createGame,createUser,createUserWithFixedAvatar,loginAs,selectDrawerItem,showFully,waitForStoreAvatars,waitForStoreFrames,stubEmptyInbox,uniqueName} from './helpers';
+import {capturePassAndPlaySetup,confirmPassAndPlay,expectPaintedMarks,createGame,createUser,createUserWithFixedAvatar,loginAs,selectDrawerItem,showFully,showWeeklyChallenge,waitForStoreAvatars,waitForStoreFrames,stubEmptyInbox,uniqueName} from './helpers';
 
 const hugeBalance=9_876_543_210_123;
 function notificationPage(count:number,turn={title:'Your turn',body:'A match is waiting.'}){
@@ -350,6 +350,10 @@ test('page headings match the drawer and share one toolbar',async({page,request}
     expect(layout.gap).toBeGreaterThan(0);
     reference??=layout;
     expect(layout,id).toEqual(reference);
+    if(id==='streak'){
+      await showWeeklyChallenge(page);
+      await page.screenshot({path:info.outputPath('header-weekly-challenge.png')});
+    }
     current=id;
   }
 });
