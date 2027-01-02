@@ -153,6 +153,7 @@ test('an organizer can review a club before claiming and stays signed in', async
   // The expiry is below the initial phone viewport.
   await showFully(page.locator('section').filter({has:claim}));
   await expect(page.getByText(/^Invitation expires /)).toBeInViewport({ratio:1});
+  await expect(page.getByText(/^Invitation expires /)).toHaveText(/\d+:\d{2}/);
   await expect(claim).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('club-organizer-claim.png')});
   expect(claims).toBe(0);
@@ -407,6 +408,7 @@ test('Play shows private challenges on refresh without losing a draft',async({pa
   await showFully(tables);
   await expect(close).toBeInViewport({ratio:1});
   await expect(tables).toContainText('1 hour per move');
+  await expect(sent).toContainText(/closes .*\d+:\d{2}/);
   await page.screenshot({path:info.outputPath('club-challenge-sent.png')});
   const [offer]=(await read(owner)).offers;
   expect(offer.target).toBe(host);
@@ -608,6 +610,7 @@ test('refreshing Events keeps collapsed divisions and summary focus while updati
   await page.clock.fastForward(31000);
   const cup=page.locator('section.card').filter({has:page.getByRole('heading',{name:'Next cup'})});
   await expect(cup).toContainText('0/32 players');
+  await expect(cup.locator('.event-start')).toHaveText(/^Starts .*\d+:\d{2}/);
   await expect(first).toBeFocused();
   await expect(page.locator('details[open] > summary')).toHaveText('Division 2 · Round 1');
   // The new event is below the league. Record the focused summary before
@@ -811,6 +814,7 @@ test('a member can find the selected competition and open their long-clock game 
   const board=page.getByRole('link',{name:/Open game/});
   await page.goto('/clubs/'+slug).then(()=>expect(board).toHaveAttribute('href',/^\/portal#match=/));
   const href=await board.getAttribute('href');
+  await expect(page.locator('.line').filter({has:board})).toContainText(/Move due .*\d+:\d{2}/);
   const view=(name:string)=>page.locator('.line').filter({has:page.getByText(name,{exact:true})})
     .getByRole('button',{name:'View',exact:true});
   await view('League').click();

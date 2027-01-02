@@ -8,8 +8,14 @@ const endpoint = '/api/clubs' + (slug ? '/' + encodeURIComponent(slug) : '');
 const invite = new URLSearchParams(location.hash.slice(1)).get('invite') || '';
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => (
   {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
-const when = time => BuildPlayTimestamps.formatActivityTimestamp(
-  typeof time === 'number' ? time * 1000 : time, document.documentElement.lang);
+const when = (time,style='activity') => BuildPlayTimestamps.formatActivityTimestamp(
+  typeof time === 'number' ? time * 1000 : time, document.documentElement.lang, {style});
+// Activity labels already show the clock today. For a scheduled start or
+// cutoff on another day, players also need the local hour and minute.
+function scheduledTime(time) {
+  const label=when(time), clock=when(time,'time');
+  return label===clock ? label : label+', '+clock;
+}
 const times = {60:'Live · 1 min per move',3600:'1 hour per move',86400:'1 day per move',259200:'3 days per move',0:'No clock'};
 const formats = {round:'Round robin',knockout:'Knockout',league:'League'};
 const privacy = {private:'Invite only',approval:'Approval required',public:'Open to anyone with the URL'};
@@ -57,7 +63,7 @@ async function openClub() {
     ${card('Make this club yours',hint('Claiming signs you in as '+data.recipient+' and makes you the club owner on BuildPlay.')+
       actions(btn('Claim club','claim_club'))+
       hint('Keep this link private. After claiming, use Invite members to share a separate link.')+
-      hint('Invitation expires '+when(data.expires)+'.'))}</div>`;
+      hint('Invitation expires '+scheduledTime(data.expires)+'.'))}</div>`;
 }
 
 async function login() {
@@ -187,14 +193,14 @@ function boards() {
   return [...club.tables].sort((a,b)=>Number(b.turn)-Number(a.turn)).map(t => {
     const event=club.events.find(e=>e.id===t.event);
     return line((event ? event.name+' · ' : '') + t.game.name + ' · ' + people(t.players.filter(i=>i!==club.member)),
-      (t.turn ? 'Your turn' : 'Waiting') + ' · ' + (t.deadline ? 'Move due '+when(t.deadline) : 'No clock'),
+      (t.turn ? 'Your turn' : 'Waiting') + ' · ' + (t.deadline ? 'Move due '+scheduledTime(t.deadline) : 'No clock'),
       boardLink(t), 'board-'+t.id);
   }).join('') ||
     hint('No games underway. Open a table or join a competition.');
 }
 function offers() {
   return club.offers.map(t => line(t.game.name + ' · ' + people(t.players) + (t.target ? ' → '+person(t.target) : ''),
-    times[t.clock]+' · '+t.players.length+'/'+t.size+' seats · closes '+when(t.expires),
+    times[t.clock]+' · '+t.players.length+'/'+t.size+' seats · closes '+scheduledTime(t.expires),
     t.host === club.member || t.target === club.member ?
       (t.host === club.member ? '' : btn('Accept','accept',t.id)) + btn(t.host === club.member ? 'Close' : 'Decline','cancel_table',t.id,'quiet') :
       t.players.includes(club.member) ? btn('Leave table','cancel_table',t.id,'quiet') : btn('Join table','accept',t.id), 'offer-'+t.id)).join('') || hint('No open tables right now.');
@@ -207,7 +213,7 @@ function home() {
     ${club.notice ? '<div class="note">'+esc(club.notice)+'</div>' : ''}
     ${card('Your games',boards()+actions(btn('Find a game','tab','Play')+btn('Refresh','refresh','','quiet')))}
     ${card('Open tables',offers(),'open-tables')}
-    ${card('Competitions',club.events.map(e=>line(e.name,e.status==='open' ? 'Starts '+when(e.start) : 'In progress',btn('View','view_event',e.id,'quiet'))).join('') || hint('No scheduled competitions.'))}
+    ${card('Competitions',club.events.map(e=>line(e.name,e.status==='open' ? 'Starts '+scheduledTime(e.start) : 'In progress',btn('View','view_event',e.id,'quiet'))).join('') || hint('No scheduled competitions.'))}
     </div><div class="stack">
     ${card('Your last 7 days',`<div class="big">${w.played} played · ${w.wins} won</div><p>${w.draws} drawn · ${w.played-w.wins-w.draws} lost</p>`+hint(turns===1?'1 game needs your move.':turns+' games need your move.')+btn('View standings','tab','Standings','quiet'))}
     ${card('Club details',hint(members===1?'1 member':members+' members')+
@@ -291,7 +297,7 @@ function competition(e, archive=false) {
   const league=e.format==='league' && divisions>1 ? ' · '+(open?'Up to ':'')+divisions+' divisions' : '';
   const status=archive ? e.status : open ? (entered?'Registered':e.entrants.length===32?'Full':'Registration open') :
     table?.turn ? 'Your turn' : 'In progress';
-  const date=open ? `<span class="event-start">Starts ${esc(when(e.start))}</span> ` : archive ? 'Ended '+when(e.ended)+' · ' : '';
+  const date=open ? `<span class="event-start">Starts ${esc(scheduledTime(e.start))}</span> ` : archive ? 'Ended '+when(e.ended)+' · ' : '';
   const repeat=e.repeat==='once' || archive ? '' : 'Repeats '+e.repeat+' · ';
   const count=open ? `<span class="event-count">${e.entrants.length}/32 players</span>` :
     e.entrants.length+(e.entrants.length===1?' player':' players');

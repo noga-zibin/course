@@ -31,6 +31,18 @@ test('club timestamps use compact local labels for Unix seconds and ISO dates', 
   assert.equal(when(new Date(2020, 0, 2, 12).getTime()/1000), 'Jan 2, 2020');
 });
 
+test('club schedules keep the local time on other days without repeating it today', async () => {
+  const {scheduledTime} = await clubsContext();
+  const today = new Date();
+  today.setHours(12, 34, 0, 0);
+  assert.equal(scheduledTime(today.toISOString()), '12:34 PM');
+  const nextYear = new Date(today.getFullYear()+1, 0, 2, 17, 5);
+  const expected = `Jan 2, ${nextYear.getFullYear()}, 5:05 PM`;
+  assert.equal(scheduledTime(nextYear.getTime()/1000), expected);
+  assert.equal(scheduledTime(nextYear.toISOString()), expected);
+  assert.equal(scheduledTime(''), '');
+});
+
 test('My clubs appears above the creation card only when there are clubs', async () => {
   const {landing} = await clubsContext();
   for (const data of [null, {clubs:[]}]) {
