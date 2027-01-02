@@ -28,6 +28,7 @@ from game_platform.game_logic import GameLogic, InvalidMoveError
 from game_platform.game_ui_actions import exercise_opening_bid, scene_event
 from game_platform.game_walkthrough import replay_walkthrough
 from game_platform.scaling_service import ScalablePlatform
+from game_platform.service import InvalidRequestError
 from game_platform.tests.fake_firestore import Transaction, query_store
 
 COVER_SVG = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9">'
@@ -2493,6 +2494,17 @@ def test_revision_cases_keep_authored_details_and_reject_overflow(kind, limit):
     with pytest.raises(game_builder.BuildError, match=rf"{kind} .*Save unit_tests"):
         game_builder.revision_cases(existing, [{**sample, "move": {"x": limit}}])
     assert len(existing) == limit
+
+
+def test_revision_cases_allow_incomplete_drafts_until_import():
+    tests = json.loads((game_builder.DOC_ROOT / "examples" / "agent-game.json").read_text())["unit_tests"]
+    examples = {case["kind"]: case for case in tests["cases"]}
+    retained = [examples["initial"], {**examples["initial"], "name": "Another opening"}]
+    draft = game_builder.revision_cases(retained, [examples["intermediate"]])
+    with pytest.raises(InvalidRequestError, match="Provide 1–4 terminal test cases"):
+        validate_artifact("tests", {**tests, "cases": draft})
+    complete = game_builder.revision_cases(draft, [examples["terminal"]])
+    validate_artifact("tests", {**tests, "cases": complete})
 
 
 def test_revision_cases_enforce_total_limit_with_extra_examples():

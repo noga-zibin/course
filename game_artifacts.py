@@ -6,6 +6,15 @@ import json
 from jsonschema import Draft202012Validator
 from game_platform.service import InvalidRequestError
 
+MAX_TEST_CASES = 10
+
+
+def case_counts_by_kind(cases):
+    """Report counts and limits without requiring a complete, importable test suite."""
+    kinds = [case.get("kind") for case in cases]
+    for kind, limit in (("initial", 2), ("intermediate", 4), ("terminal", 4)):
+        yield kind, kinds.count(kind), limit
+
 
 def validate_schema(schema):
     # Never fetch external references supplied by a user/model.
@@ -70,11 +79,12 @@ def validate_artifact(step, value, *, require_test_images=True):
         cases = value.get('cases', [])
         if not isinstance(cases,list) or not all(isinstance(case,dict) for case in cases): raise InvalidRequestError('Test cases must be a list of objects')
         for case in cases: text(case.get('name'), 'Test name')
-        if not 3 <= len(cases) <= 10: raise InvalidRequestError('Provide 3–10 test cases')
+        if not 3 <= len(cases) <= MAX_TEST_CASES:
+            raise InvalidRequestError(f'Provide 3–{MAX_TEST_CASES} test cases')
         if len({case.get('name') for case in cases}) != len(cases): raise InvalidRequestError('Test names must be unique')
-        kinds = [case.get('kind') for case in cases]
-        for kind, low, high in [('initial',1,2), ('intermediate',1,4), ('terminal',1,4)]:
-            if not low <= kinds.count(kind) <= high: raise InvalidRequestError(f'Provide {low}–{high} {kind} test cases')
+        for kind, count, limit in case_counts_by_kind(cases):
+            if not 1 <= count <= limit:
+                raise InvalidRequestError(f'Provide 1–{limit} {kind} test cases')
         required = ('name','description','ctx','state','player_id','other_player_id','move','expected_state',
                     'expected_turn','view_of_mover','view_of_other','expected_view_of_mover','expected_view_of_other')
         for case in cases:

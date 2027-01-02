@@ -33,6 +33,7 @@ from game_platform.agent_import import (
     preflight_creation_size,
 )
 from game_platform.resource_events import limit_hit
+from game_platform.game_artifacts import MAX_TEST_CASES, case_counts_by_kind
 from game_platform.game_catalog import public_game_aliases, public_game_text
 from game_platform.game_builder_catalog import (
     CARD_CATEGORIES, MAX_QUERIES, MAX_QUERY_LENGTH, CatalogFile, categories, normalized,
@@ -679,13 +680,11 @@ def revision_cases(existing, generated):
         names.add(name)
         covered.add(key)
 
-    # Match game_artifacts.validate_artifact without executing schemas in the authoring worker.
-    kinds = [case.get("kind") for case in cases]
-    excess = [f"{kind} ({kinds.count(kind)}/{limit})"
-              for kind, limit in (("initial", 2), ("intermediate", 4), ("terminal", 4))
-              if kinds.count(kind) > limit]
-    if len(cases) > 10:
-        excess.append(f"total ({len(cases)}/10)")
+    # Drafts can be incomplete. Leave minimum counts and schema validation to import.
+    excess = [f"{kind} ({count}/{limit})"
+              for kind, count, limit in case_counts_by_kind(cases) if count > limit]
+    if len(cases) > MAX_TEST_CASES:
+        excess.append(f"total ({len(cases)}/{MAX_TEST_CASES})")
     if excess:
         raise BuildError("Rehearsal examples would exceed case limits for " + ", ".join(excess) +
                          ". Draft unchanged. Save unit_tests with an explicit cases list, consolidating "
