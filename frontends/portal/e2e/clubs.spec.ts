@@ -556,6 +556,10 @@ test('Home and Play follow the focused game through a turn change and completion
     await expect(games).toBeFocused();
     await expect(first).toHaveAttribute('href',/#match=other$/);
     await expect(page.locator('#your-games:focus-visible')).toBeVisible();
+    // Preserve the focus handoff before centering the list. At gallery scale
+    // the remaining row can look like the earlier two-game layout.
+    await expect(games).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath(prefix+'-completion-focus.png')});
     await showFully(games);
     await page.screenshot({path:info.outputPath(prefix+'-completed.png')});
     if (section==='Home') {
