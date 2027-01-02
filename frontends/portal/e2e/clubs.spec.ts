@@ -465,7 +465,7 @@ test('refreshing Events keeps collapsed divisions and summary focus while updati
   await page.screenshot({path:info.outputPath('club-cup-after-focus.png')});
 });
 
-test('filtering standings keeps keyboard focus and expanded season rounds',async({page,request})=>{
+test('filtering standings keeps keyboard focus and expanded season rounds',async({page,request},info)=>{
   const {player,game,slug,read}=await createClubWithPlayer(request);
   const data=await read(player);
   const row={name:'Club player',wins:1,draws:0,losses:0,points:3};
@@ -484,16 +484,29 @@ test('filtering standings keeps keyboard focus and expanded season rounds',async
   await loginAs(page,player);
   await page.goto('/clubs/'+slug);
   await page.getByRole('button',{name:'Standings',exact:true}).click();
-  await page.getByRole('button',{name:'Show latest season'}).click();
+  const latest=page.getByRole('button',{name:'Show latest season'});
+  await showFully(latest);
+  await page.screenshot({path:info.outputPath('club-standings-latest.png')});
+  await latest.click();
   await page.getByText('Round 1',{exact:true}).click();
+  const result=page.locator('details details[open] .line');
+  await expect(result).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('club-round-expanded.png')});
   const filter=page.getByRole('combobox',{name:'Game',exact:true});
   await filter.focus();
   for(const [value,heading,score] of [[game,'Elo','1212'],['all','Pts','3']]){
     await filter.selectOption(value);
     await expect(filter).toBeFocused();
+    await expect(filter).toHaveValue(value);
     await expect(page.locator('th').last()).toHaveText(heading);
     await expect(page.locator('td').last()).toHaveText(score);
-    await expect(page.locator('details details[open] .line')).toBeVisible();
+    await expect(result).toBeVisible();
+    // Browser focus can leave the expanded round below the desktop viewport.
+    // Frame it with the score and keep both filter selections in the gallery.
+    await page.locator('label').filter({has:filter}).evaluate(label=>label.scrollIntoView({block:'start'}));
+    await expect(filter).toBeInViewport({ratio:1});
+    await expect(result).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath(`club-standings-${heading}.png`)});
   }
 });
 
