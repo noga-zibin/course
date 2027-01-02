@@ -705,8 +705,16 @@ def website_visit(request: Request, platform: Platform,
     if x_web_visit_source not in web_funnel.SOURCES or not web_funnel.visitor(x_visitor_id):
         raise HTTPException(400, "Invalid website visit")
     with platform._lock:
-        web_funnel.visit(platform._store, x_visitor_id, x_web_visit_source, platform.now())
+        web_funnel.visit(platform._store, x_visitor_id, x_web_visit_source, platform.now(), request.headers)
     return Response(status_code=HTTPStatus.NO_CONTENT, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/admin/analytics/placements", include_in_schema=False)
+def web_placements(platform: Platform, automation: AdminAutomation, start: int, end: int):
+    if start < 0 or not 0 < end - start <= web_funnel.WINDOW_SECONDS:
+        raise HTTPException(400, "Choose up to seven days of arrivals in Unix seconds")
+    return JSONResponse(web_funnel.placement_report(platform._store, start, end),
+                        headers={"Cache-Control": "private, no-store"})
 
 
 @router.post("/analytics/ad-measurement", status_code=204, include_in_schema=False)
@@ -4375,7 +4383,11 @@ async def _choose_locale(
         saved="",
         accept_language=request.headers.get("accept-language"),
     )
-    request.state.web_visit_source = request.headers.get("x-web-visit-source")
+    if "x-web-visit-source" in request.headers:
+        request.state.web_visit_headers = {
+            key: request.headers[key] for key in ("x-web-visit-source", "x-web-placement", "sec-fetch-site", "user-agent")
+            if key in request.headers
+        }
     token = portal_analytics.request_state.set(request.state)
     try:
         response = await call_next(request)

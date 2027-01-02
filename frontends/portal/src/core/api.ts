@@ -62,6 +62,7 @@ function invitationConflictError(action:string, value:unknown, requestId?:string
 export class PortalApi {
   private cache = new RefreshCache();
   webVisitSource?: string;
+  webPlacement?: string;
   onTokenCredit?: (accountId: string, amount: number, total?: number) => void;
   clearRefreshCache() { this.cache = new RefreshCache(); }
   constructor(public baseUrl: string, private locale: () => string = () => 'en', public fetcher: typeof fetch = fetch,
@@ -87,6 +88,7 @@ export class PortalApi {
       const headers: Record<string, string> = { 'Accept-Language': this.locale(), 'X-Visitor-Id': await visitorId() };
       if (this.webVisitSource && !account && method === 'POST' && (path === '/users' || path.startsWith('/auth/'))) {
         headers['X-Web-Visit-Source'] = this.webVisitSource;
+        if (this.webPlacement) headers['X-Web-Placement'] = this.webPlacement;
       }
       if (gameplay || path === '/storage/capabilities' || path.startsWith('/v2/users/me/tournaments') ||
           path.startsWith('/users/me/notifications') || path.startsWith('/tournaments/')) headers['X-Portal-Platform'] = clientPlatform;

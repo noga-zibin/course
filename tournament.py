@@ -18,7 +18,7 @@ from google.cloud.firestore_v1.base_query import FieldFilter
 from pydantic import BaseModel, Field, SecretStr, StrictBool, field_validator
 
 from game_platform import app_content, i18n, live_updates, observability
-from game_platform import tournament_campaign
+from game_platform import tournament_campaign, web_funnel
 from game_platform.game_codes import is_valid_game_code
 from game_platform.match_timing import MatchTiming
 from game_platform.models import Game, Match, PHONE_IDENTIFIER, Seat, UserNotification
@@ -322,6 +322,7 @@ def registration(platform, code, caller, body, game=None, *, complimentary=False
             platform._record_token_movement(user, -fee, reason="tournament_entry", source=entry_source(row, entry))
             user = replace(user, token_balance=user.token_balance - fee)
             user = tournament_campaign.record_registration(user, row["id"], now, waived=waived)
+            web_funnel.tournament_entered(store, user, code, now)
             store.put_user(user)
         # Keep the original entrants available for the transaction's index diff.
         row = {**row, "entrants": [*row["entrants"], entry]}

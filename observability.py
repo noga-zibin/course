@@ -1349,7 +1349,7 @@ def _omit_request_bodies(scope: Scope) -> bool:
             or path == "/game-server-bugs" or path.startswith("/game-server-bugs/")
             or path == "/bug-reports" or path.startswith("/bug-reports/")
             or path.startswith("/admin/ad-measurement/") or path == "/analytics/ad-measurement"
-            or path == "/admin/report-arrivals"
+            or path in {"/admin/report-arrivals", "/admin/analytics/placements"}
             or path.startswith("/admin/tournaments/")
             or path.startswith("/admin/tournament-promotions/")
             or path.startswith("/tournaments/") and path.rstrip("/").endswith("/facebook-visit")

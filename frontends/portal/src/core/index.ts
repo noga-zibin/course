@@ -47,7 +47,7 @@ import bundledPublic from './bundled-tictactoe-public.json';
 import bundledDifficulty from './bundled-tictactoe-difficulty.json';
 import { browserLogin } from '../platform/browser-login';
 import { rememberUrlAttribution, newAccountAttribution, appLoginAttribution, forgetMatchAttribution, purgePersonalAttribution,type MatchAttribution } from './attribution';
-import {beginAdVisit, recordWebsiteVisit, websiteSource} from './web-acquisition';
+import {beginAdVisit, recordWebsiteVisit, webPlacement, websiteSource} from './web-acquisition';
 import type {PhoneContact} from '../platform/contact-book';
 import type { Account, AccountData, JSONValue, BlockedMatchSave, CategoryCarousel, Game, GameCarousel, GameCategory, Match, LocalMatch, MatchRow, MatchCursors, MatchRowCounts, ListKind, PortalState, PracticeOptions } from './types';
 export * from './types';
@@ -1097,10 +1097,12 @@ export class PortalStore {
       const account = (id === null ? accounts[0] : accounts.find(a => a.id === id)) || null;
       this.patch({ accounts, account });
       if (webStartup && !accounts.length && incoming) {
-        const source = websiteSource(new URL(incoming, base), document.referrer);
+        const url = new URL(incoming, base);
+        const source = websiteSource(url, document.referrer);
         this.api.webVisitSource = source;
-        beginAdVisit(new URL(incoming,base),source==='google_ads');
-        void recordWebsiteVisit(source).catch(() => {});
+        this.api.webPlacement = source === 'google_ads' ? undefined : webPlacement(url, base, document.referrer);
+        beginAdVisit(url,source==='google_ads');
+        void recordWebsiteVisit(source, this.api.webPlacement).catch(() => {});
       }
       if(webStartup&&accounts.length&&incoming)beginAdVisit(new URL(incoming,base),false);
       if (account) this.backUpCurrentLogin(account);

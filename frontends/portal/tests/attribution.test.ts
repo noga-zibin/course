@@ -2,7 +2,7 @@ import {test,type TestContext} from 'node:test';
 import assert from 'node:assert/strict';
 import {rememberUrlAttribution,newAccountAttribution,readCampaignCode,forgetMatchAttribution,INVITE_KEY,MATCH_KEY,CAMPAIGN_KEY} from '../src/core/attribution';
 import {PortalApi} from '../src/core/api';
-import {adAllowed,adClick,beginAdVisit,setAdAllowed,websiteSource} from '../src/core/web-acquisition';
+import {adAllowed,adClick,beginAdVisit,setAdAllowed,webPlacement,websiteSource,recordWebsiteVisit} from '../src/core/web-acquisition';
 function memory(){const values=new Map<string,string>();return {values,async getItem(key:string){return values.get(key)??null;},async setItem(key:string,value:string){values.set(key,value);},async removeItem(key:string){values.delete(key);}};}
 const base='https://buildplay.fun';
 test('website source recognizes tagged traffic, referring sites and shared links',()=>{
@@ -164,4 +164,42 @@ test('without Web Locks a late rejection cannot roll back another tab’s accept
   visit('late-rejection');
   await assert.rejects(setAdAllowed(true));
   assert.equal(await adAllowed(),false,'a rejected offer alone must leave no deadline');
+});
+
+test('outreach links keep public placement fields only, with the same header on early signup',async t=>{
+  adBrowser(t);
+  const query=new URLSearchParams({utm_source:'facebook',utm_medium:'social',
+    utm_campaign:'community_match_promotion',facebook_group:'Games & café / 棋',utm_id:'dot-20270102-01'});
+  const path='/community/tic-tac-toe/2';
+  const placement=webPlacement(new URL(path+'?'+query+'&token=private&gclid=secret#invite=hidden',base),base,'');
+  assert.ok(placement);
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(placement)),{path,...Object.fromEntries(query)});
+  const api=new PortalApi(base);
+  const sent:Headers[]=[];
+  const fetcher:typeof fetch=async(_url,init)=>{
+    sent.push(new Headers(init?.headers));
+    return new Response(null,{status:204});
+  };
+  t.mock.method(globalThis,'fetch',fetcher);
+  api.fetcher=fetcher;
+  api.webVisitSource='facebook';
+  api.webPlacement=placement;
+  await recordWebsiteVisit('facebook',placement);
+  await api.request('POST','/users',{display_name:'Guest'});
+  await api.request('GET','/health');
+  assert.deepEqual(sent.map(h=>h.get('X-Web-Placement')),[placement,placement,null]);
+});
+
+test('referral hosts are separate evidence when a directory strips tags',()=>{
+  const landing=(path:string,from='')=>webPlacement(new URL(path,base),base,from);
+  const game='/game/tic-tac-toe';
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(landing(game,'https://site.test/private?token=secret'))),
+    {path:game,referrer_host:'site.test'});
+  for(const from of ['https://www.buildplay.fun/','http://127.0.0.1/','https://me:password@example.test/',''])
+    assert.equal(landing(game,from),undefined);
+  const tags='?utm_source=reddit&utm_medium=social&utm_campaign=multiplayer_game_promotion&utm_content=r-games';
+  assert.equal(new URLSearchParams(landing(game+tags)).get('utm_content'),'r-games');
+  assert.equal(landing('/match/private'+tags),undefined);
+  assert.equal(landing('https://other.test'+game+tags),undefined);
+  assert.equal(landing('/auth/app-login'+tags),undefined);
 });

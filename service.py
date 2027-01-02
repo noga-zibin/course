@@ -1158,9 +1158,10 @@ class GamePlatform:
             user = self._attribute_recruitment(
                 user, invite_token=invite_token, invite_match_id=invite_match_id, invite_user_code=invite_user_code, signup=True, visitor_id=visitor_id)
             user = self._accept_chat_invite_on_login(user, invite_user_code)
+            headers = getattr(portal_analytics.request_state.get(), "web_visit_headers", {})
             website_visitor = web_funnel.signup(
-                self._store, visitor_id, getattr(portal_analytics.request_state.get(), "web_visit_source", None), now,
-                user_id=user.id, campaign=campaign_code)
+                self._store, visitor_id, headers.get("x-web-visit-source"), now,
+                user_id=user.id, campaign=campaign_code, headers=headers, linked=bool(linked_accounts))
             conversion_funnel.record_event(self._store, "account_created", at=now,
                 identity="signup:" + user.id, user_id=user.id, visitor_id=visitor_id,
                 invite_source=user.invite_source, match_id=user.invited_via_match_id, owner_user_id=user.invited_by_user_id,
@@ -3038,7 +3039,7 @@ class GamePlatform:
             return
         user = self._resolve_replaced(user)
         if start:
-            web_funnel.match_started(self._store, user, start.updated_at)
+            web_funnel.match_started(self._store, user, start)
         recent = _dedupe((game_id, *user.recent_game_ids))
         # Count one independent start after a verified challenge. A replay
         # of the same seed or a delayed upload of an older match is excluded.
@@ -6389,7 +6390,7 @@ class GamePlatform:
                 match, game, seat=seat, caller_id=caller_id, move=move
             )
             if match.community_match:
-                web_funnel.match_started(self._store, user, saved.updated_at)
+                web_funnel.match_started(self._store, user, saved)
             return saved
 
     def _make_move(

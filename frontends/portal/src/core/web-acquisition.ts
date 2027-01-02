@@ -45,12 +45,39 @@ export function websiteSource(url: URL, referrer: string) {
   return link && ['invite','match','user','rematch','friend'].includes(link.kind) ? 'shared_link' : 'direct';
 }
 
-export async function recordWebsiteVisit(source: string) {
+// Never forward an href, fragment, ad click ID or login return URL.
+export function webPlacement(url: URL, origin: string, referrer: string): string | undefined {
+  if (url.origin !== origin || url.username || url.password) return;
+  const path = url.pathname.replace(/\/$/, '') || '/';
+  if (path !== '/' && path !== '/portal' && !/^\/(game|tournament|community)\/[a-z0-9_-]+(\/\d+)?$/.test(path)) return;
+  const fields = new URLSearchParams({path});
+  const params = url.searchParams;
+  const campaign = params.get('utm_campaign');
+  if (campaign && ['multiplayer_game_promotion','tournament_promotion','community_match_promotion'].includes(campaign)) {
+    for (const key of ['utm_source','utm_medium','utm_campaign','utm_id','utm_content','facebook_group']) {
+      const value = params.get(key)?.trim();
+      if (value && Array.from(value).length <= 120 && !/[\p{Cc}\p{Cf}@?#=]/u.test(value) && !value.includes('://'))
+        fields.set(key, value);
+    }
+  } else if (!campaign && !params.has('utm_source') && path !== '/' && path !== '/portal') {
+    // A directory can strip the tags. Keep this weaker evidence separate.
+    try {
+      const from = new URL(referrer);
+      if (!/^https?:$/.test(from.protocol) || from.origin === origin || from.username || from.password ||
+          /(^|\.)buildplay\.fun$/.test(from.hostname) || !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(from.hostname)) return;
+      fields.set('referrer_host', from.hostname);
+    } catch { return; }
+  } else return;
+  const encoded = fields.toString();
+  return encoded.length <= 4096 ? encoded : undefined;
+}
+
+export async function recordWebsiteVisit(source: string, placement?: string) {
   const id = await visitorId();
   if (await storage.getItem(recordedVisitKey).catch(() => null) === id) return;
   const response = await fetch('/analytics/website-visit', {
     method: 'POST', keepalive: true, referrerPolicy: 'no-referrer',
-    headers: {'X-Visitor-Id': id, 'X-Web-Visit-Source': source},
+    headers: {'X-Visitor-Id': id, 'X-Web-Visit-Source': source, ...(placement ? {'X-Web-Placement': placement} : {})},
   });
   if (response.ok) await storage.setItem(recordedVisitKey, id);
 }
