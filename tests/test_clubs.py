@@ -6,6 +6,7 @@ import pytest
 
 from game_platform import clubs
 from game_platform.club_play import begin, finish_pair, next_date, pair_round
+from game_platform.models import User
 from game_platform.store import Store
 from game_platform.tests.fake_firestore import query_store
 from game_platform.tests.helpers import Api
@@ -437,6 +438,7 @@ def test_owner_invitation_preview_claim_revoke_and_activity():
     # A pasted address with a trailing separator would fail at the mail queue.
     assert api.request("POST", admin, json=dict(data, email="ava@example.com,")).status_code == 422
     regular, _ = api.platform.login_with_linked_account(kind="email", identifier="ava@example.com", display_name="Ava")
+    assert isinstance(regular, User)
     assert api.ok("POST", admin, json=data) == {"id": "game-night"}
     assert api.request("POST", admin, json=data).status_code == 409
     assert api.request("GET", PATH, as_user=bob).status_code == 403
